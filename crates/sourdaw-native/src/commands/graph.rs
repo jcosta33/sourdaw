@@ -7028,8 +7028,8 @@ fn canonical_clip_replacement(batch: &GraphBatchPayload) -> Option<Vec<&str>> {
     Some(strips)
 }
 
-// Mapping and all admission checks have completed. Keep the empty fence and revision:
-// the registry ledger and engine must still observe the same batch sequence.
+// Mapping validated the placements; generation, material and ring admission still follow.
+// Keep the empty fence and revision so the ledger and engine observe the same sequence.
 fn elide_unchanged_clip_replacement(
     batch: &GraphBatchPayload,
     installed: &GraphRegistry,
@@ -7058,7 +7058,6 @@ fn elide_unchanged_clip_replacement(
                 new.clips = Arc::clone(&old.clips);
             }
             working.next_node_id = installed.next_node_id;
-            // Preserve the batch fence and revision while leaving the installed programme intact.
             mapped.ops.clear();
         }
     }
@@ -23500,9 +23499,11 @@ mod tests {
             );
         }
         let mut windowed = replacement.clone();
+        windowed[1]["playback"]["durationSeconds"] = json!(5.0 / 48000.0);
         windowed[1]["playback"]["window"] =
-            json!({"fromFrame": 1, "toFrame": 4, "atFrame": 0, "sampleRate": 48000});
-        windowed[1]["playback"]["passScope"] = json!("after-wrap");
+            json!({"fromFrame": 1, "toFrame": 5, "atFrame": 0, "sampleRate": 48000});
+        let mut scoped = replacement.clone();
+        scoped[1]["playback"]["passScope"] = json!("after-wrap");
         let mut reordered = replacement.clone();
         reordered.swap(1, 2);
         let newer = timeline_sample_lifecycle(json!({"action":"prepare", "owner":opened["owner"],
@@ -23530,6 +23531,7 @@ mod tests {
         }
         for (case, (lease, commands)) in [
             (second_lease, windowed),
+            (second_lease, scoped),
             (second_lease, reordered),
             (newer_lease, changed_material),
         ]
@@ -23549,7 +23551,10 @@ mod tests {
                 if let GraphCommand::AddClip(_, clip) = op {
                     if case == 0 && additions == 0 {
                         assert_eq!(clip.window().parent_offset, 1);
-                        assert_eq!(clip.placement().length_frames, 3);
+                        assert_eq!(clip.placement().length_frames, 4);
+                        assert_eq!(clip.pass_scope(), ClipPassScope::EveryPass);
+                    }
+                    if case == 1 && additions == 0 {
                         assert_eq!(clip.pass_scope(), ClipPassScope::AfterWrap);
                     }
                     additions += 1;
@@ -23564,7 +23569,7 @@ mod tests {
             while rx.pop().is_ok() {}
         }
         let mut noncanonical = replacement.clone();
-        noncanonical.insert(65, json!({"kind":"clear-clips", "trackId":"t0"}));
+        noncanonical.insert(0, json!({"kind":"clear-clips", "trackId":"t0"}));
         let admitted = apply_graph_commands(
             json!({"schemaVersion":1, "timelineLease":second_lease, "commands":noncanonical}),
             &state,
@@ -23574,7 +23579,7 @@ mod tests {
         .unwrap();
         assert_eq!(admitted["application"], "applied");
         assert!(
-            matches!(rx.pop(), Ok(GraphCommand::BeginBatch { commands }) if commands > 0),
+            matches!(rx.pop(), Ok(GraphCommand::BeginBatch { commands: 6144 })),
             "a repeated strip clear must follow the full path"
         );
         while rx.pop().is_ok() {}
