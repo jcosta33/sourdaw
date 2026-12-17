@@ -3,7 +3,16 @@ import { type ProjectContext } from '../../../models/ProjectContext';
 import { getChordVocabulary, longestFirst, SENTENCE_END, STRAY_QUANTITY } from './chordReaderParts';
 import { escapeRegExp } from './escapeRegExp';
 import { maskQuotedLabels } from './maskQuotedLabels';
-import { hasChordTalkOutside, hasUnreadWords, isNegatedBefore, maskChordPrompt } from './chordResidue';
+import {
+    CHORD_LIST_REASON,
+    CHORD_OUTSIDE_REASON,
+    CHORD_WITHDRAWN_REASON,
+    findCommandBoundary,
+    hasUnreadWords,
+    isNegatedBefore,
+    maskChordPrompt,
+    readChordTalkOutside,
+} from './chordResidue';
 import { readBarPositionBeat, splitChordClauses } from './readChordClause';
 
 export type ChordListMember = { beat: number; root: number; quality: string };
@@ -13,10 +22,10 @@ export type ChordListMember = { beat: number; root: number; quality: string };
  * list, in order. `refused` is a list the reader recognises but cannot pair exactly. `none` is no list.
  */
 export type ChordListReading =
-    { kind: 'list'; members: readonly ChordListMember[] } | { kind: 'refused' } | { kind: 'none' };
+    { kind: 'list'; members: readonly ChordListMember[] } | { kind: 'refused'; reason: string } | { kind: 'none' };
 
 const NONE: ChordListReading = { kind: 'none' };
-const REFUSED: ChordListReading = { kind: 'refused' };
+const UNPAIRED: ChordListReading = { kind: 'refused', reason: CHORD_LIST_REASON };
 const NUMBER = String.raw`\d+(?:\.\d+)?`;
 const JOINER = String.raw`\s*(?:,\s*and\s+|,\s*|\s+and\s+)`;
 const VERB = String.raw`(?:[Aa]dd|[Ii]nsert|[Pp]lace)`;
@@ -63,27 +72,36 @@ function getSentence(masked: string, index: number): { text: string; start: numb
 }
 
 /**
- * A list is admitted only when it is the request's one chord request: it is not negated, every other
- * word of its sentence is filler or a quantity, and no other chord clause or list stands elsewhere.
+ * Why a list is not the request's one chord request, or null when it is: it is not negated, the words of
+ * its own part of the sentence (up to a coordinator that hands over to another command) are filler or a
+ * quantity, and no chord talk, clause or list stands anywhere else.
  */
-function isReadWhole(
+function readListRefusal(
     prompt: string,
     masked: string,
     { index, length }: { index: number; length: number },
     context: ProjectContext
-): boolean {
+): string | null {
     const sentence = getSentence(masked, index);
     const local = index - sentence.start;
     const before = sentence.text.slice(0, local);
-    const after = sentence.text.slice(local + length);
-    if (isNegatedBefore(before) || hasUnreadWords(`${before} ${after}`) || STRAY_QUANTITY.test(`${before} ${after}`)) {
-        return false;
+    const projectMasked = maskChordPrompt(prompt, context);
+    const afterEnd = findCommandBoundary(projectMasked, index + length, sentence.start + sentence.text.length);
+    const own = `${before} ${masked.slice(index + length, afterEnd)}`;
+    if (isNegatedBefore(before)) {
+        return CHORD_WITHDRAWN_REASON;
     }
-    if (hasChordTalkOutside(maskChordPrompt(prompt, context), [{ start: index, end: index + length }])) {
-        return false;
+    if (hasUnreadWords(own) || STRAY_QUANTITY.test(own)) {
+        return CHORD_LIST_REASON;
+    }
+    const outside = readChordTalkOutside(projectMasked, [{ start: index, end: index + length }]);
+    if (outside !== null) {
+        return outside;
     }
     const remainder = masked.slice(0, index) + ' '.repeat(length) + masked.slice(index + length);
-    return splitChordClauses(remainder, context).length === 0 && readChordList(remainder, context).kind === 'none';
+    const holdsAnotherChord =
+        splitChordClauses(remainder, context).length > 0 || readChordList(remainder, context).kind !== 'none';
+    return holdsAnotherChord ? CHORD_OUTSIDE_REASON : null;
 }
 
 function pairMembers(
@@ -92,10 +110,10 @@ function pairMembers(
 ): ChordListReading {
     const beats = positions.filter((position): position is number => position !== null);
     if (roots.length < 2 || roots.length !== positions.length || beats.length !== positions.length) {
-        return REFUSED;
+        return UNPAIRED;
     }
     if (new Set(beats).size !== beats.length) {
-        return REFUSED;
+        return UNPAIRED;
     }
     return {
         kind: 'list',
@@ -116,14 +134,15 @@ function readRootsThenPositions(prompt: string, context: ProjectContext): ChordL
     if (match === null) {
         return NONE;
     }
-    if (!isReadWhole(prompt, masked, { index: match.index, length: match[0].length }, context)) {
-        return REFUSED;
+    const refusal = readListRefusal(prompt, masked, { index: match.index, length: match[0].length }, context);
+    if (refusal !== null) {
+        return { kind: 'refused', reason: refusal };
     }
     const rootSpellings = match[1]!.split(new RegExp(JOINER, 'u'));
     const pitchClasses = rootSpellings.map((spelling) => readRootPitchClass(spelling.trim(), names));
     const figures = match[3]!.split(new RegExp(JOINER, 'u')).map((figure) => Number(figure));
     if (pitchClasses.includes(null)) {
-        return REFUSED;
+        return UNPAIRED;
     }
     return pairMembers(
         pitchClasses.map((pitchClass) => [pitchClass!, 'major'] as const),
@@ -143,8 +162,9 @@ function readNamedMembers(prompt: string, context: ProjectContext): ChordListRea
     if (match === null) {
         return NONE;
     }
-    if (!isReadWhole(prompt, masked, { index: match.index, length: match[0].length }, context)) {
-        return REFUSED;
+    const refusal = readListRefusal(prompt, masked, { index: match.index, length: match[0].length }, context);
+    if (refusal !== null) {
+        return { kind: 'refused', reason: refusal };
     }
     const itemPattern = new RegExp(item, 'gu');
     const members = Array.from(match[0].matchAll(itemPattern), (found) => ({
@@ -155,7 +175,7 @@ function readNamedMembers(prompt: string, context: ProjectContext): ChordListRea
     }));
     const unitCount = new Set(members.map((member) => member.unit)).size;
     if (unitCount !== 1 || members.some((member) => member.root === null || member.quality === null)) {
-        return REFUSED;
+        return UNPAIRED;
     }
     return pairMembers(
         members.map((member) => [member.root!, member.quality!] as const),

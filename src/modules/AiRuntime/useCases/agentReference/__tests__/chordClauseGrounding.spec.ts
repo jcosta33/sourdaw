@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { defaultTransportState, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 
 import { type ProjectContext, type ProjectContextClip, type ProjectContextTrack } from '../../../models/ProjectContext';
+import { groundCompiledCommandBatch } from '../../groundCompiledCommandBatch';
 import { bridgeGroundedLlmToolCalls } from '../bridgeGroundedLlmToolCalls';
 import { getValueMismatchReason } from '../groundingStrategies/getValueMismatchReason';
 
@@ -605,11 +607,246 @@ describe('a chord request is admitted only when nothing else of the prompt speak
         expectEveryCallRefused([cMajor], 'No need to add a C major chord at beat 4');
     });
 
-    it('grounds the chord when a clause of the same sentence only changes loudness', () => {
-        expectAdmitted(cMajor, 'Add a C major chord at beat 4 and make it louder');
+    it('refuses the chord when a clause of the same sentence says make it louder, since it is ambiguous', () => {
+        expectRefusedWith(OUTSIDE, [cMajor], 'Add a C major chord at beat 4 and make it louder');
     });
 
-    it('grounds the chord when a later sentence only uses the word major in ordinary speech', () => {
-        expectAdmitted(cMajor, "Add a C major chord at beat 4. That's a major improvement.");
+    it('refuses the chord when a later sentence holds a quality word, even as ordinary speech', () => {
+        expectRefusedWith(OUTSIDE, [cMajor], "Add a C major chord at beat 4. That's a major improvement.");
+    });
+});
+
+const OUTSIDE = 'The request mentions a chord outside the part read for this call';
+const WITHDRAWN = 'The request withdraws or negates the chord';
+const LIST_UNPAIRED = 'The chord list does not pair exactly with the positions it names';
+
+function expectRefusedWith(reason: string, calls: readonly ChordArguments[], prompt: string, context = fourFour) {
+    const result = ground(calls.map(call), prompt, context);
+
+    expect(result.actions).toEqual([]);
+    expect(result.rejections.map((rejection) => rejection.reason)).toEqual(calls.map(() => reason));
+}
+
+describe('the text outside the read chord is censused by one rule', () => {
+    const cAtZero = { beat: 0, root: 0, quality: 'major' };
+    const cMajor = { beat: 4, root: 0, quality: 'major' };
+    const listCalls = [
+        { beat: 0, root: 0, quality: 'major' },
+        { beat: 4, root: 5, quality: 'major' },
+        { beat: 8, root: 7, quality: 'major' },
+    ];
+    const drums = { ...lead, id: 'track-drums', name: 'Drums' };
+
+    it.each([
+        { name: 'R1 and make it minor', prompt: 'Add a C major chord at beat 4 and make it minor' },
+        { name: 'R2 and make it longer', prompt: 'Add a C major chord at beat 4 and make it longer' },
+        { name: 'R3 make that minor', prompt: 'Add a C major chord at beat 4. Make that minor.' },
+        { name: 'R4 change the quality', prompt: 'Add a C major chord at beat 4. Change the quality to minor.' },
+        { name: 'R5 move that', prompt: 'Add a C major chord at beat 4. Move that to bar 3.' },
+    ])('refuses by name a chord changed afterwards: $name', ({ prompt }) => {
+        expectRefusedWith(OUTSIDE, [cMajor], prompt);
+    });
+
+    it.each([
+        { name: 'R6 G7 at a beat', prompt: 'Add a C major chord at beat 0. G7 at beat 4.' },
+        { name: 'R8 a bare G at a beat', prompt: 'Add a C major chord at beat 0. G at beat 4.' },
+    ])('refuses by name a second chord written as shorthand: $name', ({ prompt }) => {
+        expectRefusedWith(OUTSIDE, [cAtZero], prompt);
+    });
+
+    it('R7 refuses by name a shorthand chord after a list', () => {
+        expectRefusedWith(OUTSIDE, listCalls, 'Add C, F and G chords at bars 1, 2 and 3. Dm at bar 4.');
+    });
+
+    it('refuses by name shorthand with no chord clause beside another command', () => {
+        expectRefusedWith(
+            OUTSIDE,
+            [{ beat: 12, root: 2, quality: 'minor' }],
+            'add Dm at bar 4 and set the Bass to -3 dB'
+        );
+    });
+
+    it.each([
+        'No need to add a C major chord at beat 4',
+        "You can't add a C major chord at beat 4",
+        'Add a C major chord at beat 4. Never mind.',
+    ])('refuses by name a withdrawn chord: %s', (prompt) => {
+        expectRefusedWith(WITHDRAWN, [cMajor], prompt);
+    });
+
+    it('refuses by name a negated list', () => {
+        expectRefusedWith(WITHDRAWN, listCalls, 'Never add C, F and G chords at bars 1, 2 and 3');
+    });
+
+    it.each([
+        'Add C, F and G chords at bars 1, 2 and 3, all minor',
+        'Add C, F and G chords at bars 1, 2 and 3 over an E bass',
+    ])('refuses by name a list that carries a qualifier: %s', (prompt) => {
+        expectRefusedWith(LIST_UNPAIRED, listCalls, prompt);
+    });
+
+    it('A1 grounds a chord beside a marker named B', () => {
+        expectAdmitted(cMajor, 'Add a C major chord at beat 4. Add marker B at bar 2.');
+    });
+
+    it('A2 grounds a list beside a command on the Drums track', () => {
+        const context = { ...fourFour, tracks: [lead, drums] };
+        const result = ground(
+            listCalls.map(call),
+            'Add C, F and G chords at bars 1, 2 and 3 and mute the Drums',
+            context
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toHaveLength(3);
+    });
+
+    it('A3 grounds a list beside a marker command', () => {
+        const result = ground(
+            listCalls.map(call),
+            'Add C, F and G chords at bars 1, 2 and 3 and add a marker at bar 4'
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toHaveLength(3);
+    });
+
+    it('grounds the chord at beat 0 beside a marker command named B', () => {
+        const result = bridgeGroundedLlmToolCalls({
+            calls: [call(cAtZero), { name: 'addMarker', arguments: { beat: 4, name: 'B' } }],
+            prompt: 'add a C major chord at bar 1 and add marker B at bar 2',
+            context: fourFour,
+            markerSignatures: [],
+            sectionSignatures: [],
+        });
+
+        expect(result.actions.map((action) => action.type)).toContain('addChordEvent');
+        expect(result.rejections.filter((rejection) => rejection.name === 'addChordEvent')).toEqual([]);
+    });
+});
+
+describe('a request with no chord call is grounded as it was before chords existed', () => {
+    const named = (id: string, name: string) => ({ ...lead, id, name });
+    const context = {
+        ...fourFour,
+        tracks: [named('track-a', 'A'), named('track-c', 'C'), named('track-bass', 'Bass')],
+    };
+
+    function summarize(calls: readonly { name: string; arguments: Record<string, unknown> }[], prompt: string) {
+        const result = bridgeGroundedLlmToolCalls({
+            calls: [...calls],
+            prompt,
+            context,
+            markerSignatures: [],
+            sectionSignatures: [],
+        });
+        return { actions: result.actions.map((action) => action.type), rejections: result.rejections.length };
+    }
+
+    it('grounds solo track A', () => {
+        expect(
+            summarize([{ name: 'soloTrack', arguments: { trackId: 'track-a', soloed: true } }], 'solo track A')
+        ).toEqual({
+            actions: ['soloTrack'],
+            rejections: 0,
+        });
+    });
+
+    it('grounds mute track C', () => {
+        expect(
+            summarize([{ name: 'muteTrack', arguments: { trackId: 'track-c', muted: true } }], 'mute track C')
+        ).toEqual({
+            actions: ['muteTrack'],
+            rejections: 0,
+        });
+    });
+
+    it('refuses add marker B at bar 2 as it always did, since the marker is not named', () => {
+        expect(summarize([{ name: 'addMarker', arguments: { beat: 4, name: 'B' } }], 'add marker B at bar 2')).toEqual({
+            actions: [],
+            rejections: 1,
+        });
+    });
+
+    it('grounds add a marker named B at beat 4', () => {
+        expect(
+            summarize([{ name: 'addMarker', arguments: { beat: 4, name: 'B' } }], 'add a marker named B at beat 4')
+        ).toEqual({ actions: ['addMarker'], rejections: 0 });
+    });
+
+    it('refuses an absolute set of the Bass at -6 dB carrying a relative figure as it always did', () => {
+        expect(
+            summarize(
+                [{ name: 'setTrackGain', arguments: { trackId: 'track-bass', deltaDb: -6 } }],
+                'set the Bass at -6 dB'
+            )
+        ).toEqual({ actions: [], rejections: 1 });
+    });
+
+    it('grounds turn the Bass down 3 dB', () => {
+        expect(
+            summarize(
+                [{ name: 'setTrackGain', arguments: { trackId: 'track-bass', deltaDb: -3 } }],
+                'turn the Bass down 3 dB'
+            )
+        ).toEqual({ actions: ['setTrackGain'], rejections: 0 });
+    });
+
+    it.each(['move the A section to bar 9', 'make a minor tweak to the reverb'])(
+        'plans nothing for %s, which no executable command answers',
+        (prompt) => {
+            expect(summarize([], prompt)).toEqual({ actions: [], rejections: 0 });
+        }
+    );
+});
+
+describe('a mixed plan with a refused chord is refused whole', () => {
+    registerDeviceEnginePorts();
+
+    function groundBatch(
+        toolCalls: readonly ReturnType<typeof call>[] | readonly { name: string; arguments: Record<string, unknown> }[],
+        prompt: string
+    ) {
+        const bass = { ...lead, id: 'track-bass', name: 'Bass' };
+        return groundCompiledCommandBatch({
+            toolCalls,
+            context: { ...fourFour, tracks: [lead, bass] },
+            prompt,
+            projectRevision: undefined,
+            workflowCapabilityId: undefined,
+            compilerEvidence: undefined,
+            selectedCompilations: [],
+            transformCommands: [],
+            transformTargetIds: [],
+            creativeAuthority: undefined,
+            providerProposal: null,
+        });
+    }
+
+    it('refuses shorthand chord plus a Bass gain with the chord reason and returns no actions', () => {
+        const result = groundBatch(
+            [
+                call({ beat: 12, root: 2, quality: 'minor' }),
+                { name: 'setTrackGain', arguments: { trackId: 'track-bass', deltaDb: -3 } },
+            ],
+            'add Dm at bar 4 and set the Bass to -3 dB'
+        );
+
+        expect(result).toMatchObject({ status: 'rejected' });
+        expect(JSON.stringify(result)).toContain(OUTSIDE);
+        expect(result).not.toHaveProperty('actions');
+    });
+
+    it('refuses a list with an invented length on one member with the chord reason', () => {
+        const members = [
+            { beat: 0, root: 0, quality: 'major' },
+            { beat: 4, root: 5, quality: 'major', duration: 4 },
+            { beat: 8, root: 7, quality: 'major' },
+        ];
+        const result = groundBatch(members.map(call), 'Add C, F and G chords at bars 1, 2 and 3');
+
+        expect(result).toMatchObject({ status: 'rejected' });
+        expect(JSON.stringify(result)).toContain(getValueMismatchReason('duration'));
+        expect(result).not.toHaveProperty('actions');
     });
 });

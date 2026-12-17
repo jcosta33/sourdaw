@@ -1,13 +1,20 @@
+import { getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCases';
+
 import { type ProjectContext } from '../../../models/ProjectContext';
 
 import { getChordVocabulary, longestFirst, SENTENCE_END, STRAY_QUANTITY } from './chordReaderParts';
 import { escapeRegExp } from './escapeRegExp';
 import { getRetractionCues } from './getRetractionCues';
+import { isExplicitCommandClause } from './isExplicitCommandClause';
 import { isNegatedIntent } from './isNegatedIntent';
 import { maskProjectReferences } from './maskProjectReferences';
 import { maskQuotedLabels } from './maskQuotedLabels';
 
 export type Span = { start: number; end: number };
+
+export const CHORD_OUTSIDE_REASON = 'The request mentions a chord outside the part read for this call';
+export const CHORD_WITHDRAWN_REASON = 'The request withdraws or negates the chord';
+export const CHORD_LIST_REASON = 'The chord list does not pair exactly with the positions it names';
 
 /**
  * The only words a chord clause may keep once its intent, roots, qualities, positions and lengths are
@@ -43,13 +50,30 @@ const NOTE_BOUNDARY = String.raw`\p{L}\p{N}#♯♭`;
 const CHORD_WORD = /\bchords?\b/iu;
 /** A word right before a chord request that declines, withholds or replaces it. */
 const LOCAL_NEGATION = /\b(?:no|cannot|can['’]t|won['’]t|shouldn['’]t|stop|avoid|without|instead)\b/iu;
-const PRONOUN = /\b(?:it|them|those)\b/iu;
+const REFERRING_WORD = /\b(?:it|them|those|that|this)\b/iu;
 const CHANGE_VERB =
     /\b(?:make|turn|change|set|move|shift|transpose|raise|lower|extend|shorten|lengthen|double|swap|replace)\b/iu;
+/** What a bare root spelling may carry directly after it to name a chord: Dm, G7, Am7, Cmaj7, Gsus4. */
+const CHORD_SUFFIX = String.raw`(?:(?:maj|min|dim|aug|sus|add|m)\d*|\d+)`;
+const CLAUSE_COORDINATOR = /\s*,\s*(?:(?:and then|then|and)\s+)?|\s+(?:and then|then|and)\s+/giu;
+const SEGMENT_SEPARATOR = new RegExp(`${SENTENCE_END.source}|${CLAUSE_COORDINATOR.source}`, 'giu');
 
 /** The prompt as the chord readers see the text around a chord: quotations and project names masked. */
 export function maskChordPrompt(prompt: string, context: ProjectContext): string {
     return maskQuotedLabels(maskProjectReferences(prompt, context));
+}
+
+/**
+ * Where a chord part of a prompt ends when a coordinator hands over to another action's own command
+ * ("and mute track B"): the start of that coordinator, or `end` when none does.
+ */
+export function findCommandBoundary(projectMasked: string, start: number, end: number): number {
+    const catalog = getExecutableAppActionGroundingCatalog();
+    const body = projectMasked.slice(start, end);
+    const boundary = Array.from(body.matchAll(CLAUSE_COORDINATOR)).find((separator) =>
+        isExplicitCommandClause(body.slice(separator.index + separator[0].length), catalog)
+    );
+    return boundary === undefined ? end : start + boundary.index;
 }
 
 /** Whether the text holds a word that is neither filler nor a quantity the length reader already judges. */
@@ -69,8 +93,7 @@ function blank(text: string, spans: readonly Span[]): string {
     );
 }
 
-/** An exact-case root spelling that a quality, the word chord or a beat or bar position follows. */
-function namesChord(text: string): boolean {
+function getVocabularyPatterns() {
     const { names, phrases } = getChordVocabulary();
     const roots = longestFirst(names.flat()).map(escapeRegExp).join('|');
     const qualities = longestFirst(Object.values(phrases).flat())
@@ -81,35 +104,69 @@ function namesChord(text: string): boolean {
                 .join(String.raw`\s+`)
         )
         .join('|');
-    const rootPattern = new RegExp(`(?<![${NOTE_BOUNDARY}])(?:${roots})(?![${NOTE_BOUNDARY}])`, 'gu');
-    const followedBy = new RegExp(
-        String.raw`^\s+(?:(?:${qualities})(?![\p{L}\p{N}])|chords?\b|(?:at|on)\s+(?:beats?|bars?)\s+\d)`,
-        'iu'
-    );
-    return Array.from(text.matchAll(rootPattern)).some((root) =>
-        followedBy.test(text.slice(root.index + root[0].length))
+    return {
+        /** A root spelling in exactly its case, standing alone as a word. */
+        bareRoot: new RegExp(`(?<![${NOTE_BOUNDARY}])(?:${roots})(?![${NOTE_BOUNDARY}])`, 'gu'),
+        /** A root spelling in exactly its case that a chord suffix closes: Dm, G7, Cmaj7. */
+        suffixedRoot: new RegExp(`(?<![${NOTE_BOUNDARY}])(?:${roots})${CHORD_SUFFIX}(?![\\p{L}\\p{N}])`, 'u'),
+        quality: new RegExp(`(?<![\\p{L}\\p{N}])(?:${qualities})(?![\\p{L}\\p{N}])`, 'iu'),
+        afterRoot: new RegExp(`^\\s+(?:(?:${qualities})(?![\\p{L}\\p{N}])|chords?\\b)`, 'iu'),
+        afterRootPosition: /^\s+(?:at|on)\s+(?:beats?|bars?)\s+\d/iu,
+    };
+}
+
+/** A root-shaped token: a suffixed root, or a bare root that a quality or the word chord follows. */
+function hasRootToken(text: string): boolean {
+    const patterns = getVocabularyPatterns();
+    return (
+        patterns.suffixedRoot.test(text) ||
+        Array.from(text.matchAll(patterns.bareRoot)).some((root) =>
+            patterns.afterRoot.test(text.slice(root.index + root[0].length))
+        )
     );
 }
 
-function changesWhatEarlierSentencesAdded(text: string): boolean {
+/** A bare root at a position ("G at beat 4") in a segment that opens no command of its own. */
+function hasBareRootPosition(text: string): boolean {
+    const catalog = getExecutableAppActionGroundingCatalog();
+    const patterns = getVocabularyPatterns();
+    return text
+        .split(SEGMENT_SEPARATOR)
+        .map((segment) => segment.trim())
+        .filter((segment) => segment.length > 0 && !isExplicitCommandClause(segment, catalog))
+        .some((segment) =>
+            Array.from(segment.matchAll(patterns.bareRoot)).some((root) =>
+                patterns.afterRootPosition.test(segment.slice(root.index + root[0].length))
+            )
+        );
+}
+
+function changesWhatWasAdded(text: string): boolean {
     return text
         .split(new RegExp(SENTENCE_END, 'gu'))
-        .some((sentence) => PRONOUN.test(sentence) && CHANGE_VERB.test(sentence));
+        .some((sentence) => REFERRING_WORD.test(sentence) && CHANGE_VERB.test(sentence));
 }
 
 /**
- * Whether the prompt outside the read chord spans still reads as a chord request: the word chord, a root
- * with its quality, the word chord or a position, a withdrawal, or a later sentence that changes "it".
- * A bare capital letter, the article, a quality word in ordinary speech or a figure counts for nothing, so
- * another command's own words and figures are left to that command's readers. `masked` is the prompt
- * after `maskChordPrompt`, and the spans index into it.
+ * Why the prompt outside the read chord spans still reads as a chord request, or null when it does not.
+ * One rule: outside the spans (quotations and project names masked) the request holds none of the word
+ * chord, a quality phrase, a root-shaped token, a bare root at a position outside another command, a
+ * referring word beside a change verb after the first chord starts, or a retraction. A bare capital
+ * letter, an article or a figure counts for nothing alone, so another command's own words and figures
+ * are left to that command's readers. `masked` is the prompt after `maskChordPrompt`; the spans index
+ * into it, and no span reads the whole prompt as outside.
  */
-export function hasChordTalkOutside(masked: string, spans: readonly Span[]): boolean {
+export function readChordTalkOutside(masked: string, spans: readonly Span[]): string | null {
     const rest = blank(masked, spans);
-    if (CHORD_WORD.test(rest) || namesChord(rest) || getRetractionCues(rest.toLowerCase()).length > 0) {
-        return true;
+    if (getRetractionCues(rest.toLowerCase()).length > 0) {
+        return CHORD_WITHDRAWN_REASON;
     }
-    const firstStart = Math.min(...spans.map((span) => span.start));
-    const sentenceEnd = SENTENCE_END.exec(masked.slice(firstStart));
-    return sentenceEnd !== null && changesWhatEarlierSentencesAdded(rest.slice(firstStart + sentenceEnd.index + 1));
+    const firstStart = spans.length === 0 ? 0 : Math.min(...spans.map((span) => span.start));
+    const talksOfChords =
+        CHORD_WORD.test(rest) ||
+        getVocabularyPatterns().quality.test(rest) ||
+        hasRootToken(rest) ||
+        hasBareRootPosition(rest) ||
+        changesWhatWasAdded(rest.slice(firstStart));
+    return talksOfChords ? CHORD_OUTSIDE_REASON : null;
 }

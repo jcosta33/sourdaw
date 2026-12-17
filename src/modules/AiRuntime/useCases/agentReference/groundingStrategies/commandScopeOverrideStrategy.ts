@@ -5,7 +5,7 @@ import { getBulkDeviceInsertionTrackScope } from '../getBulkDeviceInsertionTrack
 import { getDeviceParameterPromptScope } from '../getDeviceParameterPromptScope';
 import { getMutedEmptyTrackDeletionScope } from '../getMutedEmptyTrackDeletionScope';
 
-import { hasChordTalkOutside, maskChordPrompt } from './chordResidue';
+import { CHORD_LIST_REASON, maskChordPrompt, readChordTalkOutside } from './chordResidue';
 import {
     createGroundingAdmissionStrategyRegistry,
     type GroundingAdmissionStrategyDefinition,
@@ -283,6 +283,24 @@ function resolveDeviceParameterPromptScope({
     const text = `Set ${deviceName} ${assignment.parameter.name} on ${scope.track.name} to ${displayedValue}`;
     return { text, masked: text, directional: false, matchedIntentPhrase: 'set' };
 }
+
+/** A chord call the request refuses as a whole, with the reason every part of the call reports. */
+function refusedChordScope(prompt: string, reason: string): CommandScopeOverride {
+    const chordReading = {
+        readsWhole: false,
+        refusal: reason,
+        beat: null,
+        roots: [],
+        qualities: [],
+        namesBassNote: false,
+        length: { stated: false },
+    } satisfies ChordClauseReading;
+    return {
+        status: 'resolved',
+        scope: { text: prompt, masked: prompt, directional: false, matchedIntentPhrase: 'add chord', chordReading },
+    };
+}
+
 /**
  * A chord add is read from its own chord clause: the chord phrase to the next chord or the sentence
  * end, so a trailing name or length binds to the chord before it and only that one. A request holding
@@ -299,15 +317,16 @@ function resolveChordClauseScope({
 >): CommandScopeOverride {
     const list = readChordList(prompt, context);
     if (list.kind === 'refused') {
-        return { status: 'denied' };
+        return refusedChordScope(prompt, list.reason);
     }
     if (list.kind === 'list') {
         const member = list.members[actionOrdinal];
         if (member === undefined) {
-            return { status: 'denied' };
+            return refusedChordScope(prompt, CHORD_LIST_REASON);
         }
         const chordReading = {
             readsWhole: list.members.length === sameActionCallCount,
+            refusal: null,
             beat: member.beat,
             roots: [member.root],
             qualities: [member.quality],
@@ -321,11 +340,12 @@ function resolveChordClauseScope({
     }
     const clauses = splitChordClauses(prompt, context);
     const clause = clauses[actionOrdinal];
+    const outside = readChordTalkOutside(maskChordPrompt(prompt, context), clauses);
     if (clause === undefined) {
-        return { status: 'none' };
+        return clauses.length === 0 && outside !== null ? refusedChordScope(prompt, outside) : { status: 'none' };
     }
-    if (hasChordTalkOutside(maskChordPrompt(prompt, context), clauses)) {
-        return { status: 'denied' };
+    if (outside !== null) {
+        return refusedChordScope(prompt, outside);
     }
     const chordReading = readChordClause(clause, context, clauses.length === sameActionCallCount);
     return {

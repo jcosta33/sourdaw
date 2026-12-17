@@ -45,6 +45,9 @@ export function validateChordValue(
     actionScope: ActionPromptScope
 ): string | null {
     const reading = actionScope.chordReading;
+    if (reading !== undefined && !reading.readsWhole && reading.refusal !== null) {
+        return reading.refusal;
+    }
     if (reading === undefined || !reading.readsWhole || !holdsValue(rule, assertedValue, reading)) {
         return getValueMismatchReason(rule.argument);
     }

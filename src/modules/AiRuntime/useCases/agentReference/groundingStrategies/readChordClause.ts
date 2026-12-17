@@ -1,14 +1,17 @@
 import { timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { getBarStartBeat } from '#/modules/Transport/useCases';
 
-import { getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCases';
-
 import { type ProjectContext } from '../../../models/ProjectContext';
 
-import { hasUnreadWords, isNegatedBefore, maskChordPrompt } from './chordResidue';
+import {
+    CHORD_WITHDRAWN_REASON,
+    findCommandBoundary,
+    hasUnreadWords,
+    isNegatedBefore,
+    maskChordPrompt,
+} from './chordResidue';
 import { getChordVocabulary, longestFirst, NUMBER_WORDS, SENTENCE_END, STRAY_QUANTITY } from './chordReaderParts';
 import { escapeRegExp } from './escapeRegExp';
-import { isExplicitCommandClause } from './isExplicitCommandClause';
 import { maskQuotedLabels } from './maskQuotedLabels';
 
 /** What a chord's length reads as: stated in beats, stated in a way no unit here resolves, or not stated. */
@@ -25,6 +28,8 @@ export type ChordClauseReading = {
      * Otherwise no value of the call holds.
      */
     readsWhole: boolean;
+    /** Why the request is refused for this call, in words the user can read; null leaves the generic reason. */
+    refusal: string | null;
     beat: number | null;
     roots: readonly number[];
     qualities: readonly string[];
@@ -220,19 +225,6 @@ function buildChordStart(): RegExp {
     );
 }
 
-const CLAUSE_COORDINATOR = /\s*,\s*(?:(?:and then|then|and)\s+)?|\s+(?:and then|then|and)\s+/giu;
-
-/** A chord clause ends where a coordinator hands over to another action's own command ("and mute track B"). */
-function findCommandBoundary(projectMasked: string, start: number, end: number): number {
-    const catalog = getExecutableAppActionGroundingCatalog();
-    const body = projectMasked.slice(start, end);
-    const boundary = Array.from(body.matchAll(CLAUSE_COORDINATOR)).find(
-        (separator) =>
-            separator.index > 0 && isExplicitCommandClause(body.slice(separator.index + separator[0].length), catalog)
-    );
-    return boundary === undefined ? end : start + boundary.index;
-}
-
 /**
  * Where each chord clause of the request runs: from its chord phrase to the next chord, the sentence
  * end, or the coordinator before another action's command.
@@ -293,8 +285,10 @@ export function readChordClause(
     );
     const beat = readBeat(remaining, context);
     const unread = remaining.replace(BEAT_OF_BAR, ' ').replaceAll(POSITION, ' ').replaceAll(LENGTH, ' ');
+    const negated = isNegatedBefore(clause.prefix);
     return {
-        readsWhole: readsWholeRequest && !isNegatedBefore(clause.prefix) && !hasUnreadWords(unread),
+        readsWhole: readsWholeRequest && !negated && !hasUnreadWords(unread),
+        refusal: negated ? CHORD_WITHDRAWN_REASON : null,
         beat,
         roots: distinct(roots.map((root) => root.pitchClass)),
         qualities: distinct(qualities.map((quality) => quality.quality)),
