@@ -682,7 +682,7 @@ async function uploadZoneDescriptors({
         signal?.throwIfAborted();
         const { zone, articulationId } = bankZone;
         descriptors.push(describeZoneDescriptor({ bank, sampleIdMap, bankZone, zoneId }));
-        zoneSpans.push({
+        const span: LevainZoneSpan = {
             zoneId,
             articulationId,
             micId: zone.micId,
@@ -690,8 +690,11 @@ async function uploadZoneDescriptors({
             hiKey: zone.hiKey,
             loVel: zone.loVel,
             hiVel: zone.hiVel,
-            ...(zone.isRelease ? { isRelease: true } : {}),
-        });
+        };
+        if (zone.isRelease) {
+            span.isRelease = true;
+        }
+        zoneSpans.push(span);
         zoneId++;
         if (descriptors.length === LEVAIN_ZONE_DESCRIPTOR_CHUNK_SIZE) {
             const start = zoneId - descriptors.length;
@@ -924,13 +927,11 @@ export async function loadInstrumentFromManifest({
         // The build stops at once on an abort, on this load's refusal or on the
         // processor ending, and nothing is staged once any of them has come.
         const building = signal ? AbortSignal.any([signal, pacer.stopped]) : pacer.stopped;
-        const tables = await raceAbortSignal(
-            buildZoneTables(
-                { zones: zoneSpans, ...dimensions, ...(velocityFallback ? { velocityFallback } : {}) },
-                building
-            ),
-            building
-        );
+        const request: Parameters<LevainZoneTableBuilder>[0] = { zones: zoneSpans, ...dimensions };
+        if (velocityFallback) {
+            request.velocityFallback = true;
+        }
+        const tables = await raceAbortSignal(buildZoneTables(request, building), building);
         building.throwIfAborted();
         await uploadZoneTables(nodePort, loadToken, dimensions, tables, pacer);
 

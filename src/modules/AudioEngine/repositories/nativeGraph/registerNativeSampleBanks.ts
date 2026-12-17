@@ -35,7 +35,7 @@
  */
 
 import { type AudioGraphCommand } from '../../models/AudioGraphBackend';
-import { type NativeSampleBankLease } from '../../models/NativeSampleBank';
+import { type NativeLevainBankLayout, type NativeSampleBankLease } from '../../models/NativeSampleBank';
 
 import { collectNativeSampleBankKeys } from './collectNativeSampleBankKeys';
 import { type NativeGraphTransport } from './nativeGraphTransport';
@@ -95,19 +95,17 @@ async function stageBank(
         });
         lease.reportActivity?.();
     }
-    await transport.commitLevainBank({
-        bankKey,
-        layout: {
-            // Narrowed deliberately: `LevainBankLayout` is deserialized with
-            // `deny_unknown_fields`, so `instrumentId` or `samples` travelling
-            // beside the zone map would refuse the whole commit.
-            numArticulations: bank.numArticulations,
-            numMics: bank.numMics,
-            ...(bank.velocityFallback ? { velocityFallback: true } : {}),
-            zones: bank.zones,
-            legatoTransitions: bank.legatoTransitions,
-        },
-    });
+    // The native layout rejects fields outside the zone map and dimensions.
+    const layout: { -readonly [K in keyof NativeLevainBankLayout]: NativeLevainBankLayout[K] } = {
+        numArticulations: bank.numArticulations,
+        numMics: bank.numMics,
+        zones: bank.zones,
+        legatoTransitions: bank.legatoTransitions,
+    };
+    if (bank.velocityFallback) {
+        layout.velocityFallback = true;
+    }
+    await transport.commitLevainBank({ bankKey, layout });
     lease.reportActivity?.();
 }
 
