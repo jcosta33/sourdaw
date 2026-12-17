@@ -131,39 +131,53 @@ function resolveSelectedTakeRegion(
     return fragment;
 }
 
-function overlapsWindow(clip: Clip, window?: { fromBeat: number; toBeat: number }): boolean {
+type CompingWindow = { fromBeat: number; toBeat: number };
+type CompingInput = Clip[] | { clips: Clip[]; window: CompingWindow };
+
+function normalizeCompingInput(input: CompingInput): { clips: Clip[]; window?: CompingWindow } {
+    return Array.isArray(input) ? { clips: input } : input;
+}
+
+function overlapsWindow(clip: Clip, window?: CompingWindow): boolean {
     return !window || (clip.startBeat < window.toBeat && clip.endBeat > window.fromBeat);
+}
+
+function projectOrdinaryClips(clips: Clip[], window?: CompingWindow): ResolvedClip[] {
+    const resolved: ResolvedClip[] = [];
+    for (const context of clips) {
+        if (!overlapsWindow(context, window)) {
+            continue;
+        }
+        resolved.push({
+            ...context,
+            regionStartBeat: context.startBeat,
+            regionEndBeat: context.endBeat,
+            // A start trim must not reset the loop's pass count (#4988).
+            sourceStartBeat: resolveLoopAnchoredStartBeat({
+                startBeat: context.startBeat,
+                loopOriginBeat: context.loopOriginBeat,
+                loopEnabled: context.loopEnabled ?? false,
+            }),
+        });
+    }
+    return resolved;
+}
+
+function filterResolvedWindow(resolved: ResolvedClip[], window?: CompingWindow): ResolvedClip[] {
+    return window ? resolved.filter((clip) => overlapsWindow(clip, window)) : resolved;
 }
 
 /** Private value projection used while materializing a prefix's source owners. */
 export function resolveCompingProgramme(
     trackId: string,
-    input: Clip[] | { clips: Clip[]; window: { fromBeat: number; toBeat: number } },
+    input: CompingInput,
     laneState: TakeLaneStoreState | null,
     timeline: TempoTimeline
 ): ResolvedClip[] {
-    const clips = Array.isArray(input) ? input : input.clips;
-    const window = Array.isArray(input) ? undefined : input.window;
+    const { clips, window } = normalizeCompingInput(input);
     const lane = laneState?.lanes.find((candidate) => candidate.trackId === trackId);
     if (!lane || (lane.activeCompRegions.length === 0 && !lane.baseGapAudioSources?.length)) {
-        const resolved: ResolvedClip[] = [];
-        for (const context of clips) {
-            if (!overlapsWindow(context, window)) {
-                continue;
-            }
-            resolved.push({
-                ...context,
-                regionStartBeat: context.startBeat,
-                regionEndBeat: context.endBeat,
-                // A start trim must not reset the loop's pass count (#4988).
-                sourceStartBeat: resolveLoopAnchoredStartBeat({
-                    startBeat: context.startBeat,
-                    loopOriginBeat: context.loopOriginBeat,
-                    loopEnabled: context.loopEnabled ?? false,
-                }),
-            });
-        }
-        return resolved;
+        return projectOrdinaryClips(clips, window);
     }
 
     const resolved: ResolvedClip[] = [];
@@ -196,5 +210,5 @@ export function resolveCompingProgramme(
     }
 
     resolved.sort((alpha, buffer) => alpha.startBeat - buffer.startBeat);
-    return window ? resolved.filter((clip) => overlapsWindow(clip, window)) : resolved;
+    return filterResolvedWindow(resolved, window);
 }
