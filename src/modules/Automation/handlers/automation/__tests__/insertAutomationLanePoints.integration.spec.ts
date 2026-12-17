@@ -357,10 +357,14 @@ describe('local automation lane insertion', () => {
         removeCrdtDoc('root');
     });
 
-    it.each(['channel', 'engineMode'] as const)(
-        'refuses new %s points and strokes without changing a saved lane, while Grinder Gain remains editable',
-        async (parameterId) => {
-            const deviceId = 'grinder-1';
+    it.each([
+        ['grinder', 'channel'],
+        ['grinder', 'engineMode'],
+        ['crust', 'truePeak'],
+    ] as const)(
+        'refuses new %s %s points and strokes without changing a saved lane, while Gain remains editable',
+        async (deviceType, parameterId) => {
+            const deviceId = `${deviceType}-1`;
             const oldPoints: AutomationPoint[] = [
                 { id: 'saved-start', beat: 0, value: 0.25, curve: 'linear', tension: 0 },
                 { id: 'saved-end', beat: 8, value: 0.75, curve: 'linear', tension: 0 },
@@ -373,8 +377,8 @@ describe('local automation lane insertion', () => {
                     devices: [
                         {
                             id: deviceId,
-                            name: 'Grinder',
-                            type: 'grinder',
+                            name: deviceType,
+                            type: deviceType,
                             bypassed: false,
                             parameterValues: { channel: 0, engineMode: 0, gain: 1 },
                         },

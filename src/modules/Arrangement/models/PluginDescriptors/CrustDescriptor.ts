@@ -5,7 +5,7 @@
  * module. Models must not cross module boundaries; duplication is intentional.
  */
 
-import { type PluginDescriptor, type PluginParamDef } from '../DeviceParameterTypes';
+import { type DeviceParameter, type PluginDescriptor, type PluginParamDef } from '../DeviceParameterTypes';
 
 import { applySingleDescriptorGuidance, descriptorGuidance, parameterGuidance } from './DescriptorGuidance';
 import { NO_SOURCE_SPECIFIC_MODULATION, effectGuidance } from './GuidanceProfiles';
@@ -71,20 +71,27 @@ const CRUST_DESCRIPTOR_DATA: PluginDescriptor = {
     hasCustomUI: true,
     // The panel's format choice is not automatable; semantic Undo still needs its absent-field default.
     undeclaredParameterDefaults: { outputBitDepth: 24 },
-    parameters: CRUST_PARAMS.map((param) => ({
-        id: param.id,
-        deviceId: 'crust',
-        name: param.label,
-        type: param.step === 1 ? 'int' : 'float',
-        value: param.default,
-        defaultValue: param.default,
-        minValue: param.min,
-        maxValue: param.max,
-        legalSet: param.legalSet,
-        unit: param.unit,
-        automatable: true,
-        hasAutomation: false,
-    })),
+    parameters: CRUST_PARAMS.map((param) => {
+        const parameter: DeviceParameter = {
+            id: param.id,
+            deviceId: 'crust',
+            name: param.label,
+            type: param.step === 1 ? 'int' : 'float',
+            value: param.default,
+            defaultValue: param.default,
+            minValue: param.min,
+            maxValue: param.max,
+            legalSet: param.legalSet,
+            unit: param.unit,
+            automatable: param.id !== 'truePeak',
+            hasAutomation: false,
+        };
+        if (param.id === 'truePeak') {
+            parameter.automationUnavailableReason =
+                'Changing Crust True Peak can change its processing latency, and Sourdaw cannot align this automation yet.';
+        }
+        return parameter;
+    }),
 };
 
 const noExternalModulation = NO_SOURCE_SPECIFIC_MODULATION;
