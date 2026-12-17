@@ -34,7 +34,11 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     gainEnvelopeStore: { value: null },
 }));
 vi.mock('#/modules/Arrangement/useCases', () => ({
-    resolveClipsWithComping: (_id: string, clips: unknown[]) => clips,
+    resolveClipsWithComping: (
+        _id: string,
+        clips: { startBeat: number; endBeat: number }[],
+        window?: { fromBeat: number; toBeat: number }
+    ) => (window ? clips.filter((clip) => clip.startBeat < window.toBeat && clip.endBeat > window.fromBeat) : clips),
 }));
 vi.mock('#/modules/MIDI/stores', () => ({
     midiStore: {
