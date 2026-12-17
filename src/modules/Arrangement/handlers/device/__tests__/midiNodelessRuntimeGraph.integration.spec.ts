@@ -459,7 +459,9 @@ describe('Fermenter sparse project controls with a Yeast device', () => {
         });
         const strip = readAudioEngine().getTrackStrip(track.id);
         const node = strip?.deviceNodes[0];
-        if (!strip || !node) throw new Error('Expected the initialized Fermenter runtime node');
+        if (!strip || !node) {
+            throw new Error('Expected the initialized Fermenter runtime node');
+        }
         const initialIds = node.parameterIds;
         expect(initialIds).toEqual(runtimeGraphTopology.createWebAudioNode(track).devices[0]?.parameterIds);
         // The browser receipt exercises the real preset writer. This controlled
@@ -506,7 +508,9 @@ describe('Fermenter sparse project controls with a Yeast device', () => {
             application: 'applied',
         });
         const node = readAudioEngine().getTrackStrip(track.id)?.deviceNodes[0];
-        if (!node) throw new Error('Expected the initialized Fermenter runtime node');
+        if (!node) {
+            throw new Error('Expected the initialized Fermenter runtime node');
+        }
         node.parameterIds = ['foreign-parameter'];
         const failure: unknown = await executeAppAction({
             type: 'addDevice',
@@ -519,7 +523,7 @@ describe('Fermenter sparse project controls with a Yeast device', () => {
         );
         expect(failure).toMatchObject({ name: 'AppActionCommittedError' });
         if (!(failure instanceof Error) || !(failure.cause instanceof AggregateError)) {
-            throw new Error('Expected an aggregate post-commit failure');
+            throw new TypeError('Expected an aggregate post-commit failure');
         }
         expect(failure.cause.errors).toEqual(
             expect.arrayContaining([
