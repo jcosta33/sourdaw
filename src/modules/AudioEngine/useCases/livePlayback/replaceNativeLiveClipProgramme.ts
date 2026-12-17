@@ -78,11 +78,11 @@ function refuseReplacement(dropped: readonly LiveGraphProgrammeExclusion[]): voi
     );
 }
 
-export async function replaceNativeLiveClipProgramme(loopRegion: LoopSeconds | null): Promise<void> {
+export async function replaceNativeLiveClipProgramme(loopRegion: LoopSeconds | null): Promise<boolean> {
     const backend = nativeLiveGraphSession.backend;
     const source = nativeLiveGraphSession.clipProgrammeSource;
     if (!backend || !source || source.scheduledStripIds.size === 0) {
-        return;
+        return false;
     }
     const programme = readLiveGraphProgramme({
         stripTracks: source.stripTracks,
@@ -97,7 +97,7 @@ export async function replaceNativeLiveClipProgramme(loopRegion: LoopSeconds | n
     const dropped = newlyDroppedForCapacity(source, programme.exclusions);
     if (dropped.length > 0) {
         refuseReplacement(dropped);
-        return;
+        return false;
     }
     // The re-read drops what session start would drop (it is the same
     // producer), so the clips it cannot carry are absent from the batch; say so
@@ -113,13 +113,16 @@ export async function replaceNativeLiveClipProgramme(loopRegion: LoopSeconds | n
         logger.warn('[nativeLiveGraph] clip re-placement for the new loop region did not apply', {
             reason: result.reason,
         });
-        return;
+        return false;
     }
     if (nativeLiveGraphSession.clipProgrammeSource === source) {
         nativeLiveGraphSession.clipProgrammeSource = {
             ...source,
+            flatTempoBpm: source.flatTempoBpm === programme.flatTempoBpm ? source.flatTempoBpm : null,
             installedClipCounts: installedClipCounts(commands),
             capacityExcludedClipIds: capacityExcludedClipIds(programme.exclusions),
         };
+        return true;
     }
+    return false;
 }

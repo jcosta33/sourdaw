@@ -373,6 +373,26 @@ describe('committed audio clip moves during native play', () => {
             expect(nativeLiveGraphSession.clipProgrammeSource).toBe(beforeTempoMove);
 
             transportStore.set({ ...currentTransport, tempo: 120 });
+            const delayedMaps = Promise.withResolvers<unknown>();
+            mocks.setEngineTransportMaps.mockReturnValueOnce(delayedMaps.promise);
+            mocks.setEngineTransportMaps.mockResolvedValueOnce({ outcome: 'declined', reason: 'test refusal' });
+            const changedMaps = mapsWith(LOOP);
+            changedMaps.tempo = [{ startSeconds: 0, beatsPerMinute: 130 }];
+            const changedMapWrite = updateNativeLiveGraphSessionTransportMaps({ transportMaps: changedMaps });
+            await Promise.resolve();
+            expect(
+                await executeAppActionBatch(
+                    [{ type: 'moveClip', payload: { clipId: 'moving', trackId: 'target', startBeat: 10 } }],
+                    { source: 'manual', requireCompensation: true }
+                )
+            ).toMatchObject({ status: 'committed' });
+            const revertedMapWrite = updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) });
+            delayedMaps.resolve(appliedMaps(true));
+            await changedMapWrite;
+            await revertedMapWrite;
+            await nativeLiveGraphSession.pending;
+            expect(applied).toEqual([]);
+            expect(nativeLiveGraphSession.clipProgrammeSource.flatTempoBpm).toBeNull();
             clearUndoHistory();
             const left = audioClip('source', 0, 4, 'left');
             const middle = audioClip('source', 0, 4, 'middle');

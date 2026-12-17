@@ -15,6 +15,7 @@ export function clipProgrammeSource(input: {
     session: Readonly<{ sampleRate: number; transportMaps: EngineTransportMaps }>;
     rebound: Readonly<{ commands: readonly AudioGraphCommand[] }>;
     exclusions: readonly LiveGraphProgrammeExclusion[];
+    projectedFlatTempoBpm?: number;
 }): NativeClipProgrammeSource {
     const scheduledStripIds = new Set(
         input.rebound.commands.flatMap((command) =>
@@ -27,8 +28,10 @@ export function clipProgrammeSource(input: {
         scheduledStripIds,
         installedClipCounts: installedClipCounts(input.rebound.commands),
         flatTempoBpm:
-            input.session.transportMaps.tempo.length === 1 && input.session.transportMaps.tempo[0]?.startSeconds === 0
-                ? input.session.transportMaps.tempo[0].beatsPerMinute
+            input.session.transportMaps.tempo.length === 1 &&
+            input.session.transportMaps.tempo[0]?.startSeconds === 0 &&
+            input.session.transportMaps.tempo[0].beatsPerMinute === input.projectedFlatTempoBpm
+                ? input.projectedFlatTempoBpm
                 : null,
         capacityExcludedClipIds: capacityExcludedClipIds(input.exclusions),
     };
