@@ -647,7 +647,7 @@ describe('ProofChamberProcessor process paths', () => {
         const proc = await loadProcessor();
         send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
         resetRecording();
-        const input = new Array<Float32Array>(2);
+        const input: Float32Array[] = [];
         input[1] = new Float32Array(FRAMES).fill(0.5);
         proc.process([input], [stereo(FRAMES, 0)]);
         expect(processCalls).toEqual([]);
