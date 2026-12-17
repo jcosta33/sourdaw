@@ -1,5 +1,5 @@
 import { test, expect } from './e2eTest';
-import { launch_new_project, open_browser_instrument, setupWorkspace } from './e2eUtils';
+import { launch_new_project, open_browser_instrument, PREFERENCES_STORAGE_KEY, setupWorkspace } from './e2eUtils';
 
 async function openFermenter(page: import('@playwright/test').Page): Promise<void> {
     const search = page.getByTestId('browser-search');
@@ -18,9 +18,47 @@ async function openFermenter(page: import('@playwright/test').Page): Promise<voi
     await expect(page.getByRole('button', { name: /Close Fermenter/i }).first()).toBeVisible({ timeout: 15_000 });
 }
 
+async function expectFullyPainted(locator: import('@playwright/test').Locator): Promise<void> {
+    await expect
+        .poll(() =>
+            locator.evaluate((element) => {
+                const rect = element.getBoundingClientRect();
+                let left = 0;
+                let top = 0;
+                let right = window.innerWidth;
+                let bottom = window.innerHeight;
+                for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+                    const style = getComputedStyle(parent);
+                    const bounds = parent.getBoundingClientRect();
+                    if (/(auto|scroll|hidden|clip)/.test(style.overflowX)) {
+                        left = Math.max(left, bounds.left + parent.clientLeft);
+                        right = Math.min(right, bounds.left + parent.clientLeft + parent.clientWidth);
+                    }
+                    if (/(auto|scroll|hidden|clip)/.test(style.overflowY)) {
+                        top = Math.max(top, bounds.top + parent.clientTop);
+                        bottom = Math.min(bottom, bounds.top + parent.clientTop + parent.clientHeight);
+                    }
+                }
+                return (
+                    rect.width > 0 &&
+                    rect.height > 0 &&
+                    rect.left >= left - 1 &&
+                    rect.right <= right + 1 &&
+                    rect.top >= top - 1 &&
+                    rect.bottom <= bottom + 1
+                );
+            })
+        )
+        .toBe(true);
+}
+
 test.describe('Fermenter panel deep — knobs, macros', () => {
-    test.beforeEach(async ({ page }) => {
-        await setupWorkspace(page);
+    test.beforeEach(async ({ page }, testInfo) => {
+        await setupWorkspace(page, {
+            localStorage: testInfo.title.includes('workspace paints')
+                ? [{ name: PREFERENCES_STORAGE_KEY, value: JSON.stringify({ json: { theme: 'light' } }) }]
+                : [],
+        });
         await launch_new_project(page);
     });
 
@@ -164,6 +202,82 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
         expect(narrow[0].bottom).toBeLessThanOrEqual(narrow[1].top);
         expect(narrow[1].bottom).toBeLessThanOrEqual(narrow[2].top);
     });
+
+    for (const viewport of [
+        { width: 1280, height: 800 },
+        { width: 1680, height: 1020 },
+    ]) {
+        for (const preset of ['Init', 'Breadstick Pluck']) {
+            test(`Fermenter workspace paints key controls at ${viewport.width} with ${preset}`, async ({ page }) => {
+                await page.setViewportSize(viewport);
+                await openFermenter(page);
+                await expect(page.locator('html')).toHaveClass(/light/);
+                const dialog = page.getByRole('dialog', { name: 'Fermenter', exact: true });
+                const editor = dialog.getByRole('region', { name: 'Fermenter editor controls', exact: true });
+                const inspector = dialog.getByRole('region', { name: 'Fermenter inspector', exact: true });
+                const macros = dialog.getByRole('complementary', { name: 'Macro rig', exact: true });
+                if (preset !== 'Init') {
+                    await dialog.getByRole('textbox', { name: 'Search presets', exact: true }).fill(preset);
+                    await dialog.getByRole('button', { name: preset, exact: true }).click();
+                }
+                await expect(
+                    dialog.getByRole('group', { name: 'Current patch', exact: true }).locator('[title]').first()
+                ).toHaveAttribute('title', preset);
+                // Establish initial paint before focus is allowed to scroll the editor.
+                await expect.poll(() => editor.evaluate((element) => element.scrollTop)).toBe(0);
+                const add = macros.getByRole('button', { name: 'Add target', exact: true });
+                await expectFullyPainted(add);
+                expect(
+                    await add.evaluate((element) => parseFloat(getComputedStyle(element).fontSize))
+                ).toBeGreaterThanOrEqual(11);
+                const output = inspector
+                    .getByRole('heading', { name: 'Output', exact: true })
+                    .locator('..')
+                    .locator('..');
+                const trace = output.locator('canvas').last();
+                await expectFullyPainted(trace);
+                await expect
+                    .poll(() =>
+                        trace.evaluate((canvas) => {
+                            const inspector = canvas.closest('[aria-label="Fermenter inspector"]');
+                            return inspector ? canvas.getBoundingClientRect().width / inspector.clientWidth : 0;
+                        })
+                    )
+                    .toBeGreaterThanOrEqual(0.85);
+                for (const name of ['Brightness', 'Motion']) {
+                    await expectFullyPainted(macros.getByRole('slider', { name, exact: true }));
+                }
+
+                await dialog.getByLabel('Resize Fermenter width', { exact: true }).press('Home');
+                await dialog.getByLabel('Resize Fermenter height', { exact: true }).press('Home');
+                await expect
+                    .poll(() =>
+                        dialog.evaluate((element) => {
+                            const { width, height } = element.getBoundingClientRect();
+                            return [Math.round(width), Math.round(height)];
+                        })
+                    )
+                    .toEqual([320, 160]);
+                await expect(dialog.getByLabel('Resize Fermenter height', { exact: true })).toBeFocused();
+                expect(
+                    await editor.evaluate((element) => element.scrollWidth - element.clientWidth)
+                ).toBeLessThanOrEqual(1);
+                await add.focus();
+                await expect(add).toBeFocused();
+                await expectFullyPainted(add);
+                await add.press('Enter');
+                await expect(macros.getByRole('combobox', { name: 'Target 2', exact: true })).toBeAttached();
+                await expect(add).toBeFocused();
+                const brightness = macros.getByRole('slider', { name: 'Brightness', exact: true });
+                await brightness.focus();
+                await brightness.press('Home');
+                await brightness.press('ArrowUp');
+                await expect(brightness).toHaveAttribute('aria-valuenow', '0.01');
+                await expect(brightness).toBeFocused();
+                await expectFullyPainted(brightness);
+            });
+        }
+    }
 
     test('Fermenter panel close button hides the panel', async ({ page }) => {
         await openFermenter(page);
