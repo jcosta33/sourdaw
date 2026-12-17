@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 
+import { closeLevainPort } from '#/infra/audioWorklet/levainPortLifetime';
 import { LEVAIN_SAMPLE_CHUNK_FLOATS, LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT } from '#/infra/audioWorklet/levainSampleChunk';
 import { LEVAIN_ZONE_TABLE_CHUNK_ENTRIES } from '#/infra/audioWorklet/levainZoneTableChunk';
 
@@ -1078,26 +1079,33 @@ describe('loadInstrumentFromManifest', () => {
                 expect(tally.peak).toBe(LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT);
             }, 5000);
 
-            it("hands back an aborted load's credits at once when its port is closed", async () => {
+            it('holds credits after an abort post throws until the owner closes the port', async () => {
                 const closed = makePort({ chunkAnswers: 'never', abortPostThrows: true });
+                closed.close = vi.fn();
                 const waiting = makePort({ chunkAnswers: 'now' });
                 stubManyChunks();
                 const controller = new AbortController();
                 const first = loadChunkBank(closed, 'closed-a', controller.signal);
                 void first.catch(() => {});
-                await vi.waitFor(() => {
-                    expect(chunkCount(closed)).toBe(LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT);
-                });
-                const second = loadChunkBank(waiting, 'closed-b');
-                await vi.waitFor(() => {
-                    expect(postedTypes(waiting)).toContain('beginSample');
-                });
-
-                controller.abort();
-
-                await expect(first).rejects.toMatchObject({ name: 'AbortError' });
-                await second;
-                expect(chunkCount(waiting)).toBe(8);
+                let second: Promise<unknown> | undefined;
+                try {
+                    await vi.waitFor(() => expect(chunkCount(closed)).toBe(LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT));
+                    second = loadChunkBank(waiting, 'closed-b');
+                    void second.catch(() => {});
+                    await vi.waitFor(() => expect(postedTypes(waiting)).toContain('beginSample'));
+                    controller.abort();
+                    await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+                    expect(chunkCount(waiting)).toBe(0);
+                    expect(postedTypes(closed)).not.toContain('releaseRetiredBank');
+                    closeLevainPort(closed);
+                    await vi.waitFor(() => expect(chunkCount(waiting)).toBe(8));
+                    await second;
+                } finally {
+                    controller.abort();
+                    closed.emit({ type: 'disposed' });
+                    waiting.emit({ type: 'disposed' });
+                    await Promise.allSettled([first, ...(second ? [second] : [])]);
+                }
             }, 5000);
 
             it('passes on a credit granted to a waiter in the turn the waiter is aborted', async () => {
@@ -1347,6 +1355,78 @@ describe('loadInstrumentFromManifest', () => {
                 await expect(pending).rejects.toThrow(/does not fit/);
                 expect(postedTypes(port)).not.toContain('sealSample');
             }, 2000);
+
+            it('returns only the credit for a chunk whose post throws', async () => {
+                stubManyChunks();
+                const holder = makePort({ chunkAnswers: 'never', manualRelease: true });
+                holder.close = vi.fn();
+                const forward = holder.postMessage.getMockImplementation();
+                if (!forward) {
+                    throw new Error('Expected fake post implementation');
+                }
+                let attempts = 0;
+                holder.postMessage.mockImplementation((message: unknown) => {
+                    if (
+                        isRecord(message) &&
+                        message.type === 'sampleChunk' &&
+                        ++attempts === LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT
+                    ) {
+                        throw new Error('chunk post failed');
+                    }
+                    return forward(message);
+                });
+                const first = loadChunkBank(holder, 'throw-holder');
+                void first.catch(() => {});
+                const waiter = makePort({ chunkAnswers: 'never' });
+                const controller = new AbortController();
+                let second: Promise<unknown> | undefined;
+                try {
+                    await expect(first).rejects.toThrow('chunk post failed');
+                    second = loadChunkBank(waiter, 'throw-waiter', controller.signal);
+                    void second.catch(() => {});
+                    await vi.waitFor(() => expect(chunkCount(waiter)).toBe(1));
+                    expect(chunkCount(waiter)).toBe(1);
+                    closeLevainPort(holder);
+                    await vi.waitFor(() => expect(chunkCount(waiter)).toBe(LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT));
+                } finally {
+                    controller.abort();
+                    holder.emit({ type: 'disposed' });
+                    waiter.emit({ type: 'disposed' });
+                    await Promise.allSettled([first, ...(second ? [second] : [])]);
+                }
+            }, 5000);
+
+            it('returns all held upload credits when the owner closes a silent port', async () => {
+                stubManyChunks();
+                const holder = makePort({ chunkAnswers: 'never', silenceAbortReply: true, manualRelease: true });
+                holder.close = vi.fn();
+                const successor = makePort({ chunkAnswers: 'later' });
+                const controller = new AbortController();
+                const first = loadChunkBank(holder, 'closed-holder', controller.signal);
+                void first.catch(() => {});
+                let second: Promise<unknown> | undefined;
+                try {
+                    await vi.waitFor(() => expect(chunkCount(holder)).toBe(LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT));
+                    second = loadChunkBank(successor, 'closed-successor');
+                    void second.catch(() => {});
+                    await vi.waitFor(() => expect(postedTypes(successor)).toContain('beginSample'));
+                    expect(chunkCount(successor)).toBe(0);
+
+                    controller.abort();
+                    await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+                    expect(chunkCount(successor)).toBe(0);
+                    closeLevainPort(holder);
+
+                    await vi.waitFor(() => expect(chunkCount(successor)).toBe(8));
+                    await second;
+                    expect(holder.close).toHaveBeenCalledTimes(1);
+                    expect(successor.peakUnacknowledgedChunks()).toBe(LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT);
+                } finally {
+                    holder.emit({ type: 'disposed' });
+                    successor.emit({ type: 'disposed' });
+                    await Promise.allSettled([first, ...(second ? [second] : [])]);
+                }
+            }, 5000);
 
             it('holds stale queued chunks after the first refusal until the ordered release fence', async () => {
                 const tally: ChunkTally = { unanswered: 0, peak: 0 };
@@ -1820,6 +1900,38 @@ describe('loadInstrumentFromManifest', () => {
             })
         ).rejects.toThrow('zone map rejected');
         expect(decodedBankResource.getDiagnostics().activeLeases).toBe(0);
+    });
+
+    it('rejects a pending commit and its queued successor when the owner closes the port', async () => {
+        const port = makePort({ autoComplete: false });
+        port.close = vi.fn();
+        const load = (): Promise<unknown> =>
+            loadInstrumentFromManifest({
+                manifestUrl: '/m.json',
+                buildZoneTables,
+                basePath: '/base',
+                expectedInstrumentId: 'violin-1',
+                nodePort: port,
+            });
+        const first = load();
+        void first.catch(() => {});
+        let second: Promise<unknown> | undefined;
+        try {
+            await vi.waitFor(() => expect(postedTypes(port)).toContain('commitSampleBank'));
+            second = load();
+            void second.catch(() => {});
+            await vi.waitFor(() => expect(decodedBankResource.getDiagnostics().activeLeases).toBe(2));
+            expect(postedTypes(port).filter((type) => type === 'beginSampleBank')).toHaveLength(1);
+            closeLevainPort(port);
+            await expect(first).rejects.toThrow('Levain processor ended during sample-bank loading: port closed');
+            await expect(second).rejects.toThrow('Levain processor ended during sample-bank loading: port closed');
+            const count = port.postMessage.mock.calls.length;
+            await expect(load()).rejects.toThrow('Levain processor ended during sample-bank loading: port closed');
+            expect(port.postMessage).toHaveBeenCalledTimes(count);
+        } finally {
+            port.emit({ type: 'disposed' });
+            await Promise.allSettled([first, ...(second ? [second] : [])]);
+        }
     });
 
     it('does not resolve before the worklet acknowledges the committed bank', async () => {
