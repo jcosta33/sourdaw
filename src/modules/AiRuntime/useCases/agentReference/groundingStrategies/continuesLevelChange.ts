@@ -7,7 +7,8 @@ import { type ActionPromptScope, type PromptClause } from './promptScope';
 
 /**
  * Whether the clause continues a level the scope before it states in percent onto another track:
- * "Drums to 60%" after "set Vocals volume to 75%". The reference must be a track's whole name, so a
+ * "Drums to 60%" after "set Vocals volume to 75%", or "60% on Drums" after "set the volume to 75% on
+ * Vocals". The reference must be a track's whole name, so a
  * device's level ("Reverb to 30%") is never read as another track's fader.
  */
 function isPercentLevelContinuationClause(
@@ -18,10 +19,17 @@ function isPercentLevelContinuationClause(
     if (previousScope === undefined || !/\d%/u.test(previousScope.masked)) {
         return false;
     }
-    const continuation = new RegExp(
-        String.raw`^(\s*(?:(?:the|a|an)\s+)?)(${PROJECT_REFERENCE_MASK_GLYPH}+)\s+(?:at|to)\s+(?:\d+(?:\.\d+)?|\.\d+)\s*%\s*$`,
+    const percent = String.raw`(?:\d+(?:\.\d+)?|\.\d+)\s*%`;
+    const article = String.raw`(?:(?:the|a|an)\s+)?`;
+    const trackFirst = new RegExp(
+        String.raw`^(\s*${article})(${PROJECT_REFERENCE_MASK_GLYPH}+)\s+(?:at|to)\s+${percent}\s*$`,
         'iu'
     ).exec(clause.masked);
+    const figureFirst = new RegExp(
+        String.raw`^(\s*${percent}\s+on\s+${article})(${PROJECT_REFERENCE_MASK_GLYPH}+)\s*$`,
+        'iu'
+    ).exec(clause.masked);
+    const continuation = trackFirst ?? figureFirst;
     const [, lead, reference] = continuation ?? [];
     if (continuation === null || lead === undefined || reference === undefined) {
         return false;

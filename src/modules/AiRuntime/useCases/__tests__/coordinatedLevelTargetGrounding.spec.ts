@@ -426,6 +426,102 @@ describe('one level change stated for a coordinated list of named tracks', () =>
         expect(result.actions).not.toContainEqual(gainAction(drums.id, { gain: 0.75 }));
     });
 
+    describe('a level stated for each of two tracks in its own clause', () => {
+        const gainMismatch = (index: number) => ({
+            index,
+            name: 'setTrackGain',
+            reason: 'Provider value gain does not match the user request',
+        });
+        const ungrounded = (index: number) => ({
+            index,
+            name: 'setTrackGain',
+            reason: 'Provider action is not grounded in the user request',
+        });
+
+        it.each([
+            'set the volume to 75% on Vocals and 60% on Drums',
+            'set the volume to 75% on Vocals, 60% on Drums',
+            'set the volume to 75% on Vocals, 60% on the Drums',
+        ])('grounds each track its own percent figure for "%s"', (prompt) => {
+            const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })], prompt);
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual([
+                gainAction(vocals.id, { gain: 0.75 }),
+                gainAction(drums.id, { gain: 0.6 }),
+            ]);
+        });
+
+        it.each(['set the volume to 75% on Vocals, 60% on Drums', 'set the volume to 75% on Vocals and 60% on Drums'])(
+            'refuses the call carrying the other track\'s percent figure for "%s"',
+            (prompt) => {
+                const result = bridge([gainCall(vocals.id, { gain: 0.6 }), gainCall(drums.id, { gain: 0.75 })], prompt);
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([gainMismatch(0), gainMismatch(1)]);
+            }
+        );
+
+        it.each(['set the volume to 75% on Vocals, 60% on Drums', 'set the volume to 75% on Vocals and 60% on Drums'])(
+            'does not ground the Drums level the Vocals-only call leaves out for "%s"',
+            (prompt) => {
+                const result = bridge([gainCall(vocals.id, { gain: 0.75 })], prompt);
+
+                expect(result.actions).toEqual([]);
+            }
+        );
+
+        it.each(['set the volume to 75% on Vocals, Drums to 60%', 'set Vocals volume to 75%, Drums to 60%'])(
+            'keeps grounding the track-first percent continuation "%s"',
+            (prompt) => {
+                const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })], prompt);
+
+                expect(result.rejections).toEqual([]);
+                expect(result.actions).toEqual([
+                    gainAction(vocals.id, { gain: 0.75 }),
+                    gainAction(drums.id, { gain: 0.6 }),
+                ]);
+            }
+        );
+
+        // The figure-first decibel head "-6 dB on Vocals" is not yet a level clause (#7462), so this
+        // list grounds nothing, in either pairing: no level is bound to the wrong track.
+        it.each([
+            ['the stated pairing', -6, -3],
+            ['the swapped pairing', -3, -6],
+        ])(
+            'refuses the figure-first decibel list, binding no level to the wrong track, for %s',
+            (_name, vocalsDb, drumsDb) => {
+                const result = bridge(
+                    [gainCall(vocals.id, { gainDb: vocalsDb }), gainCall(drums.id, { gainDb: drumsDb })],
+                    'set the volume to -6 dB on Vocals, Drums to -3 dB'
+                );
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+            }
+        );
+
+        it('does not ground the Drums level the Vocals-only call leaves out', () => {
+            const result = bridge(
+                [gainCall(vocals.id, { gainDb: -6 })],
+                'set the volume to -6 dB on Vocals, Drums to -3 dB'
+            );
+
+            expect(result.actions).toEqual([]);
+        });
+
+        it('refuses the decibel figure-first continuation rather than bind a figure to the wrong track', () => {
+            const prompt = 'set the volume to -6 dB on Vocals and -3 dB on Drums';
+            const swapped = bridge([gainCall(vocals.id, { gainDb: -3 }), gainCall(drums.id, { gainDb: -6 })], prompt);
+            const correct = bridge([gainCall(vocals.id, { gainDb: -6 }), gainCall(drums.id, { gainDb: -3 })], prompt);
+
+            expect(swapped.actions).not.toContainEqual(gainAction(vocals.id, { gainDb: -3 }));
+            expect(swapped.actions).not.toContainEqual(gainAction(drums.id, { gainDb: -6 }));
+            expect(correct.actions).toEqual([]);
+        });
+    });
+
     it('grounds the list through a compiled command list', () => {
         const prompt = 'turn the Drums and the Bass down 3 dB';
         const result = bridgeCompiledGainList(prompt, [drums, bass]);

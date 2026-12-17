@@ -3,6 +3,7 @@ import { blankRanges } from '../blankRanges';
 
 import { bindDecibelFiguresToReferences, type PromptReferenceSpan } from './bindDecibelFiguresToReferences';
 import { findPromptNumbers } from './findPromptNumbers';
+import { getAnchorClause } from './getAnchorClause';
 import { type AnchorTargetRules, getAnchorReferences } from './getAnchorReferences';
 import { type ActionPromptScope } from './promptScope';
 
@@ -12,6 +13,8 @@ import { type ActionPromptScope } from './promptScope';
  * Drums to 60%"), so the anchor keeps every figure up to the end of the one clause naming it and loses
  * the later clauses' figures. An earlier clause's figure stays in the scope: the value reading binds
  * the figure after the last connector, which is then the anchor clause's own ("to 60%" for Drums).
+ * A continuation stating its figure before its track ("60% on Drums") has no connector of its own, so
+ * the earlier clauses' figures go too and the anchor reads that one.
  * Otherwise a figure binds to the nearest track named before it.
  */
 function getAnchorNumbers<Figure extends { index: number }>(
@@ -24,19 +27,27 @@ function getAnchorNumbers<Figure extends { index: number }>(
             bindDecibelFiguresToReferences(actionScope.text, anchored.references, numbers).get(anchored.anchorId) ?? []
         );
     }
-    const starts = [0, ...actionScope.continuationStarts];
-    const clauses = starts.map((start, index) => ({ start, end: starts[index + 1] ?? actionScope.text.length }));
-    const anchorClauses = clauses.filter((clause) =>
-        anchored.references.some(
-            (reference) =>
-                reference.id === anchored.anchorId && reference.start >= clause.start && reference.end <= clause.end
-        )
-    );
-    const anchorClause = anchorClauses[0];
-    if (anchorClauses.length !== 1 || anchorClause === undefined) {
+    const anchorClause = getAnchorClause(actionScope, anchored);
+    if (anchorClause === undefined) {
         return [];
     }
-    return numbers.filter((number) => number.index < anchorClause.end);
+    const upToClauseEnd = numbers.filter((number) => number.index < anchorClause.end);
+    if (anchorClause.start === 0) {
+        return upToClauseEnd;
+    }
+    const anchorReferenceStart = anchored.references
+        .filter(
+            (reference) =>
+                reference.id === anchored.anchorId &&
+                reference.start >= anchorClause.start &&
+                reference.end <= anchorClause.end
+        )
+        .reduce((first, reference) => Math.min(first, reference.start), anchorClause.end);
+    const firstClauseFigure = upToClauseEnd.find((number) => number.index >= anchorClause.start);
+    const isFigureFirstContinuation = firstClauseFigure !== undefined && firstClauseFigure.index < anchorReferenceStart;
+    return isFigureFirstContinuation
+        ? upToClauseEnd.filter((number) => number.index >= anchorClause.start)
+        : upToClauseEnd;
 }
 
 /**
