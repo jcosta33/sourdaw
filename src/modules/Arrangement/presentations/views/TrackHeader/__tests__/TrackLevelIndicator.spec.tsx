@@ -13,6 +13,18 @@ import { TrackLevelIndicator } from '../TrackLevelIndicator';
 
 const fillStyleLog = vi.hoisted(() => [] as string[]);
 
+const intersection = (target: Element, isIntersecting: boolean): IntersectionObserverEntry => ({
+    target,
+    isIntersecting,
+    intersectionRatio: isIntersecting ? 1 : 0,
+    boundingClientRect: new DOMRect(),
+    intersectionRect: new DOMRect(),
+    rootBounds: null,
+    time: 0,
+});
+
+type NotifyIntersections = (entries: IntersectionObserverEntry[]) => void;
+
 const makeAnalyser = (amplitude: number, fftSize = 1024): AnalyserNode => {
     return {
         fftSize,
@@ -54,6 +66,7 @@ describe('TrackLevelIndicator', () => {
         fillStyleLog.length = 0;
     });
     afterEach(() => {
+        vi.restoreAllMocks();
         vi.unstubAllGlobals();
         vi.useRealTimers();
     });
@@ -83,10 +96,10 @@ describe('TrackLevelIndicator', () => {
         installContextSpy(ctx);
         const analyser = makeAnalyser(0.05);
         vi.mocked(getTrackAnalyser).mockReturnValue(analyser);
-        let notify: IntersectionObserverCallback = () => {};
+        let notify: NotifyIntersections = () => {};
         const observed = new Set<Element>();
         class Observer {
-            constructor(callback: IntersectionObserverCallback) {
+            constructor(callback: NotifyIntersections) {
                 notify = callback;
             }
             observe(target: Element) {
@@ -108,12 +121,7 @@ describe('TrackLevelIndicator', () => {
             </>
         );
         const canvases = [...container.querySelectorAll('canvas')];
-        act(() =>
-            notify(
-                canvases.slice(0, 8).map((target) => ({ target, isIntersecting: true }) as IntersectionObserverEntry),
-                {} as IntersectionObserver
-            )
-        );
+        act(() => notify(canvases.slice(0, 8).map((target) => intersection(target, true))));
         vi.mocked(getTrackAnalyser).mockClear();
         vi.mocked(ctx.clearRect).mockClear();
         fireFrame();
@@ -124,17 +132,10 @@ describe('TrackLevelIndicator', () => {
             pending: vi.getTimerCount(),
         }).toEqual({ observed: 128, reads: 8, paints: 8, pending: 8 });
         act(() =>
-            notify(
-                [
-                    ...canvases
-                        .slice(0, 8)
-                        .map((target) => ({ target, isIntersecting: false }) as IntersectionObserverEntry),
-                    ...canvases
-                        .slice(8, 16)
-                        .map((target) => ({ target, isIntersecting: true }) as IntersectionObserverEntry),
-                ],
-                {} as IntersectionObserver
-            )
+            notify([
+                ...canvases.slice(0, 8).map((target) => intersection(target, false)),
+                ...canvases.slice(8, 16).map((target) => intersection(target, true)),
+            ])
         );
         vi.mocked(getTrackAnalyser).mockClear();
         fireFrame();
@@ -157,15 +158,14 @@ describe('TrackLevelIndicator', () => {
         unmount();
         expect(observed.size).toBe(0);
         expect(vi.getTimerCount()).toBe(0);
-        vi.restoreAllMocks();
     });
 
     it('discards a hidden peak and reads fresh signal when re-entering', () => {
         const ctx = makeCapturingContext();
         installContextSpy(ctx);
-        let notify: IntersectionObserverCallback = () => {};
+        let notify: NotifyIntersections = () => {};
         class Observer {
-            constructor(callback: IntersectionObserverCallback) {
+            constructor(callback: NotifyIntersections) {
                 notify = callback;
             }
             observe() {}
@@ -176,10 +176,7 @@ describe('TrackLevelIndicator', () => {
         vi.mocked(getTrackAnalyser).mockReturnValue(makeAnalyser(0.9));
         const { container, rerender, unmount } = render(<TrackLevelIndicator trackId="one" height={64} />);
         const canvas = container.querySelector('canvas')!;
-        const change = (isIntersecting: boolean) =>
-            act(() =>
-                notify([{ target: canvas, isIntersecting } as IntersectionObserverEntry], {} as IntersectionObserver)
-            );
+        const change = (isIntersecting: boolean) => act(() => notify([intersection(canvas, isIntersecting)]));
         change(true);
         expect(ctx.fill).toHaveBeenCalledTimes(1);
         change(false);
@@ -191,23 +188,11 @@ describe('TrackLevelIndicator', () => {
         rerender(<TrackLevelIndicator trackId="one" height={80} />);
         expect(vi.getTimerCount()).toBe(0);
         const resized = container.querySelector('canvas')!;
-        act(() =>
-            notify([{ target: canvas, isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver)
-        );
+        act(() => notify([intersection(canvas, true)]));
         expect(vi.getTimerCount()).toBe(0);
-        act(() =>
-            notify(
-                [
-                    { target: resized, isIntersecting: true } as IntersectionObserverEntry,
-                    { target: resized, isIntersecting: false } as IntersectionObserverEntry,
-                ],
-                {} as IntersectionObserver
-            )
-        );
+        act(() => notify([intersection(resized, true), intersection(resized, false)]));
         expect(vi.getTimerCount()).toBe(0);
-        act(() =>
-            notify([{ target: resized, isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver)
-        );
+        act(() => notify([intersection(resized, true)]));
         expect(vi.getTimerCount()).toBe(1);
         unmount();
         expect(vi.getTimerCount()).toBe(0);
