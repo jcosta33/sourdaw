@@ -6,7 +6,7 @@
  * module. Models must not cross module boundaries; duplication is intentional.
  */
 
-import { type PluginDescriptor, type PluginParamDef } from '../DeviceParameterTypes';
+import { type DeviceParameter, type PluginDescriptor, type PluginParamDef } from '../DeviceParameterTypes';
 
 import { BACTERIA_BANDS_PARAMETER_GUIDANCE } from './BacteriaDescriptorGuidanceBands';
 import { BACTERIA_EFFECTS_PARAMETER_GUIDANCE } from './BacteriaDescriptorGuidanceEffects';
@@ -138,7 +138,7 @@ const BACTERIA_DESCRIPTOR_DATA: PluginDescriptor = {
     hasCustomUI: true,
     parameters: BACTERIA_PARAMS.map((param) => {
         const changesLatency = param.id === 'crossoverMode' || param.id === 'bandCount';
-        return {
+        const parameter: DeviceParameter = {
             id: param.id,
             deviceId: 'bacteria',
             name: param.label,
@@ -150,14 +150,13 @@ const BACTERIA_DESCRIPTOR_DATA: PluginDescriptor = {
             unit: param.unit,
             scaling: param.scaling,
             automatable: !changesLatency,
-            ...(changesLatency
-                ? {
-                      automationUnavailableReason:
-                          'Changing Bacteria crossover mode or band count can change its processing latency, and Sourdaw cannot align this automation yet.',
-                  }
-                : {}),
             hasAutomation: false,
         };
+        if (changesLatency) {
+            parameter.automationUnavailableReason =
+                'Changing Bacteria crossover mode or band count can change its processing latency, and Sourdaw cannot align this automation yet.';
+        }
+        return parameter;
     }),
     // Each band's body (`bandN_convolutionIr`, one per possible band — see
     // `bandCount`) is a panel choice rather than a declared parameter. A band
