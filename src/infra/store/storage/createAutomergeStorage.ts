@@ -1,4 +1,3 @@
-import { runMetadataMutation, type MetadataMutation } from './runMetadataMutation';
 import { change, clone, getConflicts, type Doc } from '@automerge/automerge';
 
 import { logger } from '#/infra/logger/appLogger';
@@ -17,6 +16,7 @@ import {
 import { projectPendingFlush } from './projectPendingFlush';
 import { rebaseDurableFields } from './rebaseDurableFields';
 import { reconcileCrdtSlot, type CrdtEntityIdentityByField, type CrdtSlotPresence } from './reconcileCrdtSlot';
+import { runMetadataMutation, type MetadataMutation } from './runMetadataMutation';
 import { type StorageAdapter, type StorageHydrateOptions } from './types';
 
 type AutomergeStorageDocId = string;
