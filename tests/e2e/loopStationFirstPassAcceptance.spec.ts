@@ -683,55 +683,55 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
     await page.evaluate(async () => {
         const { executeAppAction }: typeof import('../../src/modules/Command/useCases') =
             await import('/src/modules/Command/useCases/index.ts');
-        void Promise.all([
-            import('/src/modules/Transport/useCases/index.ts') as Promise<
-                typeof import('../../src/modules/Transport/useCases')
-            >,
-            import('/src/modules/Transport/useCases/playheadScheduler/schedulerSession.ts') as Promise<
-                typeof import('../../src/modules/Transport/useCases/playheadScheduler/schedulerSession')
-            >,
-            import('/src/modules/AudioEngine/useCases/index.ts') as Promise<
-                typeof import('../../src/modules/AudioEngine/useCases')
-            >,
-        ])
-            .then(([{ getSchedulerTimingDiagnostics }, { schedulerSession }, { getAudioContext }]) => {
-                (window as WitnessWindow).__readTransportStartup = () => {
-                    const context = getAudioContext();
-                    const sink = 'sinkId' in context ? context.sinkId : undefined;
-                    const witness = (window as WitnessWindow).__firstPassWitness;
-                    const timing = getSchedulerTimingDiagnostics();
-                    let sinkCategory = 'unavailable';
-                    if (typeof sink === 'string') {
-                        sinkCategory = sink === '' ? 'default' : 'explicit device';
-                    } else if (typeof sink === 'object' && sink !== null && 'type' in sink && sink.type === 'none') {
-                        sinkCategory = 'silent';
-                    }
-                    return {
-                        context: {
-                            state: context.state,
-                            currentTime: context.currentTime,
-                            sink: sinkCategory,
+        const installTransportStartup = async (): Promise<void> => {
+            const [{ getSchedulerTimingDiagnostics }, { schedulerSession }, { getAudioContext }] = await Promise.all([
+                import('/src/modules/Transport/useCases/index.ts') as Promise<
+                    typeof import('../../src/modules/Transport/useCases')
+                >,
+                import('/src/modules/Transport/useCases/playheadScheduler/schedulerSession.ts') as Promise<
+                    typeof import('../../src/modules/Transport/useCases/playheadScheduler/schedulerSession')
+                >,
+                import('/src/modules/AudioEngine/useCases/index.ts') as Promise<
+                    typeof import('../../src/modules/AudioEngine/useCases')
+                >,
+            ]);
+            (window as WitnessWindow).__readTransportStartup = () => {
+                const context = getAudioContext();
+                const sink = 'sinkId' in context ? context.sinkId : undefined;
+                const witness = (window as WitnessWindow).__firstPassWitness;
+                const timing = getSchedulerTimingDiagnostics();
+                let sinkCategory = 'unavailable';
+                if (typeof sink === 'string') {
+                    sinkCategory = sink === '' ? 'default' : 'explicit device';
+                } else if (typeof sink === 'object' && sink !== null && 'type' in sink && sink.type === 'none') {
+                    sinkCategory = 'silent';
+                }
+                return {
+                    context: {
+                        state: context.state,
+                        currentTime: context.currentTime,
+                        sink: sinkCategory,
+                    },
+                    render: {
+                        primaryFrontier: witness?.outputFrames() ?? null,
+                        mirror: witness?.threeBeatStartupProgress?.() ?? null,
+                    },
+                    scheduler: {
+                        workerPresent: schedulerSession.worker !== null,
+                        generation: schedulerSession.generation,
+                        timing: {
+                            messagesReceived: timing.messagesReceived,
+                            lastSequence: timing.lastSequence,
+                            sequenceGaps: timing.sequenceGaps,
+                            ticksSettled: timing.ticksSettled,
+                            ticksSkippedInFlight: timing.ticksSkippedInFlight,
+                            ticksSkippedBehindOverrun: timing.ticksSkippedBehindOverrun,
                         },
-                        render: {
-                            primaryFrontier: witness?.outputFrames() ?? null,
-                            mirror: witness?.threeBeatStartupProgress?.() ?? null,
-                        },
-                        scheduler: {
-                            workerPresent: schedulerSession.worker !== null,
-                            generation: schedulerSession.generation,
-                            timing: {
-                                messagesReceived: timing.messagesReceived,
-                                lastSequence: timing.lastSequence,
-                                sequenceGaps: timing.sequenceGaps,
-                                ticksSettled: timing.ticksSettled,
-                                ticksSkippedInFlight: timing.ticksSkippedInFlight,
-                                ticksSkippedBehindOverrun: timing.ticksSkippedBehindOverrun,
-                            },
-                        },
-                    };
+                    },
                 };
-            })
-            .catch(() => {});
+            };
+        };
+        void installTransportStartup().catch(() => {});
         await executeAppAction({ type: 'setTimeSignature', payload: { numerator: 3, denominator: 4 } });
         await executeAppAction({ type: 'setTempo', payload: { bpm: 60 } });
     });
