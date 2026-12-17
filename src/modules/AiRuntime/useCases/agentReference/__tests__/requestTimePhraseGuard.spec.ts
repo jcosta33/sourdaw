@@ -120,6 +120,7 @@ const REMOVED_AT_BAR_NINE = { type: 'removeTimeSignatureChange', payload: { beat
 const SINGLE_POINT_FORMS = 'range takes only a bar position or a section or marker';
 const FIGURE = 'a figure or number word';
 const WORDS = 'a time phrase in words';
+const REPETITION = 'a repetition count';
 const RANGE_MISMATCH = 'Provider value range does not match the user request';
 const METER_CHANGE = 'addTimeSignatureChange';
 const METER_AT_BAR_NINE = { range: BAR_NINE, numerator: 3, denominator: 4 };
@@ -185,7 +186,7 @@ describe('the whole-request time-phrase guard', () => {
 
     it.each([
         [`${REMOVE}, make it 8 bars long`, unconsumed('8 bars', 'a count of bars')],
-        [`${REMOVE}, make it 3 times`, unconsumed('3', FIGURE)],
+        [`${REMOVE}, make it 3 times`, unconsumed('3 times', REPETITION)],
         [`${REMOVE}, make it 4/4`, unconsumed('4/4', FIGURE)],
     ])('refuses "%s", whose command clause resolves no action, as consumed by no command', (prompt, reason) => {
         const result = ground([{ name: REMOVAL, arguments: REMOVAL_AT_BAR_NINE }], prompt);
@@ -240,7 +241,7 @@ describe('the whole-request time-phrase guard', () => {
  */
 const UNCONSUMED_FIGURE_ROWS = [
     ['figure', `${REMOVE} after 16`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('16')],
-    ['figure', `${REMOVE}, 3 times`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('3')],
+    ['repetition', `${REMOVE}, 3 times`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('3 times', REPETITION)],
     ['clock', `${REMOVE} at 1:30`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('1:30')],
     ['clock', `${REMOVE} from 1:30 to 2:00`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('1:30 to 2:00')],
     ['clock', `${REMOVE} after 0:45.5`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('0:45.5')],
@@ -374,6 +375,98 @@ describe('a section or marker read with the ordinal before it', () => {
 
         expect(result.actions).toEqual([]);
         expect(result.rejections).toEqual([{ index: 0, name: REMOVAL, reason: RANGE_MISMATCH }]);
+    });
+});
+
+function cannotHonourTime(phrase: string, label: string): string {
+    return `The request states "${phrase}", ${label}, for a command that cannot honour a time`;
+}
+
+const MUTE_DRUMS: Call = { name: 'muteTrack', arguments: { trackId: 'track-drums', muted: true } };
+
+describe('a time phrase in the clause of a called command that declares no time phrases', () => {
+    it.each([
+        [`${REMOVE} and mute the Drums at bar 13`, 'bar 13', 'a bar position'],
+        [`${REMOVE} and mute the Drums for 2 seconds`, '2 seconds', 'a clock time'],
+        [`${REMOVE}, mute the Drums twice`, 'twice', 'a repetition count'],
+        [`${REMOVE} and mute the Drums 3 times`, '3 times', 'a repetition count'],
+    ])('refuses "%s", quoting "%s", and grounds neither call', (prompt, phrase, label) => {
+        const result = ground([{ name: REMOVAL, arguments: REMOVAL_AT_BAR_NINE }, MUTE_DRUMS], prompt);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: REMOVAL, reason: cannotHonourTime(phrase, label) }]);
+    });
+
+    it('still refuses a repetition of the meter change itself, quoting it', () => {
+        const result = ground(
+            [{ name: REMOVAL, arguments: { range: BAR_FIVE } }],
+            'remove the time signature change at bar 5 twice'
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([
+            { index: 0, name: REMOVAL, reason: removalCannotHonour('twice', 'a repetition count') },
+        ]);
+    });
+
+    it('grounds both commands when the other command states a figure of its own and no time', () => {
+        const result = ground(
+            [
+                { name: REMOVAL, arguments: REMOVAL_AT_BAR_NINE },
+                { name: 'setTrackGain', arguments: { trackId: 'track-drums', gainDb: -3 } },
+            ],
+            `${REMOVE} and set the Drums volume to -3 dB`
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions.map((action) => action.type)).toEqual([REMOVAL, 'setTrackGain']);
+    });
+});
+
+describe('a quoted time', () => {
+    it.each([
+        ['add a time signature change to 3/4 at bar 9 for "2 bars"', METER_CHANGE, METER_AT_BAR_NINE, '"2 bars"'],
+        ['remove the time signature change at "bar 9"', REMOVAL, REMOVAL_AT_BAR_NINE, '"bar 9"'],
+        [`${REMOVE} "twice"`, REMOVAL, REMOVAL_AT_BAR_NINE, '"twice"'],
+    ])('refuses "%s", quoting %s as the request wrote it', (prompt, name, args, phrase) => {
+        const result = ground([{ name, arguments: args }], prompt);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([
+            { index: 0, name, reason: cannotHonour(phrase, 'a quoted time', SINGLE_POINT_FORMS) },
+        ]);
+    });
+
+    it('refuses a quoted repetition wherever it stands, even as another command\'s name', () => {
+        const result = ground(
+            [
+                { name: REMOVAL, arguments: REMOVAL_AT_BAR_NINE },
+                { name: 'renameTrack', arguments: { trackId: 'track-keys', name: 'twice' } },
+            ],
+            `${REMOVE} and rename Keys to "twice"`
+        );
+
+        expect(result.rejections).toEqual([
+            { index: 0, name: REMOVAL, reason: cannotHonourTime('"twice"', 'a quoted time') },
+        ]);
+    });
+
+    it.each([
+        [`${REMOVE} and mute the "Take 2" track`, { trackId: 'track-take-2', muted: true }, 'muteTrack'],
+        [`${REMOVE} and rename Keys to "Take 2"`, { trackId: 'track-keys', name: 'Take 2' }, 'renameTrack'],
+        [`${REMOVE} and rename Keys to "Intro bar 1"`, { trackId: 'track-keys', name: 'Intro bar 1' }, 'renameTrack'],
+        [`${REMOVE} and rename Keys to "2 bars"`, { trackId: 'track-keys', name: '2 bars' }, 'renameTrack'],
+    ])('leaves a quoted name that no time position introduces to its command in "%s"', (prompt, args, name) => {
+        const result = ground(
+            [
+                { name: REMOVAL, arguments: REMOVAL_AT_BAR_NINE },
+                { name, arguments: args },
+            ],
+            prompt
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions.map((action) => action.type)).toEqual([REMOVAL, name]);
     });
 });
 

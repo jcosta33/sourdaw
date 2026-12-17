@@ -150,8 +150,8 @@ const TIMELESS_WORDING_ROWS = RANGE_COMMAND_REQUESTS.flatMap(([name, request, ar
 
 /** Words in the command's own clause that state a time or a figure, each with the refusal the guard gives it. */
 const TIME_STATING_WORDINGS: readonly (readonly [string, (request: string) => string, string])[] = [
-    ['"twice"', (request) => `${request} twice`, 'The request states "twice", a figure or number word'],
-    ['"once"', (request) => `${request} once`, 'The request states "once", a figure or number word'],
+    ['"twice"', (request) => `${request} twice`, 'The request states "twice", a repetition count'],
+    ['"once"', (request) => `${request} once`, 'The request states "once", a repetition count'],
     [
         '"at bar 12"',
         (request) => `${request} at bar 12`,
@@ -297,6 +297,36 @@ describe('a range read from its own command clause', () => {
             expect(result.actions).toEqual([action]);
         }
     );
+
+    it('reads the bar of a trailing clause the guard gives the command, in "add a time signature change to 3/4, at bar 9"', () => {
+        const result = ground(
+            'addTimeSignatureChange',
+            { range: { startBar: 9, endBar: 9 }, numerator: 3, denominator: 4 },
+            'add a time signature change to 3/4, at bar 9'
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([
+            { type: 'addTimeSignatureChange', payload: { beat: 32, numerator: 3, denominator: 4 } },
+        ]);
+    });
+
+    it('refuses a second range in a trailing clause the command owns, quoting both', () => {
+        const result = ground(
+            'removeTimeSignatureChange',
+            { range: { startBar: 9, endBar: 9 } },
+            'remove the time signature change at bar 9, at bar 13'
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([
+            {
+                index: 0,
+                name: 'removeTimeSignatureChange',
+                reason: 'The request states "bar 9" and "bar 13" for range, which takes exactly one',
+            },
+        ]);
+    });
 
     it('still refuses a trailing clause that states a time of its own', () => {
         const result = groundIn(

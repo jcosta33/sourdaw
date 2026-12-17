@@ -121,6 +121,13 @@ describe('readRequestTimePhrases', () => {
         ['in the 2nd chorus', [{ kind: 'section', text: '2nd chorus' }]],
         ['from the top', [{ kind: 'unresolved-time', text: 'from the top' }]],
         ['delete bars ５ to ８', [{ kind: 'bar-range', text: 'bars ５ to ８' }]],
+        ['mute it twice', [{ kind: 'repetition', text: 'twice' }]],
+        ['mute it 3 times', [{ kind: 'repetition', text: '3 times' }]],
+        ['mute it four times', [{ kind: 'repetition', text: 'four times' }]],
+        ['mute it for "2 bars"', [{ kind: 'quoted-time', text: '"2 bars"' }]],
+        ['mute it at "bar 9"', [{ kind: 'quoted-time', text: '"bar 9"' }]],
+        ['mute it "twice"', [{ kind: 'quoted-time', text: '"twice"' }]],
+        ['mute the Drum Beat clip for "2 bars"', [{ kind: 'quoted-time', text: '"2 bars"' }]],
     ])('reads "%s"', (prompt, phrases) => {
         expect(read(prompt)).toEqual(phrases);
     });
@@ -161,6 +168,10 @@ describe('readRequestTimePhrases', () => {
         'unfreeze the Beats track',
         'drop a linked copy onto the Drums track',
         'rename the clip to "Bar 9"',
+        'rename the clip to "Intro bar 1"',
+        'mute the track named "2 bars"',
+        'mute the track in "Take 2"',
+        'mute it for "Take" now',
     ])('reads no time in "%s"', (prompt) => {
         expect(read(prompt)).toEqual([]);
     });
