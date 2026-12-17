@@ -1207,7 +1207,8 @@ describe('section references beside a section whose name the other contains', ()
     function groundSectionCall(
         call: Parameters<typeof bridgeGroundedLlmToolCalls>[0]['calls'][number],
         prompt: string,
-        sections: readonly (typeof CHORUS)[] = [CHORUS, CHORUS_TWO, VERSE]
+        sections: readonly (typeof CHORUS)[] = [CHORUS, CHORUS_TWO, VERSE],
+        extraTracks: readonly ProjectTrack[] = []
     ) {
         const leadVocal: ProjectTrack = {
             ...createTrack({ id: 'track-lead-vocal', name: 'Lead Vocal' }),
@@ -1217,7 +1218,12 @@ describe('section references beside a section whose name the other contains', ()
         return bridge(
             [call],
             prompt,
-            { ...projectContext, automationLanes: [], sections: [...sections], tracks: [leadVocal, hall, master] },
+            {
+                ...projectContext,
+                automationLanes: [],
+                sections: [...sections],
+                tracks: [leadVocal, hall, master, ...extraTracks],
+            },
             [],
             sections.map(({ id, name, startBeat, endBeat }) => ({ sectionId: id, name, startBeat, endBeat }))
         );
@@ -2020,6 +2026,37 @@ describe('section references beside a section whose name the other contains', ()
                             call,
                             'remove the section from beat 16 to beat 32 named Rise and Make Noise',
                             [RISE, RISE_AND_MAKE_NOISE]
+                        )
+                    ).toEqual(refusal(call, NAME_MISMATCH));
+                });
+
+                it('refuses a cut label when a track name spans the cut', () => {
+                    const call = removal('Chorus');
+                    const spanningTrack = createTrack({ id: 'track-chorus-and-lead', name: 'Chorus and Lead' });
+
+                    expect(
+                        groundSectionCall(
+                            call,
+                            'from beat 16 to beat 32 remove the section Chorus and Lead then mute Hall',
+                            [CHORUS, VERSE],
+                            [spanningTrack]
+                        )
+                    ).toEqual(refusal(call, NAME_MISMATCH));
+                });
+
+                it('refuses a cut label when a track name spanning the cut holds a command word', () => {
+                    const call = removal('Chorus');
+                    const spanningTrack = createTrack({
+                        id: 'track-chorus-and-mute-guitar',
+                        name: 'Chorus and Mute Guitar',
+                    });
+
+                    expect(
+                        groundSectionCall(
+                            call,
+                            'from beat 16 to beat 32 remove the section Chorus and Mute Guitar',
+                            [CHORUS, VERSE],
+                            [spanningTrack]
                         )
                     ).toEqual(refusal(call, NAME_MISMATCH));
                 });

@@ -4159,16 +4159,18 @@ function isCutOfLongerSectionName(slotText: string, sections: readonly { name: s
  * clause splitter cuts at a bare "and", "but", "then" or a period, so a name read to the clause end may be
  * only the front of a longer name ("Verse and Chorus", "St. Louis"). The name stands only when nothing
  * but closing punctuation follows the clause, or when no section's full name goes on past it and the next
- * clause is itself a command.
+ * clause is itself a command. The next clause is the one the action's own split cuts after the name.
  */
 function groundSectionNameClauseEnd(input: {
+    actionName: string;
     catalog: GroundingCatalog;
     context: ProjectContext;
+    groundingRules: GroundingRules;
     prompt: string;
     scopeStart: number | undefined;
     scopeText: string;
 }): string | null {
-    const { catalog, context, prompt, scopeStart, scopeText } = input;
+    const { actionName, catalog, context, groundingRules, prompt, scopeStart, scopeText } = input;
     const slot = getSectionNameSlot(scopeText);
     if (scopeStart === undefined || slot?.readsToClauseEnd !== true) {
         return null;
@@ -4180,10 +4182,21 @@ function groundSectionNameClauseEnd(input: {
     if (isCutOfLongerSectionName(slot.text, context.sections ?? [])) {
         return getValueMismatchReason('name');
     }
-    const nextClause = getPromptClauses(prompt, maskProjectReferences(prompt, context)).find(
+    const maskedPrompt = maskActionPrompt({
+        actionName,
+        prompt,
+        context,
+        masksProjectReferences: groundingRules.targetRules.length > 0,
+    });
+    const nextClause = splitAttachedSourceClauses(getPromptClauses(prompt, maskedPrompt), catalog).find(
         (clause) => clause.start >= scopeEnd
     );
-    const startsCommand = nextClause !== undefined && resolveClauseActionIntent(nextClause.masked, catalog) !== null;
+    const startsCommand =
+        nextClause !== undefined &&
+        resolveClauseActionIntent(
+            maskProjectReferences(prompt, context).slice(nextClause.start, nextClause.end),
+            catalog
+        ) !== null;
     return startsCommand ? null : getValueMismatchReason('name');
 }
 
@@ -4217,8 +4230,10 @@ function getGroundedValueRefusal(input: GroundedValueRefusalInput): string | nul
         return valueRejection;
     }
     return groundSectionNameClauseEnd({
+        actionName: input.actionName,
         catalog: input.catalog,
         context: input.context,
+        groundingRules: input.groundingRules,
         prompt: input.prompt,
         scopeStart: input.scopeStart,
         scopeText: input.actionScope.text,
