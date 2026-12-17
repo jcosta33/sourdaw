@@ -5026,6 +5026,27 @@ describe('binding a terse refinement to the pending card it refines', () => {
             }
         });
 
+        it('reads a held state as a protection only after a keep verb or a stay verb', () => {
+            const later = { prompt: 'turn Bass up 2 dB', calls: [...RESTATED_PLAN, bassBy(2)] };
+            const protectedRows = [
+                `${RESTATED}, keep the Bass locked`,
+                `${RESTATED}, the Bass stays frozen`,
+                `${RESTATED}, leave the Bass as it was`,
+            ];
+            expect(protectedRows.map((refinement) => chainOf(TWO_CUTS_CARD, refinement, RESTATED_PLAN, later))).toEqual(
+                protectedRows.map((refinement) => ({
+                    refinement,
+                    status: 'grounded',
+                    later: expect.stringContaining('changes "Bass", which the request chain leaves unchanged'),
+                }))
+            );
+            // With no stay verb the held state closes nothing, so the clause is no protection.
+            const bare = `${RESTATED}, the Bass frozen`;
+            expect(chainOf(TWO_CUTS_CARD, bare, RESTATED_PLAN, later)).toEqual(
+                expect.not.objectContaining({ later: expect.stringContaining('leaves unchanged') })
+            );
+        });
+
         it('reads a bare "s" as seconds directly after a figure the value reading does not read', () => {
             // A full-width figure is no figure this reading binds; the "s" after it still states a unit, so
             // the clause asks what the value should be instead of standing as an unanswered addition.

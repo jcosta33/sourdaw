@@ -1167,6 +1167,51 @@ describe('readExplicitProtections', () => {
             expect(unresolvedIn('turn the Drums down 3 dB and leave the faders on Ghost alone')).toEqual(['Ghost']);
         });
     });
+
+    describe('a held state closes a protection at the clause end (#7463)', () => {
+        const request = (protection: string) => `turn the Drums down 3 dB and ${protection}`;
+
+        it.each([
+            'keep Bass locked',
+            'leave Bass frozen',
+            'keep Bass fixed',
+            'keep Bass safe',
+            'Bass remains fixed',
+            'the Bass stays locked',
+            'keep Bass as they were',
+            'keep Bass as it was',
+        ])('protects the named track in "%s"', (protection) => {
+            expect(readExplicitProtections(request(protection), context).protectedTrackIds).toEqual([bass.id]);
+        });
+
+        it('protects the controls a named fader holds', () => {
+            expect(readExplicitProtections(request('keep the Bass fader locked'), context).protectedControls).toEqual([
+                { trackId: bass.id, actionTypes: ['setTrackGain'] },
+            ]);
+        });
+
+        it('reports a named fader that binds to no track', () => {
+            expect(unresolvedIn(request('keep the Kick fader locked'))).toEqual(['Kick']);
+        });
+
+        it('binds a selection phrase and reports it unbound with nothing selected', () => {
+            expect(readExplicitProtections(request('keep this track frozen'), drumsSelected).protectedTrackIds).toEqual(
+                [drums.id]
+            );
+            expect(unresolvedIn(request('keep this track frozen'))).toEqual(['this track']);
+        });
+
+        it.each(['keep Bass locked to the grid', 'Bass is locked', 'the Bass is frozen', 'put Bass back as it was'])(
+            'reads no protection in "%s"',
+            (protection) => {
+                const read = readExplicitProtections(request(protection), context);
+
+                expect(read.protectedTrackIds).toEqual([]);
+                expect(read.protectedControls).toEqual([]);
+                expect(read.unresolved).toEqual([]);
+            }
+        );
+    });
 });
 
 describe('inertProtectionClauses', () => {

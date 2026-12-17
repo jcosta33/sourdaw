@@ -45,17 +45,20 @@ const hardBoundaryPattern = /[;:\n]|[.!?](?=\s|$)/gu;
 
 /** The words after the verb that close a protection, the refinement grammar's own plus the ones it shares. */
 const closerPattern = new RegExp(
-    String.raw`\b(?:alone|intact|be|as\s+they\s+are|${refinementProtectionForms.closingPhrase}|should\s+not\s+change)\b`,
+    String.raw`\b(?:alone|intact|be|as\s+they\s+are|${refinementProtectionForms.closingPhrase}|${refinementProtectionForms.heldStatePhrase}|should\s+not\s+change)\b`,
     'giu'
 );
 const headlessCloserPattern = new RegExp(
-    String.raw`\b(?:as\s+they\s+are|${refinementProtectionForms.closingPhrase}|should\s+not\s+change|intact)\b`,
+    String.raw`\b(?:as\s+they\s+are|${refinementProtectionForms.closingPhrase}|${refinementProtectionForms.heldStatePhrase}|should\s+not\s+change|intact)\b`,
     'giu'
 );
 /** Marks a search over a piece with no protection verb, where `intact` closes only after a state verb. */
 const HEADLESS = 'headless';
 const TRAILING_FILLER = /^[\s,]*(?:(?:please|thanks|thank\s+you|too|now|for\s+now)[\s,]*)*$/iu;
 const STATE_VERBS = /\s+(?:stays?|remains?|should\s+(?:stay|remain)|must\s+(?:stay|remain)|is|are)\s*$/iu;
+const HELD_STATE_WORD = new RegExp(String.raw`^${refinementProtectionForms.heldStatePhrase}$`, 'u');
+/** A stay verb directly before a word: `is` and `are` describe a state and never state a protection. */
+const STAY_VERB_BEFORE = /\s+(?:stays?|remains?|(?:should|must)\s+(?:stay|remain))\s*$/iu;
 /** A piece that opens on a protection verb is a title-cased request the verb readers skipped, not a subject. */
 const OPENS_WITH_PROTECTION_VERB = new RegExp(String.raw`^\s*${PROTECTION_VERB}\b`, 'iu');
 const LAST_WITH = /\bwith\s+(?![\s\S]*\bwith\s)/iu;
@@ -293,6 +296,31 @@ function readCompleteRange(masked: string, piece: Piece, closer: Closer | null, 
     return { start: piece.start, end: piece.end };
 }
 
+function isHeldStateWord(word: string): boolean {
+    return HELD_STATE_WORD.test(word);
+}
+
+/**
+ * Whether a held-state word closes the clause: it must end the clause, after a protection verb or, with no verb,
+ * after a stay verb.
+ */
+function closesAsHeldState(
+    masked: string,
+    from: number,
+    matchIndex: number,
+    closerEnd: number,
+    end: number,
+    verb: string | null
+): boolean {
+    if (!TRAILING_FILLER.test(masked.slice(closerEnd, end))) {
+        return false;
+    }
+    if (verb === HEADLESS) {
+        return STAY_VERB_BEFORE.test(masked.slice(from, from + matchIndex));
+    }
+    return verb !== null;
+}
+
 /** The first closing word of a text whose closure is sound: "the same" closes only the clause it ends. */
 function findCloser(masked: string, from: number, end: number, pattern: RegExp, verb: string | null): Closer | null {
     for (const match of masked.slice(from, end).matchAll(pattern)) {
@@ -302,6 +330,9 @@ function findCloser(masked: string, from: number, end: number, pattern: RegExp, 
             continue;
         }
         if (/^the\s+same$/u.test(word) && !TRAILING_FILLER.test(masked.slice(closerEnd, end))) {
+            continue;
+        }
+        if (isHeldStateWord(word) && !closesAsHeldState(masked, from, match.index, closerEnd, end, verb)) {
             continue;
         }
         if (verb === HEADLESS && word === 'intact' && !STATE_VERBS.test(masked.slice(from, from + match.index))) {
