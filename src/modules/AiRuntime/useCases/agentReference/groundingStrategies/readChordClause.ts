@@ -1,11 +1,14 @@
 import { timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { getBarStartBeat } from '#/modules/Transport/useCases';
 
+import { getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCases';
+
 import { type ProjectContext } from '../../../models/ProjectContext';
 
-import { hasUnreadWords, isNegatedBefore } from './chordResidue';
+import { hasUnreadWords, isNegatedBefore, maskChordPrompt } from './chordResidue';
 import { getChordVocabulary, longestFirst, NUMBER_WORDS, SENTENCE_END, STRAY_QUANTITY } from './chordReaderParts';
 import { escapeRegExp } from './escapeRegExp';
+import { isExplicitCommandClause } from './isExplicitCommandClause';
 import { maskQuotedLabels } from './maskQuotedLabels';
 
 /** What a chord's length reads as: stated in beats, stated in a way no unit here resolves, or not stated. */
@@ -17,10 +20,11 @@ export type ChordLengthReading = { stated: false } | { stated: true; beats: numb
  */
 export type ChordClauseReading = {
     /**
-     * Whether the request holds exactly as many chord clauses as the batch holds chord calls, this
-     * one is not negated, and every word of it is read. Otherwise no value of the call holds.
+     * Whether the request is read whole for this call: it holds exactly as many chord clauses as the
+     * batch holds chord calls, this clause is not negated or declined, and every word of it is read.
+     * Otherwise no value of the call holds.
      */
-    slotMatches: boolean;
+    readsWhole: boolean;
     beat: number | null;
     roots: readonly number[];
     qualities: readonly string[];
@@ -29,8 +33,11 @@ export type ChordClauseReading = {
     length: ChordLengthReading;
 };
 
-/** `prefix` is the masked text from the start of the clause's sentence up to the clause. */
-export type ChordClause = { text: string; masked: string; prefix: string };
+/**
+ * `prefix` is the masked text from the start of the clause's sentence up to the clause; `start` and
+ * `end` are the clause's span in the prompt.
+ */
+export type ChordClause = { text: string; masked: string; prefix: string; start: number; end: number };
 
 type Span = { start: number; end: number };
 type Meter = {
@@ -213,9 +220,26 @@ function buildChordStart(): RegExp {
     );
 }
 
-/** Where each chord clause of the request runs: from its chord phrase to the next chord or the sentence end. */
-export function splitChordClauses(prompt: string): ChordClause[] {
+const CLAUSE_COORDINATOR = /\s*,\s*(?:(?:and then|then|and)\s+)?|\s+(?:and then|then|and)\s+/giu;
+
+/** A chord clause ends where a coordinator hands over to another action's own command ("and mute track B"). */
+function findCommandBoundary(projectMasked: string, start: number, end: number): number {
+    const catalog = getExecutableAppActionGroundingCatalog();
+    const body = projectMasked.slice(start, end);
+    const boundary = Array.from(body.matchAll(CLAUSE_COORDINATOR)).find(
+        (separator) =>
+            separator.index > 0 && isExplicitCommandClause(body.slice(separator.index + separator[0].length), catalog)
+    );
+    return boundary === undefined ? end : start + boundary.index;
+}
+
+/**
+ * Where each chord clause of the request runs: from its chord phrase to the next chord, the sentence
+ * end, or the coordinator before another action's command.
+ */
+export function splitChordClauses(prompt: string, context: ProjectContext): ChordClause[] {
     const masked = maskQuotedLabels(prompt);
+    const projectMasked = maskChordPrompt(prompt, context);
     const clauses: ChordClause[] = [];
     let previousStart: number | null = null;
     const starts: number[] = [];
@@ -234,7 +258,8 @@ export function splitChordClauses(prompt: string): ChordClause[] {
     for (const [index, start] of starts.entries()) {
         const nextStart = starts[index + 1] ?? masked.length;
         const sentence = SENTENCE_END.exec(masked.slice(start));
-        const end = Math.min(nextStart, sentence === null ? masked.length : start + sentence.index);
+        const sentenceEnd = Math.min(nextStart, sentence === null ? masked.length : start + sentence.index);
+        const end = findCommandBoundary(projectMasked, start, sentenceEnd);
         const body = masked.slice(start, end);
         const trimmedEnd = start + body.search(TRAILING_CONNECTIVE);
         const sentenceStart = Math.max(
@@ -245,6 +270,8 @@ export function splitChordClauses(prompt: string): ChordClause[] {
             text: prompt.slice(start, trimmedEnd),
             masked: masked.slice(start, trimmedEnd),
             prefix: masked.slice(sentenceStart, start),
+            start,
+            end: trimmedEnd,
         });
     }
     return clauses;
@@ -254,7 +281,7 @@ export function splitChordClauses(prompt: string): ChordClause[] {
 export function readChordClause(
     clause: ChordClause,
     context: ProjectContext,
-    slotMatches: boolean
+    readsWholeRequest: boolean
 ): ChordClauseReading {
     const { names, phrases } = getChordVocabulary();
     const text = clause.masked.replace(LEADING_INTENT, (intent) => ' '.repeat(intent.length));
@@ -267,7 +294,7 @@ export function readChordClause(
     const beat = readBeat(remaining, context);
     const unread = remaining.replace(BEAT_OF_BAR, ' ').replaceAll(POSITION, ' ').replaceAll(LENGTH, ' ');
     return {
-        slotMatches: slotMatches && !isNegatedBefore(clause.prefix) && !hasUnreadWords(unread),
+        readsWhole: readsWholeRequest && !isNegatedBefore(clause.prefix) && !hasUnreadWords(unread),
         beat,
         roots: distinct(roots.map((root) => root.pitchClass)),
         qualities: distinct(qualities.map((quality) => quality.quality)),

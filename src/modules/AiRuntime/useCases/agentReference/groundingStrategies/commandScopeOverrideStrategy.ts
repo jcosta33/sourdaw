@@ -5,6 +5,7 @@ import { getBulkDeviceInsertionTrackScope } from '../getBulkDeviceInsertionTrack
 import { getDeviceParameterPromptScope } from '../getDeviceParameterPromptScope';
 import { getMutedEmptyTrackDeletionScope } from '../getMutedEmptyTrackDeletionScope';
 
+import { hasChordTalkOutside, maskChordPrompt } from './chordResidue';
 import {
     createGroundingAdmissionStrategyRegistry,
     type GroundingAdmissionStrategyDefinition,
@@ -306,7 +307,7 @@ function resolveChordClauseScope({
             return { status: 'denied' };
         }
         const chordReading = {
-            slotMatches: list.members.length === sameActionCallCount,
+            readsWhole: list.members.length === sameActionCallCount,
             beat: member.beat,
             roots: [member.root],
             qualities: [member.quality],
@@ -318,10 +319,13 @@ function resolveChordClauseScope({
             scope: { text: prompt, masked: prompt, directional: false, matchedIntentPhrase: 'add chord', chordReading },
         };
     }
-    const clauses = splitChordClauses(prompt);
+    const clauses = splitChordClauses(prompt, context);
     const clause = clauses[actionOrdinal];
     if (clause === undefined) {
         return { status: 'none' };
+    }
+    if (hasChordTalkOutside(maskChordPrompt(prompt, context), clauses)) {
+        return { status: 'denied' };
     }
     const chordReading = readChordClause(clause, context, clauses.length === sameActionCallCount);
     return {

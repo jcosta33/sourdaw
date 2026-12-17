@@ -3,7 +3,7 @@ import { type ProjectContext } from '../../../models/ProjectContext';
 import { getChordVocabulary, longestFirst, SENTENCE_END, STRAY_QUANTITY } from './chordReaderParts';
 import { escapeRegExp } from './escapeRegExp';
 import { maskQuotedLabels } from './maskQuotedLabels';
-import { hasUnreadWords, isNegatedBefore } from './chordResidue';
+import { hasChordTalkOutside, hasUnreadWords, isNegatedBefore, maskChordPrompt } from './chordResidue';
 import { readBarPositionBeat, splitChordClauses } from './readChordClause';
 
 export type ChordListMember = { beat: number; root: number; quality: string };
@@ -66,7 +66,12 @@ function getSentence(masked: string, index: number): { text: string; start: numb
  * A list is admitted only when it is the request's one chord request: it is not negated, every other
  * word of its sentence is filler or a quantity, and no other chord clause or list stands elsewhere.
  */
-function isReadWhole(masked: string, index: number, length: number, context: ProjectContext): boolean {
+function isReadWhole(
+    prompt: string,
+    masked: string,
+    { index, length }: { index: number; length: number },
+    context: ProjectContext
+): boolean {
     const sentence = getSentence(masked, index);
     const local = index - sentence.start;
     const before = sentence.text.slice(0, local);
@@ -74,8 +79,11 @@ function isReadWhole(masked: string, index: number, length: number, context: Pro
     if (isNegatedBefore(before) || hasUnreadWords(`${before} ${after}`) || STRAY_QUANTITY.test(`${before} ${after}`)) {
         return false;
     }
+    if (hasChordTalkOutside(maskChordPrompt(prompt, context), [{ start: index, end: index + length }])) {
+        return false;
+    }
     const remainder = masked.slice(0, index) + ' '.repeat(length) + masked.slice(index + length);
-    return splitChordClauses(remainder).length === 0 && readChordList(remainder, context).kind === 'none';
+    return splitChordClauses(remainder, context).length === 0 && readChordList(remainder, context).kind === 'none';
 }
 
 function pairMembers(
@@ -108,7 +116,7 @@ function readRootsThenPositions(prompt: string, context: ProjectContext): ChordL
     if (match === null) {
         return NONE;
     }
-    if (!isReadWhole(masked, match.index, match[0].length, context)) {
+    if (!isReadWhole(prompt, masked, { index: match.index, length: match[0].length }, context)) {
         return REFUSED;
     }
     const rootSpellings = match[1]!.split(new RegExp(JOINER, 'u'));
@@ -135,7 +143,7 @@ function readNamedMembers(prompt: string, context: ProjectContext): ChordListRea
     if (match === null) {
         return NONE;
     }
-    if (!isReadWhole(masked, match.index, match[0].length, context)) {
+    if (!isReadWhole(prompt, masked, { index: match.index, length: match[0].length }, context)) {
         return REFUSED;
     }
     const itemPattern = new RegExp(item, 'gu');

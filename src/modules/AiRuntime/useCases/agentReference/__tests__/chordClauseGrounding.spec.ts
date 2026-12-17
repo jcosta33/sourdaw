@@ -513,3 +513,95 @@ describe('a chord clause is admitted only when every word of it is read', () => 
         expectAdmitted({ beat: 4, root: 8, quality: 'major' }, 'Add an A flat major chord at beat 4');
     });
 });
+
+describe('a chord request is admitted only when nothing else of the prompt speaks about chords', () => {
+    const cMajor = { beat: 4, root: 0, quality: 'major' };
+    const listCalls = [
+        { beat: 0, root: 0, quality: 'major' },
+        { beat: 4, root: 5, quality: 'major' },
+        { beat: 8, root: 7, quality: 'major' },
+    ];
+
+    function expectEveryCallRefused(calls: readonly ChordArguments[], prompt: string) {
+        const result = ground(calls.map(call), prompt);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toHaveLength(calls.length);
+    }
+
+    it.each([
+        {
+            label: 'a second sentence that opens with and',
+            calls: [cMajor],
+            prompt: 'Add a C major chord at beat 4. And an F minor chord at beat 8.',
+        },
+        {
+            label: 'a second sentence naming a chord with no verb',
+            calls: [cMajor],
+            prompt: 'Add a C major chord at beat 4. F minor at beat 8.',
+        },
+        {
+            label: 'a chord after a list',
+            calls: listCalls,
+            prompt: 'Add C, F and G chords at bars 1, 2 and 3. And an A minor chord at bar 4.',
+        },
+    ])('refuses a chord dropped in a later sentence: $label', ({ calls, prompt }) => {
+        expectEveryCallRefused(calls, prompt);
+    });
+
+    it.each([
+        { prompt: 'Add a C major chord at beat 4. Make it minor.' },
+        { prompt: 'Add a C major chord at beat 4. Make them longer.' },
+    ])('refuses a later sentence that changes the chord: $prompt', ({ prompt }) => {
+        expectEveryCallRefused([cMajor], prompt);
+    });
+
+    it.each([
+        'No need to add a C major chord at beat 4',
+        "You can't add a C major chord at beat 4",
+        'Add a C major chord at beat 4. Never mind.',
+    ])('refuses a request that withdraws or declines the chord: %s', (prompt) => {
+        expectEveryCallRefused([cMajor], prompt);
+    });
+
+    it('refuses a length the clause does not state', () => {
+        expectEveryCallRefused([{ beat: 8, root: 0, quality: 'major', duration: 4 }], 'add a chord at beat 8, C major');
+    });
+
+    it('refuses the member that carries a length the list does not state', () => {
+        const result = ground(
+            [listCalls[0]!, { ...listCalls[1]!, duration: 4 }, listCalls[2]!].map(call),
+            'Add C, F and G chords at bars 1, 2 and 3'
+        );
+
+        expect(result.rejections.map((rejection) => rejection.reason)).toEqual([getValueMismatchReason('duration')]);
+        expect(result.actions.map((action) => action.payload)).not.toContainEqual(
+            expect.objectContaining({ duration: 4 })
+        );
+    });
+
+    it('admits a chord beside a sentence about something else', () => {
+        expectAdmitted(cMajor, 'Add a C major chord at beat 4. Then turn the metronome on.');
+    });
+
+    it('grounds the chord when a later sentence adds a marker', () => {
+        expectAdmitted(cMajor, 'Add a C major chord at beat 4. Add a marker at bar 2.');
+    });
+
+    it.each(['B', 'A', 'B Synth', 'Minor Keys'])(
+        'grounds the chord when another command in the sentence names a track called %s',
+        (trackName) => {
+            const context = { ...fourFour, tracks: [lead, { ...lead, id: 'track-named', name: trackName }] };
+
+            expectAdmitted(cMajor, `Add a C major chord at beat 4 and mute track ${trackName}`, context);
+        }
+    );
+
+    it('grounds the chord when a clause of the same sentence only changes loudness', () => {
+        expectAdmitted(cMajor, 'Add a C major chord at beat 4 and make it louder');
+    });
+
+    it('grounds the chord when a later sentence only uses the word major in ordinary speech', () => {
+        expectAdmitted(cMajor, "Add a C major chord at beat 4. That's a major improvement.");
+    });
+});
