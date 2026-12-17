@@ -731,7 +731,16 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
                 };
             };
         };
-        void installTransportStartup().catch(() => {});
+        (window as WitnessWindow & { __transportStartupStatus?: string }).__transportStartupStatus = 'pending';
+        void installTransportStartup().then(
+            () => {
+                (window as WitnessWindow & { __transportStartupStatus?: string }).__transportStartupStatus = 'ok';
+            },
+            () => {
+                (window as WitnessWindow & { __transportStartupStatus?: string }).__transportStartupStatus =
+                    'setup-failed';
+            }
+        );
         await executeAppAction({ type: 'setTimeSignature', payload: { numerator: 3, denominator: 4 } });
         await executeAppAction({ type: 'setTempo', payload: { bpm: 60 } });
     });
@@ -744,10 +753,12 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
             const { playheadClockRef, transportStore }: typeof import('../../src/modules/Transport/stores') =
                 await import('/src/modules/Transport/stores/index.ts');
             let diagnostics: unknown = null;
+            let diagnosticStatus =
+                (window as WitnessWindow & { __transportStartupStatus?: string }).__transportStartupStatus ?? 'pending';
             try {
                 diagnostics = (window as WitnessWindow).__readTransportStartup?.() ?? null;
             } catch {
-                // Optional diagnostic reads cannot change the playhead assertion.
+                diagnosticStatus = 'read-failed';
             }
             const transport = transportStore.value;
             return {
@@ -763,6 +774,7 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
                     playheadPosition: transport?.playheadPosition ?? null,
                 },
                 diagnostics,
+                diagnosticStatus,
                 unavailable: ['raw producer count', 'resume verdict', 'strip result'],
             };
         });
@@ -791,7 +803,10 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
                 contentType: 'application/json',
             });
         } catch {
-            // The original checkpoint failure remains authoritative.
+            testInfo.annotations.push({
+                type: 'incomplete-diagnostics',
+                description: 'Transport startup failure attachment could not be retained.',
+            });
         }
         throw error;
     }
