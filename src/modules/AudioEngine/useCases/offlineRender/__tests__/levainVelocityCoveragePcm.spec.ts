@@ -48,12 +48,16 @@ function decodeWav(data: ArrayBuffer): AudioBuffer {
         }
         offset += 8 + length + (length % 2);
     }
-    if (format !== 1 || bits !== 16 || channels !== 2 || rate !== 44100 || !start)
+    if (format !== 1 || bits !== 16 || channels !== 2 || rate !== 44100 || start === 0) {
         throw new Error('Unexpected fixture WAV');
+    }
     const frames = size / (channels * 2);
     const samples = Array.from({ length: channels }, () => new Float32Array(frames));
-    for (let i = 0; i < frames; i++)
-        for (let c = 0; c < channels; c++) samples[c]![i] = view.getInt16(start + (i * channels + c) * 2, true) / 32768;
+    for (let i = 0; i < frames; i++) {
+        for (let c = 0; c < channels; c++) {
+            samples[c]![i] = view.getInt16(start + (i * channels + c) * 2, true) / 32768;
+        }
+    }
     return {
         numberOfChannels: channels,
         length: frames,
@@ -96,10 +100,14 @@ async function renderBank(
             processor.port.onmessage?.({ data });
         },
         addEventListener(type: string, listener: EventListenerOrEventListenerObject) {
-            if (type === 'message') listeners.add(listener);
+            if (type === 'message') {
+                listeners.add(listener);
+            }
         },
         removeEventListener(type: string, listener: EventListenerOrEventListenerObject) {
-            if (type === 'message') listeners.delete(listener);
+            if (type === 'message') {
+                listeners.delete(listener);
+            }
         },
         close() {},
     };
@@ -112,17 +120,27 @@ async function renderBank(
             data.type === 'disposedBanksReleased' &&
             'done' in data &&
             data.done === true
-        )
+        ) {
             disposed = true;
+        }
         const event = { data } as MessageEvent;
         port.onmessage?.(event);
-        for (const listener of listeners)
-            typeof listener === 'function' ? listener(event) : listener.handleEvent(event);
+        for (const listener of listeners) {
+            if (typeof listener === 'function') {
+                listener(event);
+            } else {
+                listener.handleEvent(event);
+            }
+        }
     });
     class DecodeContext {
         decodeAudioData = async (data: ArrayBuffer) => {
             const decoded = decodeWav(data);
-            if (zero) for (let c = 0; c < decoded.numberOfChannels; c++) decoded.getChannelData(c).fill(0);
+            if (zero) {
+                for (let c = 0; c < decoded.numberOfChannels; c++) {
+                    decoded.getChannelData(c).fill(0);
+                }
+            }
             return decoded;
         };
     }
@@ -130,7 +148,9 @@ async function renderBank(
     vi.stubGlobal(
         'fetch',
         vi.fn(async (url: string) => {
-            if (url.endsWith('/manifest.json')) return { ok: true, json: async () => trimmed };
+            if (url.endsWith('/manifest.json')) {
+                return { ok: true, json: async () => trimmed };
+            }
             const file = readFileSync(resolve(root, url.split('/').at(-1)!));
             return {
                 ok: true,
@@ -159,13 +179,17 @@ async function renderBank(
             frame += 128;
             const channels = makeChannels(2, 128);
             expect(processor.process([], [channels])).toBe(true);
-            for (const channel of channels) output.push(...channel);
+            for (const channel of channels) {
+                output.push(...channel);
+            }
         }
         return output;
     }
     const output = notes.map(([note, velocity]) => sound(note, velocity));
     port.postMessage({ type: 'dispose' });
-    for (let step = 0; step < 1000 && !disposed; step++) port.postMessage({ type: 'releaseDisposedBanks' });
+    for (let step = 0; step < 1000 && !disposed; step++) {
+        port.postMessage({ type: 'releaseDisposedBanks' });
+    }
     expect(disposed).toBe(true);
     return output;
 }
@@ -221,19 +245,22 @@ it('covers attack keys across every shipped manifest without altering authored c
                 isRelease: zone.isRelease,
             }))
         );
-        zones.forEach((zone, index) => {
+        for (const [index, zone] of zones.entries()) {
             zone.zoneId = index;
-        });
+        }
         const numArticulations = Math.max(...bank.articulations.map((art) => art.id)) + 1;
         const numMics = Math.max(...zones.map((zone) => zone.micId)) + 1;
         const request = { zones, numArticulations, numMics };
         const raw = computeLevainZoneTables(wasm, request);
         const covered = computeLevainZoneTables(wasm, { ...request, velocityFallback: true });
         const keys = new Set<string>();
-        for (const zone of zones)
-            if (!zone.isRelease)
-                for (let key = zone.loKey; key <= zone.hiKey; key++)
+        for (const zone of zones) {
+            if (!zone.isRelease) {
+                for (let key = zone.loKey; key <= zone.hiKey; key++) {
                     keys.add(`${zone.articulationId},${zone.micId},${key}`);
+                }
+            }
+        }
         function candidates(table: typeof raw, slot: number) {
             const offset = (table.lut[slot * 2] ?? 0) & 0x7fffffff;
             const count = table.lut[slot * 2 + 1] ?? 0;
@@ -248,24 +275,26 @@ it('covers attack keys across every shipped manifest without altering authored c
                 const before = candidates(raw, slot);
                 const actual = candidates(covered, slot);
                 let expected = before;
-                if (!before.length) {
+                if (before.length === 0) {
                     const nearest = Array.from({ length: 16 }, (_, i) => i)
                         .sort((a, b) => Math.abs(a - bucket) - Math.abs(b - bucket) || a - b)
                         .map((i) => candidates(raw, group + i).filter((id) => !zones[id]!.isRelease))
-                        .find((ids) => ids.length);
+                        .find((ids) => ids.length > 0);
                     expected = nearest ?? [];
                 }
-                if (!actual.some((id) => !zones[id]!.isRelease) || actual.join(',') !== expected.join(','))
+                if (!actual.some((id) => !zones[id]!.isRelease) || actual.join(',') !== expected.join(',')) {
                     throw new Error(
                         `${path} art=${art} mic=${mic} note=${note} velocity=${velocity} expected=${expected} actual=${actual}`
                     );
+                }
                 if (
-                    before.length &&
+                    before.length > 0 &&
                     (raw.lut[slot * 2] !== covered.lut[slot * 2] || raw.lut[slot * 2 + 1] !== covered.lut[slot * 2 + 1])
-                )
+                ) {
                     throw new Error(
                         `${path} changed authored reference art=${art} mic=${mic} note=${note} velocity=${velocity}`
                     );
+                }
             }
         }
     }
