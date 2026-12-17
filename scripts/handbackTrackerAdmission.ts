@@ -2,7 +2,7 @@ import { isAbsolute } from 'node:path';
 
 import { REQUIRED_REPOSITORY, parseGraphqlResponse, parseJson } from './githubAppIdentity.ts';
 import { assertHandbackDeliveryProof } from './handbackDeliveryProof.ts';
-import { fail, parseLaneBranch } from './prContract.ts';
+import { LANE_CHANGE_TYPES, LEGACY_LANE_BRANCH_PREFIX, fail, parseLaneBranch } from './prContract.ts';
 
 import type { Gh } from './claimTrackerIssue.ts';
 import type { HandbackClaimEvent, HandbackProof, HandbackRequest } from './trackerIssueHandback.ts';
@@ -259,6 +259,85 @@ function assertNoSuccessorRef(request: HandbackRequest, proof: HandbackProof, re
     }
 }
 
+const REMOTE_LANE_TYPES = [...LANE_CHANGE_TYPES, LEGACY_LANE_BRANCH_PREFIX];
+
+function assertExactRemoteRef(value: unknown, proof: HandbackProof): void {
+    if (value === null) {
+        return;
+    }
+    const ref = row(value);
+    if (ref.prefix !== 'refs/heads/' || ref.name !== proof.branch || row(ref.target).oid !== proof.head) {
+        fail('handback delivered remote ref moved or malformed');
+    }
+}
+
+function assertRemotePrefix(value: unknown, prefix: string, proof: HandbackProof): void {
+    const connection = row(value);
+    if (
+        !Array.isArray(connection.nodes) ||
+        (connection.totalCount !== 0 && connection.totalCount !== 1) ||
+        connection.nodes.length !== connection.totalCount
+    ) {
+        fail('handback remote ref inventory malformed or has successors');
+    }
+    if (connection.totalCount === 0) {
+        return;
+    }
+    const ref = row(connection.nodes[0]);
+    const name = text(ref.name);
+    if (
+        ref.prefix !== prefix ||
+        name.includes('/') ||
+        `${prefix}${name}` !== `refs/heads/${proof.branch}` ||
+        row(ref.target).oid !== proof.head
+    ) {
+        fail('handback successor remote ref exists or is malformed');
+    }
+}
+
+function assertNoSuccessorRemoteRef(request: HandbackRequest, proof: HandbackProof, gh: Gh): void {
+    stable(() => {
+        const [owner, name] = REQUIRED_REPOSITORY.split('/');
+        if (!owner || !name) {
+            return fail('handback repository malformed');
+        }
+        const prefixes = REMOTE_LANE_TYPES.map((type) => `refs/heads/${type}/${request.issue}/`);
+        const fields = prefixes
+            .map(
+                (prefix, index) =>
+                    `r${index}:refs(refPrefix:"${prefix}",first:1){totalCount nodes{name prefix target{oid}}}`
+            )
+            .join(' ');
+        const query = `query($owner:String!,$name:String!,$delivered:String!){repository(owner:$owner,name:$name){originHeads:ref(qualifiedName:$delivered){name prefix target{oid}} ${fields}}}`;
+        const envelope = row(
+            parseGraphqlResponse(
+                gh([
+                    'api',
+                    'graphql',
+                    '-f',
+                    `query=${query}`,
+                    '-f',
+                    `owner=${owner}`,
+                    '-f',
+                    `name=${name}`,
+                    '-f',
+                    `delivered=refs/heads/${proof.branch}`,
+                ]),
+                'handback remote refs'
+            )
+        );
+        const repository = row(row(envelope.data).repository);
+        if (!Object.hasOwn(repository, 'originHeads')) {
+            return fail('handback delivered remote ref missing from response');
+        }
+        assertExactRemoteRef(repository.originHeads, proof);
+        for (const [index, prefix] of prefixes.entries()) {
+            assertRemotePrefix(repository[`r${index}`], prefix, proof);
+        }
+        return repository;
+    });
+}
+
 /** Refuse competing worktrees and open pull requests tied to this issue. */
 export function assertNoHandbackSuccessor(
     request: HandbackRequest,
@@ -268,6 +347,7 @@ export function assertNoHandbackSuccessor(
     refInventory: () => string
 ): void {
     assertNoSuccessorRef(request, proof, refInventory);
+    assertNoSuccessorRemoteRef(request, proof, gh);
     assertNoSuccessorWorktree(request, proof, worktreeInventory);
     assertNoSuccessorPullRequest(request, gh);
 }

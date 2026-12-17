@@ -63,8 +63,20 @@ function deliveryGh(args: string[]): string {
     }
     throw new Error(`unexpected endpoint ${endpoint ?? '<missing>'}`);
 }
+function remoteRepository() {
+    return {
+        originHeads: null,
+        ...Object.fromEntries(Array.from({ length: 10 }, (_, index) => [`r${index}`, { totalCount: 0, nodes: [] }])),
+    };
+}
+function isRemoteQuery(args: string[]): boolean {
+    return args.some((arg) => arg.includes('originHeads:ref'));
+}
 function openGh(pulls: unknown, count: number, linkedPrs: unknown = 0, linkedBranches: unknown = 0) {
     return (args: string[]) => {
+        if (isRemoteQuery(args)) {
+            return JSON.stringify({ data: { repository: remoteRepository() } });
+        }
         if (args.includes('graphql')) {
             return JSON.stringify({
                 data: {
@@ -119,6 +131,9 @@ describe('handback admission', () => {
     it('compares only relevant open PR fields across settled reads', () => {
         let reads = 0;
         const gh = (args: string[]) => {
+            if (isRemoteQuery(args)) {
+                return JSON.stringify({ data: { repository: remoteRepository() } });
+            }
             if (args.includes('graphql')) {
                 return JSON.stringify({
                     data: {
@@ -162,6 +177,57 @@ describe('handback admission', () => {
         expect(() =>
             assertNoHandbackSuccessor(request, proof, openGh([[]], 0, prs, branches), () => inventory())
         ).toThrow(/successor links/);
+    });
+    it('accepts exact remote delivered ref and permits its prefix entry', () => {
+        const remote = {
+            ...remoteRepository(),
+            originHeads: { name: branch, prefix: 'refs/heads/', target: { oid: head } },
+            r1: { totalCount: 1, nodes: [{ name: 'finished', prefix: 'refs/heads/fix/7/', target: { oid: head } }] },
+        };
+        const base = openGh([[]], 0);
+        const gh = (args: string[]) =>
+            isRemoteQuery(args) ? JSON.stringify({ data: { repository: remote } }) : base(args);
+        expect(() => assertNoHandbackSuccessor(request, proof, gh, () => inventory())).not.toThrow();
+    });
+    it.each([
+        { originHeads: { name: branch, prefix: 'refs/heads/', target: { oid: 'b'.repeat(40) } } },
+        { r1: { totalCount: 1, nodes: [{ name: 'parked', prefix: 'refs/heads/fix/7/', target: { oid: head } }] } },
+        { r1: { totalCount: 2, nodes: [] } },
+        { r1: { totalCount: 1, nodes: [{ name: 'finished', prefix: 'wrong', target: { oid: head } }] } },
+        { r1: { totalCount: null, nodes: [] } },
+    ])('refuses moved, successor or malformed remote refs', (patch) => {
+        const base = openGh([[]], 0);
+        const gh = (args: string[]) =>
+            isRemoteQuery(args)
+                ? JSON.stringify({ data: { repository: { ...remoteRepository(), ...patch } } })
+                : base(args);
+        expect(() => assertNoHandbackSuccessor(request, proof, gh, () => inventory())).toThrow(/remote ref/);
+    });
+    it('refuses a remote successor appearing on the next settled read', () => {
+        const base = openGh([[]], 0);
+        let reads = 0;
+        const gh = (args: string[]) => {
+            if (!isRemoteQuery(args)) {
+                return base(args);
+            }
+            reads += 1;
+            const repository = remoteRepository();
+            if (reads > 1) {
+                return JSON.stringify({
+                    data: {
+                        repository: {
+                            ...repository,
+                            r1: {
+                                totalCount: 1,
+                                nodes: [{ name: 'parked', prefix: 'refs/heads/fix/7/', target: { oid: head } }],
+                            },
+                        },
+                    },
+                });
+            }
+            return JSON.stringify({ data: { repository } });
+        };
+        expect(() => assertNoHandbackSuccessor(request, proof, gh, () => inventory())).toThrow(/remote ref/);
     });
     it('allows the exact delivered local ref', () => {
         expect(() => assertNativeSuccessor(request, proof, openGh([[]], 0), () => inventory(), refs)).not.toThrow();
