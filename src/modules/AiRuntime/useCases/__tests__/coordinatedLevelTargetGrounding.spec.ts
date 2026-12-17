@@ -1567,18 +1567,30 @@ describe('an explicit protection naming a reference that binds to nothing refuse
             ];
         }
 
-        /** The request refuses on every route, and the compiled routes refuse for its protection. */
-        function expectRefusedOnEveryRoute(prompt: string, target: ProjectTrack, context: ProjectContext) {
+        /** What every route does with a cut of the target: the compiled routes' reasons, the direct status and the bridge. */
+        function readRouteOutcomes(prompt: string, target: ProjectTrack, context: ProjectContext) {
             const reasons = compiledRouteReasons(prompt, target, context);
-            expect(reasons).toHaveLength(2);
-            expect(reasons.filter((reason) => !PROTECTION_REASON.test(reason))).toEqual([]);
-            expect(groundGainList(prompt, [target], context).status).toBe('rejected');
-
             const result = bridge([gainCall(target.id, { deltaDb: -3 })], prompt, context);
-            expect(result.actions).toEqual([]);
-            expect(result.rejections).toEqual([
-                { index: 0, name: '<batch>', reason: expect.stringContaining(`Request changes "${target.name}"`) },
-            ]);
+            return {
+                compiledRouteCount: reasons.length,
+                unprotectedReasons: reasons.filter((reason) => !PROTECTION_REASON.test(reason)),
+                directStatus: groundGainList(prompt, [target], context).status,
+                actions: result.actions,
+                rejections: result.rejections,
+            };
+        }
+
+        /** The request refuses on every route, and the compiled routes refuse for its protection. */
+        function refusedOnEveryRoute(target: ProjectTrack) {
+            return {
+                compiledRouteCount: 2,
+                unprotectedReasons: [],
+                directStatus: 'rejected',
+                actions: [],
+                rejections: [
+                    { index: 0, name: '<batch>', reason: expect.stringContaining(`Request changes "${target.name}"`) },
+                ],
+            };
         }
 
         it.each([
@@ -1589,7 +1601,7 @@ describe('an explicit protection naming a reference that binds to nothing refuse
             ['turn the Drums down 3 dB; the Drums stay locked', drums, bassSelected],
             ['turn the Drums down 3 dB; the Drums remain fixed', drums, bassSelected],
         ])('refuses the protected track on every route in "%s"', (prompt, target, context) => {
-            expectRefusedOnEveryRoute(prompt, target, context);
+            expect(readRouteOutcomes(prompt, target, context)).toEqual(refusedOnEveryRoute(target));
         });
 
         it.each([
@@ -1598,30 +1610,26 @@ describe('an explicit protection naming a reference that binds to nothing refuse
             'turn the Vocals down 3 dB and keep the Vocals locked...',
             'turn the Vocals down 3 dB and keep the Vocals locked\u2026',
         ])('refuses the cut when closing marks follow the held state in "%s"', (prompt) => {
-            expectRefusedOnEveryRoute(prompt, vocals, withVocals);
+            expect(readRouteOutcomes(prompt, vocals, withVocals)).toEqual(refusedOnEveryRoute(vocals));
         });
 
         it.each([
             'turn the Vocals down 3 dB and the Vocals stay locked and Keys stay locked',
             'turn the Vocals down 3 dB; the Vocals stays locked, the Keys stays locked',
         ])('refuses the cut when a stay clause precedes another in "%s"', (prompt) => {
-            expectRefusedOnEveryRoute(prompt, vocals, withVocals);
+            expect(readRouteOutcomes(prompt, vocals, withVocals)).toEqual(refusedOnEveryRoute(vocals));
         });
 
         it('refuses the cut of a last member that has a stay verb', () => {
-            expectRefusedOnEveryRoute(
-                'turn the Bass down 3 dB and keep Drums locked and Bass stays locked',
-                bass,
-                bassSelected
-            );
+            const prompt = 'turn the Bass down 3 dB and keep Drums locked and Bass stays locked';
+
+            expect(readRouteOutcomes(prompt, bass, bassSelected)).toEqual(refusedOnEveryRoute(bass));
         });
 
         it('refuses the cut of a member a closed list reaches only through a later closer', () => {
-            expectRefusedOnEveryRoute(
-                'turn the Bass down 3 dB and keep Drums unchanged and Bass locked',
-                bass,
-                bassSelected
-            );
+            const prompt = 'turn the Bass down 3 dB and keep Drums unchanged and Bass locked';
+
+            expect(readRouteOutcomes(prompt, bass, bassSelected)).toEqual(refusedOnEveryRoute(bass));
         });
 
         it('refuses a position the resolver does not bind, as "alone" does, on every route', () => {
@@ -1646,7 +1654,7 @@ describe('an explicit protection naming a reference that binds to nothing refuse
             ['turn the Drums down 3 dB and keep the Drums locked and the Kick locked', drums],
             ['turn the Kick down 3 dB and keep the Drums locked, the Kick fixed', kick],
         ])('refuses a cut of a member listed before the last held state in "%s"', (prompt, target) => {
-            expectRefusedOnEveryRoute(prompt, target, bassSelected);
+            expect(readRouteOutcomes(prompt, target, bassSelected)).toEqual(refusedOnEveryRoute(target));
         });
 
         it('protects the named Kick fader, not the Drums cut', () => {
@@ -1680,14 +1688,16 @@ describe('an explicit protection naming a reference that binds to nothing refuse
         });
 
         it('refuses an unbound selection phrase closed by a held state', () => {
-            expectRefusedNamingReference(
-                bridge(
-                    [gainCall(drums.id, { deltaDb: -3 })],
-                    'turn the Drums down 3 dB; keep this track locked',
-                    nothingSelected
-                ),
-                'this track'
+            const result = bridge(
+                [gainCall(drums.id, { deltaDb: -3 })],
+                'turn the Drums down 3 dB; keep this track locked',
+                nothingSelected
             );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([
+                { index: 0, name: '<batch>', reason: expect.stringContaining('"this track"') },
+            ]);
         });
 
         it.each([

@@ -317,17 +317,14 @@ function isHeldStateWord(word: string): boolean {
  */
 function closesAsHeldState(
     masked: string,
-    from: number,
-    matchIndex: number,
-    closerEnd: number,
-    end: number,
+    found: { from: number; matchIndex: number; closerEnd: number; end: number },
     verb: string | null
 ): boolean {
-    if (!HELD_STATE_TAIL.test(masked.slice(closerEnd, end))) {
+    if (!HELD_STATE_TAIL.test(masked.slice(found.closerEnd, found.end))) {
         return false;
     }
     if (verb === HEADLESS) {
-        return STAY_VERB_BEFORE.test(masked.slice(from, from + matchIndex));
+        return STAY_VERB_BEFORE.test(masked.slice(found.from, found.from + found.matchIndex));
     }
     return verb !== null;
 }
@@ -343,7 +340,10 @@ function findCloser(masked: string, from: number, end: number, pattern: RegExp, 
         if (/^the\s+same$/u.test(word) && !TRAILING_FILLER.test(masked.slice(closerEnd, end))) {
             continue;
         }
-        if (isHeldStateWord(word) && !closesAsHeldState(masked, from, match.index, closerEnd, end, verb)) {
+        if (
+            isHeldStateWord(word) &&
+            !closesAsHeldState(masked, { from, matchIndex: match.index, closerEnd, end }, verb)
+        ) {
             continue;
         }
         if (verb === HEADLESS && word === 'intact' && !STATE_VERBS.test(masked.slice(from, from + match.index))) {
