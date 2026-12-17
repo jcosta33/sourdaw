@@ -539,6 +539,59 @@ describe('TunerPanel', () => {
         }
     });
 
+    it('connects normal frame jitter and clamps out-of-range history to the plot', () => {
+        const context = document.createElement('canvas').getContext('2d');
+        if (!context) {
+            throw new Error('Canvas test context unavailable');
+        }
+        const move = vi.spyOn(context, 'moveTo');
+        const line = vi.spyOn(context, 'lineTo');
+        let nextFrame: FrameRequestCallback | undefined;
+        const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+            nextFrame = callback;
+            return 1;
+        });
+        const frame = (time: number): void => {
+            if (!nextFrame) {
+                throw new Error('History frame missing');
+            }
+            nextFrame(time);
+        };
+        try {
+            fixtureState.mode = 'poly';
+            fixtureState.active = true;
+            fixtureState.cents = 10;
+            const view = render(<TunerPanel deviceId={mockDeviceId} />);
+            frame(0);
+            frame(16.6);
+            frame(33.5);
+            move.mockClear();
+            line.mockClear();
+            frame(50);
+            expect(move.mock.calls.filter(([, y]) => Math.abs(y - 45.2) < 0.01)).toHaveLength(1);
+            expect(line.mock.calls.filter(([, y]) => Math.abs(y - 45.2) < 0.01)).toHaveLength(3);
+            expect(line.mock.calls.at(-1)?.[0]).toBeCloseTo(716);
+            fixtureState.cents = 100;
+            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+            line.mockClear();
+            frame(67);
+            expect(line.mock.calls.at(-1)?.[1]).toBe(14);
+            fixtureState.cents = -100;
+            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+            line.mockClear();
+            frame(84);
+            expect(line.mock.calls.at(-1)?.[1]).toBe(92);
+            view.unmount();
+        } finally {
+            fixtureState.mode = 'needle';
+            fixtureState.active = true;
+            fixtureState.cents = 0;
+            raf.mockRestore();
+            move.mockRestore();
+            line.mockRestore();
+        }
+    });
+
     // Fix 4: each tuner canvas is a labelled image for assistive tech.
     it('labels the active display canvas for assistive tech', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);

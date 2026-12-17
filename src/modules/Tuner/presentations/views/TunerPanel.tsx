@@ -404,21 +404,6 @@ const NeedleDisplay = ({
 
             const width = logicalWidth;
             const height = logicalHeight;
-            ctx.clearRect(0, 0, width, height);
-
-            const background = ctx.createRadialGradient(
-                width / 2,
-                height * 0.85,
-                0,
-                width / 2,
-                height * 0.85,
-                height * 0.9
-            );
-            background.addColorStop(0, 'rgba(12,14,18,0.3)');
-            background.addColorStop(1, 'rgba(4,4,6,0)');
-            ctx.fillStyle = background;
-            ctx.fillRect(0, 0, width, height);
-
             const centerX = width / 2;
             const centerY = height * 0.85;
             const radius = height * 0.7;
@@ -640,6 +625,7 @@ const HistoryGraph = ({ cents, active }: { cents: number; active: boolean }): Re
     const historyRef = useRef<Float32Array>(createCompactFloatBuffer({ length: HISTORY_GRAPH_WINDOW }));
     const posRef = useRef(0);
     const lastBucketRef = useRef<number | null>(null);
+    const lastObservationRef = useRef<{ timestamp: number; active: boolean } | null>(null);
     const centsRef = useRef(cents);
     const activeRef = useRef(active);
     const rafRef = useRef(0);
@@ -674,16 +660,27 @@ const HistoryGraph = ({ cents, active }: { cents: number; active: boolean }): Re
             // Five seconds at a fixed 60 samples per second, independent of display refresh.
             const bucket = Math.floor(timestamp / (1000 / 60));
             const previous = lastBucketRef.current;
+            const observation = lastObservationRef.current;
+            const valid = currentActive && Number.isFinite(currentCents);
             if (previous === null || bucket > previous) {
                 const elapsed = previous === null ? 1 : Math.min(bucket - previous, HISTORY_GRAPH_WINDOW);
+                const lastValue =
+                    posRef.current > 0 ? history[(posRef.current - 1) % HISTORY_GRAPH_WINDOW]! : Number.NaN;
+                const bridgeJitter =
+                    elapsed === 2 &&
+                    valid &&
+                    observation?.active === true &&
+                    timestamp - observation.timestamp <= 2 * (1000 / 60) &&
+                    Number.isFinite(lastValue);
                 for (let i = 0; i < elapsed; i += 1) {
-                    // A suspended frame cannot establish what happened between observations.
+                    // Only a single normal-jitter bucket can reuse the previously recorded value.
                     history[posRef.current % HISTORY_GRAPH_WINDOW] =
-                        i === elapsed - 1 && currentActive ? currentCents : Number.NaN;
+                        i === elapsed - 1 ? (valid ? currentCents : Number.NaN) : bridgeJitter ? lastValue : Number.NaN;
                     posRef.current++;
                 }
                 lastBucketRef.current = bucket;
             }
+            lastObservationRef.current = { timestamp, active: valid };
 
             const historyLength = Math.min(posRef.current, HISTORY_GRAPH_WINDOW);
             const pos = posRef.current;
@@ -738,7 +735,8 @@ const HistoryGraph = ({ cents, active }: { cents: number; active: boolean }): Re
                     const x =
                         left +
                         ((HISTORY_GRAPH_WINDOW - historyLength + index) / (HISTORY_GRAPH_WINDOW - 1)) * (right - left);
-                    const y = (top + bottom) / 2 - (value / 50) * ((bottom - top) / 2);
+                    const clamped = Math.max(-50, Math.min(50, value));
+                    const y = (top + bottom) / 2 - (clamped / 50) * ((bottom - top) / 2);
                     if (drawing) {
                         ctx.lineTo(x, y);
                     } else {
