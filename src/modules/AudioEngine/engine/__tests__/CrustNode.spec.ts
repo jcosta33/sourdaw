@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { asBaseAudioContext, createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import { requestWorkletReady } from '#/infra/audioWorklet/requestWorkletReady';
 
 import { CRUST_OFFLINE_AUTOMATION_READY } from '../../models/CrustOfflineAutomation';
+import { NativeDspDeviceStrategy } from '../../repositories/deviceStrategy/NativeDspDeviceStrategy';
+import { scheduleTrackAutomation } from '../../repositories/offlineScheduler/automationScheduling';
 import { registerOfflineWorkletPlan } from '../../repositories/offlineScheduler/offlineWorkletPlans';
 import { renderInSegments } from '../../useCases/offlineRender/renderInSegments';
 import { createCrustNode } from '../CrustNode';
@@ -111,6 +114,62 @@ describe('createCrustNode control protocol', () => {
 
         node.destroy();
         expect(options?.signal?.aborted).toBe(true);
+    });
+
+    it('uses the authored value at a selected start and shifts later edges by track compensation', async () => {
+        const { create, render } = offlineFixture();
+        const request = vi.mocked(requestWorkletReady);
+        request.mockResolvedValue(undefined);
+        const node = await create();
+        const strategy = new NativeDspDeviceStrategy(node);
+        const audio = asBaseAudioContext(createMockAudioContext());
+        const sampleRate = 48_000;
+        node.setParam('satMix', 43);
+
+        scheduleTrackAutomation({
+            lanes: [
+                {
+                    id: 'mix-lane',
+                    trackId: 'track-1',
+                    parameterId: 'crust-1:satMix',
+                    parameterName: 'Sat Mix',
+                    points: [
+                        { beat: 0.5, value: 20, curve: 'step', tension: 0 },
+                        { beat: 1 + 256 / 24_000, value: 60, curve: 'step', tension: 0 },
+                    ],
+                    enabled: true,
+                    minValue: 0,
+                    maxValue: 100,
+                },
+            ],
+            trackId: 'track-1',
+            trackGainNode: audio.createGain(),
+            trackPanNode: audio.createStereoPanner(),
+            deviceEntries: [{ deviceId: 'crust-1', deviceType: 'crust', strategy, contributesAudio: true }],
+            durationSeconds: 512 / sampleRate,
+            changes: [],
+            regionStartSeconds: 0.5,
+            regionStartBeat: 1,
+            projectBeatToSeconds: (beat) => beat * 0.5,
+            sampleRate,
+            compensationDelaySec: 13 / sampleRate,
+            slewTickSeconds: 0,
+            deviceParameterLaw: {
+                acceptsAutomation: ({ deviceId, parameterId }) => deviceId === 'crust-1' && parameterId === 'satMix',
+                clampValue: ({ value }) => Math.min(100, Math.max(0, value)),
+                quantiseValue: ({ value }) => Math.round(value),
+            },
+            resolveLaneCeiling: (lane) => lane.maxValue,
+        });
+
+        await render();
+        expect(request.mock.calls[0]?.[1]).toMatchObject({
+            segments: expect.arrayContaining([
+                { startFrame: 0, endFrame: 13, startValue: 20, endValue: 20 },
+                expect.objectContaining({ startFrame: 269, startValue: 60 }),
+            ]),
+        });
+        node.destroy();
     });
 
     it('refuses the export before context start when admission fails', async () => {
