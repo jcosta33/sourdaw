@@ -1553,15 +1553,32 @@ describe('an explicit protection naming a reference that binds to nothing refuse
         const nothingSelected: ProjectContext = { ...projectContext, tracks };
         const drumsSecond: ProjectContext = { ...projectContext, tracks: [bass, drums, kick, master] };
 
+        const withVocals: ProjectContext = { ...projectContext, tracks: [drums, bass, kick, vocals, keys, master] };
+
+        /** The reasons the compiled routes give for a protected target, never the target authority a cut meets first. */
+        const PROTECTION_REASON =
+            /protected or excluded|protected or unresolved target|a protection in it leaves alone/u;
+
+        function compiledRouteReasons(prompt: string, target: ProjectTrack, context: ProjectContext): string[] {
+            const atomic = groundGainList(prompt, [target], context, true);
+            return [
+                ...bridgeCompiledGainList(prompt, [target], context).rejections.map(({ reason }) => reason),
+                atomic.status === 'rejected' ? atomic.rejectionReason : 'grounded',
+            ];
+        }
+
+        /** The request refuses on every route, and the compiled routes refuse for its protection. */
         function expectRefusedOnEveryRoute(prompt: string, target: ProjectTrack, context: ProjectContext) {
+            const reasons = compiledRouteReasons(prompt, target, context);
+            expect(reasons).toHaveLength(2);
+            expect(reasons.filter((reason) => !PROTECTION_REASON.test(reason))).toEqual([]);
+            expect(groundGainList(prompt, [target], context).status).toBe('rejected');
+
             const result = bridge([gainCall(target.id, { deltaDb: -3 })], prompt, context);
             expect(result.actions).toEqual([]);
             expect(result.rejections).toEqual([
                 { index: 0, name: '<batch>', reason: expect.stringContaining(`Request changes "${target.name}"`) },
             ]);
-            expect(groundGainList(prompt, [target], context).status).toBe('rejected');
-            expect(groundGainList(prompt, [target], context, true).status).toBe('rejected');
-            expect(bridgeCompiledGainList(prompt, [target], context).actions).toEqual([]);
         }
 
         it.each([
@@ -1573,6 +1590,22 @@ describe('an explicit protection naming a reference that binds to nothing refuse
             ['turn the Drums down 3 dB; the Drums remain fixed', drums, bassSelected],
         ])('refuses the protected track on every route in "%s"', (prompt, target, context) => {
             expectRefusedOnEveryRoute(prompt, target, context);
+        });
+
+        it.each([
+            'turn the Vocals down 3 dB (keep the Vocals locked)',
+            'turn the Vocals down 3 dB [keep the Vocals locked]',
+            'turn the Vocals down 3 dB and keep the Vocals locked...',
+            'turn the Vocals down 3 dB and keep the Vocals locked\u2026',
+        ])('refuses the cut when closing marks follow the held state in "%s"', (prompt) => {
+            expectRefusedOnEveryRoute(prompt, vocals, withVocals);
+        });
+
+        it.each([
+            'turn the Vocals down 3 dB and the Vocals stay locked and Keys stay locked',
+            'turn the Vocals down 3 dB; the Vocals stays locked, the Keys stays locked',
+        ])('refuses the cut when a stay clause precedes another in "%s"', (prompt) => {
+            expectRefusedOnEveryRoute(prompt, vocals, withVocals);
         });
 
         it('refuses a position the resolver does not bind, as "alone" does, on every route', () => {

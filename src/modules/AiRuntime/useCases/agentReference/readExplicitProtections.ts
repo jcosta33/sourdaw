@@ -17,7 +17,7 @@ import {
     type Token,
 } from './protectionObjectForms';
 import { protectsNothing } from './protectsNothing';
-import { protectionSlots, type Range, type Slot } from './readProtectionSlots';
+import { protectionSlots, STAY_VERB, type Range, type Slot } from './readProtectionSlots';
 import { readRequestTargetTrackIds } from './readRequestTargetTrackIds';
 import { readRoleFamilyProtection, type RoleTrackIds } from './readRoleFamilyProtection';
 import { readTrackPosition } from './readTrackPosition';
@@ -230,11 +230,15 @@ function readBoundTrackMember(
     };
 }
 
-const TRAILING_HELD_STATE = new RegExp(String.raw`\s+${refinementProtectionForms.heldStatePhrase}\s*$`, 'iu');
+const TRAILING_HELD_STATE = new RegExp(
+    String.raw`(?:\s+${STAY_VERB})?\s+${refinementProtectionForms.heldStatePhrase}\s*$`,
+    'iu'
+);
 
 /**
- * Where a list member ends once the held state it closes on is read off its end ("the drums locked" is "the
- * drums"). A member that has words after the held state, or is nothing but one, keeps its end.
+ * Where a list member ends once the held state it closes on, with the stay verb before it, is read off its end
+ * ("the drums locked" and "the drums stay locked" are "the drums"). A member with words after the held state,
+ * or nothing but one, keeps its end.
  */
 function readMemberEnd(masked: string, start: number, end: number): number {
     const held = TRAILING_HELD_STATE.exec(masked.slice(start, end));

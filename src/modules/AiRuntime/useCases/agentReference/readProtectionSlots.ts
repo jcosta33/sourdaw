@@ -54,11 +54,19 @@ const headlessCloserPattern = new RegExp(
 );
 /** Marks a search over a piece with no protection verb, where `intact` closes only after a state verb. */
 const HEADLESS = 'headless';
-const TRAILING_FILLER = /^[\s,]*(?:(?:please|thanks|thank\s+you|too|now|for\s+now)[\s,]*)*$/iu;
+const FILLER_WORDS = String.raw`please|thanks|thank\s+you|too|now|for\s+now`;
+const TRAILING_FILLER = new RegExp(String.raw`^[\s,]*(?:(?:${FILLER_WORDS})[\s,]*)*$`, 'iu');
+/**
+ * The marks that only close what a held state ends ("(keep Vocals locked)", "keep Vocals locked..."); a mark that
+ * may negate or qualify is none of them.
+ */
+const CLOSING_MARKS = String.raw`[)\]}"'\u201D\u2019\u00BB.\u2026]`;
+const HELD_STATE_TAIL = new RegExp(String.raw`^[\s,]*(?:(?:${FILLER_WORDS}|${CLOSING_MARKS})[\s,]*)*$`, 'iu');
 const STATE_VERBS = /\s+(?:stays?|remains?|should\s+(?:stay|remain)|must\s+(?:stay|remain)|is|are)\s*$/iu;
 const HELD_STATE_WORD = new RegExp(String.raw`^${refinementProtectionForms.heldStatePhrase}$`, 'u');
 /** A stay verb directly before a word: `is` and `are` describe a state and never state a protection. */
-const STAY_VERB_BEFORE = /\s+(?:stays?|remains?|(?:should|must)\s+(?:stay|remain))\s*$/iu;
+export const STAY_VERB = String.raw`(?:stays?|remains?|(?:should|must)\s+(?:stay|remain))`;
+const STAY_VERB_BEFORE = new RegExp(String.raw`\s+${STAY_VERB}\s*$`, 'iu');
 /** A piece that opens on a protection verb is a title-cased request the verb readers skipped, not a subject. */
 const OPENS_WITH_PROTECTION_VERB = new RegExp(String.raw`^\s*${PROTECTION_VERB}\b`, 'iu');
 const LAST_WITH = /\bwith\s+(?![\s\S]*\bwith\s)/iu;
@@ -290,7 +298,9 @@ function readCompleteRange(masked: string, piece: Piece, closer: Closer | null, 
         if (requiresCloser) {
             return null;
         }
-    } else if (!TRAILING_FILLER.test(masked.slice(closer.end, piece.end))) {
+    } else if (
+        !(isHeldStateWord(closer.word) ? HELD_STATE_TAIL : TRAILING_FILLER).test(masked.slice(closer.end, piece.end))
+    ) {
         return null;
     }
     return { start: piece.start, end: piece.end };
@@ -312,7 +322,7 @@ function closesAsHeldState(
     end: number,
     verb: string | null
 ): boolean {
-    if (!TRAILING_FILLER.test(masked.slice(closerEnd, end))) {
+    if (!HELD_STATE_TAIL.test(masked.slice(closerEnd, end))) {
         return false;
     }
     if (verb === HEADLESS) {

@@ -1213,6 +1213,42 @@ describe('readExplicitProtections', () => {
             expect(read.unresolved).toEqual([]);
         });
 
+        it.each([
+            'turn the Vocals down 3 dB (keep the Vocals locked)',
+            'turn the Vocals down 3 dB [keep the Vocals locked]',
+            'turn the Vocals down 3 dB and keep the Vocals locked...',
+            'turn the Vocals down 3 dB and keep the Vocals locked\u2026',
+            'turn the Vocals down 3 dB and keep the Vocals locked.',
+            'turn the Vocals down 3 dB and (keep the Vocals frozen).',
+        ])('closes on a held state followed by closing marks in "%s"', (prompt) => {
+            expect(readExplicitProtections(prompt, context).protectedTrackIds).toEqual([vocals.id]);
+        });
+
+        it.each([
+            'turn the Vocals down 3 dB and keep the Vocals locked \u274C',
+            'turn the Vocals down 3 dB and keep the Vocals locked - for the intro',
+            'turn the Vocals down 3 dB and keep the Vocals locked*',
+            'turn the Vocals down 3 dB and keep the Vocals locked ok',
+            'turn the Vocals down 3 dB and keep the Vocals locked for me',
+        ])('leaves a held state followed by a qualifying mark or word unclosed in "%s"', (prompt) => {
+            const read = readExplicitProtections(prompt, context);
+
+            expect(read.protectedTrackIds).toEqual([]);
+            expect(read.unresolved).toEqual([]);
+        });
+
+        it.each([
+            ['turn the Vocals down 3 dB and the Vocals stay locked and Keys stay locked'],
+            ['turn the Vocals down 3 dB; the Vocals stays locked, the Keys stays locked'],
+            ['turn the Vocals down 3 dB and the Vocals should stay frozen and Keys must remain fixed'],
+        ])('protects every member of a list of stay clauses in "%s"', (prompt) => {
+            const read = readExplicitProtections(prompt, context);
+
+            expect(read.protectedTrackIds).toHaveLength(2);
+            expect(read.protectedTrackIds).toEqual(expect.arrayContaining([vocals.id, keys.id]));
+            expect(read.unresolved).toEqual([]);
+        });
+
         it('reports a named fader that binds to no track', () => {
             expect(unresolvedIn(request('keep the Kick fader locked'))).toEqual(['Kick']);
         });
