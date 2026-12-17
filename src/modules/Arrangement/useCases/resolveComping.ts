@@ -2,7 +2,7 @@ import { type ResolvedClip } from '../models/ResolvedClip';
 import { type Clip } from '../models/Track';
 import { takeLaneStore } from '../stores/takeLaneStore';
 
-import { projectCompingProgramme } from './comping/resolveCompingProgramme';
+import { projectCompingProgramme } from './comping/projectCompingProgramme';
 import { liveTempoTimeline } from './liveTempoTimeline';
 
 export function resolveClipsWithComping(
