@@ -30,8 +30,7 @@ projects locally and collaborate with other musicians.
   Choose **To timeline** to include your pattern in an export.
 - [Fermenter](./docs/manual/devices/17-fermenter.md) is a synth with wavetable and analog-style oscillators.
   Hold a note and adjust **Cutoff** in the **Filter** tab.
-- [Crumbs](./docs/manual/devices/18-crumbs.md) is a sampler.
-  Drop in a recording and play it from a MIDI keyboard.
+- [Crumbs](./docs/manual/devices/18-crumbs.md) is a sampler that lets you play a recording from a MIDI keyboard.
 
 ## Mix with an agent
 
