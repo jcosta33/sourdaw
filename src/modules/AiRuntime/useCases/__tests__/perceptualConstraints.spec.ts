@@ -5105,7 +5105,13 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ],
         [
             "don't make the drums punchier or harsher or louder",
-            [measured('loudness-not-raised-v1', "don't make the drums punchier or harsher or louder", onTracks('drums'))],
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "don't make the drums punchier or harsher or louder",
+                    onTracks('drums')
+                ),
+            ],
             [unread("don't make the drums punchier or harsher or louder", punchierHarsher)],
         ],
         [
@@ -5148,12 +5154,7 @@ describe('bounding measured members after unmeasured ones and reading restated p
                     onTracks('vocal')
                 ),
             ],
-            [
-                unread(
-                    "make sure the vocal doesn't get louder and the drums don't get punchier",
-                    unmeasured('punchier')
-                ),
-            ],
+            [unread("make sure the vocal doesn't get louder and the drums don't get punchier", unmeasured('punchier'))],
         ],
         [
             "don't make the drums punchier or louder",
