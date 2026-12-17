@@ -577,6 +577,156 @@ const identitylessDecisionCases: readonly IdentitylessDecisionCase[] = [
 ];
 
 describe('MidiRack', () => {
+    it('merges deferred and fresh notes by frame after changing restart mode', () => {
+        const rack = new MidiRack();
+        const arp = new Arpeggiator('arp');
+        rack.addProcessor(arp, 'arpeggiator');
+        const factory = (_type: ProcessorType, id: string): MidiProcessor => new Arpeggiator(id);
+        rack.processBlock(
+            [
+                {
+                    timeSamples: 180,
+                    noteInstanceId: 'source',
+                    kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 },
+                },
+            ],
+            0,
+            128,
+            transport,
+            'track'
+        );
+        rack.replaceProjection(
+            [{ id: 'arp', type: 'arpeggiator', bypassed: false, params: { restart_mode: 0, rate_denom: 1024 } }],
+            factory,
+            128
+        );
+        const next = rack.processBlock(
+            [{ timeSamples: 140, noteInstanceId: 'source', kind: { type: 'noteOff', channel: 0, note: 60 } }],
+            128,
+            256,
+            transport,
+            'track'
+        );
+        expect(next.filter(isNoteOn).map((event) => event.kind.note)).toEqual([60]);
+    });
+
+    it('drops deferred input on transport discontinuity', () => {
+        const rack = new MidiRack();
+        rack.addProcessor(new Arpeggiator('arp'));
+        rack.processBlock(
+            [{ timeSamples: 180, kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 } }],
+            0,
+            128,
+            { ...transport, discontinuityEpoch: 1 },
+            'track'
+        );
+        const next = rack.processBlock([], 128, 256, { ...transport, discontinuityEpoch: 2 }, 'track');
+        expect(next.filter(isNoteOn)).toEqual([]);
+    });
+
+    it('drains an overdue deferred note when a route window is skipped', () => {
+        const rack = new MidiRack();
+        rack.addProcessor(new Arpeggiator('arp'));
+        rack.processBlock(
+            [{ timeSamples: 180, kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 } }],
+            0,
+            128,
+            transport,
+            'track'
+        );
+        const next = rack.processBlock([], 256, 384, transport, 'track');
+        expect(next.filter(isNoteOn).map((event) => [event.timeSamples, event.kind.note])).toEqual([[180, 60]]);
+    });
+
+    it('retains future input across a same-topology projection update', () => {
+        const rack = new MidiRack();
+        const arp = new Arpeggiator('arp');
+        rack.addProcessor(arp, 'arpeggiator');
+        const factory = (_type: ProcessorType, id: string): MidiProcessor => new Arpeggiator(id);
+        rack.processBlock(
+            [{ timeSamples: 180, kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 } }],
+            0,
+            128,
+            transport,
+            'track'
+        );
+        rack.replaceProjection(
+            [{ id: 'arp', type: 'arpeggiator', bypassed: false, params: { gate: 0.5 } }],
+            factory,
+            128
+        );
+        const next = rack.processBlock([], 128, 256, transport, 'track');
+        expect(
+            next.filter(isNoteOn).map((event) => [event.timeSamples, event.kind.note, event.durationSamples])
+        ).toEqual([[180, 60, 5512.5]]);
+    });
+
+    it('keeps a same-frame repeated source note held by its new identity', () => {
+        const rack = new MidiRack();
+        rack.addProcessor(new Arpeggiator('arp'));
+        const old = {
+            timeSamples: 0,
+            noteInstanceId: 'old',
+            kind: { type: 'noteOn' as const, channel: 0, note: 60, velocity: 100 },
+        };
+        rack.processBlock([old], 0, 128, transport, 'track');
+        const output = rack.processBlock(
+            [
+                { timeSamples: 128, noteInstanceId: 'old', kind: { type: 'noteOff', channel: 0, note: 60 } },
+                {
+                    timeSamples: 128,
+                    noteInstanceId: 'new',
+                    kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 },
+                },
+                { timeSamples: 129, noteInstanceId: 'old', kind: { type: 'noteOff', channel: 0, note: 60 } },
+            ],
+            128,
+            256,
+            transport,
+            'track'
+        );
+        expect(output.filter(isNoteOn).map((event) => [event.timeSamples, event.kind.note])).toEqual([[128, 60]]);
+        const later = rack.processBlock([], 256, 12000, transport, 'track');
+        expect(later.filter(isNoteOn).map((event) => event.kind.note)).toEqual([60]);
+    });
+    it('orders future upstream notes after earlier input in the next block', () => {
+        class DelayFirst extends PassthroughProcessor {
+            override processMidi(input: readonly MidiEvent[], output: MidiEvent[]): void {
+                for (const event of input) {
+                    output.push(
+                        event.kind.type === 'noteOn' && event.kind.note === 60 ? { ...event, timeSamples: 180 } : event
+                    );
+                }
+            }
+        }
+        const rack = new MidiRack();
+        rack.addProcessor(new DelayFirst('delay'));
+        rack.addProcessor(new Arpeggiator('arp'));
+        const first = rack.processBlock(
+            [{ timeSamples: 0, kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 } }],
+            0,
+            128,
+            transport,
+            'track'
+        );
+        expect(first.filter(isNoteOn)).toEqual([]);
+        const second = rack.processBlock(
+            [{ timeSamples: 140, kind: { type: 'noteOn', channel: 0, note: 72, velocity: 100 } }],
+            128,
+            256,
+            transport,
+            'track'
+        );
+        const ons = second.filter(isNoteOn);
+        expect(ons.map((event) => [event.timeSamples, event.kind.note])).toEqual([
+            [140, 72],
+            [180, 60],
+        ]);
+        const later = rack.processBlock([], 256, 10_000, transport, 'track');
+        expect(later.filter(isNoteOff).map((event) => event.noteInstanceId)).toEqual(
+            ons.map((event) => event.noteInstanceId)
+        );
+    });
     it('exports MidiRack', () => {
         expect(MidiRack).toBeDefined();
     });
@@ -1663,8 +1813,8 @@ describe('MidiRack', () => {
             rack.addProcessor(arp, 'arpeggiator'); // defaults: up, 1/8 straight, gate 0.8
 
             // Hold one note for 250 × 128-sample blocks (1/8 steps at 120 bpm
-            // = 11025 samples → ons at 11025 and 22050, offs at 19845 and
-            // 30870). Pre-fix every generated off was emitted TWICE: once by
+            // = 11025 samples → ons at 0, 11025 and 22050, offs at 8820,
+            // 19845 and 30870). Pre-fix every generated off was emitted TWICE: once by
             // expireNotes at the next step boundary and again by the internal
             // scheduled drain — the two stores were never synchronized
             // (audit probe: 8 ons → 14 offs, duplicate pairs 60@19845 ×2,
@@ -1691,7 +1841,7 @@ describe('MidiRack', () => {
                 }
             }
 
-            expect(noteOns).toBe(2);
+            expect(noteOns).toBe(3);
             expect(offs).toHaveLength(noteOns); // exactly one off per on
             expect(new Set(offs).size).toBe(offs.length); // no duplicate note+time off
         });
@@ -1746,7 +1896,7 @@ describe('MidiRack', () => {
             // The boundary step still reaches the host. The Arpeggiator only
             // passes through non-note events, so a generated Note On re-fed as
             // chain input is swallowed outright — the note never sounds.
-            expect(generatedOns).toEqual(['60@96000']);
+            expect(generatedOns).toEqual(['60@0', '60@96000']);
         });
 
         it('drops deferred events with the generation when a processor throws mid-chain', () => {
@@ -1824,6 +1974,7 @@ describe('MidiRack', () => {
             const seenAtChainTop: MidiEvent[] = [];
             rack.addProcessor(new RecordingProcessor('probe-1', seenAtChainTop));
             const arp = new Arpeggiator('arp-1');
+            arp.setParam('restart_mode', 0); // Preserve the free-running phase this control exercises.
             arp.setParam('swing', 1);
             rack.addProcessor(arp, 'arpeggiator');
 
@@ -2063,7 +2214,12 @@ describe('MidiRack', () => {
         });
 
         it.each([
-            { mode: 'enabled', bypassed: false, starts: [42000, 54000, 66000], ends: [48000, 60000, 72000] },
+            {
+                mode: 'enabled',
+                bypassed: false,
+                starts: [30000, 42000, 54000, 66000],
+                ends: [36000, 48000, 60000, 72000],
+            },
             { mode: 'bypassed', bypassed: true, starts: [30000, 30000, 30000], ends: [73000, 73000, 73000] },
         ])('captures an $mode arpeggiator clip on the admitted track', ({ bypassed, starts, ends }) => {
             const rack = new MidiRack('rack-a');
@@ -2104,9 +2260,9 @@ describe('MidiRack', () => {
                 records.push(...takePreviewBlock(rack).records);
             }
 
-            const notes = pitches.map((pitch, index) => ({
-                pitch,
-                on: starts[index]!,
+            const notes = starts.map((on, index) => ({
+                pitch: pitches[index % pitches.length]!,
+                on,
                 off: ends[index]!,
                 noteInstanceId: bypassed ? `clip:${index}` : `arp:generated:${index}`,
             }));
@@ -2132,7 +2288,7 @@ describe('MidiRack', () => {
                 notes.map(({ pitch }) => ({ ...scope, pitch, realized: true, processorId: 'arp', bypassed }))
             );
             expect(opens.map(({ beatTime }) => Math.round(beatTime * samplesPerBeat))).toEqual(starts);
-            expect(new Set(opens.map(({ eventId }) => eventId)).size).toBe(pitches.length);
+            expect(new Set(opens.map(({ eventId }) => eventId)).size).toBe(notes.length);
             expect(closes).toMatchObject(
                 notes.map(({ pitch }, index) => ({ ...scope, pitch, eventId: opens[index]!.eventId }))
             );
@@ -2281,6 +2437,7 @@ describe('MidiRack', () => {
         it('keeps surviving arpeggiator lineage after humanization and a downstream drop', () => {
             const rack = new MidiRack();
             const arp = new Arpeggiator('arp');
+            arp.setParam('restart_mode', 0); // Preserve the free-running phase this control exercises.
             arp.setParam('mode', 6);
             const humanizer = new Humanizer('human');
             humanizer.setParam('timing_mean_ms', 10);

@@ -84,6 +84,9 @@ export class Arpeggiator extends BaseMidiProcessor {
     private scheduled = new ScheduledEventQueue();
     // Reused across blocks so the per-block scheduled drain allocates nothing.
     private readonly drainScratch: MidiEvent[] = [];
+    private readonly inputScratch: MidiEvent[] = [];
+    private readonly futureInput = new ScheduledEventQueue();
+    private periodicStepsRemaining = 64;
     private rngState = 0xdead;
     private readonly rejectedPitch = new Uint8Array(YEAST_PREVIEW_CAPACITY);
     private readonly rejectedVelocity = new Float64Array(YEAST_PREVIEW_CAPACITY);
@@ -106,59 +109,107 @@ export class Arpeggiator extends BaseMidiProcessor {
         transport: TransportInfo,
         preview?: YeastPreviewDecisionSink
     ): void {
-        // Handle incoming Note On/Off to update held notes
-        for (const event of input) {
-            if (event.kind.type === 'noteOn') {
-                this.addHeldNote(
-                    event.kind.channel,
-                    event.kind.note,
-                    event.kind.velocity,
-                    event.trackId,
-                    event.noteInstanceId
-                );
-                if (this.restartMode === 'restartOnNote') {
-                    this.stepIndex = 0;
-                    this.lastStepTimeSamples = event.timeSamples;
-                }
-            } else if (event.kind.type === 'noteOff') {
-                this.removeHeldNote(event.kind.channel, event.kind.note, event.trackId, event.noteInstanceId);
-            } else {
-                // Pass through non-note events
-                output.push(event);
-            }
-        }
-
         const blockStart = transport.blockStartSamples ?? transport.ppqPosition * samplesPerBeat(transport);
         const blockEnd = resolveBlockEndSamples(transport, blockStart, EMIT_FALLBACK_BLOCK_SPAN_SAMPLES);
-
-        const pool = this.getEffectivePool();
-        if (pool.length === 0) {
-            this.drainScheduledNoteOffs(output, blockEnd);
-            return;
-        }
-
-        // Advance arp steps within the current block time range
-        if (!transport.isPlaying) {
-            return;
-        }
-
         const stepLenSamples = rateToBeats(this.rate) * samplesPerBeat(transport);
-
-        // Initialize lastStepTime if needed
-        if (this.lastStepTimeSamples === -Infinity) {
-            this.lastStepTimeSamples = input[0]?.timeSamples ?? blockStart;
+        this.periodicStepsRemaining = 64;
+        const events = this.inputScratch;
+        events.length = 0;
+        this.futureInput.drainRangeInto(-Infinity, blockEnd, events);
+        const hasDeferredInput = events.length > 0;
+        for (const event of input) {
+            if (
+                this.restartMode === 'restartOnNote' &&
+                event.timeSamples >= blockEnd &&
+                (event.kind.type === 'noteOn' || event.kind.type === 'noteOff')
+            ) {
+                // A future note must not affect an earlier attack in the next block.
+                this.futureInput.push(event);
+            } else {
+                events.push(event);
+            }
         }
+        if (this.restartMode !== 'restartOnNote') {
+            if (hasDeferredInput) events.sort((a, b) => a.timeSamples - b.timeSamples);
+            for (const event of events) this.applyInputEvent(event, output);
+            if (this.getEffectivePool().length === 0) {
+                this.drainScheduledNoteOffs(output, blockEnd);
+                events.length = 0;
+                return;
+            }
+            if (!transport.isPlaying) {
+                events.length = 0;
+                return;
+            }
+            if (this.lastStepTimeSamples === -Infinity) this.lastStepTimeSamples = events[0]?.timeSamples ?? blockStart;
+            this.renderSteps(output, blockEnd, stepLenSamples, preview);
+            this.drainScheduledNoteOffs(output, blockEnd);
+            events.length = 0;
+            return;
+        }
+        events.sort((a, b) => a.timeSamples - b.timeSamples);
 
-        // Strictly `<`: the block is half-open, so a step landing exactly on
-        // `blockEnd` belongs to the next block, not this one.
-        let safety = 0;
-        while (this.lastStepTimeSamples + stepLenSamples < blockEnd && safety < 64) {
-            safety++;
-            const stepTime = this.lastStepTimeSamples + stepLenSamples;
+        let index = 0;
+        while (index < events.length) {
+            const time = events[index]!.timeSamples;
+            if (transport.isPlaying) this.renderSteps(output, Math.min(time, blockEnd), stepLenSamples, preview);
+            let restart = false;
+            do {
+                const event = events[index++]!;
+                if (event.kind.type === 'noteOn') restart = true;
+                this.applyInputEvent(event, output);
+            } while (index < events.length && events[index]!.timeSamples === time);
+            if (restart) {
+                this.stepIndex = 0;
+                this.lastStepTimeSamples = time;
+            }
+            // Apply every event at this frame before selecting the chord for step zero.
+            if (transport.isPlaying && restart) this.renderSteps(output, time, stepLenSamples, preview, time);
+        }
+        this.inputScratch.length = 0;
+        if (transport.isPlaying && this.getEffectivePool().length > 0) {
+            if (this.lastStepTimeSamples === -Infinity) this.lastStepTimeSamples = blockStart;
+            this.renderSteps(output, blockEnd, stepLenSamples, preview);
+        }
+        // Drain removes matching active entries so a later step cannot emit the same off twice.
+        if (transport.isPlaying || this.getEffectivePool().length === 0) this.drainScheduledNoteOffs(output, blockEnd);
+    }
 
-            // Apply swing to odd steps
+    private applyInputEvent(event: MidiEvent, output: MidiEvent[]): void {
+        if (event.kind.type === 'noteOn') {
+            this.addHeldNote(
+                event.kind.channel,
+                event.kind.note,
+                event.kind.velocity,
+                event.trackId,
+                event.noteInstanceId
+            );
+        } else if (event.kind.type === 'noteOff') {
+            this.removeHeldNote(event.kind.channel, event.kind.note, event.trackId, event.noteInstanceId);
+        } else {
+            output.push(event);
+        }
+    }
+
+    private renderSteps(
+        output: MidiEvent[],
+        end: number,
+        stepLenSamples: number,
+        preview?: YeastPreviewDecisionSink,
+        firstStepTime?: number
+    ): void {
+        const pool = this.getEffectivePool();
+        if (pool.length === 0) return;
+        while (true) {
+            const stepTime = firstStepTime ?? this.lastStepTimeSamples + stepLenSamples;
             const swingOffset = this.stepIndex % 2 === 1 ? this.swing * stepLenSamples * 0.5 : 0;
             const actualTime = stepTime + swingOffset;
+            if (firstStepTime === undefined) {
+                const boundaryTime = this.restartMode === 'restartOnNote' ? actualTime : stepTime;
+                if (this.periodicStepsRemaining === 0 || !(boundaryTime < end)) break;
+                this.periodicStepsRemaining--;
+            }
+            firstStepTime = undefined;
 
             // Kill previous step's notes that should end
             this.expireNotes(output, actualTime);
@@ -277,14 +328,6 @@ export class Arpeggiator extends BaseMidiProcessor {
             this.advanceStep(expandedPool.length);
             this.lastStepTimeSamples = stepTime;
         }
-
-        // Drain scheduled Note Offs that fall in this block, and drop the
-        // matching activeGenerated entries: expireNotes must not re-emit
-        // these offs at a later step boundary. The two stores are kept in
-        // sync in both directions so every generated note gets exactly one
-        // Note Off (pre-fix each off left twice — once via expireNotes,
-        // once via this drain; 8 ons → 14 offs in the audit probe).
-        this.drainScheduledNoteOffs(output, blockEnd);
     }
 
     reset(): void {
@@ -294,6 +337,7 @@ export class Arpeggiator extends BaseMidiProcessor {
         this.lastStepTimeSamples = -Infinity;
         this.activeGenerated = [];
         this.scheduled.clear();
+        this.futureInput.clear();
     }
 
     /** Set the custom arp pattern (for pattern mode). */
