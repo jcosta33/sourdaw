@@ -225,6 +225,45 @@ describe('Inspector device automation target admission', () => {
         expect.soft(screen.queryByRole('alert')).toHaveTextContent('Could not add Distortion: Drive');
     });
 
+    it('refuses Gluten Lookahead automation while admitting Makeup', async () => {
+        const reason =
+            'Changing Gluten Lookahead changes its processing latency, and Sourdaw cannot align this automation yet.';
+        setTrackStoreState({
+            ...defaultTrackState,
+            selectedTrackId: TRACK_ID,
+            tracks: [
+                {
+                    ...createTrack({ id: TRACK_ID, name: 'Bus', kind: 'audio' }),
+                    devices: [
+                        {
+                            id: 'gluten-1',
+                            name: 'Gluten',
+                            type: 'gluten',
+                            bypassed: false,
+                            parameterValues: { lookahead: 0, makeup: 0 },
+                        },
+                    ],
+                },
+            ],
+        });
+        await expect(
+            commandUseCases.executeAppAction({
+                type: 'addAutomationLane',
+                payload: {
+                    trackId: TRACK_ID,
+                    parameterId: 'gluten-1:lookahead',
+                    parameterName: 'Lookahead',
+                    laneId: 'refused',
+                },
+            })
+        ).rejects.toThrow(reason);
+        await commandUseCases.executeAppAction({
+            type: 'addAutomationLane',
+            payload: { trackId: TRACK_ID, parameterId: 'gluten-1:makeup', parameterName: 'Makeup', laneId: 'allowed' },
+        });
+        expect(automationStore.value?.lanes.map(({ parameterId }) => parameterId)).toEqual(['gluten-1:makeup']);
+    });
+
     it('discloses unsupported Grinder lanes, retains clip points, and leaves manual writes and safe lanes available', async () => {
         const reason =
             'Changing Grinder oversampling changes its processing latency, and Sourdaw cannot align this automation yet.';
