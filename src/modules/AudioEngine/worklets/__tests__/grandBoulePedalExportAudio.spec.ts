@@ -235,10 +235,14 @@ describe('session voicing in the ordinary Grand Boule render', () => {
             ...createNoopAudioDeviceRuntimeSink(),
             captureOfflineInstrument: (device, source) => {
                 captures++;
+                let setupSource = source;
+                if (input.projectOnly) {
+                    setupSource = { projectOnly: true, calibration: null };
+                }
                 const captured = captureOfflineGrandBoule({
                     deviceId: device.id,
                     deviceState: device.deviceState,
-                    ...(input.projectOnly ? { projectOnly: true, calibration: null } : source),
+                    ...setupSource,
                 });
                 return async ({ port }) => {
                     prepareOfflineGrandBoule({ deviceId: device.id, deviceState: device.deviceState, port, captured });

@@ -52,6 +52,13 @@ function captureCalibration({ deviceId, calibration, projectOnly = false }: Capt
     return projectGrandBouleCalibrationToNativePatch({ deviceId, projectOnly });
 }
 
+function captureSessionVoicing(state: GrandBouleState | null | undefined) {
+    if (!state) {
+        return null;
+    }
+    return { stretchAmount: state.config.stretchAmount, attackBite: state.config.attackBite };
+}
+
 /** Capture project morph and voicing alongside session-only controls and calibration before setup yields. */
 export function captureOfflineGrandBoule(input: CaptureOfflineGrandBouleInput) {
     const persisted = readGrandBouleDeviceState(input.deviceState);
@@ -60,8 +67,6 @@ export function captureOfflineGrandBoule(input: CaptureOfflineGrandBouleInput) {
         morph: persisted.morph,
         calibration: captureCalibration(input),
         voicing: captureVoicing(liveState, persisted),
-        sessionVoicing: liveState
-            ? { stretchAmount: liveState.config.stretchAmount, attackBite: liveState.config.attackBite }
-            : null,
+        sessionVoicing: captureSessionVoicing(liveState),
     });
 }
