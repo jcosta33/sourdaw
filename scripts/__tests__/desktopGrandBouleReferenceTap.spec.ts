@@ -302,8 +302,9 @@ it.skipIf(process.platform !== 'darwin')(
                 sourceCreatePhase: { phase: 'entering', elapsedMs: expect.any(Number) },
             },
         });
-        if (receipt.state !== 'unavailable' || receipt.reason !== 'tap-admission')
+        if (receipt.state !== 'unavailable' || receipt.reason !== 'tap-admission') {
             throw new Error('Expected admission failure');
+        }
         expect(receipt.independentEvidence?.sourceCreatePhase?.elapsedMs).toBeGreaterThanOrEqual(6000);
         expect(observe).not.toHaveBeenCalled();
     },
@@ -351,7 +352,9 @@ it.each(['ready', 'held', 'kill'])(
         async function run(old: boolean) {
             const events: string[] = [];
             vi.mocked(spawn).mockImplementationOnce((command, args, options) => {
-                if (!Array.isArray(options.stdio)) throw new Error('Expected stdio array');
+                if (!Array.isArray(options.stdio)) {
+                    throw new TypeError('Expected stdio array');
+                }
                 expect(options.stdio).toEqual(['ignore', 'pipe', 'ignore', 'pipe', 'pipe']);
                 const child = real.spawn(
                     command,
@@ -382,12 +385,12 @@ it.each(['ready', 'held', 'kill'])(
             vi.mocked(spawn).mockClear();
             return { events, receipt };
         }
-        const expected =
-            scenario === 'held'
-                ? ['exit', 'close', 'SIGTERM']
-                : scenario === 'kill'
-                  ? ['ready', 'SIGTERM', 'SIGKILL', 'exit', 'close']
-                  : ['ready', 'SIGTERM', 'exit', 'close'];
+        let expected = ['ready', 'SIGTERM', 'exit', 'close'];
+        if (scenario === 'held') {
+            expected = ['exit', 'close', 'SIGTERM'];
+        } else if (scenario === 'kill') {
+            expected = ['ready', 'SIGTERM', 'SIGKILL', 'exit', 'close'];
+        }
         const expectedReceipt =
             scenario === 'held'
                 ? {
