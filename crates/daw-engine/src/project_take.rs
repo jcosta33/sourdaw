@@ -144,7 +144,7 @@ impl<S> ProjectTakeController<S> {
                 };
                 if channels != expected_channels
                     || channels == 0
-                    || data.len() % channels != 0
+                    || !data.len().is_multiple_of(channels)
                     || data.len() / channels > period_frames
                 {
                     callback_fault.store(INVALID, Ordering::Release);
@@ -221,10 +221,8 @@ impl<S> ProjectTakeController<S> {
         let _ = self.pending.result.send(Err(ProjectTakeError::Interrupted));
     }
 
-    /// Returns the completed result only after all input streams have stopped.
-    pub fn poll(
-        mut self,
-    ) -> Result<Self, (PendingProjectTake, Result<ProjectTake, ProjectTakeError>)> {
+    /// Sends a terminal result only after all input streams have stopped.
+    pub fn poll(mut self) -> Option<Self> {
         let end = self.pending.request.first_frame + u64::from(self.pending.request.frame_count);
         let mut failure = if self.pending.cancel.load(Ordering::Acquire) {
             Some(ProjectTakeError::Interrupted)
@@ -249,7 +247,7 @@ impl<S> ProjectTakeController<S> {
             }
         }
         if failure.is_none() && self.routes.iter().any(|route| route.next != end) {
-            return Ok(self);
+            return Some(self);
         }
         self.streams.clear();
         if self.pending.cancel.load(Ordering::Acquire) {
@@ -277,7 +275,8 @@ impl<S> ProjectTakeController<S> {
             })
         };
         self.pending.active.store(false, Ordering::Release);
-        Err((self.pending, result))
+        let _ = self.pending.result.send(result);
+        None
     }
 }
 

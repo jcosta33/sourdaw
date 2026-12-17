@@ -1940,10 +1940,7 @@ fn answer_project_or_capture<B: InputBackend>(
             if let Some(controller) = take.take() {
                 let (active, reply) = controller.panic_receipt();
                 match catch_unwind(AssertUnwindSafe(|| controller.poll())) {
-                    Ok(Ok(controller)) => *take = Some(controller),
-                    Ok(Err((pending, result))) => {
-                        let _ = pending.result.send(result);
-                    }
+                    Ok(controller) => *take = controller,
                     Err(_) => {
                         active.store(false, Ordering::Release);
                         let _ = reply.send(Err(crate::ProjectTakeError::InputFailed));
@@ -2190,6 +2187,15 @@ pub struct CaptureLifecycleDriver {
 }
 
 #[cfg(feature = "command-capture-fixture")]
+pub struct ProjectFixtureStamp {
+    pub source_frame: u64,
+    pub engine_epoch: u64,
+    pub stream_epoch: u64,
+    pub domain_id: u64,
+    pub valid: bool,
+}
+
+#[cfg(feature = "command-capture-fixture")]
 struct FixtureCaptureStream {
     capture: CaptureFn,
     _errors: StreamErrorFn,
@@ -2354,25 +2360,20 @@ impl CaptureLifecycleDriver {
     pub fn deliver_project_stamp(
         &mut self,
         route: usize,
-        source_frame: u64,
         data: &[f32],
-        engine_epoch: u64,
-        stream_epoch: u64,
-        domain_id: u64,
-        valid: bool,
-        present: bool,
+        stamp: Option<ProjectFixtureStamp>,
     ) -> Result<(), CaptureFixtureError> {
         let stream = self
             .project_take
             .as_mut()
             .and_then(|take| take.fixture_streams().get_mut(route))
             .ok_or(CaptureFixtureError::InputNotOpen)?;
-        let block = present.then_some(crate::device::SourceBlock {
-            domain_id,
-            engine_epoch,
-            stream_epoch,
-            first_frame: source_frame,
-            valid,
+        let block = stamp.map(|stamp| crate::device::SourceBlock {
+            domain_id: stamp.domain_id,
+            engine_epoch: stamp.engine_epoch,
+            stream_epoch: stamp.stream_epoch,
+            first_frame: stamp.source_frame,
+            valid: stamp.valid,
         });
         (stream.capture)(data, 3, block);
         Ok(())

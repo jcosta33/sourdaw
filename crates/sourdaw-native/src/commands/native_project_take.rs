@@ -235,13 +235,14 @@ mod tests {
             driver
                 .deliver_project_stamp(
                     0,
-                    101,
                     &[4.0, 5.0, 6.0],
-                    if stale_engine { epoch + 1 } else { epoch },
-                    stream,
-                    domain,
-                    valid,
-                    present,
+                    present.then_some(daw_engine::audio_thread::ProjectFixtureStamp {
+                        source_frame: 101,
+                        engine_epoch: if stale_engine { epoch + 1 } else { epoch },
+                        stream_epoch: stream,
+                        domain_id: domain,
+                        valid,
+                    }),
                 )
                 .unwrap();
             driver.service_owner_commands();
