@@ -1,6 +1,10 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
+
 import { afterEach, expect, it, vi } from 'vitest';
+
+import { isRecord } from '#/utils/structuralEquality';
+
 import { importWorkletProcessor } from '../../../testing/importWorkletProcessor';
 import { installWorkletGlobals, makeChannels } from '../../../testing/wasmViewGrowthHarness';
 import { computeLevainZoneTables } from '../../../transformers/computeLevainZoneTables';
@@ -17,7 +21,43 @@ type Zone = {
     isRelease: boolean;
 };
 type Manifest = { articulations: { type: string; id: number; zones: Zone[] }[] };
-const manifest = JSON.parse(readFileSync(resolve(root, 'manifest.json'), 'utf8')) as Manifest;
+function isZone(value: unknown): value is Zone {
+    return (
+        isRecord(value) &&
+        typeof value.file === 'string' &&
+        typeof value.loKey === 'number' &&
+        typeof value.hiKey === 'number' &&
+        typeof value.loVel === 'number' &&
+        typeof value.hiVel === 'number' &&
+        typeof value.micId === 'number' &&
+        typeof value.isRelease === 'boolean'
+    );
+}
+
+function isManifest(value: unknown): value is Manifest {
+    return (
+        isRecord(value) &&
+        Array.isArray(value.articulations) &&
+        value.articulations.every(
+            (art: unknown) =>
+                isRecord(art) &&
+                typeof art.type === 'string' &&
+                typeof art.id === 'number' &&
+                Array.isArray(art.zones) &&
+                art.zones.every(isZone)
+        )
+    );
+}
+
+function readManifest(path: string): Manifest {
+    const value: unknown = JSON.parse(readFileSync(path, 'utf8'));
+    if (!isManifest(value)) {
+        throw new Error(`Invalid fixture manifest: ${path}`);
+    }
+    return value;
+}
+
+const manifest = readManifest(resolve(root, 'manifest.json'));
 type Processor = {
     port: { onmessage: ((event: { data: unknown }) => void) | null; postMessage: ReturnType<typeof vi.fn> };
     process: (inputs: Float32Array[][], outputs: Float32Array[][]) => boolean;
@@ -226,13 +266,18 @@ it('preserves authored high-velocity PCM and round robin at both CC1 extremes', 
 
 it('covers attack keys across every shipped manifest without altering authored candidates', () => {
     const bankRoot = resolve(process.cwd(), 'public/samples/levain');
-    const manifests = readdirSync(bankRoot, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory())
-        .map((entry) => resolve(bankRoot, entry.name, 'manifest.json'))
-        .filter((path) => existsSync(path));
+    const manifests: string[] = [];
+    for (const entry of readdirSync(bankRoot, { withFileTypes: true })) {
+        if (entry.isDirectory()) {
+            const path = resolve(bankRoot, entry.name, 'manifest.json');
+            if (existsSync(path)) {
+                manifests.push(path);
+            }
+        }
+    }
     expect(manifests.length).toBeGreaterThan(0);
     for (const path of manifests) {
-        const bank = JSON.parse(readFileSync(path, 'utf8')) as Manifest;
+        const bank = readManifest(path);
         const zones = bank.articulations.flatMap((art) =>
             art.zones.map((zone) => ({
                 zoneId: 0,
