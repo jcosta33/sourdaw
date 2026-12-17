@@ -18,14 +18,21 @@ import { withMediaOffsetBeats } from '../withMediaOffsetBeats';
 
 import { resolveCompBaseGapWindow } from './resolveCompBaseGapWindow';
 
-function selectedAudioSource(
-    region: TakeLaneStoreState['lanes'][number]['activeCompRegions'][number],
-    take: TakeLaneStoreState['lanes'][number]['takes'][number],
-    clip: Clip,
-    media: NonNullable<ReturnType<typeof resolveTakeMedia>>,
-    overlapStart: number,
-    timeline: TempoTimeline
-): ReturnType<typeof audioSourceSnapshotAtBeat> | ReturnType<typeof audioTakeFragmentSource> {
+function selectedAudioSource({
+    region,
+    take,
+    clip,
+    media,
+    overlapStart,
+    timeline,
+}: {
+    region: TakeLaneStoreState['lanes'][number]['activeCompRegions'][number];
+    take: TakeLaneStoreState['lanes'][number]['takes'][number];
+    clip: Clip;
+    media: NonNullable<ReturnType<typeof resolveTakeMedia>>;
+    overlapStart: number;
+    timeline: TempoTimeline;
+}): ReturnType<typeof audioSourceSnapshotAtBeat> | ReturnType<typeof audioTakeFragmentSource> {
     if (clip.type !== 'audio') {
         return null;
     }
@@ -111,7 +118,7 @@ function resolveSelectedTakeRegion(
         throw new Error('Invalid MIDI take recording pass index');
     }
     const { loopOriginBeat: _sourceLoopOrigin, ...takeFragmentBasis } = takeFragment;
-    const audioSource = selectedAudioSource(region, take, sourceClip, media, overlapStart, timeline);
+    const audioSource = selectedAudioSource({ region, take, clip: sourceClip, media, overlapStart, timeline });
     const fragment: ResolvedClip = {
         ...takeFragmentBasis,
         ...audioSource,
@@ -135,14 +142,29 @@ function overlapsWindow(clip: Clip, window?: { fromBeat: number; toBeat: number 
     return !window || (clip.startBeat < window.toBeat && clip.endBeat > window.fromBeat);
 }
 
-/** Private value projection used while materializing a prefix's source owners. */
+/** Resolve the complete programme for callers that need every source owner. */
 export function resolveCompingProgramme(
     trackId: string,
     clips: Clip[],
     laneState: TakeLaneStoreState | null,
-    timeline: TempoTimeline,
-    window?: { fromBeat: number; toBeat: number }
+    timeline: TempoTimeline
 ): ResolvedClip[] {
+    return projectCompingProgramme({ trackId, clips, laneState, timeline });
+}
+
+export function projectCompingProgramme({
+    trackId,
+    clips,
+    laneState,
+    timeline,
+    window,
+}: {
+    trackId: string;
+    clips: Clip[];
+    laneState: TakeLaneStoreState | null;
+    timeline: TempoTimeline;
+    window?: { fromBeat: number; toBeat: number };
+}): ResolvedClip[] {
     const lane = laneState?.lanes.find((candidate) => candidate.trackId === trackId);
     if (!lane || (lane.activeCompRegions.length === 0 && !lane.baseGapAudioSources?.length)) {
         const resolved: ResolvedClip[] = [];

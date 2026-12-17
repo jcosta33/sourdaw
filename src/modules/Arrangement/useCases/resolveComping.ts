@@ -2,13 +2,19 @@ import { type ResolvedClip } from '../models/ResolvedClip';
 import { type Clip } from '../models/Track';
 import { takeLaneStore } from '../stores/takeLaneStore';
 
-import { resolveCompingProgramme } from './comping/resolveCompingProgramme';
+import { projectCompingProgramme } from './comping/resolveCompingProgramme';
 import { liveTempoTimeline } from './liveTempoTimeline';
 
 export function resolveClipsWithComping(
     trackId: string,
     clips: Clip[],
-    window?: Parameters<typeof resolveCompingProgramme>[4]
+    window?: Parameters<typeof projectCompingProgramme>[0]['window']
 ): ResolvedClip[] {
-    return resolveCompingProgramme(trackId, clips, takeLaneStore.value, liveTempoTimeline, window);
+    return projectCompingProgramme({
+        trackId,
+        clips,
+        laneState: takeLaneStore.value,
+        timeline: liveTempoTimeline,
+        window,
+    });
 }
