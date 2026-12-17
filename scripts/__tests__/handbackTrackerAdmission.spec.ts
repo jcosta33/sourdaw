@@ -4,7 +4,10 @@ import { describe, expect, it } from 'vitest';
 
 import { composeDeliveryReceipt } from '../deliveryReceipt.ts';
 import { AUTHOR_BOT_NODE_ID } from '../githubAppIdentity.ts';
-import { assertNoHandbackSuccessor, verifyHandbackDelivery } from '../handbackTrackerAdmission.ts';
+import {
+    assertNoHandbackSuccessor as assertNativeSuccessor,
+    verifyHandbackDelivery,
+} from '../handbackTrackerAdmission.ts';
 
 const request = { issue: 7, pullRequest: 8, claim: 'token', disposition: 'ready' } as const;
 const claim = { id: 'claim', kind: 'claim', token: 'token', createdAt: '2026-01-01T00:00:00Z' } as const;
@@ -18,6 +21,15 @@ const receipt = composeDeliveryReceipt({
 });
 const proof = { receiptId: '1', head, branch };
 const inventory = (ref = branch, sha = head) => `worktree /lane\0HEAD ${sha}\0branch refs/heads/${ref}\0\0`;
+const refs = () => `refs/heads/${branch}\t${head}\n`;
+function assertNoHandbackSuccessor(
+    request: Parameters<typeof assertNativeSuccessor>[0],
+    proof: Parameters<typeof assertNativeSuccessor>[1],
+    gh: Parameters<typeof assertNativeSuccessor>[2],
+    worktrees: () => string
+): void {
+    assertNativeSuccessor(request, proof, gh, worktrees, refs);
+}
 function deliveryGh(args: string[]): string {
     const endpoint = args.at(-1);
     if (endpoint === 'repos/jcosta33/sourdaw/pulls/8') {
@@ -144,6 +156,37 @@ describe('handback admission', () => {
             assertNoHandbackSuccessor(request, proof, openGh([[]], 0, prs, branches), () => inventory())
         ).toThrow(/successor links/);
     });
+    it('allows the exact delivered local ref', () => {
+        expect(() => assertNativeSuccessor(request, proof, openGh([[]], 0), () => inventory(), refs)).not.toThrow();
+    });
+    it.each([`refs/heads/fix/7/parked\t${head}\n`, `refs/heads/${branch}\t${'b'.repeat(40)}\n`])(
+        'refuses a parked or moved successor ref',
+        (value) => {
+            expect(() =>
+                assertNativeSuccessor(
+                    request,
+                    proof,
+                    openGh([[]], 0),
+                    () => inventory(),
+                    () => value
+                )
+            ).toThrow(/successor local ref/);
+        }
+    );
+    it.each(['', 'refs/heads/fix/7/a\tnot-an-oid\n', `refs/heads/${branch}\t${head}`, `${refs()}${refs()}`])(
+        'refuses malformed local refs',
+        (value) => {
+            expect(() =>
+                assertNativeSuccessor(
+                    request,
+                    proof,
+                    openGh([[]], 0),
+                    () => inventory(),
+                    () => value
+                )
+            ).toThrow(/local ref inventory malformed/);
+        }
+    );
     it('refuses a successor worktree', () => {
         expect(() =>
             assertNoHandbackSuccessor(request, proof, openGh([[]], 0), () => inventory('fix/7/next', 'b'.repeat(40)))

@@ -222,12 +222,26 @@ function realDependencies(): HandbackCliDependencies {
                     }),
                 verifyDelivery: (claim) => verifyHandbackDelivery(request, claim, gh),
                 assertNoSuccessor: (proof) =>
-                    assertNoHandbackSuccessor(request, proof, gh, () =>
-                        spawnCapture(runtime.gitPath, ['worktree', 'list', '--porcelain', '-z'], {
-                            cwd: runtime.primaryRoot,
-                            env: githubAuthorizationGitEnv(),
-                            trim: false,
-                        })
+                    assertNoHandbackSuccessor(
+                        request,
+                        proof,
+                        gh,
+                        () =>
+                            spawnCapture(runtime.gitPath, ['worktree', 'list', '--porcelain', '-z'], {
+                                cwd: runtime.primaryRoot,
+                                env: githubAuthorizationGitEnv(),
+                                trim: false,
+                            }),
+                        () =>
+                            spawnCapture(
+                                runtime.gitPath,
+                                ['for-each-ref', '--format=%(refname)%09%(objectname)', 'refs/heads'],
+                                {
+                                    cwd: runtime.primaryRoot,
+                                    env: githubAuthorizationGitEnv(),
+                                    trim: false,
+                                }
+                            )
                     ),
                 readIntent: () => intent.read(),
                 writeIntent: (value) => intent.write(value),

@@ -233,13 +233,41 @@ function assertNoSuccessorPullRequest(request: HandbackRequest, gh: Gh): void {
     }
 }
 
+function assertNoSuccessorRef(request: HandbackRequest, proof: HandbackProof, refInventory: () => string): void {
+    const inventory = stable(refInventory);
+    if (!inventory || !inventory.endsWith('\n')) {
+        return fail('handback local ref inventory malformed');
+    }
+    const seen = new Set<string>();
+    for (const line of inventory.slice(0, -1).split('\n')) {
+        const match = /^refs\/heads\/([^\s]+)\t([0-9a-f]{40}|[0-9a-f]{64})$/.exec(line);
+        if (!match?.[1] || !match[2] || seen.has(match[1])) {
+            return fail('handback local ref inventory malformed');
+        }
+        const branch = match[1];
+        seen.add(branch);
+        if (branch === proof.branch && match[2] === proof.head) {
+            continue;
+        }
+        if (
+            branch === proof.branch ||
+            parseLaneBranch(branch)?.issue === request.issue ||
+            branch.includes(`/${request.issue}/`)
+        ) {
+            return fail('handback successor local ref exists');
+        }
+    }
+}
+
 /** Refuse competing worktrees and open pull requests tied to this issue. */
 export function assertNoHandbackSuccessor(
     request: HandbackRequest,
     proof: HandbackProof,
     gh: Gh,
-    worktreeInventory: () => string
+    worktreeInventory: () => string,
+    refInventory: () => string
 ): void {
+    assertNoSuccessorRef(request, proof, refInventory);
     assertNoSuccessorWorktree(request, proof, worktreeInventory);
     assertNoSuccessorPullRequest(request, gh);
 }
