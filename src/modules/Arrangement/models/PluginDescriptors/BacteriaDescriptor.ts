@@ -136,20 +136,29 @@ const BACTERIA_DESCRIPTOR_DATA: PluginDescriptor = {
     format: 'builtin',
     category: 'effect',
     hasCustomUI: true,
-    parameters: BACTERIA_PARAMS.map((param) => ({
-        id: param.id,
-        deviceId: 'bacteria',
-        name: param.label,
-        type: param.step === 1 ? 'int' : 'float',
-        value: param.default,
-        defaultValue: param.default,
-        minValue: param.min,
-        maxValue: param.max,
-        unit: param.unit,
-        scaling: param.scaling,
-        automatable: true,
-        hasAutomation: false,
-    })),
+    parameters: BACTERIA_PARAMS.map((param) => {
+        const changesLatency = param.id === 'crossoverMode' || param.id === 'bandCount';
+        return {
+            id: param.id,
+            deviceId: 'bacteria',
+            name: param.label,
+            type: param.step === 1 ? 'int' : 'float',
+            value: param.default,
+            defaultValue: param.default,
+            minValue: param.min,
+            maxValue: param.max,
+            unit: param.unit,
+            scaling: param.scaling,
+            automatable: !changesLatency,
+            ...(changesLatency
+                ? {
+                      automationUnavailableReason:
+                          'Changing Bacteria crossover mode or band count can change its processing latency, and Sourdaw cannot align this automation yet.',
+                  }
+                : {}),
+            hasAutomation: false,
+        };
+    }),
     // Each band's body (`bandN_convolutionIr`, one per possible band — see
     // `bandCount`) is a panel choice rather than a declared parameter. A band
     // that has never had one plays no body, -1, so undoing its first choice
