@@ -17,6 +17,8 @@ import {
 
 import { type GrandBouleRuntimeControls } from './readGrandBouleRuntimeControls';
 
+const CC_ALL_SOUND_OFF = 120;
+
 /** The three pedals' controller numbers, as the wire carries them. */
 const CC_SUSTAIN_PEDAL = 64;
 const CC_SOSTENUTO_PEDAL = 66;
@@ -95,8 +97,18 @@ export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): Re
         }
         return undefined;
     }
+    function allNotesOff() {
+        controls?.allNotesOff();
+        void sendNativeLiveMidiControl({
+            trackId,
+            deviceId: input.deviceId,
+            controller: CC_ALL_SOUND_OFF,
+            value: 0,
+            channel: 0,
+        });
+    }
     if (controls === undefined) {
-        return { ...createDisconnectedGrandBouleEngineHandle(), startPreviewNote };
+        return { ...createDisconnectedGrandBouleEngineHandle(), startPreviewNote, allNotesOff };
     }
 
     const engine: GrandBouleEngineHandle = {
@@ -149,7 +161,7 @@ export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): Re
             controls.setTemperament(temperamentInput.index);
             writeNativeBuiltinParameters(track.id, input.deviceId, { temperament: temperamentInput.index });
         },
-        allNotesOff: () => controls.allNotesOff(),
+        allNotesOff,
         isReady: () => true,
         getAnalyserNode: () => strip.analyserNode,
         sampleRate: () => getAudioSampleRate(),
