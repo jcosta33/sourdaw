@@ -608,6 +608,18 @@ async function uploadSampleInChunks(
     nodePort.postMessage({ type: 'sealSample', loadToken, sampleId });
 }
 
+function createZoneTableRequest(
+    zones: readonly LevainZoneSpan[],
+    dimensions: { numArticulations: number; numMics: number },
+    velocityFallback: boolean | undefined
+): Parameters<LevainZoneTableBuilder>[0] {
+    const request: Parameters<LevainZoneTableBuilder>[0] = { zones, ...dimensions };
+    if (velocityFallback) {
+        request.velocityFallback = true;
+    }
+    return request;
+}
+
 /**
  * Post a bank's zone tables as `reserveZoneTables`, then the LUT and the arena
  * in `zoneTableChunk` messages of at most `LEVAIN_ZONE_TABLE_CHUNK_ENTRIES`
@@ -927,10 +939,7 @@ export async function loadInstrumentFromManifest({
         // The build stops at once on an abort, on this load's refusal or on the
         // processor ending, and nothing is staged once any of them has come.
         const building = signal ? AbortSignal.any([signal, pacer.stopped]) : pacer.stopped;
-        const request: Parameters<LevainZoneTableBuilder>[0] = { zones: zoneSpans, ...dimensions };
-        if (velocityFallback) {
-            request.velocityFallback = true;
-        }
+        const request = createZoneTableRequest(zoneSpans, dimensions, velocityFallback);
         const tables = await raceAbortSignal(buildZoneTables(request, building), building);
         building.throwIfAborted();
         await uploadZoneTables(nodePort, loadToken, dimensions, tables, pacer);
