@@ -61,8 +61,12 @@ function isQuotedTime(objectMasked: string, span: { start: number; end: number }
  * takes as its own name or label stays that command's.
  */
 export function readQuotedTimePhrases(prompt: string, objectMasked: string): RequestTimePhrase[] {
-    return findQuotedLabelSpans(objectMasked)
-        .filter((span) => isBlankedQuotedLabel(objectMasked.slice(span.start, span.end)))
-        .filter((span) => isQuotedTime(objectMasked, span))
-        .map((span): RequestTimePhrase => ({ kind: 'quoted-time', ...span, text: prompt.slice(span.start, span.end) }));
+    const timeLabels = findQuotedLabelSpans(objectMasked).filter(
+        (span) => isBlankedQuotedLabel(objectMasked.slice(span.start, span.end)) && isQuotedTime(objectMasked, span)
+    );
+    return timeLabels.map((span): RequestTimePhrase => ({
+        kind: 'quoted-time',
+        ...span,
+        text: prompt.slice(span.start, span.end),
+    }));
 }
