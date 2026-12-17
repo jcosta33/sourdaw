@@ -686,15 +686,9 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
             await import('/src/modules/Command/useCases/index.ts');
         const installTransportStartup = async (): Promise<void> => {
             const [{ getSchedulerTimingDiagnostics }, { schedulerSession }, { getAudioContext }] = await Promise.all([
-                import('/src/modules/Transport/useCases/index.ts') as Promise<
-                    typeof import('../../src/modules/Transport/useCases')
-                >,
-                import('/src/modules/Transport/useCases/playheadScheduler/schedulerSession.ts') as Promise<
-                    typeof import('../../src/modules/Transport/useCases/playheadScheduler/schedulerSession')
-                >,
-                import('/src/modules/AudioEngine/useCases/index.ts') as Promise<
-                    typeof import('../../src/modules/AudioEngine/useCases')
-                >,
+                import('/src/modules/Transport/useCases/index.ts'),
+                import('/src/modules/Transport/useCases/playheadScheduler/schedulerSession.ts'),
+                import('/src/modules/AudioEngine/useCases/index.ts'),
             ]);
             (window as WitnessWindow).__readTransportStartup = () => {
                 const context = getAudioContext();
