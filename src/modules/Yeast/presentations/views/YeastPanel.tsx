@@ -1,4 +1,13 @@
-import { type ComponentProps, type ReactElement, useEffect, useRef, useState } from 'react';
+import {
+    type ComponentProps,
+    type FocusEvent,
+    type ReactElement,
+    type RefObject,
+    useEffect,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from 'react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
@@ -371,6 +380,9 @@ export const YeastPanel = ({ deviceId = null }: { deviceId?: string | null }): R
     const [task, setTask] = useState<RackTask>('Phrase');
     const [soundingNotes, setSoundingNotes] = useState<readonly number[]>([]);
     const viewportRef = useRef<HTMLDivElement>(null);
+    const addArpeggiatorRef = useRef<HTMLButtonElement>(null);
+    const phraseModeRef = useRef<HTMLSelectElement>(null);
+    const focusedPhraseRef = useRef<HTMLElement>(null);
 
     // Racks are per device instance (issue #2422). Pin the store to this
     // panel's device for the panel's lifetime; with no explicit device the
@@ -386,7 +398,46 @@ export const YeastPanel = ({ deviceId = null }: { deviceId?: string | null }): R
     const previewBinding = resolvePreviewBinding(trackState, effectiveDeviceId);
 
     const arp = state.processors.find((processor) => processor.type === 'arpeggiator');
+    const hasArp = arp !== undefined;
     const enabledCount = state.processors.filter((processor) => !processor.bypassed).length;
+
+    useLayoutEffect(() => {
+        const focused = focusedPhraseRef.current;
+        if (!focused || focused.isConnected) {
+            return;
+        }
+        focusedPhraseRef.current = null;
+        if (
+            task !== 'Phrase' ||
+            (document.activeElement !== document.body && document.activeElement !== document.documentElement)
+        ) {
+            return;
+        }
+        (hasArp ? phraseModeRef.current : addArpeggiatorRef.current)?.focus();
+    }, [hasArp, task]);
+
+    function handlePhraseFocus(event: FocusEvent<HTMLDivElement>): void {
+        if (event.target instanceof HTMLElement) {
+            focusedPhraseRef.current = event.target;
+        }
+    }
+
+    function handlePhraseBlur(event: FocusEvent<HTMLDivElement>): void {
+        const focused = focusedPhraseRef.current;
+        if (!focused) {
+            return;
+        }
+        if (event.relatedTarget !== null) {
+            focusedPhraseRef.current = null;
+            return;
+        }
+        // Chromium may blur with no related target before removing the focused node.
+        queueMicrotask(() => {
+            if (focusedPhraseRef.current === focused && focused.isConnected && document.activeElement !== focused) {
+                focusedPhraseRef.current = null;
+            }
+        });
+    }
 
     function selectTask(nextTask: RackTask): void {
         if (task === nextTask) {
@@ -466,15 +517,35 @@ export const YeastPanel = ({ deviceId = null }: { deviceId?: string | null }): R
                     tabIndex={0}
                     className="min-w-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline focus-visible:-outline-offset-1 focus-visible:outline-[var(--color-accent-peach)]"
                 >
-                    <div hidden={task !== 'Phrase'} className="shrink-0">
-                        <Grid gap={2} className="grid-cols-1 @[600px]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-                            <section aria-label="Arpeggiator controls" className="yeast-window min-w-0 rounded-lg p-2">
-                                <PhraseControls arp={arp} />
+                    <div
+                        hidden={task !== 'Phrase'}
+                        className="shrink-0"
+                        onFocus={handlePhraseFocus}
+                        onBlur={handlePhraseBlur}
+                    >
+                        {arp ? (
+                            <Grid gap={2} className="grid-cols-1 @[600px]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+                                <section
+                                    aria-label="Arpeggiator controls"
+                                    className="yeast-window min-w-0 rounded-lg p-2"
+                                >
+                                    <PhraseControls arp={arp} modeRef={phraseModeRef} />
+                                </section>
+                                <section aria-label="Arp step pattern" className="yeast-window min-w-0 rounded-lg p-2">
+                                    <ArpPattern state={state} />
+                                </section>
+                            </Grid>
+                        ) : (
+                            <section className="yeast-window rounded-lg p-2">
+                                <Button
+                                    type="button"
+                                    ref={addArpeggiatorRef}
+                                    onClick={() => dispatchAddYeastProcessor('arpeggiator')}
+                                >
+                                    Add Arpeggiator
+                                </Button>
                             </section>
-                            <section aria-label="Arp step pattern" className="yeast-window min-w-0 rounded-lg p-2">
-                                <ArpPattern state={state} />
-                            </section>
-                        </Grid>
+                        )}
                     </div>
                     <div hidden={task !== 'Rack'} className="shrink-0">
                         <RackControls processors={state.processors} />
@@ -501,7 +572,13 @@ export const YeastPanel = ({ deviceId = null }: { deviceId?: string | null }): R
     );
 };
 
-const PhraseControls = ({ arp }: { arp: YeastProcessorInfo | undefined }): ReactElement => {
+const PhraseControls = ({
+    arp,
+    modeRef,
+}: {
+    arp: YeastProcessorInfo | undefined;
+    modeRef: RefObject<HTMLSelectElement | null>;
+}): ReactElement => {
     const paramActions = useYeastParamActions();
     // Latch is processor param state, not view state: the guarded param action
     // commits it to yeastStore, and a reload or undo that restores the
@@ -514,6 +591,7 @@ const PhraseControls = ({ arp }: { arp: YeastProcessorInfo | undefined }): React
             <Stack align="center" gap={1}>
                 <span className="text-micro text-muted-foreground uppercase tracking-widest">Mode</span>
                 <DawCompactSelect
+                    ref={modeRef}
                     size="micro"
                     tone="inset"
                     className="w-full max-w-32"
