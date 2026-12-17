@@ -612,12 +612,12 @@ describe('beginConfirmedCommandExecution', () => {
         function createClipContext(): ProjectContext {
             return {
                 ...liveContext,
-                tracks: liveContext.tracks.map((track) => {
+                tracks: liveContext.tracks.map((track): ProjectContextTrack => {
                     const clip = track.id === owners.otherTrack.id ? clipOnOther : clipOnProtected;
                     return {
                         ...track,
                         clipCount: 1,
-                        clips: [{ id: clip.id, name: clip.id, type: 'audio', startBeat: 0, endBeat: 4 }],
+                        clips: [{ id: clip.id, name: clip.id, type: 'audio', startBeat: 0, endBeat: 4, noteCount: 0 }],
                     };
                 }),
             };
