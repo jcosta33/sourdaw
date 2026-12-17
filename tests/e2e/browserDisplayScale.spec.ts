@@ -671,7 +671,8 @@ test('failed initial App graph recovers in the same child document and preserves
         .getByRole('grid', { name: 'Track list', exact: true })
         .locator('[role="row"][draggable="true"]')
         .filter({ has: frame.getByText(owner.name, { exact: true }) });
-    const lane = requireBox(await row.getByRole('row').boundingBox(), 'MIDI content lane');
+    const header = row.locator(':scope > div > div').filter({ has: frame.getByText(owner.name, { exact: true }) });
+    const lane = requireBox(await header.boundingBox(), 'MIDI content lane');
     const timeline = frame.getByLabel('Timeline editor surface');
     const canvas = requireBox(await timeline.boundingBox(), 'Timeline');
     const view = await frame.evaluate(async () => {

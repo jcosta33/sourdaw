@@ -255,6 +255,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     isAppActionConflictError: vi.fn(() => false),
     setCommandEventBus: mocks.setCommandEventBus,
     REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
+    UNDO_CONFLICT: Symbol('UNDO_CONFLICT'),
     clearUndoHistory: vi.fn(),
     describeAppActionRefusal: vi.fn(),
     isAppActionAdmissionRefusal: vi.fn(),

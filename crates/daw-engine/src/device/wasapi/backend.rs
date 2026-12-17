@@ -1,32 +1,34 @@
 //! The Windows COM plumbing behind the device seam: IAudioClient3 shared
 //! low-latency by default, WASAPI Exclusive on explicit opt-in (ADR 0027).
 //!
-//! Every COM object lives on one dedicated stream thread —
-//! `sourdaw-wasapi-output` — which negotiates, runs the event-driven
-//! buffer loop, and performs control-side recovery when the device is
-//! invalidated mid-stream. The decisions themselves (period arithmetic,
+//! A per-stream MTA owner negotiates and owns the COM objects. The render
+//! thread borrows the mandatory interfaces in the same MTA while optional
+//! clock observations run on the owner, outside the render deadline. The
+//! decisions themselves (period arithmetic,
 //! format ladder, HRESULT taxonomy, exclusive degrade) are the pure
 //! `policy` module's; this file only carries them to the API.
 
+use super::clock::{clock_pair, ClockConsumer, ClockPosition, ClockProducer, StreamContext};
 use super::policy::{
     self, negotiate_windows_stream, stream_error_kind_for_hresult, CandidateSource,
     DeviceNegotiation, FormatCandidate, MixFormatReport, NegotiatedPlan, NegotiationFailure,
     SampleLayout, SharedEnginePeriods, WindowsStreamPath,
 };
-use crate::capture_clock::{device_presentation_end, PresentationTime};
+use super::transaction::{run_buffer_transaction, BufferTransaction};
+use crate::capture_clock::PresentationTime;
 use crate::device::{
     DeviceOpenRequest, NegotiatedOutput, OpenOutput, OutputBackend, OutputDeviceError,
     OutputTiming, RenderFn, StreamErrorFn,
 };
 use crate::engine_events::StreamErrorKind;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use windows::core::{w, Interface, GUID, PCWSTR};
-use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, S_OK, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::Media::Audio::{
     eConsole, eRender, IAudioClient, IAudioClient3, IAudioClock, IAudioRenderClient, IMMDevice,
     IMMDeviceEnumerator, MMDeviceEnumerator, AUDCLNT_BUFFERFLAGS_SILENT,
@@ -94,6 +96,8 @@ pub enum WasapiOutputError {
     ExitedBeforeStart,
     /// The stream thread ended before it answered the start.
     ExitedBeforeStartingStream,
+    /// A required borrowed interface was unexpectedly absent.
+    InvalidLease,
     /// `CoInitializeEx` refused the stream thread.
     ComInitialize(windows::core::HRESULT),
     /// `CreateEventW` refused the buffer event.
@@ -135,6 +139,7 @@ impl core::fmt::Display for WasapiOutputError {
             Self::ExitedBeforeStartingStream => {
                 f.write_str("The WASAPI stream thread exited before starting the stream")
             }
+            Self::InvalidLease => f.write_str("The WASAPI interface lease was invalid"),
             Self::ComInitialize(hr) => write!(f, "CoInitializeEx failed: {hr:?}"),
             Self::CreateEvent(cause) => write!(f, "CreateEventW failed: {cause}"),
             Self::SetEventHandle(cause) => write!(f, "SetEventHandle failed: {cause}"),
@@ -841,21 +846,97 @@ impl LiveNegotiation {
     }
 }
 
-/// A fully attached, started stream: what the buffer loop runs against.
-struct StreamRuntime {
+// The optional clock-only permit admits one service at a time. A replacement
+// stream renders undated while it retries; a driver that never returns cannot
+// strand an unbounded number of owners in optional COM calls or Release.
+static CLOCK_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+const CLOCK_SAMPLE_INTERVAL: Duration = Duration::from_millis(2);
+
+struct ClockAdmission;
+
+impl ClockAdmission {
+    fn try_acquire() -> Option<Self> {
+        CLOCK_IN_FLIGHT
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .ok()
+            .map(|_| Self)
+    }
+}
+
+impl Drop for ClockAdmission {
+    fn drop(&mut self) {
+        CLOCK_IN_FLIGHT.store(false, Ordering::Release);
+    }
+}
+
+struct LeaseState {
+    started: AtomicBool,
+    retired: AtomicBool,
+}
+
+// The owner keeps the counted COM references and event alive until this lease
+// is dropped. Both threads enter the process MTA; COM permits direct interface
+// pointers within that apartment. No reference is acquired or released here.
+// https://learn.microsoft.com/en-us/windows/win32/com/multithreaded-apartments
+struct RenderLease {
+    client: *mut core::ffi::c_void,
+    render_client: *mut core::ffi::c_void,
+    event: HANDLE,
+    state: Arc<LeaseState>,
+}
+
+// SAFETY: the pointers remain owned by the MTA owner through retirement, and
+// the recipient initializes the same MTA before accessing them. Only that owner
+// releases the interfaces, after the renderer signals retirement.
+unsafe impl Send for RenderLease {}
+
+impl RenderLease {
+    fn client(&self) -> Option<&IAudioClient> {
+        // SAFETY: the owner retains its reference until this lease retires;
+        // the borrowed wrapper neither AddRefs nor Releases it.
+        unsafe { IAudioClient::from_raw_borrowed(&self.client) }
+    }
+
+    fn render_client(&self) -> Option<&IAudioRenderClient> {
+        // SAFETY: as above, with the owner's render service reference.
+        unsafe { IAudioRenderClient::from_raw_borrowed(&self.render_client) }
+    }
+}
+
+impl Drop for RenderLease {
+    fn drop(&mut self) {
+        self.state.retired.store(true, Ordering::Release);
+    }
+}
+
+// The render lease may outlive a panic on this thread. Wait for its retirement
+// before releasing any referenced COM object, including during unwinding.
+struct OwnerResources {
+    _render_client: IAudioRenderClient,
     client: IAudioClient,
-    render_client: IAudioRenderClient,
-    event: EventHandle,
+    _event: EventHandle,
+    state: Arc<LeaseState>,
+}
+
+impl Drop for OwnerResources {
+    fn drop(&mut self) {
+        while !self.state.retired.load(Ordering::Acquire) {
+            thread::sleep(CLOCK_SAMPLE_INTERVAL);
+        }
+        // Fields drop in declaration order: render service, client, event.
+    }
+}
+
+/// A fully attached stream; COM interfaces remain owned by the MTA owner.
+struct StreamRuntime {
+    lease: RenderLease,
     format: DeviceFormat,
     buffer_frames: u32,
     exclusive: bool,
-    /// Preallocated interleaved f32 the render callback fills; sized to
-    /// the whole device buffer at attach time so the loop never allocates.
     scratch: Vec<f32>,
-    clock: Option<IAudioClock>,
-    clock_frequency: Option<u64>,
-    submitted_frames: u64,
-    stream_epoch: u64,
+    submitted_frames: Arc<AtomicU64>,
+    clock: ClockConsumer,
+    context: StreamContext,
 }
 
 enum LoopExit {
@@ -864,47 +945,6 @@ enum LoopExit {
 }
 
 impl StreamRuntime {
-    fn attach(initialized: InitializedClient) -> Result<Self, WasapiOutputError> {
-        let event = EventHandle::create()?;
-        // SAFETY: the client is a live, initialised interface on this
-        // COM-initialised stream thread, and `event.0` is a live event handle
-        // that the returned runtime owns alongside the client, so it outlives
-        // every signal the client raises on it.
-        unsafe { initialized.client.SetEventHandle(event.0) }
-            .map_err(|error| WasapiOutputError::SetEventHandle(ComCause::of(&error)))?;
-        // SAFETY: the client is a live, initialised interface on this
-        // COM-initialised stream thread; the call takes no pointer of ours.
-        let buffer_frames = unsafe { initialized.client.GetBufferSize() }
-            .map_err(|error| WasapiOutputError::GetBufferSize(ComCause::of(&error)))?;
-        // SAFETY: as above; `GetService` writes only the interface it returns.
-        let render_client = unsafe { initialized.client.GetService::<IAudioRenderClient>() }
-            .map_err(|error| WasapiOutputError::GetRenderClient(ComCause::of(&error)))?;
-        let scratch =
-            vec![0.0f32; buffer_frames as usize * usize::from(initialized.format.channels)];
-        // Timing is additive: an unavailable clock does not prevent playback.
-        // SAFETY: as above; `GetService` writes only the interface it returns.
-        let clock = unsafe { initialized.client.GetService::<IAudioClock>() }.ok();
-        let clock_frequency = clock
-            .as_ref()
-            // SAFETY: `clock` is the live `IAudioClock` just obtained on this
-            // thread; the call takes no pointer of ours.
-            .and_then(|clock| unsafe { clock.GetFrequency() }.ok())
-            .filter(|value| *value > 0);
-        Ok(Self {
-            client: initialized.client,
-            render_client,
-            event,
-            format: initialized.format,
-            buffer_frames,
-            exclusive: initialized.exclusive,
-            scratch,
-            clock,
-            clock_frequency,
-            submitted_frames: 0,
-            stream_epoch: 1,
-        })
-    }
-
     fn start(&mut self) -> Result<(), WasapiOutputError> {
         // One silent period before Start: an exclusive stream otherwise
         // plays whatever the DMA buffer held, and a shared one opens on an
@@ -912,20 +952,35 @@ impl StreamRuntime {
         // is never written.
         // SAFETY: `render_client` is a live interface on this COM-initialised
         // stream thread; the returned pointer is discarded unread.
-        unsafe { self.render_client.GetBuffer(self.buffer_frames) }
-            .map_err(|error| WasapiOutputError::PrefillGetBuffer(ComCause::of(&error)))?;
+        unsafe {
+            self.lease
+                .render_client()
+                .ok_or(WasapiOutputError::InvalidLease)?
+                .GetBuffer(self.buffer_frames)
+        }
+        .map_err(|error| WasapiOutputError::PrefillGetBuffer(ComCause::of(&error)))?;
         // SAFETY: as above; this releases the same frame count the `GetBuffer`
         // above just acquired, and nothing wrote through its pointer.
         unsafe {
-            self.render_client
+            self.lease
+                .render_client()
+                .ok_or(WasapiOutputError::InvalidLease)?
                 .ReleaseBuffer(self.buffer_frames, AUDCLNT_BUFFERFLAGS_SILENT.0 as u32)
         }
         .map_err(|error| WasapiOutputError::PrefillReleaseBuffer(ComCause::of(&error)))?;
-        self.submitted_frames = u64::from(self.buffer_frames);
+        self.submitted_frames
+            .store(u64::from(self.buffer_frames), Ordering::Release);
         // SAFETY: `client` is a live, initialised interface on this
         // COM-initialised stream thread; the call takes no pointer of ours.
-        unsafe { self.client.Start() }
-            .map_err(|error| WasapiOutputError::Play(ComCause::of(&error)))
+        unsafe {
+            self.lease
+                .client()
+                .ok_or(WasapiOutputError::InvalidLease)?
+                .Start()
+        }
+        .map_err(|error| WasapiOutputError::Play(ComCause::of(&error)))?;
+        self.lease.state.started.store(true, Ordering::Release);
+        Ok(())
     }
 
     fn negotiated(&self) -> NegotiatedOutput {
@@ -944,8 +999,8 @@ impl StreamRuntime {
         }
         // SAFETY: `client` is a live, initialised interface on this
         // COM-initialised stream thread; the call takes no pointer of ours.
-        let padding =
-            unsafe { self.client.GetCurrentPadding() }.map_err(|error| hresult_of(&error))?;
+        let padding = unsafe { self.lease.client().ok_or(E_FAIL)?.GetCurrentPadding() }
+            .map_err(|error| hresult_of(&error))?;
         Ok(self.buffer_frames.saturating_sub(padding))
     }
 
@@ -954,46 +1009,9 @@ impl StreamRuntime {
     fn health_probe(&self) -> Result<(), i32> {
         // SAFETY: `client` is a live, initialised interface on this
         // COM-initialised stream thread; the call takes no pointer of ours.
-        unsafe { self.client.GetCurrentPadding() }
+        unsafe { self.lease.client().ok_or(E_FAIL)?.GetCurrentPadding() }
             .map(|_| ())
             .map_err(|error| hresult_of(&error))
-    }
-
-    // GetPosition units are defined by GetFrequency; S_FALSE retains a degraded date.
-    // https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudioclock-getposition
-    fn presentation_end(&self, frames: u32) -> Option<PresentationTime> {
-        let clock = self.clock.as_ref()?;
-        let frequency = self.clock_frequency?;
-        let mut position = 0u64;
-        let before = Instant::now();
-        // Preserve S_FALSE: the generated Result wrapper erases this degraded
-        // success. The optional QPC output is unnecessary because the native
-        // monotonic reads bracket the same position query explicitly.
-        // SAFETY: the vtable entry and `this` pointer come from `clock`, a live
-        // `IAudioClock` this runtime holds on its COM-initialised stream
-        // thread; `position` is a live, aligned `u64`, and the QPC output is
-        // documented as optional, so null is valid.
-        let status = unsafe {
-            (Interface::vtable(clock).GetPosition)(
-                Interface::as_raw(clock),
-                &mut position,
-                std::ptr::null_mut(),
-            )
-        };
-        let after = Instant::now();
-        if status.is_err() {
-            return None;
-        }
-        device_presentation_end(
-            before,
-            after,
-            position,
-            frequency,
-            self.submitted_frames.checked_add(u64::from(frames))?,
-            f64::from(self.format.rate),
-            self.stream_epoch,
-            status.0 == 1,
-        )
     }
 
     /// The event-driven buffer loop.
@@ -1011,9 +1029,9 @@ impl StreamRuntime {
                 return LoopExit::Stopped;
             }
 
-            // SAFETY: `self.event.0` is the live event handle this runtime
-            // owns and closes only on drop; the call touches no memory of ours.
-            let wait = unsafe { WaitForSingleObject(self.event.0, EVENT_WAIT_SLICE_MS) };
+            // SAFETY: the owner retains the event until the render lease
+            // retires; this call touches no memory of ours.
+            let wait = unsafe { WaitForSingleObject(self.lease.event, EVENT_WAIT_SLICE_MS) };
             if wait == WAIT_TIMEOUT {
                 // A healthy stream signals every period; silence this long
                 // means the device may be gone. Probe so a dead endpoint
@@ -1038,112 +1056,211 @@ impl StreamRuntime {
                 continue;
             }
 
-            // SAFETY: `render_client` is a live interface on this
-            // COM-initialised stream thread; the call takes no pointer of ours,
-            // and `frames` is at most what `writable_frames` reported free.
-            let buffer = match unsafe { self.render_client.GetBuffer(frames) } {
-                Ok(buffer) => buffer,
-                Err(error) => return LoopExit::Error(hresult_of(&error)),
+            let mut transaction = LiveBufferTransaction {
+                runtime: self,
+                render,
+                buffer: std::ptr::null_mut(),
+                channels,
             };
-
-            let samples = frames as usize * channels;
-            let presentation_end = self.presentation_end(frames);
-            let interleaved = &mut self.scratch[..samples];
-            // A panicking render callback must end the stream audibly —
-            // through the error path and its taxonomy — not by silently
-            // killing this thread while the engine believes audio flows.
-            // The cursor's separate settled latency slot retains its existing
-            // unavailable value; recording carries its dated device-clock edge.
-            if catch_unwind(AssertUnwindSafe(|| {
-                render(
-                    &mut *interleaved,
-                    channels,
-                    OutputTiming {
-                        output_path_frames: 0,
-                        presentation_end,
-                    },
-                )
-            }))
-            .is_err()
-            {
-                return LoopExit::Error(E_FAIL);
+            if let Err(hresult) = run_buffer_transaction(&mut transaction, frames) {
+                return LoopExit::Error(hresult);
             }
+        }
+    }
+}
 
-            match self.format.layout {
-                // SAFETY: the source is `interleaved`, `samples` initialised
-                // `f32`s, so `samples * 4` readable bytes. The destination is
-                // the `GetBuffer(frames)` area, valid for `frames * nBlockAlign`
-                // bytes until `ReleaseBuffer`; an F32 format has `nBlockAlign`
-                // equal to `channels * 4` (set so in `engine_format_blob`, and
-                // required of a 32-bit float mix format by `WAVEFORMATEX`), so
-                // the `samples * 4` bytes written fit. The scratch `Vec` and the
-                // device buffer are separate allocations, and `u8` copies need
-                // no alignment.
-                SampleLayout::F32 => unsafe {
-                    std::ptr::copy_nonoverlapping(
-                        interleaved.as_ptr().cast::<u8>(),
-                        buffer,
-                        samples * self.format.bytes_per_sample(),
-                    );
+struct LiveBufferTransaction<'a> {
+    runtime: &'a mut StreamRuntime,
+    render: &'a mut RenderFn,
+    buffer: *mut u8,
+    channels: usize,
+}
+
+impl BufferTransaction for LiveBufferTransaction<'_> {
+    type Error = i32;
+    fn acquire(&mut self, frames: u32) -> Result<(), Self::Error> {
+        // SAFETY: `render_client` is a live interface on this
+        // COM-initialised stream thread; the call takes no pointer of ours,
+        // and `frames` is at most what `writable_frames` reported free.
+        let buffer = match unsafe {
+            self.runtime
+                .lease
+                .render_client()
+                .ok_or(E_FAIL)?
+                .GetBuffer(frames)
+        } {
+            Ok(buffer) => buffer,
+            Err(error) => return Err(hresult_of(&error)),
+        };
+        self.buffer = buffer;
+        Ok(())
+    }
+    fn clock(&mut self) -> (&mut ClockConsumer, StreamContext) {
+        (&mut self.runtime.clock, self.runtime.context)
+    }
+    fn fill(
+        &mut self,
+        frames: u32,
+        presentation_end: Option<PresentationTime>,
+    ) -> Result<(), Self::Error> {
+        let samples = frames as usize * self.channels;
+        let channels = self.channels;
+        let buffer = self.buffer;
+        let interleaved = &mut self.runtime.scratch[..samples];
+        // A panicking render callback must end the stream audibly —
+        // through the error path and its taxonomy — not by silently
+        // killing this thread while the engine believes audio flows.
+        // The cursor's separate settled latency slot retains its existing
+        // unavailable value; recording carries its dated device-clock edge.
+        if catch_unwind(AssertUnwindSafe(|| {
+            (self.render)(
+                &mut *interleaved,
+                channels,
+                OutputTiming {
+                    output_path_frames: 0,
+                    presentation_end,
                 },
-                SampleLayout::I16 => {
-                    let out = buffer.cast::<i16>();
-                    for (index, sample) in interleaved.iter().enumerate() {
-                        let value = (sample.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16;
-                        // SAFETY: `interleaved` is `scratch[..samples]` with
-                        // `samples = frames * channels`, so `index < samples`.
-                        // The `GetBuffer(frames)` area spans `frames *
-                        // nBlockAlign` bytes, and a 16-bit PCM format has
-                        // `nBlockAlign` equal to `channels * 2` (set so in
-                        // `engine_format_blob`, and required of 16-bit PCM by
-                        // `WAVEFORMATEX`), i.e. `samples` `i16`s, so the
-                        // offset stays inside that one allocation.
-                        let slot = unsafe { out.add(index) };
-                        // SAFETY: `slot` is inside the `GetBuffer` area, which
-                        // is valid for writes of `samples` `i16`s until the
-                        // `ReleaseBuffer` below and which nothing else accesses
-                        // meanwhile. WASAPI documents no alignment for that
-                        // pointer, and `write_unaligned` requires none.
-                        unsafe { slot.write_unaligned(value) };
-                    }
+            )
+        }))
+        .is_err()
+        {
+            return Err(E_FAIL);
+        }
+
+        match self.runtime.format.layout {
+            // SAFETY: the source is `interleaved`, `samples` initialised
+            // `f32`s, so `samples * 4` readable bytes. The destination is
+            // the `GetBuffer(frames)` area, valid for `frames * nBlockAlign`
+            // bytes until `ReleaseBuffer`; an F32 format has `nBlockAlign`
+            // equal to `channels * 4` (set so in `engine_format_blob`, and
+            // required of a 32-bit float mix format by `WAVEFORMATEX`), so
+            // the `samples * 4` bytes written fit. The scratch `Vec` and the
+            // device buffer are separate allocations, and `u8` copies need
+            // no alignment.
+            SampleLayout::F32 => unsafe {
+                std::ptr::copy_nonoverlapping(
+                    interleaved.as_ptr().cast::<u8>(),
+                    buffer,
+                    samples * self.runtime.format.bytes_per_sample(),
+                );
+            },
+            SampleLayout::I16 => {
+                let out = buffer.cast::<i16>();
+                for (index, sample) in interleaved.iter().enumerate() {
+                    let value = (sample.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16;
+                    // SAFETY: `interleaved` is `scratch[..samples]` with
+                    // `samples = frames * channels`, so `index < samples`.
+                    // The `GetBuffer(frames)` area spans `frames *
+                    // nBlockAlign` bytes, and a 16-bit PCM format has
+                    // `nBlockAlign` equal to `channels * 2` (set so in
+                    // `engine_format_blob`, and required of 16-bit PCM by
+                    // `WAVEFORMATEX`), i.e. `samples` `i16`s, so the
+                    // offset stays inside that one allocation.
+                    let slot = unsafe { out.add(index) };
+                    // SAFETY: `slot` is inside the `GetBuffer` area, which
+                    // is valid for writes of `samples` `i16`s until the
+                    // `ReleaseBuffer` below and which nothing else accesses
+                    // meanwhile. WASAPI documents no alignment for that
+                    // pointer, and `write_unaligned` requires none.
+                    unsafe { slot.write_unaligned(value) };
                 }
             }
-
-            // SAFETY: `render_client` is a live interface on this
-            // COM-initialised stream thread; this releases exactly the
-            // `frames` the `GetBuffer` above acquired, and `buffer` is not
-            // touched after it.
-            if let Err(error) = unsafe { self.render_client.ReleaseBuffer(frames, 0) } {
-                return LoopExit::Error(hresult_of(&error));
-            }
-            self.submitted_frames = self.submitted_frames.saturating_add(u64::from(frames));
         }
+
+        Ok(())
+    }
+    fn release(&mut self, frames: u32) -> Result<(), Self::Error> {
+        // SAFETY: `render_client` is a live interface on this
+        // COM-initialised stream thread; this releases exactly the
+        // `frames` the `GetBuffer` above acquired, and `buffer` is not
+        // touched after it.
+        if let Err(error) = unsafe {
+            self.runtime
+                .lease
+                .render_client()
+                .ok_or(E_FAIL)?
+                .ReleaseBuffer(frames, 0)
+        } {
+            return Err(hresult_of(&error));
+        }
+        let committed = self.runtime.submitted_frames.load(Ordering::Relaxed);
+        self.runtime.submitted_frames.store(
+            committed.saturating_add(u64::from(frames)),
+            Ordering::Release,
+        );
+        Ok(())
     }
 }
 
 impl Drop for StreamRuntime {
     fn drop(&mut self) {
-        // SAFETY: `client` is still a live interface (fields drop after this
-        // body), and the runtime is dropped on the COM-initialised stream
-        // thread that owns it, before `ComGuard` uninitialises COM.
-        let _ = unsafe { self.client.Stop() };
+        if let Some(client) = self.lease.client() {
+            // SAFETY: the owner keeps this interface alive until the lease
+            // retires, and the render thread remains in the same MTA here.
+            let _ = unsafe { client.Stop() };
+        }
     }
 }
 
-/// Negotiate and attach one stream on the current (COM-initialized)
-/// thread, reporting the chosen path and every refusal on the way there.
-fn open_stream_runtime(request: &DeviceOpenRequest) -> Result<StreamRuntime, WasapiOutputError> {
-    // SAFETY: every caller runs on the stream thread after `ComGuard`
-    // initialised COM; the class id is a static GUID and no aggregating outer
-    // object is passed.
+/// Negotiate on a dedicated owner so all services and the client are released
+/// on the thread that acquired them. The render thread only borrows them.
+fn open_stream_runtime(
+    request: &DeviceOpenRequest,
+    epoch: u64,
+) -> Result<StreamRuntime, WasapiOutputError> {
+    let request = *request;
+    let (tx, rx) = mpsc::channel();
+    thread::Builder::new()
+        .name("sourdaw-wasapi-owner".to_string())
+        .spawn(move || owner_thread(request, epoch, tx))
+        .map_err(WasapiOutputError::SpawnStreamThread)?;
+    rx.recv()
+        .unwrap_or(Err(WasapiOutputError::ExitedBeforeNegotiating))
+}
+
+fn owner_thread(
+    request: DeviceOpenRequest,
+    epoch: u64,
+    tx: Sender<Result<StreamRuntime, WasapiOutputError>>,
+) {
+    let _com = match ComGuard::initialize() {
+        Ok(com) => com,
+        Err(error) => {
+            let _ = tx.send(Err(error));
+            return;
+        }
+    };
+    let (owner, runtime, producer) = match attach_owned_stream(&request, epoch) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = tx.send(Err(error));
+            return;
+        }
+    };
+    let runtime_period = Duration::from_secs_f64(
+        f64::from(runtime.buffer_frames) / f64::from(runtime.format.rate) / 2.0,
+    )
+    .clamp(Duration::from_millis(1), Duration::from_millis(5));
+    if tx.send(Ok(runtime)).is_err() {
+        return;
+    }
+    sample_clock(&owner, producer, runtime_period);
+}
+
+fn attach_owned_stream(
+    request: &DeviceOpenRequest,
+    epoch: u64,
+) -> Result<(OwnerResources, StreamRuntime, ClockProducer), WasapiOutputError> {
+    // Declared first so every failure after SetEventHandle drops the client
+    // before closing the event it may still signal.
+    let event = EventHandle::create()?;
+    // SAFETY: the caller has initialized COM in the MTA, with no outer object.
     let enumerator: IMMDeviceEnumerator =
         unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
             .map_err(|error| WasapiOutputError::DeviceEnumerator(ComCause::of(&error)))?;
-    // SAFETY: `enumerator` is the live interface just created on this
-    // COM-initialised thread; the call takes only enum values.
+    // SAFETY: the enumerator is live and the arguments are valid enum values.
     let device = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) }
         .map_err(|error| WasapiOutputError::NoDefaultDevice(ComCause::of(&error)))?;
-
     let mut negotiation = LiveNegotiation::new(device);
     let plan = negotiate_windows_stream(
         &mut negotiation,
@@ -1151,14 +1268,118 @@ fn open_stream_runtime(request: &DeviceOpenRequest) -> Result<StreamRuntime, Was
         request.force_default_period,
     )
     .map_err(|failure| WasapiOutputError::Negotiation(NegotiationError(failure)))?;
-
     report_negotiated_plan(&plan);
-
     let initialized = negotiation
         .initialized
         .take()
         .ok_or(WasapiOutputError::NegotiationWithoutClient)?;
-    StreamRuntime::attach(initialized)
+    // SAFETY: client and event are live; the owner retains the event until
+    // after it releases the client.
+    unsafe { initialized.client.SetEventHandle(event.0) }
+        .map_err(|error| WasapiOutputError::SetEventHandle(ComCause::of(&error)))?;
+    // SAFETY: initialized client is live in the current apartment.
+    let buffer_frames = unsafe { initialized.client.GetBufferSize() }
+        .map_err(|error| WasapiOutputError::GetBufferSize(ComCause::of(&error)))?;
+    // SAFETY: initialized client is live; the service is released here on the
+    // same thread as this acquisition and the client release.
+    let render_client = unsafe { initialized.client.GetService::<IAudioRenderClient>() }
+        .map_err(|error| WasapiOutputError::GetRenderClient(ComCause::of(&error)))?;
+    let state = Arc::new(LeaseState {
+        started: AtomicBool::new(false),
+        retired: AtomicBool::new(false),
+    });
+    let context = StreamContext {
+        epoch,
+        exclusive: initialized.exclusive,
+        sample_rate: initialized.format.rate,
+        buffer_frames,
+    };
+    let submitted_frames = Arc::new(AtomicU64::new(0));
+    let (producer, clock) = clock_pair(context, Arc::clone(&submitted_frames));
+    let scratch = vec![0.0; buffer_frames as usize * usize::from(initialized.format.channels)];
+    let lease = RenderLease {
+        client: Interface::as_raw(&initialized.client),
+        render_client: Interface::as_raw(&render_client),
+        event: event.0,
+        state: Arc::clone(&state),
+    };
+    let owner = OwnerResources {
+        _render_client: render_client,
+        client: initialized.client,
+        _event: event,
+        state,
+    };
+    let runtime = StreamRuntime {
+        lease,
+        format: initialized.format,
+        buffer_frames,
+        exclusive: initialized.exclusive,
+        scratch,
+        submitted_frames,
+        clock,
+        context,
+    };
+    Ok((owner, runtime, producer))
+}
+
+fn sample_clock(owner: &OwnerResources, mut producer: ClockProducer, sample_interval: Duration) {
+    while !owner.state.started.load(Ordering::Acquire) {
+        if owner.state.retired.load(Ordering::Acquire) {
+            return;
+        }
+        thread::sleep(sample_interval);
+    }
+    // Keep admission while the optional service is alive, including its
+    // Release, to bound a stuck setup, sample or driver release to one owner.
+    while !owner.state.retired.load(Ordering::Acquire) {
+        let Some(_admission) = ClockAdmission::try_acquire() else {
+            thread::sleep(REOPEN_POLL_SLICE);
+            continue;
+        };
+        // SAFETY: the initialized client belongs to this MTA owner and the
+        // returned service is dropped on this same thread before the client.
+        let clock = match unsafe { owner.client.GetService::<IAudioClock>() } {
+            Ok(clock) => clock,
+            Err(_) => {
+                thread::sleep(REOPEN_POLL_SLICE);
+                continue;
+            }
+        };
+        // SAFETY: clock is live and owned by this thread. Frequency and position
+        // use compatible units in both shared and exclusive mode, not frames/s.
+        let frequency = match unsafe { clock.GetFrequency() } {
+            Ok(value) if value > 0 => value,
+            _ => {
+                thread::sleep(REOPEN_POLL_SLICE);
+                continue;
+            }
+        };
+        while !owner.state.retired.load(Ordering::Acquire) {
+            producer.sample(|| {
+                let mut position = 0u64;
+                // SAFETY: the live service belongs to this thread; position is
+                // writable and the unused QPC output may be null. S_FALSE is a
+                // degraded reading and is intentionally withheld.
+                let status = unsafe {
+                    (Interface::vtable(&clock).GetPosition)(
+                        Interface::as_raw(&clock),
+                        &mut position,
+                        std::ptr::null_mut(),
+                    )
+                };
+                if status == S_OK {
+                    Some(ClockPosition {
+                        position,
+                        frequency,
+                    })
+                } else {
+                    None
+                }
+            });
+            thread::sleep(sample_interval);
+        }
+        return;
+    }
 }
 
 /// The native-side diagnostics line for which path this stream actually
@@ -1209,7 +1430,7 @@ fn stream_thread_main(
     };
     let _mmcss = MmcssGuard::register();
 
-    let mut runtime = match open_stream_runtime(&request) {
+    let mut runtime = match open_stream_runtime(&request, 1) {
         Ok(runtime) => runtime,
         Err(error) => {
             let _ = negotiated_tx.send(Err(error));
@@ -1259,11 +1480,11 @@ fn stream_thread_main(
                 // it is rebuilt, against whatever the default endpoint now
                 // is. All of this allocates freely: we are outside the
                 // buffer loop.
-                match reopen_after_invalidation(&request, &stop, original_rate) {
+                let next_epoch = runtime.context.epoch.saturating_add(1);
+                drop(runtime);
+                match reopen_after_invalidation(&request, &stop, original_rate, next_epoch) {
                     ReopenOutcome::Reopened(new_runtime) => {
-                        let stream_epoch = runtime.stream_epoch.saturating_add(1);
-                        runtime = new_runtime;
-                        runtime.stream_epoch = stream_epoch;
+                        runtime = *new_runtime;
                         on_error(StreamErrorKind::DeviceChanged);
                     }
                     ReopenOutcome::RateChanged => {
@@ -1282,7 +1503,7 @@ fn stream_thread_main(
 }
 
 enum ReopenOutcome {
-    Reopened(StreamRuntime),
+    Reopened(Box<StreamRuntime>),
     RateChanged,
     Stopped,
     Gone,
@@ -1292,12 +1513,13 @@ fn reopen_after_invalidation(
     request: &DeviceOpenRequest,
     stop: &AtomicBool,
     original_rate: f32,
+    epoch: u64,
 ) -> ReopenOutcome {
     for _ in 0..REOPEN_ATTEMPTS {
         if stop.load(Ordering::Acquire) {
             return ReopenOutcome::Stopped;
         }
-        match open_stream_runtime(request) {
+        match open_stream_runtime(request, epoch) {
             Ok(mut runtime) => {
                 if (runtime.negotiated().sample_rate - original_rate).abs() > f32::EPSILON {
                     return ReopenOutcome::RateChanged;
@@ -1308,7 +1530,7 @@ fn reopen_after_invalidation(
                     }
                     continue;
                 }
-                return ReopenOutcome::Reopened(runtime);
+                return ReopenOutcome::Reopened(Box::new(runtime));
             }
             Err(_) => {
                 if sleep_between_reopen_attempts(stop) {

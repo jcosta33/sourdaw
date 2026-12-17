@@ -199,11 +199,6 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                                 desc: 'Solo In Place — mute all others',
                             },
                             {
-                                value: 'afl' as SoloModePreference,
-                                label: 'AFL',
-                                desc: 'After Fader Listen — monitor at fader gain',
-                            },
-                            {
                                 value: 'pfl' as SoloModePreference,
                                 label: 'PFL',
                                 desc: 'Pre-Fader Listen — monitor at unity gain',

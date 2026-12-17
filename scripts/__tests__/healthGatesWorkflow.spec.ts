@@ -118,9 +118,9 @@ const PULL_REQUEST_CONCURRENCY_CANCELLATION = true;
 // A cancelled upstream job must still reach the required assertion. GitHub
 // accepts skipped required checks, so the summary and its sole step use always().
 const GATE_CONDITION = '${{ always() }}';
-const HEAVY_GATE_CONDITION = '${{ always() }}';
+const INTERMEDIATE_GATE_CONDITION = '${{ !cancelled() }}';
 const AFFECTED_ADMISSION =
-    "${{ github.event.pull_request.draft == false && !cancelled() && needs.scope.result == 'success' && needs.validation.result == 'success' && ((fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] != null && needs.e2e-build.result == 'success') || (fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] == null && needs.e2e-build.result == 'skipped')) }}";
+    "${{ github.event.pull_request.draft == false && !cancelled() && needs.scope.result == 'success' && ((fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] != null && needs.e2e-build.result == 'success') || (fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] == null && needs.e2e-build.result == 'skipped')) }}";
 const HEALTH_GATES_TRIGGERS = ['pull_request'] as const;
 const HEAVY_GATES_TRIGGERS = ['workflow_call'] as const;
 const NIGHTLY_TRIGGERS = ['schedule', 'workflow_dispatch'] as const;
@@ -178,7 +178,9 @@ const NATIVE_CRATE_DEPENDENCY_KEY =
 // under a generic kernel in a guest; the seed only builds, so it stops before.
 const NATIVE_LINUX_GUEST_TEST_STEP = 'Test the ALSA sequencer paths under the generic kernel';
 const NATIVE_LINUX_GUEST_STEPS = [
+    'Install sequencer guest tools',
     'Fetch a generic kernel with the ALSA sequencer',
+    'Unpack the verified guest kernel',
     'Enable KVM for the sequencer guest',
     NATIVE_LINUX_GUEST_TEST_STEP,
 ];
@@ -520,9 +522,11 @@ const isolationScriptSource = readFileSync(join(repositoryRoot, DEPLOY_WEB_ISOLA
 const { document: workflowDocument, parsed: workflow } = loadWorkflow('health-gates.yml');
 const { parsed: validationWorkflow } = loadWorkflow('validation.yml');
 const { parsed: cargoDependencySeed } = loadWorkflow('cargo-dependency-seed.yml');
+const { parsed: guestKernelCache } = loadWorkflow('guest-kernel-cache.yml');
 const { parsed: heavyWorkflow } = loadWorkflow('heavy-gates.yml');
 const { document: nightlyDocument, parsed: nightly } = loadWorkflow('nightly.yml');
 const { parsed: nightlyEvidenceReporter } = loadWorkflow('nightly-evidence-report.yml');
+const { parsed: projectFields } = loadWorkflow('project-fields.yml');
 const { parsed: hostedQuantumMeasurement } = loadWorkflow('quantum-measurements.yml');
 const { parsed: hostedWasm } = loadWorkflow('wasm-artifacts.yml');
 const { parsed: desktopPackageSmoke } = loadWorkflow('desktop-package-smoke.yml');
@@ -628,6 +632,8 @@ function assertRequiredScopePlan(candidate: UnknownRecord): void {
         'Set up pnpm',
         'Set up Node',
         'Install dependencies',
+        'Check changed files early',
+        'Fetch coverage map',
         'Plan affected checks',
     ];
     if (!Array.isArray(steps)) {
@@ -642,6 +648,16 @@ function assertRequiredScopePlan(candidate: UnknownRecord): void {
             throw new Error('required scope must install dependencies before planning');
         }
         previous = index;
+    }
+    const preflight = stepNamed(scope, 'Check changed files early');
+    if (
+        preflight.run !== 'node scripts/prChangedFilePreflight.ts' ||
+        preflight.if !== undefined ||
+        preflight['continue-on-error'] !== undefined ||
+        recordAt(preflight, 'env').BASE_SHA !== '${{ github.event.pull_request.base.sha }}' ||
+        recordAt(preflight, 'env').HEAD_SHA !== '${{ github.event.pull_request.head.sha }}'
+    ) {
+        throw new Error('required scope must block on changed-file preflight using immutable revisions');
     }
     const plan = stepNamed(scope, 'Plan affected checks');
     if (
@@ -1088,6 +1104,66 @@ function assertLintTimeBudgets(candidate: UnknownRecord): void {
     const stepTotal = 10 + 3 + prep.length * 5 + 20;
     if (typeof jobTimeout !== 'number' || jobTimeout < stepTotal + 5 || jobTimeout > 50) {
         throw new Error('lint job must include five minutes for cleanup after all step budgets');
+    }
+}
+
+function assertJobStepTimeouts(workflowFile: string, jobId: string, job: UnknownRecord): number {
+    let stepTotal = 0;
+    for (const step of jobSteps(workflowFile, jobId, job)) {
+        const timeout = step['timeout-minutes'];
+        if (typeof timeout !== 'number' || !Number.isSafeInteger(timeout) || timeout <= 0) {
+            throw new Error(
+                `${workflowFile} job ${jobId} step ${String(step.name)} must declare a positive integer timeout-minutes`
+            );
+        }
+        stepTotal += timeout;
+    }
+    return stepTotal;
+}
+
+function stepTimeoutMinutes(job: UnknownRecord, stepName: string): number {
+    const timeout = stepNamed(job, stepName)['timeout-minutes'];
+    if (typeof timeout !== 'number' || !Number.isSafeInteger(timeout) || timeout <= 0) {
+        throw new TypeError(`${stepName} timeout-minutes must be a positive integer`);
+    }
+    return timeout;
+}
+
+function assertScopeTimeBudgets(candidate: UnknownRecord): void {
+    const scopeJob = jobAt(candidate, 'scope');
+    const stepTotal = assertJobStepTimeouts('health-gates.yml', 'scope', scopeJob);
+    const checkoutStep = stepNamed(scopeJob, 'Checkout');
+    if (stepTimeoutMinutes(scopeJob, 'Checkout') < 5) {
+        throw new Error('scope checkout must declare timeout-minutes >= 5');
+    }
+    const env = recordAt(checkoutStep, 'env');
+    if (env.GIT_HTTP_LOW_SPEED_LIMIT !== '1000' || env.GIT_HTTP_LOW_SPEED_TIME !== '60') {
+        throw new Error('scope checkout must configure low-speed transport limits');
+    }
+    if (stepTimeoutMinutes(scopeJob, 'Check changed files early') > 2) {
+        throw new Error('Check changed files early timeout-minutes must be <= 2');
+    }
+    if (stepTimeoutMinutes(scopeJob, 'Fetch coverage map') > 2) {
+        throw new Error('Fetch coverage map timeout-minutes must be <= 2');
+    }
+    const jobTimeout = scopeJob['timeout-minutes'];
+    if (typeof jobTimeout !== 'number' || !Number.isSafeInteger(jobTimeout) || jobTimeout < stepTotal + 4) {
+        throw new Error('scope job must include >= 4 minutes of runner/cleanup headroom above step budgets');
+    }
+}
+
+function assertDecideTimeBudgets(candidate: UnknownRecord): void {
+    const decideJob = jobAt(candidate, 'decide');
+    const stepTotal = assertJobStepTimeouts('validation.yml', 'decide', decideJob);
+    if (stepTimeoutMinutes(decideJob, 'Filter changed paths') > 2) {
+        throw new Error('Filter changed paths timeout-minutes must be <= 2');
+    }
+    if (stepTimeoutMinutes(decideJob, 'Retry changed-paths filter after a transient API failure') > 2) {
+        throw new Error('Retry changed-paths filter timeout-minutes must be <= 2');
+    }
+    const jobTimeout = decideJob['timeout-minutes'];
+    if (typeof jobTimeout !== 'number' || !Number.isSafeInteger(jobTimeout) || jobTimeout < stepTotal + 3) {
+        throw new Error('decide job must include >= 3 minutes of runner headroom above step budgets');
     }
 }
 
@@ -1916,9 +1992,11 @@ type WorkflowSet = {
     health: UnknownRecord;
     validation: UnknownRecord;
     cargoDependencySeed: UnknownRecord;
+    guestKernelCache: UnknownRecord;
     heavy: UnknownRecord;
     nightly: UnknownRecord;
     nightlyEvidenceReporter: UnknownRecord;
+    projectFields: UnknownRecord;
     hostedQuantumMeasurement: UnknownRecord;
     hostedWasm: UnknownRecord;
     desktopPackageSmoke: UnknownRecord;
@@ -1930,9 +2008,11 @@ function workflowSet(): WorkflowSet {
         health: workflow,
         validation: validationWorkflow,
         cargoDependencySeed,
+        guestKernelCache,
         heavy: heavyWorkflow,
         nightly,
         nightlyEvidenceReporter,
+        projectFields,
         hostedQuantumMeasurement,
         hostedWasm,
         desktopPackageSmoke,
@@ -1946,9 +2026,11 @@ function cloneWorkflows(label: string): WorkflowSet {
         health: asRecord(clone.health, `${label} health`),
         validation: asRecord(clone.validation, `${label} validation`),
         cargoDependencySeed: asRecord(clone.cargoDependencySeed, `${label} cargo dependency seed`),
+        guestKernelCache: asRecord(clone.guestKernelCache, `${label} guest kernel cache`),
         heavy: asRecord(clone.heavy, `${label} heavy`),
         nightly: asRecord(clone.nightly, `${label} nightly`),
         nightlyEvidenceReporter: asRecord(clone.nightlyEvidenceReporter, `${label} nightly evidence reporter`),
+        projectFields: asRecord(clone.projectFields, `${label} project fields`),
         hostedQuantumMeasurement: asRecord(clone.hostedQuantumMeasurement, `${label} hosted quantum measurement`),
         hostedWasm: asRecord(clone.hostedWasm, `${label} hosted WASM`),
         desktopPackageSmoke: asRecord(clone.desktopPackageSmoke, `${label} desktop package smoke`),
@@ -1978,9 +2060,11 @@ function workflowFiles(set: WorkflowSet): ReadonlyArray<readonly [string, Unknow
         ['health-gates.yml', set.health],
         ['validation.yml', set.validation],
         ['cargo-dependency-seed.yml', set.cargoDependencySeed],
+        ['guest-kernel-cache.yml', set.guestKernelCache],
         ['heavy-gates.yml', set.heavy],
         ['nightly.yml', set.nightly],
         ['nightly-evidence-report.yml', set.nightlyEvidenceReporter],
+        ['project-fields.yml', set.projectFields],
         ['quantum-measurements.yml', set.hostedQuantumMeasurement],
         ['wasm-artifacts.yml', set.hostedWasm],
         ['desktop-package-smoke.yml', set.desktopPackageSmoke],
@@ -2134,10 +2218,9 @@ function assertCacheRestoreFallsThrough(set: WorkflowSet): void {
 }
 
 // A step-level `if` can skip, and a skipped step fails nothing: the job then
-// succeeds having never run the proof. Only the allowlisted reporters and
-// deploy legs may carry one, each pinned to its exact condition; an allowlist
-// entry that matches no live step is a condition nobody pins any more, so the
-// sweep refuses that too rather than letting the list rot beside the file.
+// succeeds having never run the proof. Only allowlisted steps may carry one,
+// each pinned to its exact condition. The sweep also rejects allowlist entries
+// that do not match a live step.
 function assertUnconditionalSteps(set: WorkflowSet): void {
     const pinned = new Map<string, ConditionalStepPin>(
         CONDITIONAL_STEP_ALLOWLIST.map((entry) => [`${entry.workflow}${entry.job}${entry.step}`, entry] as const)
@@ -2378,10 +2461,12 @@ function assertJobGraph(set: WorkflowSet): void {
     const affectedAdmission = typeof affected.if === 'string' ? affected.if.replaceAll(/\s+/gu, ' ') : '';
     if (
         affected.uses !== './.github/workflows/heavy-gates.yml' ||
-        JSON.stringify(affected.needs) !== JSON.stringify(['scope', 'validation', 'e2e-build']) ||
+        JSON.stringify(affected.needs) !== JSON.stringify(['scope', 'e2e-build']) ||
         affectedAdmission !== AFFECTED_ADMISSION
     ) {
-        throw new Error('required affected E2E must wait for successful validation and the selected shared build');
+        throw new Error(
+            'required affected E2E must wait for scope and the selected shared build independently of validation'
+        );
     }
     if (
         recordAt(affected, 'with').matrix !== '${{ needs.scope.outputs.matrix }}' ||
@@ -2492,8 +2577,8 @@ function assertSummaryMembership(set: WorkflowSet): void {
         throw new Error('gate must depend on exactly the pinned member list');
     }
     const heavyGate = jobAt(set.heavy, 'heavy-gate');
-    if (heavyGate.name !== HEAVY_SUMMARY_NAME || heavyGate.if !== HEAVY_GATE_CONDITION) {
-        throw new Error('the reusable browser summary must retain its non-skipping condition');
+    if (heavyGate.name !== HEAVY_SUMMARY_NAME || heavyGate.if !== INTERMEDIATE_GATE_CONDITION) {
+        throw new Error('the reusable browser summary must retain its cancellation condition');
     }
     if (JSON.stringify(arrayAt(heavyGate, 'needs')) !== JSON.stringify([...HEAVY_GATE_MEMBERS])) {
         throw new Error('HeavyGate must depend on exactly the pinned member list');
@@ -2926,7 +3011,7 @@ function assertDeployOutsideSummaries(set: WorkflowSet): void {
 function assertGateContract(candidate: UnknownRecord, jobId: string, expectedName: string, expectedIf: string): string {
     const gate = jobAt(candidate, jobId);
     if (gate.name !== expectedName || gate.if !== expectedIf) {
-        throw new Error(`the ${expectedName} job must always report under its stable name`);
+        throw new Error(`the ${expectedName} job must retain its stable name and cancellation condition`);
     }
     // Job-level `continue-on-error` concludes the required check success over
     // red needs: GitHub reports the job successful whatever the guard ran.
@@ -2936,8 +3021,8 @@ function assertGateContract(candidate: UnknownRecord, jobId: string, expectedNam
     const stepName =
         jobId === 'gate' ? 'Require selected checks to succeed' : 'Require selected browser jobs to succeed';
     const step = stepNamed(gate, stepName);
-    if (step.if !== '${{ always() }}') {
-        throw new Error(`the ${jobId} guard step must run after cancellation`);
+    if (step.if !== expectedIf) {
+        throw new Error(`the ${jobId} guard step must use its job's cancellation condition`);
     }
     if (recordAt(step, 'env').RESULTS !== '${{ toJSON(needs) }}') {
         throw new Error(`${jobId} must receive all dependency results through its environment`);
@@ -3443,7 +3528,7 @@ describe('health gates workflow contract', () => {
             }
 
             function readsLive(reader: LedgerReader | undefined): boolean {
-                return reader?.kind === 'step' || reader?.kind === 'helper';
+                return reader?.kind === 'step' || reader?.kind === 'partial' || reader?.kind === 'helper';
             }
 
             /**
@@ -3509,7 +3594,10 @@ describe('health gates workflow contract', () => {
                 expect([...LEDGER_CONSISTENCY_SPECS].sort()).toEqual(specs.sort());
                 const readers = Object.values(LEDGER_READERS);
                 const readerSteps = readers
-                    .filter((reader): reader is Extract<LedgerReader, { kind: 'step' }> => reader.kind === 'step')
+                    .filter(
+                        (reader): reader is Extract<LedgerReader, { kind: 'step' | 'partial' }> =>
+                            reader.kind === 'step' || reader.kind === 'partial'
+                    )
                     .map((reader) => reader.step);
                 const reasons = readers
                     .filter(
@@ -4371,6 +4459,25 @@ describe('health gates workflow contract', () => {
         });
     });
 
+    it('requires an unconditional blocking preflight before planning', () => {
+        assertRequiredScopePlan(workflow);
+        for (const change of ['if', 'continue-on-error'] as const) {
+            const candidate = asRecord(structuredClone(workflow), 'softened preflight');
+            stepNamed(jobAt(candidate, 'scope'), 'Check changed files early')[change] =
+                change === 'if' ? 'false' : true;
+            expect(() => assertRequiredScopePlan(candidate)).toThrow(
+                'required scope must block on changed-file preflight'
+            );
+        }
+        const missing = asRecord(structuredClone(workflow), 'missing preflight');
+        const steps = arrayAt(jobAt(missing, 'scope'), 'steps');
+        steps.splice(
+            steps.findIndex((step) => asRecord(step, 'step').name === 'Check changed files early'),
+            1
+        );
+        expect(() => assertRequiredScopePlan(missing)).toThrow();
+    });
+
     it('keeps the required scope and full nightly train separate', () => {
         const scopeScript = assertScopeContract(validationWorkflow);
         expect(runScopeScript(scopeScript, 'pull_request')).toEqual({
@@ -4912,6 +5019,64 @@ describe('health gates workflow contract', () => {
         expect(stepNamed(shard, 'Run shard').run).toBe('node scripts/prValidationScope.ts run');
     });
 
+    it.each(['Restore Kokoro fixtures', 'Prefetch Kokoro fixtures'])(
+        'runs %s only for a shard containing the real-model spec',
+        (step) => {
+            const shard = jobAt(heavyWorkflow, 'e2e');
+            expect(stepNamed(shard, step).if).toBe(
+                "${{ contains(matrix.specs, 'tests/e2e/kokoroNeuralPipeline.spec.ts') }}"
+            );
+        }
+    );
+
+    it('shares the verified Kokoro fixtures directory between restore, prefetch, and the shard', () => {
+        const e2e = jobAt(heavyWorkflow, 'e2e');
+        const fixtureDirectory = '${{ runner.temp }}/kokoro-fixtures';
+        const restore = stepNamed(e2e, 'Restore Kokoro fixtures');
+        expect(restore.uses).toMatch(/^actions\/cache@[a-f0-9]{40}$/);
+        expect(restore.with).toEqual({
+            path: fixtureDirectory,
+            key: "kokoro-fixtures-v1-${{ hashFiles('tests/e2e/kokoroFixtureArtifacts.ts') }}",
+        });
+        const prefetch = stepNamed(e2e, 'Prefetch Kokoro fixtures');
+        expect(prefetch.run).toBe('node scripts/prefetchKokoroFixtures.ts');
+        expect(prefetch['timeout-minutes']).toBe(15);
+        expect(recordAt(prefetch, 'env').SOURDAW_KOKORO_FIXTURE_DIR).toBe(fixtureDirectory);
+        expect(recordAt(stepNamed(e2e, 'Run shard'), 'env').SOURDAW_KOKORO_FIXTURE_DIR).toBe(fixtureDirectory);
+    });
+
+    it('stops affected browser matrix siblings after a failure and preserves the failed shard report', () => {
+        const shard = jobAt(heavyWorkflow, 'e2e');
+        expect(recordAt(shard, 'strategy')['fail-fast']).toBe(true);
+        expect(recordAt(jobAt(nightly, 'e2e'), 'strategy')['fail-fast']).toBe(false);
+        expect(shard['continue-on-error']).toBeUndefined();
+        const runShard = stepNamed(shard, 'Run shard');
+        expect(runShard.id).toBe('run_shard');
+        expect(runShard['continue-on-error']).toBeUndefined();
+        expect(stepNamed(shard, 'Report shard failure').if).toBe(
+            "${{ !cancelled() && steps.run_shard.outcome == 'failure' }}"
+        );
+        const upload = stepNamed(shard, 'Upload blob report');
+        expect(upload['continue-on-error']).toBeUndefined();
+        expect(upload).toMatchObject({
+            if: '${{ !cancelled() }}',
+            'timeout-minutes': 7,
+            with: { name: 'e2e-blob-${{ matrix.id }}', path: 'blob-report/', 'if-no-files-found': 'error' },
+        });
+
+        const report = jobAt(heavyWorkflow, 'e2e-report');
+        expect(report.needs).toBe('e2e');
+        expect(report.if).toBe("${{ !cancelled() && needs.e2e.result != 'skipped' }}");
+        expect(stepNamed(report, 'Download blob reports').with).toEqual({
+            pattern: 'e2e-blob-*',
+            path: 'all-blob-reports',
+            'merge-multiple': true,
+        });
+        expect(stepNamed(report, 'Merge into one report').run).toBe(
+            'pnpm exec playwright merge-reports --reporter=html all-blob-reports'
+        );
+    });
+
     // Timeout: 10 spawns x SPAWN_CEILING_MS.
     it('requires the selected shared build in the parent Gate', () => {
         const script = assertGateContract(workflow, 'gate', 'Gate', GATE_CONDITION);
@@ -5049,13 +5214,19 @@ describe('health gates workflow contract', () => {
         const disconnectedAffected = cloneWorkflows('disconnected affected E2E');
         jobAt(disconnectedAffected.health, 'affected').needs = 'validation';
         expect(() => assertJobGraph(disconnectedAffected)).toThrow(
-            'required affected E2E must wait for successful validation and the selected shared build'
+            'required affected E2E must wait for scope and the selected shared build independently of validation'
+        );
+
+        const serializedAffected = cloneWorkflows('validation-gated affected E2E');
+        arrayAt(jobAt(serializedAffected.health, 'affected'), 'needs').push('validation');
+        expect(() => assertJobGraph(serializedAffected)).toThrow(
+            'required affected E2E must wait for scope and the selected shared build independently of validation'
         );
 
         const permissiveAffected = cloneWorkflows('permissive affected admission');
         jobAt(permissiveAffected.health, 'affected').if = '${{ always() }}';
         expect(() => assertJobGraph(permissiveAffected)).toThrow(
-            'required affected E2E must wait for successful validation and the selected shared build'
+            'required affected E2E must wait for scope and the selected shared build independently of validation'
         );
 
         // When workflow cancellation is true while all predecessors succeeded, always() admits the
@@ -5067,7 +5238,7 @@ describe('health gates workflow contract', () => {
         }
         jobAt(cancellationAdmissionBypass.health, 'affected').if = affectedIf.replace('!cancelled()', 'always()');
         expect(() => assertJobGraph(cancellationAdmissionBypass)).toThrow(
-            'required affected E2E must wait for successful validation and the selected shared build'
+            'required affected E2E must wait for scope and the selected shared build independently of validation'
         );
 
         const validationGatedBuild = cloneWorkflows('validation-gated shared E2E build');
@@ -5107,7 +5278,7 @@ describe('health gates workflow contract', () => {
         const renamedHeavySummary = cloneWorkflows('renamed heavy summary');
         jobAt(renamedHeavySummary.heavy, 'heavy-gate').name = 'Heavy summary';
         expect(() => assertJobGraph(renamedHeavySummary)).toThrow(
-            'the reusable browser summary must retain its non-skipping condition'
+            'the reusable browser summary must retain its cancellation condition'
         );
 
         const narrowedHeavySummary = cloneWorkflows('narrowed heavy summary');
@@ -5328,6 +5499,72 @@ describe('health gates workflow contract', () => {
             SOURDAW_LINT_THREADS: '0',
             PR_LINT_PLAN: '${{ inputs.lint }}',
         });
+    });
+
+    it('enforces robust time budgets and transport limits on scope and decide jobs', () => {
+        const { health, validation } = workflowSet();
+        expect(() => assertScopeTimeBudgets(health)).not.toThrow();
+        expect(() => assertDecideTimeBudgets(validation)).not.toThrow();
+
+        const missingStep = structuredClone(health);
+        delete stepNamed(jobAt(missingStep, 'scope'), 'Plan affected checks')['timeout-minutes'];
+        expect(() => assertScopeTimeBudgets(missingStep)).toThrow(
+            'health-gates.yml job scope step Plan affected checks must declare a positive integer timeout-minutes'
+        );
+
+        const badCheckout = structuredClone(health);
+        stepNamed(jobAt(badCheckout, 'scope'), 'Checkout')['timeout-minutes'] = 4;
+        expect(() => assertScopeTimeBudgets(badCheckout)).toThrow('scope checkout must declare timeout-minutes >= 5');
+
+        const missingLowSpeedLimit = structuredClone(health);
+        delete recordAt(stepNamed(jobAt(missingLowSpeedLimit, 'scope'), 'Checkout'), 'env').GIT_HTTP_LOW_SPEED_LIMIT;
+        expect(() => assertScopeTimeBudgets(missingLowSpeedLimit)).toThrow(
+            'scope checkout must configure low-speed transport limits'
+        );
+
+        const missingLowSpeedTime = structuredClone(health);
+        delete recordAt(stepNamed(jobAt(missingLowSpeedTime, 'scope'), 'Checkout'), 'env').GIT_HTTP_LOW_SPEED_TIME;
+        expect(() => assertScopeTimeBudgets(missingLowSpeedTime)).toThrow(
+            'scope checkout must configure low-speed transport limits'
+        );
+
+        const slowPreflight = structuredClone(health);
+        stepNamed(jobAt(slowPreflight, 'scope'), 'Check changed files early')['timeout-minutes'] = 3;
+        jobAt(slowPreflight, 'scope')['timeout-minutes'] = 33;
+        expect(() => assertScopeTimeBudgets(slowPreflight)).toThrow(
+            'Check changed files early timeout-minutes must be <= 2'
+        );
+
+        const slowFetch = structuredClone(health);
+        stepNamed(jobAt(slowFetch, 'scope'), 'Fetch coverage map')['timeout-minutes'] = 3;
+        jobAt(slowFetch, 'scope')['timeout-minutes'] = 33;
+        expect(() => assertScopeTimeBudgets(slowFetch)).toThrow('Fetch coverage map timeout-minutes must be <= 2');
+
+        const tightScopeJob = structuredClone(health);
+        jobAt(tightScopeJob, 'scope')['timeout-minutes'] = 31;
+        expect(() => assertScopeTimeBudgets(tightScopeJob)).toThrow(
+            'scope job must include >= 4 minutes of runner/cleanup headroom above step budgets'
+        );
+
+        const slowFilter = structuredClone(validation);
+        stepNamed(jobAt(slowFilter, 'decide'), 'Filter changed paths')['timeout-minutes'] = 3;
+        jobAt(slowFilter, 'decide')['timeout-minutes'] = 11;
+        expect(() => assertDecideTimeBudgets(slowFilter)).toThrow('Filter changed paths timeout-minutes must be <= 2');
+
+        const slowRetryFilter = structuredClone(validation);
+        stepNamed(jobAt(slowRetryFilter, 'decide'), 'Retry changed-paths filter after a transient API failure')[
+            'timeout-minutes'
+        ] = 3;
+        jobAt(slowRetryFilter, 'decide')['timeout-minutes'] = 11;
+        expect(() => assertDecideTimeBudgets(slowRetryFilter)).toThrow(
+            'Retry changed-paths filter timeout-minutes must be <= 2'
+        );
+
+        const tightDecideJob = structuredClone(validation);
+        jobAt(tightDecideJob, 'decide')['timeout-minutes'] = 9;
+        expect(() => assertDecideTimeBudgets(tightDecideJob)).toThrow(
+            'decide job must include >= 3 minutes of runner headroom above step budgets'
+        );
     });
 
     it('runs focused lint only for a plan bound to the checkout and keeps lint failures visible', () => {
@@ -5650,12 +5887,11 @@ describe('health gates workflow contract', () => {
             'health-gates.yml drifted from the recorded workflow snapshot'
         );
 
-        // Mutation-kill: a shrunk unit matrix reports green while a quarter of
-        // the suite never runs — the review-found hole.
+        // A shrunk unit matrix can report green without running the terminal shard.
         const shrunkMatrix = cloneWorkflows('shrunk unit shard matrix');
-        recordAt(recordAt(jobAt(shrunkMatrix.validation, 'unit'), 'strategy'), 'matrix').shard = [1, 2, 3];
+        recordAt(recordAt(jobAt(shrunkMatrix.validation, 'unit'), 'strategy'), 'matrix').shard = [1, 2, 3, 4, 5, 6, 7];
         expect(() => assertShardMatrices(shrunkMatrix)).toThrow(
-            'validation.yml job unit must shard across exactly 1, 2, 3, 4, 5, 6'
+            'validation.yml job unit must shard across exactly 1, 2, 3, 4, 5, 6, 7, 8'
         );
 
         // Mutation-kill: a job-level permissions block widens one leg's token
@@ -6166,6 +6402,75 @@ describe('health gates workflow contract', () => {
         );
     });
 
+    it('populates guest kernel archives on main and restores them before the required guest boot', () => {
+        const actionPath = './.github/actions/guest-kernel-archives';
+        const action = asRecord(
+            parseDocument(readFileSync(join(actionPath, 'action.yml'), 'utf8')).toJSON(),
+            actionPath
+        );
+        const steps = recordAt(action, 'runs');
+        const restore = stepNamed(steps, 'Look up the exact guest kernel archive cache');
+        const acquire = stepNamed(steps, 'Verify or download the guest kernel archives');
+        const save = stepNamed(steps, 'Save the verified archives for other pull requests');
+        expect(restore.uses).toBe('actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9');
+        expect(save.uses).toBe('actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9');
+        expect(restore.with).toEqual({
+            ...asRecord(save.with, 'save options'),
+            'lookup-only': '${{ inputs.seed-cache }}',
+        });
+        expect(save.with).toEqual({
+            path: '${{ runner.temp }}/guest-kernel-archives',
+            key: '${{ steps.resolve.outputs.key }}',
+        });
+        expect(save.if).toBe(
+            "inputs.seed-cache == 'true' && github.ref == 'refs/heads/main' && steps.archives.outputs.cache-hit != 'true'"
+        );
+        expect(acquire.if).toBe("inputs.seed-cache != 'true' || steps.archives.outputs.cache-hit != 'true'");
+        expect(arrayAt(steps, 'steps')).toEqual([
+            stepNamed(steps, 'Resolve the guest kernel archive identity'),
+            restore,
+            acquire,
+            save,
+        ]);
+
+        const seed = jobAt(guestKernelCache, 'seed');
+        expect(guestKernelCache.permissions).toEqual({ contents: 'read' });
+        expect(guestKernelCache.on).toMatchObject({
+            push: { branches: ['main'] },
+            schedule: [{ cron: expect.any(String) }],
+        });
+        expect(seed.if).toBe("github.ref == 'refs/heads/main'");
+        expect(seed['runs-on']).toBe('ubuntu-latest');
+        expect(stepNamed(seed, 'Seed the generic guest kernel archive cache')).toMatchObject({
+            uses: actionPath,
+            with: { 'seed-cache': 'true' },
+        });
+
+        const consumer = jobAt(validationWorkflow, 'native-linux');
+        const fetch = stepNamed(consumer, 'Fetch a generic kernel with the ALSA sequencer');
+        expect(fetch.uses).toBe(actionPath);
+        expect(fetch.with).toBeUndefined();
+        const unpack = stepNamed(consumer, 'Unpack the verified guest kernel');
+        expect(unpack.env).toEqual({
+            KERNEL_VERSION: '${{ steps.guest-kernel.outputs.kernel }}',
+            KERNEL_ARCHIVES: '${{ steps.guest-kernel.outputs.directory }}',
+        });
+        expect(unpack.run).toContain('snd-seq.ko*');
+
+        for (const path of [join(actionPath.slice(2), 'action.yml'), 'scripts/guestKernelArchives.py']) {
+            expect(scopeFilterPatterns(validationWorkflow, 'rust')).toContain(path);
+            expect(recordAt(recordAt(guestKernelCache, 'on'), 'push').paths).toContain(path);
+        }
+    });
+
+    it('accepts warm archives only after verification and preserves a failed cold download', () => {
+        const result = spawnSync('python3', ['-B', '-m', 'unittest', 'scripts.__tests__.guestKernelArchives_test'], {
+            encoding: 'utf8',
+        });
+        expect(result.error).toBeUndefined();
+        expect(result.status, result.stdout + result.stderr).toBe(0);
+    });
+
     it('invalidates both macOS index identities for every Cargo graph input', () => {
         const seed = loadWorkflow('cargo-dependency-seed.yml').parsed;
         const graphInputs = ['Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml'];
@@ -6197,42 +6502,45 @@ describe('health gates workflow contract', () => {
     // process; the hosted runner account has them, so every unit shard route,
     // scheduled or required, enters the fresh unprivileged account.
     it.each([
-        ['validation.yml', validationWorkflow],
-        ['nightly.yml', nightly],
-    ])('runs %s unit install and shards through a fresh unprivileged identity', (file, workflow) => {
-        const unit = jobAt(workflow, 'unit');
-        const prepare = stepNamed(unit, 'Prepare isolated unit account');
-        const install = stepNamed(unit, 'Install dependencies');
-        const shard = stepNamed(unit, 'Run shard');
-        const steps = arrayAt(unit, 'steps');
-        const tools = stepNamed(unit, 'Prepare unit tool directory');
-        expect(tools.id).toBe('unit_tools');
-        expect(steps.indexOf(tools)).toBeLessThan(steps.indexOf(stepNamed(unit, 'Set up pnpm')));
-        expect(recordAt(stepNamed(unit, 'Set up pnpm'), 'with').dest).toBe('${{ steps.unit_tools.outputs.root }}');
-        expect(recordAt(prepare, 'env').SOURDAW_UNIT_TOOL_ROOT).toBe('${{ steps.unit_tools.outputs.root }}');
-        expect(prepare.id).toBe('unit_isolation');
-        expect(stringAt(prepare, 'run')).toBe('node scripts/runIsolatedUnitShard.ts prepare');
-        expect(steps.indexOf(prepare)).toBeLessThan(steps.indexOf(install));
-        expect(stringAt(install, 'run')).toBe(
-            'node scripts/runIsolatedUnitShard.ts install --context "${{ steps.unit_isolation.outputs.context }}"'
-        );
-        const phase = file === 'validation.yml' ? 'coverage-shard' : 'shard';
-        expect(stringAt(shard, 'run')).toBe(
-            `node scripts/runIsolatedUnitShard.ts ${phase} ` +
-                '--context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/6'
-        );
-        for (const step of [prepare, install, shard]) {
-            expect(step.if).toBeUndefined();
-            expect(step['continue-on-error']).toBeUndefined();
+        ['validation.yml', validationWorkflow, 'coverage-shard', 8],
+        ['nightly.yml', nightly, 'shard', 6],
+    ] as const)(
+        'runs %s unit install and shards through a fresh unprivileged identity',
+        (_file, workflow, phase, count) => {
+            const unit = jobAt(workflow, 'unit');
+            const prepare = stepNamed(unit, 'Prepare isolated unit account');
+            const install = stepNamed(unit, 'Install dependencies');
+            const shard = stepNamed(unit, 'Run shard');
+            const steps = arrayAt(unit, 'steps');
+            const tools = stepNamed(unit, 'Prepare unit tool directory');
+            expect(tools.id).toBe('unit_tools');
+            expect(steps.indexOf(tools)).toBeLessThan(steps.indexOf(stepNamed(unit, 'Set up pnpm')));
+            expect(recordAt(stepNamed(unit, 'Set up pnpm'), 'with').dest).toBe('${{ steps.unit_tools.outputs.root }}');
+            expect(recordAt(prepare, 'env').SOURDAW_UNIT_TOOL_ROOT).toBe('${{ steps.unit_tools.outputs.root }}');
+            expect(prepare.id).toBe('unit_isolation');
+            expect(stringAt(prepare, 'run')).toBe('node scripts/runIsolatedUnitShard.ts prepare');
+            expect(steps.indexOf(prepare)).toBeLessThan(steps.indexOf(install));
+            expect(stringAt(install, 'run')).toBe(
+                'node scripts/runIsolatedUnitShard.ts install --context "${{ steps.unit_isolation.outputs.context }}"'
+            );
+            expect(stringAt(shard, 'run')).toBe(
+                `node scripts/runIsolatedUnitShard.ts ${phase} --context "\${{ steps.unit_isolation.outputs.context }}" --shard=\${{ matrix.shard }}/${count}`
+            );
+            const strategy = recordAt(unit, 'strategy');
+            expect(recordAt(strategy, 'matrix').shard).toEqual(Array.from({ length: count }, (_, index) => index + 1));
+            for (const step of [prepare, install, shard]) {
+                expect(step.if).toBeUndefined();
+                expect(step['continue-on-error']).toBeUndefined();
+            }
+            expect(recordAt(stepNamed(unit, 'Checkout'), 'with')).toMatchObject({
+                'fetch-depth': 0,
+                'persist-credentials': false,
+            });
+            expect(recordAt(shard, 'env').VITEST_MAX_WORKERS).toBe(2);
+            // One shard's failure must not cancel the others' evidence.
+            expect(recordAt(unit, 'strategy')['fail-fast']).toBe(false);
         }
-        expect(recordAt(stepNamed(unit, 'Checkout'), 'with')).toMatchObject({
-            'fetch-depth': 0,
-            'persist-credentials': false,
-        });
-        expect(recordAt(shard, 'env').VITEST_MAX_WORKERS).toBe(2);
-        // One shard's failure must not cancel the others' evidence.
-        expect(recordAt(unit, 'strategy')['fail-fast']).toBe(false);
-    });
+    );
 
     // Without the pinned build the real-render specs cold-start the image's full
     // Chrome under shard load, which outran a 120s warm-up (run 42099824047).
@@ -6658,6 +6966,14 @@ exec "$NODE_BINARY" --input-type=module -e '
                 expect(gateStatus(requiredResults('true', { [dependency]: result }))).not.toBe(0);
             }
         }
+        const failedPreflight = JSON.stringify({
+            scope: { result: 'failure', outputs: {} },
+            'e2e-build': { result: 'skipped' },
+            validation: { result: 'skipped' },
+            affected: { result: 'skipped' },
+            codeql: { result: 'skipped' },
+        });
+        expect(runResultsGuard(gateScript, failedPreflight, { MATRIX: '', DRAFT: 'false' })).not.toBe(0);
         const draft = JSON.stringify({
             scope: { result: 'skipped', outputs: {} },
             'e2e-build': { result: 'skipped' },
@@ -6689,7 +7005,7 @@ exec "$NODE_BINARY" --input-type=module -e '
         const renamedGate = asRecord(structuredClone(workflow), 'renamed gate workflow');
         jobAt(renamedGate, 'gate').name = 'Health summary';
         expect(() => assertGateContract(renamedGate, 'gate', 'Gate', GATE_CONDITION)).toThrow(
-            'the Gate job must always report under its stable name'
+            'the Gate job must retain its stable name and cancellation condition'
         );
 
         // A job-level continue-on-error concludes the required check success
@@ -6706,10 +7022,15 @@ exec "$NODE_BINARY" --input-type=module -e '
         const conditionalGateGuard = asRecord(structuredClone(workflow), 'conditional-guard gate workflow');
         stepNamed(jobAt(conditionalGateGuard, 'gate'), 'Require selected checks to succeed').if = 'false';
         expect(() => assertGateContract(conditionalGateGuard, 'gate', 'Gate', GATE_CONDITION)).toThrow(
-            'the gate guard step must run after cancellation'
+            "the gate guard step must use its job's cancellation condition"
         );
 
-        const heavyGateScript = assertGateContract(heavyWorkflow, 'heavy-gate', 'HeavyGate', HEAVY_GATE_CONDITION);
+        const heavyGateScript = assertGateContract(
+            heavyWorkflow,
+            'heavy-gate',
+            'HeavyGate',
+            INTERMEDIATE_GATE_CONDITION
+        );
         const browserResults = (e2e: JobResult, report: JobResult, hardware: JobResult) =>
             JSON.stringify({
                 e2e: { result: e2e },
@@ -6762,11 +7083,23 @@ exec "$NODE_BINARY" --input-type=module -e '
             })
         ).not.toBe(0);
 
+        const cancelledHeavyJob = asRecord(structuredClone(heavyWorkflow), 'cancelled heavy job');
+        jobAt(cancelledHeavyJob, 'heavy-gate').if = GATE_CONDITION;
+        expect(() =>
+            assertGateContract(cancelledHeavyJob, 'heavy-gate', 'HeavyGate', INTERMEDIATE_GATE_CONDITION)
+        ).toThrow();
+        const cancelledHeavyStep = asRecord(structuredClone(heavyWorkflow), 'cancelled heavy step');
+        stepNamed(jobAt(cancelledHeavyStep, 'heavy-gate'), 'Require selected browser jobs to succeed').if =
+            GATE_CONDITION;
+        expect(() =>
+            assertGateContract(cancelledHeavyStep, 'heavy-gate', 'HeavyGate', INTERMEDIATE_GATE_CONDITION)
+        ).toThrow();
+
         const softenedHeavyGate = asRecord(structuredClone(heavyWorkflow), 'softened heavy gate heavyWorkflow');
         jobAt(softenedHeavyGate, 'heavy-gate')['continue-on-error'] = true;
-        expect(() => assertGateContract(softenedHeavyGate, 'heavy-gate', 'HeavyGate', HEAVY_GATE_CONDITION)).toThrow(
-            'the HeavyGate job must not continue on error'
-        );
+        expect(() =>
+            assertGateContract(softenedHeavyGate, 'heavy-gate', 'HeavyGate', INTERMEDIATE_GATE_CONDITION)
+        ).toThrow('the HeavyGate job must not continue on error');
 
         const conditionalHeavyGateGuard = asRecord(
             structuredClone(heavyWorkflow),
@@ -6775,18 +7108,29 @@ exec "$NODE_BINARY" --input-type=module -e '
         stepNamed(jobAt(conditionalHeavyGateGuard, 'heavy-gate'), 'Require selected browser jobs to succeed').if =
             'false';
         expect(() =>
-            assertGateContract(conditionalHeavyGateGuard, 'heavy-gate', 'HeavyGate', HEAVY_GATE_CONDITION)
-        ).toThrow('the heavy-gate guard step must run after cancellation');
+            assertGateContract(conditionalHeavyGateGuard, 'heavy-gate', 'HeavyGate', INTERMEDIATE_GATE_CONDITION)
+        ).toThrow("the heavy-gate guard step must use its job's cancellation condition");
     }, 320_000);
 
     // Timeout: 37 spawns x SPAWN_CEILING_MS.
     it('makes the selected tooling unit job mandatory in the validation result', () => {
         const gate = jobAt(validationWorkflow, 'validation-gate');
-        expect(gate.if).toBe(GATE_CONDITION);
+        const assertCancellation = (candidate: UnknownRecord) => {
+            const job = jobAt(candidate, 'validation-gate');
+            expect(job.if).toBe(INTERMEDIATE_GATE_CONDITION);
+            expect(stepNamed(job, 'Require selected validation jobs to succeed').if).toBe(INTERMEDIATE_GATE_CONDITION);
+        };
+        assertCancellation(validationWorkflow);
+        const cancelledJob = asRecord(structuredClone(validationWorkflow), 'cancelled validation job');
+        jobAt(cancelledJob, 'validation-gate').if = GATE_CONDITION;
+        expect(() => assertCancellation(cancelledJob)).toThrow();
+        const cancelledStep = asRecord(structuredClone(validationWorkflow), 'cancelled validation step');
+        stepNamed(jobAt(cancelledStep, 'validation-gate'), 'Require selected validation jobs to succeed').if =
+            GATE_CONDITION;
+        expect(() => assertCancellation(cancelledStep)).toThrow();
         expect(arrayAt(gate, 'needs')).toEqual(VALIDATION_JOBS.filter((job) => job !== 'validation-gate'));
         expect(gate['continue-on-error']).toBeUndefined();
         const step = stepNamed(gate, 'Require selected validation jobs to succeed');
-        expect(step.if).toBe(GATE_CONDITION);
         expect(recordAt(step, 'env').RESULTS).toBe('${{ toJSON(needs) }}');
         expect(recordAt(step, 'env').MODE).toBeUndefined();
         const script = stringAt(step, 'run');

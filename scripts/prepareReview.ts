@@ -20,10 +20,12 @@ import {
 } from './reconstructReviewRounds.ts';
 import { reviewBundlePath } from './reviewBundleLocator.ts';
 import { changedReviewPaths, formatReviewDiffSummary, summarizeReviewDiff } from './reviewDiffSummary.ts';
+import { readGeneralReviewPolicy } from './reviewPolicyMarker.ts';
 import { planReviewRisk } from './reviewRiskPolicy.ts';
 import {
     REVIEW_ROUND_FREEZE_THRESHOLD,
     countReviewerRequestChangesRoundsInHistory,
+    reviewRoundEscalationWarning,
     reviewRoundFreezeFlag,
 } from './reviewRoundEscalation.ts';
 
@@ -43,6 +45,7 @@ export type PrepareReviewPort = {
     pullRequest: (number: number) => ReviewPullRequest;
     fetchShas: (baseSha: string, headSha: string) => void;
     mergeBase: (baseSha: string, headSha: string) => string;
+    generalReviewPolicy?: (baseSha: string) => boolean;
     diff: (baseSha: string, headSha: string) => string | Buffer;
     numstat: (baseSha: string, headSha: string) => Buffer;
     showFile: (sha: string, path: string) => string;
@@ -171,7 +174,13 @@ export function prepareReview(number: number, port: PrepareReviewPort): string {
     const files: Record<string, string | Buffer> = {
         'diff.patch': port.diff(baseSha, pullRequest.headRefOid),
         'review-size.json': `${formatReviewDiffSummary(summarizeReviewDiff(port.primaryRoot(), numstat))}\n`,
-        'risk-plan.json': `${JSON.stringify(
+        'pr.md': `# ${pullRequest.title}\n\n${pullRequest.body ?? ''}\n`,
+        'contracts/AGENTS.md': agents,
+        'contracts/CLAUDE.md': claude,
+    };
+    const general = port.generalReviewPolicy?.(baseSha) === true;
+    if (!general) {
+        files['risk-plan.json'] = `${JSON.stringify(
             planReviewRisk({
                 pr: pullRequest.number,
                 headSha: pullRequest.headRefOid,
@@ -180,28 +189,32 @@ export function prepareReview(number: number, port: PrepareReviewPort): string {
             }),
             null,
             4
-        )}\n`,
-        'pr.md': `# ${pullRequest.title}\n\n${pullRequest.body ?? ''}\n`,
-        'contracts/AGENTS.md': agents,
-        'contracts/CLAUDE.md': claude,
-    };
+        )}\n`;
+    }
     for (const path of decisionFiles) {
         files[`contracts/${path}`] = port.showFile(baseSha, path);
     }
     // The manifest's own `generated` field is derived from the files assembled above, plus itself,
     // so the recorded list always matches what this run actually writes.
     const generated = [...Object.keys(files), 'manifest.json'].sort();
-    files['manifest.json'] = `${JSON.stringify(
-        {
-            pr: pullRequest.number,
-            baseRefName: pullRequest.baseRefName,
-            baseSha,
-            headSha: pullRequest.headRefOid,
-            generated,
-        },
-        null,
-        4
-    )}\n`;
+    const manifest: {
+        pr: number;
+        baseRefName: string;
+        baseSha: string;
+        headSha: string;
+        generated: string[];
+        reviewPolicy?: string;
+    } = {
+        pr: pullRequest.number,
+        baseRefName: pullRequest.baseRefName,
+        baseSha,
+        headSha: pullRequest.headRefOid,
+        generated,
+    };
+    if (general) {
+        manifest.reviewPolicy = 'general-v1';
+    }
+    files['manifest.json'] = `${JSON.stringify(manifest, null, 4)}\n`;
     const destination = reviewBundlePath(port.primaryRoot(), pullRequest.number, pullRequest.headRefOid);
     assertReusableBundleContext(destination, {
         pr: pullRequest.number,
@@ -210,12 +223,13 @@ export function prepareReview(number: number, port: PrepareReviewPort): string {
         headSha: pullRequest.headRefOid,
     });
     port.installBundle(destination, files);
-    // The freeze flag is advisory at prepare time and an unreadable public history is logged, never a
-    // refusal. The gate that actually blocks a fresh publication runs at publish time.
+    // The escalation warning is advisory at both prepare and publish time. An unreadable public
+    // history is logged, never a refusal. Reaching the threshold warns the agent to ask the user;
+    // it does not block a later publication.
     const requestChanges = readRequestChangesRounds(number, pullRequest, port);
     port.log(reviewRoundFreezeFlag(number, requestChanges));
     if (requestChanges !== 'unreadable' && requestChanges >= REVIEW_ROUND_FREEZE_THRESHOLD) {
-        port.log(`review-round-freeze:${number}:frozen; review:publish will refuse, respin the change as a fresh PR`);
+        port.log(reviewRoundEscalationWarning(number, requestChanges));
     }
     port.log(destination);
     return destination;
@@ -403,6 +417,13 @@ export function shellPort(session: GhSession, cwd: string = process.cwd()): Prep
                 cwd: primaryRoot,
                 env: session.env,
             }),
+        generalReviewPolicy: (baseSha) => {
+            const pin = spawnCapture('git', ['rev-parse', '--verify', 'refs/remotes/origin/main^{commit}'], {
+                cwd: primaryRoot,
+                env: session.env,
+            });
+            return readGeneralReviewPolicy(primaryRoot, baseSha, pin, spawnCapture);
+        },
         diff: (baseSha, headSha) =>
             spawnCaptureBytes('git', ['diff', `${baseSha}...${headSha}`], {
                 cwd: primaryRoot,

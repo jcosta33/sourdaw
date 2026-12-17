@@ -29,6 +29,7 @@ import {
     selectValidationPlan,
     SMOKE_SPEC,
 } from '../prValidationScope';
+import { changedStaticCheckers, VALIDATION_WORKFLOW } from '../prValidationWorkflowScope';
 import { isVitestCollected } from '../vitestCollectionPatterns';
 
 // Synchronous Git fixture and planner child-process work can exceed Vitest's 5000 ms default on shared CI runners.
@@ -381,6 +382,10 @@ const REVIEW_HELPER_STEMS = [
     'reviewDossierReassessed',
     'reviewDossierViews',
     'reviewPublicationBinding',
+    'reviewAfterApproval',
+    'reviewPublicationShellPort',
+    'reviewPublicationRecoveryDocument',
+    'reviewPublicationEscalation',
     'reviewPublicationLegacyIncidents',
     'reviewPublicationReceiptAdoption',
     'reviewPublicationRecoveryReceipt',
@@ -525,6 +530,244 @@ beforeEach(() => {
 });
 
 describe('required affected verification', () => {
+    it('admits ordinary runs in each independent static validation job', () => {
+        const source = readFileSync(VALIDATION_WORKFLOW, 'utf8');
+        for (const [previous, next] of [
+            ['pnpm typecheck:electron', 'pnpm run typecheck:electron'],
+            ['node scripts/prLintScope.ts', 'pnpm lint'],
+            ['pnpm deps:validate', 'pnpm run deps:validate'],
+        ]) {
+            const after = source.replace(`run: ${previous}`, `run: ${next}`);
+            expect(changedStaticCheckers(source, after), next).toEqual(new Set());
+        }
+    });
+
+    it('requires everything outside simple static run values to match', () => {
+        const source = readFileSync(VALIDATION_WORKFLOW, 'utf8');
+        const run = 'run: pnpm typecheck:electron';
+        const replacement = 'run: pnpm run typecheck:electron';
+        const expression = '${{ inputs.profile }}';
+        const after = source.replace(run, replacement);
+        const changes = [
+            ['browser smoke', 'tests/e2e/smoke.spec.ts --retries=0', 'tests/e2e/smoke.spec.ts --retries=1'],
+            ['workflow permissions', 'pull-requests: read', 'pull-requests: write'],
+            ['shared environment', 'NODE_VERSION: 26.', 'NODE_VERSION: 27.'],
+            ['workflow input', 'default: broad', 'default: tooling'],
+            ['workflow output', 'value: ${{ jobs.decide.outputs.e2e }}', 'value: ${{ jobs.decide.outputs.web }}'],
+            ['required step', replacement, `continue-on-error: true\n        ${replacement}`],
+            ['step order or shape', replacement, `${replacement}\n      - run: pnpm typecheck`],
+            ['unknown job property', '  static:\n', '  static:\n    future: true\n'],
+            ['duplicate key', replacement, `${replacement}\n        ${run}`],
+            ['casefolded key', replacement, `${replacement}\n        Run: pnpm typecheck`],
+            ['anchor', replacement, 'run: &value pnpm run typecheck:electron'],
+            ['tag', replacement, 'run: !!str pnpm run typecheck:electron'],
+            ['quoted value', replacement, 'run: "pnpm run typecheck:electron"'],
+            ['folded value', replacement, 'run: >-\n          pnpm run typecheck:electron'],
+            ['shell operator', replacement, `${replacement} || true`],
+            ['job expression', replacement, `${replacement} ${expression}`],
+            ['unknown command', replacement, 'run: node scripts/unclassified.ts'],
+            ['dependency setup', 'run: pnpm install --frozen-lockfile', 'run: pnpm install'],
+        ] as const;
+        for (const [label, previous, next] of changes) {
+            const ambiguous = after.replace(previous, next);
+            expect(ambiguous, label).not.toBe(after);
+            expect(changedStaticCheckers(source, ambiguous), label).toBeUndefined();
+        }
+        expect(changedStaticCheckers(source, `%YAML 1.1\n---\n${after}`)).toBeUndefined();
+    });
+
+    it('refuses an otherwise valid change when an unchanged browser job needs the static result', () => {
+        const source = readFileSync(VALIDATION_WORKFLOW, 'utf8');
+        const before = source.replace(/( {2}smoke:\n {4}name: [^\n]+\n {4}needs:) decide/, '$1 [decide, static]');
+        const after = before.replace('run: pnpm typecheck:electron', 'run: pnpm run typecheck:electron');
+        expect(before).not.toBe(source);
+        expect(after).not.toBe(before);
+        expect(changedStaticCheckers(before, after)).toBeUndefined();
+    });
+
+    it('refuses an otherwise valid change when both versions use YAML anchors', () => {
+        const source = readFileSync(VALIDATION_WORKFLOW, 'utf8');
+        const before = source.replace('permissions:\n', 'permissions: &permissions\n');
+        const after = before.replace('run: pnpm typecheck:electron', 'run: pnpm run typecheck:electron');
+        expect(before).not.toBe(source);
+        expect(after).not.toBe(before);
+        expect(changedStaticCheckers(before, after)).toBeUndefined();
+    });
+
+    const checker = 'checkValidationFixture';
+    const checkerTag = `<script type="module" src="/scripts/${checker}.ts"></script>\n`;
+    it.each([
+        { companion: 'workflow-only static command', workflowOnly: true, browser: false },
+        { companion: 'dedicated checker', browser: false },
+        { companion: 'browser entry script', mixedPath: 'scripts/e2eServerIdentity.ts', browser: true },
+        { companion: 'browser spec', mixedPath: 'tests/e2e/tuner.spec.ts', browser: true },
+        {
+            companion: 'checker referenced by the browser checkout',
+            baseFile: { path: SMOKE_SPEC, contents: `export const optionalChecker = '../../scripts/${checker}.ts';\n` },
+            browser: true,
+        },
+        {
+            companion: 'checker referenced by index.html',
+            baseFile: { path: 'index.html', contents: checkerTag },
+            browser: true,
+        },
+        {
+            companion: 'checker referenced by public/checker.html',
+            baseFile: { path: 'public/checker.html', contents: checkerTag },
+            browser: true,
+        },
+        {
+            companion: 'computed HTML module import',
+            baseFile: {
+                path: 'index.html',
+                contents: '<script type="module">void import("/scripts/check" + "ValidationFixture.ts");</script>\n',
+            },
+            browser: true,
+        },
+        {
+            companion: 'computed checker prefix in product code',
+            baseFile: {
+                path: 'src/fixture.ts',
+                contents: 'export const load = () => import("/scripts/che" + "ckValidationFixture.ts");\n',
+            },
+            browser: true,
+        },
+        {
+            companion: 'computed import in a public loader',
+            entryHtml: '<script type="module" src="/loader.js"></script>\n',
+            baseFile: {
+                path: 'public/loader.js',
+                contents: 'void import("/scr" + "ipts/checkValidation" + "Fixture.ts");\n',
+            },
+            browser: true,
+        },
+        {
+            companion: 'multiline computed HTML module import',
+            baseFile: {
+                path: 'index.html',
+                contents:
+                    '<script type="module">\nvoid import(\n  "/scr"\n  + "ipts/checkValidation"\n  + "Fixture.ts"\n);\n</script>\n',
+            },
+            browser: true,
+        },
+        {
+            companion: 'ambiguous HTML before computed import',
+            baseFile: {
+                path: 'index.html',
+                contents:
+                    '<!-- <script>` -->\n<script type="module">\nvoid import("/scr" + "ipts/checkValidation" + "Fixture.ts");\n</script>\n',
+            },
+            browser: true,
+        },
+        {
+            companion: 'script directory template in a browser helper',
+            baseFile: {
+                path: 'tests/e2e/fixture.ts',
+                contents: 'export const load = (name: string) => import(`../../scripts/${name}.ts`);\n',
+            },
+            browser: true,
+        },
+        {
+            companion: 'script directory glob in browser configuration',
+            baseFile: {
+                path: 'vite.config.ts',
+                contents: 'export const modules = import.meta.glob("./scripts/*.ts");\n',
+            },
+            browser: true,
+        },
+        {
+            companion: 'unrelated static import in the browser checkout',
+            baseFile: { path: SMOKE_SPEC, contents: 'export { identity } from "../../scripts/e2eServerIdentity";\n' },
+            browser: false,
+        },
+    ])(
+        'plans isolated validation commands with companion $companion',
+        ({ mixedPath, baseFile, entryHtml, workflowOnly, browser }) => {
+            const root = temporaryRoot();
+            const source = readFileSync(VALIDATION_WORKFLOW, 'utf8');
+            const write = (path: string, contents: string) => {
+                mkdirSync(dirname(join(root, path)), { recursive: true });
+                writeFileSync(join(root, path), contents);
+            };
+            write('.gitignore', 'github-output\npr-validation-scope.json\n');
+            write(VALIDATION_WORKFLOW, source);
+            const snapshot = 'scripts/__tests__/fixtures/health-gate-workflows.snapshot.json';
+            write(snapshot, '{}\n');
+            mkdirSync(join(root, 'tests/e2e'), { recursive: true });
+            fixturePlaywright(root);
+            for (const spec of INVENTORY) {
+                fixtureBrowserCase(root, spec);
+            }
+            write('scripts/e2eServerIdentity.ts', 'export const identity = true;\n');
+            if (entryHtml !== undefined) {
+                write('index.html', entryHtml);
+            }
+            if (baseFile !== undefined) {
+                const { path, contents } = baseFile;
+                mkdirSync(dirname(join(root, path)), { recursive: true });
+                appendFileSync(join(root, path), contents);
+            }
+            const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+            git('init', '-qb', 'main');
+            git('config', 'user.email', 'ci@example.invalid');
+            git('config', 'user.name', 'Scope test');
+            git('add', '.');
+            git('commit', '-qm', 'base');
+            const base = git('rev-parse', 'HEAD');
+            git('switch', '-qc', 'candidate');
+
+            const command = workflowOnly ? 'pnpm run typecheck:electron' : `node scripts/${checker}.ts`;
+            const modified = source.replace('run: pnpm typecheck:electron', `run: ${command}`);
+            expect(modified).not.toBe(source);
+            const expectedPaths = [VALIDATION_WORKFLOW];
+            write(VALIDATION_WORKFLOW, modified);
+            if (!workflowOnly) {
+                const checkerPath = `scripts/${checker}.ts`;
+                const specPath = `scripts/__tests__/${checker}.spec.ts`;
+                write(checkerPath, 'export const validate = true;\n');
+                write(specPath, 'export {};\n');
+                write(snapshot, '{"validation":{}}\n');
+                expectedPaths.push(checkerPath, specPath, snapshot);
+            }
+            if (mixedPath !== undefined) {
+                appendFileSync(join(root, mixedPath), '// mixed edit\n');
+                expectedPaths.push(mixedPath);
+            }
+            git('add', '.');
+            git('commit', '-qm', 'candidate');
+            const head = git('rev-parse', 'HEAD');
+
+            git('switch', '-q', 'main');
+            write('public/concurrent.txt', 'base-only browser input\n');
+            git('add', '.');
+            git('commit', '-qm', 'advance base');
+            git('merge', '-q', '--no-ff', '-m', 'integrate candidate', 'candidate');
+            const changedPaths = git('diff', '--name-only', 'HEAD^1', 'HEAD').split('\n').sort();
+            expect(changedPaths).toEqual(expectedPaths.sort());
+
+            const output = join(root, 'github-output');
+            const result = spawnSync(process.execPath, [resolve('scripts/prValidationScope.ts'), 'plan'], {
+                cwd: root,
+                encoding: 'utf8',
+                env: { ...process.env, BASE_SHA: base, HEAD_SHA: head, GITHUB_OUTPUT: output },
+            });
+            expect(result.status, result.stderr).toBe(0);
+            const plan = JSON.parse(readFileSync(join(root, 'pr-validation-scope.json'), 'utf8'));
+            expect(plan).toMatchObject({
+                profile: 'broad',
+                browser,
+                browserAi: browser,
+                codeql: true,
+                lint: { mode: 'full' },
+            });
+            expect(allSelected(plan)).toEqual(browser ? fullInventory(INVENTORY) : []);
+            expect(readFileSync(output, 'utf8')).toContain(
+                `profile=broad\nbrowser=${browser}\nbrowser-ai=${browser}\ncodeql=true\n`
+            );
+        },
+        GIT_PLANNER_CASE_TIMEOUT_MS
+    );
+
     it(
         'emits exact integration lint targets and falls back for an unproven edit',
         () => {
@@ -1070,6 +1313,43 @@ describe('required affected verification', () => {
             codeql: false,
             matrix: { include: [] },
         });
+    });
+
+    it('treats documentation PNGs as docs while retaining coverage across their boundary', () => {
+        const screenshot = 'docs/concrete-pulse.png';
+        const paths = ['README.md', screenshot];
+        expect(selectValidationPlan(paths, INVENTORY)).toMatchObject({
+            profile: 'docs',
+            browser: false,
+            browserAi: false,
+            codeql: false,
+            matrix: { include: [] },
+        });
+        expect(productPathsOf(paths, INVENTORY, false)).toEqual([]);
+
+        const expectFullCoverage = (changed: string[], productPaths: string[], codeql: boolean) => {
+            const plan = selectValidationPlan(changed, INVENTORY);
+            expect(plan).toMatchObject({ profile: 'broad', browser: true, browserAi: true, codeql });
+            expect(allSelected(plan)).toEqual(fullInventory(INVENTORY));
+            expect(productPathsOf(changed, INVENTORY, false)).toEqual(productPaths);
+        };
+        for (const path of [
+            'public/concrete-pulse.png',
+            'docs-lookalike/concrete-pulse.png',
+            'concrete-pulse.png',
+            'docs/concrete-pulse.svg',
+            'docs/concrete-pulse.PNG',
+        ]) {
+            expectFullCoverage([path], [path], false);
+        }
+        expectFullCoverage([screenshot, 'src/app/bootstrap.ts'], ['src/app/bootstrap.ts'], true);
+        for (const [from, to] of [
+            [screenshot, 'public/concrete-pulse.png'],
+            ['public/concrete-pulse.png', screenshot],
+        ]) {
+            const changed = parseChangedPaths(`R100\0${from}\0${to}\0`);
+            expectFullCoverage(changed, ['public/concrete-pulse.png'], false);
+        }
     });
 
     it('keeps known review tooling security checked without browser execution', () => {
@@ -2335,6 +2615,14 @@ describe('repository tooling selects no browser suite', () => {
         ]);
     });
 
+    it('keeps both sides of the CJS config move on broad non-browser validation', () => {
+        const oldPath = '.dependency-cruiser.types.cjs';
+        const newPath = 'scripts/boundaries/dependency-cruiser.types.cjs';
+        for (const paths of [[oldPath], [newPath], parseChangedPaths(`R100\0${oldPath}\0${newPath}\0`)]) {
+            expect(selectValidationPlan(paths, INVENTORY)).toMatchObject({ ...BROAD_WITHOUT_BROWSER, codeql: true });
+        }
+    });
+
     it('keeps a deleted scripts file browser-free and either product side of a rename selected', () => {
         expect(selectValidationPlan(parseChangedPaths('D\0scripts/oldBuildStep.ts\0'), INVENTORY)).toMatchObject(
             BROAD_WITHOUT_BROWSER
@@ -2367,27 +2655,29 @@ describe('repository tooling selects no browser suite', () => {
         }
     );
 
-    it.each(['scripts/gen-daw-dsp-worklet.ts', '.gitleaksignore', '.gitleaks.toml'])(
-        'lets the product path decide browser selection when %s changes beside it',
-        (toolingPath) => {
-            const full = selectValidationPlan([toolingPath, 'src/app/bootstrap.ts'], INVENTORY);
-            expect(full).toMatchObject({ profile: 'broad', browser: true, browserAi: true });
-            expect(allSelected(full)).toEqual(fullInventory(INVENTORY));
+    it.each([
+        'scripts/gen-daw-dsp-worklet.ts',
+        'scripts/boundaries/dependency-cruiser.types.cjs',
+        '.gitleaksignore',
+        '.gitleaks.toml',
+    ])('lets the product path decide browser selection when %s changes beside it', (toolingPath) => {
+        const full = selectValidationPlan([toolingPath, 'src/app/bootstrap.ts'], INVENTORY);
+        expect(full).toMatchObject({ profile: 'broad', browser: true, browserAi: true });
+        expect(allSelected(full)).toEqual(fullInventory(INVENTORY));
 
-            const paths = [toolingPath, TUNER];
-            const productPaths = productPathsOf(paths, INVENTORY, false);
-            expect(productPaths).toEqual([TUNER]);
-            expect(canNarrow({ productPaths, candidateDiff: `M\0${TUNER}\0`, integrationDiff: '' })).toBe(true);
-            const narrow = selectValidationPlan(paths, INVENTORY, new Map(), false, {
-                kind: 'narrow',
-                specs: [...TUNER_SPECS],
-                browserAi: false,
-                owners: ['Tuner'],
-            });
-            expect(narrow).toMatchObject({ profile: 'broad', browser: true, browserAi: false });
-            expect(allSelected(narrow)).toEqual([...TUNER_SPECS].sort());
-        }
-    );
+        const paths = [toolingPath, TUNER];
+        const productPaths = productPathsOf(paths, INVENTORY, false);
+        expect(productPaths).toEqual([TUNER]);
+        expect(canNarrow({ productPaths, candidateDiff: `M\0${TUNER}\0`, integrationDiff: '' })).toBe(true);
+        const narrow = selectValidationPlan(paths, INVENTORY, new Map(), false, {
+            kind: 'narrow',
+            specs: [...TUNER_SPECS],
+            browserAi: false,
+            owners: ['Tuner'],
+        });
+        expect(narrow).toMatchObject({ profile: 'broad', browser: true, browserAi: false });
+        expect(allSelected(narrow)).toEqual([...TUNER_SPECS].sort());
+    });
 
     it('keeps Markdown inside product trees on the product route', () => {
         const plan = selectValidationPlan(['src/modules/Tuner/notes.md'], INVENTORY);
@@ -2441,6 +2731,16 @@ describe('repository tooling selects no browser suite', () => {
     });
 
     it.each([
+        '.dependency-cruiser-known-violations.json',
+        '.dependency-cruiser-known-violations-worker-spawns.json',
+        '.dependency-cruiser-known-violations-reachability.json',
+        '.dependency-cruiser-known-violations-types.json',
+        '.dependency-cruiser-known-violations-tests.json',
+    ])('keeps deletion of %s on broad non-browser validation', (path) => {
+        expect(selectValidationPlan(parseChangedPaths(`D\0${path}\0`), INVENTORY)).toMatchObject(BROAD_WITHOUT_BROWSER);
+    });
+
+    it.each([
         'crates/sourdaw-native/src/lib.rs',
         'crates/daw-dsp/src/filters.rs',
         'crates/daw-dsp/Cargo.toml',
@@ -2451,6 +2751,8 @@ describe('repository tooling selects no browser suite', () => {
         'evidence/agent-campaign/manifest.json',
         'evidence/agent-campaign/corpora/held-out.json',
         '.dependency-cruiser.cjs',
+        '.dependency-cruiser.shared.cjs',
+        '.dependency-cruiser-known-violations-contract-reexports.json',
         '.dependency-cruiser.module-tiers.cjs',
         '.dependency-cruiser-known-violations.json',
         '.prettierignore',
@@ -2505,6 +2807,7 @@ describe('repository tooling selects no browser suite', () => {
         'tsconfig.json',
         'tsconfig.app.json',
         'tsconfig.e2e.json',
+        'tests/tsconfig.json',
         'vite.config.ts',
         'playwright.config.ts',
         '.gitignore',

@@ -806,6 +806,7 @@ async function installRolledSession(input: {
     const parkedReason = await rollNativeSessionTransport({
         backend,
         stripTracks: topology.stripTracks,
+        installedSends: rebound.commands.filter((command) => command.kind === 'add-send'),
         attachedInstanceIds: installed.attachedInstanceIds,
         carriedStripIds: reboundStripIds,
         transportMaps: session.transportMaps,

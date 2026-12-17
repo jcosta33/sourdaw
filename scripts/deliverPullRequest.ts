@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { lstatSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 import { runCleanup } from './cleanupLanes.ts';
 import { DELIVER_USAGE, parseCliArgs } from './deliverCliArgs.ts';
@@ -35,6 +35,7 @@ import {
     type DeliveryReceiptPayload,
     type ManualTestReport,
 } from './deliveryReceipt.ts';
+import { readDeliveryReviewAuthorization } from './deliveryReviewAuthorization.ts';
 import {
     AUTHOR_BOT_NODE_ID,
     AUTHOR_MINT_PERMISSIONS,
@@ -81,11 +82,10 @@ import {
     type DeliveryLockRecoveryDependencies,
     type DeliveryLockRecoveryTrustedLauncher,
 } from './recoverDeliveryLock.ts';
-import { reviewBundlePath } from './reviewBundleLocator.ts';
-import { authorizedEvidenceDigest, parseReviewDossier } from './reviewDossier.ts';
-import { deliveryAuthorization, type RecordedDeliveryAuthorization } from './reviewDossierViews.ts';
 import { completeTrackerIssue, type ReconcileTrackerIssuePort } from './trackerIssueReconciliation.ts';
 import { parseJsonWithoutDuplicateMembers } from './uniqueKeyJson.ts';
+
+import type { RecordedDeliveryAuthorization } from './reviewDossierViews.ts';
 
 export { parseCliArgs, type DeliverCliArgs } from './deliverCliArgs.ts';
 
@@ -235,53 +235,6 @@ export type DeliveryAuthorizationBinding =
  * instant may still be delivered on a plan-less bundle.
  */
 export const RISK_PLAN_POLICY_CUTOVER = '2026-09-19T06:51:45Z';
-
-/**
- * A plan-less bundle is legacy only when its head-bound manifest says it never generated one.
- * The original producer wrote only pr, baseSha, and headSha. Later producers recorded generated;
- * a present generated list or baseRefName still has to be valid.
- */
-function assertLegacyReviewBundle(number: number, head: string, bundle: string): void {
-    const manifestPath = join(bundle, 'manifest.json');
-    let contents: string;
-    try {
-        contents = readFileSync(manifestPath, 'utf8');
-    } catch {
-        fail(`PR #${number} review bundle manifest at ${manifestPath} is missing or unreadable`);
-    }
-    const manifest = parseJson<unknown>(contents, `PR #${number} review bundle manifest at ${manifestPath}`);
-    const generated =
-        isRecord(manifest) &&
-        Array.isArray(manifest.generated) &&
-        manifest.generated.every((entry): entry is string => typeof entry === 'string')
-            ? manifest.generated
-            : undefined;
-    const originalManifest =
-        isRecord(manifest) &&
-        Object.keys(manifest).length === 3 &&
-        !Object.hasOwn(manifest, 'generated') &&
-        !Object.hasOwn(manifest, 'baseRefName');
-    if (
-        !isRecord(manifest) ||
-        manifest.pr !== number ||
-        manifest.headSha !== head ||
-        (Object.hasOwn(manifest, 'baseRefName') &&
-            (typeof manifest.baseRefName !== 'string' || manifest.baseRefName.trim() === '')) ||
-        typeof manifest.baseSha !== 'string' ||
-        manifest.baseSha === '' ||
-        (generated === undefined && !originalManifest)
-    ) {
-        fail(`PR #${number} review bundle manifest at ${manifestPath} has invalid provenance`);
-    }
-    if (generated?.includes('risk-plan.json')) {
-        fail(
-            `missing review risk plan at ${join(bundle, 'risk-plan.json')}; the bundle manifest records generating it`
-        );
-    }
-    if (existsSync(join(bundle, 'dossier.json'))) {
-        fail(`PR #${number} review bundle has a dossier but no risk plan at ${join(bundle, 'risk-plan.json')}`);
-    }
-}
 
 export type DeliveryReceiptAuthorityExpectation =
     { mode: 'absent' } | { mode: 'present'; authority: PersistedDeliveryReceiptAuthority };
@@ -3965,6 +3918,7 @@ export function shellPort(
         helperDir?: string;
         primaryRoot?: string;
         markRemoteMutationAttempt?: PullRequestRemoteMutationBoundary['markRemoteMutationAttempt'];
+        reviewPolicy?: (head: string) => { general: boolean; base: string };
     } = {}
 ): DeliveryPort {
     const [owner, name] = repository.split('/');
@@ -4061,23 +4015,8 @@ export function shellPort(
         requiredStatusCheckContexts: () => readRequiredStatusCheckContexts(repository, shell),
         reviewState: (number, expectedHead) =>
             readPullRequestReviewState(number, expectedHead, repository, (args) => shell.capture('gh', args)),
-        reviewBundleDeliveryAuthorization: (number, head) => {
-            const bundle = reviewBundlePath(primaryRoot, number, head);
-            if (!existsSync(join(bundle, 'risk-plan.json'))) {
-                assertLegacyReviewBundle(number, head, bundle);
-                return { kind: 'legacy' };
-            }
-            const dossierPath = join(bundle, 'dossier.json');
-            if (!existsSync(dossierPath)) {
-                fail(`PR #${number} review bundle carries a risk plan but no dossier at ${dossierPath}`);
-            }
-            const dossier = parseReviewDossier(parseJson(readFileSync(dossierPath, 'utf8'), 'review dossier'));
-            return {
-                kind: 'required',
-                authorization: deliveryAuthorization(dossier),
-                dossierDigest: authorizedEvidenceDigest(dossier),
-            };
-        },
+        reviewBundleDeliveryAuthorization: (number, head) =>
+            readDeliveryReviewAuthorization(primaryRoot, number, head, shell.capture, options.reviewPolicy),
         dependents: (baseBranch) => {
             const pages = parseJson<
                 Array<

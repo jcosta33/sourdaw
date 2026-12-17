@@ -67,6 +67,11 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
             subscribe: vi.fn<TrackStoreSubscribe>((_callback) => () => {}),
         },
         adjustmentLayerStore: { value: null },
+        resolveEligibleClipWriteTarget: vi.fn<
+            typeof import('#/modules/Arrangement/stores').resolveEligibleClipWriteTarget
+        >(() => {
+            throw new Error('Unexpected clip write target lookup in this fixture');
+        }),
         resolveEligibleDeviceWriteTarget: (deviceId: string) => {
             const track = mocks.trackStoreValue.value?.tracks.find((candidate) =>
                 candidate.devices.some((device) => device.id === deviceId)

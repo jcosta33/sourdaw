@@ -31,7 +31,7 @@ import {
     type GhSession,
     type PublishingAuthorAuthorization,
 } from './githubAppIdentity.ts';
-import { type GitRunner, withIsolatedGitTransport } from './isolatedGitTransport.ts';
+import { type GitRunner, withIsolatedGitTransport, withIsolatedReadGitTransport } from './isolatedGitTransport.ts';
 import {
     assertConventionalSubject,
     assertIssueNumber,
@@ -2189,6 +2189,21 @@ export function operatorSessionAccess(
     };
 }
 
+function readRemoteMainBaseSha(transport: GitRunner): string {
+    transport.run(['fetch', '--no-tags', GITHUB_HTTPS_REMOTE, 'refs/heads/main']);
+    return transport.capture(['rev-parse', '--verify', 'FETCH_HEAD^{commit}']);
+}
+
+export function fetchPublishBaseSha(gitPath: string, primaryRoot: string, env: NodeJS.ProcessEnv): string {
+    return withIsolatedReadGitTransport(
+        {
+            capture: (args) => spawnCapture(gitPath, args, { cwd: primaryRoot, env }),
+            run: (args) => spawnRun(gitPath, args, { cwd: primaryRoot, env }),
+        },
+        readRemoteMainBaseSha
+    );
+}
+
 export function shellPort(
     session: GhSession,
     cwd: string = process.cwd(),
@@ -2223,15 +2238,7 @@ export function shellPort(
     const operatorGh = (args: string[]) => spawnCapture(executables.gh, args, { cwd: primaryRoot, env: operatorEnv() });
     const operatorGhRun = (args: string[]) => spawnRun(executables.gh, args, { cwd: primaryRoot, env: operatorEnv() });
     return {
-        baseSha: () => {
-            withIsolatedGitTransport(repositoryGit(primaryRoot), credential, (transport) => {
-                transport.run(['fetch', GITHUB_HTTPS_REMOTE, '+refs/heads/main:refs/remotes/origin/main']);
-            });
-            return spawnCapture(executables.git, ['rev-parse', '--verify', 'refs/remotes/origin/main^{commit}'], {
-                cwd: primaryRoot,
-                env: session.env,
-            });
-        },
+        baseSha: () => withIsolatedGitTransport(repositoryGit(primaryRoot), credential, readRemoteMainBaseSha),
         worktrees: () =>
             parsePublishWorktrees(
                 spawnCapture(executables.git, ['worktree', 'list', '--porcelain', '-z'], {
@@ -2969,14 +2976,7 @@ export async function runPublishLaneCli(args: string[]): Promise<number> {
             fail('--lane must name the exact author worktree root');
         }
     }
-    spawnRun(runtime.gitPath, ['fetch', GITHUB_HTTPS_REMOTE, '+refs/heads/main:refs/remotes/origin/main'], {
-        cwd: primaryRoot,
-        env: authorizationEnv,
-    });
-    const baseSha = spawnCapture(runtime.gitPath, ['rev-parse', '--verify', 'refs/remotes/origin/main^{commit}'], {
-        cwd: primaryRoot,
-        env: authorizationEnv,
-    });
+    const baseSha = fetchPublishBaseSha(runtime.gitPath, primaryRoot, authorizationEnv);
     const auth = await authenticatePublishingAuthor({
         primaryRoot,
         lane: { path: authenticationLane.path, branch: authenticationLane.branch },

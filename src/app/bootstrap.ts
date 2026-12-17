@@ -15,12 +15,13 @@ import {
     recoverRetainedSectionRenderEffects,
     setVoiceToggleEventBus,
 } from '#/modules/AiRuntime/useCases';
-import { persistDeviceParam, resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
+import { resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
 import {
     clampDeviceParameterValue,
     getAllTracks,
     getAutomationParameterRange,
     getPluginById,
+    getAutomationParameterUnavailableReason,
     persistDevicePatch,
     quantiseDeviceParameterValue,
     cleanupUnusedFreezeFiles,
@@ -30,6 +31,7 @@ import {
     initStalenessDetection,
     initTimelineViewReconciliation,
     setArrangementEventBus,
+    hostedPluginProjectIdentity,
     setClipAudioAssetStager,
     setTimeOperationDependencies,
     setVcaRuntimeProjectionDependencies,
@@ -105,6 +107,7 @@ import {
     setWebMidiRuntimeEventBus,
 } from '#/modules/MIDI/useCases';
 import { registerReleasedStripReportSink } from '#/modules/PluginHost/useCases';
+import { getSettledProjectId } from '#/modules/Project/stores';
 import {
     agentCapabilityDiscoveryPort,
     getDurableProjectOwnerId,
@@ -152,7 +155,7 @@ import { initLevainDeviceStateProjectAccess } from './initLevainDeviceStateProje
 import { registerCommandPorts } from './registerCommandPorts';
 import { eventBus, logger } from './registerDependencies';
 import { registerDeviceEnginePorts } from './registerDeviceEnginePorts';
-import { registerDeviceStateCopiers } from './registerDeviceStateCopiers';
+import { registerDeviceStatePorts } from './registerDeviceStatePorts';
 import { registerGlobalErrorHandlers } from './registerGlobalErrorHandlers';
 import { registerKernelPorts } from './registerKernelPorts';
 import { registerLiveMidiInputPorts } from './registerLiveMidiInputPorts';
@@ -172,6 +175,7 @@ function registerCorePorts(): void {
     registerCrdtStorageRuntime();
     registerProjectSlotProjections();
     registerProjectLifecycle();
+    hostedPluginProjectIdentity.setProvider(getSettledProjectId);
     registerDeviceEnginePorts();
     registerSupportingServicePorts();
     registerKernelPorts();
@@ -213,7 +217,7 @@ function recoverInterruptedAgentWork(): void {
 
 function wireModuleEventBuses(): void {
     setVcaRuntimeProjectionDependencies({ reconcileVcaRuntimeGain });
-    registerDeviceStateCopiers();
+    registerDeviceStatePorts();
     setToasterGrooveAssignmentExecutor({ execute: executeUserAppAction });
     setArrangementEventBus(eventBus);
     setWorkspaceEventBus(eventBus);
@@ -328,7 +332,6 @@ function configureDeviceControlDependencies(): void {
     setFermenterDependencies({
         clampDeviceParameterValue,
         getAllTracks,
-        persistDeviceParam,
         persistDevicePatch,
         resolveEligibleDeviceWriteTarget,
         updateDeviceParam,
@@ -341,7 +344,7 @@ function configureDeviceControlDependencies(): void {
         });
     });
 
-    setAutomationParameterRangeResolver(getAutomationParameterRange);
+    setAutomationParameterRangeResolver(getAutomationParameterRange, getAutomationParameterUnavailableReason);
 
     setAutomationRecordingDependencies({
         getAudioContext,

@@ -195,7 +195,7 @@ export const TrackListView = ({
     // The grid owns selection for both inputs: the keyboard in `handleKeyDown`,
     // the pointer through the row a click lands in.
     const handleRowClick = (event: MouseEvent<HTMLDivElement>): void => {
-        // Keyed by the track id, not the row role: the track header renders a row of its own.
+        // The track id identifies the owning TrackListRow even when a header control is the target.
         const row = event.target instanceof Element ? event.target.closest('[data-track-id]') : null;
         const trackId = row?.getAttribute('data-track-id');
         if (trackId) {
@@ -391,7 +391,11 @@ export const TrackListView = ({
                 role="presentation"
                 className="min-h-0 flex-[1_1_0px] overflow-y-auto overflow-x-hidden"
                 onScroll={handleScroll}
-                onKeyDown={handleKeyDown}
+                onKeyDown={(event) => {
+                    if (!event.defaultPrevented) {
+                        handleKeyDown(event);
+                    }
+                }}
                 onClick={handleRowClick}
             >
                 <div

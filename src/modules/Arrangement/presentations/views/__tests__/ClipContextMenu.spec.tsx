@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handleAiDenoiseClip } from '#/modules/AiGeneration/useCases';
 import { runAiActionWithToast } from '#/modules/AiRuntime/useCases';
-import { describeDetectedKey, detectKey, detectTempo } from '#/modules/AudioAnalysis/useCases';
+import { detectTempo } from '#/modules/AudioAnalysis/useCases';
 import { executeAppAction, executeAppActionBatch, executeUserAppAction } from '#/modules/Command/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -167,8 +167,6 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
 
 vi.mock('#/modules/AudioAnalysis/useCases', () => ({
     detectTempo: vi.fn(),
-    detectKey: vi.fn(),
-    describeDetectedKey: vi.fn(),
 }));
 
 vi.mock('#/utils/Notification/notifyUser', () => ({
@@ -635,35 +633,11 @@ describe('ClipContextMenu', () => {
         expect(notifyUser).toHaveBeenCalledWith('Could not detect tempo');
     });
 
-    it('routes the detection result through the shared description before notifying', () => {
-        const result = { detected: true, key: 'C', mode: 'major', confidence: 0.875 } as const;
-        vi.mocked(detectKey).mockReturnValue(result);
-        vi.mocked(describeDetectedKey).mockReturnValue('Detected key: C major (88% confidence)');
+    it('routes Detect Key through the command for the menu clip', () => {
         render(<ClipContextMenu x={0} y={0} clipId="clip2" splitBeat={4} onClose={mockOnClose} />);
         fireEvent.click(screen.getByRole('button', { name: 'Detect Key' }));
-        expect(detectKey).toHaveBeenCalledWith('buffer-2');
-        expect(describeDetectedKey).toHaveBeenCalledWith(result);
-        expect(notifyUser).toHaveBeenCalledWith('Detected key: C major (88% confidence)');
-    });
-
-    it('hands the no-key result to the same description rather than inventing a message', () => {
-        // The menu must not phrase results itself: an atonal reading has to
-        // reach the user as the detector's own wording.
-        vi.mocked(detectKey).mockReturnValue({ detected: false });
-        vi.mocked(describeDetectedKey).mockReturnValue('No key detected: the audio is atonal or broadband');
-        render(<ClipContextMenu x={0} y={0} clipId="clip2" splitBeat={4} onClose={mockOnClose} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Detect Key' }));
-        expect(describeDetectedKey).toHaveBeenCalledWith({ detected: false });
-        expect(notifyUser).toHaveBeenCalledWith('No key detected: the audio is atonal or broadband');
-    });
-
-    it('notifies failure when detectKey returns null', () => {
-        vi.mocked(detectKey).mockReturnValue(null);
-        vi.mocked(describeDetectedKey).mockReturnValue('Could not detect key: no audio to analyse');
-        render(<ClipContextMenu x={0} y={0} clipId="clip2" splitBeat={4} onClose={mockOnClose} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Detect Key' }));
-        expect(describeDetectedKey).toHaveBeenCalledWith(null);
-        expect(notifyUser).toHaveBeenCalledWith('Could not detect key: no audio to analyse');
+        expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'detectKey', payload: { clipId: 'clip2' } });
+        expect(mockOnClose).toHaveBeenCalled();
     });
 
     it('renders the close-inline-editor label for a midi clip already editing inline', () => {
@@ -814,7 +788,7 @@ describe('ClipContextMenu', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Detect Tempo' }));
         expect(detectTempo).not.toHaveBeenCalled();
         fireEvent.click(screen.getByRole('button', { name: 'Detect Key' }));
-        expect(detectKey).not.toHaveBeenCalled();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 
     it('shows the Open Inline Editor toggle for a midi clip not yet editing inline', async () => {

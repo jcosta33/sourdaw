@@ -12,6 +12,30 @@ import {
 // that declares its own contract would be testing nothing.
 
 describe('clampDeviceParameterValue', () => {
+    it('keeps Gluten Lookahead writable by hand but out of automation', () => {
+        const reason =
+            'Changing Gluten Lookahead changes its processing latency, and Sourdaw cannot align this automation yet.';
+        expect(isDeviceParameterAutomatable({ deviceType: 'gluten', paramId: 'lookahead' })).toBe(false);
+        expect(clampDeviceParameterValue({ deviceType: 'gluten', paramId: 'lookahead', value: 20 })).toBe(20);
+        expect(
+            BUILTIN_PLUGINS.find((plugin) => plugin.id === 'gluten')?.parameters.find((p) => p.id === 'lookahead')
+        ).toMatchObject({ automatable: false, automationUnavailableReason: reason });
+        expect(isDeviceParameterAutomatable({ deviceType: 'gluten', paramId: 'makeup' })).toBe(true);
+    });
+
+    it('keeps Grinder latency-moving controls writable by hand but out of automation', () => {
+        const reason =
+            'Changing Grinder oversampling changes its processing latency, and Sourdaw cannot align this automation yet.';
+        for (const paramId of ['channel', 'engineMode']) {
+            expect(isDeviceParameterAutomatable({ deviceType: 'grinder', paramId })).toBe(false);
+            expect(clampDeviceParameterValue({ deviceType: 'grinder', paramId, value: 2 })).toBe(2);
+            expect(
+                BUILTIN_PLUGINS.find((plugin) => plugin.id === 'grinder')?.parameters.find((p) => p.id === paramId)
+            ).toMatchObject({ automatable: false, automationUnavailableReason: reason });
+        }
+        expect(isDeviceParameterAutomatable({ deviceType: 'grinder', paramId: 'gain' })).toBe(true);
+    });
+
     it('pins a value above the declared maximum to that maximum', () => {
         expect(clampDeviceParameterValue({ deviceType: 'dutch-oven', paramId: 'mix', value: 4.2 })).toBe(1);
     });

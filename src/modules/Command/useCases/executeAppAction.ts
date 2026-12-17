@@ -7,7 +7,6 @@ import {
     runWithAutomergeStorageTransaction,
     waitForAutomergeSnapshotTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { setSemanticContext, clearSemanticContext } from '#/modules/CrdtDocument/stores';
 import {
     type ActionHandler,
     type AppAction,
@@ -24,15 +23,8 @@ import {
     AppActionNotDispatchedError,
     AppActionProtectionRefusedError,
 } from '../errors/AppActionExecutionError';
-import { isActionEntry } from '../models/UndoEntry';
-import { undoEntryStoresCommandIdByActionType } from '../models/UndoEntryCommandIdPolicy';
 import { type VersionedCommandEnvelope } from '../models/VersionedCommandEnvelope';
-import {
-    registerActionReplayCapability,
-    revokeActionReplayCapability,
-    runActionHistoryStaging,
-} from '../stores/actionReplayCapabilities';
-import { undoStore } from '../stores/undoStore';
+import { runActionHistoryStaging } from '../stores/actionReplayCapabilities';
 
 import { actionHistoryMetadataPort, type ActionHistoryMetadata } from './actionHistoryMetadataPort';
 import { admitAppAction } from './admitAppAction';
@@ -41,16 +33,15 @@ import { bindCanonicalRedoAction } from './bindCanonicalRedoAction';
 import { captureDeviceHistoryRebind } from './captureDeviceHistoryRebind';
 import { captureRecordedRedoContext } from './captureRecordedRedoContext';
 import { commitRedoInverseCapture } from './commitRedoInverseCapture';
-import { commitUndoEntry } from './commitUndoEntry';
 import { type AbortCompensation, compensateAbortedActions } from './compensateAbortedActions';
 import { createExecutionCommandEnvelope } from './createExecutionCommandEnvelope';
-import { createUndoEntry } from './createUndoEntry';
 import { getCommandHandler } from './getCommandHandler';
 import { getProjectMutationAdmissionFailure } from './getProjectMutationAdmissionFailure';
 import { getVersionedCommandArgumentsDigest } from './getVersionedCommandArgumentsDigest';
 import { recordAction } from './macro/recording/recordAction';
 import { materializeCommandApplicationIds } from './materializeCommandApplicationIds';
 import { materializeCommandHandlerArguments } from './materializeCommandHandlerArguments';
+import { publishCommittedUndo } from './publishCommittedUndo';
 import { recordedHistoryExecutionContext } from './recordedHistoryExecutionContext';
 import { registerHandlerCommitValidation } from './registerHandlerCommitValidation';
 import { rollbackAbortedActions } from './rollbackAbortedActions';
@@ -129,51 +120,6 @@ function withAbortFailures(error: unknown, failures: AbortFailures | null): unkn
     }
     const reason = error instanceof Error ? error.message : String(error);
     return new Error(appendAbortFailures(reason, failures.compensation, failures.rollback), { cause: error });
-}
-
-/**
- * The singular `*Id` fields a payload names its target by. Same-type actions
- * share one payload schema, so the ids present decide the comparison; a value
- * that is not a primitive id (arrays, nested snapshots) names no direct target.
- */
-function coalesceTargetIds(action: AppAction): Map<string, string | number> {
-    const payload: Record<string, unknown> = action.payload ?? {};
-    const targets = new Map<string, string | number>();
-    for (const [field, value] of Object.entries(payload)) {
-        if (!field.endsWith('Id')) {
-            continue;
-        }
-        if (typeof value === 'string' || typeof value === 'number') {
-            targets.set(field, value);
-        }
-    }
-    return targets;
-}
-
-/**
- * Whether a coalescing action may merge into the previous entry's action.
- *
- * Matching the action type alone let a double-click reset on one track join an
- * older, unrelated fader move on another (#4616): the reset adopted that
- * entry's group and one Undo reverted both. The ids must name the same target,
- * and an id field only one side carries refuses the merge. A payload with no
- * id field targets a singleton (the master fader) and stays type-only.
- */
-function coalesceTargetsMatch(previous: AppAction, next: AppAction): boolean {
-    if (previous.type !== next.type) {
-        return false;
-    }
-    const previousTargets = coalesceTargetIds(previous);
-    const nextTargets = coalesceTargetIds(next);
-    if (previousTargets.size !== nextTargets.size) {
-        return false;
-    }
-    for (const [field, value] of previousTargets) {
-        if (nextTargets.get(field) !== value) {
-            return false;
-        }
-    }
-    return true;
 }
 
 /**
@@ -424,32 +370,17 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
                 },
             };
 
-            // Set semantic context so AutomergeStorage attaches a message to the CRDT change.
-            // This makes `Automerge.getHistory()` return readable change descriptions.
             const label = undoResult?.label ?? action.type;
-            setSemanticContext({
-                message: label,
-                actionKind: action.type,
-                entityRefs: [],
-            });
-
             let execution_result: HandlerExecutionResult | void;
-            const storage_transaction = runWithAutomergeStorageTransaction(options?.snapshotTransaction, () =>
-                handler.execute(action, executionContext)
+            const storage_transaction = runWithAutomergeStorageTransaction(
+                options?.snapshotTransaction,
+                () => handler.execute(action, executionContext),
+                { message: label }
             );
             if (storage_transaction.status === 'threw') {
                 const error = storage_transaction.error;
                 const abortFailures = await compensateRollbackAndAbort(storage_transaction, attempted);
                 commitRedoInverseCapture({ phase: 'discard', actions: [action] });
-                try {
-                    clearSemanticContext();
-                } catch (clear_error) {
-                    logger.error(
-                        new Error(`Semantic context cleanup failed for action: ${action.type}`, {
-                            cause: clear_error,
-                        })
-                    );
-                }
                 logger.error(new Error(`Action handler rejected for action: ${action.type}`, { cause: error }));
                 if (error instanceof AutomergeStorageWriteConflictError && !hasAbortFailure(abortFailures)) {
                     throw new AppActionConflictError(action.type);
@@ -483,15 +414,6 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
             } catch (error) {
                 const abortFailures = await compensateRollbackAndAbort(storage_transaction, attempted);
                 commitRedoInverseCapture({ phase: 'discard', actions: [action] });
-                try {
-                    clearSemanticContext();
-                } catch (clear_error) {
-                    logger.error(
-                        new Error(`Semantic context cleanup failed for action: ${action.type}`, {
-                            cause: clear_error,
-                        })
-                    );
-                }
                 logger.error(new Error(`Action handler rejected for action: ${action.type}`, { cause: error }));
                 if (error instanceof AutomergeStorageWriteConflictError && !hasAbortFailure(abortFailures)) {
                     throw new AppActionConflictError(action.type);
@@ -505,14 +427,12 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
             if (execution_result?.status === 'no-write') {
                 storage_transaction.abort();
                 commitRedoInverseCapture({ phase: 'discard', actions: [action] });
-                clearSemanticContext();
                 return;
             }
             if (execution_result?.status === 'conflict') {
                 const refusal = execution_result.reason;
                 storage_transaction.abort();
                 commitRedoInverseCapture({ phase: 'discard', actions: [action] });
-                clearSemanticContext();
                 if (execution_result.blocked === true) {
                     throw new AppActionBlockedError(action.type, refusal);
                 }
@@ -562,17 +482,6 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
                 } else {
                     commitRedoInverseCapture({ phase: 'discard', actions: [action] });
                 }
-                let semantic_cleanup_failure: { error: unknown } | null = null;
-                try {
-                    clearSemanticContext();
-                } catch (clear_error) {
-                    semantic_cleanup_failure = { error: clear_error };
-                    logger.error(
-                        new Error(`Semantic context cleanup failed for action: ${action.type}`, {
-                            cause: clear_error,
-                        })
-                    );
-                }
                 if (reachedStorage) {
                     const committedFailures: unknown[] = [error.cause];
                     try {
@@ -595,9 +504,6 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
                     caller_commit_denied &&
                     error instanceof AutomergeStorageTransactionValidationError
                 ) {
-                    if (semantic_cleanup_failure !== null) {
-                        throw semantic_cleanup_failure.error;
-                    }
                     return;
                 }
                 if (
@@ -615,71 +521,44 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
             }
 
             commitRedoInverseCapture({ phase: 'published', actions: [action] });
-            let committed_failure: unknown;
-            try {
-                clearSemanticContext();
-            } catch (error) {
-                committed_failure = error;
-            }
-
+            const committed_failures: unknown[] = [];
+            let publication_settled = false;
             try {
                 execution_result?.commitValidation?.afterPublication?.();
-                options?.onCommitted?.();
+                publication_settled = true;
+            } catch (error) {
+                committed_failures.push(error);
+            }
+
+            if (publication_settled) {
+                try {
+                    publishCommittedUndo({
+                        action,
+                        commandId: command.envelope.commandId,
+                        evictedEntryIds,
+                        historyMetadata,
+                        undoResult,
+                        historyGroupId,
+                        historyGroupLabel,
+                        options,
+                    });
+                } catch (error) {
+                    committed_failures.push(error);
+                }
+
+                try {
+                    options?.onCommitted?.();
+                } catch (error) {
+                    committed_failures.push(error);
+                }
 
                 if (!options?.skipMacroRecording) {
-                    // Record to macro playback
-                    recordAction(action);
-                }
-
-                if (!options?.skipUndo) {
-                    // Record undoable actions to global history (skip UI-only actions like panel toggles)
-                    if (historyMetadata) {
-                        const entry_id = command.envelope.commandId;
-                        const inverse_action = undoResult?.inverseAction ?? null;
-                        const metadata = historyMetadata;
-                        for (const evicted_entry_id of evictedEntryIds) {
-                            revokeActionReplayCapability(evicted_entry_id);
-                        }
-                        if (inverse_action) {
-                            registerActionReplayCapability({
-                                entryId: entry_id,
-                                inverseAction: inverse_action,
-                                metadata,
-                            });
-                        }
-                    }
-
-                    if (undoResult) {
-                        const entry = createUndoEntry(
-                            undoResult.label,
-                            action,
-                            undoResult.inverseAction ?? null,
-                            options?.source ?? 'manual',
-                            undoResult.redoAction,
-                            undoEntryStoresCommandIdByActionType[action.type] ? command.envelope.commandId : undefined
-                        );
-                        const previousEntry = undoStore.value?.past.at(-1);
-                        if (
-                            options?.coalesceWithPrevious &&
-                            previousEntry &&
-                            isActionEntry(previousEntry) &&
-                            coalesceTargetsMatch(previousEntry.action, action)
-                        ) {
-                            const groupId = previousEntry.groupId ?? `group-${crypto.randomUUID().slice(0, 8)}`;
-                            previousEntry.groupId = groupId;
-                            entry.groupId = groupId;
-                            if (previousEntry.groupLabel) {
-                                entry.groupLabel = previousEntry.groupLabel;
-                            }
-                        } else if (historyGroupId) {
-                            entry.groupId = historyGroupId;
-                            entry.groupLabel = historyGroupLabel;
-                        }
-                        commitUndoEntry(entry);
+                    try {
+                        recordAction(action);
+                    } catch (error) {
+                        committed_failures.push(error);
                     }
                 }
-            } catch (error) {
-                committed_failure ??= error;
             }
 
             try {
@@ -687,30 +566,28 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
             } catch (effect_error) {
                 const reconcile_runtime = execution_result?.afterAmbiguousCommit;
                 if (!reconcile_runtime) {
-                    committed_failure ??= effect_error;
+                    committed_failures.push(effect_error);
                 } else {
                     try {
                         await reconcile_runtime();
                     } catch (reconciliation_error) {
-                        const runtime_failure = new AggregateError(
-                            [effect_error, reconciliation_error],
-                            'Post-commit effect and runtime reconciliation both failed'
+                        committed_failures.push(
+                            new AggregateError(
+                                [effect_error, reconciliation_error],
+                                'Post-commit effect and runtime reconciliation both failed'
+                            )
                         );
-                        if (committed_failure) {
-                            committed_failure = new AggregateError(
-                                [committed_failure, runtime_failure],
-                                'Post-commit processing and runtime recovery failed'
-                            );
-                        } else {
-                            committed_failure = runtime_failure;
-                        }
                     }
                 }
             }
 
             commitRedoInverseCapture({ phase: 'settle', actions: [action] });
-            if (committed_failure) {
-                const committed_error = new AppActionCommittedError(action.type, committed_failure);
+            if (committed_failures.length > 0) {
+                const committed_cause = collapseCommittedFailures(
+                    committed_failures,
+                    'Post-commit processing and runtime recovery failed'
+                );
+                const committed_error = new AppActionCommittedError(action.type, committed_cause);
                 logger.error(committed_error);
                 throw committed_error;
             }

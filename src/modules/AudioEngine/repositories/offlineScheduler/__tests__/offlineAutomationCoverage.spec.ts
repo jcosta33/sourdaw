@@ -300,8 +300,13 @@ describe('offline device-param automation capability coverage', () => {
         // parameter pairs from that count.
         // 182 → 180: #2076 removed the bacteria `morphX`/`morphY` descriptor
         // entries, taking their two device-level-exempt pairs with them.
-        // Retiring inert breakdown depth removes one more exempt pair.
-        expect(census.deviceLevelExemptions).toBe(179);
+        // Retiring inert breakdown depth removes one more exempt pair. Grinder
+        // Channel and Engine Mode are no longer automatable, so their two
+        // pairs leave this offline-only census while safe controls remain in
+        // the descriptor contract. Gluten Lookahead also leaves the census
+        // because changing it alters latency. Bacteria crossover mode and band
+        // count remove two more pairs because they can change latency.
+        expect(census.deviceLevelExemptions).toBe(174);
         // Dutch Oven's 21 named residuals now carry pinned additive ordinals.
         // Toaster swing remains in the distinct host note-timing route.
         expect(census.parameterLevelExemptions).toBe(2);
@@ -339,6 +344,32 @@ describe('offline device-param automation capability coverage', () => {
         expect(Object.keys(PARAMETER_LEVEL_OFFLINE_AUTOMATION_EXEMPTIONS.fermenter ?? {}).sort()).toEqual([
             'activeLayer',
         ]);
+    });
+
+    it('excludes Gluten Lookahead while keeping Makeup in the automation population', () => {
+        const gluten = getBuiltinPlugins().find((plugin) => plugin.id === 'gluten');
+        expect(gluten?.parameters.find((parameter) => parameter.id === 'lookahead')?.automatable).toBe(false);
+        expect(gluten?.parameters.find((parameter) => parameter.id === 'makeup')?.automatable).toBe(true);
+    });
+    it('excludes Bacteria latency controls while retaining slope', () => {
+        const bacteria = getBuiltinPlugins().find((plugin) => plugin.id === 'bacteria');
+        for (const id of ['crossoverMode', 'bandCount']) {
+            expect(bacteria?.parameters.find((parameter) => parameter.id === id)?.automatable).toBe(false);
+        }
+        expect(bacteria?.parameters.find((parameter) => parameter.id === 'crossoverSlope')?.automatable).toBe(true);
+    });
+
+    it('excludes only Grinder Channel and Engine Mode from the offline automation population', () => {
+        const grinder = getBuiltinPlugins().find((plugin) => plugin.id === 'grinder');
+        if (!grinder) {
+            throw new Error('Expected Grinder in the native DSP descriptor registry');
+        }
+
+        const unavailableParameters = grinder.parameters.filter((parameter) => !parameter.automatable);
+        const unavailableParameterIds = unavailableParameters.map((parameter) => parameter.id).sort();
+        expect(unavailableParameterIds).toEqual(['channel', 'engineMode']);
+        expect(grinder.parameters.find((parameter) => parameter.id === 'gain')?.automatable).toBe(true);
+        expect(DEVICE_LEVEL_OFFLINE_AUTOMATION_EXEMPTIONS.grinder).toContain('no scheduleParam');
     });
 
     it('covers all 23 Dutch Oven automatable parameters without an exemption', () => {

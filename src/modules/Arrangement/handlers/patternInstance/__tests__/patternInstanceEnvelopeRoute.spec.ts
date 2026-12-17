@@ -86,6 +86,7 @@ function seedProject(): void {
             TrackDummy.create({ id: 'master', name: 'Master', kind: 'master' }),
             TrackDummy.create({
                 id: 'midi-1',
+                name: 'MIDI 1',
                 kind: 'midi',
                 clips: [
                     ClipDummy.create({ id: 'pattern', trackId: 'midi-1', type: 'midi', audioBufferId: undefined }),
@@ -100,6 +101,7 @@ function seedProject(): void {
                     ClipDummy.create({
                         id: 'locked-instance',
                         trackId: 'midi-1',
+                        name: 'Locked Instance',
                         type: 'midi',
                         audioBufferId: undefined,
                         parentClipId: 'pattern',
@@ -110,11 +112,13 @@ function seedProject(): void {
             }),
             TrackDummy.create({
                 id: 'audio-1',
+                name: 'Audio 1',
                 kind: 'audio',
                 clips: [ClipDummy.create({ id: 'sample', trackId: 'audio-1' })],
             }),
             TrackDummy.create({
                 id: 'frozen-midi',
+                name: 'Frozen MIDI',
                 kind: 'midi',
                 frozen: true,
                 clips: [
@@ -196,8 +200,8 @@ describe('pattern instance commands through the action batch route', () => {
 
     it.each([
         ['a clip that does not exist', 'ghost', 'Clip "ghost" does not exist'],
-        ['a locked clip', 'locked-instance', 'Clip "locked-instance" is locked'],
-        ['a clip on a frozen track', 'frozen-instance', 'Track "frozen-midi" is frozen'],
+        ['a locked clip', 'locked-instance', 'Clip "Locked Instance" on track "MIDI 1" is locked'],
+        ['a clip on a frozen track', 'frozen-instance', 'Track "Frozen MIDI" is frozen'],
     ])('refuses to detach %s and writes nothing', async (_name, clipId, reason) => {
         const result = await runThroughBatch({ type: 'detachPatternInstance', payload: { clipId } });
 
@@ -219,7 +223,7 @@ describe('pattern instance commands through the action batch route', () => {
             { targetTrackId: 'audio-1' },
             'Track "audio-1" is not a MIDI track, so it cannot host a pattern instance',
         ],
-        ['a frozen destination track', { targetTrackId: 'frozen-midi' }, 'Track "frozen-midi" is frozen'],
+        ['a frozen destination track', { targetTrackId: 'frozen-midi' }, 'Track "Frozen MIDI" is frozen'],
         ['a destination track that does not exist', { targetTrackId: 'ghost' }, 'Track "ghost" does not exist'],
         ['a negative start beat', { startBeat: -4 }, 'The start beat must be a finite, non-negative beat'],
     ])('refuses to instance %s and writes nothing', async (_name, overrides, reason) => {

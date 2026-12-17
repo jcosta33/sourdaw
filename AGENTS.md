@@ -7,7 +7,7 @@ Read any nested `AGENTS.md` before editing its subtree. It overrides this file t
   [Checks](#checks). PR CI owns broad validation.
 - **For trusted GitHub writes** — use the protected primary package route under [Delivery](#delivery).
 - **Before dispatching reviewers or approving** — apply [Review](#review), including independent
-  blind stances and a global review of the exact head.
+  a fresh independent review of the complete exact head.
 
 ## Ownership
 
@@ -83,6 +83,12 @@ locally at other lanes' expense.
   checks locally; inspect the pull request's CI results as their verification evidence.
 - Run repository commands sequentially within your lane. Other lanes may validate concurrently only
   when the guard admits them.
+- Before `node_modules` exists in a fresh or pruned lane, `pnpm guard` fails `verifyDepsBeforeRun`
+  with `ERR_PNPM_VERIFY_DEPS_BEFORE_RUN` before the guard can start. Run the guard directly with
+  Node: `node scripts/resourceGuard.ts --profile focused -- pnpm install --offline --frozen-lockfile`
+  (drop `--offline` if the local pnpm store lacks a package, keeping `--frozen-lockfile`). If an
+  install leaves a guard-failure receipt while `node_modules` is still absent, recover with
+  `node scripts/resourceGuard.ts --recover`.
 - `package.json` scripts are plain, standard commands. In agent sessions, wrap compute-heavy runs
   (tests, builds, Cargo, Playwright, WASM, measurements) with
   `pnpm guard --profile <focused|broad|extended> [--max-rss-mib <estimate>] [--require-target] --
@@ -103,20 +109,21 @@ locally at other lanes' expense.
 
 ## Checks
 
-| Need                                                                                     | Command or evidence                                                          |
-| ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Focused tests                                                                            | `pnpm guard --profile focused -- pnpm test:run <changed-spec>`               |
-| Focused E2E diagnostic                                                                   | `pnpm guard --profile broad -- pnpm test:e2e <spec>`                         |
-| Focused format                                                                           | `pnpm format <changed-files>`                                                |
-| Focused Rust tests                                                                       | `pnpm guard --profile focused -- pnpm cargo:test --package <crate> <filter>` |
-| Focused Rust format                                                                      | `pnpm cargo:fmt --package <crate>`                                           |
-| Broad unit/Rust suites, lint, types, builds, boundaries, barrel mocks, release inventory | Pull request CI                                                              |
-| Generate one affected WASM package                                                       | `pnpm guard --profile broad -- pnpm <that package's wasm:* script>`          |
-| Rewrite WASM manifest after generation                                                   | `pnpm wasm:manifest`                                                         |
-| Verify generated WASM surface                                                            | `pnpm wasm:verify` after generation                                          |
-| Restamp the wasm surface                                                                 | `pnpm release:restamp:wasm`                                                  |
-| Restamp a tracked set                                                                    | `pnpm release:restamp:tracked-set`                                           |
-| Restamp a dependency bump                                                                | `pnpm release:restamp`                                                       |
+| Need                                                                                     | Command or evidence                                                                           |
+| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| First lane install (before `node_modules` exists)                                        | `node scripts/resourceGuard.ts --profile focused -- pnpm install --offline --frozen-lockfile` |
+| Focused tests                                                                            | `pnpm guard --profile focused -- pnpm test:run <changed-spec>`                                |
+| Focused E2E diagnostic                                                                   | `pnpm guard --profile broad -- pnpm test:e2e <spec>`                                          |
+| Focused format                                                                           | `pnpm format <changed-files>`                                                                 |
+| Focused Rust tests                                                                       | `pnpm guard --profile focused -- pnpm cargo:test --package <crate> <filter>`                  |
+| Focused Rust format                                                                      | `pnpm cargo:fmt --package <crate>`                                                            |
+| Broad unit/Rust suites, lint, types, builds, boundaries, barrel mocks, release inventory | Pull request CI                                                                               |
+| Generate one affected WASM package                                                       | `pnpm guard --profile broad -- pnpm <that package's wasm:* script>`                           |
+| Rewrite WASM manifest after generation                                                   | `pnpm wasm:manifest`                                                                          |
+| Verify generated WASM surface                                                            | `pnpm wasm:verify` after generation                                                           |
+| Restamp the wasm surface                                                                 | `pnpm release:restamp:wasm`                                                                   |
+| Restamp a tracked set                                                                    | `pnpm release:restamp:tracked-set`                                                            |
+| Restamp a dependency bump                                                                | `pnpm release:restamp`                                                                        |
 
 `pnpm release:restamp:tracked-set` rewrites only the content-pinned Grand Boule boundaries: the admitted DSP source and ADR 0036.
 
@@ -142,147 +149,30 @@ A retry never authorizes delivery. GitHub's ruleset counts the newest run of `Ga
 retry satisfies the ruleset; `deliver` itself refuses a head on which any non-draft `health-gates.yml`
 attempt failed, and the remedy is a new push.
 
-## Delegation
-
-Authors commit through the native checkpoint route in their owned lane. The orchestrator owns
-findings, global review, approval and merge decisions, runs native publication, and communicates
-with the user; delegated agents report internally. Preserve owned lanes, write-disjoint work, and
-real stack dependencies under [Worktrees](#worktrees) and [Delivery](#delivery).
-
-Use the cheapest adequate tier independent of the orchestrator's model: economy for bounded
-mechanical work with a decisive check, standard for ordinary behavior and integration, and strongest
-for architecture, real-time audio, security, data loss, irreversible work, and consequential
-ambiguity. At dispatch select an available model and supported reasoning setting explicitly. Use
-deployment profiles for mappings; without one, give the capability basis and mark the choice
-provisional. Use the harness default where reasoning effort cannot be set. Diversify among equally
-adequate models at the cheapest adequate tier. Apply the separate reviewer ceiling and diversity
-rules in [Review](#review).
-
-Give authors and repair agents implementation guidance in prose, with more detail for lower tiers.
-
-For handwritten paths under `src/modules/`, `src/components/`, or `electron/`, specify
-user-observable How to test steps. Give reviewers only neutral conditions from the request and
-governing contract with the fixed head, bundle, and stance. Keep author and repair reasoning away
-from reviewers and PR bodies.
-
 ## Review
 
-<!-- sourdaw-review-same-model-blind-sessions-v1 -->
+<!-- sourdaw-review-general-verdict-v1 -->
 
-### Governing revision
+The bundle manifest identifies the reviewed head and governing merge base. Read the bundled
+contracts and resolve absent referenced sources at that same base, including nested references.
+While CI runs, obtain one fresh independent general review of the complete published diff on the
+exact head. The reviewer must be independent of the author and earlier reviewers. Review relevant
+head code, material risks and tests. Report concrete findings or none, and state observed verification
+and any limits. A changed head requires a fresh review. The delivery operator establishes reviewer independence. The reviewer App verifies the public record
+and its bindings.
 
-Use the bundle's `manifest.json` to distinguish the governing merge base (`baseSha`) from the
-reviewed head (`headSha`). Start with `contracts/AGENTS.md` and the other bundled contract copies.
-For a referenced source absent from the bundle, resolve its path relative to the referring file's
-original repository path and read `git show <baseSha>:<repo-relative-path>`. Use that same
-revision at every hop, including nested references. Apply those sources to stance selection,
-evidence and approval. Inspect the proposed changes in `diff.patch` and read product code and
-proposed guidance at `headSha`.
+Use only `review.json` as caller input. `REQUEST_CHANGES` carries validated blocker comments on
+changed lines. Publish blockers before repairs. Authors record fixes with `review:repair`; the
+reviewer App resolves validated threads with `review:confirm`. Obtain a fresh review on the new head.
+Approve only a fit head, with a reviewer-written body, compact head-bound evidence and no inline comments. The reviewer
+App records delivery authorization for its current-head approval. Disclose material failed, skipped
+or incomplete verification. For a blocker found after approval, obtain a fresh independent review and use the same-head follow-up route.
 
-### Stances and models
-
-Keep each reviewer blind. Give them the fixed head, bundle and one stance. Exclude other reports,
-author transcripts, and orchestrator reasoning. Reviewers report to the orchestrator and never
-confer. Use the most specific matching review stance when one exists.
-
-Enumerate the material risks introduced by the diff. Assign one stance to each independent
-failure mode, named for the input or state that breaks. Correctness is every reviewer's baseline.
-A different file, role, or label does not make a stance independent, and separate paths sharing
-one probe library still count as one stance. Multiple draws on one stance may diversify models.
-
-Require at least **three distinct stances** unless the change is absolutely tiny and harmless.
-The exception applies only if the change cannot alter what the product does, what a test proves,
-what a rule, procedure, contract or decision requires or records, which document or section a
-requirement points at, a persisted or generated artifact, or a build or delivery path. Such a
-change may use one stance, subject to the machine floor. If the plan falls short, dispatch the
-missing independent stances before running the round.
-
-`review:prepare` derives `risk-plan.json` from the same path classification as the size report.
-Weigh every applicable risk class, including specialist rules for playback timing, persisted
-project state, and trusted GitHub-write closure paths, regardless of size. Fresh plan-carrying
-publication counts distinct stance names before any remote write. Its machine floor is one for
-`docs-only` and `test-only`, two for `small` (handwritten product code under `src/` only), and
-otherwise three or every stance the classes earn when fewer. The orchestrator judges independence
-and the human minimum.
-
-Use fast, low-cost mid-tier models or below for every stance, including real-time audio, security,
-data loss, irreversible change, and disputed findings. Use economy or standard. Fable, Astra,
-Opus and all Sol models are excluded. Record public model names. Prefer a permitted model
-different from the author's and diversify equally adequate models. A matching author model may review
-when every completed draw has a distinct private fresh session bound to the reviewed head and each
-matched summary model appears among the draws. Name every matching model in the published body.
-The worker ensures actual fresh, blind dispatch and independent stances; session receipts alone cannot
-prove isolation or the actual model. The publisher checks their structure. Governing revisions without
-this marker retain the `modelExhaustion` fallback. The script checks tier and author diversity. Choosing
-a model within the cost ceiling remains the orchestrator's duty.
-
-### Evidence and adjudication
-
-For the senior-worker review pilot, the senior worker reviews the entire exact coder diff and
-records sign-off with evidence before blind dispatch. A changed head requires fresh applicable
-sign-off. The worker adjudicates findings and owns rework. The policy change itself remains subject
-to its governing merge-base rules.
-
-Every reviewer tries to break the change and reports the strongest surviving failure with concrete
-input, state, or mutation and observed result, or reports none. For each existing check, determine
-what should make it fail and whether it observes its claim. Name and run a mechanical probe
-against the applicable spec by reverting the behavioral hunk or applying one targeted mutation.
-A probe that stays green fails the round. This is a reviewer duty even though publication does
-not gate on it. Read the fixed commit and bundle. Run probes only after exclusive handoff of the
-clean, committed author lane. Reviewers never create a worktree or clone. When a probe cannot run,
-return the exact mutation, named check, and limitation. An unrun probe records no pass.
-
-For UI specs, remove the required entry point and require the check to fail. A body guarded by
-`if (await locator.isVisible().catch(() => false))` can pass without assertions when the locator
-changes or the UI fails to mount (#4441, introduced by #1531). Enforce unconditional admission or
-remove the duplicate and name the obligation in the spec that owns it.
-
-Before reading any stance report in each round, review the whole exact head yourself against the
-request, architecture, product, and scope. Check that tests observe their claims and previous
-findings are repaired. Decide whether you would merge it. This global review stays out of
-`draws` and has no reviewer cost ceiling. Green `Gate` establishes only the checks and scopes it ran.
-
-Adjudicate against the live head and surrounding code. Require concrete reproduction and observed
-results for blockers. For a check-validity finding, identify the mutation that should fail the
-named check. Discard incorrect, out-of-scope, personal-style, and unsubstantiated findings.
-File out-of-scope defects. If only the global review finds a blocker, dispatch a fresh blind
-stance on the failure mode without sharing the finding. Publish it only if a draw reproduces it.
-Otherwise hold approval, post nothing, and re-brief for a new head, respin, or close. An unfit head
-never earns approval.
-
-### Publication and repair
-
-Use only `review.json` as caller input. Include a `draws` entry for every completed blind draw
-and record discarded candidates privately. Publication derives the head-bound record that
-`deliver` reads. Keep recorded values single-line, trimmed, bounded, and free of credential
-shapes, private-key headers, JWTs, bearer tokens, and raw transcript markers. Keep private
-reviewer prose out of the record.
-
-Publish all validated blockers in a reviewer-App `REQUEST_CHANGES` against the reviewed head
-**before** dispatching repairs. Restate findings for the author. Authors never adjudicate their
-own work. Push the fixes through `lane:publish`. The author App uses `review:repair` to record
-each fix on the live head and leave the thread open. The reviewer App alone uses `review:confirm`
-to resolve threads whose recorded repairs validate. Both act only on reviewer-App or owner
-roots. A confirmation refusal resolves nothing. No free-form thread write can clear a wrongly
-posted finding. `review:resolve` is retired. Obtain fresh review on the new head.
-
-Request changes when the head must not merge, including style-guide or code-craft violations.
-Approve a head that improves the system and is fit to merge. One blind reviewer-App APPROVE
-with recorded delivery authorization binds the current head. Approvals carry no inline
-comments. Put non-blocking observations in the body as `Nit:` or `Optional:`, or file them.
-Write a nonempty body for a teammate describing what changed, what was attacked, what held, and
-material exceptions. Keep discriminating checks in structured evidence. Omit routine CI
-narration, inventories, check-status links, role announcements, hash footers, and tool-generated
-provenance. Disclose material failed, skipped, or incomplete verification in approvals,
-delivery summaries, and closing comments. Skip closing comments that only repeat merged state.
-
-When the review freeze refuses fresh publication, respin the change as one consolidated PR and use
-`pr:supersede` after its replacement merges. Repairs and confirmations remain available. For an owner-released obsolete
-PR without a truthful merged replacement, use `pr:retire` with its required retirement record.
-For defects reaching `main`, fix or hand off under [Ownership](#ownership), trace the introducing
-PR and missing, mis-tiered, or mis-prompted stance, and record the escape in every standing stance
-file whose probes could have caught it. Use the behavior-and-invariant file when nothing more
-specific applies, or add a file for an uncovered defect class.
+At ten reviewer `REQUEST_CHANGES` rounds, explain what is going wrong and ask the user whether
+further rounds are allowed or the change should be consolidated and superseded after replacement
+merges. The warning is advisory; repair and confirmation remain available. For defects reaching
+`main`, identify what verification missed and add the concrete regression lesson to each relevant
+domain guidance file.
 
 ## Docs
 
@@ -374,6 +264,8 @@ for permitted operator corrections.
 
 ## Delivery
 
+For handwritten changes under `src/modules/`, `src/components/`, or `electron/`, provide user-observable How to test steps in the PR.
+
 Use trusted `pnpm` scripts for covered GitHub writes. Lane tooling owns every push. Run trusted
 GitHub-write scripts and `review:prepare` from the protected primary checkout. Scripts read lane
 files as data. A refusal requires fixing its named cause and using the same route. Read-only
@@ -388,7 +280,7 @@ files as data. A refusal requires fixing its named cause and using the same rout
   Mutable slugs and logins are display only. Never load the other role's credentials or commit
   credentials. `deliver` never mints the reviewer.
 - The verified `jcosta33` credential serves the trusted ruleset change, `issue:claim` tracker
-  claim, `lane:publish` project membership reads and edits, and legacy `review:accept` and its
+  claim, `issue:handback` tracker handback, `lane:publish` project membership reads and edits, and legacy `review:accept` and its
   recovery. The ruleset command selects it on `github.com` and verifies actor type `User` and
   immutable node ID `MDQ6VXNlcjg5NzgyNzA=` in an isolated API session. Never add credentials or
   grant this role to workers. Merge, receipts, and tracker completion retain the author App's identity.
@@ -404,8 +296,9 @@ Inspect the live non-strict `main` ruleset. Honor squash-only PRs, current-head 
 resolved threads, and GitHub Actions' exact-head `Gate`. Only `pnpm ruleset:harden` may change the
 four approved controls. Keep the shadow status and other CI contexts non-required. Attribute
 unexplained failures to the change or a named pre-existing defect. A filed cause or retry alone
-never clears red. Require the whole `Health gates` workflow on the exact head and fresh review
-after a head change. Unrelated `origin/main` movement alone does not require a merge or stale the
+never clears red. Run independent review alongside CI on the fixed published head. Before approval and
+delivery, require the whole exact-head `Health gates` workflow to succeed. A changed head requires
+fresh CI and review. Unrelated `origin/main` movement alone does not require a merge or stale the
 review. Take main for a real conflict or mergeability requirement, or to acquire the actual fix
 for a blocked Gate under its recovery procedure.
 
@@ -418,8 +311,7 @@ recorded authorization, with every thread resolved, and squash-merges as the imm
 
 Keep batches small and merge each once CI and review permit.
 Open a lane for independent work as soon as its dependencies are ready, regardless of how many
-other authors are active. If reviewers cannot attack the whole diff, reassess scope under
-[Delegation](#delegation).
+other authors are active. If reviewers cannot attack the whole diff, reassess scope before review.
 
 Independent lanes may change the same files in their own worktrees, including handwritten files,
 generator inputs and outputs, hand-curated records, and measured baselines. Coordinate genuine

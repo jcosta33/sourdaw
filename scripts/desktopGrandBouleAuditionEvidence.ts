@@ -117,6 +117,15 @@ export type AuditionReceiverIntegrity = {
     fifoFull: number;
     underruns: number;
     upstream?: UpstreamAudioTrace;
+    /** Observer monotonic timestamps for a non-complete attached trace. Null means unobserved. */
+    protocolTiming?: {
+        endRequestedNodeMs: number | null;
+        endAcknowledgedNodeMs: number | null;
+        lastDataBatchNodeMs: number | null;
+        tracingCompleteNodeMs: number | null;
+        detachRequestedNodeMs: number | null;
+        detachAcknowledgedNodeMs: number | null;
+    };
 };
 type ArmReceiverIntegrity = AuditionReceiverIntegrity & { kind: AuditionTrial['kind'] };
 

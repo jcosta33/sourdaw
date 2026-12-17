@@ -25,7 +25,11 @@ import { formatReviewDiffSummary, summarizeReviewDiff } from '../reviewDiffSumma
 import { parseReviewDocument } from '../reviewDocumentParser.ts';
 import { prepareReviewDossierPublication } from '../reviewPublicationBinding.ts';
 import { parseReviewRiskPlan } from '../reviewRiskPolicy.ts';
-import { REVIEW_ROUND_FREEZE_THRESHOLD } from '../reviewRoundEscalation.ts';
+import {
+    REVIEW_ROUND_FREEZE_THRESHOLD,
+    reviewRoundEscalationWarning,
+    reviewRoundFreezeFlag,
+} from '../reviewRoundEscalation.ts';
 
 /**
  * Fixture teardown. `rmSync` retries because the real-git case's tree can still be settling when the
@@ -99,6 +103,22 @@ function fakePort(root: string) {
 }
 
 describe('review prepare', () => {
+    it('generates a general bundle without a risk plan only when trusted policy selects it', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-general-bundle-'));
+        try {
+            const { port } = fakePort(root);
+            port.generalReviewPolicy = (base) => base === 'mergebasesha';
+            const bundle = prepareReview(42, port);
+            const manifest = JSON.parse(readFileSync(join(bundle, 'manifest.json'), 'utf8'));
+            expect(manifest.reviewPolicy).toBe('general-v1');
+            expect(manifest.generated).not.toContain('risk-plan.json');
+            expect(existsSync(join(bundle, 'risk-plan.json'))).toBe(false);
+            expect(existsSync(join(bundle, 'diff.patch'))).toBe(true);
+        } finally {
+            removeTempRoot(root);
+        }
+    });
+
     it('installs the exact non-UTF8 patch bytes produced by real Git', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-bytes-'));
         try {
@@ -296,32 +316,29 @@ describe('review prepare', () => {
         [REVIEW_ROUND_FREEZE_THRESHOLD - 1, false],
         [REVIEW_ROUND_FREEZE_THRESHOLD, true],
         [REVIEW_ROUND_FREEZE_THRESHOLD + 1, true],
-    ])('logs the freeze flag after %s request-changes rounds, naming the freeze once reached', (rounds, frozen) => {
-        const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-'));
-        const { port, logs } = fakePort(root);
-        port.reviews = () =>
-            Array.from({ length: rounds }, (_, index) => ({
-                id: index + 1,
-                state: 'CHANGES_REQUESTED',
-                commitId: 'headsha',
-                actorNodeId: REVIEWER_BOT_NODE_ID,
-                body: 'round',
-            }));
-        port.reviewComments = () => [];
-        try {
-            prepareReview(42, port);
-            expect(logs).toContain(
-                `review-round-freeze:42:request-changes=${rounds}:threshold=${REVIEW_ROUND_FREEZE_THRESHOLD}`
-            );
-            expect(
-                logs.includes(
-                    'review-round-freeze:42:frozen; review:publish will refuse, respin the change as a fresh PR'
-                )
-            ).toBe(frozen);
-        } finally {
-            removeTempRoot(root);
+    ])(
+        'logs the freeze flag after %s request-changes rounds and the escalation warning once reached',
+        (rounds, escalated) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-'));
+            const { port, logs } = fakePort(root);
+            port.reviews = () =>
+                Array.from({ length: rounds }, (_, index) => ({
+                    id: index + 1,
+                    state: 'CHANGES_REQUESTED',
+                    commitId: 'headsha',
+                    actorNodeId: REVIEWER_BOT_NODE_ID,
+                    body: 'round',
+                }));
+            port.reviewComments = () => [];
+            try {
+                prepareReview(42, port);
+                expect(logs).toContain(reviewRoundFreezeFlag(42, rounds));
+                expect(logs.includes(reviewRoundEscalationWarning(42, rounds))).toBe(escalated);
+            } finally {
+                removeTempRoot(root);
+            }
         }
-    });
+    );
 
     it('pins the trusted executing closure to the entry local-import graph', () => {
         const entryFile = join(import.meta.dirname, '..', 'prepareReviewEntry.ts');
@@ -329,6 +346,7 @@ describe('review prepare', () => {
             'scripts/canonicalRecord.ts',
             'scripts/evidenceSafety.ts',
             'scripts/githubAppIdentity.ts',
+            'scripts/guardFailureReceipt.ts',
             'scripts/isolatedGitTransport.ts',
             'scripts/prContract.ts',
             'scripts/prepareReview.ts',
@@ -341,6 +359,8 @@ describe('review prepare', () => {
             'scripts/reviewDossierChain.ts',
             'scripts/reviewDossierReassessed.ts',
             'scripts/reviewDossierViews.ts',
+            'scripts/reviewGeneralDossier.ts',
+            'scripts/reviewPolicyMarker.ts',
             'scripts/reviewRepair.ts',
             'scripts/reviewRiskPolicy.ts',
             'scripts/reviewRoundEscalation.ts',

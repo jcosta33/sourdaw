@@ -8,13 +8,12 @@ UI or a request count never proves which phase is live. Drive the real served do
 identity through `performance.timeOrigin`, and keep real same-project saved state and future Undo preservation as a
 separate integration obligation (`project-integrity.md` probe 10) whenever recovery navigates. Initiating transport
 causes stay unknown unless direct lifecycle or network-initiator evidence distinguishes them. Browser cases are
-Playwright specs: the author runs their mutations, and the reviewer reads the Affected end-to-end job on the head,
+Playwright specs: inspect the Affected end-to-end job on the head,
 confirms the plan selected the named spec, and reads the fixed commit for the guarded edge.
 
 ## Standing probes
 
-1. **The editor connection must not own the acceptance document lifetime (#5363, #5595, #5738, #5748).** Runs:
-   author. Vite reloads after a socket disconnect even with `server.hmr: false`, so editor WebSocket loss must be
+1. **The editor connection must not own the acceptance document lifetime (#5363, #5595, #5738, #5748).** Vite reloads after a socket disconnect even with `server.hmr: false`, so editor WebSocket loss must be
    separated from healthy application HTTP and pending module ownership. Hold a real dynamic App module while the
    owned HTTP server stays healthy and the transport starts connected; await both server and browser socket
    readiness, then terminate only the fixture's established socket. Require the immutable E2E document's original
@@ -23,7 +22,7 @@ confirms the plan selected the named spec, and reads the fixed commit for the gu
    exports and custom/error delivery. Disabling WebSockets altogether introduces connection errors rather than
    proving isolation; do not infer saved-project or Undo preservation from this transport fixture. The owning spec
    is `tests/e2e/e2eHmrDisconnectBoundary.spec.ts`.
-2. **The entry can fail before its own recovery exists (#5595, #5804).** Runs: author. An empty HTML root and an
+2. **The entry can fail before its own recovery exists (#5595, #5804).** An empty HTML root and an
    external module entry have no independent failure handling. Abort the actual entry URL derived from served HTML
    before its body executes: require an independent readable fallback and, when automatic recovery is offered, one
    real document navigation followed by unconditional application readiness. Hold a speculative request until its
@@ -35,7 +34,7 @@ confirms the plan selected the named spec, and reads the fixed commit for the gu
    Reload surface preserving the full URL; unrelated resource errors do not spend the retry budget; unavailable,
    unwritable or corrupt retry storage requires manual recovery. The owning spec is
    `tests/e2e/entryLoadRecovery.spec.ts`.
-3. **Entry recovery must not navigate an already running document (#5595).** Runs: author. Parallel bootstrap can
+3. **Entry recovery must not navigate an already running document (#5595).** Parallel bootstrap can
    still be pending while a project or recording is live, so a capability marker's absence is not admission. Mark
    entry-body start before any composition or application effects and prove the entry's static dependency closure
    is pure; then deliver a late entry-targeted error with a live project and a recording in progress and require
@@ -45,7 +44,7 @@ confirms the plan selected the named spec, and reads the fixed commit for the gu
    phase fence or the shared budget must fail its own case in `tests/e2e/entryLoadRecovery.spec.ts` ("a late entry
    error leaves the running project and document intact", "a failed child entry retries only the child and shares
    its budget with the host").
-4. **The initial App import can reject after first paint (#3356).** Runs: author. A fulfillment-only continuation
+4. **The initial App import can reject after first paint (#3356).** A fulfillment-only continuation
    after `ApplicationFirstPaint` with no rejection handler leaves a permanently empty shell; a hung import and
    marker removal do not exercise rejection. Reject a real App-only transitive module after first paint and require
    an explicit failure path. A bounded same-specifier reattempt relies on the browser's native module map: prove a
@@ -62,7 +61,7 @@ confirms the plan selected the named spec, and reads the fixed commit for the gu
    `tests/e2e/applicationModuleRecovery.spec.ts`; a one-leaf fault passing is no evidence for it. The reviewer can
    run `src/app/__tests__/mainAppImportRecovery.spec.tsx` ("recovers a failed fetch in the same document without
    reporting a successful retry") after the same removal.
-5. **An immediate App retry can join still-failing sibling fetches (#5874).** Runs: author. One aborted dependency
+5. **An immediate App retry can join still-failing sibling fetches (#5874).** One aborted dependency
    can pass the retry check while an immediate catch rejects again under a wide cancellation burst with a healthy
    edge still finishing: Chromium's
    [ModuleTreeLinker](https://chromium.googlesource.com/chromium/src/+/main/third_party/blink/renderer/core/loader/modulescript/module_tree_linker.cc)
@@ -75,7 +74,7 @@ confirms the plan selected the named spec, and reads the fixed commit for the gu
    bootstrap, successful effects and document lifetime unchanged and terminal manual recovery intact. A controlled
    failure that refetches only some leaves does not identify the physical cancellation actor, and neither does HAR
    receipt order.
-6. **Rendering imports must not discard recovery before React exists (#3408, #5804).** Runs: author. Removing the
+6. **Rendering imports must not discard recovery before React exists (#3408, #5804).** Removing the
    independent HTML startup surface as soon as the entry body begins, or replacing the root with an app-shell
    marker before CSS, React, first paint and notification-bus imports settle, lets a rejected critical import
    leave an empty marker before App is requested. Hold a real initial rendering dependency after entry starts,

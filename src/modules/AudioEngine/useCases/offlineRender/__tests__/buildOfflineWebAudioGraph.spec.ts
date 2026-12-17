@@ -295,4 +295,92 @@ describe('buildOfflineWebAudioGraph adjustment layer independence', () => {
             }
         }
     );
+
+    it('routes a feeder pointed at a disabled bus to a silent sink instead of master while preserving enabled sends', async () => {
+        const disabledBus: Track = {
+            ...track,
+            id: 'disabled-bus',
+            name: 'Disabled Bus',
+            kind: 'bus',
+            disabled: true,
+            outputId: 'master',
+        };
+        const enabledBus: Track = {
+            ...track,
+            id: 'enabled-bus',
+            name: 'Enabled Bus',
+            kind: 'bus',
+            disabled: false,
+            outputId: 'master',
+        };
+        const feederWithSend: Track = {
+            ...track,
+            id: 'feeder-with-send',
+            name: 'Feeder With Send',
+            outputId: 'disabled-bus',
+            sends: [
+                { busId: 'disabled-bus', level: 0.6, preFader: true },
+                { busId: 'enabled-bus', level: 0.5, preFader: false },
+            ] as Track['sends'],
+        };
+        const feederNoSend: Track = {
+            ...track,
+            id: 'feeder-no-send',
+            name: 'Feeder No Send',
+            outputId: 'disabled-bus',
+            sends: [],
+        };
+
+        const input = captureOfflineRenderInput(
+            { durationBeats: 4 },
+            {
+                project: {
+                    ...project,
+                    tracks: {
+                        tracks: [feederWithSend, feederNoSend, disabledBus, enabledBus],
+                        selectedTrackId: null,
+                    },
+                },
+            }
+        );
+        const plan = resolveOfflineMixPlan(input);
+        expect(plan.contributingTrackIds.has('disabled-bus')).toBe(false);
+        expect(plan.contributingTrackIds.has('feeder-no-send')).toBe(false);
+        expect(plan.contributingTrackIds.has('feeder-with-send')).toBe(true);
+
+        const ctx = context();
+        const offlineCtx = ctx as unknown as OfflineAudioContext;
+        const masterNode = node() as unknown as AudioNode;
+        const backend = createWebAudioOfflineBackend({ context: offlineCtx, masterNode });
+        try {
+            const graph = await buildOfflineWebAudioGraph({
+                input,
+                plan,
+                offlineCtx,
+                backend,
+                masterNode,
+            });
+            const disabledSinkStrip = graph.trackStripsById.get('disabled-bus');
+            const disabledSinkBus = backend.getBusStrip('disabled-bus');
+            expect(disabledSinkStrip).toBeDefined();
+            expect(disabledSinkBus).toBeDefined();
+            expect(disabledSinkStrip!.faderNode.gain.value).toBe(0);
+            expect(disabledSinkStrip!.postFaderGain.gain.value).toBe(0);
+            expect(disabledSinkStrip!.preFaderTap.gain.value).toBe(0);
+            expect(disabledSinkStrip!.outputNode.connect).toHaveBeenCalledWith(masterNode);
+
+            const feederWithSendStrip = graph.trackStripsById.get('feeder-with-send')!;
+            const feederNoSendStrip = graph.trackStripsById.get('feeder-no-send')!;
+            expect(feederWithSendStrip.outputNode.connect).toHaveBeenCalledWith(disabledSinkBus!.gainNode);
+            expect(feederWithSendStrip.outputNode.connect).not.toHaveBeenCalledWith(masterNode);
+            expect(feederNoSendStrip.outputNode.connect).toHaveBeenCalledWith(disabledSinkBus!.gainNode);
+            expect(feederNoSendStrip.outputNode.connect).not.toHaveBeenCalledWith(masterNode);
+
+            const sendParams = graph.sendAutomationParamsByTrack.get('feeder-with-send');
+            expect(sendParams?.has('send:enabled-bus')).toBe(true);
+            expect(sendParams?.has('send:disabled-bus')).toBe(false);
+        } finally {
+            backend.dispose();
+        }
+    });
 });

@@ -142,6 +142,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     commitRedoInverseCapture: vi.fn(),
     isAppActionCommittedError: vi.fn(() => false),
     REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
+    UNDO_CONFLICT: Symbol('UNDO_CONFLICT'),
 }));
 
 // #4618 — every drop write lands as a registered action inside a batch; the

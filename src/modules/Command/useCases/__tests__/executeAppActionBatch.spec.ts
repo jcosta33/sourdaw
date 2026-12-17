@@ -25,8 +25,10 @@ import {
     fillCommandTrackDefaultsPort,
     fillProductionBriefAdmissionPort,
     fillUndoReplayPreparationPort,
+    fillUndoRecordingSettlementPort,
 } from '../../__tests__/fillRegisteredPorts';
 import { type UndoEntry } from '../../models/UndoEntry';
+import { clearActionReplayCapabilities, hasActionReplayCapability } from '../../stores/actionReplayCapabilities';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { undoStore } from '../../stores/undoStore';
 import { type ActionHistoryMetadata } from '../actionHistoryMetadataPort';
@@ -39,6 +41,7 @@ import { undo } from '../undo';
 beforeEach(() => {
     fillProductionBriefAdmissionPort();
     fillUndoReplayPreparationPort();
+    fillUndoRecordingSettlementPort();
     fillCommandProjectRevisionPort();
     fillCommandDeviceVersionsPort();
     fillCommandTrackDefaultsPort();
@@ -62,8 +65,6 @@ const mocks = vi.hoisted(() => ({
         debug: vi.fn<Logger['debug']>(),
         setWriters: vi.fn<Logger['setWriters']>(),
     } satisfies Logger,
-    setSemanticContext: vi.fn(),
-    clearSemanticContext: vi.fn(),
     recordActionHistoryMetadata: vi.fn<(entry: ActionHistoryMetadata) => string[]>(() => []),
     commitUndoEntry: vi.fn(),
     recordAction: vi.fn(),
@@ -79,8 +80,6 @@ vi.mock('#/modules/CrdtDocument/stores', () => ({
     agentProjectRepairStateStore: mocks.agentProjectRepairStateStore,
     captureProjectIdentity: vi.fn(() => 'command-batch-project'),
     captureProjectRootIdentity: vi.fn(() => 'command-batch-root'),
-    setSemanticContext: mocks.setSemanticContext,
-    clearSemanticContext: mocks.clearSemanticContext,
     branchStore: mocks.branchStore,
     actionHistoryStore: mocks.actionHistoryStore,
     MAIN_BRANCH_ID: 'main',
@@ -180,6 +179,7 @@ describe('executeAppActionBatch', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         clearHandlerRegistry();
+        clearActionReplayCapabilities();
         configureAutomergeStoragePort(null);
         mocks.agentProjectRepairStateStore.value = null;
         productionBriefAdmissionPort.setGuard(() => ({ allowsCurrent: () => true }));
@@ -1707,7 +1707,6 @@ describe('executeAppActionBatch', () => {
         });
         expect(shouldExecute).toHaveBeenCalledTimes(2);
         expect(execute).toHaveBeenCalledOnce();
-        expect(mocks.setSemanticContext).not.toHaveBeenCalled();
         expect(mocks.recordAction).not.toHaveBeenCalled();
         expect(mocks.recordActionHistoryMetadata).not.toHaveBeenCalled();
         expect(mocks.commitUndoEntry).not.toHaveBeenCalled();
@@ -1737,7 +1736,6 @@ describe('executeAppActionBatch', () => {
         });
         expect(executeRuntime).not.toHaveBeenCalled();
         expect(executeProject).not.toHaveBeenCalled();
-        expect(mocks.setSemanticContext).not.toHaveBeenCalled();
     });
 
     it('cancels a runtime no-op when authority changes after snapshot admission', async () => {
@@ -2066,4 +2064,125 @@ describe('executeAppActionBatch', () => {
             expect(onAmbiguousCommit).not.toHaveBeenCalled();
         }
     );
+
+    type ObserverInvocationSnapshot = {
+        readonly entryId: unknown;
+        readonly hasReplayCapability: boolean;
+        readonly commitUndoEntryCalls: number;
+        readonly afterCommitCalls: number;
+    };
+
+    function captureObserverInvocationSnapshot(afterCommit: ReturnType<typeof vi.fn>): ObserverInvocationSnapshot {
+        const entryId = mocks.recordActionHistoryMetadata.mock.calls[0]?.[0]?.id;
+        return {
+            entryId,
+            hasReplayCapability: typeof entryId === 'string' && hasActionReplayCapability(entryId),
+            commitUndoEntryCalls: mocks.commitUndoEntry.mock.calls.length,
+            afterCommitCalls: afterCommit.mock.calls.length,
+        };
+    }
+
+    function expectUndoPublishedBeforeObserver(snapshot: ObserverInvocationSnapshot | undefined): void {
+        expect(snapshot).toEqual({
+            entryId: expect.any(String),
+            hasReplayCapability: true,
+            commitUndoEntryCalls: 1,
+            afterCommitCalls: 0,
+        });
+    }
+
+    function requireRecordedEntryId(): string {
+        const entryId = mocks.recordActionHistoryMetadata.mock.calls[0]?.[0]?.id;
+        if (typeof entryId !== 'string') {
+            throw new TypeError('Expected recorded history entry id');
+        }
+        return entryId;
+    }
+
+    it('publishes replay authority, undo entry, macro recording, and afterCommit when onCommitted throws', async () => {
+        const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const afterCommit = vi.fn();
+        registerHandlerMap({
+            setEditingTool: createHandler<SetEditingToolAction>({
+                describe: () => ({
+                    label: 'Set editing tool',
+                    inverseAction: { type: 'setEditingTool', payload: { tool: 'select' } },
+                }),
+                execute: () => ({ status: 'written', afterCommit, afterAmbiguousCommit: afterCommit }),
+            }),
+        });
+        let onCommittedSnapshot: ObserverInvocationSnapshot | undefined;
+        let recordActionSnapshot: ObserverInvocationSnapshot | undefined;
+        mocks.recordAction.mockImplementationOnce(() => {
+            recordActionSnapshot = captureObserverInvocationSnapshot(afterCommit);
+        });
+
+        const result = await executeAppActionBatch([action], {
+            onCommitted: () => {
+                onCommittedSnapshot = captureObserverInvocationSnapshot(afterCommit);
+                throw new Error('committed observer failed');
+            },
+        });
+
+        expect(result).toMatchObject({
+            status: 'committed-with-warning',
+            warningDetails: [
+                {
+                    kind: 'observer',
+                    message: 'Committed observer failed: committed observer failed',
+                },
+            ],
+        });
+        expectUndoPublishedBeforeObserver(onCommittedSnapshot);
+        expectUndoPublishedBeforeObserver(recordActionSnapshot);
+        const entryId = requireRecordedEntryId();
+        expect(hasActionReplayCapability(entryId)).toBe(true);
+        expect(mocks.commitUndoEntry).toHaveBeenCalledOnce();
+        expect(mocks.recordAction).toHaveBeenCalledOnce();
+        expect(mocks.recordAction).toHaveBeenCalledWith(action);
+        expect(afterCommit).toHaveBeenCalledOnce();
+    });
+
+    it('publishes replay authority, undo entry, and afterCommit with observer warning when recordAction throws', async () => {
+        const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const afterCommit = vi.fn();
+        registerHandlerMap({
+            setEditingTool: createHandler<SetEditingToolAction>({
+                describe: () => ({
+                    label: 'Set editing tool',
+                    inverseAction: { type: 'setEditingTool', payload: { tool: 'select' } },
+                }),
+                execute: () => ({ status: 'written', afterCommit, afterAmbiguousCommit: afterCommit }),
+            }),
+        });
+        let onCommittedSnapshot: ObserverInvocationSnapshot | undefined;
+        let recordActionSnapshot: ObserverInvocationSnapshot | undefined;
+        mocks.recordAction.mockImplementationOnce(() => {
+            recordActionSnapshot = captureObserverInvocationSnapshot(afterCommit);
+            throw new Error('macro recording failed');
+        });
+
+        const result = await executeAppActionBatch([action], {
+            onCommitted: () => {
+                onCommittedSnapshot = captureObserverInvocationSnapshot(afterCommit);
+            },
+        });
+
+        expect(result).toMatchObject({
+            status: 'committed-with-warning',
+            warningDetails: [
+                {
+                    kind: 'observer',
+                    message: 'Macro recording failed: macro recording failed',
+                },
+            ],
+        });
+        expectUndoPublishedBeforeObserver(onCommittedSnapshot);
+        expectUndoPublishedBeforeObserver(recordActionSnapshot);
+        const entryId = requireRecordedEntryId();
+        expect(hasActionReplayCapability(entryId)).toBe(true);
+        expect(mocks.commitUndoEntry).toHaveBeenCalledOnce();
+        expect(mocks.recordAction).toHaveBeenCalledOnce();
+        expect(afterCommit).toHaveBeenCalledOnce();
+    });
 });

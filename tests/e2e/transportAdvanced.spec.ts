@@ -76,13 +76,10 @@ test.describe('Transport Advanced Controls', () => {
         await expect(auto_scroll).toHaveAttribute('aria-pressed', 'true');
     });
 
-    test('Can switch solo mode between SIP, AFL, and PFL', async ({ page }) => {
+    test('Can switch solo mode between SIP and PFL', async ({ page }) => {
         const solo_group = page.getByRole('radiogroup', { name: 'Solo mode' });
 
         await expect(solo_group.getByRole('radio', { name: 'SIP' })).toBeChecked();
-
-        await solo_group.getByRole('radio', { name: 'AFL' }).click();
-        await expect(solo_group.getByRole('radio', { name: 'AFL' })).toBeChecked();
 
         await solo_group.getByRole('radio', { name: 'PFL' }).click();
         await expect(solo_group.getByRole('radio', { name: 'PFL' })).toBeChecked();

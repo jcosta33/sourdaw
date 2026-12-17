@@ -18,7 +18,7 @@
  *   { type: 'beginSample', loadToken, sampleId, frameCount, channels, sampleRate }
  *   { type: 'sampleChunk', loadToken, sampleId, data }
  *   { type: 'sealSample', loadToken, sampleId }
- *   { type: 'addZone', loadToken, ... }
+ *   { type: 'zoneDescriptorChunk', loadToken, start, descriptors }
  *   { type: 'addLegatoTransition', loadToken, sampleId, interval, ... }
  *   { type: 'reserveZoneTables', loadToken, numArticulations, numMics, lutEntries, arenaEntries }
  *   { type: 'zoneTableChunk', loadToken, table: 'lut' | 'arena', start, data }
@@ -89,7 +89,10 @@ import {
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, LevainInstance } from '../wasm/daw_dsp.js';
 
-import { WasmView } from './wasmView';
+import { hasLevainOutput, LevainRenderOutput, type LevainOutput } from './levainRenderOutput';
+import { registerZoneDescriptor, validateZoneDescriptorChunk } from './levainZoneDescriptorChunk';
+
+import type { LevainZoneDescriptor } from '#/infra/audioWorklet/levainZoneDescriptorChunk';
 
 const PARAM_MAP: Record<string, string> = {
     masterGain: 'master_gain',
@@ -131,38 +134,6 @@ type LevainAddLegatoTransitionMsg = {
     transitionType: string;
     dynamic: string;
     crossfadeOutMs: number;
-};
-
-type LevainAddZoneMsg = {
-    type: 'addZone';
-    loadToken: number;
-    zoneId: number;
-    sampleId: number;
-    articulationId: number;
-    rootNote: number;
-    /**
-     * Fine tuning against `rootNote`, in cents. Optional because no bank
-     * format authors it yet; the DSP zone carries the field either way, so a
-     * bank that starts authoring one only has to send it.
-     */
-    tuneCents?: number;
-    loKey: number;
-    hiKey: number;
-    loVel: number;
-    hiVel: number;
-    rrPos: number;
-    rrLen: number;
-    micId: number;
-    isRelease?: boolean;
-    loopMode?: string;
-    loopStart: number;
-    loopEnd: number;
-    loopCrossfade: number;
-    gainDb: number;
-    attack: number;
-    decay: number;
-    sustain: number;
-    release: number;
 };
 
 /**
@@ -222,7 +193,7 @@ type LevainMsg =
       }
     | { type: 'sampleChunk'; loadToken: number; sampleId: number; data: Float32Array }
     | { type: 'sealSample'; loadToken: number; sampleId: number }
-    | LevainAddZoneMsg
+    | { type: 'zoneDescriptorChunk'; loadToken: number; start: number; descriptors: LevainZoneDescriptor[] }
     | LevainAddLegatoTransitionMsg
     | {
           type: 'reserveZoneTables';
@@ -291,17 +262,14 @@ class LevainProcessor extends AudioWorkletProcessor {
     _bankKey: string | null = null;
     _bankRole: BankRole | null = null;
     _bankLoadToken: number | null = null;
+    _nextZoneDescriptor = 0;
     // A follower's `commitSampleBank` that arrived before the owner's bank
     // published; it commits once the shared bank attaches.
     _pendingBankCommit = false;
     // Load token of the commit whose displaced bank still waits in the engine's
     // retired slot; a `releaseRetiredBank` for any other token frees nothing.
     _retiredBankToken: number | null = null;
-    // Cached WASM linear-memory views — reused across render quanta so process()
-    // performs no per-block Float32Array allocation (audit RT-1); each revalidates
-    // on a memory.grow() buffer-identity change (audit RT-7). See wasmView.ts.
-    _outLeftView = new WasmView();
-    _outRightView = new WasmView();
+    private _renderOutput: LevainRenderOutput | null = null;
     // One view over all of linear memory for chunk uploads, rebuilt when
     // `memory.grow()` swaps the buffer so a chunk never writes through a
     // detached one.
@@ -382,6 +350,7 @@ class LevainProcessor extends AudioWorkletProcessor {
         const wasmExports = initSync({ module: wasmModule });
         this._memory = wasmExports.memory;
         this._instance = new LevainInstance(sampleRate, 64);
+        this._renderOutput = new LevainRenderOutput(this._instance, wasmExports.memory);
         this._ready = true;
 
         const pendingMessages = this._pendingMessages;
@@ -419,6 +388,7 @@ class LevainProcessor extends AudioWorkletProcessor {
         this._retiredBankToken = null;
         this._bankKey = bankKey;
         this._bankLoadToken = loadToken;
+        this._nextZoneDescriptor = 0;
         this._pendingBankCommit = false;
 
         const inFlight = inFlightBanks.get(bankKey);
@@ -618,6 +588,7 @@ class LevainProcessor extends AudioWorkletProcessor {
                 inst.release_retired_bank(RETIRED_BANK_RELEASE_ENTRIES);
             } else if (!inst.retire_sample_bank()) {
                 this._instance = null;
+                this._renderOutput = null;
                 inst.free();
                 this._finishDisposalRelease();
                 return;
@@ -840,43 +811,23 @@ class LevainProcessor extends AudioWorkletProcessor {
                     throw new Error('Levain DSP could not seal a sample whose PCM is incomplete');
                 }
                 break;
-            case 'addZone': {
+            case 'zoneDescriptorChunk': {
                 if (msg.loadToken !== this._bankLoadToken) {
                     break;
                 }
-                const loopMode = (() => {
-                    if (msg.loopMode === 'forward') {
-                        return 1;
-                    }
-                    if (msg.loopMode === 'pingpong') {
-                        return 2;
-                    }
-                    return 0;
-                })();
-                inst.add_zone(
-                    msg.zoneId,
-                    msg.sampleId,
-                    msg.articulationId,
-                    msg.rootNote,
-                    msg.tuneCents ?? 0,
-                    msg.loKey,
-                    msg.hiKey,
-                    msg.loVel,
-                    msg.hiVel,
-                    msg.rrPos,
-                    msg.rrLen,
-                    msg.micId,
-                    !!msg.isRelease,
-                    loopMode,
-                    msg.loopStart,
-                    msg.loopEnd,
-                    msg.loopCrossfade,
-                    msg.gainDb,
-                    msg.attack,
-                    msg.decay,
-                    msg.sustain,
-                    msg.release
-                );
+                if (msg.start !== this._nextZoneDescriptor) {
+                    throw new Error('Invalid Levain zone descriptor chunk');
+                }
+                validateZoneDescriptorChunk(msg.descriptors, this._nextZoneDescriptor);
+                for (const zone of msg.descriptors) {
+                    registerZoneDescriptor(inst, zone);
+                }
+                this._nextZoneDescriptor += msg.descriptors.length;
+                this.port.postMessage({
+                    type: 'zoneDescriptorChunkWritten',
+                    loadToken: msg.loadToken,
+                    start: msg.start,
+                });
                 break;
             }
             case 'addLegatoTransition': {
@@ -1033,10 +984,10 @@ class LevainProcessor extends AudioWorkletProcessor {
         this.port.postMessage({ type: 'retiredBankReleased', loadToken, done });
     }
 
-    _drainQueue(blockEndFrame: number): void {
+    _drainQueue(limitFrame: number, inclusive = false): void {
         while (this._queueHead < this._queue.length) {
             const queued = this._queue[this._queueHead];
-            if (!queued || queued.sampleFrame >= blockEndFrame) {
+            if (!queued || queued.sampleFrame > limitFrame || (!inclusive && queued.sampleFrame === limitFrame)) {
                 break;
             }
             this._dispatch(queued);
@@ -1046,6 +997,28 @@ class LevainProcessor extends AudioWorkletProcessor {
             this._queue.length = 0;
             this._queueHead = 0;
         }
+    }
+
+    _renderSpans(renderOutput: LevainRenderOutput, output: LevainOutput, blockStart: number, frames: number): void {
+        renderOutput.beginQuantum(frames);
+        let cursor = 0;
+        while (this._queueHead < this._queue.length) {
+            const queued = this._queue[this._queueHead];
+            if (!queued) {
+                break;
+            }
+            const offset = Math.ceil(queued.sampleFrame - blockStart);
+            if (offset >= frames) {
+                break;
+            }
+            if (offset > cursor) {
+                renderOutput.writeSpan(output, frames, cursor, offset);
+                cursor = offset;
+            }
+            this._dispatch(queued);
+            this._queueHead++;
+        }
+        renderOutput.writeSpan(output, frames, cursor, frames);
     }
 
     process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
@@ -1058,48 +1031,34 @@ class LevainProcessor extends AudioWorkletProcessor {
         }
 
         const output = outputs[0];
-        if (!output || output.length < 2) {
+        if (!hasLevainOutput(output)) {
             return true;
         }
 
-        const out0 = output[0];
-        if (!out0) {
-            return true;
-        }
-        const frames = out0.length;
+        const frames = output[0].length;
         const processFrames = Math.min(frames, 4096);
+        const blockEnd = blockStart + frames;
 
-        // Due events dispatch while bypassed too: a controller that has no frame
-        // applies at once, so a framed one held until un-bypass would land after
-        // it and overwrite the newer value.
-        const blockEndFrame = blockStart + frames;
-        this._drainQueue(blockEndFrame);
-
-        if (this._bypassed) {
+        // Due controllers still apply while bypassed, so a newer immediate
+        // controller cannot be overwritten when the device leaves bypass.
+        const renderOutput = this._renderOutput;
+        if (this._bypassed || !this._memory || !renderOutput) {
+            this._drainQueue(blockEnd);
             return true;
         }
 
         try {
-            const inst = this._instance;
-            const mem = this._memory?.buffer;
-            if (!mem) {
-                return true;
+            if (processFrames > 0) {
+                this._drainQueue(blockStart, true);
             }
 
-            const leftPtr = inst.process(processFrames);
-            const rightPtr = inst.get_right_ptr();
-
-            // Re-read the live buffer AFTER process(): a Rust-side allocation can
-            // grow the linear memory mid-call and detach the previous buffer, so the
-            // output views must map the post-grow buffer (audit RT-7). Steady state
-            // leaves the identity unchanged and reuses the cached view.
-            const outMem = this._memory?.buffer ?? mem;
-
-            out0.set(this._outLeftView.get(outMem, leftPtr, processFrames));
-            const out1 = output[1];
-            if (out1) {
-                out1.set(this._outRightView.get(outMem, rightPtr, processFrames));
+            const next = this._queue[this._queueHead];
+            if (processFrames > 0 && next && Math.ceil(next.sampleFrame - blockStart) < processFrames) {
+                this._renderSpans(renderOutput, output, blockStart, processFrames);
+            } else {
+                renderOutput.writeQuantum(output, processFrames);
             }
+            this._drainQueue(blockEnd);
         } catch (error) {
             this._faultWithError(error);
         }

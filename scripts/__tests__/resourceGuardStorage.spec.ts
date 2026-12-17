@@ -42,6 +42,7 @@ import { areTransientProofReasons } from '../resourceGuardProofReasons';
 import {
     createGuardStorage,
     diskStorageFailure,
+    readStorageOwner,
     reclaimGuardStorage,
     recoverGuardStorage,
     resolveGuardStorageRoot,
@@ -81,7 +82,7 @@ const atomicJsonMarkerPath = resolve('scripts/__tests__/fixtures/atomicJsonMarke
 const { publishJson: publishFixtureJson } = createRequire(import.meta.url)(atomicJsonMarkerPath);
 const guardReadinessMarkersPath = resolve('scripts/__tests__/fixtures/guardReadinessMarkers.cjs');
 const fixtureTracePath = resolve('scripts/__tests__/fixtures/guardFixtureTrace.cjs');
-const { mark: markFixtureTrace } = createRequire(import.meta.url)(fixtureTracePath);
+const { mark: markFixtureTrace, collectMonotonic, renameWithTrace } = createRequire(import.meta.url)(fixtureTracePath);
 const { publishDescendantReady, publishRootPid } = createRequire(import.meta.url)(guardReadinessMarkersPath);
 
 function fixture(): string {
@@ -141,13 +142,19 @@ function isAlive(pid: number): boolean {
 async function waitUntil(
     predicate: () => boolean,
     timeoutMs = 10_000,
-    onStart?: (startedAt: number) => void
+    onStart?: (startedAt: number) => void,
+    onDeadline?: (start: bigint, end: bigint, expired: boolean) => void
 ): Promise<void> {
     const startedAt = Date.now();
     const deadline = startedAt + timeoutMs;
     onStart?.(startedAt);
     while (!predicate()) {
-        if (Date.now() >= deadline) {
+        const deadlineReadStart = onDeadline === undefined ? undefined : process.hrtime.bigint();
+        const expired = Date.now() >= deadline;
+        if (deadlineReadStart !== undefined) {
+            onDeadline?.(deadlineReadStart, process.hrtime.bigint(), expired);
+        }
+        if (expired) {
             throw new Error('storage fixture condition timed out');
         }
         await new Promise((resolve) => setTimeout(resolve, 20));
@@ -210,6 +217,107 @@ afterEach(async () => {
         rmSync(root, { recursive: true, force: true });
     }
     roots.length = 0;
+});
+
+describe('readiness timing evidence', () => {
+    it('accepts a marker visible when a delayed waiter resumes after its deadline', async () => {
+        const root = fixture();
+        const marker = join(root, 'ready.json');
+        const baseline = process.hrtime.bigint();
+        vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+        vi.setSystemTime(0);
+        const clock = vi.spyOn(Date, 'now');
+        try {
+            const waiting = waitUntil(() => existsSync(marker));
+            publishFixtureJson(
+                marker,
+                { ready: true },
+                {
+                    writeFileSync,
+                    renameSync: (...args: Parameters<typeof renameSync>) =>
+                        renameWithTrace(root, { renameSync }, ...args),
+                }
+            );
+            vi.setSystemTime(10_020);
+            await vi.advanceTimersByTimeAsync(20);
+            await expect(waiting).resolves.toBeUndefined();
+            expect(clock).toHaveBeenCalledTimes(2);
+            const evidence = collectMonotonic(root, baseline);
+            expect(evidence.markerRename.result).toBe('return');
+            expect(BigInt(evidence.markerRename.start)).toBeGreaterThanOrEqual(0n);
+            expect(evidence.parentTimerEntry).toBe('unknown');
+        } finally {
+            clock.mockRestore();
+            vi.useRealTimers();
+        }
+    });
+
+    it('times out on a false lookup even if the marker appears before the deadline comparison', async () => {
+        const root = fixture();
+        const marker = join(root, 'ready.json');
+        const baseline = process.hrtime.bigint();
+        const clock = vi.spyOn(Date, 'now').mockReturnValueOnce(0).mockReturnValueOnce(10_000);
+        let compared: boolean | undefined;
+        const brackets: { start: bigint; end: bigint }[] = [];
+        try {
+            await expect(
+                waitUntil(
+                    () => {
+                        const present = existsSync(marker);
+                        publishFixtureJson(
+                            marker,
+                            { ready: true },
+                            {
+                                writeFileSync,
+                                renameSync: (...args: Parameters<typeof renameSync>) =>
+                                    renameWithTrace(root, { renameSync }, ...args),
+                            }
+                        );
+                        return present;
+                    },
+                    10_000,
+                    undefined,
+                    (start, end, expired) => {
+                        compared = expired;
+                        brackets.push({ start, end });
+                    }
+                )
+            ).rejects.toThrow('storage fixture condition timed out');
+            expect(compared).toBe(true);
+            expect(brackets).toHaveLength(1);
+            const bracket = brackets[0];
+            if (bracket === undefined) {
+                throw new Error('missing deadline bracket');
+            }
+            expect(bracket.end >= bracket.start).toBe(true);
+            expect(existsSync(marker)).toBe(true);
+            expect(collectMonotonic(root, baseline).markerRename.result).toBe('return');
+        } finally {
+            clock.mockRestore();
+        }
+    });
+
+    it('times out before a genuinely late marker is published', async () => {
+        const root = fixture();
+        const marker = join(root, 'ready.json');
+        const clock = vi.spyOn(Date, 'now').mockReturnValueOnce(0).mockReturnValueOnce(10_000);
+        try {
+            await expect(waitUntil(() => existsSync(marker))).rejects.toThrow('storage fixture condition timed out');
+            expect(existsSync(marker)).toBe(false);
+            publishFixtureJson(marker, { ready: true });
+            expect(existsSync(marker)).toBe(true);
+        } finally {
+            clock.mockRestore();
+        }
+    });
+
+    it('reports missing and malformed timing records as unknown', () => {
+        const root = fixture();
+        const baseline = process.hrtime.bigint();
+        expect(collectMonotonic(root, baseline).markerRename).toBe('unknown');
+        writeFileSync(join(root, 'marker-rename-span'), '{bad');
+        expect(collectMonotonic(root, baseline).markerRename).toBe('unknown');
+    });
 });
 
 describe('atomic JSON fixture markers', () => {
@@ -1356,6 +1464,7 @@ setInterval(() => {}, 1000);
             mkdirSync(trace);
             writeFileSync(lifetime, 'alive');
             const observationStartedAt = Date.now();
+            const monotonicStartedAt = process.hrtime.bigint();
             // Every variable part reaches both programs by argv, never by program-text construction:
             // the descendant runs from its own file, so the spec builds no code from values.
             const descendantPath = join(root, 'descendant.cjs');
@@ -1367,7 +1476,7 @@ setInterval(() => {}, 1000);
                     'const mark = (stage) => require(traceWriter).mark(trace, stage);',
                     'mark("descendant-entry");',
                     'if (!fs.existsSync(lifetime)) process.exit(0);',
-                    'try { require(markerWriter).publishJson(marker, { pid: process.pid, tmp: require("node:os").tmpdir() }); mark("marker-published"); } catch { mark("marker-error"); process.exit(1); }',
+                    'try { const renameWithTrace = require(traceWriter).renameWithTrace; require(markerWriter).publishJson(marker, { pid: process.pid, tmp: require("node:os").tmpdir() }, { ...fs, renameSync: (...args) => renameWithTrace(trace, fs, ...args) }); mark("marker-published"); } catch { mark("marker-error"); process.exit(1); }',
                     'setInterval(() => { if (!fs.existsSync(lifetime)) process.exit(0); }, 1000);',
                 ].join(program === 'multiline program' ? '\n' : ' ')
             );
@@ -1386,11 +1495,13 @@ setInterval(() => {}, 1000);
                 'mark("parent-entry");',
                 'if (!fs.existsSync(lifetime)) process.exit(0);',
                 'fs.writeFileSync(rootMarker, String(process.pid));',
+                'const spawn = require("node:child_process").spawn;',
                 'setTimeout(() => {',
+                'require(traceWriter).markMonotonic(trace, "parent-timer-entry");',
                 'if (!fs.existsSync(lifetime)) return;',
                 'try {',
-                'const child = require("node:child_process").spawn(process.execPath, [descendantPath, marker, programExtra, markerWriter, trace, lifetime, traceWriter],',
-                '{ detached: true, stdio: "ignore", env: { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP, TEMP: process.env.TEMP, PATH: process.env.PATH } });',
+                'const child = require(traceWriter).launchWithTrace(trace, () => spawn(process.execPath, [descendantPath, marker, programExtra, markerWriter, trace, lifetime, traceWriter],',
+                '{ detached: true, stdio: "ignore", env: { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP, TEMP: process.env.TEMP, PATH: process.env.PATH } }));',
                 'child.on("spawn", () => mark("descendant-spawned"));',
                 'child.on("error", () => mark("descendant-spawn-error"));',
                 'child.unref();',
@@ -1489,17 +1600,28 @@ setInterval(() => {}, 1000);
             let lastPollAt = observationStartedAt;
             let observationEndedAt = observationStartedAt;
             let lastMarkerPresent = false;
+            let lookup: { start: bigint; end: bigint; present: boolean } | undefined;
+            let previousLookup: typeof lookup;
+            let deadlineRead: { start: bigint; end: bigint; expired: boolean } | undefined;
             let outcome = 'ready';
+            let emittedReceipt: unknown;
             try {
                 await waitUntil(
                     () => {
+                        previousLookup = lookup;
+                        const start = process.hrtime.bigint();
                         lastMarkerPresent = existsSync(marker);
+                        const end = process.hrtime.bigint();
+                        lookup = { start, end, present: lastMarkerPresent };
                         lastPollAt = Date.now();
                         return lastMarkerPresent;
                     },
                     readinessTimeoutMs,
                     (startedAt) => {
                         waitStartedAt = startedAt;
+                    },
+                    (start, end, expired) => {
+                        deadlineRead = { start, end, expired };
                     }
                 );
                 observationEndedAt = Date.now();
@@ -1526,22 +1648,55 @@ setInterval(() => {}, 1000);
                         return [];
                     }
                 });
-                console.log(
-                    JSON.stringify({
-                        fixtureReadiness: {
-                            scenario,
-                            program,
-                            outcome,
-                            deadlineMs: readinessTimeoutMs,
-                            waitStartedMs: waitStartedAt - observationStartedAt,
-                            lastPollMs: lastPollAt - observationStartedAt,
-                            observationEndedMs: observationEndedAt - observationStartedAt,
-                            lastMarkerPresent,
-                            observations,
-                            traceReadErrors,
+                const relativeNs = (value: unknown): string => {
+                    if (typeof value !== 'string' || !/^[0-9]{1,24}$/.test(value)) {
+                        return 'unknown';
+                    }
+                    const elapsed = BigInt(value) - monotonicStartedAt;
+                    return elapsed >= 0n && elapsed <= 60_000_000_000n ? String(elapsed) : 'unknown';
+                };
+                const relativeSpan = (span: { start: bigint; end: bigint } | undefined) => {
+                    if (span === undefined) {
+                        return 'unknown';
+                    }
+                    const start = relativeNs(String(span.start));
+                    const end = relativeNs(String(span.end));
+                    if (start === 'unknown' || end === 'unknown' || span.start > span.end) {
+                        return 'unknown';
+                    }
+                    return { start, end };
+                };
+                const output = JSON.stringify({
+                    fixtureReadiness: {
+                        scenario,
+                        program,
+                        outcome,
+                        deadlineMs: readinessTimeoutMs,
+                        lookup: { span: relativeSpan(lookup), present: lookup?.present ?? 'unknown' },
+                        previousLookup: {
+                            span: relativeSpan(previousLookup),
+                            present: previousLookup?.present ?? 'unknown',
                         },
-                    })
-                );
+                        deadlineRead: {
+                            span: relativeSpan(deadlineRead),
+                            expired: deadlineRead?.expired ?? 'unknown',
+                        },
+                        monotonicNs: collectMonotonic(trace, monotonicStartedAt),
+                        waitStartedMs: waitStartedAt - observationStartedAt,
+                        lastPollMs: lastPollAt - observationStartedAt,
+                        observationEndedMs: observationEndedAt - observationStartedAt,
+                        lastMarkerPresent,
+                        observations,
+                        traceReadErrors,
+                    },
+                });
+                const log = vi.spyOn(console, 'log');
+                try {
+                    console.log(output);
+                    emittedReceipt = log.mock.calls[0]?.[0];
+                } finally {
+                    log.mockRestore();
+                }
             }
             const started: { pid: number; tmp: string } = JSON.parse(readFileSync(marker, 'utf8'));
             const rootPid = Number(readFileSync(rootMarker, 'utf8'));
@@ -1582,6 +1737,48 @@ setInterval(() => {}, 1000);
             const recovery = await runMarkedGuard(root, 'provedFileState');
             expect(isAlive(started.pid)).toBe(false);
             expectMarkedRecovery(root, prior, recovery);
+            {
+                const receipt = JSON.parse(String(emittedReceipt));
+                expect(receipt).toMatchObject({
+                    fixtureReadiness: {
+                        deadlineMs: 10_000,
+                        lookup: { span: expect.anything(), present: true },
+                        previousLookup: { span: expect.anything(), present: expect.anything() },
+                        deadlineRead: { span: expect.anything(), expired: expect.anything() },
+                        monotonicNs: {
+                            parentTimerEntry: expect.any(String),
+                            parentLaunchIntent: expect.any(String),
+                            parentLaunch: expect.anything(),
+                            markerRenameIntent: expect.any(String),
+                            markerRename: expect.anything(),
+                            traceWriteError: expect.any(Boolean),
+                        },
+                    },
+                });
+                const { lookup, previousLookup, deadlineRead } = receipt.fixtureReadiness;
+                const validSpan = (span: unknown): boolean => {
+                    if (span === 'unknown') {
+                        return true;
+                    }
+                    if (typeof span !== 'object' || span === null || !('start' in span) || !('end' in span)) {
+                        return false;
+                    }
+                    if (
+                        Object.keys(span).length !== 2 ||
+                        typeof span.start !== 'string' ||
+                        typeof span.end !== 'string'
+                    ) {
+                        return false;
+                    }
+                    if (!/^\d+$/.test(span.start) || !/^\d+$/.test(span.end)) {
+                        return false;
+                    }
+                    return BigInt(span.start) <= BigInt(span.end) && BigInt(span.end) <= 60_000_000_000n;
+                };
+                expect([lookup.span, previousLookup.span, deadlineRead.span].every(validSpan)).toBe(true);
+                expect([true, false, 'unknown']).toContain(previousLookup.present);
+                expect([true, false, 'unknown']).toContain(deadlineRead.expired);
+            }
         },
         15_000
     );
@@ -1894,7 +2091,7 @@ cp.execFileSync=(file,args,options)=>{
             bin,
         } = emptyProcessCensusFixture(holdPreparedRecord);
         const descendant = `
-const fs=require('node:fs');const {execFileSync}=require('node:child_process');
+const fs=require('node:fs');const {execFileSync}=require('node:child_process');const {publishJson}=require(${JSON.stringify(atomicJsonMarkerPath)});
 fs.writeFileSync(${JSON.stringify(childMarker)},String(process.pid));
 const watch=fs.watch(${JSON.stringify(root)},()=>ready());
 function ready(){
@@ -1902,7 +2099,7 @@ function ready(){
  const admission=JSON.parse(fs.readFileSync(${JSON.stringify(admitted)},'utf8'));
  if(admission.childPid!==process.pid)return;
  watch.close();
- fs.writeFileSync(${JSON.stringify(marker)},JSON.stringify({pid:process.pid,tmp:require('node:os').tmpdir(),group:Number(execFileSync('/bin/ps',['-p',String(process.pid),'-o','pgid='],{encoding:'utf8'})),sessionPresent:process.env.SOURDAW_PROCESS_SESSION!==undefined}));
+ publishJson(${JSON.stringify(marker)},{pid:process.pid,tmp:require('node:os').tmpdir(),group:Number(execFileSync('/bin/ps',['-p',String(process.pid),'-o','pgid='],{encoding:'utf8'})),sessionPresent:process.env.SOURDAW_PROCESS_SESSION!==undefined});
  setInterval(()=>{},1000);
 }
 ready();
@@ -1923,7 +2120,7 @@ ready();
             [
                 '--input-type=module',
                 '-e',
-                `const {writeFileSync}=await import('node:fs');const {runGuardedCommand}=await import(${JSON.stringify(guardPath)});const result=await runGuardedCommand(${JSON.stringify(options)});writeFileSync(${JSON.stringify(resultPath)},JSON.stringify(result));`,
+                `const {createRequire}=await import('node:module');const {publishJson}=createRequire(import.meta.url)(${JSON.stringify(atomicJsonMarkerPath)});const {runGuardedCommand}=await import(${JSON.stringify(guardPath)});const result=await runGuardedCommand(${JSON.stringify(options)});publishJson(${JSON.stringify(resultPath)},result);`,
             ],
             { stdio: 'ignore', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } }
         );
@@ -6099,6 +6296,123 @@ describe('unproved guard storage', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
         }
     }
 
+    it('retains the actual storage owner linkage in a new stop receipt', async () => {
+        const root = fixture();
+        let observedOwner: { token: string; directoryIdentity: string; owner: unknown; phase: string } | undefined;
+        const { code, result } = await runCli(root, {
+            args: ['-e', 'process.exitCode=0'],
+            storageHost: censusReporting('alive'),
+            storageFactory: (input) => {
+                const storage = createGuardStorage(input);
+                return {
+                    ...storage,
+                    release: (stopped) => {
+                        observedOwner = JSON.parse(readFileSync(join(storage.payloadPath(), 'owner.json'), 'utf8'));
+                        return storage.release(stopped);
+                    },
+                };
+            },
+        });
+        expect(code).toBe(1);
+        expect(result?.reason).toBe('leak');
+        expect(observedOwner).toBeDefined();
+        const receipt = JSON.parse(readFileSync(guardFailureReceiptPath(root, 'agent-1-lane'), 'utf8'));
+        expect(receipt.original).toMatchObject({
+            reason: 'leak',
+            phase: observedOwner?.phase,
+            run: {
+                token: observedOwner?.token,
+                supervisor: observedOwner?.owner,
+                directoryIdentity: observedOwner?.directoryIdentity,
+            },
+            process: 'exited',
+            storage: 'held',
+        });
+    });
+
+    it('records actual removal and original identity on a timed-out guarded run', async () => {
+        const root = fixture();
+        let written: { token: string; directoryIdentity: string; owner: unknown } | undefined;
+        const { code, result } = await runCli(root, {
+            args: ['-e', 'setInterval(() => {}, 1000)'],
+            timeoutMs: 200,
+            storageHost: censusReporting('dead'),
+            storageFactory: (input) => {
+                const storage = createGuardStorage(input);
+                return {
+                    ...storage,
+                    release: (stopped) => {
+                        written ??= JSON.parse(readFileSync(join(storage.payloadPath(), 'owner.json'), 'utf8'));
+                        return storage.release(stopped);
+                    },
+                };
+            },
+        });
+        expect(code).toBe(1);
+        expect(result?.reason).toBe('timeout');
+        const receipt = JSON.parse(readFileSync(guardFailureReceiptPath(root, 'agent-1-lane'), 'utf8'));
+        expect(receipt.original).toMatchObject({
+            reason: 'timeout',
+            process: 'exited',
+            storage: 'removed',
+            run: { token: written?.token, supervisor: written?.owner, directoryIdentity: written?.directoryIdentity },
+        });
+    });
+
+    it('retains original writer identity without adopting a replaced owner on a stopped run', async () => {
+        const root = fixture();
+        let written: { token: string; directoryIdentity: string; owner: unknown } | undefined;
+        const { code } = await runCli(root, {
+            args: ['-e', 'process.exitCode=0'],
+            storageHost: censusReporting('dead'),
+            storageFactory: (input) => {
+                const storage = createGuardStorage(input);
+                return {
+                    ...storage,
+                    release: (stopped) => {
+                        const path = join(storage.payloadPath(), 'owner.json');
+                        const current = JSON.parse(readFileSync(path, 'utf8'));
+                        written ??= current;
+                        writeFileSync(path, JSON.stringify({ ...current, token: randomUUID() }));
+                        return storage.release(stopped);
+                    },
+                };
+            },
+        });
+        expect(code).toBe(1);
+        const receipt = JSON.parse(readFileSync(guardFailureReceiptPath(root, 'agent-1-lane'), 'utf8'));
+        expect(receipt.original.run).toEqual({
+            token: written?.token,
+            supervisor: written?.owner,
+            directoryIdentity: written?.directoryIdentity,
+        });
+        expect(receipt.original.storage).toBe('unknown');
+    });
+
+    it('does not report removal when a claimed payload disappears before a later release', async () => {
+        const root = fixture();
+        let calls = 0;
+        const storage = ownedStorage(join(root, 'storage'), {
+            identityState: () => 'dead',
+            sessionState: () => (++calls === 2 ? 'unknown' : 'dead'),
+        });
+        expect(await storage.release(true)).toBe(false);
+        const captured = storage.evidence();
+        expect(captured.owner).toBeDefined();
+        rmSync(storage.payloadPath(), { recursive: true });
+        expect(await storage.release(true)).toBe(true);
+        expect(storage.evidence()).toEqual({ owner: captured.owner, removed: false });
+    });
+
+    it('records observed disposal for this run and preserves its original owner evidence', async () => {
+        const root = fixture();
+        const storage = ownedStorage(join(root, 'storage'));
+        const before = storage.evidence().owner;
+        expect(await storage.release(true)).toBe(true);
+        expect(storage.evidence()).toEqual({ owner: before, removed: true });
+        expect(existsSync(storage.payloadPath())).toBe(false);
+    });
+
     function proofOutput(result: Awaited<ReturnType<typeof runGuardedCommand>> | undefined): string {
         if (result === undefined) {
             throw new Error('guarded command did not return a result');
@@ -6515,17 +6829,80 @@ describe('unproved guard storage', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
         }
     );
 
-    it('fails closed when the retained foreign-held storage no longer matches its owner record', async () => {
+    const externalBorrower = 'darwin-external-file-holders:pid=42';
+
+    async function runForeignHeldStorage(storageFactory?: StorageFactory) {
         const root = fixture();
-        const { code, result } = await runCli(root, {
-            args: ['-e', 'process.exitCode=0'],
-            storageHost: censusReporting('alive', 'darwin-external-file-holders:pid=42'),
-            storageFactory: tamperedRecord,
+        const fileCensus = vi.fn<NonNullable<CensusHost['fileState']>>((_paths, _pids, report) => {
+            report(externalBorrower);
+            return 'alive';
         });
+        const { code, lines, result } = await runCli(root, {
+            args: [
+                '-e',
+                "require('node:fs').writeFileSync(require('node:path').join(require('node:os').tmpdir(), 'kept'), 'child payload')",
+            ],
+            // The real tree-exit proof runs before this controlled storage census.
+            storageHost: {
+                processCensus: () => ({ rows: [], rawOutput: 'unrelated' }),
+                identityState: ({ pid }) => (pid === process.pid ? 'alive' : 'dead'),
+                fileState: fileCensus,
+            },
+            storageFactory,
+        });
+        const tempDirectory = fileCensus.mock.lastCall?.[0][0];
+        if (tempDirectory === undefined) {
+            throw new Error('guard did not reach the external-holder file census');
+        }
+        const payload = dirname(tempDirectory);
+        expect(result?.code).toBe(0);
+        expect(result?.output).not.toContain('guard cleanup diagnostic:');
+        expect(readFileSync(join(tempDirectory, 'kept'), 'utf8')).toBe('child payload');
+
+        return {
+            code,
+            lines,
+            result,
+            payload,
+            owner: readStorageOwner(payload, basename(payload)),
+            receiptPath: guardFailureReceiptPath(root, 'agent-1-lane'),
+        };
+    }
+
+    it('foreign-held storage owner record matches and the payload is retained', async () => {
+        const { code, lines, result, payload, owner, receiptPath } = await runForeignHeldStorage();
+        expect(owner?.phase).toMatch(/^(spawning|running)$/);
+        expect(code).toBe(0);
+        expect(result?.reason).toBeUndefined();
+        expect(result?.retainedStorage).toEqual({ path: payload, reason: externalBorrower });
+        expect(lines).toContain(
+            `${process.execPath}: warning: guard storage retained, not proved free (${externalBorrower}): ${payload}`
+        );
+        expect(existsSync(receiptPath)).toBe(false);
+    });
+
+    it('foreign-held storage owner record differs and fails closed', async () => {
+        const { code, lines, result, owner, receiptPath } = await runForeignHeldStorage((input) => {
+            const storage = createGuardStorage(input);
+            const ownerPath = join(dirname(storage.tempDirectory), 'owner.json');
+            return {
+                ...storage,
+                release: (treeStopped) => {
+                    const owner = readOwner(storage.tempDirectory);
+                    // A spawned run can be recorded as spawning or running. Both differ from ready.
+                    writeFileSync(ownerPath, `${JSON.stringify({ ...owner, phase: 'ready' })}\n`);
+                    return storage.release(treeStopped);
+                },
+            };
+        });
+        const census = `alive ${externalBorrower}`;
+        expect(owner?.phase).toBe('ready');
         expect(code).toBe(1);
         expect(result?.reason).toBe('leak');
         expect(result?.retainedStorage).toBeUndefined();
-        expect(existsSync(guardFailureReceiptPath(root, 'agent-1-lane'))).toBe(true);
+        expect(result?.census).toBe(census);
+        expect(lines.some((line) => line.includes('warning: guard storage retained'))).toBe(false);
+        expect(JSON.parse(readFileSync(receiptPath, 'utf8'))).toMatchObject({ reason: 'leak', census });
     });
 
     it('leaves cleanupUnproved unset when the tree exit and storage release are proved', async () => {

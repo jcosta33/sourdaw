@@ -24,7 +24,7 @@ use super::realism::RealismEngine;
 use super::release::{PedalDeferredRelease, ReleaseTracker};
 use super::tone::ToneTilt;
 use super::types::*;
-use super::voice::{NoteOnEvent, NoteZones, VoicePool};
+use super::voice::{NoteOnEvent, NoteZones, VibratoSettings, VoicePool};
 use super::zone::{SamplePool, ZoneMap, ZoneMapBuildError, ZoneTableStaging};
 use super::LEVAIN_SAMPLE_CHUNK_FLOATS;
 use crate::params::{ATTACK, MASTER_GAIN, RELEASE, TONE};
@@ -190,6 +190,20 @@ impl RetiredBank {
 // LevainEngine
 // ---------------------------------------------------------------------------
 
+#[derive(Default)]
+struct RenderQuantum {
+    remaining: usize,
+    prepared: bool,
+    cc1_start: f32,
+    cc11_start: f32,
+    cc1_target: f32,
+    cc11_value: u8,
+    realism_cc1: f32,
+    vibrato: VibratoSettings,
+    pending_pedal_releases: bool,
+    fallback_active: bool,
+}
+
 pub struct LevainEngine {
     /// Voice pool for sample playback.
     voice_pool: VoicePool,
@@ -252,6 +266,8 @@ pub struct LevainEngine {
     /// Number of mic positions the loaded bank declares.
     num_mics: usize,
 
+    render_quantum: RenderQuantum,
+
     /// Scratch buffer for dynamic layer gains.
     layer_gains: [f32; MAX_VEL_LAYERS],
 
@@ -296,6 +312,7 @@ impl LevainEngine {
             master_gain: 0.8,
             num_articulations: 1,
             num_mics: 1,
+            render_quantum: RenderQuantum::default(),
             layer_gains: [0.0; MAX_VEL_LAYERS],
             pending_staggered_releases: [(0, 0.0, 0); MAX_STAGGERED_RELEASES],
             pending_staggered_count: 0,
@@ -783,14 +800,31 @@ impl LevainEngine {
         num_articulations: usize,
         num_mics: usize,
     ) -> Result<(), ZoneMapBuildError> {
+        self.build_zone_map_with_velocity_fallback(num_articulations, num_mics, false)
+    }
+
+    pub fn build_zone_map_with_velocity_fallback(
+        &mut self,
+        num_articulations: usize,
+        num_mics: usize,
+        velocity_fallback: bool,
+    ) -> Result<(), ZoneMapBuildError> {
         if let Some(pending) = self.pending_sample_bank.as_mut() {
-            pending.zone_map.build_lut(num_articulations, num_mics)?;
+            pending.zone_map.build_lut_with_velocity_fallback(
+                num_articulations,
+                num_mics,
+                velocity_fallback,
+            )?;
             pending.num_articulations = num_articulations;
             pending.num_mics = num_mics;
             pending.built = true;
             return Ok(());
         }
-        self.zone_map.build_lut(num_articulations, num_mics)?;
+        self.zone_map.build_lut_with_velocity_fallback(
+            num_articulations,
+            num_mics,
+            velocity_fallback,
+        )?;
         self.num_articulations = num_articulations;
         self.num_mics = num_mics;
         // Disable fallback — real samples are loaded
@@ -891,6 +925,9 @@ impl LevainEngine {
         let Some(zones) = zones else {
             // No samples loaded — use fallback sine tone so the instrument isn't silent.
             self.fallback.note_on(note, gain);
+            if self.render_quantum.prepared && self.fallback.active_count() > 0 {
+                self.render_quantum.fallback_active = true;
+            }
             for realism in self.realism.iter_mut() {
                 realism.note_on(note);
             }
@@ -921,6 +958,7 @@ impl LevainEngine {
                         // Trigger replaces this unheard attack in its own slot,
                         // cancelling its pending PCM and realism callback.
                         voice_idx = from_voice;
+                        self.legato.rebind_last_held_voice(from_voice);
                         LegatoResult::Normal
                     } else if voice.is_sounding() {
                         result
@@ -961,6 +999,7 @@ impl LevainEngine {
                 );
                 voice.defer_realism_attack();
                 self.attach_dynamic_layer(voice_idx, art, note, &zones, velocity);
+                self.prepare_interior_voice(voice_idx);
             }
             LegatoResult::TrueTransition {
                 from_voice,
@@ -1008,6 +1047,7 @@ impl LevainEngine {
                     self.sample_rate,
                     &self.sample_pool,
                 );
+                self.prepare_interior_voice(voice_idx);
             }
             LegatoResult::SyntheticGlide {
                 from_voice,
@@ -1032,6 +1072,10 @@ impl LevainEngine {
                 // must inherit the new note's expression address.
                 self.voice_pool.voices[from_voice].channel = channel;
                 self.voice_pool.voices[from_voice].held = true;
+                self.legato.rebind_last_held_voice(from_voice);
+                if self.render_quantum.prepared {
+                    self.voice_pool.voices[from_voice].apply_render_pitch();
+                }
             }
         }
         if !fresh_attack {
@@ -1095,7 +1139,7 @@ impl LevainEngine {
         // Fire release trigger if available (audit F5), after releasing sounding voices
         // so the new release-trigger voice is not immediately silenced by this note-off.
         if sounds_release {
-            self.trigger_release_if_available(note, cc1);
+            self.trigger_release_if_available(note, cc1, 0);
         } else if !self
             .voice_pool
             .voices
@@ -1146,8 +1190,14 @@ impl LevainEngine {
         pressure: f32,
         slide: f32,
     ) {
-        self.voice_pool
-            .set_note_expression(note, channel, bend_semitones, pressure, slide);
+        self.voice_pool.set_note_expression(
+            note,
+            channel,
+            bend_semitones,
+            pressure,
+            slide,
+            self.render_quantum.prepared,
+        );
     }
 
     pub fn handle_cc(&mut self, cc: u8, value: u8) {
@@ -1181,10 +1231,19 @@ impl LevainEngine {
             // and fire from `process_block` once their delay elapses.
             for &(note, cc1, stagger) in notes_to_release.iter().take(release_count) {
                 if stagger == 0 {
-                    self.fire_deferred_release(note, cc1);
+                    self.fire_deferred_release(note, cc1, 0);
                 } else if self.pending_staggered_count < MAX_STAGGERED_RELEASES {
+                    let delay = if self.render_quantum.prepared {
+                        // The queue already counts from the quantum end.
+                        // Staggers within its horizon become due at this span.
+                        let delay = stagger.saturating_sub(self.render_quantum.remaining as u32);
+                        self.render_quantum.pending_pedal_releases |= delay == 0;
+                        delay
+                    } else {
+                        stagger
+                    };
                     self.pending_staggered_releases[self.pending_staggered_count] =
-                        (note, cc1, stagger);
+                        (note, cc1, delay);
                     self.pending_staggered_count += 1;
                 }
             }
@@ -1347,9 +1406,9 @@ impl LevainEngine {
         let mut zones = [None; MAX_MIC_POSITIONS];
         let mut round_robin_advances = false;
         for (mic, zone) in zones[..mics].iter_mut().enumerate() {
-            let candidates = self
-                .zone_map
-                .lookup(articulation, mic as MicId, note, velocity);
+            let candidates =
+                self.zone_map
+                    .lookup_note_on(articulation, mic as MicId, note, velocity);
             let candidates = &candidates[..candidates.len().min(MAX_ROUND_ROBIN_CANDIDATES)];
             round_robin_advances |= candidates.len() > 1;
             *zone = self
@@ -1368,69 +1427,161 @@ impl LevainEngine {
     // Audio processing
     // -----------------------------------------------------------------------
 
-    /// Process a block of audio. Fills left and right buffers.
+    /// Render one block through the existing native and unsegmented WASM cadence.
     pub fn process_block(&mut self, left: &mut [f32], right: &mut [f32], _midi: &[u8]) {
-        let len = left.len().min(right.len());
+        let frames = left.len().min(right.len());
+        self.advance_render_clock(frames);
+        let quantum = self.prepare_quantum(frames, 0);
+        self.render_samples(
+            left,
+            right,
+            self.expression.current_expression_gain(),
+            quantum.fallback_active,
+        );
+    }
 
-        // Update counters.
-        self.legato.advance(len);
-        self.release_tracker.advance(len);
-        self.elapsed_samples = self.elapsed_samples.wrapping_add(len as u64);
+    pub(super) fn begin_render_quantum(&mut self, frames: usize) -> bool {
+        if frames == 0 || self.render_quantum.remaining != 0 {
+            return false;
+        }
+        self.render_quantum = RenderQuantum {
+            remaining: frames,
+            ..RenderQuantum::default()
+        };
+        true
+    }
 
-        // Fire any staggered pedal releases whose delay has elapsed this
-        // block (audit F14). Swap-remove so clearing an entry doesn't skip
-        // the one that takes its place.
-        let mut staggered_idx = 0;
-        while staggered_idx < self.pending_staggered_count {
-            let (note, cc1, remaining) = self.pending_staggered_releases[staggered_idx];
-            if remaining as usize <= len {
-                self.fire_deferred_release(note, cc1);
+    pub(super) fn process_render_span(&mut self, left: &mut [f32], right: &mut [f32]) -> bool {
+        let frames = left.len().min(right.len());
+        let remaining = self.render_quantum.remaining;
+        if frames == 0 || frames > remaining {
+            return false;
+        }
+
+        if self.render_quantum.prepared {
+            if self.render_quantum.pending_pedal_releases {
+                self.advance_pedal_releases(0, remaining);
+                self.render_quantum.pending_pedal_releases = false;
+            }
+            self.update_interior_controls();
+        } else {
+            self.render_quantum = self.prepare_quantum(remaining, remaining);
+        }
+
+        self.render_samples(
+            left,
+            right,
+            self.expression.current_expression_gain(),
+            self.render_quantum.fallback_active,
+        );
+        self.advance_render_clock(frames);
+        self.render_quantum.remaining -= frames;
+        if self.render_quantum.remaining == 0 {
+            self.render_quantum.prepared = false;
+        }
+        true
+    }
+
+    fn prepare_quantum(&mut self, frames: usize, release_lookahead: usize) -> RenderQuantum {
+        self.advance_pedal_releases(frames, release_lookahead);
+        let cc1_start = self.expression.crossfader.current_cc1();
+        let quantum = RenderQuantum {
+            remaining: frames,
+            prepared: true,
+            cc1_start,
+            cc11_start: self.expression.cc11_gain.current,
+            cc1_target: self.expression.crossfader.cc1_target(),
+            cc11_value: self.expression.cc11,
+            realism_cc1: cc1_start,
+            vibrato: self.vibrato_settings(),
+            fallback_active: self.fallback.active_count() > 0,
+            pending_pedal_releases: false,
+        };
+        self.expression.cc11_gain.tick();
+        self.update_realism_expression(quantum.realism_cc1);
+        for voice in &mut self.voice_pool.voices {
+            voice.project_vibrato(quantum.vibrato, frames, self.sample_rate);
+        }
+        self.update_dynamic_layer_gains();
+        quantum
+    }
+
+    fn update_interior_controls(&mut self) {
+        let cc1_target = self.expression.crossfader.cc1_target();
+        let cc1_changed = cc1_target != self.render_quantum.cc1_target;
+        let cc11_changed = self.expression.cc11 != self.render_quantum.cc11_value;
+        // A target that changes within the quantum replaces that quantum's
+        // one smoothing step. Unrelated event spans add no smoothing steps.
+        if cc1_changed {
+            self.render_quantum.cc1_target = cc1_target;
+            self.expression
+                .crossfader
+                .reset_cc1_step(self.render_quantum.cc1_start);
+            self.update_dynamic_layer_gains();
+            self.render_quantum.realism_cc1 = self.expression.crossfader.current_cc1();
+        }
+        if cc11_changed {
+            self.render_quantum.cc11_value = self.expression.cc11;
+            self.expression.cc11_gain.current = self.render_quantum.cc11_start;
+            self.expression.cc11_gain.tick();
+        }
+        if cc1_changed || cc11_changed {
+            self.update_realism_expression(self.render_quantum.realism_cc1);
+        }
+
+        let vibrato = self.vibrato_settings();
+        if self.render_quantum.vibrato != vibrato {
+            for voice in &mut self.voice_pool.voices {
+                voice.reproject_vibrato(vibrato, self.render_quantum.remaining);
+            }
+            self.render_quantum.vibrato = vibrato;
+        }
+    }
+
+    fn advance_render_clock(&mut self, frames: usize) {
+        self.legato.advance(frames);
+        self.release_tracker.advance(frames);
+        self.elapsed_samples = self.elapsed_samples.wrapping_add(frames as u64);
+    }
+
+    fn advance_pedal_releases(&mut self, frames: usize, release_lookahead: usize) {
+        // The existing pedal law fires a stagger at the head of the quantum
+        // whose end reaches it. It measures release-layer gain at that end.
+        let mut index = 0;
+        while index < self.pending_staggered_count {
+            let (note, cc1, remaining) = self.pending_staggered_releases[index];
+            if remaining as usize <= frames {
+                self.fire_deferred_release(note, cc1, release_lookahead);
                 self.pending_staggered_count -= 1;
-                self.pending_staggered_releases[staggered_idx] =
+                self.pending_staggered_releases[index] =
                     self.pending_staggered_releases[self.pending_staggered_count];
             } else {
-                self.pending_staggered_releases[staggered_idx].2 = remaining - len as u32;
-                staggered_idx += 1;
+                self.pending_staggered_releases[index].2 = remaining - frames as u32;
+                index += 1;
             }
         }
+    }
 
-        // Get expression gain for this block.
-        let expr_gain = self.expression.expression_gain();
+    fn vibrato_settings(&self) -> VibratoSettings {
+        VibratoSettings {
+            depth_cents: self.expression.vibrato.depth_cents(),
+            rate_hz: self.expression.vibrato.rate_hz(),
+            onset_delay: self.expression.vibrato.onset_delay,
+        }
+    }
 
-        // Push current expression state into the realism layer once per block
-        // — bow noise scales with CC1, breath noise with CC11.
-        let cc1 = self.expression.crossfader.current_cc1();
+    fn update_realism_expression(&mut self, cc1: f32) {
         let cc11 = self.expression.cc11 as f32 / 127.0;
-        for realism in self.realism.iter_mut() {
+        for realism in &mut self.realism {
             realism.update_expression(cc1, cc11);
         }
+    }
 
-        // Advance per-voice vibrato by one block. Each voice keeps its own
-        // phase and rate-scale (set at trigger time from humanization), so
-        // a section sounds like decorrelated players rather than one
-        // chorused player (spec §4.2).
-        let vibrato_depth = self.expression.vibrato.depth_cents();
-        let vibrato_rate = self.expression.vibrato.rate_hz();
-        let vibrato_onset = self.expression.vibrato.onset_delay;
-        for voice in self.voice_pool.voices.iter_mut() {
-            voice.update_vibrato_block(
-                vibrato_depth,
-                vibrato_rate,
-                vibrato_onset,
-                self.sample_rate,
-                len,
-            );
-        }
-
-        // Get dynamic layer gains.
+    fn update_dynamic_layer_gains(&mut self) {
         self.expression
             .crossfader
             .get_layer_gains(&mut self.layer_gains);
-
-        // CC1 mod-wheel dynamic-layer crossfade (audit F6): push this
-        // block's gains into every voice that has a second, velocity-
-        // adjacent zone attached by `attach_dynamic_layer`.
-        for voice in self.voice_pool.voices.iter_mut() {
+        for voice in &mut self.voice_pool.voices {
             if voice.layer_active {
                 voice.update_dynamic_layer_gains(
                     self.layer_gains[voice.dynamic_layer_primary_idx],
@@ -1438,7 +1589,34 @@ impl LevainEngine {
                 );
             }
         }
+    }
 
+    fn prepare_interior_voice(&mut self, index: usize) {
+        if !self.render_quantum.prepared {
+            return;
+        }
+        let voice = &mut self.voice_pool.voices[index];
+        voice.project_vibrato(
+            self.render_quantum.vibrato,
+            self.render_quantum.remaining,
+            self.sample_rate,
+        );
+        if voice.layer_active {
+            voice.update_dynamic_layer_gains(
+                self.layer_gains[voice.dynamic_layer_primary_idx],
+                self.layer_gains[voice.dynamic_layer_secondary_idx],
+            );
+        }
+    }
+
+    fn render_samples(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        expr_gain: f32,
+        fallback_active: bool,
+    ) {
+        let len = left.len().min(right.len());
         let mics = self.loaded_mics();
         // The fallback stands in for the sample content a load in flight will
         // bring, so it rides the first enabled position — the path the
@@ -1448,7 +1626,6 @@ impl LevainEngine {
         let fallback_mic = (0..mics)
             .find(|&mic| self.mic_mixer.is_enabled(mic))
             .unwrap_or(0);
-        let fallback_active = self.fallback.active_count() > 0;
         for i in 0..len {
             let mut mic_sums = [0.0_f32; MAX_MIC_POSITIONS];
 
@@ -1521,8 +1698,10 @@ impl LevainEngine {
     /// uses and plays them at
     /// `release_vol`, narrowed to this note's own current articulation and
     /// trigger velocity so the release layer matches what was sounding.
-    fn trigger_release_if_available(&mut self, note: u8, cc1: f32) {
-        let (should_trigger, release_vol) = self.release_tracker.note_off(note, cc1);
+    fn trigger_release_if_available(&mut self, note: u8, cc1: f32, lookahead: usize) {
+        let (should_trigger, release_vol) = self
+            .release_tracker
+            .note_off_with_lookahead(note, cc1, lookahead);
         if !should_trigger {
             return;
         }
@@ -1552,6 +1731,7 @@ impl LevainEngine {
         // must not be addressable by per-note (MPE) expression or bent by a
         // later legato transition at the same pitch.
         voice.held = false;
+        self.prepare_interior_voice(voice_idx);
     }
 
     /// Every loaded mic position's release-trigger zone for a note: the first
@@ -1579,11 +1759,12 @@ impl LevainEngine {
     /// Run the note-off steps a pedal release defers, once fired — either
     /// immediately (zero stagger) or from `process_block` once a staggered
     /// entry's delay elapses (audit F14).
-    fn fire_deferred_release(&mut self, note: u8, cc1: f32) {
+    fn fire_deferred_release(&mut self, note: u8, cc1: f32, lookahead: usize) {
         self.auto_divisi.note_off(note);
+        self.fallback.note_off(note);
         self.voice_pool.release_note(note);
         self.legato.note_off(note);
-        self.trigger_release_if_available(note, cc1);
+        self.trigger_release_if_available(note, cc1, lookahead);
     }
 
     /// Look up velocity-adjacent zones for the CC1 dynamic-layer crossfade
@@ -1625,6 +1806,15 @@ impl LevainEngine {
                 let Some(primary_zone) = primary.zone(mic) else {
                     continue;
                 };
+                // A borrowed attack has no authored layer at this velocity; another
+                // take in its borrowed band must not become a CC1 blend.
+                if self
+                    .zone_map
+                    .lookup(articulation, mic as MicId, note, velocity)
+                    .is_empty()
+                {
+                    continue;
+                }
                 *layer = self
                     .zone_map
                     .lookup(articulation, mic as MicId, note, representative_velocity)
@@ -2740,6 +2930,27 @@ mod tests {
         );
     }
 
+    #[test]
+    fn borrowed_round_robin_primary_does_not_become_a_cc1_layer() {
+        let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+        let mut first = wide_zone(0, 0, VelRange { lo: 64, hi: 127 }, false);
+        first.rr_len = 2;
+        let mut second = wide_zone(1, 0, VelRange { lo: 64, hi: 127 }, false);
+        second.rr_pos = 1;
+        second.rr_len = 2;
+        engine.add_zone(first);
+        engine.add_zone(second);
+        engine
+            .build_zone_map_with_velocity_fallback(1, 1, true)
+            .unwrap();
+        for _ in 0..2 {
+            let primary = engine.resolve_note_zones(0, 60, 32).unwrap();
+            assert!(engine
+                .find_adjacent_layer_zones(0, 60, &primary, 32)
+                .is_none());
+        }
+    }
+
     /// F7 — a true-legato transition triggered the sustain zone and then
     /// crossfaded it against itself (`start_crossfade(&zone, ...)` with the
     /// same `zone` just triggered), so a recorded transition sample could
@@ -3404,6 +3615,95 @@ mod tests {
         );
     }
 
+    #[test]
+    fn fallback_sustain_deferred_note_off_releases_on_every_nonzero_to_zero_edge() {
+        for seq in [&[127_u8, 0][..], &[127_u8, 63, 0][..]] {
+            let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+            engine.clear_zones();
+            engine.handle_cc(64, seq[0]);
+            engine.note_on(60, 100);
+            render(&mut engine, 1);
+            engine.note_off(60);
+            render(&mut engine, 1);
+
+            for &value in &seq[1..seq.len() - 1] {
+                engine.handle_cc(64, value);
+                render(&mut engine, 1);
+            }
+
+            assert!(
+                engine.fallback.has_started_note(60),
+                "fallback note 60 must remain held before CC64=0 for sequence {seq:?}"
+            );
+            assert!(
+                engine.active_voice_count() > 0,
+                "fallback voice must remain active before CC64=0 for sequence {seq:?}"
+            );
+
+            engine.handle_cc(64, 0);
+            let tail = render(&mut engine, 1600);
+            let final_block = &tail[tail.len() - 128..];
+            assert!(
+                !engine.fallback.has_started_note(60),
+                "fallback note 60 must release after CC64=0 for sequence {seq:?}"
+            );
+            assert_eq!(
+                engine.active_voice_count(),
+                0,
+                "fallback voices must drain to zero after CC64=0 for sequence {seq:?}"
+            );
+            assert_eq!(
+                peak(final_block),
+                0.0,
+                "final block must be silent after fallback release for sequence {seq:?}"
+            );
+        }
+
+        // Multi-note staggered pedal release with intermediate partial pedal step.
+        let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+        engine.clear_zones();
+        engine.handle_cc(64, 127);
+        engine.note_on(60, 100);
+        engine.note_on(64, 100);
+        render(&mut engine, 1);
+        engine.note_off(60);
+        engine.note_off(64);
+        render(&mut engine, 1);
+        engine.handle_cc(64, 63);
+        render(&mut engine, 1);
+
+        assert!(
+            engine.fallback.has_started_note(60) && engine.fallback.has_started_note(64),
+            "both fallback notes must remain held before CC64=0"
+        );
+        assert!(
+            engine.active_voice_count() > 0,
+            "fallback voices must remain active before CC64=0"
+        );
+
+        engine.handle_cc(64, 0);
+        let tail = render(&mut engine, 1600);
+        let final_block = &tail[tail.len() - 128..];
+        assert!(
+            !engine.fallback.has_started_note(60),
+            "first staggered fallback note 60 must release after CC64=0"
+        );
+        assert!(
+            !engine.fallback.has_started_note(64),
+            "staggered fallback note 64 must release after CC64=0"
+        );
+        assert_eq!(
+            engine.active_voice_count(),
+            0,
+            "all staggered fallback voices must drain to zero after CC64=0"
+        );
+        assert_eq!(
+            peak(final_block),
+            0.0,
+            "final block must be silent after staggered fallback release"
+        );
+    }
+
     // ── #1848: modelled release and crossfade legato, for banks that ship
     //    no recorded release or interval samples ──────────────────────────
 
@@ -3932,7 +4232,7 @@ mod tests {
     }
 
     #[test]
-    fn queued_legato_replacements_preserve_legacy_voicing_and_member_channel_ownership() {
+    fn queued_legato_replacements_keep_one_voice_and_member_channel_ownership() {
         for recorded_transition in [false, true] {
             let mut reference = ensemble_legato_engine(recorded_transition, LoopMode::Forward);
             reference.note_on_with_channel(64, 100, 4);
@@ -3942,20 +4242,22 @@ mod tests {
             engine.note_on_with_channel(60, 100, 2);
             engine.note_on_with_channel(62, 100, 3);
             engine.note_on_with_channel(64, 100, 4);
-            // Legato records its allocation candidate even when a slur reuses
-            // the source, so the third note retains the existing divisi voice.
-            assert_eq!(engine.active_voice_count(), 2);
+            // Each queued replacement rebinds its held slot to the active
+            // voice, so the third note replaces the second on that same voice.
+            assert_eq!(engine.active_voice_count(), 1);
             assert_eq!(active_voices_at(&engine, 60), vec![]);
-            assert_eq!(active_voices_at(&engine, 62), vec![(3, true, 0.0)]);
+            assert_eq!(active_voices_at(&engine, 62), vec![]);
             assert_eq!(active_voices_at(&engine, 64), vec![(4, true, 0.0)]);
-            engine.note_expression(62, 2, -12.0, 0.0, 0.0);
-            engine.note_expression(62, 3, 12.0, 0.0, 0.0);
-            assert_eq!(active_voices_at(&engine, 62), vec![(3, true, 12.0)]);
             engine.note_off_on_channel(60, 2);
-            assert_eq!(engine.active_voice_count(), 2);
+            assert_eq!(engine.active_voice_count(), 1);
             engine.note_off_on_channel(62, 3);
             assert_eq!(engine.active_voice_count(), 1);
             assert_eq!(render(&mut engine, 8), expected);
+            engine.note_expression(64, 2, -12.0, 0.0, 0.0);
+            engine.note_expression(64, 3, -6.0, 0.0, 0.0);
+            assert_eq!(active_voices_at(&engine, 64), vec![(4, true, 0.0)]);
+            engine.note_expression(64, 4, 12.0, 0.0, 0.0);
+            assert_eq!(active_voices_at(&engine, 64), vec![(4, true, 12.0)]);
         }
     }
 
@@ -4062,15 +4364,15 @@ mod tests {
     }
 
     #[test]
-    fn seeded_humanized_queued_notes_keep_the_shipped_thirty_two_voice_workload() {
+    fn seeded_humanized_queued_notes_keep_one_continuous_legato_voice() {
         let mut engine = engine_with_sawtooth_zone_voices(64);
         engine.set_instrument("violin-1");
         for index in 0..64 {
             engine.note_on((21 + index * 87 / 64) as u8, 100);
         }
-        assert_eq!(engine.active_voice_count(), 32);
+        assert_eq!(engine.active_voice_count(), 1);
         render(&mut engine, 128);
-        assert_eq!(engine.active_voice_count(), 32);
+        assert_eq!(engine.active_voice_count(), 1);
     }
 
     #[test]
@@ -4124,6 +4426,34 @@ mod tests {
                  recorded transition: {recorded_transition}"
             );
         }
+    }
+
+    #[test]
+    fn an_unheard_replacement_still_owns_the_next_synthetic_glide() {
+        let mut engine = ensemble_legato_engine(false, LoopMode::Forward);
+        engine.set_param("attack_spread", 3.23);
+        assert_eq!(
+            engine.ensemble_timing.onset_delay_samples(67, SAMPLE_RATE),
+            128
+        );
+        engine.note_on(67, 100);
+        assert!(render(&mut engine, 1).iter().all(|sample| *sample == 0.0));
+        engine.note_on(69, 100);
+        assert_eq!(engine.active_voice_count(), 1);
+        assert!(render(&mut engine, 8)
+            .iter()
+            .any(|sample| sample.abs() > 1e-6));
+
+        engine.note_on(71, 100);
+
+        assert_eq!(
+            engine.active_voice_count(),
+            1,
+            "the third note must follow the replacement voice that actually sounded"
+        );
+        assert!(render(&mut engine, 8)
+            .iter()
+            .any(|sample| sample.abs() > 1e-6));
     }
 
     #[test]

@@ -1,5 +1,5 @@
 export const BPM = 132;
-export const TOTAL_BEATS = 320;
+export const TOTAL_BEATS = 448;
 export const BEATS_PER_BAR = 4;
 export const SEQUENCE_STEP = 0.25;
 export const FINAL_TWO_BARS_START = TOTAL_BEATS - 2 * BEATS_PER_BAR;
@@ -12,7 +12,8 @@ export const SECTION = {
     breakdown: 128,
     ignition: 160,
     final: 176,
-    outro: 272,
+    redline: 272,
+    outro: 352,
     end: TOTAL_BEATS,
 } as const;
 

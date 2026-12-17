@@ -28,18 +28,22 @@ import {
     originAnswers,
 } from './e2eServerIdentity.ts';
 import { spawnCapture } from './githubAppIdentity.ts';
-import { sameCheckoutRoot } from './guardRecoveryProof.ts';
-import { assertCurrentCheckoutModulesBelongToCheckout } from './pnpmModulesPreflight.ts';
 import {
     GUARD_FAILURES_DIR,
-    canonicalPath,
-    containsPath,
     guardFailureReceiptPath,
     isGuardFailureReason,
-    parseGuardFailureReceipt,
-    readGuardFailureReceipt,
+    sameReceiptSnapshot,
+    readReceiptSnapshot,
+    writeGuardFailureReceipt,
+    clearGuardFailureReceiptIfUnchanged,
     type GuardFailureReceipt,
-} from './prContract.ts';
+    type GuardOriginalEvidence,
+    type GuardReceiptSnapshot,
+    type ClearGuardFailureReceiptPorts,
+} from './guardFailureReceipt.ts';
+import { sameCheckoutRoot } from './guardRecoveryProof.ts';
+import { assertCurrentCheckoutModulesBelongToCheckout } from './pnpmModulesPreflight.ts';
+import { canonicalPath, containsPath, readGuardFailureReceipt } from './prContract.ts';
 import { captureProcessGroupOfPid, captureProcessGroupSnapshot } from './processSnapshot.ts';
 import {
     darwinExternalBorrowers,
@@ -88,6 +92,18 @@ import {
 } from './resourceGuardStorageProcessProof.ts';
 
 export { readGuardFailureReceipt };
+export {
+    clearGuardFailureReceipt,
+    clearGuardFailureReceiptIfUnchanged,
+    writeGuardFailureReceipt,
+    type ClearGuardFailureReceiptPorts,
+    type ClearGuardFailureReceiptResult,
+    type WriteGuardFailureReceiptPorts,
+} from './guardFailureReceipt.ts';
+
+function errorMessage(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
+}
 
 export const RESOURCE_SESSION_ENV = 'SOURDAW_RESOURCE_SESSION';
 export const RESOURCE_ROOT_ENV = 'SOURDAW_RESOURCE_ROOT';
@@ -152,6 +168,7 @@ export type GuardedCommandResult = {
     // released: nothing ran and nothing leaked, so the refusal is not a lane-stopping guard failure.
     // Held storage is a leak and keeps its receipt.
     refusedBeforeStart?: true;
+    cleanupEvidence?: Omit<GuardOriginalEvidence, 'reason'>;
 };
 
 type GuardedCommandInput = {
@@ -207,7 +224,7 @@ const measuredScriptBudgets = new Map<string, number>([
     ['test:command-schema', 2 * 1024 ** 3],
     // A guarded pnpm typecheck peaked at 4101 MiB under the guard.
     ['typecheck', 4864 * 1024 ** 2],
-    // A guarded pnpm typecheck:test (tsc -p tsconfig.test.json) peaked at 7966 MiB.
+    // A guarded pnpm typecheck:test peaked at 7966 MiB.
     ['typecheck:test', 9216 * 1024 ** 2],
     // A single-worker targeted browser diagnostic peaked at 7034 MiB under the guard.
     ['test:e2e', 8 * 1024 ** 3],
@@ -2038,6 +2055,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
             peakRssBytes: 0,
             maxRssBytes,
             durationMs: 0,
+            cleanupEvidence: { phase: 'unavailable', run: null, process: 'not-started', storage: 'unavailable' },
         };
     }
     if (processTable() === undefined) {
@@ -2053,6 +2071,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
             peakRssBytes: 0,
             maxRssBytes,
             durationMs: 0,
+            cleanupEvidence: { phase: 'unavailable', run: null, process: 'not-started', storage: 'unavailable' },
         };
     }
     // The last census verdict and its diagnostics, kept per sessionState call so the final release
@@ -2086,6 +2105,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
             ...input.storageHost,
         }
     );
+    let evidenceVerdict: 'alive' | 'dead' | 'unknown' | undefined;
     const censusSessionState = storagePorts.sessionState;
     // localReleaseAllowed reads ports.sessionState at call time, so replacing it observes both paths.
     storagePorts.sessionState = (...args) => {
@@ -2097,6 +2117,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         if (owner.token !== processToken) {
             return verdict;
         }
+        evidenceVerdict = verdict;
         const externalBorrowers = verdict === 'alive' && isDarwinExternalBorrowerProof(storageProof.reasons);
         if (externalBorrowers) {
             storageProof.externalBorrowerOwner = owner;
@@ -2126,6 +2147,22 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         }
         throw error;
     }
+    const cleanupEvidence = (processState: GuardOriginalEvidence['process']): Omit<GuardOriginalEvidence, 'reason'> => {
+        const evidence = storage.evidence();
+        const owner = evidence.owner;
+        let storageState: GuardOriginalEvidence['storage'] = 'unknown';
+        if (evidence.removed) {
+            storageState = 'removed';
+        } else if (evidenceVerdict === 'alive') {
+            storageState = 'held';
+        }
+        return {
+            phase: owner.phase,
+            run: { token: owner.token, supervisor: owner.owner, directoryIdentity: owner.directoryIdentity },
+            process: processState,
+            storage: storageState,
+        };
+    };
     const releaseBeforeSpawn = async (): Promise<boolean> => {
         const removed = await storage.release(true).catch(() => false);
         if (ownedSession) {
@@ -2150,6 +2187,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
             peakRssBytes: 0,
             maxRssBytes,
             durationMs: 0,
+            cleanupEvidence: cleanupEvidence('not-started'),
         };
     }
     const startedAt = Date.now();
@@ -2563,6 +2601,12 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         );
     }
     const tail = output.result();
+    let processState: GuardOriginalEvidence['process'] = 'unknown';
+    if (child.pid === undefined) {
+        processState = 'not-started';
+    } else if (treeExitProved) {
+        processState = 'exited';
+    }
     const guarded: GuardedCommandResult = {
         ...completion.result,
         signal: interruptedSignal ?? completion.result.signal,
@@ -2573,6 +2617,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         peakRssBytes,
         maxRssBytes,
         durationMs: Date.now() - startedAt,
+        cleanupEvidence: cleanupEvidence(processState),
     };
     if (!storageRemoved || (child.pid !== undefined && !treeExitProved)) {
         guarded.cleanupUnproved = true;
@@ -2680,178 +2725,18 @@ export function detectAuthorLane(
     };
 }
 
-export type WriteGuardFailureReceiptPorts = {
-    writeFileSync?: typeof writeFileSync;
-    renameSync?: typeof renameSync;
-};
-
-export function writeGuardFailureReceipt(
-    primaryRoot: string,
-    receipt: GuardFailureReceipt,
-    ports: WriteGuardFailureReceiptPorts = {}
-): void {
-    const dir = join(primaryRoot, GUARD_FAILURES_DIR);
-    mkdirSync(dir, { recursive: true });
-    const receiptPath = guardFailureReceiptPath(primaryRoot, receipt.lane);
-    const candidatePath = `${receiptPath}.candidate-${randomUUID()}`;
-    const write = ports.writeFileSync ?? writeFileSync;
-    const rename = ports.renameSync ?? renameSync;
-    write(candidatePath, `${JSON.stringify(receipt, null, 2)}\n`, 'utf8');
-    rename(candidatePath, receiptPath);
-}
-
-export function clearGuardFailureReceipt(primaryRoot: string, laneName: string): boolean {
-    const receiptPath = guardFailureReceiptPath(primaryRoot, laneName);
-    try {
-        rmSync(receiptPath);
-        return true;
-    } catch {
-        return false;
-    }
-}
-
-export type ClearGuardFailureReceiptPorts = {
-    renameSync?: typeof renameSync;
-    readFileSync?: typeof readFileSync;
-    rmSync?: typeof rmSync;
-    linkSync?: typeof linkSync;
-};
-
-export type ClearGuardFailureReceiptResult =
-    { status: 'cleared' } | { status: 'absent' } | { status: 'mismatch' } | { status: 'error'; message: string };
-
 function isFileSystemError(error: unknown, code: string): boolean {
     return typeof error === 'object' && error !== null && 'code' in error && error.code === code;
 }
 
-function errorMessage(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
-}
-
-function guardFailureReceiptsEqual(a: GuardFailureReceipt, b: GuardFailureReceipt): boolean {
-    return (
-        a.version === b.version &&
-        a.lane === b.lane &&
-        a.branch === b.branch &&
-        a.headSha === b.headSha &&
-        a.failedAt === b.failedAt &&
-        a.reason === b.reason &&
-        a.command === b.command &&
-        a.cwd === b.cwd &&
-        a.profile === b.profile &&
-        a.peakRssBytes === b.peakRssBytes &&
-        a.maxRssBytes === b.maxRssBytes &&
-        a.durationMs === b.durationMs &&
-        a.args.length === b.args.length &&
-        a.args.every((argument, index) => argument === b.args[index])
-    );
-}
-
-function readReceiptOrUndefined(path: string, read: typeof readFileSync): GuardFailureReceipt | undefined {
-    try {
-        return parseGuardFailureReceipt(read(path, 'utf8'), path);
-    } catch {
-        return undefined;
-    }
-}
-
-type RestoreClaimedReceiptResult =
-    { status: 'restored' } | { status: 'superseded' } | { status: 'error'; message: string };
-
-function restoreClaimedReceipt(
-    claimPath: string,
-    receiptPath: string,
-    link: typeof linkSync,
-    remove: typeof rmSync
-): RestoreClaimedReceiptResult {
-    try {
-        // linkSync refuses an existing target, so a receipt a concurrent writer installed at
-        // receiptPath after the claim is preserved rather than overwritten by the restore.
-        link(claimPath, receiptPath);
-    } catch (error) {
-        if (isFileSystemError(error, 'EEXIST')) {
-            try {
-                remove(claimPath);
-            } catch {
-                // A leftover claim file is harmless; the newer receipt at receiptPath is intact.
-            }
-            return { status: 'superseded' };
-        }
-        // Any other link failure must not fall back to an overwriting rename, which would destroy a
-        // receipt a concurrent writer installed at receiptPath during the restore. Leave the claim
-        // in place so its bytes stay recoverable and the lane receipt is untouched.
-        return { status: 'error', message: errorMessage(error) };
-    }
-    try {
-        remove(claimPath);
-    } catch {
-        // The receipt is restored through the hard link; a leftover claim file is harmless.
-    }
-    return { status: 'restored' };
-}
-
-export function clearGuardFailureReceiptIfUnchanged(
-    primaryRoot: string,
-    laneName: string,
-    expected: GuardFailureReceipt,
-    ports: ClearGuardFailureReceiptPorts = {}
-): ClearGuardFailureReceiptResult {
-    const receiptPath = guardFailureReceiptPath(primaryRoot, laneName);
-    const claimPath = `${receiptPath}.claim-${randomUUID()}`;
-    const rename = ports.renameSync ?? renameSync;
-    const read = ports.readFileSync ?? readFileSync;
-    const remove = ports.rmSync ?? rmSync;
-    const link = ports.linkSync ?? linkSync;
-
-    // Claim the receipt atomically before comparing: the rename detaches whatever is at the
-    // lane path in one operation, so a receipt a concurrent writer installs next lands at the
-    // now-vacant path and can never be the file we inspect and remove below.
-    try {
-        rename(receiptPath, claimPath);
-    } catch (error) {
-        if (isFileSystemError(error, 'ENOENT')) {
-            return { status: 'absent' };
-        }
-        return { status: 'error', message: errorMessage(error) };
-    }
-
-    const claimedReceipt = readReceiptOrUndefined(claimPath, read);
-
-    if (claimedReceipt !== undefined && guardFailureReceiptsEqual(claimedReceipt, expected)) {
-        try {
-            remove(claimPath);
-            return { status: 'cleared' };
-        } catch (error) {
-            const restored = restoreClaimedReceipt(claimPath, receiptPath, link, remove);
-            if (restored.status === 'error') {
-                return {
-                    status: 'error',
-                    message: `failed to clear the guard-failure receipt (${errorMessage(error)}) and could not restore the claim (${restored.message}); the claim remains at ${claimPath}`,
-                };
-            }
-            return { status: 'error', message: errorMessage(error) };
-        }
-    }
-
-    const restored = restoreClaimedReceipt(claimPath, receiptPath, link, remove);
-    if (restored.status === 'error') {
-        return {
-            status: 'error',
-            message: `could not restore the guard-failure receipt claim: ${restored.message}; the claim remains at ${claimPath}`,
-        };
-    }
-    return { status: 'mismatch' };
-}
-
 export type RecoverGuardFailureReceiptPorts = {
     readdirSync?: typeof readdirSync;
-    readFileSync?: typeof readFileSync;
     linkSync?: typeof linkSync;
     rmSync?: typeof rmSync;
 };
 
 type RecoveredGuardFailureReceipt = {
-    receipt: GuardFailureReceipt | undefined;
+    snapshot?: GuardReceiptSnapshot;
     adoptedFromClaimPath?: string;
 };
 
@@ -2883,18 +2768,17 @@ function readGuardFailureReceiptAdoptingOrphans(
     laneName: string,
     ports: RecoverGuardFailureReceiptPorts = {}
 ): RecoveredGuardFailureReceipt {
-    const canonical = readGuardFailureReceipt(primaryRoot, laneName);
+    const canonical = readReceiptSnapshot(guardFailureReceiptPath(primaryRoot, laneName));
     if (canonical !== undefined) {
-        return { receipt: canonical };
+        return { snapshot: canonical };
     }
 
     const list = ports.readdirSync ?? readdirSync;
-    const read = ports.readFileSync ?? readFileSync;
     const link = ports.linkSync ?? linkSync;
     const remove = ports.rmSync ?? rmSync;
     const claimPaths = listGuardFailureReceiptClaimPaths(join(primaryRoot, GUARD_FAILURES_DIR), laneName, list);
     if (claimPaths.length === 0) {
-        return { receipt: undefined };
+        return {};
     }
     if (claimPaths.length > 1) {
         throw new Error(
@@ -2907,8 +2791,14 @@ function readGuardFailureReceiptAdoptingOrphans(
     }
 
     let claimed: GuardFailureReceipt;
+    let claimedSnapshot: GuardReceiptSnapshot;
     try {
-        claimed = parseGuardFailureReceipt(read(claimPath, 'utf8'), claimPath);
+        const snapshot = readReceiptSnapshot(claimPath);
+        if (snapshot === undefined) {
+            throw new Error('claim disappeared');
+        }
+        claimedSnapshot = snapshot;
+        claimed = snapshot.receipt;
     } catch (error) {
         throw new Error(
             `orphaned guard-failure receipt claim for lane ${laneName} at ${claimPath} does not hold this lane's receipt (${errorMessage(error)}); refusing to drop or adopt it`,
@@ -2940,7 +2830,8 @@ function readGuardFailureReceiptAdoptingOrphans(
         } catch {
             // A leftover claim file is harmless while the canonical receipt is intact.
         }
-        return { receipt: readGuardFailureReceipt(primaryRoot, laneName) };
+        const snapshot = readReceiptSnapshot(receiptPath);
+        return { snapshot };
     }
     try {
         remove(claimPath);
@@ -2948,9 +2839,12 @@ function readGuardFailureReceiptAdoptingOrphans(
         // The canonical receipt holds the claimed bytes through the hard link; a leftover claim
         // file is harmless.
     }
-    return { receipt: readGuardFailureReceipt(primaryRoot, laneName), adoptedFromClaimPath: claimPath };
+    const snapshot = readReceiptSnapshot(receiptPath);
+    if (snapshot === undefined || !sameReceiptSnapshot(snapshot, claimedSnapshot)) {
+        throw new Error('adopted guard-failure receipt changed during inspection');
+    }
+    return { snapshot, adoptedFromClaimPath: claimPath };
 }
-
 type CliInput = {
     profile: ResourceProfile;
     explicitProfile: boolean;
@@ -3345,7 +3239,8 @@ export async function main(
                     `guard: restored an orphaned guard-failure receipt for lane ${lane.laneName} from ${recoveredReceipt.adoptedFromClaimPath}`
                 );
             }
-            const receipt = recoveredReceipt.receipt;
+            const snapshot = recoveredReceipt.snapshot;
+            const receipt = snapshot?.receipt;
             if (receipt === undefined) {
                 if (input.command !== '') {
                     throw new Error('explicit recovery proof requires an active guard-failure receipt');
@@ -3484,12 +3379,10 @@ export async function main(
                 isVerifiedE2eServerStop(result, observationResult);
             if (isCleanExit(result) || stoppedVerifiedE2eServer) {
                 emitGuardedResult(recoveryCommand, result, input.showOutput);
-                const cleared = clearGuardFailureReceiptIfUnchanged(
-                    lane.primaryRoot,
-                    lane.laneName,
-                    receipt,
-                    options.clearReceiptPorts
-                );
+                const cleared = clearGuardFailureReceiptIfUnchanged(lane.primaryRoot, lane.laneName, receipt, {
+                    ...options.clearReceiptPorts,
+                    snapshot,
+                });
                 if (cleared.status === 'cleared') {
                     log(`guard: recovery succeeded; guard-failure receipt cleared for lane ${lane.laneName}`);
                     return 0;
@@ -3537,8 +3430,10 @@ export async function main(
 
         const lane = detectLane(cwd);
         let existingReceipt: GuardFailureReceipt | undefined;
+        let existingSnapshot: GuardReceiptSnapshot | undefined;
         if (lane !== undefined) {
-            existingReceipt = readGuardFailureReceipt(lane.primaryRoot, lane.laneName);
+            existingSnapshot = readReceiptSnapshot(guardFailureReceiptPath(lane.primaryRoot, lane.laneName));
+            existingReceipt = existingSnapshot?.receipt;
             if (existingReceipt !== undefined && lane.headSha === existingReceipt.headSha) {
                 throw new Error(
                     `guard: refusing verification: active guard-failure receipt exists for lane ${lane.laneName} (${existingReceipt.reason} at ${existingReceipt.headSha.slice(0, 9)} during '${existingReceipt.command} ${existingReceipt.args.join(' ')}'). A timeout, RSS kill, or memory-monitor failure is a stop. Commit a relevant change or run 'pnpm guard --recover' before re-verifying.`
@@ -3569,7 +3464,7 @@ export async function main(
                         lane.primaryRoot,
                         lane.laneName,
                         existingReceipt,
-                        options.clearReceiptPorts
+                        { ...options.clearReceiptPorts, snapshot: existingSnapshot }
                     );
                     if (cleared.status === 'cleared') {
                         log(`guard: failure resolved by committed change ${lane.headSha.slice(0, 9)}; receipt cleared`);
@@ -3590,7 +3485,19 @@ export async function main(
                     }
                 }
             } else if (isGuardFailureReason(result.reason) && result.refusedBeforeStart !== true) {
-                writeGuardFailureReceipt(lane.primaryRoot, {
+                let original = existingReceipt?.original;
+                if (existingReceipt === undefined) {
+                    const evidence =
+                        result.cleanupEvidence ??
+                        ({
+                            phase: 'unavailable',
+                            run: null,
+                            process: 'unknown',
+                            storage: 'unavailable',
+                        } as const);
+                    original = { reason: result.reason, ...evidence };
+                }
+                const receipt: GuardFailureReceipt = {
                     version: 1,
                     lane: lane.laneName,
                     branch: lane.branch,
@@ -3605,7 +3512,11 @@ export async function main(
                     peakRssBytes: result.peakRssBytes,
                     maxRssBytes: result.maxRssBytes,
                     durationMs: result.durationMs,
-                });
+                };
+                if (original !== undefined) {
+                    receipt.original = original;
+                }
+                writeGuardFailureReceipt(lane.primaryRoot, receipt);
                 error(
                     `guard: recorded guard-failure receipt in ${GUARD_FAILURES_DIR}/${lane.laneName}.json; lane is stopped`
                 );

@@ -10,7 +10,7 @@ actions and real Automerge bytes (save, binary reload, fresh projections, hydrat
 beside every projection; a probe that mocks the owner, starts at epoch 0 or stays in memory observes none of these
 boundaries.
 
-Split out (a stance matching one carries that file, not this one): replay against foreign or replaced truth in
+Related defect classes: replay against foreign or replaced truth in
 `replay-authority.md`; Command entry, state oracles and regeneration footprints in
 `command-entry-and-state-oracles.md`; runtime-monitor companions in `session-lifecycle.md` and
 `input-monitoring-ownership.md`.
@@ -43,6 +43,9 @@ Split out (a stance matching one carries that file, not this one): replay agains
    encoding; stale prints stay excluded and the empty-clip all-buffer fallback stays. Owner mocks satisfy the live
    callable result contract (a void strip mock threw inside recovery, was caught, and the spec stayed green); read
    logged recovery failures before trusting a pass (`test-observation-scope.md` probe 6).
+   For derived renders, cold-reopen each project's own committed reference after another owner or an Undo branch
+   has rendered competing PCM. Compare the restored sound as well as the stored ID. The separating transitions and
+   mutation are in `asset-cache-publication.md` probe 7.
 3. **Admission accepts only what hydration keeps (#4987, #5064, #3354, #1425, #515).** Failure: a project file or
    saved history entry passes admission, then the owning hydrator or restore owner discards or mis-writes it,
    taking selected takes, comp regions or nested satellites with it. Probe the serialized candidate before any
@@ -144,7 +147,7 @@ Split out (a stance matching one carries that file, not this one): replay agains
    expected revision. Every restoration route, ownerless and private bypass included, against active project
    identity, canonical document contents and catalog selection.
 10. **Recovery and retry must preserve the running project, history and bound undo (#3338, #5595, #3356).**
-    Runs: CI; the reviewer reads the "Affected end-to-end" jobs on the head for the same-tab recovery cases, and
+    Read the "Affected end-to-end" jobs on the head for the same-tab recovery cases, and
     runs the branch-switch and retry-budget cases under the focused guard. Failure: recovery navigates, replaces, or
     restores outgoing undo onto a different document truth. Probe: failed branch switch whose durable recovery
     selects a third branch: final active document and undo history agree (exact rollback is the positive control).
@@ -153,7 +156,7 @@ Split out (a stance matching one carries that file, not this one): replay agains
     (`performance.timeOrigin` changed). Corrupt retry-budget storage fails closed with one budget across host and
     child; a late entry error to a dirty running project navigates and consumes nothing.
 11. **A saved parameter reaches the first visible control without optional engine registration (#5749; restore
-    paths from #109 and #4169).** Runs: CI; the reviewer reads the "Affected end-to-end" jobs on the head for the
+    paths from #109 and #4169).** Read the "Affected end-to-end" jobs on the head for the
     page-reopen case and runs the mounted-panel cases under the focused guard. Failure: a saved Proof scalar first
     appears at its default until optional engine registration hydrates the cache. Probe: save a non-default
     parameter, close the page, and reopen the explicitly saved snapshot in a fresh runtime before playback or
@@ -184,6 +187,27 @@ Split out (a stance matching one carries that file, not this one): replay agains
     reopening on the native carrier. Bypassing the mode write must fail
     `syncCrumbsNativeInstances.spec.ts`. The recorded #4306 acceptance covered graph attachment and
     playback presence. It left the saved mode's effect on the native output untested.
+
+    A saved custom 909 hat with empty `engineParams` inherited the previous kit's named open articulation (#8204).
+    Circuit-engine admission traces to `b2d0f61177e82dc5964753149386ff8207c8b103`, and #917 retained the missing
+    write in the shared projection. Historical review draws are unknown. On each of pad indices 2 and 3 at 48 kHz,
+    compare note 60 at velocity 100 on a fresh processor and on a processor that received the other kit on that
+    pad. Check both switch directions and control for explicit `open=0`, `open=1` and release. Keep the saved
+    omission through binary reopen. Check for one live and offline articulation write after the engine type,
+    the matching value in the native patch, and an unchanged base pad after a one-hit sound lock.
+    Removing the default write must fail the reused-pad PCM comparison in
+    `toasterProcessorShipped909Hat.spec.ts`.
+
+    - Saved Toaster A1 Kick step matrix and kit state stayed absent from the live `ToasterPanel` after
+      `applyImportedProjectData` until `audioDevice.loaded` fired (#7028; introducing PR `#937` / `7b2c76215c`,
+      historical private review draws unknown). `hydrateToasterKitFromProject` was only wired to
+      `audioDevice.loaded`, while `applyImportedProjectData` calls `resetToasterForProject` and defers audio-graph
+      creation until Play; existing tests called `registerToasterDevice` directly or stubbed
+      `resetModuleStoresToDefault`. Probe: import a multi-instance snapshot with baked pad clips into a fresh state
+      without `audioDevice.loaded`, mount the actual `ToasterPanel` before Play, and verify the saved step matrix,
+      independent second-instance state, post-import step edit persistence, and re-export round-trip; reverting
+      `ensureToasterDeviceFromProject` from `ToasterPanel` must fail the cold import-before-Play assertions in
+      `ToasterPanel.projectImportHydration.integration.spec.tsx`.
 
 12. **A cold reopen reopens the project's own original before any library or peer (#5778).** Failure: resolving a
     missing asset reads an authorized mapped library or asks a peer although the project already durably owns the

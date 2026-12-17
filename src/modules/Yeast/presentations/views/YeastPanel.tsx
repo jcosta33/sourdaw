@@ -37,19 +37,19 @@ import { sendYeastProcessorCommand } from '../../useCases/sendYeastProcessorComm
 import { KeyboardSplit } from '../components/KeyboardSplit';
 import { ProcessorParams } from '../components/ProcessorParams';
 import { StepPatternEditor } from '../components/StepPatternEditor';
-import { useYeastParamActions } from '../hooks/useYeastParamActions';
 import {
     dispatchAddYeastProcessor,
     dispatchRemoveYeastProcessor,
     dispatchReorderYeastProcessor,
     dispatchSetYeastProcessorBypass,
-} from '../rackActions';
+} from '../helpers/rackActions';
+import { useYeastParamActions } from '../hooks/useYeastParamActions';
 
 import { GrooveDropTarget } from './GrooveDropTarget';
 import { GrooveTemplateLifecycleControls } from './GrooveTemplateLifecycleControls';
 import { YeastPreviewSurface } from './YeastPreviewSurface';
 
-import type { YeastPreviewScope, YeastPreviewUnavailableReason } from '../YeastPreviewTypes';
+import type { YeastPreviewScope, YeastPreviewUnavailableReason } from '../helpers/previews/YeastPreviewTypes';
 
 const RACK_TASKS = ['Phrase', 'Rack', 'Notes'] as const;
 type RackTask = (typeof RACK_TASKS)[number];

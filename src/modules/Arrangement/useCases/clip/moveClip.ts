@@ -1,7 +1,7 @@
 import { shiftClipAutomation } from '#/modules/Automation/useCases';
 import { shiftLoopOriginEntry } from '#/utils/clipLoopOrigin';
 
-import { type Clip } from '../../models/Track';
+import { type Clip, type Track } from '../../models/Track';
 import { getTrackState } from '../../repositories/track/getTrackState';
 import { setTrackState } from '../../repositories/track/setTrackState';
 import { getTrackEligibility } from '../../stores/trackEligibility';
@@ -109,6 +109,20 @@ function insertedCrossTrackClips(clips: readonly Clip[], clip: Clip, index: numb
     return result;
 }
 
+function findMovableClip(tracks: readonly Track[], clipId: string) {
+    const sourceIndexes = new Set<number>();
+    let source: { clip: Clip; trackId: string } | undefined;
+    for (const [index, track] of tracks.entries()) {
+        const clip = track.clips.find((candidate) => candidate.id === clipId);
+        if (!clip || clip.locked) {
+            continue;
+        }
+        sourceIndexes.add(index);
+        source = { clip, trackId: track.id };
+    }
+    return source ? { ...source, sourceIndexes } : undefined;
+}
+
 function moveInsertionIndex(
     targetClips: readonly Clip[],
     clipId: string,
@@ -139,38 +153,12 @@ export function moveClip(
         return false;
     }
 
-    let movedClip: Clip | undefined;
-    let oldStartBeat: number | undefined;
-    let oldEndBeat: number | undefined;
-    let sourceTrackId: string | undefined;
-    const tracksWithoutClip = state.tracks.map((time) => {
-        const clip = time.clips.find((context) => context.id === clipId);
-        if (clip) {
-            if (clip.locked) {
-                return time;
-            }
-            oldStartBeat = clip.startBeat;
-            oldEndBeat = clip.endBeat;
-            sourceTrackId = time.id;
-            movedClip = {
-                ...clip,
-                trackId: targetTrackId,
-                startBeat,
-                endBeat: options?.historicalEndBeat ?? startBeat + (clip.endBeat - clip.startBeat),
-                // A drag changes the placement, never the content offset: the
-                // loop anchor rides the same delta or every move re-derives
-                // the loop window and the pass count from the new placement
-                // (#4988) — a one-loop-length drag would silence the clip.
-                ...shiftLoopOriginEntry(clip, startBeat - clip.startBeat),
-                ...relocateAudioSourceTimeFields(clip, startBeat - clip.startBeat),
-            };
-        }
-        return { ...time, clips: time.clips.filter((context) => context.id !== clipId) };
-    });
-
-    if (!movedClip || oldStartBeat === undefined || oldEndBeat === undefined || sourceTrackId === undefined) {
+    const source = findMovableClip(state.tracks, clipId);
+    if (!source) {
         return false;
     }
+    const { clip, trackId: sourceTrackId, sourceIndexes } = source;
+    const { startBeat: oldStartBeat, endBeat: oldEndBeat } = clip;
     // `acceptsClipUpdate` is true for bus/master/folder, but none of them
     // renders clip content: a clip moved there is never scheduled. The same
     // rule the timeline drop enforces, applied to every route through here —
@@ -185,7 +173,7 @@ export function moveClip(
     // retime of such a clip is not rejected pre-dispatch with its own host
     // named as an invalid destination.
     const sameHost = sourceTrackId === targetTrackId;
-    if (!sameHost && options?.historicalPlacement !== true && !isClipDropCompatible(movedClip.type, targetTrack.kind)) {
+    if (!sameHost && options?.historicalPlacement !== true && !isClipDropCompatible(clip.type, targetTrack.kind)) {
         return false;
     }
     if (isUnchangedPlacement(sourceTrackId, targetTrackId, oldStartBeat, oldEndBeat, startBeat, options)) {
@@ -197,20 +185,29 @@ export function moveClip(
         return false;
     }
 
-    const clipToMove = movedClip;
+    const clipToMove = {
+        ...clip,
+        trackId: targetTrackId,
+        startBeat,
+        endBeat: options?.historicalEndBeat ?? startBeat + (oldEndBeat - oldStartBeat),
+        // The loop anchor follows the placement delta so a move preserves the loop window (#4988).
+        ...shiftLoopOriginEntry(clip, startBeat - oldStartBeat),
+        ...relocateAudioSourceTimeFields(clip, startBeat - oldStartBeat),
+    };
     // Array order controls overlap drawing and edge hit testing. A retime
     // keeps its slot so the forward move and historical restore preserve it.
-    const tracks = (sameHost ? state.tracks : tracksWithoutClip).map((time) => {
-        if (time.id !== targetTrackId) {
-            return time;
+    const tracks = state.tracks.map((track, index) => {
+        const removeClip = !sameHost && sourceIndexes.has(index);
+        if (!removeClip && track.id !== targetTrackId) {
+            return track;
         }
-        let clips: Clip[];
+        let clips = removeClip ? track.clips.filter((clip) => clip.id !== clipId) : track.clips;
         if (sameHost) {
-            clips = time.clips.map((clip) => (clip.id === clipId ? clipToMove : clip));
-        } else {
-            clips = insertedCrossTrackClips(time.clips, clipToMove, insertionIndex);
+            clips = track.clips.map((clip) => (clip.id === clipId ? clipToMove : clip));
+        } else if (track.id === targetTrackId) {
+            clips = insertedCrossTrackClips(clips, clipToMove, insertionIndex);
         }
-        return { ...time, clips };
+        return { ...track, clips };
     });
     setTrackState({ ...state, tracks });
 

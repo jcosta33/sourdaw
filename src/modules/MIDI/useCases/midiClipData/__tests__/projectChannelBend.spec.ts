@@ -294,6 +294,240 @@ describe('projectChannelBend', () => {
         ]);
     });
 
+    it('marks a carry at the anchored loop restart and keeps the recorded coordinates and range', () => {
+        const points = projectChannelBend({
+            clips: [
+                {
+                    // The clip enters at content 3, rewinds to 2, then re-enters at content 3.
+                    clip: {
+                        startBeat: 1,
+                        endBeat: 6,
+                        loopOriginBeat: 0,
+                        midiOffsetBeats: 3,
+                        loopEnabled: true,
+                        loopLength: 2,
+                    },
+                    controlChanges: [...declareRange(0.5, 7), ...declareRange(2, 12)],
+                    pitchBends: [
+                        bend('before-loop', 1, 4096),
+                        bend('before-entry', 2.5, 2048),
+                        { ...bend('direct', 2, 1024, 2), channelScoped: true },
+                    ],
+                },
+            ],
+            frameAtBeat,
+            toBeat: 3.1,
+        });
+
+        expect(
+            points.map(({ frame, recordedBeat, value, rangeSemitones, replayedAtLoopRestart }) => [
+                frame,
+                recordedBeat,
+                value,
+                rangeSemitones,
+                replayedAtLoopRestart,
+            ])
+        ).toEqual([
+            [24_000, 0, 1024, 2, undefined],
+            [24_000, 0.5, 2048, 12, undefined],
+            [48_000, 1, 4096, 7, true],
+            [48_000, 2, 1024, 2, undefined],
+            [60_000, 2.5, 2048, 12, undefined],
+            [72_000, 2, 1024, 2, undefined],
+            [72_000, 2.5, 2048, 12, undefined],
+        ]);
+    });
+
+    it.each([
+        { phaseError: -1e-10, openingBeats: [1.9999999999, 2], restartBeats: [3.9999999999, 4] },
+        { phaseError: 1e-10, openingBeats: [2.0000000001], restartBeats: [4, 4.0000000001] },
+    ])(
+        'classifies carries when a trim sits $phaseError beats from the seam',
+        ({ phaseError, openingBeats, restartBeats }) => {
+            const startBeat = 2 + phaseError;
+            const points = projectChannelBend({
+                clips: [
+                    {
+                        clip: {
+                            startBeat,
+                            endBeat: startBeat + 4,
+                            loopOriginBeat: 0,
+                            midiOffsetBeats: startBeat + 2,
+                            loopEnabled: true,
+                            loopLength: 2,
+                        },
+                        controlChanges: [],
+                        pitchBends: [bend('before-loop', 1, 4096)],
+                    },
+                ],
+                frameAtBeat,
+            });
+
+            const opening = points.filter(({ frame }) => frame === 48_000);
+            const restart = points.filter(({ frame }) => frame === 96_000);
+            expect(opening.map(({ beat, replayedAtLoopRestart }) => [beat, replayedAtLoopRestart])).toEqual(
+                openingBeats.map((beat) => [beat, undefined])
+            );
+            expect(restart.map(({ beat, replayedAtLoopRestart }) => [beat, replayedAtLoopRestart])).toEqual(
+                restartBeats.map((beat) => [beat, true])
+            );
+        }
+    );
+
+    it('keeps a head pitch bend and suppresses earlier carry for a -1e-10 sub-tolerance trim', () => {
+        const startBeat = 2 - 1e-10;
+        const points = projectChannelBend({
+            clips: [
+                {
+                    clip: {
+                        startBeat,
+                        endBeat: startBeat + 4,
+                        loopOriginBeat: 0,
+                        midiOffsetBeats: startBeat + 2,
+                        loopEnabled: true,
+                        loopLength: 2,
+                    },
+                    controlChanges: [],
+                    pitchBends: [
+                        bend('before-loop', 1, 4096),
+                        bend('head', startBeat + 2, 2048),
+                        bend('wrapped', 2.05, -1024),
+                    ],
+                },
+            ],
+            frameAtBeat,
+        });
+
+        expect(points.filter(({ value }) => value === 2048).map(({ beat }) => beat)).toEqual([
+            1.9999999999, 3.9999999999,
+        ]);
+        expect(points.filter(({ value }) => value === 4096).map(({ beat }) => beat)).toEqual([2, 4]);
+        expect(points.filter(({ value }) => value === -1024).map(({ beat }) => beat)).toEqual([2.05, 4.05]);
+    });
+
+    it('places interior sub-SAME_BEAT_TOLERANCE pitch bends on both +1e-10 and -1e-10 trims without dropping them', () => {
+        const positiveTrimStart = 2 + 1e-10;
+        const positivePoints = projectChannelBend({
+            clips: [
+                {
+                    clip: {
+                        startBeat: positiveTrimStart,
+                        endBeat: positiveTrimStart + 4,
+                        loopOriginBeat: 0,
+                        midiOffsetBeats: positiveTrimStart + 2,
+                        loopEnabled: true,
+                        loopLength: 2,
+                    },
+                    controlChanges: [],
+                    pitchBends: [bend('interior', 2 + 5e-11, 2048)],
+                },
+            ],
+            frameAtBeat,
+        });
+        expect(positivePoints.filter((point) => point.beat === point.recordedBeat).map((point) => point.beat)).toEqual([
+            4.00000000005, 6.00000000005,
+        ]);
+
+        const negativeTrimStart = 2 - 1e-10;
+        const negativePoints = projectChannelBend({
+            clips: [
+                {
+                    clip: {
+                        startBeat: negativeTrimStart,
+                        endBeat: negativeTrimStart + 4,
+                        loopOriginBeat: 0,
+                        midiOffsetBeats: 0,
+                        loopEnabled: true,
+                        loopLength: 2,
+                    },
+                    controlChanges: [],
+                    pitchBends: [bend('interior', 5e-11, 2048)],
+                },
+            ],
+            frameAtBeat,
+        });
+        expect(negativePoints.map((point) => [point.beat, point.recordedBeat])).toEqual([
+            [1.99999999995, 1.99999999995],
+            [3.99999999995, 3.99999999995],
+        ]);
+
+        const anchoredBoundaryPoints = projectChannelBend({
+            clips: [
+                {
+                    clip: {
+                        startBeat: 0,
+                        endBeat: 4,
+                        loopOriginBeat: 0,
+                        midiOffsetBeats: 0,
+                        loopEnabled: true,
+                        loopLength: 2,
+                    },
+                    controlChanges: [],
+                    pitchBends: [bend('ceiling-tol', 1.9999999995, 2048)],
+                },
+            ],
+            frameAtBeat,
+        });
+        expect(anchoredBoundaryPoints).toEqual([]);
+
+        const positiveBoundaryPoints = projectChannelBend({
+            clips: [
+                {
+                    clip: {
+                        startBeat: positiveTrimStart,
+                        endBeat: positiveTrimStart + 4,
+                        loopOriginBeat: 0,
+                        midiOffsetBeats: positiveTrimStart + 2,
+                        loopEnabled: true,
+                        loopLength: 2,
+                    },
+                    controlChanges: [],
+                    pitchBends: [bend('ceiling-tol', 4 - 5e-10, 2048)],
+                },
+            ],
+            frameAtBeat,
+        });
+        expect(positiveBoundaryPoints).toEqual([]);
+
+        const negativeClosingPoints = projectChannelBend({
+            clips: [
+                {
+                    clip: {
+                        startBeat: negativeTrimStart,
+                        endBeat: negativeTrimStart + 4,
+                        loopOriginBeat: 0,
+                        midiOffsetBeats: negativeTrimStart + 2,
+                        loopEnabled: true,
+                        loopLength: 2,
+                    },
+                    controlChanges: [],
+                    pitchBends: [bend('closing-tol', 3.9999999995, 2048)],
+                },
+            ],
+            frameAtBeat,
+        });
+        expect(negativeClosingPoints.map((point) => point.beat)).toEqual([1.9999999999, 3.9999999999]);
+
+        const positiveClosingPoints = projectChannelBend({
+            clips: [
+                {
+                    clip: {
+                        startBeat: positiveTrimStart,
+                        endBeat: positiveTrimStart + 4,
+                        loopOriginBeat: 0,
+                        midiOffsetBeats: positiveTrimStart + 2,
+                        loopEnabled: true,
+                        loopLength: 2,
+                    },
+                    controlChanges: [],
+                    pitchBends: [bend('closing-tol', 2 + 1e-10 - 5e-13, 2048)],
+                },
+            ],
+            frameAtBeat,
+        });
+        expect(positiveClosingPoints.map((point) => point.beat)).toEqual([2.0000000001, 4.0000000001]);
+    });
+
     describe('the depth a move is read against', () => {
         const clip = { startBeat: 0, endBeat: 8 };
 
@@ -732,6 +966,88 @@ describe('projectChannelBend', () => {
 
             expect(heardAt(anchoredAtHead, lanes, 2.5, 0)).toBeUndefined();
             expect(onHead(cutHead(anchoredAtHead, 2.5, 2.5), lanes)).toEqual([]);
+        });
+
+        it('omits sub-noise trailing wrapped bend events at anchored loop clip ends', () => {
+            const decimalClip: Clip = {
+                startBeat: 0.35,
+                endBeat: 1.4,
+                loopOriginBeat: 0.7,
+                loopLength: 0.7,
+                midiOffsetBeats: 0,
+                loopEnabled: true,
+            };
+            const decimalPoints = projectChannelBend({
+                clips: [{ clip: decimalClip, controlChanges: [], pitchBends: [bend('wrapped', 0.35, 4096)] }],
+                frameAtBeat,
+            });
+            expect(decimalPoints.some((point) => Math.abs(point.beat - 1.4) < 1e-9)).toBe(false);
+            expect(decimalPoints.filter((point) => point.beat === point.recordedBeat).map((p) => p.beat)).toEqual([
+                0.7,
+            ]);
+
+            const thirdClip: Clip = {
+                startBeat: 0.1,
+                endBeat: 1,
+                loopOriginBeat: 1 / 3,
+                loopLength: 1 / 3,
+                midiOffsetBeats: 0,
+                loopEnabled: true,
+            };
+            const thirdPoints = projectChannelBend({
+                clips: [{ clip: thirdClip, controlChanges: [], pitchBends: [bend('wrapped', 1 / 3 - 0.1, 4096)] }],
+                frameAtBeat,
+            });
+            expect(thirdPoints.some((point) => Math.abs(point.beat - 1) < 1e-9)).toBe(false);
+            expect(thirdPoints.filter((point) => point.beat === point.recordedBeat).map((p) => p.beat)).toEqual([
+                1 / 3,
+                2 / 3,
+            ]);
+        });
+
+        it('keeps (1e-12, 1e-9] trailing loop passes for pitch bends on unanchored and headOnSeam clips', () => {
+            const unanchoredClip: Clip = {
+                startBeat: 0,
+                endBeat: 2 + 5e-10,
+                midiOffsetBeats: 0,
+                loopEnabled: true,
+                loopLength: 2,
+            };
+            const unanchoredPoints = projectChannelBend({
+                clips: [{ clip: unanchoredClip, controlChanges: [], pitchBends: [bend('head', 0, 2048)] }],
+                frameAtBeat,
+            });
+            expect(unanchoredPoints.map((point) => point.beat)).toEqual([0, 2]);
+
+            const headOnSeamClip: Clip = {
+                startBeat: 2 - 1e-10,
+                endBeat: 4 - 5e-11,
+                loopOriginBeat: 0,
+                midiOffsetBeats: 4 - 1e-10,
+                loopEnabled: true,
+                loopLength: 2,
+            };
+            const headOnSeamPoints = projectChannelBend({
+                clips: [{ clip: headOnSeamClip, controlChanges: [], pitchBends: [bend('head', 4 - 1e-10, 2048)] }],
+                frameAtBeat,
+            });
+            expect(headOnSeamPoints.map((point) => point.beat)).toEqual([2 - 1e-10, 4 - 1e-10]);
+        });
+
+        it('carries a pitch bend row inside a deep -1e-10 headOnSeam entry window onto the clip start and plays it visible', () => {
+            const clip: Clip = {
+                startBeat: 4 - 1e-10,
+                endBeat: 6 - 1e-10,
+                loopOriginBeat: 0,
+                midiOffsetBeats: 0,
+                loopEnabled: true,
+                loopLength: 2,
+            };
+            const points = projectChannelBend({
+                clips: [{ clip, controlChanges: [], pitchBends: [bend('bend-entry', -2 + 5e-11, 2048)] }],
+                frameAtBeat,
+            });
+            expect(points.map((point) => point.beat)).toEqual([4 - 1e-10, 4 - 1e-10 + 5e-11]);
         });
     });
 });

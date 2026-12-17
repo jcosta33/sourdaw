@@ -1,12 +1,10 @@
 # Standing probes: behavior and invariant defects
 
-The generic defect class a derived stance must specialize beyond, never a stance name to dispatch: the
-change does something other than what it claims, or breaks an invariant its callers, readers, replays
-or siblings rely on. A behavior-risk stance matching no more specific file carries this file; a stance
-with a more specific match never carries it in addition. Each probe names the failure mode, the input,
+A change does something other than what it claims, or breaks an invariant its callers, readers, replays
+or siblings rely on. Each probe names the failure mode, the input,
 state or mutation to run, and the check that must go red. Report the concrete break or none.
 
-Split out by defect class (a stance matching one carries that file, not this one): saved projects, saved history and
+Related defect classes: saved projects, saved history and
 imports in `project-integrity.md`; audio, MIDI, AudioParam timing and format laws in `audio-timing-format-laws.md`; AI
 action bridge, prompt segmentation and request authority in `ai-request-authority.md`; trusted scripts, delivery and
 shared Git publication in `trusted-script-delivery.md`.
@@ -48,7 +46,7 @@ shared Git publication in `trusted-script-delivery.md`.
    and producer at head and drive each through the new clause; the population, not the incident, bounds
    the sweep (#3112: promotion wrote `sourceRevision` for generic effects). Name the throw any empty
    catch around persistence hides and construct the input.
-5. **Witnesses outside the author's list.** Runs: CI; the reviewer reads the `Unit suite` and
+5. **Witnesses outside the author's list.** Read the `Unit suite` and
    `Affected end-to-end <id>` jobs that ran each named witness on the head, and the greps run from the fixed
    commit. A change to a durable record's contents or to a UI label,
    selector or layout has readers the author did not name. Grep `src/**/__tests__`, `tests/e2e/**` and

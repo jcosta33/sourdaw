@@ -675,6 +675,7 @@ function stackedDeliveryPort(finalSettings: MergeSettings, primaryRoot: string) 
     };
     const port = shellPort('jcosta33/sourdaw', shell, {
         primaryRoot,
+        reviewPolicy: () => ({ general: false, base: 'base' }),
         mergeCapture: (command, args) => {
             mergeCaptures.push({ command, args });
             return shell.capture(command, args);
@@ -8891,16 +8892,16 @@ describe('pull-request delivery', () => {
      * through the alias, never as a satisfying success.
      */
     it('merges an UNSTABLE head whose cancelled unit shard was retired by the raw template skip name', () => {
-        expect(gatingCheckNames.has('Validation / Unit suite 3/6')).toBe(true);
-        expect(gatingSkipAliases.get('Validation / Unit suite 3/6')).toBe(
-            'Validation / Unit suite ${{ matrix.shard }}/6'
+        expect(gatingCheckNames.has('Validation / Unit suite 8/8')).toBe(true);
+        expect(gatingSkipAliases.get('Validation / Unit suite 8/8')).toBe(
+            'Validation / Unit suite ${{ matrix.shard }}/8'
         );
         const { port, calls } = fakePort({
             primary: [pullRequest({ mergeStateStatus: 'UNSTABLE' }), pullRequest({ mergeStateStatus: 'UNSTABLE' })],
             headCheckRuns: withGatedCoverage([
-                checkRun({ name: 'Validation / Unit suite 3/6', conclusion: 'CANCELLED', startedAt: PUSH_RUN_START }),
+                checkRun({ name: 'Validation / Unit suite 8/8', conclusion: 'CANCELLED', startedAt: PUSH_RUN_START }),
                 checkRun({
-                    name: 'Validation / Unit suite ${{ matrix.shard }}/6',
+                    name: 'Validation / Unit suite ${{ matrix.shard }}/8',
                     conclusion: 'SKIPPED',
                     startedAt: REVIEW_RUN_START,
                 }),
@@ -8922,9 +8923,9 @@ describe('pull-request delivery', () => {
         const { port, calls } = fakePort({
             primary: [pullRequest({ mergeStateStatus: 'UNSTABLE' })],
             headCheckRuns: [
-                checkRun({ name: 'Validation / Unit suite 3/6', conclusion: 'CANCELLED', startedAt: REVIEW_RUN_START }),
+                checkRun({ name: 'Validation / Unit suite 8/8', conclusion: 'CANCELLED', startedAt: REVIEW_RUN_START }),
                 checkRun({
-                    name: 'Validation / Unit suite ${{ matrix.shard }}/6',
+                    name: 'Validation / Unit suite ${{ matrix.shard }}/8',
                     conclusion: 'SKIPPED',
                     startedAt: PUSH_RUN_START,
                 }),
@@ -8940,7 +8941,7 @@ describe('pull-request delivery', () => {
         }
 
         expect(String(thrown)).toBe(
-            'Error: PR #42 merge state is UNSTABLE and check Validation / Unit suite 3/6 was cancelled and never succeeded on head'
+            'Error: PR #42 merge state is UNSTABLE and check Validation / Unit suite 8/8 was cancelled and never succeeded on head'
         );
         expect(calls).not.toContain('merge:42:head');
     });
@@ -13528,7 +13529,7 @@ describe('delivery shell boundary', () => {
                     },
                     run: () => undefined,
                 },
-                { primaryRoot }
+                { primaryRoot, reviewPolicy: () => ({ general: false, base: 'base' }) }
             );
 
             expect(() => deliverPullRequest(42, port)).toThrow(/delivery receipt authority could not be verified/i);
