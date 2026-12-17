@@ -18,7 +18,6 @@ operation command addSection 1 available
 operation command addSend 1 available
 operation command addSidechainRoute 1 available
 operation command addTrack 1 available
-operation command addYeastProcessor 1 available
 operation command applyGroove 1 available
 operation command armTrack 1 available
 operation command arpeggiate 1 available
@@ -66,13 +65,11 @@ operation command removeSend 1 available
 operation command removeShortMidiOverlaps 1 available
 operation command removeSidechainRoute 1 available
 operation command removeTrack 1 available
-operation command removeYeastProcessor 1 available
 operation command renameClip 1 available
 operation command renameSection 1 available
 operation command renameTrack 1 available
 operation command renderProjectSections 1 available
 operation command reorderTrack 1 available
-operation command reorderYeastProcessor 1 available
 operation command retrogradeNotes 1 available
 operation command reverseAutomation 1 available
 operation command scaleAllVelocities 1 available
@@ -111,9 +108,6 @@ operation command setTrackNotes 1 available
 operation command setTrackOutput 1 available
 operation command setTrackPan 1 available
 operation command setVcaGain 1 available
-operation command setYeastArpPattern 1 available
-operation command setYeastProcessorBypass 1 available
-operation command setYeastProcessorParam 1 available
 operation command slipClipContent 1 available
 operation command soloTrack 1 available
 operation command splitClip 1 available

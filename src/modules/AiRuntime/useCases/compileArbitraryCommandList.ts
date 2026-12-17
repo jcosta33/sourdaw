@@ -4,6 +4,7 @@ import {
     expandMidiTransform,
     getExecutableAppActionGroundingRules,
     getMidiTransformContract,
+    isProviderWithheldAppActionType,
 } from '#/modules/Command/useCases';
 
 import { type CreativeRequestAuthority } from '../models/CreativeInterpretation';
@@ -1287,6 +1288,9 @@ export function compileArbitraryCommandList(input: CommandListCompilationInput):
                 status: 'rejected',
                 reason: `Structured command ${item.name} is not an executable catalog command.`,
             };
+        }
+        if (isProviderWithheldAppActionType(item.name)) {
+            return { status: 'rejected', reason: `Structured command ${item.name} is withheld from agent proposals.` };
         }
         const dependsOn =
             item.dependsOn === undefined ? [] : parseIdList(item.dependsOn, 'Structured command dependencies');
