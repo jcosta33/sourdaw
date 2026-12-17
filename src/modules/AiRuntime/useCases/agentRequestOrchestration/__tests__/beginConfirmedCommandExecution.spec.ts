@@ -637,6 +637,7 @@ describe('beginConfirmedCommandExecution', () => {
                 protectTrackWith(action),
                 'The executable action batch targets protected IDs: track-protected.'
             );
+            expect(mocks.failPreflight).toHaveBeenCalledTimes(1);
         });
 
         it('refuses a multi-clip move that takes a clip off a protected track', async () => {
@@ -653,6 +654,7 @@ describe('beginConfirmedCommandExecution', () => {
                 protectTrackWith(action),
                 'The executable action batch targets protected IDs: track-protected.'
             );
+            expect(mocks.failPreflight).toHaveBeenCalledTimes(1);
         });
 
         it('admits a multi-clip move between unprotected tracks', () => {
@@ -686,6 +688,7 @@ describe('beginConfirmedCommandExecution', () => {
                 protectTrackWith(action),
                 'The executable action batch targets protected IDs: track-protected.'
             );
+            expect(mocks.failPreflight).toHaveBeenCalledTimes(1);
         });
 
         it('refuses an addDevice onto a protected track', async () => {
