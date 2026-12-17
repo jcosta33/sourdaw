@@ -20,8 +20,8 @@ import { configureAudioDeviceRuntimeSink } from '../../useCases/configureAudioDe
 import { configureOfflineMidiEventProjection } from '../../useCases/configureOfflineMidiEventProjection';
 import { configureOfflinePpqEndpointProjection } from '../../useCases/configureOfflinePpqEndpointProjection';
 import { configureOfflineYeastMidiProcessing } from '../../useCases/configureOfflineYeastMidiProcessing';
-import { renderOffline } from '../../useCases/renderOffline';
 import { renderTrackSubgraphOffline } from '../../useCases/offlineRender/renderTrackSubgraphOffline';
+import { renderOffline } from '../../useCases/renderOffline';
 import { builtinSynthVoice } from '../../useCases/scheduling/builtinSynthVoice';
 
 /**
