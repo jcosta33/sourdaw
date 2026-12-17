@@ -173,7 +173,7 @@ operation device-manifest faust-supersaw-unison descriptor-v1:521524c5 available
 operation device-manifest faust-tape-delay descriptor-v1:8a578bc0 available
 operation device-manifest faust-zita-rev1-reverb descriptor-v1:8fe5016c available
 operation device-manifest fermenter descriptor-v1:c7a69f07 available
-operation device-manifest gluten descriptor-v1:d40becfe available
+operation device-manifest gluten descriptor-v1:03cf88ff available
 operation device-manifest grand-boule descriptor-v1:893a5e52 available
 operation device-manifest grinder descriptor-v1:2772d80e available
 operation device-manifest knead descriptor-v1:f8e350da available

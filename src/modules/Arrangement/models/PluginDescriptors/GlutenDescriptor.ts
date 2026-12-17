@@ -119,7 +119,13 @@ const GLUTEN_DESCRIPTOR_DATA: PluginDescriptor = {
         legalSet: param.legalSet,
         unit: param.unit,
         scaling: param.scaling,
-        automatable: true,
+        automatable: param.id !== 'lookahead',
+        ...(param.id === 'lookahead'
+            ? {
+                  automationUnavailableReason:
+                      'Changing Gluten Lookahead changes its processing latency, and Sourdaw cannot align this automation yet.',
+              }
+            : {}),
         hasAutomation: false,
     })),
 };
