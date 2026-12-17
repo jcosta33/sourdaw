@@ -7,34 +7,7 @@ import { readFigureTimePhrases } from './readFigureTimePhrases';
 import { readUnreadFigures } from './readUnreadFigures';
 import { readWordedTimePhrases } from './readWordedTimePhrases';
 import { type RequestTimePhrase } from './requestTimePhrase';
-
-/**
- * The words that put what follows in a time position: "at bar 9", "for 2 bars", "until the end". "to", "in" and
- * "on" are left out on purpose, as are "named" and "called": they introduce names and targets ("rename it to
- * "Intro bar 1"", "in "Verse 2""), so a quoted label after one is a name its own command takes, never a time.
- */
-export const TIME_POSITION_PREPOSITIONS = [
-    'at',
-    'for',
-    'from',
-    'until',
-    'till',
-    'through',
-    'thru',
-    'after',
-    'before',
-    'during',
-    'since',
-    'by',
-    'within',
-    'over',
-    'around',
-] as const;
-
-const AFTER_TIME_PREPOSITION = new RegExp(
-    String.raw`(?<![\p{L}\p{N}])(?:${TIME_POSITION_PREPOSITIONS.join('|')})\s*$`,
-    'iu'
-);
+import { ENDS_AFTER_TIME_PREPOSITION_AND_PUNCTUATION } from './timePositionPrepositions';
 
 /** Whether a quoted label's content states a time or a figure, read alone as the request's text is. */
 function statesTimeOrFigure(content: string): boolean {
@@ -45,13 +18,15 @@ function statesTimeOrFigure(content: string): boolean {
 
 /**
  * Whether a quoted label is a stated time: its whole content is a repetition ("twice"), wherever it stands, or it
- * stands right after a time preposition and its content states a time or a figure.
+ * stands after a time preposition and its content states a time or a figure. Only a determiner or punctuation may
+ * stand between the preposition and the opening quote (`at the "bar 9"`, `at - "bar 9"`, `at ("bar 9")`).
  */
 function isQuotedTime(objectMasked: string, span: { start: number; end: number }): boolean {
     const content = objectMasked.slice(span.start + 1, span.end - 1);
     return (
         isRepetitionPhrase(content) ||
-        (AFTER_TIME_PREPOSITION.test(objectMasked.slice(0, span.start)) && statesTimeOrFigure(content))
+        (ENDS_AFTER_TIME_PREPOSITION_AND_PUNCTUATION.test(objectMasked.slice(0, span.start)) &&
+            statesTimeOrFigure(content))
     );
 }
 

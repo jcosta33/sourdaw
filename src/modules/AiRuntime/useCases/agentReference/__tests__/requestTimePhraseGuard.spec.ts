@@ -80,6 +80,7 @@ const context: ProjectContext = {
         ]),
         track('track-beats', 'Beats', 'audio', []),
         track('track-take-2', 'Take 2', 'audio', []),
+        track('track-bus-13', 'Bus 13', 'bus', []),
         track('master', 'Master', 'master', []),
     ],
     selectedTrackId: null,
@@ -383,6 +384,7 @@ function cannotHonourTime(phrase: string, label: string): string {
 }
 
 const MUTE_DRUMS: Call = { name: 'muteTrack', arguments: { trackId: 'track-drums', muted: true } };
+const SET_DRUMS_GAIN: Call = { name: 'setTrackGain', arguments: { trackId: 'track-drums', gainDb: -3 } };
 
 describe('a time phrase in the clause of a called command that declares no time phrases', () => {
     it.each([
@@ -402,13 +404,20 @@ describe('a time phrase in the clause of a called command that declares no time 
         [`${REMOVE} and mute the Drums at 13`, '13'],
         [`${REMOVE} and mute the Drums from 13`, '13'],
         [`${REMOVE} and mute the Drums from the third`, 'third'],
-    ])('refuses "%s", whose figure after a time preposition is no value of the other command, quoting "%s"', (prompt, phrase) => {
-        const result = ground([{ name: REMOVAL, arguments: REMOVAL_AT_BAR_NINE }, MUTE_DRUMS], prompt);
+    ])(
+        'refuses "%s", whose figure after a time preposition is no value of the other command, quoting "%s"',
+        (prompt, phrase) => {
+            const result = ground([{ name: REMOVAL, arguments: REMOVAL_AT_BAR_NINE }, MUTE_DRUMS], prompt);
 
-        expect(result.rejections).toEqual([
-            { index: 0, name: REMOVAL, reason: `The request states "${phrase}", a figure or number word, for a command that cannot honour a time` },
-        ]);
-    });
+            expect(result.rejections).toEqual([
+                {
+                    index: 0,
+                    name: REMOVAL,
+                    reason: `The request states "${phrase}", a figure or number word, for a command that cannot honour a time`,
+                },
+            ]);
+        }
+    );
 
     it.each([
         [`${REMOVE} and mute the Drums at the "bar 13"`, '"bar 13"'],
@@ -459,11 +468,19 @@ describe('a time phrase in the clause of a called command that declares no time 
         ]);
     });
 
+    // The refusal is the removal's (index 0), so each row asserts that rejection alone: the other call's own
+    // grounding is not what the row claims.
     it.each([
-        [`${REMOVE} and mute Bounce 3`],
-        [`${REMOVE} and set the Drums gain to -3 dB`],
-    ])('does not refuse the removal in "%s", whose other command keeps its own figure', (prompt) => {
-        const result = ground([{ name: REMOVAL, arguments: REMOVAL_AT_BAR_NINE }, MUTE_DRUMS], prompt);
+        [`${REMOVE} and mute Bounce 3`, MUTE_DRUMS],
+        [`${REMOVE} and set the Drums gain to -3 dB`, SET_DRUMS_GAIN],
+        [`${REMOVE} and put the Drums at -6 dB`, SET_DRUMS_GAIN],
+        [`${REMOVE} and lower the Drums from -3 to -6 dB`, SET_DRUMS_GAIN],
+        [`${REMOVE} and mute track 3`, MUTE_DRUMS],
+        [`${REMOVE} and mute the third track`, MUTE_DRUMS],
+        [`${REMOVE} and solo Bus 13`, { name: 'soloTrack', arguments: { trackId: 'track-bus-13', soloed: true } }],
+        [`${REMOVE} and mute the Drums from the third track to the fourth`, MUTE_DRUMS],
+    ])('does not refuse the removal in "%s", whose other command keeps its own figure', (prompt, call) => {
+        const result = ground([{ name: REMOVAL, arguments: REMOVAL_AT_BAR_NINE }, call], prompt);
 
         expect(result.rejections.filter((rejection) => rejection.index === 0)).toEqual([]);
     });

@@ -6,6 +6,7 @@ import {
 import { type ProjectContext } from '../../../models/ProjectContext';
 
 import { attributeTimePhrases, type TimePhraseClaim } from './attributeTimePhrases';
+import { isTimePositionFigure } from './isTimePositionFigure';
 import { readRequestTimePhrases } from './readRequestTimePhrases';
 import {
     TIME_PHRASE_LABELS,
@@ -28,6 +29,8 @@ type ClaimScope = {
     actionName: string;
     commandedActions: ReadonlySet<string>;
     plannedActionNames: readonly string[];
+    /** The request the claims' spans are placed in. */
+    prompt: string;
 };
 
 /** How a request writes each form of figure an action can declare, in compatibility form: a meter as "3/4". */
@@ -213,9 +216,11 @@ function refuseRepeatedFigures(own: readonly TimePhraseClaim[], declared: readon
 }
 
 /**
- * The refusal of the figures no time phrase reads: one no call answers for, one in this call's clauses that no
- * figure it declares consumes, or a second of a form it declares once. The guard fails closed, so a figure it
- * cannot place is never dropped.
+ * The refusal of the figures no time phrase reads: one no call answers for, a bare figure in a time position in
+ * the clause of a called command that declares no time phrases, one in this call's clauses that no figure it
+ * declares consumes, or a second of a form it declares once. The guard fails closed, so a figure it cannot place
+ * is never dropped; a figure of a non-time command that no time position holds ("set the Drums gain to -3 dB")
+ * stays that command's.
  */
 function refuseUnreadFigures(
     claims: readonly TimePhraseClaim[],
@@ -226,6 +231,12 @@ function refuseUnreadFigures(
     const unanswered = refuseUnanswered(claims, scope);
     if (unanswered !== null) {
         return unanswered;
+    }
+    const unhonourable = claims.find(
+        (claim) => isForCommandWithoutTime(claim, scope) && isTimePositionFigure(scope.prompt, claim.phrase)
+    );
+    if (unhonourable !== undefined) {
+        return describeUnhonourable(unhonourable.phrase);
     }
     const own = claims.filter((claim) => isOwnFigure(claim, scope));
     const unconsumed = own.find((claim) => !isDeclaredFigure(claim.phrase, declared));
@@ -244,8 +255,11 @@ function refuseUnreadFigures(
  * with that command), when a phrase of this action's clauses is one it cannot bind, or when two bind to
  * one argument. It then fails closed on every figure or number word no time phrase reads: one no command owns,
  * one whose command no call carries, one in this action's clauses that no figure the action declares consumes,
- * and a second of a declared form in one command clause's figures, is refused. A phrase or figure the clause of
- * another command the batch calls holds is that command's, so it never refuses this call.
+ * and a second of a declared form in one command clause's figures, is refused. A phrase the clause of another
+ * command the batch calls holds is that command's, so it never refuses this call, unless that command declares no
+ * time phrases: then its time phrases, and the bare figures in its clause that stand in a time position, are
+ * refused here. A figure there with a value unit or object noun beside it, or after no time preposition, stays
+ * that command's.
  */
 export function refuseUnconsumedTimePhrases({
     actionName,
@@ -264,7 +278,7 @@ export function refuseUnconsumedTimePhrases({
         return null;
     }
     const { claims, commandedActions } = attributeTimePhrases(prompt, masked, [...phrases, ...figures], catalog);
-    const scope = { actionName, commandedActions, plannedActionNames };
+    const scope = { actionName, commandedActions, plannedActionNames, prompt };
     const phraseClaims = claims.filter((claim) => claim.phrase.kind !== 'unread-figure');
     const figureClaims = claims.filter((claim) => claim.phrase.kind === 'unread-figure');
     return (
