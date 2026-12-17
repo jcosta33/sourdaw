@@ -59,6 +59,21 @@ function warn(backend: object, request: Request): void {
     notifyUser('Stop and play again to refresh native playback for this clip edit.', 'warning');
 }
 
+function translatedAnchorMatches(before: number | undefined, after: number | undefined, delta: number): boolean {
+    if (before === undefined || after === undefined) {
+        return before === undefined && after === undefined;
+    }
+    if (!Number.isFinite(before) || !Number.isFinite(after) || !Number.isFinite(delta)) {
+        return false;
+    }
+    const expected = before + delta;
+    if (!Number.isFinite(expected)) {
+        return false;
+    }
+    const tolerance = Number.EPSILON * 4 * Math.max(1, Math.abs(before), Math.abs(after), Math.abs(delta));
+    return Math.abs(after - expected) <= tolerance;
+}
+
 function sameMaterial(a: Clip, b: Clip): boolean {
     function withoutPlacement(clip: Clip) {
         const {
@@ -71,7 +86,12 @@ function sameMaterial(a: Clip, b: Clip): boolean {
         } = clip;
         return material;
     }
-    return valuesEqual(withoutPlacement(a), withoutPlacement(b));
+    const delta = b.startBeat - a.startBeat;
+    return (
+        valuesEqual(withoutPlacement(a), withoutPlacement(b)) &&
+        translatedAnchorMatches(a.loopOriginBeat, b.loopOriginBeat, delta) &&
+        translatedAnchorMatches(a.audioLoopPassOriginBeat, b.audioLoopPassOriginBeat, delta)
+    );
 }
 
 function activeSession(): boolean {

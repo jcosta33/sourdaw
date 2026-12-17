@@ -14,6 +14,7 @@ import {
 } from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
+    getCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
@@ -244,7 +245,209 @@ function setupLiveClipMove(): () => void {
     };
 }
 
+function seedTrimmedAnchoredClip(physical = false): void {
+    const state = trackStore.value;
+    const source = nativeLiveGraphSession.clipProgrammeSource;
+    if (!state || !source) {
+        throw new Error('Expected live clip fixture');
+    }
+    const clip = {
+        ...audioClip('source', 2, 6, 'moving'),
+        loopEnabled: true,
+        loopLength: 4,
+        loopOriginBeat: 0,
+    };
+    if (physical) {
+        Object.assign(clip, {
+            audioOffsetSeconds: 0.25,
+            audioUnwrappedOffsetSeconds: 0.5,
+            audioLoopStartSeconds: 0.1,
+            audioLoopPassEntrySeconds: 0.25,
+            audioLoopPassOriginBeat: 1,
+        });
+    }
+    const tracks = state.tracks.map((track) => (track.id === 'source' ? { ...track, clips: [clip] } : track));
+    trackStore.set({ ...state, tracks });
+    nativeLiveGraphSession.clipProgrammeSource = { ...source, stripTracks: tracks };
+}
+
 describe('committed audio clip moves during native play', () => {
+    it('defers a move when a loop re-enable restamped the trimmed anchor', async () => {
+        const cleanup = setupLiveClipMove();
+        try {
+            seedTrimmedAnchoredClip();
+            const installed = nativeLiveGraphSession.clipProgrammeSource;
+            const installedClip = installed?.stripTracks[0]?.clips[0];
+            if (!installedClip) {
+                throw new Error('Expected installed legacy clip');
+            }
+            expect(installedClip.loopOriginBeat).toBe(0);
+            expect(Object.hasOwn(installedClip, 'audioLoopPassOriginBeat')).toBe(false);
+            await executeAppActionBatch([{ type: 'setClipLoop', payload: { clipId: 'moving', enabled: false } }], {
+                source: 'manual',
+            });
+            await executeAppActionBatch([{ type: 'setClipLoop', payload: { clipId: 'moving', enabled: true } }], {
+                source: 'manual',
+            });
+            expect(
+                await executeAppActionBatch(
+                    [{ type: 'moveClip', payload: { clipId: 'moving', trackId: 'target', startBeat: 4 } }],
+                    { source: 'manual', requireCompensation: true }
+                )
+            ).toMatchObject({ status: 'committed' });
+            await nativeLiveGraphSession.pending;
+            expect(trackStore.value?.tracks[1]?.clips.find((clip) => clip.id === 'moving')).toMatchObject({
+                startBeat: 4,
+                loopOriginBeat: 4,
+            });
+            const committed = getCrdtDoc<{ tracks?: { tracks: Track[] } }>('root')?.tracks?.tracks[1]?.clips.find(
+                (clip) => clip.id === 'moving'
+            );
+            expect(committed).toMatchObject({ startBeat: 4, loopOriginBeat: 4 });
+            if (!committed) {
+                throw new Error('Expected committed legacy clip');
+            }
+            expect(Object.hasOwn(committed, 'audioLoopPassOriginBeat')).toBe(false);
+            expect(applied).toEqual([]);
+            expect(nativeLiveGraphSession.clipProgrammeSource).toBe(installed);
+            expect(mocks.notifyUser).toHaveBeenCalledOnce();
+        } finally {
+            cleanup();
+        }
+    });
+
+    it('keeps both anchored phases through a supported move and undo', async () => {
+        const cleanup = setupLiveClipMove();
+        try {
+            seedTrimmedAnchoredClip(true);
+            expect(trackStore.value?.tracks[0]?.clips[0]).toMatchObject({
+                loopOriginBeat: 0,
+                audioLoopPassOriginBeat: 1,
+                audioOffsetSeconds: 0.25,
+            });
+            expect(
+                await executeAppActionBatch(
+                    [{ type: 'moveClip', payload: { clipId: 'moving', trackId: 'target', startBeat: 4 } }],
+                    { source: 'manual', requireCompensation: true }
+                )
+            ).toMatchObject({ status: 'committed' });
+            await nativeLiveGraphSession.pending;
+            expect(applied).toHaveLength(1);
+            const moved = applied[0]?.commands.find(
+                (command) =>
+                    command.kind === 'schedule-clip' &&
+                    command.playback.trackId === 'target' &&
+                    command.playback.startTime === 2
+            );
+            if (!moved || moved.kind !== 'schedule-clip') {
+                throw new Error('Expected moved playback');
+            }
+            expect(
+                nativeLiveGraphSession.clipProgrammeSource?.stripTracks[1]?.clips.find((clip) => clip.id === 'moving')
+            ).toMatchObject({ startBeat: 4, loopOriginBeat: 2, audioLoopPassOriginBeat: 3 });
+            applied.length = 0;
+            await undo();
+            await nativeLiveGraphSession.pending;
+            expect(applied).toHaveLength(1);
+            const restored = applied[0]?.commands.find(
+                (command) =>
+                    command.kind === 'schedule-clip' &&
+                    command.playback.trackId === 'source' &&
+                    command.playback.startTime === 1
+            );
+            expect(restored).toMatchObject({
+                kind: 'schedule-clip',
+                playback: {
+                    sourceOffsetSeconds: moved.playback.sourceOffsetSeconds,
+                    durationSeconds: moved.playback.durationSeconds,
+                },
+            });
+            expect(
+                nativeLiveGraphSession.clipProgrammeSource?.stripTracks[0]?.clips.find((clip) => clip.id === 'moving')
+            ).toMatchObject({ startBeat: 2, loopOriginBeat: 0, audioLoopPassOriginBeat: 1 });
+        } finally {
+            cleanup();
+        }
+    });
+
+    it('accepts a genuine fractional anchored move', async () => {
+        const cleanup = setupLiveClipMove();
+        try {
+            seedTrimmedAnchoredClip(true);
+            const state = trackStore.value;
+            const source = nativeLiveGraphSession.clipProgrammeSource;
+            if (!state || !source) {
+                throw new Error('Expected live clip fixture');
+            }
+            const tracks = state.tracks.map((track) => ({
+                ...track,
+                clips: track.clips.map((clip) => {
+                    if (clip.id === 'moving') {
+                        return {
+                            ...clip,
+                            startBeat: 2.1,
+                            endBeat: 6.1,
+                            loopOriginBeat: 0.1,
+                            audioLoopPassOriginBeat: 1.1,
+                        };
+                    }
+                    return clip;
+                }),
+            }));
+            trackStore.set({ ...state, tracks });
+            nativeLiveGraphSession.clipProgrammeSource = { ...source, stripTracks: tracks };
+            expect(
+                await executeAppActionBatch(
+                    [{ type: 'moveClip', payload: { clipId: 'moving', trackId: 'target', startBeat: 4.3 } }],
+                    { source: 'manual', requireCompensation: true }
+                )
+            ).toMatchObject({ status: 'committed' });
+            await nativeLiveGraphSession.pending;
+            expect(applied).toHaveLength(1);
+            const moved = nativeLiveGraphSession.clipProgrammeSource.stripTracks[1]?.clips.find(
+                (clip) => clip.id === 'moving'
+            );
+            expect(moved?.loopOriginBeat).toBeCloseTo(2.3);
+            expect(moved?.audioLoopPassOriginBeat).toBeCloseTo(3.3);
+        } finally {
+            cleanup();
+        }
+    });
+
+    it('defers when a legacy anchorless loop is re-enabled before a move', async () => {
+        const cleanup = setupLiveClipMove();
+        try {
+            const state = trackStore.value;
+            const installed = nativeLiveGraphSession.clipProgrammeSource;
+            if (!state || !installed) {
+                throw new Error('Expected live clip fixture');
+            }
+            const clip = { ...audioClip('source', 0.1, 4.1, 'moving'), loopEnabled: true, loopLength: 4 };
+            const tracks = state.tracks.map((track) => (track.id === 'source' ? { ...track, clips: [clip] } : track));
+            trackStore.set({ ...state, tracks });
+            nativeLiveGraphSession.clipProgrammeSource = { ...installed, stripTracks: tracks };
+            const held = nativeLiveGraphSession.clipProgrammeSource;
+            await executeAppActionBatch([{ type: 'setClipLoop', payload: { clipId: 'moving', enabled: false } }], {
+                source: 'manual',
+            });
+            await executeAppActionBatch([{ type: 'setClipLoop', payload: { clipId: 'moving', enabled: true } }], {
+                source: 'manual',
+            });
+            expect(
+                await executeAppActionBatch(
+                    [{ type: 'moveClip', payload: { clipId: 'moving', trackId: 'target', startBeat: 0.3 } }],
+                    { source: 'manual', requireCompensation: true }
+                )
+            ).toMatchObject({ status: 'committed' });
+            await nativeLiveGraphSession.pending;
+            expect(applied).toEqual([]);
+            expect(nativeLiveGraphSession.clipProgrammeSource).toBe(held);
+            expect(mocks.notifyUser).toHaveBeenCalledOnce();
+        } finally {
+            cleanup();
+        }
+    });
+
     it('defers a move and its undo while recording without changing the installed programme', async () => {
         const cleanup = setupLiveClipMove();
         try {
@@ -457,7 +660,7 @@ describe('committed audio clip moves during native play', () => {
             await nativeLiveGraphSession.pending;
             expect(applied).toHaveLength(1);
             expect(
-                nativeLiveGraphSession.clipProgrammeSource.stripTracks
+                nativeLiveGraphSession.clipProgrammeSource?.stripTracks
                     .find((track) => track.id === 'target')
                     ?.clips.find((clip) => clip.id === 'moving')?.startBeat
             ).toBe(7);
@@ -513,7 +716,7 @@ describe('committed audio clip moves during native play', () => {
             await revertedMapWrite;
             await nativeLiveGraphSession.pending;
             expect(applied).toEqual([]);
-            expect(nativeLiveGraphSession.clipProgrammeSource.flatTempoBpm).toBeNull();
+            expect(nativeLiveGraphSession.clipProgrammeSource?.flatTempoBpm).toBeNull();
             clearUndoHistory();
             const left = audioClip('source', 0, 4, 'left');
             const middle = audioClip('source', 0, 4, 'middle');
