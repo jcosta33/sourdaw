@@ -44,8 +44,8 @@ const INTENTIONAL_DESCRIPTOR_VERSION_BUMPS: Readonly<Record<string, string>> = {
     // Gluten Lookahead is unavailable for latency-changing automation.
     gluten: 'descriptor-v1:03cf88ff',
     bacteria: 'descriptor-v1:9d783f8c',
-    // Crust declares the hidden output-bit-depth default used for exact command replay.
-    crust: 'descriptor-v1:8b5fc693',
+    // Crust Lookahead is unavailable for latency-changing automation.
+    crust: 'descriptor-v1:4fbed1d6',
     // The compressor declares its Auto Makeup switch (ADR 0064).
     'builtin-compressor': 'descriptor-v1:e1a4ea97',
     // The limiter declares its Auto Makeup switch (ADR 0066).
