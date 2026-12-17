@@ -1797,6 +1797,23 @@ describe('section references beside a section whose name the other contains', ()
             ).toEqual({ actions: [removalOf('section-dads-back')], rejections: [] });
         });
 
+        it('grounds a range-first removal whose quoted label holds a beat range', () => {
+            const quotedRange = {
+                id: 'section-quoted-range',
+                name: 'from beat 1 to beat 2',
+                startBeat: 16,
+                endBeat: 32,
+            };
+
+            expect(
+                groundSectionCall(
+                    removal('from beat 1 to beat 2'),
+                    'from beat 16 to beat 32 remove the section "from beat 1 to beat 2"',
+                    [quotedRange, VERSE]
+                )
+            ).toEqual({ actions: [removalOf('section-quoted-range')], rejections: [] });
+        });
+
         describe('a removal label holding apostrophes and a "to"', () => {
             const sections = [
                 { id: 'section-dads-back', name: "Dad's Back", startBeat: 16, endBeat: 32 },
@@ -1941,13 +1958,70 @@ describe('section references beside a section whose name the other contains', ()
             });
 
             it.each([
-                'remove the section from beat 16 to beat 32 named Verse. Then mute Drums',
-                'From beat 16 to beat 32 remove the section Verse.',
-                'From beat 16 to beat 32 remove the section Verse\nmute Drums',
-            ])('grounds the name of a clause that ends its sentence in "%s"', (prompt) => {
-                expect(groundSectionCall(removal('Verse'), prompt, sections)).toEqual({
+                {
+                    prompt: 'remove the section from beat 16 to beat 32 named Verse. Then mute Drums',
+                    sections: [VERSE_SECTION],
+                },
+                { prompt: 'From beat 16 to beat 32 remove the section Verse.', sections },
+                {
+                    prompt: 'From beat 16 to beat 32 remove the section Verse\nmute Drums',
+                    sections: [VERSE_SECTION],
+                },
+            ])('grounds the name of a clause that ends its sentence in "$prompt"', ({ prompt, sections: held }) => {
+                expect(groundSectionCall(removal('Verse'), prompt, held)).toEqual({
                     actions: [removalOf('section-verse-range')],
                     rejections: [],
+                });
+            });
+
+            it.each([
+                'remove the section from beat 16 to beat 32 named Verse. Then mute Drums',
+                'From beat 16 to beat 32 remove the section Verse\nmute Drums',
+            ])('refuses the label "Verse" a longer section goes on past in "%s"', (prompt) => {
+                const call = removal('Verse');
+
+                expect(groundSectionCall(call, prompt, sections)).toEqual(refusal(call, NAME_MISMATCH));
+            });
+
+            describe('a cut label a longer section name goes on past', () => {
+                const BUILD = { ...CHORUS, id: 'section-build', name: 'Build', startBeat: 16, endBeat: 32 };
+                const BUILD_AND_SOLO = {
+                    ...CHORUS,
+                    id: 'section-build-and-solo',
+                    name: 'Build and Solo',
+                    startBeat: 48,
+                    endBeat: 64,
+                };
+
+                it.each([
+                    'From beat 16 to beat 32 remove the section Build and Solo',
+                    'remove the section from beat 16 to beat 32 named Build and Solo',
+                ])('refuses the label "Build" a longer section goes on past in "%s"', (prompt) => {
+                    const call = removal('Build');
+
+                    expect(groundSectionCall(call, prompt, [BUILD, BUILD_AND_SOLO])).toEqual(
+                        refusal(call, NAME_MISMATCH)
+                    );
+                });
+
+                it('keeps refusing a cut label whose next clause is no command beside a longer section', () => {
+                    const RISE = { ...CHORUS, id: 'section-rise', name: 'Rise', startBeat: 16, endBeat: 32 };
+                    const RISE_AND_MAKE_NOISE = {
+                        ...CHORUS,
+                        id: 'section-rise-and-make-noise',
+                        name: 'Rise and Make Noise',
+                        startBeat: 48,
+                        endBeat: 64,
+                    };
+                    const call = removal('Rise');
+
+                    expect(
+                        groundSectionCall(
+                            call,
+                            'remove the section from beat 16 to beat 32 named Rise and Make Noise',
+                            [RISE, RISE_AND_MAKE_NOISE]
+                        )
+                    ).toEqual(refusal(call, NAME_MISMATCH));
                 });
             });
 

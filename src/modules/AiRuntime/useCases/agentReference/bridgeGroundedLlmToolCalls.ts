@@ -4148,11 +4148,18 @@ function getRangeStatementText(
     return prompt.slice(scopeStart, end);
 }
 
+/** Whether a section's full name begins with the label read to the clause end and goes on past it ("Build" beside "Build and Solo"). */
+function isCutOfLongerSectionName(slotText: string, sections: readonly { name: string }[]): boolean {
+    const label = normalizePromptText(getLabeledSectionName(slotText) ?? slotText);
+    return sections.some((section) => normalizePromptText(section.name).startsWith(`${label} `));
+}
+
 /**
  * The refusal for a section name read to the end of its clause where the request goes on, or null. The
  * clause splitter cuts at a bare "and", "but", "then" or a period, so a name read to the clause end may be
  * only the front of a longer name ("Verse and Chorus", "St. Louis"). The name stands only when nothing
- * but closing punctuation follows the clause, or the next clause is itself a command.
+ * but closing punctuation follows the clause, or when no section's full name goes on past it and the next
+ * clause is itself a command.
  */
 function groundSectionNameClauseEnd(input: {
     catalog: GroundingCatalog;
@@ -4162,12 +4169,16 @@ function groundSectionNameClauseEnd(input: {
     scopeText: string;
 }): string | null {
     const { catalog, context, prompt, scopeStart, scopeText } = input;
-    if (scopeStart === undefined || getSectionNameSlot(scopeText)?.readsToClauseEnd !== true) {
+    const slot = getSectionNameSlot(scopeText);
+    if (scopeStart === undefined || slot?.readsToClauseEnd !== true) {
         return null;
     }
     const scopeEnd = scopeStart + scopeText.length;
     if (/^[\s.?!]*$/u.test(prompt.slice(scopeEnd))) {
         return null;
+    }
+    if (isCutOfLongerSectionName(slot.text, context.sections ?? [])) {
+        return getValueMismatchReason('name');
     }
     const nextClause = getPromptClauses(prompt, maskProjectReferences(prompt, context)).find(
         (clause) => clause.start >= scopeEnd
