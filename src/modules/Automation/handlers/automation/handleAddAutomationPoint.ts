@@ -6,6 +6,7 @@ import { addAutomationPoint } from '../../useCases/automation/addAutomationPoint
 import { automationParameterUnavailableReasonPort } from '../../useCases/automation/automationParameterRangeDependencies';
 import { getAutomationLaneCeiling } from '../../useCases/automation/getAutomationLaneCeiling';
 import { getAutomationValueAtBeat } from '../../useCases/automation/getAutomationValueAtBeat';
+import { getSendAutomationBusId } from '../../useCases/automation/getSendAutomationBusId';
 import { isLinearGainAutomationLane } from '../../useCases/automation/isLinearGainAutomationLane';
 import { getAutomationStoreState } from '../../useCases/getAutomationStoreState';
 
@@ -83,13 +84,16 @@ function findFollowerRefusal(lane: StoredAutomationLane): string | null {
 }
 
 function unavailableReason(trackId: string, parameterId: string): string | null {
+    if (parameterId === 'gain' || parameterId === 'pan' || getSendAutomationBusId(parameterId) !== null) {
+        return null;
+    }
     const reason = automationParameterUnavailableReasonPort.read()({ trackId, parameterTargetId: parameterId });
     return reason ? `Automation is unavailable: ${reason}` : null;
 }
 
 function findFreshPointRefusal(action: AddAutomationPointAction): string | null {
     const lane = findLane(action.payload.laneId);
-    return lane ? unavailableReason(lane.trackId, lane.parameterId) : null;
+    return lane && !lane.linkedLaneId ? unavailableReason(lane.trackId, lane.parameterId) : null;
 }
 
 function earlierBatchActions(context: HandlerValidationContext): readonly AppAction[] {

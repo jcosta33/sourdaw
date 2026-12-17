@@ -357,6 +357,20 @@ describe('local automation lane insertion', () => {
         removeCrdtDoc('root');
     });
 
+    it.each(['gain', 'pan', 'send:bus-1'])('adds %s points without consulting device policy', async (parameterId) => {
+        const resolver = vi.fn(() => {
+            throw new Error('Device policy should not be read');
+        });
+        setAutomationParameterRangeResolver(getAutomationParameterRange, resolver);
+        automationStore.set({ lanes: [lane('track-control', parameterId, [])] });
+        await executeAppAction({
+            type: 'addAutomationPoint',
+            payload: { laneId: 'track-control', beat: 1, value: 0.5 },
+        });
+        expect(automationStore.value?.lanes[0]?.points).toMatchObject([{ beat: 1, value: 0.5 }]);
+        expect(resolver).not.toHaveBeenCalled();
+    });
+
     it('admits a safe lane and its point in the same fresh batch', async () => {
         automationStore.set({ lanes: [] });
         const result = await executeAppActionBatch([
@@ -373,18 +387,19 @@ describe('local automation lane insertion', () => {
     });
 
     it.each([
-        ['grinder', 'channel'],
-        ['grinder', 'engineMode'],
-        ['crust', 'truePeak'],
+        ['grinder', 'channel', 'grinder-1:channel'],
+        ['grinder', 'engineMode', 'grinder-1:engineMode'],
+        ['crust', 'truePeak', 'crust-1:truePeak'],
+        ['crust', 'truePeak', 'truePeak'],
     ] as const)(
         'refuses new %s %s points and strokes without changing a saved lane, while Gain remains editable',
-        async (deviceType, parameterId) => {
+        async (deviceType, parameterId, parameterTargetId) => {
             const deviceId = `${deviceType}-1`;
             const oldPoints: AutomationPoint[] = [
                 { id: 'saved-start', beat: 0, value: 0, curve: 'step', tension: 0 },
                 { id: 'saved-end', beat: 8, value: 1, curve: 'step', tension: 0 },
             ];
-            const restrictedLane = lane('restricted-lane', `${deviceId}:${parameterId}`, oldPoints);
+            const restrictedLane = lane('restricted-lane', parameterTargetId, oldPoints);
             let parameterValues: Record<string, number> = { channel: 0, engineMode: 0, gain: 1 };
             if (deviceType === 'crust') {
                 parameterValues = { truePeak: 1, gain: 1 };
