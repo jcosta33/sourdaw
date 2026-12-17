@@ -89,7 +89,7 @@ export async function loadSampleFromPath(
     instanceId: string,
     filePath: string,
     targetWidth: number = DEFAULT_WAVEFORM_WIDTH
-): Promise<void> {
+): Promise<(() => SampleCategory | undefined) | undefined> {
     const captureOwner = crumbsSampleProjectAccess.current;
     const owner = captureOwner?.(instanceId);
     if (!captureOwner || owner === null || owner === undefined) {
@@ -194,9 +194,12 @@ export async function loadSampleFromPath(
             logger.warn('Waveform peak loading failed:', error);
         }
 
-        if (ownsPublication()) {
-            setLoading(instanceId, false);
+        if (!ownsPublication()) {
+            return;
         }
+        setLoading(instanceId, false);
+        // The caller reads this after its await, when another load may already own the device.
+        return () => (ownsPublication() ? meta.category : undefined);
     } catch (error) {
         // A superseded load's failure leaves the loading flag to its
         // successor, which is still in flight.

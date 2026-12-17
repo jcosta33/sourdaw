@@ -10,7 +10,6 @@ import { isAudioFile } from '#/utils/audioFileExtensions';
 import { getDroppedCrumbsFilePath } from '../repositories/get-dropped-crumbs-file-path';
 import { isCrumbsNativeAvailable } from '../repositories/is-crumbs-native-available';
 import { crumbsSampleProjectAccess } from '../stores/crumbsSampleProjectAccess';
-import { crumbsStore } from '../stores/crumbsStore';
 
 import { loadSampleFromPath } from './loadSample';
 import { switchCrumbsMode } from './setCrumbsMode';
@@ -62,16 +61,16 @@ export async function handleCrumbsFileDrop(instanceId: string, event: DragEvent)
     }
     const filePath = await getDroppedCrumbsFilePath({ file });
 
-    if (filePath && isCurrentOwner()) {
-        await loadSampleFromPath(instanceId, filePath);
-        if (!isCurrentOwner()) {
-            return;
-        }
+    if (!filePath || !isCurrentOwner()) {
+        return;
+    }
 
-        const state = crumbsStore.value?.[instanceId];
-        if (state?.activeSample) {
-            const suggestedMode = categoryToMode(state.activeSample.category);
-            await switchCrumbsMode(instanceId, suggestedMode);
-        }
+    const readAcceptedCategory = await loadSampleFromPath(instanceId, filePath);
+    if (!isCurrentOwner()) {
+        return;
+    }
+    const category = readAcceptedCategory?.();
+    if (category !== undefined) {
+        await switchCrumbsMode(instanceId, categoryToMode(category));
     }
 }
