@@ -91,6 +91,7 @@ type OnsetReceipt = {
     readLatency: () => LatencyReceipt;
 };
 type WitnessWindow = Window & {
+    __transportStartupStatus?: 'pending' | 'ok' | 'setup-failed';
     __firstPassWitness?: LoopWitness;
     __onsetReceipt?: OnsetReceipt;
     __readTransportStartup?: () => unknown;
@@ -730,17 +731,12 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
                     },
                 };
             };
+            (window as WitnessWindow).__transportStartupStatus = 'ok';
         };
-        (window as WitnessWindow & { __transportStartupStatus?: string }).__transportStartupStatus = 'pending';
-        void installTransportStartup().then(
-            () => {
-                (window as WitnessWindow & { __transportStartupStatus?: string }).__transportStartupStatus = 'ok';
-            },
-            () => {
-                (window as WitnessWindow & { __transportStartupStatus?: string }).__transportStartupStatus =
-                    'setup-failed';
-            }
-        );
+        (window as WitnessWindow).__transportStartupStatus = 'pending';
+        void installTransportStartup().catch(() => {
+            (window as WitnessWindow).__transportStartupStatus = 'setup-failed';
+        });
         await executeAppAction({ type: 'setTimeSignature', payload: { numerator: 3, denominator: 4 } });
         await executeAppAction({ type: 'setTempo', payload: { bpm: 60 } });
     });
@@ -753,8 +749,8 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
             const { playheadClockRef, transportStore }: typeof import('../../src/modules/Transport/stores') =
                 await import('/src/modules/Transport/stores/index.ts');
             let diagnostics: unknown = null;
-            let diagnosticStatus =
-                (window as WitnessWindow & { __transportStartupStatus?: string }).__transportStartupStatus ?? 'pending';
+            let diagnosticStatus: 'pending' | 'ok' | 'setup-failed' | 'read-failed' =
+                (window as WitnessWindow).__transportStartupStatus ?? 'pending';
             try {
                 diagnostics = (window as WitnessWindow).__readTransportStartup?.() ?? null;
             } catch {
