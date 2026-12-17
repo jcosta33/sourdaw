@@ -66,7 +66,9 @@ describe('moveClip', () => {
             throw new Error('expected setTrackState to have been called');
         }
         const filterCalls = filters.reduce((count, filter) => count + filter.mock.calls.length, 0);
-        filters.forEach((filter) => filter.mockRestore());
+        for (const filter of filters) {
+            filter.mockRestore();
+        }
         expect(updated[10]?.clips.map((clip) => clip.id)).toEqual(
             source.clips.map((clip) => clip.id).filter((id) => id !== 'clip-10-64')
         );
