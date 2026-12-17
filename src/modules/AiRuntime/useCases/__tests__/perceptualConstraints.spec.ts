@@ -5166,6 +5166,59 @@ describe('bounding measured members after unmeasured ones and reading restated p
             [],
             [unread("don't make the drums punchier, nor the vocal", unmeasured('punchier'))],
         ],
+        [
+            "don't make the vocal louder, the drums punchier or the bass louder",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "don't make the vocal louder, the drums punchier or the bass louder",
+                    onTracks('vocal')
+                ),
+                measured(
+                    'loudness-not-raised-v1',
+                    "don't make the vocal louder, the drums punchier or the bass louder",
+                    onTracks('bass')
+                ),
+            ],
+            [unread("don't make the vocal louder, the drums punchier or the bass louder", unmeasured('punchier'))],
+        ],
+        [
+            "don't make the vocal louder or the drums punchier or louder",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "don't make the vocal louder or the drums punchier or louder",
+                    onTracks('vocal')
+                ),
+                measured(
+                    'loudness-not-raised-v1',
+                    "don't make the vocal louder or the drums punchier or louder",
+                    onTracks('drums')
+                ),
+            ],
+            [unread("don't make the vocal louder or the drums punchier or louder", unmeasured('punchier'))],
+        ],
+        // main's outcome for these forms, pinned from the reader before the fix
+        [
+            "lower the guitars and don't make the vocal harsher or muddier",
+            [],
+            [
+                unread(
+                    "don't make the vocal harsher or muddier",
+                    'No measurement the application takes shows that “harsher” and “muddier” holds.'
+                ),
+            ],
+        ],
+        [
+            "lower the guitars and don't make the intro longer or later",
+            [],
+            [
+                unread(
+                    "don't make the intro longer or later",
+                    'No measurement the application takes shows that “longer” and “later” holds.'
+                ),
+            ],
+        ],
     ])('reads "%s"', readsAs);
 });
 

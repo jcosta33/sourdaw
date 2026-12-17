@@ -1,22 +1,36 @@
-import { CLAUSE_STOP, LIST_JOIN, OBJECT_MEMBERS } from './constraintClauseWords';
+import { ANY, CLAUSE_STOP, DIRECTION_LEAD, LIST_JOIN, OBJECT_MEMBERS, TO } from './constraintClauseWords';
 import { DIRECTION, UNMEASURED_COMPARATIVE } from './constraintDirections';
 
 /** A member that names no measured quality, its own object before it or not: "or harsher", "the drums punchier". */
 export const UNMEASURED_MEMBER = String.raw`${LIST_JOIN}(?:${OBJECT_MEMBERS}\s+)?`;
+const LISTED_MOVE = String.raw`(?:${DIRECTION}|${UNMEASURED_COMPARATIVE})`;
+const MOVE_JOIN = String.raw`${LIST_JOIN}(?:${ANY}\s+)?`;
+/** Moves no measurement reads, each with the join after it, standing before a measured one: "punchier or" in "punchier or louder". */
+const UNMEASURED_RUN = String.raw`(?:${UNMEASURED_COMPARATIVE}${MOVE_JOIN})*`;
+/**
+ * The moves a clause opens on, bound to one object: a list in any mix of measured and unmeasured moves
+ * that ends on a measured one ("don't make the drums punchier, harsher or louder", "don't make it
+ * louder, punchier or brighter"), or one unmeasured move alone ("don't make the drums punchier"). An
+ * unmeasured member after the last measured one ("louder or harsher") is the tail, read below.
+ */
+export const OPENING_MOVES = String.raw`(?<direction>(?:${LISTED_MOVE}${MOVE_JOIN})*${DIRECTION}|${UNMEASURED_COMPARATIVE})`;
+/** The moves a later object goes on to name, which hold at least one measured move: "the drums punchier or louder". */
+export const CONTINUATION_MOVES = String.raw`(?<direction>${UNMEASURED_RUN}${DIRECTION}(?:${MOVE_JOIN}${LISTED_MOVE})*)`;
+/**
+ * A later object with a measured move of its own, which a direction clause ends before: "don't make it
+ * louder or the vocal quieter", "don't make the vocal louder or the drums punchier or louder".
+ */
+export const NEXT_DIRECTION_AHEAD = String.raw`(?=${LIST_JOIN}(?!${ANY}\b)${OBJECT_MEMBERS}(?:\s+${TO})?\s+${DIRECTION_LEAD}${UNMEASURED_RUN}${DIRECTION})`;
 /**
  * The list members naming no measured quality that end a direction list, after the directions it
  * bounds: the "or harsher" of "without making it louder or harsher", which bounds nothing measured, and
  * the "the drums punchier or the bass boomier" of "don't make the vocal louder, the drums punchier or the
- * bass boomier", whose members each carry an object of their own.
+ * bass boomier", whose members each carry an object of their own. They end at a clause end or before a
+ * later part naming a measured move ("the drums punchier" in "..., the drums punchier or the bass louder").
  */
-export const UNMEASURED_MEMBERS = String.raw`(?:${UNMEASURED_MEMBER}${UNMEASURED_COMPARATIVE})+(?=${CLAUSE_STOP})`;
+export const UNMEASURED_MEMBERS = String.raw`(?:${UNMEASURED_MEMBER}${UNMEASURED_COMPARATIVE})+(?=${CLAUSE_STOP}|${NEXT_DIRECTION_AHEAD})`;
 /** The same members, captured as `skipped` where a keep's move list ends on them: "from getting louder or harsher". */
 export const UNMEASURED_MEMBER_TAIL = String.raw`(?<skipped>${UNMEASURED_MEMBERS})`;
-/**
- * The move a clause opens on when no measurement reads it, and the measured moves its list goes on to
- * name for the same object: the "punchier" and "louder" of "don't make the drums punchier or louder".
- */
-export const UNMEASURED_OPENING_MOVE = String.raw`(?<unmeasured>${UNMEASURED_COMPARATIVE})(?:${LIST_JOIN}(?<trailing>${DIRECTION}(?:${LIST_JOIN}${DIRECTION})*))?`;
 
 /** Why the unmeasured terms hold nothing, whichever members of a list named them: "harsher" is one nothing measures. */
 export function describeUnmeasuredTerms(terms: readonly string[]): string {
