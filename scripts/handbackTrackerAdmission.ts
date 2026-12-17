@@ -153,10 +153,10 @@ function assertNoSuccessorWorktree(
             fail('handback worktree path malformed');
         }
         seenPaths.add(path);
-        if (branch === undefined) {
-            continue;
+        if (head === proof.head || branch === proof.branch) {
+            fail('handback delivered worktree requires native cleanup');
         }
-        if (branch === proof.branch && head === proof.head) {
+        if (branch === undefined) {
             continue;
         }
         if (parseLaneBranch(branch)?.issue === request.issue || branch.includes(`/${request.issue}/`)) {

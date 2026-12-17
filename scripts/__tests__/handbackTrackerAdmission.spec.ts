@@ -20,7 +20,7 @@ const receipt = composeDeliveryReceipt({
     bodySha256: createHash('sha256').update(body).digest('hex'),
 });
 const proof = { receiptId: '1', head, branch };
-const inventory = (ref = branch, sha = head) => `worktree /lane\0HEAD ${sha}\0branch refs/heads/${ref}\0\0`;
+const inventory = (ref = 'main', sha = 'b'.repeat(40)) => `worktree /lane\0HEAD ${sha}\0branch refs/heads/${ref}\0\0`;
 const refs = () => `refs/heads/${branch}\t${head}\n`;
 function assertNoHandbackSuccessor(
     request: Parameters<typeof assertNativeSuccessor>[0],
@@ -85,11 +85,18 @@ describe('handback admission', () => {
     it('accepts immutable native merged related receipt', () => {
         expect(verifyHandbackDelivery(request, claim, deliveryGh)).toEqual(proof);
     });
-    it('allows the exact surviving delivered worktree', () => {
-        expect(() => assertNoHandbackSuccessor(request, proof, openGh([[]], 0), () => inventory())).not.toThrow();
+    it.each([
+        inventory(branch, head),
+        inventory('fix/other', head),
+        inventory(branch, 'c'.repeat(40)),
+        `worktree /lane\0HEAD ${head}\0detached\0\0`,
+    ])('refuses a surviving delivered worktree', (worktree) => {
+        expect(() => assertNoHandbackSuccessor(request, proof, openGh([[]], 0), () => worktree)).toThrow(
+            /requires native cleanup/
+        );
     });
     it('accepts detached records with normal optional metadata', () => {
-        const detached = `worktree /other\0HEAD ${head}\0detached\0locked reason\0prunable reason\0\0`;
+        const detached = `worktree /other\0HEAD ${'c'.repeat(40)}\0detached\0locked reason\0prunable reason\0\0`;
         expect(() =>
             assertNoHandbackSuccessor(request, proof, openGh([[]], 0), () => inventory() + detached)
         ).not.toThrow();

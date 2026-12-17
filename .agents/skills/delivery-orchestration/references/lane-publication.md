@@ -212,7 +212,7 @@ Choose `ready` when the next work is ready, `tracking` for ongoing tracking, or 
 when the next action requires evidence. The command requires the original unedited current claim,
 the merged related PR and its exact immutable native delivery receipt. A claim and PR created in the same timestamp second are refused because their order cannot be proven.
 Legacy or multiple receipts,
-newer claims, successor work, incomplete inventories, and unsafe project cards refuse handback.
+newer claims, successor work, incomplete inventories, and unsafe project cards refuse handback. Remove the delivered worktree through native cleanup before handback; the exact delivered branch ref may remain.
 It changes only issue status labels and existing project Status fields. The same-primary sanctioned
 lease serializes cooperating writers; external GitHub changes do not participate. The durable intent
 precedes the first write. A partial failure stops: inspect the reported state, resolve its cause and
