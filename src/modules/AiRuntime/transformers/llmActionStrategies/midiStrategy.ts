@@ -23,7 +23,38 @@ export const midiActionNames = [
     'quantizeNoteLengths',
     'scaleAllVelocities',
     'setAllVelocities',
+    'addChordEvent',
 ] as const satisfies readonly Extract<RuntimeActionType, string>[];
+
+const CHORD_QUALITIES = [
+    'major',
+    'minor',
+    'dim',
+    'aug',
+    'sus2',
+    'sus4',
+    '7',
+    'maj7',
+    'min7',
+    'dim7',
+    'aug7',
+    '6',
+    'min6',
+    '9',
+    'add9',
+    'min9',
+    '7sus4',
+] as const;
+
+type AddChordEventPayload = Extract<RuntimeAction, { type: 'addChordEvent' }>['payload'];
+
+function isChordQuality(candidate: unknown): candidate is (typeof CHORD_QUALITIES)[number] {
+    return CHORD_QUALITIES.some((quality) => quality === candidate);
+}
+
+function hasOnlyKeys(args: Record<string, unknown>, allowedKeys: readonly string[]): boolean {
+    return Object.keys(args).every((key) => allowedKeys.includes(key));
+}
 
 export type MidiCallName = (typeof midiActionNames)[number];
 
@@ -375,6 +406,37 @@ const midiStrategyDefinitions = [
                 );
             }
             return { type: 'setAllVelocities', payload: { clipId: target.clip.id, velocity: args.velocity } };
+        },
+    },
+    {
+        name: 'addChordEvent',
+        transform: ({ call, index }) => {
+            const args = call.arguments;
+            if (
+                !hasOnlyKeys(args, ['beat', 'root', 'quality', 'duration']) ||
+                !isFiniteNumber(args.beat) ||
+                args.beat < 0 ||
+                !isIntegerInRange(args.root, 0, 11) ||
+                !isChordQuality(args.quality)
+            ) {
+                return rejection(
+                    index,
+                    call.name,
+                    'Expected a non-negative beat, an integer root from 0 through 11, a known chord quality, and a duration of at least 0.25 beats when given'
+                );
+            }
+            const payload: AddChordEventPayload = { beat: args.beat, root: args.root, quality: args.quality };
+            if (Object.hasOwn(args, 'duration')) {
+                if (!isFiniteNumber(args.duration) || args.duration < 0.25) {
+                    return rejection(
+                        index,
+                        call.name,
+                        'Expected a non-negative beat, an integer root from 0 through 11, a known chord quality, and a duration of at least 0.25 beats when given'
+                    );
+                }
+                payload.duration = args.duration;
+            }
+            return { type: 'addChordEvent', payload };
         },
     },
 ] as const satisfies readonly MidiStrategyDefinition<MidiCallName>[];

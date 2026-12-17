@@ -1,0 +1,265 @@
+import { getExecutableAppActionGroundingRules } from '#/modules/Command/useCases';
+import { timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
+import { getBarStartBeat } from '#/modules/Transport/useCases';
+
+import { type ProjectContext } from '../../../models/ProjectContext';
+
+import { escapeRegExp } from './escapeRegExp';
+import { maskQuotedLabels } from './maskQuotedLabels';
+
+/** What a chord's length reads as: stated in beats, stated in a way no unit here resolves, or not stated. */
+export type ChordLengthReading = { stated: false } | { stated: true; beats: number | null };
+
+/**
+ * What one chord clause of a request states. A part the clause states more than once with different
+ * values, or in a form the reader cannot resolve, never reads as a value.
+ */
+export type ChordClauseReading = {
+    /** Whether the request holds exactly as many chord clauses as the batch holds chord calls. */
+    slotMatches: boolean;
+    beat: number | null;
+    roots: readonly number[];
+    qualities: readonly string[];
+    /** A bass or slash phrase names a second pitch the call cannot carry. */
+    namesBassNote: boolean;
+    length: ChordLengthReading;
+};
+
+export type ChordClause = { text: string; masked: string };
+
+type Span = { start: number; end: number };
+type Meter = {
+    numerator: number;
+    denominator: number;
+    changes: readonly { beat: number; numerator: number; denominator: number }[];
+};
+
+const CHORD_START = /\b(?:(?:add|insert|place)\s+(?:an?\s+)?chords?|a\s+chord)\b/giu;
+const SENTENCE_END = /[.;!?\n](?!\d)/u;
+const TRAILING_CONNECTIVE = /[\s,]*(?:\b(?:and|then)\b)?[\s,]*$/iu;
+const LEADING_INTENT = /^[\s,]*(?:(?:and|then)\s+)?(?:(?:add|insert|place)\s+(?:an?\s+)?)?chords?\b/iu;
+
+const NUMBER_WORDS: Readonly<Record<string, number>> = {
+    one: 1,
+    two: 2,
+    three: 3,
+    four: 4,
+    five: 5,
+    six: 6,
+    seven: 7,
+    eight: 8,
+    nine: 9,
+    ten: 10,
+    eleven: 11,
+    twelve: 12,
+};
+const NUMBER = String.raw`\d+(?:\.\d+)?|${Object.keys(NUMBER_WORDS).join('|')}`;
+const UNIT = String.raw`beats?|bars?`;
+const BEAT_OF_BAR = new RegExp(String.raw`\bbeats?\s+(?:${NUMBER})\s+(?:of|in)\s+bars?\s+(?:${NUMBER})`, 'iu');
+const POSITION = new RegExp(String.raw`\b(beat|bar)s?\s+(\d+(?:\.\d+)?)\b`, 'giu');
+const LENGTH = new RegExp(
+    String.raw`\b(?:for|lasting|lasts|spanning)\s+(${NUMBER})\s+(${UNIT})\b|\b(${NUMBER})\s+(${UNIT})\s+long\b`,
+    'giu'
+);
+const STRAY_QUANTITY = new RegExp(
+    String.raw`\d|\b(?:${Object.keys(NUMBER_WORDS).join('|')}|beats?|bars?|seconds?|secs?|ms|minutes?|half|quarter|measures?|bpm)\b`,
+    'iu'
+);
+const BASS_PHRASE = /\b(?:over|bass|inversion|slash)\b|[A-G][#b♯♭]?\s*\/\s*[A-G]/u;
+const POSITION_EPSILON = 1e-9;
+const NOTE_SPELLING_MAX_LENGTH = 2;
+const LETTER_OR_ACCIDENTAL = String.raw`\p{L}\p{N}#♯♭`;
+const LETTER_OR_DIGIT = String.raw`\p{L}\p{N}`;
+
+function getVocabulary() {
+    const rules = getExecutableAppActionGroundingRules('addChordEvent')?.valueRules ?? [];
+    const names = rules.find((rule) => rule.kind === 'pitch-class')?.names ?? [];
+    const phrases = rules.find((rule) => rule.kind === 'chord-quality')?.phrases ?? {};
+    return { names, phrases };
+}
+
+function findSpans(text: string, pattern: RegExp): Span[] {
+    return Array.from(text.matchAll(pattern), (match) => ({ start: match.index, end: match.index + match[0].length }));
+}
+
+function isEnclosedByLonger(span: Span, all: readonly Span[]): boolean {
+    return all.some(
+        (other) => other.start <= span.start && other.end >= span.end && other.end - other.start > span.end - span.start
+    );
+}
+
+function dropEnclosed<T extends { span: Span }>(items: readonly T[]): T[] {
+    return items.filter(
+        (item) =>
+            !isEnclosedByLonger(
+                item.span,
+                items.map((other) => other.span)
+            )
+    );
+}
+
+function readRoots(text: string, names: readonly (readonly string[])[]) {
+    const roots = names.flatMap((spellings, pitchClass) =>
+        spellings.flatMap((spelling) => {
+            const flags = spelling.length <= NOTE_SPELLING_MAX_LENGTH ? 'gu' : 'giu';
+            const pattern = new RegExp(
+                `(?<![${LETTER_OR_ACCIDENTAL}])${escapeRegExp(spelling)}(?![${LETTER_OR_ACCIDENTAL}])`,
+                flags
+            );
+            return findSpans(text, pattern).map((span) => ({ pitchClass, span }));
+        })
+    );
+    return dropEnclosed(roots);
+}
+
+function readQualities(text: string, phrases: Readonly<Record<string, readonly string[]>>) {
+    const qualities = Object.entries(phrases).flatMap(([quality, qualityPhrases]) =>
+        qualityPhrases.flatMap((phrase) => {
+            const words = phrase.split(' ').map(escapeRegExp).join(`[^${LETTER_OR_DIGIT}]+`);
+            const pattern = new RegExp(`(?<![${LETTER_OR_DIGIT}])${words}(?![${LETTER_OR_DIGIT}])`, 'giu');
+            return findSpans(text, pattern).map((span) => ({ quality, span }));
+        })
+    );
+    return dropEnclosed(qualities);
+}
+
+function blank(text: string, spans: readonly Span[]): string {
+    return spans.reduce(
+        (result, span) => result.slice(0, span.start) + ' '.repeat(span.end - span.start) + result.slice(span.end),
+        text
+    );
+}
+
+function distinct<T>(values: readonly T[]): T[] {
+    return [...new Set(values)];
+}
+
+function readNumber(raw: string): number {
+    return NUMBER_WORDS[raw.toLowerCase()] ?? Number(raw);
+}
+
+function readMeter(context: ProjectContext): Meter | null {
+    const transport = transportStore.value;
+    const [numerator, denominator] = context.timeSignature;
+    if (
+        !transport ||
+        transport.timeSignatureNumerator !== numerator ||
+        transport.timeSignatureDenominator !== denominator
+    ) {
+        return null;
+    }
+    return { numerator, denominator, changes: timeSignatureMapStore.value?.changes ?? [] };
+}
+
+/** A bar position is the meter map's own bar start, so it holds across every meter change. */
+export function readBarPositionBeat(bar: number, context: ProjectContext): number | null {
+    if (readMeter(context) === null) {
+        return null;
+    }
+    return getBarStartBeat(bar);
+}
+
+/** Bars count as beats only where exactly one meter holds from the chord's beat to its end. */
+function readBarsAsBeats(bars: number, atBeat: number, context: ProjectContext): number | null {
+    const meter = readMeter(context);
+    if (meter === null) {
+        return null;
+    }
+    const inForce = meter.changes
+        .filter((change) => change.beat <= atBeat + POSITION_EPSILON)
+        .toSorted((left, right) => left.beat - right.beat)
+        .at(-1) ?? { numerator: meter.numerator, denominator: meter.denominator };
+    const beats = bars * inForce.numerator * (4 / inForce.denominator);
+    const changesInside = meter.changes.some(
+        (change) => change.beat > atBeat + POSITION_EPSILON && change.beat < atBeat + beats - POSITION_EPSILON
+    );
+    return changesInside ? null : beats;
+}
+
+function readBeat(text: string, context: ProjectContext): number | null {
+    if (BEAT_OF_BAR.test(text)) {
+        return null;
+    }
+    const positions = Array.from(text.matchAll(POSITION));
+    const [only] = positions;
+    if (positions.length !== 1 || only === undefined) {
+        return null;
+    }
+    const value = Number(only[2]);
+    if (only[1]!.toLowerCase() === 'beat') {
+        return value;
+    }
+    return Number.isInteger(value) && value >= 1 ? readBarPositionBeat(value, context) : null;
+}
+
+function readLength(text: string, beat: number | null, context: ProjectContext): ChordLengthReading {
+    const withoutPositions = text.replace(BEAT_OF_BAR, ' ').replaceAll(POSITION, ' ');
+    const lengths = Array.from(withoutPositions.matchAll(LENGTH));
+    const rest = withoutPositions.replaceAll(LENGTH, ' ');
+    const stray = STRAY_QUANTITY.test(rest);
+    if (lengths.length === 0 && !stray) {
+        return { stated: false };
+    }
+    const [only] = lengths;
+    if (lengths.length !== 1 || only === undefined || stray) {
+        return { stated: true, beats: null };
+    }
+    const amount = readNumber(only[1] ?? only[3]!);
+    const unit = (only[2] ?? only[4]!).toLowerCase();
+    if (unit.startsWith('beat')) {
+        return { stated: true, beats: amount };
+    }
+    return { stated: true, beats: beat === null ? null : readBarsAsBeats(amount, beat, context) };
+}
+
+/** Where each chord clause of the request runs: from its chord phrase to the next chord or the sentence end. */
+export function splitChordClauses(prompt: string): ChordClause[] {
+    const masked = maskQuotedLabels(prompt);
+    const clauses: ChordClause[] = [];
+    let previousStart: number | null = null;
+    const starts: number[] = [];
+    for (const match of masked.matchAll(CHORD_START)) {
+        const elided = /^a\s/iu.test(match[0]);
+        const continuesSentence =
+            previousStart !== null && !SENTENCE_END.test(masked.slice(previousStart, match.index));
+        if (elided && !continuesSentence) {
+            continue;
+        }
+        previousStart = match.index;
+        starts.push(match.index);
+    }
+    for (const [index, start] of starts.entries()) {
+        const nextStart = starts[index + 1] ?? masked.length;
+        const sentence = SENTENCE_END.exec(masked.slice(start));
+        const end = Math.min(nextStart, sentence === null ? masked.length : start + sentence.index);
+        const body = masked.slice(start, end);
+        const trimmedEnd = start + body.search(TRAILING_CONNECTIVE);
+        clauses.push({ text: prompt.slice(start, trimmedEnd), masked: masked.slice(start, trimmedEnd) });
+    }
+    return clauses;
+}
+
+/** Reads one chord clause. Nothing is defaulted: a part the clause does not state reads as absent. */
+export function readChordClause(
+    clause: ChordClause,
+    context: ProjectContext,
+    slotMatches: boolean
+): ChordClauseReading {
+    const { names, phrases } = getVocabulary();
+    const text = clause.masked.replace(LEADING_INTENT, (intent) => ' '.repeat(intent.length));
+    const roots = readRoots(text, names);
+    const qualities = readQualities(text, phrases);
+    const remaining = blank(
+        text,
+        [...roots, ...qualities].map((part) => part.span)
+    );
+    const beat = readBeat(remaining, context);
+    return {
+        slotMatches,
+        beat,
+        roots: distinct(roots.map((root) => root.pitchClass)),
+        qualities: distinct(qualities.map((quality) => quality.quality)),
+        namesBassNote: BASS_PHRASE.test(text),
+        length: readLength(remaining, beat, context),
+    };
+}

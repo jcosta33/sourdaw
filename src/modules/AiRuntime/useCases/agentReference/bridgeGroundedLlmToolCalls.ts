@@ -181,6 +181,7 @@ import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseAc
 import { restoreGlueCommandIntents } from './groundingStrategies/restoreGlueCommandIntents';
 import { type PromptClauseSpan, splitAttachedSourceClauses } from './groundingStrategies/splitAttachedSourceClauses';
 import { stripPoliteGlueCommandCarrier } from './groundingStrategies/stripPoliteGlueCommandCarrier';
+import { validateChordValue } from './groundingStrategies/validateChordValue';
 import { validateStatedName } from './groundingStrategies/validateStatedName';
 import { validateTimeSignatureValue } from './groundingStrategies/validateTimeSignatureValue';
 import { withoutReferencedLevelPhrases } from './groundingStrategies/withoutReferencedLevelPhrases';
@@ -3916,6 +3917,11 @@ function validateGroundedValue(
             const expectedBeat = valueRule.kind === 'section-start-beat' ? range?.startBeat : range?.endBeat;
             return assertedValue === expectedBeat ? null : getValueMismatchReason(valueRule.argument);
         }
+        case 'pitch-class':
+        case 'chord-quality':
+        case 'chord-beat':
+        case 'chord-length':
+            return validateChordValue(valueRule, assertedValue, actionScope);
         case 'time-signature':
             return validateTimeSignatureValue({ valueRule, assertedValue, actionScope, groundedArguments, context });
         case 'string-literal':

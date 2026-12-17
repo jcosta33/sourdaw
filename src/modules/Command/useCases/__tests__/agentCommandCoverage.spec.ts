@@ -6,7 +6,7 @@ import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
 import { getAutomationHandlers } from '#/modules/Automation/useCases';
 import { getDrumPreviewBranchHandlers } from '#/modules/CrdtDocument/useCases';
-import { getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
+import { getChordTrackHandlers, getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { getProjectHandlers } from '#/modules/Project/useCases';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
@@ -46,6 +46,7 @@ function buildActionTypeOwnerMap(): Map<string, RegisteringFactory> {
             getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
         ],
         ['MIDI', 'getMidiNoteTransformHandlers', getMidiNoteTransformHandlers()],
+        ['MIDI', 'getChordTrackHandlers', getChordTrackHandlers()],
         ['MIDI', 'getMidiGrooveHandlers', getMidiGrooveHandlers()],
         ['Project', 'getProjectHandlers', getProjectHandlers()],
         ['Transport', 'getTransportHandlers', getTransportHandlers()],
@@ -219,7 +220,6 @@ describe('runtime action census', () => {
             .flatMap((record) => record.actionTypes);
 
         expect([...interim].sort()).toEqual([
-            'addChordEvent',
             'addTimeSignatureChange',
             'clearChordTrack',
             'createPatternInstance',
@@ -250,6 +250,7 @@ describe('agent command ledger coverage', () => {
             getAutomationHandlers(),
             getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
             getMidiNoteTransformHandlers(),
+            getChordTrackHandlers(),
             getMidiGrooveHandlers(),
             getProjectHandlers(),
             getTransportHandlers(),

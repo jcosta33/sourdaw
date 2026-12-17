@@ -15,6 +15,8 @@ import { maskProjectReferences } from './maskProjectReferences';
 import { maskQuotedLabels } from './maskQuotedLabels';
 import { normalizePromptText } from './normalizePromptText';
 import { type ActionPromptScope, type PromptClause } from './promptScope';
+import { type ChordClauseReading, readChordClause, splitChordClauses } from './readChordClause';
+import { readChordList } from './readChordList';
 
 export const commandScopeOverrideActionNames = [
     'setDeviceParameter',
@@ -24,6 +26,7 @@ export const commandScopeOverrideActionNames = [
     'addDevice',
     'removeTrack',
     'setTrackPan',
+    'addChordEvent',
 ] as const;
 
 export type CommandScopeOverrideActionName = (typeof commandScopeOverrideActionNames)[number];
@@ -279,6 +282,54 @@ function resolveDeviceParameterPromptScope({
     const text = `Set ${deviceName} ${assignment.parameter.name} on ${scope.track.name} to ${displayedValue}`;
     return { text, masked: text, directional: false, matchedIntentPhrase: 'set' };
 }
+/**
+ * A chord add is read from its own chord clause: the chord phrase to the next chord or the sentence
+ * end, so a trailing name or length binds to the chord before it and only that one. A request holding
+ * more chord clauses than calls, or fewer, reads for no call.
+ */
+function resolveChordClauseScope({
+    actionOrdinal,
+    context,
+    prompt,
+    sameActionCallCount,
+}: Pick<
+    CommandScopeOverrideInput,
+    'actionOrdinal' | 'context' | 'prompt' | 'sameActionCallCount'
+>): CommandScopeOverride {
+    const list = readChordList(prompt, context);
+    if (list.kind === 'refused') {
+        return { status: 'denied' };
+    }
+    if (list.kind === 'list') {
+        const member = list.members[actionOrdinal];
+        if (member === undefined) {
+            return { status: 'denied' };
+        }
+        const chordReading = {
+            slotMatches: list.members.length === sameActionCallCount,
+            beat: member.beat,
+            roots: [member.root],
+            qualities: [member.quality],
+            namesBassNote: false,
+            length: { stated: false },
+        } satisfies ChordClauseReading;
+        return {
+            status: 'resolved',
+            scope: { text: prompt, masked: prompt, directional: false, matchedIntentPhrase: 'add chord', chordReading },
+        };
+    }
+    const clauses = splitChordClauses(prompt);
+    const clause = clauses[actionOrdinal];
+    if (clause === undefined) {
+        return { status: 'none' };
+    }
+    const chordReading = readChordClause(clause, context, clauses.length === sameActionCallCount);
+    return {
+        status: 'resolved',
+        scope: { ...clause, directional: false, matchedIntentPhrase: 'add chord', chordReading },
+    };
+}
+
 function toOverride(scope: ActionPromptScope | null): CommandScopeOverride {
     return scope ? { status: 'resolved', scope } : { status: 'none' };
 }
@@ -342,6 +393,11 @@ export const commandScopeOverrideStrategyDefinitions = [
                     sameActionCallCount,
                 })
             ),
+    },
+    {
+        name: 'addChordEvent',
+        transform: ({ actionOrdinal, context, prompt, sameActionCallCount }) =>
+            resolveChordClauseScope({ actionOrdinal, context, prompt, sameActionCallCount }),
     },
 ] satisfies readonly CommandScopeOverrideStrategyDefinition<CommandScopeOverrideActionName>[];
 

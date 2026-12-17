@@ -1,0 +1,367 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { defaultTransportState, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
+
+import { type ProjectContext, type ProjectContextClip, type ProjectContextTrack } from '../../../models/ProjectContext';
+import { bridgeGroundedLlmToolCalls } from '../bridgeGroundedLlmToolCalls';
+import { getValueMismatchReason } from '../groundingStrategies/getValueMismatchReason';
+
+/**
+ * A chord add is grounded in the chord's own clause of the request. Every quantity and chord phrase
+ * that clause carries must resolve to exactly one argument of the call, in that argument's unit, and a
+ * phrase nothing resolves refuses the call. Nothing is ever defaulted.
+ */
+
+const song: ProjectContextClip = {
+    id: 'clip-song',
+    name: 'Song',
+    type: 'midi',
+    startBeat: 0,
+    endBeat: 64,
+    gain: 1,
+    locked: false,
+    noteCount: 4,
+};
+
+const lead: ProjectContextTrack = {
+    id: 'track-lead',
+    name: 'Lead',
+    kind: 'midi',
+    muted: false,
+    soloed: false,
+    soloSafe: false,
+    armed: false,
+    gain: 0.8,
+    pan: 0,
+    automationMode: 'read',
+    outputId: 'master',
+    clipCount: 1,
+    deviceCount: 0,
+    clips: [song],
+    devices: [],
+    sends: [],
+};
+
+const fourFour: ProjectContext = {
+    tempo: 120,
+    timeSignature: [4, 4],
+    isPlaying: false,
+    isRecording: false,
+    isLooping: false,
+    loopStart: 0,
+    loopEnd: 0,
+    punchInEnabled: false,
+    punchInBeat: 0,
+    punchOutBeat: 0,
+    metronomeEnabled: false,
+    metronomeVolume: 0,
+    masterGain: 1,
+    tracks: [lead],
+    selectedTrackId: 'track-lead',
+    selectedClipId: 'clip-song',
+    selectedClipIds: ['clip-song'],
+    activeView: 'arrange',
+    playheadPosition: 0,
+};
+const sixEight: ProjectContext = { ...fourFour, timeSignature: [6, 8] };
+const threeFour: ProjectContext = { ...fourFour, timeSignature: [3, 4] };
+
+type ChordArguments = { beat: number; root: number; quality: string; duration?: number };
+
+function call(args: ChordArguments) {
+    return { name: 'addChordEvent', arguments: args };
+}
+
+function ground(calls: readonly ReturnType<typeof call>[], prompt: string, context = fourFour) {
+    return bridgeGroundedLlmToolCalls({
+        calls: [...calls],
+        prompt,
+        context,
+        markerSignatures: [],
+        sectionSignatures: [],
+    });
+}
+
+function setMeter(
+    context: ProjectContext,
+    changes: readonly { beat: number; numerator: number; denominator: number }[]
+) {
+    transportStore.set({
+        ...defaultTransportState,
+        timeSignatureNumerator: context.timeSignature[0],
+        timeSignatureDenominator: context.timeSignature[1],
+    });
+    timeSignatureMapStore.set({ changes: changes.map((change, index) => ({ id: `change-${index}`, ...change })) });
+}
+
+beforeEach(() => {
+    setMeter(fourFour, []);
+});
+
+afterEach(() => {
+    transportStore.set(defaultTransportState);
+    timeSignatureMapStore.set({ changes: [] });
+});
+
+function expectRefusedAt(argument: string, args: ChordArguments, prompt: string, context = fourFour) {
+    const result = ground([call(args)], prompt, context);
+
+    expect(result.actions).toEqual([]);
+    expect(result.rejections.map((rejection) => rejection.reason)).toEqual([getValueMismatchReason(argument)]);
+}
+
+function expectAdmitted(args: ChordArguments, prompt: string, context = fourFour) {
+    const result = ground([call(args)], prompt, context);
+
+    expect(result.rejections).toEqual([]);
+    expect(result.actions).toMatchObject([{ type: 'addChordEvent', payload: args }]);
+}
+
+describe('a chord add is read from its own clause', () => {
+    describe('refuses what the clause does not state for the call', () => {
+        it.each([
+            {
+                label: 'a trailing chord name the call contradicts',
+                argument: 'root',
+                args: { beat: 8, root: 0, quality: 'major' },
+                prompt: 'add a chord at beat 8, F minor',
+            },
+            {
+                label: 'a length worded in beats the call contradicts',
+                argument: 'duration',
+                args: { beat: 8, root: 0, quality: 'major', duration: 16 },
+                prompt: 'add a chord at beat 8, C major, two beats long',
+            },
+            {
+                label: 'a root named only inside a quoted label',
+                argument: 'root',
+                args: { beat: 8, root: 0, quality: 'minor' },
+                prompt: 'add a chord at beat 8, minor, on "Keys C"',
+            },
+            {
+                label: 'the first of two chords asked as one call',
+                argument: 'root',
+                args: { beat: 8, root: 0, quality: 'minor' },
+                prompt: 'add a chord at beat 8, F minor, and a chord at beat 12, C major',
+            },
+            {
+                label: 'a bare figure that is not worded as a length',
+                argument: 'duration',
+                args: { beat: 8, root: 0, quality: 'major', duration: 2 },
+                prompt: 'add a chord at beat 8, C major, 2 beats',
+            },
+            {
+                label: 'a length in bars the call leaves out',
+                argument: 'duration',
+                args: { beat: 4, root: 0, quality: 'major' },
+                prompt: 'add a chord at beat 4, C major, lasting 2 bars',
+            },
+            {
+                label: 'a quality the clause names twice, one of them negated',
+                argument: 'quality',
+                args: { beat: 4, root: 2, quality: 'minor' },
+                prompt: 'add a chord at beat 4, D major, not the D minor from the verse',
+            },
+            {
+                label: 'a bass phrase the reader cannot honour',
+                argument: 'root',
+                args: { beat: 8, root: 7, quality: 'major' },
+                prompt: 'add a chord at beat 8, F major, over the G bass',
+            },
+            {
+                label: 'a length in seconds',
+                argument: 'duration',
+                args: { beat: 8, root: 0, quality: 'major' },
+                prompt: 'add a chord at beat 8, C major, for 2 seconds',
+            },
+            {
+                label: 'a length of half a bar',
+                argument: 'duration',
+                args: { beat: 8, root: 0, quality: 'major' },
+                prompt: 'add a chord at beat 8, C major, for half a bar',
+            },
+            {
+                label: 'a beat written as a beat of a bar',
+                argument: 'beat',
+                args: { beat: 1, root: 0, quality: 'major' },
+                prompt: 'add a chord at beat 1 of bar 5, C major',
+            },
+        ])('$label', ({ argument, args, prompt }) => {
+            expectRefusedAt(argument, args, prompt);
+        });
+
+        it('refuses a length in bars where the meter is not one over the chord', () => {
+            setMeter(fourFour, [{ beat: 2, numerator: 3, denominator: 4 }]);
+
+            expectRefusedAt(
+                'duration',
+                { beat: 4, root: 0, quality: 'major', duration: 8 },
+                'add a chord at beat 4, C major, lasting 2 bars'
+            );
+        });
+
+        it('refuses a length of a bar the call leaves out in a 3/4 project', () => {
+            setMeter(threeFour, []);
+
+            expectRefusedAt(
+                'duration',
+                { beat: 8, root: 0, quality: 'major' },
+                'add a chord at beat 8, C major, for a bar',
+                threeFour
+            );
+        });
+
+        it('refuses a bar position when the transport meter and the context disagree', () => {
+            setMeter(sixEight, []);
+
+            expectRefusedAt('beat', { beat: 8, root: 7, quality: 'major' }, 'add a chord at bar 3, G major');
+        });
+    });
+
+    describe('admits what the clause states for the call', () => {
+        it.each([
+            {
+                label: 'a root and quality stated after the beat',
+                args: { beat: 8, root: 5, quality: 'minor' },
+                prompt: 'add a chord at beat 8, F minor',
+            },
+            {
+                label: 'a length worded in beats',
+                args: { beat: 8, root: 0, quality: 'major', duration: 2 },
+                prompt: 'add a chord at beat 8, C major, 2 beats long',
+            },
+            {
+                label: 'a length in bars in a 4/4 project with no meter change',
+                args: { beat: 4, root: 0, quality: 'major', duration: 8 },
+                prompt: 'add a chord at beat 4, C major, lasting 2 bars',
+            },
+            {
+                label: 'a bar position',
+                args: { beat: 8, root: 7, quality: 'major' },
+                prompt: 'add a chord at bar 3, G major',
+            },
+        ])('$label', ({ args, prompt }) => {
+            expectAdmitted(args, prompt);
+        });
+
+        it('reads a length in bars in a 6/8 project with no meter change', () => {
+            setMeter(sixEight, []);
+
+            expectAdmitted(
+                { beat: 4, root: 0, quality: 'major', duration: 6 },
+                'add a chord at beat 4, C major, lasting 2 bars',
+                sixEight
+            );
+        });
+
+        it('converts a bar position through the meter map', () => {
+            setMeter(fourFour, [{ beat: 4, numerator: 3, denominator: 4 }]);
+
+            expectAdmitted({ beat: 7, root: 7, quality: 'major' }, 'add a chord at bar 3, G major');
+        });
+
+        it('grounds two chords, each in its own clause', () => {
+            const result = ground(
+                [call({ beat: 8, root: 5, quality: 'minor' }), call({ beat: 12, root: 0, quality: 'major' })],
+                'add a chord at beat 8, F minor, and a chord at beat 12, C major'
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toMatchObject([
+                { type: 'addChordEvent', payload: { beat: 8, root: 5, quality: 'minor' } },
+                { type: 'addChordEvent', payload: { beat: 12, root: 0, quality: 'major' } },
+            ]);
+        });
+
+        it('refuses the second chord given the first chord name', () => {
+            const result = ground(
+                [call({ beat: 8, root: 5, quality: 'minor' }), call({ beat: 12, root: 5, quality: 'minor' })],
+                'add a chord at beat 8, F minor, and a chord at beat 12, C major'
+            );
+
+            expect(result.actions).toHaveLength(1);
+            expect(result.rejections.map((rejection) => rejection.reason)).toEqual([getValueMismatchReason('root')]);
+        });
+    });
+});
+
+describe('several chords in one clause pair their members in order', () => {
+    const LIST = 'Add C, F and G chords at bars 1, 2 and 3';
+    const C_AT_BAR_ONE = { beat: 0, root: 0, quality: 'major' };
+    const F_AT_BAR_TWO = { beat: 4, root: 5, quality: 'major' };
+    const G_AT_BAR_THREE = { beat: 8, root: 7, quality: 'major' };
+
+    it('grounds one call per member', () => {
+        const result = ground([call(C_AT_BAR_ONE), call(F_AT_BAR_TWO), call(G_AT_BAR_THREE)], LIST);
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toMatchObject([
+            { type: 'addChordEvent', payload: C_AT_BAR_ONE },
+            { type: 'addChordEvent', payload: F_AT_BAR_TWO },
+            { type: 'addChordEvent', payload: G_AT_BAR_THREE },
+        ]);
+    });
+
+    it('grounds chords that each state their own quality and beat', () => {
+        const result = ground(
+            [call({ beat: 0, root: 0, quality: 'major' }), call({ beat: 4, root: 5, quality: 'minor' })],
+            'add chords C major at beat 0 and F minor at beat 4'
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toHaveLength(2);
+    });
+
+    it('refuses every call when the members and the positions differ in count', () => {
+        const result = ground(
+            [call(C_AT_BAR_ONE), call(F_AT_BAR_TWO), call(G_AT_BAR_THREE)],
+            'Add C, F and G chords at bars 1 and 2'
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toHaveLength(3);
+    });
+
+    it('refuses a call whose root is another member than its position names', () => {
+        const result = ground(
+            [call(C_AT_BAR_ONE), call({ beat: 4, root: 0, quality: 'major' }), call(G_AT_BAR_THREE)],
+            LIST
+        );
+
+        expect(result.actions).toHaveLength(2);
+        expect(result.rejections.map((rejection) => rejection.reason)).toEqual([getValueMismatchReason('root')]);
+    });
+
+    it('refuses a fourth call', () => {
+        const result = ground(
+            [
+                call(C_AT_BAR_ONE),
+                call(F_AT_BAR_TWO),
+                call(G_AT_BAR_THREE),
+                call({ beat: 12, root: 0, quality: 'major' }),
+            ],
+            LIST
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toHaveLength(4);
+    });
+
+    it('refuses a call set that leaves one chord out', () => {
+        const result = ground([call(C_AT_BAR_ONE), call(F_AT_BAR_TWO)], LIST);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toHaveLength(2);
+    });
+
+    it.each([
+        ['a repeated position', 'Add C, F and G chords at bars 1, 2 and 2'],
+        ['a length no member can carry', 'Add C, F and G chords at bars 1, 2 and 3 lasting 2 bars'],
+        ['a beat and a bar in one list', 'Add C, F and G chords at bars 1, 2 and beat 3'],
+    ])('refuses %s', (_label, prompt) => {
+        const result = ground([call(C_AT_BAR_ONE), call(F_AT_BAR_TWO), call(G_AT_BAR_THREE)], prompt);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toHaveLength(3);
+    });
+});

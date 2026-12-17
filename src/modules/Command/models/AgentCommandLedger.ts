@@ -240,6 +240,7 @@ const AGENT_COMMAND_LEDGER_TUPLES: readonly SupportedEntryTuple[] = [
     ['quantizeNoteLengths', 'midi', 'MIDI'],
     ['scaleAllVelocities', 'midi', 'MIDI'],
     ['setAllVelocities', 'midi', 'MIDI'],
+    ['addChordEvent', 'midi', 'MIDI', 'getChordTrackHandlers'],
     ['extractGroove', 'midi', 'MIDI', 'getMidiGrooveHandlers'],
     ['applyGroove', 'midi', 'MIDI', 'getMidiGrooveHandlers'],
 
@@ -375,8 +376,8 @@ export const AGENT_RUNTIME_ACTION_ACCOUNTING: readonly AgentRuntimeActionAccount
         kind: 'interim-unsupported',
         category: 'midi',
         packet: VALUE_GROUNDING_PACKET,
-        reason: 'MIDI edits whose handlers refuse invalid arguments and undo exactly, but the agent cannot yet ground the chord root, quality and length or the velocity bounds and humanize amounts a request states, so the packet registers them once that grounding holds.',
-        actionTypes: ['addChordEvent', 'humanizeNotes', 'scaleVelocities'],
+        reason: 'MIDI edits whose handlers refuse invalid arguments and undo exactly, but the agent cannot yet ground the velocity bounds and humanize amounts a request states, so the packet registers them once that grounding holds.',
+        actionTypes: ['humanizeNotes', 'scaleVelocities'],
     },
     {
         kind: 'interim-unsupported',
