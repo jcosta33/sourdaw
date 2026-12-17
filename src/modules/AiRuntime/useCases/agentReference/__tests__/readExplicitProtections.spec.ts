@@ -1190,6 +1190,29 @@ describe('readExplicitProtections', () => {
             ]);
         });
 
+        it.each([
+            'keep the drums locked and the bass locked',
+            'keep Drums locked, Bass fixed',
+            'keep Drums fixed and Bass as it was',
+            'keep the Drums locked, the Bass fixed',
+        ])('protects every member of the list in "%s"', (protection) => {
+            const read = readExplicitProtections(`turn the Keys down 3 dB and ${protection}`, context);
+
+            expect(read.protectedTrackIds).toHaveLength(2);
+            expect(read.protectedTrackIds).toEqual(expect.arrayContaining([drums.id, bass.id]));
+            expect(read.unresolved).toEqual([]);
+        });
+
+        it('leaves a member with words after the held state as it was read', () => {
+            const read = readExplicitProtections(
+                'turn the Keys down 3 dB and keep Drums locked to the grid and Bass locked',
+                context
+            );
+
+            expect(read.protectedTrackIds).toEqual([bass.id]);
+            expect(read.unresolved).toEqual([]);
+        });
+
         it('reports a named fader that binds to no track', () => {
             expect(unresolvedIn(request('keep the Kick fader locked'))).toEqual(['Kick']);
         });

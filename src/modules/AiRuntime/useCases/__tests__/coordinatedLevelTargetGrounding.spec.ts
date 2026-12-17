@@ -1593,6 +1593,13 @@ describe('an explicit protection naming a reference that binds to nothing refuse
             expect(locked).toEqual(unchanged);
         });
 
+        it.each([
+            ['turn the Drums down 3 dB and keep the Drums locked and the Kick locked', drums],
+            ['turn the Kick down 3 dB and keep the Drums locked, the Kick fixed', kick],
+        ])('refuses a cut of a member listed before the last held state in "%s"', (prompt, target) => {
+            expectRefusedOnEveryRoute(prompt, target, bassSelected);
+        });
+
         it('protects the named Kick fader, not the Drums cut', () => {
             const prompt = 'turn the Drums down 3 dB and keep the Kick fader locked';
             const drumsOnly = bridge([gainCall(drums.id, { deltaDb: -3 })], prompt, bassSelected);

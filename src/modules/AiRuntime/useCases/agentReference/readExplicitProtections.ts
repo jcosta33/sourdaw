@@ -21,6 +21,7 @@ import { protectionSlots, type Range, type Slot } from './readProtectionSlots';
 import { readRequestTargetTrackIds } from './readRequestTargetTrackIds';
 import { readRoleFamilyProtection, type RoleTrackIds } from './readRoleFamilyProtection';
 import { readTrackPosition } from './readTrackPosition';
+import { refinementProtectionForms } from './refinementProtectionForms';
 import { refinementRequestReading } from './refinementRequestReading';
 import { resolveWorkflowTrackIds } from './resolveWorkflowTrackIds';
 import { type BoundMember, type SelectionMember, type SlotReading } from './SlotReading';
@@ -229,6 +230,17 @@ function readBoundTrackMember(
     };
 }
 
+const TRAILING_HELD_STATE = new RegExp(String.raw`\s+${refinementProtectionForms.heldStatePhrase}\s*$`, 'iu');
+
+/**
+ * Where a list member ends once the held state it closes on is read off its end ("the drums locked" is "the
+ * drums"). A member that has words after the held state, or is nothing but one, keeps its end.
+ */
+function readMemberEnd(masked: string, start: number, end: number): number {
+    const held = TRAILING_HELD_STATE.exec(masked.slice(start, end));
+    return held === null || masked.slice(start, start + held.index).trim() === '' ? end : start + held.index;
+}
+
 /** Split the original UTF16 slot at list members, retaining then boundaries that reset control ownership. */
 function readMemberRanges(masked: string, slot: Slot): MemberRange[] {
     const separators = [
@@ -246,7 +258,7 @@ function readMemberRanges(masked: string, slot: Slot): MemberRange[] {
     let afterThen = false;
     let resetsOwner = false;
     for (const separator of separators) {
-        bounds.push({ start, end: separator.start, afterThen, resetsOwner });
+        bounds.push({ start, end: readMemberEnd(masked, start, separator.start), afterThen, resetsOwner });
         start = separator.end;
         afterThen ||= separator.continues;
         resetsOwner = separator.continues;
