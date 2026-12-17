@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
     sendNativeLiveMidiControl: vi.fn(async () => true),
     isDeviceCarriedByNativeSession: vi.fn(() => false),
+    stripAvailable: true,
     controls: { ready: true, allNotesOff: vi.fn() },
     otherControls: { ready: true, allNotesOff: vi.fn() },
 }));
@@ -11,13 +12,16 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     getAllTracks: () => [{ id: 'track-1', devices: [{ id: 'grand-1' }, { id: 'grand-2' }] }],
 }));
 vi.mock('#/modules/AudioEngine/useCases', () => {
-    const getStrip = () => ({
-        deviceNodes: [
-            { deviceId: 'grand-1', grandBouleControls: mocks.controls },
-            { deviceId: 'grand-2', grandBouleControls: mocks.otherControls },
-        ],
-        analyserNode: null,
-    });
+    const getStrip = () =>
+        mocks.stripAvailable
+            ? {
+                  deviceNodes: [
+                      { deviceId: 'grand-1', grandBouleControls: mocks.controls },
+                      { deviceId: 'grand-2', grandBouleControls: mocks.otherControls },
+                  ],
+                  analyserNode: null,
+              }
+            : null;
     return {
         ensureTrackStrip: getStrip,
         getTrackStrip: getStrip,
@@ -34,6 +38,7 @@ import { resolveGrandBouleEngine } from '../resolveGrandBouleEngine';
 
 describe('Grand Boule panel panic', () => {
     beforeEach(() => {
+        mocks.stripAvailable = true;
         mocks.controls.ready = true;
         mocks.controls.allNotesOff.mockClear();
         mocks.otherControls.allNotesOff.mockClear();
@@ -61,6 +66,22 @@ describe('Grand Boule panel panic', () => {
 
         expect(mocks.controls.allNotesOff).not.toHaveBeenCalled();
         expect(mocks.otherControls.allNotesOff).not.toHaveBeenCalled();
+        expect(mocks.sendNativeLiveMidiControl).toHaveBeenCalledExactlyOnceWith({
+            trackId: 'track-1',
+            deviceId: 'grand-1',
+            controller: 120,
+            value: 0,
+            channel: 0,
+        });
+    });
+
+    it('sends native panic when the owning track has no Web strip', () => {
+        mocks.stripAvailable = false;
+        const engine = resolveGrandBouleEngine({ deviceId: 'grand-1', runtimeControls: null });
+        expect(engine.isReady()).toBe(false);
+        expect(engine.startPreviewNote({ midiNote: 60, velocity: 0.5 })).toBeUndefined();
+        panicGrandBoule({ engine });
+        expect(mocks.controls.allNotesOff).not.toHaveBeenCalled();
         expect(mocks.sendNativeLiveMidiControl).toHaveBeenCalledExactlyOnceWith({
             trackId: 'track-1',
             deviceId: 'grand-1',

@@ -67,7 +67,10 @@ export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): Re
 
     const strip = input.runtimeControls === undefined ? ensureTrackStrip(track.id) : getTrackStrip(track.id);
     if (!strip) {
-        return createDisconnectedGrandBouleEngineHandle();
+        return {
+            ...createDisconnectedGrandBouleEngineHandle(),
+            allNotesOff: () => silenceGrandBouleVoices(track.id, input.deviceId),
+        };
     }
     // Scope to the addressed piano. `input.deviceId` located the owning track
     // above and was then discarded here, so on a track hosting two GrandBoules
@@ -97,16 +100,7 @@ export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): Re
         }
         return undefined;
     }
-    function allNotesOff() {
-        controls?.allNotesOff();
-        void sendNativeLiveMidiControl({
-            trackId,
-            deviceId: input.deviceId,
-            controller: CC_ALL_SOUND_OFF,
-            value: 0,
-            channel: 0,
-        });
-    }
+    const allNotesOff = () => silenceGrandBouleVoices(trackId, input.deviceId, controls);
     if (controls === undefined) {
         return { ...createDisconnectedGrandBouleEngineHandle(), startPreviewNote, allNotesOff };
     }
@@ -197,4 +191,9 @@ function wireSwitch(engaged: boolean): number {
  */
 function sendPedalToNativeBody(trackId: string, deviceId: string, controller: number, value: number): void {
     void sendNativeLiveMidiControl({ trackId, deviceId, controller, value, channel: PEDAL_CHANNEL });
+}
+
+function silenceGrandBouleVoices(trackId: string, deviceId: string, controls?: GrandBouleRuntimeControls): void {
+    controls?.allNotesOff();
+    void sendNativeLiveMidiControl({ trackId, deviceId, controller: CC_ALL_SOUND_OFF, value: 0, channel: 0 });
 }
