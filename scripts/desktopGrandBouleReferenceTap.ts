@@ -226,6 +226,9 @@ type IndependentEvidence = {
     };
 };
 
+// Must match PhaseDelayNs in desktopGrandBoulePhaseChannel.h.
+const PHASE_SAMPLE_MIN_ELAPSED_MS = 6000;
+
 function readPhaseSample(stream: Readable | null, deadline: number) {
     let pending = '';
     let invalid = false;
@@ -246,7 +249,7 @@ function readPhaseSample(stream: Readable | null, deadline: number) {
         }
         const match = /^phase (not-entered|entering|returned-success|returned-error) (0|[1-9]\d*)\n$/.exec(pending);
         const elapsedMs = Number(match?.[2]);
-        if (!match || !Number.isSafeInteger(elapsedMs)) {
+        if (!match || !Number.isSafeInteger(elapsedMs) || elapsedMs < PHASE_SAMPLE_MIN_ELAPSED_MS) {
             invalid = true;
             sample = undefined;
             return;

@@ -235,6 +235,25 @@ it('releases a descendant-held phase pipe on helper exit without delaying child 
     expect(observe).not.toHaveBeenCalled();
 }, 20_000);
 
+it.each([0, 5999])(
+    'rejects an early phase sample at %i ms',
+    async (elapsed) => {
+        const { result, observe } = fixture(`
+        require('node:fs').writeSync(4, 'phase entering ${elapsed}\\n');
+        process.on('SIGTERM', () => process.exit(0));
+        setInterval(() => {}, 1000);
+    `);
+        const receipt = await result;
+        expect(receipt).toMatchObject({ startupFailure: 'timeout' });
+        if (receipt.state !== 'unavailable' || receipt.reason !== 'tap-admission') {
+            throw new Error('Expected admission failure');
+        }
+        expect(receipt.independentEvidence?.sourceCreatePhase).toBeUndefined();
+        expect(observe).not.toHaveBeenCalled();
+    },
+    20_000
+);
+
 it.each(['not-entered', 'entering', 'returned-success', 'returned-error'])(
     'retains the bounded phase sample %s',
     async (phase) => {
@@ -325,7 +344,7 @@ it.skipIf(process.platform !== 'darwin').each([
             uint64_t origin = clock_gettime_nsec_np(CLOCK_MONOTONIC) / 1000000;
             phaseEntered();
             phaseReturned(${success});
-            schedulePhaseSample(origin, 50 * NSEC_PER_MSEC);
+            schedulePhaseSample(origin, PhaseDelayNs);
             for (;;) pause();
         }
     `,
