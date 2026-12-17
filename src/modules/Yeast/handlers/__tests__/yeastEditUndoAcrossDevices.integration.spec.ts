@@ -5,6 +5,7 @@ import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDis
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import {
     configureAutomergeStoragePort,
+    createAutomergeStoragePreview,
     flushAutomergeStorageWrites,
     runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
@@ -628,6 +629,60 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
 
         expect(result.headConsumed).toBe(true);
         expect(processorOnB(PROCESSOR_ID)).toEqual(removed);
+    });
+
+    describe('inside a command preview', () => {
+        function previewRackB(
+            preview: ReturnType<typeof createAutomergeStoragePreview>
+        ): Record<string, { value: { bypassed?: boolean } }> | undefined {
+            const slot = preview.getDocument('root')?.yeast as
+                | {
+                      racks?: Record<string, { processors: Record<string, { value: { bypassed?: boolean } }> }>;
+                  }
+                | undefined;
+            return slot?.racks?.[DEVICE_B]?.processors;
+        }
+
+        function bypassed(processors: readonly YeastProcessor[], processorId: string): boolean | undefined {
+            return processors.find((entry) => entry.id === processorId)?.bypassed;
+        }
+
+        it('lands a rack B edit in the preview, reads it back, and leaves the real racks untouched', async () => {
+            await seedRackBThenActivateA();
+            const rackBBefore = structuredClone(readYeastRack(DEVICE_B));
+            const documentBefore = structuredClone(document);
+            const preview = createAutomergeStoragePreview(new Map([['root', document]]));
+            try {
+                const seen = preview.scope(() => {
+                    const first = readYeastRack(DEVICE_B).processors.map((entry) =>
+                        entry.id === PROCESSOR_ID ? { ...entry, bypassed: true } : entry
+                    );
+                    writeYeastRackForDevice(DEVICE_B, first);
+                    const afterFirst = structuredClone(readYeastRack(DEVICE_B).processors);
+                    const second = readYeastRack(DEVICE_B).processors.map((entry) =>
+                        entry.id === SECOND_PROCESSOR_ID ? { ...entry, bypassed: true } : entry
+                    );
+                    writeYeastRackForDevice(DEVICE_B, second);
+                    return { afterFirst, afterSecond: structuredClone(readYeastRack(DEVICE_B).processors) };
+                });
+
+                expect(bypassed(seen.afterFirst, PROCESSOR_ID)).toBe(true);
+                expect(bypassed(seen.afterFirst, SECOND_PROCESSOR_ID)).toBeFalsy();
+                expect(bypassed(seen.afterSecond, PROCESSOR_ID)).toBe(true);
+                expect(bypassed(seen.afterSecond, SECOND_PROCESSOR_ID)).toBe(true);
+                const previewRack = previewRackB(preview);
+                expect(previewRack?.[PROCESSOR_ID]?.value.bypassed).toBe(true);
+                expect(previewRack?.[SECOND_PROCESSOR_ID]?.value.bypassed).toBe(true);
+                expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
+                expect(document).toEqual(documentBefore);
+            } finally {
+                preview.release();
+            }
+
+            flushAutomergeStorageWrites();
+            expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
+            expect(document).toEqual(documentBefore);
+        });
     });
 
     it('drops a rack B write from every read once its transaction rolls back', async () => {

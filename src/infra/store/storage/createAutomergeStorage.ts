@@ -32,6 +32,7 @@ type AutomergeStorageMutableDoc = {
 type AutomergeStoragePreviewContext = {
     readonly documents: Map<AutomergeStorageDocId, Doc<AutomergeStorageMutableDoc>>;
     readonly values: Map<object, unknown>;
+    readonly metadata: Map<object, unknown>;
     released: boolean;
 };
 
@@ -821,6 +822,7 @@ export function createAutomergeStoragePreview(
     const context: AutomergeStoragePreviewContext = {
         documents: new Map([...sourceDocuments].map(([docId, document]) => [docId, clone(document)])),
         values: new Map(),
+        metadata: new Map(),
         released: false,
     };
 
@@ -836,6 +838,7 @@ export function createAutomergeStoragePreview(
             context.released = true;
             context.documents.clear();
             context.values.clear();
+            context.metadata.clear();
         },
         scope<Result>(callback: () => Result): Result {
             if (context.released) {
@@ -1718,9 +1721,34 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         return context.values.get(previewIdentity) as TData | null;
     };
 
-    const setPreviewValue = (context: AutomergeStoragePreviewContext, value: TData | null): void => {
+    const foldPreviewWriteMetadata = (
+        context: AutomergeStoragePreviewContext,
+        captured: TWriteMetadata | null
+    ): void => {
+        if (captured === null || !writeMetadata) {
+            return;
+        }
+        const current = (context.metadata.get(previewIdentity) ?? null) as TWriteMetadata | null;
+        context.metadata.set(
+            previewIdentity,
+            freezeMetadata(
+                writeMetadata.reduce({
+                    current: current === null ? null : freezeMetadata(current),
+                    captured,
+                })
+            )
+        );
+    };
+
+    const setPreviewValue = (
+        context: AutomergeStoragePreviewContext,
+        value: TData | null,
+        operation: 'set' | 'clear'
+    ): void => {
         const document = context.documents.get(docId);
-        const mutation = createMutation(value, getPreviewValue(context));
+        const previewBase = getPreviewValue(context);
+        const capturedMetadata = captureWriteMetadata(previewBase, value, operation);
+        const mutation = createMutation(value, previewBase, undefined, undefined, undefined, capturedMetadata);
         if (!document || !mutation) {
             throw new Error(`Automerge storage preview document is unavailable: ${docId}`);
         }
@@ -1731,6 +1759,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             })
         );
         context.values.set(previewIdentity, clonePreviewValue(value));
+        foldPreviewWriteMetadata(context, capturedMetadata);
     };
 
     // Slot absence is still authoritative once hydrate has observed a document.
@@ -3020,9 +3049,10 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         },
 
         readOwnPendingWriteMetadata(): TWriteMetadata | null {
-            // A preview records no journal: its writes land in the preview value only.
+            // A preview keeps its own journal, confined to that preview: its writes never reach
+            // the real pending journal.
             if (activeAutomergeStoragePreview) {
-                return null;
+                return (activeAutomergeStoragePreview.metadata.get(previewIdentity) ?? null) as TWriteMetadata | null;
             }
             const owner = getCurrentAutomergeStorageMutationOwner() ?? unscopedCommitOwner;
             if (!owner) {
@@ -3072,7 +3102,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
 
         set(value: TData | null): void {
             if (activeAutomergeStoragePreview) {
-                setPreviewValue(activeAutomergeStoragePreview, value);
+                setPreviewValue(activeAutomergeStoragePreview, value, 'set');
                 return;
             }
             const context = getWriteContext();
@@ -3104,7 +3134,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
 
         clear(): void {
             if (activeAutomergeStoragePreview) {
-                setPreviewValue(activeAutomergeStoragePreview, null);
+                setPreviewValue(activeAutomergeStoragePreview, null, 'clear');
                 return;
             }
             const context = getWriteContext();

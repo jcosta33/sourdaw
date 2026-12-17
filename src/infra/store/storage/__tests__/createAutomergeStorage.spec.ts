@@ -1,3 +1,4 @@
+import { from } from '@automerge/automerge';
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 
 import { createStore } from '../../createStore';
@@ -9,6 +10,7 @@ import {
     configureAutomergeStoragePort,
     countPendingAutomergeStorageWrites,
     createAutomergeStorage,
+    createAutomergeStoragePreview,
     flushAutomergeStorageWrites,
     getCurrentAutomergeStorageMutationOwner,
     resetAutomergeStorageProjections,
@@ -478,6 +480,46 @@ describe('createAutomergeStorage', () => {
         foreign.abort();
         flushAutomergeStorageWrites();
         expect(storage.readOwnPendingWriteMetadata()).toBeNull();
+    });
+
+    it('keeps a preview write journal inside that preview and hands its metadata to the CRDT write', () => {
+        const { doc, port } = createTestPort({ initialDoc: { state: { count: 0 } } });
+        configureAutomergeStoragePort(port);
+        let nextTag = 0;
+        const mutationMetadata: unknown[] = [];
+        const storage = createAutomergeStorage<{ count: number }, readonly number[]>('root', 'state', {
+            writeMetadata: {
+                captureMode: 'operation',
+                capture: () => [++nextTag],
+                reduce: ({ current, captured }) => (current ? [...current, ...captured] : captured),
+            },
+            mutateCrdtWithMetadata: ({ doc: draft, key, metadata, value }) => {
+                mutationMetadata.push(metadata);
+                draft[key] = value;
+            },
+        });
+        expect(storage.hydrate?.()).toBe(true);
+        const preview = createAutomergeStoragePreview(new Map([['root', from<TestDoc>({ state: { count: 0 } })]]));
+
+        preview.scope(() => {
+            expect(storage.readOwnPendingWriteMetadata()).toBeNull();
+            storage.set({ count: 1 });
+            storage.set({ count: 2 });
+            expect(storage.readOwnPendingWriteMetadata()).toEqual([1, 2]);
+            expect(storage.get()).toEqual({ count: 2 });
+        });
+
+        expect(mutationMetadata).toEqual([[1], [2]]);
+        expect(preview.getDocument('root')).toEqual({ state: { count: 2 } });
+        expect(storage.readOwnPendingWriteMetadata()).toBeNull();
+        expect(storage.get()).toEqual({ count: 0 });
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+        expect(doc.state).toEqual({ count: 0 });
+        preview.release();
+
+        const next = createAutomergeStoragePreview(new Map([['root', from<TestDoc>({ state: { count: 0 } })]]));
+        expect(next.scope(() => storage.readOwnPendingWriteMetadata())).toBeNull();
+        next.release();
     });
 
     it('keeps an empty captured journal on its owner replay path after a newer scoped commit', () => {
