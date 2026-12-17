@@ -292,6 +292,18 @@ function getCanonicalCommandIdentity(command: ToolCallResult): string {
 }
 
 type ExecutableAppActionGroundingRules = NonNullable<ReturnType<typeof getExecutableAppActionGroundingRules>>;
+
+/** Admits a provider-named command only when the catalog executes it and no provider list may name it. */
+function readAdmittedCatalogRules(name: string): ExecutableAppActionGroundingRules | RejectedCompilation {
+    const rules = getExecutableAppActionGroundingRules(name);
+    if (rules === null) {
+        return { status: 'rejected', reason: `Structured command ${name} is not an executable catalog command.` };
+    }
+    if (isProviderWithheldAppActionType(name)) {
+        return { status: 'rejected', reason: `Structured command ${name} is withheld from agent proposals.` };
+    }
+    return rules;
+}
 type MutationIdentityRule = ExecutableAppActionGroundingRules['mutationIdentityRules'][number];
 type MutationIdentityArgument = MutationIdentityRule['arguments'][number];
 type AppDerivedMutationIdentityArgument = Extract<MutationIdentityArgument, { source: 'app-derived' }>;
@@ -1282,15 +1294,9 @@ export function compileArbitraryCommandList(input: CommandListCompilationInput):
             expandedMidiTransforms.push(item.name);
             continue;
         }
-        const rules = getExecutableAppActionGroundingRules(item.name);
-        if (rules === null) {
-            return {
-                status: 'rejected',
-                reason: `Structured command ${item.name} is not an executable catalog command.`,
-            };
-        }
-        if (isProviderWithheldAppActionType(item.name)) {
-            return { status: 'rejected', reason: `Structured command ${item.name} is withheld from agent proposals.` };
+        const rules = readAdmittedCatalogRules(item.name);
+        if ('status' in rules) {
+            return rules;
         }
         const dependsOn =
             item.dependsOn === undefined ? [] : parseIdList(item.dependsOn, 'Structured command dependencies');
