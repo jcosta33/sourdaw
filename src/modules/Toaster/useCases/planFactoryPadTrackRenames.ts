@@ -50,8 +50,8 @@ export function planFactoryPadTrackRenames(trackId: string, deviceId: string, be
     if (actions.length === 0) {
         return null;
     }
-    const rawOrderMatches = () =>
-        runOutsideAutomergeStoragePublisherScope(() => {
+    function rawOrderMatches(): boolean {
+        return runOutsideAutomergeStoragePublisherScope(() => {
             const document = getCrdtDoc<Readonly<Record<string, unknown>>>(DOC_PREFIX_ROOT);
             if (!document || !isRecord(document.tracks) || !Array.isArray(document.tracks.tracks)) {
                 return false;
@@ -70,6 +70,7 @@ export function planFactoryPadTrackRenames(trackId: string, deviceId: string, be
                 )
             );
         });
+    }
     if (!rawOrderMatches()) {
         return null;
     }
