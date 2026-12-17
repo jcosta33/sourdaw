@@ -1090,58 +1090,58 @@ describe('captureCommandBatchPreflightState', () => {
             duplicateAlternative?: boolean;
         } = {}
     ): Record<string, unknown> {
-        const tracks = {
-            tracks: [
-                {
-                    id: 'track-vocal',
-                    kind: 'audio',
-                    gain: 1,
-                    pan: 0,
-                    outputId: 'master',
-                    clips: [{ id: 'clip-vocal', startBeat: 0, endBeat: 4 }],
-                    devices: [],
-                    sends: [],
-                    activeAlternativeId: options.activeId ?? 'active-alt',
-                    alternatives: [
-                        {
-                            id: 'active-alt',
-                            clips: options.malformedClips
-                                ? { id: 'clip-vocal' }
-                                : (options.mirrorIds ?? ['clip-vocal']).map((id) => ({ id })),
-                        },
-                        ...(options.inactiveId ? [{ id: 'inactive-alt', clips: [{ id: options.inactiveId }] }] : []),
-                        ...(options.duplicateAlternative ? [{ id: 'active-alt', clips: [] }] : []),
-                    ],
-                },
-                ...(options.secondLiveId
-                    ? [
-                          {
-                              id: 'track-other',
-                              kind: 'audio',
-                              gain: 1,
-                              pan: 0,
-                              outputId: 'master',
-                              clips: [{ id: options.secondLiveId, startBeat: 0, endBeat: 4 }],
-                              devices: [],
-                              sends: [],
-                          },
-                      ]
-                    : []),
-                {
-                    id: 'master',
-                    kind: 'master',
-                    gain: 1,
-                    pan: 0,
-                    outputId: 'hw_out',
-                    clips: [],
-                    devices: [],
-                    sends: [],
-                },
-            ],
-        };
-        return options.nested
-            ? rootDocumentWith({ arrangements: { arrangements: [{ id: 'arrangement-1', tracks }] } })
-            : rootDocumentWith({ tracks });
+        let activeClips: unknown = (options.mirrorIds ?? ['clip-vocal']).map((id) => ({ id }));
+        if (options.malformedClips) {
+            activeClips = { id: 'clip-vocal' };
+        }
+        const alternatives = [{ id: 'active-alt', clips: activeClips }];
+        if (options.inactiveId) {
+            alternatives.push({ id: 'inactive-alt', clips: [{ id: options.inactiveId }] });
+        }
+        if (options.duplicateAlternative) {
+            alternatives.push({ id: 'active-alt', clips: [] });
+        }
+        const rows: Record<string, unknown>[] = [
+            {
+                id: 'track-vocal',
+                kind: 'audio',
+                gain: 1,
+                pan: 0,
+                outputId: 'master',
+                clips: [{ id: 'clip-vocal', startBeat: 0, endBeat: 4 }],
+                devices: [],
+                sends: [],
+                activeAlternativeId: options.activeId ?? 'active-alt',
+                alternatives,
+            },
+        ];
+        if (options.secondLiveId) {
+            rows.push({
+                id: 'track-other',
+                kind: 'audio',
+                gain: 1,
+                pan: 0,
+                outputId: 'master',
+                clips: [{ id: options.secondLiveId, startBeat: 0, endBeat: 4 }],
+                devices: [],
+                sends: [],
+            });
+        }
+        rows.push({
+            id: 'master',
+            kind: 'master',
+            gain: 1,
+            pan: 0,
+            outputId: 'hw_out',
+            clips: [],
+            devices: [],
+            sends: [],
+        });
+        const tracks = { tracks: rows };
+        if (options.nested) {
+            return rootDocumentWith({ arrangements: { arrangements: [{ id: 'arrangement-1', tracks }] } });
+        }
+        return rootDocumentWith({ tracks });
     }
 
     it.each([false, true])('admits active alternative snapshots under nested=%s in a document change', (nested) => {
