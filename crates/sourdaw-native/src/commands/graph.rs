@@ -7001,7 +7001,7 @@ fn map_clear_clips(
     Ok(())
 }
 
-fn canonical_clip_replacement(batch: &GraphBatchPayload) -> Option<Vec<&str>> {
+fn canonical_clip_replacement(batch: &GraphBatchPayload) -> Option<HashSet<&str>> {
     if batch.schema_version != 1
         || batch.timeline_lease.is_none()
         || batch.replace_topology
@@ -7009,16 +7009,15 @@ fn canonical_clip_replacement(batch: &GraphBatchPayload) -> Option<Vec<&str>> {
     {
         return None;
     }
-    let mut strips = Vec::new();
+    let mut strips = HashSet::new();
     let mut current = None;
     for command in &batch.commands {
         match command {
             GraphCommandPayload::ClearClips { track_id } => {
-                if strips.contains(&track_id.as_str()) {
+                if !strips.insert(track_id.as_str()) {
                     return None;
                 }
                 current = Some(track_id.as_str());
-                strips.push(track_id.as_str());
             }
             GraphCommandPayload::ScheduleClip { playback }
                 if current == Some(playback.track_id.as_str()) => {}
@@ -7036,31 +7035,38 @@ fn elide_unchanged_clip_replacement(
     working: &mut GraphRegistry,
     mapped: &mut MappedBatch,
 ) {
-    if let Some(strips) = canonical_clip_replacement(batch) {
-        let unchanged = strips.iter().all(|id| {
-            installed
-                .strips
-                .get(*id)
-                .zip(working.strips.get(*id))
-                .is_some_and(|(old, new)| {
-                    old.clips.len() == new.clips.len()
-                        && old
-                            .clips
-                            .iter()
-                            .zip(new.clips.iter())
-                            .all(|(a, b)| a.identical(b))
-                })
-        });
-        if unchanged {
-            for id in strips {
-                let old = &installed.strips[id];
-                let new = working.strips.get_mut(id).expect("mapped strip exists");
-                new.clips = Arc::clone(&old.clips);
+    let Some(strips) = canonical_clip_replacement(batch) else {
+        return;
+    };
+    let matches: Option<Vec<_>> = working
+        .strips
+        .iter_mut()
+        .filter(|(id, _)| strips.contains(id.as_str()))
+        .map(|(id, new)| {
+            let old = installed.strips.get(id)?;
+            if old.clips.len() != new.clips.len()
+                || !old
+                    .clips
+                    .iter()
+                    .zip(new.clips.iter())
+                    .all(|(a, b)| a.identical(b))
+            {
+                return None;
             }
-            working.next_node_id = installed.next_node_id;
-            mapped.ops.clear();
-        }
+            Some((new, &old.clips))
+        })
+        .collect();
+    let Some(matches) = matches else {
+        return;
+    };
+    if matches.len() != strips.len() {
+        return;
     }
+    for (new, clips) in matches {
+        new.clips = Arc::clone(clips);
+    }
+    working.next_node_id = installed.next_node_id;
+    mapped.ops.clear();
 }
 
 // ── Command bodies ──────────────────────────────────────────────────────────
