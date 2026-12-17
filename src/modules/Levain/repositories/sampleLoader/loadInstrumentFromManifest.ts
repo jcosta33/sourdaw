@@ -49,6 +49,7 @@ export type LevainZoneSpan = {
     hiKey: number;
     loVel: number;
     hiVel: number;
+    isRelease?: boolean;
 };
 
 /** The LUT as interleaved (offset, count) words, and the arena of zone ids it indexes. */
@@ -60,7 +61,12 @@ export type LevainZoneTables = { lut: Uint32Array; arena: Uint32Array };
  * at once on `signal`.
  */
 export type LevainZoneTableBuilder = (
-    request: { zones: readonly LevainZoneSpan[]; numArticulations: number; numMics: number },
+    request: {
+        zones: readonly LevainZoneSpan[];
+        numArticulations: number;
+        numMics: number;
+        velocityFallback?: boolean;
+    },
     signal?: AbortSignal
 ) => Promise<LevainZoneTables>;
 
@@ -684,6 +690,7 @@ async function uploadZoneDescriptors({
             hiKey: zone.hiKey,
             loVel: zone.loVel,
             hiVel: zone.hiVel,
+            ...(zone.isRelease ? { isRelease: true } : {}),
         });
         zoneId++;
         if (descriptors.length === LEVAIN_ZONE_DESCRIPTOR_CHUNK_SIZE) {
@@ -706,8 +713,9 @@ export type LoadInstrumentFromManifestInput = {
     basePath: string;
     expectedInstrumentId: string;
     nodePort: MessagePort;
-    /** Computes the bank's zone tables off the render thread; there is no fallback. */
+    /** Computes the bank's zone tables off the render thread; never builds them on the render thread. */
     buildZoneTables: LevainZoneTableBuilder;
+    velocityFallback?: boolean;
     lod?: SampleLodConfig;
     onProgress?: (progress: number | { type: 'activity' }) => void;
     signal?: AbortSignal;
@@ -747,6 +755,7 @@ export async function loadInstrumentFromManifest({
     expectedInstrumentId,
     nodePort,
     buildZoneTables,
+    velocityFallback,
     lod = DEFAULT_LOD,
     onProgress,
     signal,
@@ -915,7 +924,13 @@ export async function loadInstrumentFromManifest({
         // The build stops at once on an abort, on this load's refusal or on the
         // processor ending, and nothing is staged once any of them has come.
         const building = signal ? AbortSignal.any([signal, pacer.stopped]) : pacer.stopped;
-        const tables = await raceAbortSignal(buildZoneTables({ zones: zoneSpans, ...dimensions }, building), building);
+        const tables = await raceAbortSignal(
+            buildZoneTables(
+                { zones: zoneSpans, ...dimensions, ...(velocityFallback ? { velocityFallback } : {}) },
+                building
+            ),
+            building
+        );
         building.throwIfAborted();
         await uploadZoneTables(nodePort, loadToken, dimensions, tables, pacer);
 

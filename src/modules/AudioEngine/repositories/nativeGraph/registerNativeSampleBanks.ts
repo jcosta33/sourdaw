@@ -103,6 +103,7 @@ async function stageBank(
             // beside the zone map would refuse the whole commit.
             numArticulations: bank.numArticulations,
             numMics: bank.numMics,
+            ...(bank.velocityFallback ? { velocityFallback: true } : {}),
             zones: bank.zones,
             legatoTransitions: bank.legatoTransitions,
         },
