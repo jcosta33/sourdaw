@@ -1,4 +1,4 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess, type StdioOptions } from 'node:child_process';
 import { realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -12,6 +12,7 @@ import { readStableRegularFile } from './proveDesktopFermenter.ts';
 // Matches ReturnChannelFD in the helper and the fourth stdio slot below.
 const RETURN_PIPE_FD = 3;
 const PHASE_PIPE_FD = 4;
+const REFERENCE_TAP_STDIO: StdioOptions = ['ignore', 'pipe', 'ignore', 'pipe', 'pipe'];
 const TOOL_TIMEOUT_MS = 12000;
 const STOP_TIMEOUT_MS = 5000;
 const INFO = `<?xml version="1.0" encoding="UTF-8"?>
@@ -272,14 +273,17 @@ function readPhaseSample(stream: Readable | null, deadline: number) {
 function watchPhaseSample(child: ChildProcess, deadline: number) {
     const stream = child.stdio[PHASE_PIPE_FD] instanceof Readable ? child.stdio[PHASE_PIPE_FD] : null;
     const freeze = readPhaseSample(stream, deadline);
-    let sample: IndependentEvidence['sourceCreatePhase'];
+    let fragment: Pick<IndependentEvidence, 'sourceCreatePhase'> = {};
     let frozen = false;
     const release = () => {
         if (!frozen) {
             frozen = true;
-            sample = freeze();
+            const phase = freeze();
+            if (phase) {
+                fragment = { sourceCreatePhase: phase };
+            }
         }
-        return sample;
+        return fragment;
     };
     child.once('exit', release);
     child.once('error', release);
@@ -356,10 +360,9 @@ export async function captureReferencePair(
     if (!pid) {
         return { state: 'unavailable', reason: 'process-id' };
     }
-    const { source, input } = { source: join(directory, 'source.bin'), input: join(directory, 'input.bin') };
-    const child = spawn(helper, [String(pid), realpathSync(binary), source, input], {
-        stdio: ['ignore', 'pipe', 'ignore', 'pipe', 'pipe'],
-    });
+    const source = join(directory, 'source.bin');
+    const input = join(directory, 'input.bin');
+    const child = spawn(helper, [String(pid), realpathSync(binary), source, input], { stdio: REFERENCE_TAP_STDIO });
     const exited = Promise.withResolvers<{ code: number | null }>();
     child.once('error', () => exited.resolve({ code: null }));
     child.once('close', (code) => exited.resolve({ code }));
@@ -375,13 +378,13 @@ export async function captureReferencePair(
     const releasePhase = watchPhaseSample(child, observationDeadline);
     const reader = readStartup(child.stdout);
     const startup = await within(Promise.race([reader.ready, exited.promise]), TOOL_TIMEOUT_MS);
-    const phaseSample = releasePhase();
+    const phaseEvidence = releasePhase();
     const { lastStartupStage, trace, channelFaults } = reader.snapshot();
     const independentEvidence: IndependentEvidence = {
         ...independentReturn(),
         nativeChannelFaults: channelFaults,
         exitObservedBeforeDeadline: exitObserved,
-        ...(phaseSample ? { sourceCreatePhase: phaseSample } : {}),
+        ...phaseEvidence,
     };
     let endedEarly = false;
     let exit: { code: number | null } | null;

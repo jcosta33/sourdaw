@@ -386,20 +386,19 @@ it.each(['ready', 'held', 'kill'])(
             return { events, receipt };
         }
         let expected = ['ready', 'SIGTERM', 'exit', 'close'];
+        let expectedReceipt: Record<string, unknown> = { state: 'unavailable', reason: 'capture-files' };
         if (scenario === 'held') {
             expected = ['exit', 'close', 'SIGTERM'];
+            expectedReceipt = {
+                state: 'unavailable',
+                reason: 'tap-admission',
+                startupFailure: 'process-tap-creation',
+                startupTrace: [],
+            };
         } else if (scenario === 'kill') {
             expected = ['ready', 'SIGTERM', 'SIGKILL', 'exit', 'close'];
+            expectedReceipt = { state: 'unavailable', reason: 'tap-exit' };
         }
-        const expectedReceipt =
-            scenario === 'held'
-                ? {
-                      state: 'unavailable',
-                      reason: 'tap-admission',
-                      startupFailure: 'process-tap-creation',
-                      startupTrace: [],
-                  }
-                : { state: 'unavailable', reason: scenario === 'kill' ? 'tap-exit' : 'capture-files' };
         expect(await run(true)).toEqual({ events: expected, receipt: expectedReceipt });
         expect(await run(false)).toEqual({ events: expected, receipt: expectedReceipt });
     },
