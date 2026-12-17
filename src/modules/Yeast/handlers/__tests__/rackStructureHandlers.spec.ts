@@ -34,6 +34,9 @@ vi.mock('../../stores/yeastStore', () => ({
     yeastDeviceIdsInProjectOrder: () => [],
     // The real commitYeastProjection's groove reconcile reads the rack union.
     readAllYeastRacks: () => [mocks.storeValue.value ?? { processors: [], uiLevel: 1 }],
+    // No device racks are stored, so no deleted device left a rack behind.
+    readAllYeastRackEntries: () => [],
+    LEGACY_SHARED_RACK_DEVICE_ID: '__legacy_shared_rack__',
 }));
 // Full stub rather than a spread: importing the real engine module spins up
 // worker machinery that pushes this one pin against the default test timeout.

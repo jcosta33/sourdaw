@@ -19,7 +19,7 @@ import { trackStore } from '#/modules/Arrangement/stores';
 
 import { type YeastProcessorInfo, type YeastState } from '../models/YeastState';
 
-import { createYeastAutomergeStorage, defaultYeastState } from './yeastAutomergeStorage';
+import { createYeastAutomergeStorage, defaultYeastState, LEGACY_SHARED_RACK_DEVICE_ID } from './yeastAutomergeStorage';
 
 export type { YeastProcessorInfo, YeastProcessorType, YeastState } from '../models/YeastState';
 export { LEGACY_SHARED_RACK_DEVICE_ID } from './yeastAutomergeStorage';
@@ -202,7 +202,22 @@ export function writeYeastRackForDevice(deviceId: string, processors: readonly Y
  * arrangement. The active device's entry is its live view.
  */
 export function readAllYeastRacks(): YeastState[] {
-    return yeastStorageView.listRackDeviceIds().map((deviceId) => yeastStorageView.readRack(deviceId));
+    return readAllYeastRackEntries().map((entry) => entry.state);
+}
+
+/**
+ * {@link readAllYeastRacks} with each rack's device id, so a caller can tell the racks of the
+ * project's devices from the leftover rack of a deleted device. A parked legacy rack that the
+ * project's first device adopts is the same rack as that device's, so it is listed once, under
+ * the device.
+ */
+export function readAllYeastRackEntries(): { deviceId: string; state: YeastState }[] {
+    const firstDeviceId = yeastDeviceIdsInProjectOrder()[0];
+    const storedIds = yeastStorageView.listRackDeviceIds();
+    const adoptsLegacyRack = firstDeviceId !== undefined && !storedIds.includes(firstDeviceId);
+    return storedIds
+        .filter((deviceId) => !(adoptsLegacyRack && deviceId === LEGACY_SHARED_RACK_DEVICE_ID))
+        .map((deviceId) => ({ deviceId, state: yeastStorageView.readRack(deviceId) }));
 }
 
 /**

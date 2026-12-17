@@ -589,7 +589,37 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
     });
 
-    it('replays a legacy restore naming no device past the leftover rack of a deleted Yeast device', async () => {
+    function deleteYeastDeviceOnTrack(trackId: string): void {
+        const current = trackStore.value;
+        if (!current) {
+            throw new Error('Expected a hydrated track store');
+        }
+        trackStore.set({ ...current, tracks: current.tracks.filter((track) => track.id !== trackId) });
+    }
+
+    /** Undo of a legacy entry that must be refused: the entry stays the head, nothing is written, and redo has nothing to replay. */
+    async function expectLegacyUndoRefused(legacyEntryId: string): Promise<void> {
+        const rackBBefore = structuredClone(readYeastRack(DEVICE_B));
+        vi.mocked(notifyUser).mockClear();
+
+        const result = await undo();
+        flushAutomergeStorageWrites();
+
+        expect(result.headConsumed).toBe(false);
+        expect(undoHistoryStore.value?.past.map((entry) => entry.id)).toEqual([legacyEntryId]);
+        expect(undoHistoryStore.value?.future).toEqual([]);
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('Cannot undo'), 'warning');
+        expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
+
+        await redo();
+        flushAutomergeStorageWrites();
+
+        expect(undoHistoryStore.value?.future).toEqual([]);
+        expect(undoHistoryStore.value?.past.map((entry) => entry.id)).toEqual([legacyEntryId]);
+        expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
+    }
+
+    it("refuses a legacy restore naming no device while a deleted Yeast device's rack is still stored", async () => {
         await seedRackBThenActivateA();
         // Rack A shares the processor id, and stays stored after its device is deleted.
         await addArpeggiator();
@@ -597,21 +627,72 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         const removed = processorOnB(PROCESSOR_ID);
         await executeAppAction(removeArpeggiatorOnB(removed));
         flushAutomergeStorageWrites();
-        replaceHistoryWithLegacyEntry(legacyRestoreAction(removed), legacyRemoveAction(removed));
-        const current = trackStore.value;
-        if (!current) {
-            throw new Error('Expected a hydrated track store');
+        const legacyEntryId = replaceHistoryWithLegacyEntry(legacyRestoreAction(removed), legacyRemoveAction(removed));
+        deleteYeastDeviceOnTrack(TRACK_A);
+
+        await expectLegacyUndoRefused(legacyEntryId);
+        expect(readYeastRack(DEVICE_B).processors.some((entry) => entry.id === PROCESSOR_ID)).toBe(false);
+    });
+
+    it("refuses a legacy restore of a processor that only a deleted device's rack held", async () => {
+        setActiveYeastDevice(DEVICE_A);
+        await addArpeggiator();
+        flushAutomergeStorageWrites();
+        const removed = structuredClone(readYeastRack(DEVICE_A).processors.find((entry) => entry.id === PROCESSOR_ID));
+        if (!removed) {
+            throw new Error('Expected the Arpeggiator on device A');
         }
-        trackStore.set({
-            ...current,
-            tracks: current.tracks.filter((track) => track.id !== TRACK_A),
+        await executeAppAction({
+            type: 'removeYeastProcessor',
+            payload: { processorId: PROCESSOR_ID, expectedProcessor: removed, expectedIndex: 0, deviceId: DEVICE_A },
         });
+        flushAutomergeStorageWrites();
+        const legacyEntryId = replaceHistoryWithLegacyEntry(legacyRestoreAction(removed), legacyRemoveAction(removed));
+        // A peer deletes device A, which is not on this session's undo stack; B never held the processor.
+        deleteYeastDeviceOnTrack(TRACK_A);
+
+        await expectLegacyUndoRefused(legacyEntryId);
+        expect(readYeastRack(DEVICE_B).processors).toEqual([]);
+    });
+
+    it("refuses a legacy param edit while a deleted device's rack still holds the shared processor", async () => {
+        setActiveYeastDevice(DEVICE_A);
+        await addArpeggiator();
+        setActiveYeastDevice(DEVICE_B);
+        await addArpeggiator();
+        await executeAppAction(setParamOnB('rate_denom', EDITED_RATE));
+        await executeAppAction(setParamOn(DEVICE_A, 'rate_denom', EDITED_RATE));
+        flushAutomergeStorageWrites();
+        // Both racks hold the processor at the edited value, so a wrong resolution to B would pass its guard.
+        const legacyEntryId = replaceHistoryWithLegacyEntry(
+            legacyParamAction(INITIAL_RATE, EDITED_RATE),
+            legacyParamAction(EDITED_RATE, INITIAL_RATE)
+        );
+        deleteYeastDeviceOnTrack(TRACK_A);
+
+        await expectLegacyUndoRefused(legacyEntryId);
+        expect(rateOnB()).toBe(EDITED_RATE);
+    });
+
+    it('replays a legacy param edit naming no device in a project with one Yeast device', async () => {
+        trackStore.set({ tracks: [createYeastTrack(TRACK_B, DEVICE_B)], selectedTrackId: TRACK_B, ghostClips: [] });
+        setActiveYeastDevice(DEVICE_B);
+        await addArpeggiator();
+        await executeAppAction(setParamOnB('rate_denom', EDITED_RATE));
+        flushAutomergeStorageWrites();
+        replaceHistoryWithLegacyEntry(
+            legacyParamAction(INITIAL_RATE, EDITED_RATE),
+            legacyParamAction(EDITED_RATE, INITIAL_RATE)
+        );
 
         const result = await undo();
         flushAutomergeStorageWrites();
-
         expect(result.headConsumed).toBe(true);
-        expect(processorOnB(PROCESSOR_ID)).toEqual(removed);
+        expect(rateOnB()).toBe(INITIAL_RATE);
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(rateOnB()).toBe(EDITED_RATE);
     });
 
     it('replays a legacy restore naming no device in a project with one Yeast device', async () => {
@@ -629,6 +710,11 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
 
         expect(result.headConsumed).toBe(true);
         expect(processorOnB(PROCESSOR_ID)).toEqual(removed);
+
+        await redo();
+        flushAutomergeStorageWrites();
+
+        expect(readYeastRack(DEVICE_B).processors.some((entry) => entry.id === PROCESSOR_ID)).toBe(false);
     });
 
     describe('inside a command preview', () => {

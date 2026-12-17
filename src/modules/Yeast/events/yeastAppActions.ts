@@ -78,10 +78,12 @@ export type YeastGrooveAssignmentSnapshot = {
  * the processor. When absent, as in every entry recorded before the field existed, an action
  * naming a processor (parameter, arp pattern, bypass, remove, reorder) edits the one project rack
  * holding that processor, whichever device is active, and refuses as a conflict when no rack or
- * several racks hold it (racks duplicated before #7982 share processor ids). An add naming no
- * device edits the active device's rack when it is a fresh add; a remove's restore leg or an add
- * replayed from history edits the project's only rack, and refuses when the project has several
- * racks or any rack already holds the processor. Each recorded inverse and redo names the device
+ * several racks hold it (racks duplicated before #7982 share processor ids) or when a deleted
+ * device's leftover rack holds it too, since the edit may have been made on that device. An add
+ * naming no device edits the active device's rack when it is a fresh add; a remove's restore leg
+ * or an add replayed from history edits the project's only rack, and refuses when the project has
+ * several racks, any rack already holds the processor, or a deleted device's rack is still
+ * stored (the history cannot prove which device it came from). Each recorded inverse and redo names the device
  * its forward edit resolved, so undo never follows a later selection or pin to another rack. Like
  * the `expected*` guards it is replay metadata the provider argument validators do not admit.
  */

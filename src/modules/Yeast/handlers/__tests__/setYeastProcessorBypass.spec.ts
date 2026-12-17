@@ -21,6 +21,9 @@ vi.mock('../../stores/yeastStore', () => ({
     getActiveYeastDeviceId: () => null,
     nonActiveYeastDeviceId: () => null,
     yeastDeviceIdsInProjectOrder: () => [],
+    // No device racks are stored, so no deleted device left a rack behind.
+    readAllYeastRackEntries: () => [],
+    LEGACY_SHARED_RACK_DEVICE_ID: '__legacy_shared_rack__',
 }));
 vi.mock('../../useCases/setYeastProcessorBypass', () => ({
     setYeastProcessorBypass: mocks.bypassUseCase,
