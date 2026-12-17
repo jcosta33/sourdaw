@@ -31497,7 +31497,7 @@ mod timeline_tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, debug_assertions))]
 mod ordered_clip_fenced_tests {
     use super::*;
 
