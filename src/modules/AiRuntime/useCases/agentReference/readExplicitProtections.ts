@@ -17,8 +17,8 @@ import {
     type Token,
 } from './protectionObjectForms';
 import { protectsNothing } from './protectsNothing';
-import { readLastMemberEnd, readMemberEnd } from './readProtectionMemberEnd';
-import { protectionSlots, type Range, type Slot } from './readProtectionSlots';
+import { readMemberEnd } from './readProtectionMemberEnd';
+import { MEMBER_SEPARATOR, protectionSlots, type Range, type Slot } from './readProtectionSlots';
 import { readRequestTargetTrackIds } from './readRequestTargetTrackIds';
 import { readRoleFamilyProtection, type RoleTrackIds } from './readRoleFamilyProtection';
 import { readTrackPosition } from './readTrackPosition';
@@ -87,7 +87,6 @@ const RESERVED_SELECTION = new RegExp(
     `\\b(?:${[...SELECTION_PHRASES.keys()].toSorted((left, right) => right.length - left.length).join('|')})\\b`,
     'giu'
 );
-const MEMBER_SEPARATOR = /\s*,\s*|\s+(?:and|or|as\s+well\s+as|along\s+with|together\s+with|plus)\s+|\s*&\s*/giu;
 const PROTECTION_VERB_WORD = /^(?:leave|leaving|keep|keeping|preserve|preserving|retain|retaining)$/u;
 
 type MemberReading =
@@ -247,12 +246,12 @@ function readMemberRanges(masked: string, slot: Slot): MemberRange[] {
     let afterThen = false;
     let resetsOwner = false;
     for (const separator of separators) {
-        bounds.push({ start, end: readMemberEnd(masked, start, separator.start), afterThen, resetsOwner });
+        bounds.push({ start, end: readMemberEnd(masked, start, separator.start, false), afterThen, resetsOwner });
         start = separator.end;
         afterThen ||= separator.continues;
         resetsOwner = separator.continues;
     }
-    bounds.push({ start, end: readLastMemberEnd(masked, start, slot.end), afterThen, resetsOwner });
+    bounds.push({ start, end: readMemberEnd(masked, start, slot.end, true), afterThen, resetsOwner });
     return bounds;
 }
 

@@ -44,10 +44,11 @@ const conjunctionPattern = /\b(?:then|but|so|because)\b/giu;
 const hardBoundaryPattern = /[;:\n]|[.!?](?=\s|$)/gu;
 
 /** The words after the verb that close a protection, the refinement grammar's own plus the ones it shares. */
-const closerPattern = new RegExp(
-    String.raw`\b(?:alone|intact|be|as\s+they\s+are|${refinementProtectionForms.closingPhrase}|${refinementProtectionForms.heldStatePhrase}|should\s+not\s+change)\b`,
-    'giu'
-);
+export const CLOSER_WORDS = String.raw`alone|intact|be|as\s+they\s+are|${refinementProtectionForms.closingPhrase}|${refinementProtectionForms.heldStatePhrase}|should\s+not\s+change`;
+const closerPattern = new RegExp(String.raw`\b(?:${CLOSER_WORDS})\b`, 'giu');
+/** What separates the members of a protection list. */
+export const MEMBER_SEPARATOR = /\s*,\s*|\s+(?:and|or|as\s+well\s+as|along\s+with|together\s+with|plus)\s+|\s*&\s*/giu;
+const STARTS_WITH_MEMBER_SEPARATOR = new RegExp(String.raw`^(?:${MEMBER_SEPARATOR.source})`, 'iu');
 const headlessCloserPattern = new RegExp(
     String.raw`\b(?:as\s+they\s+are|${refinementProtectionForms.closingPhrase}|${refinementProtectionForms.heldStatePhrase}|should\s+not\s+change|intact)\b`,
     'giu'
@@ -353,6 +354,22 @@ function findCloser(masked: string, from: number, end: number, pattern: RegExp, 
     return null;
 }
 
+/**
+ * The closer that ends a verb-led slot. A closed member followed by a separator and another member that closes
+ * under its own rules continues the list, so the slot ends at the last such closer.
+ */
+function findLastListCloser(masked: string, from: number, end: number, verb: string): Closer | null {
+    let last = findCloser(masked, from, end, closerPattern, verb);
+    while (last !== null) {
+        const next = findCloser(masked, last.end, end, closerPattern, verb);
+        if (next === null || !STARTS_WITH_MEMBER_SEPARATOR.test(masked.slice(last.end, next.start))) {
+            return last;
+        }
+        last = next;
+    }
+    return null;
+}
+
 /** The reference a piece protects, and whether a closing word shows it is read as a closed protection. */
 function readSlot(masked: string, piece: Piece): Omit<Slot, 'lead' | 'clause'> | null {
     const { lead } = piece;
@@ -401,7 +418,7 @@ function readSlot(masked: string, piece: Piece): Omit<Slot, 'lead' | 'clause'> |
             otherwise: false,
         };
     }
-    const closer = findCloser(masked, lead.end, piece.end, closerPattern, lead.text);
+    const closer = findLastListCloser(masked, lead.end, piece.end, lead.text);
     return {
         start: lead.end,
         end: closer?.start ?? piece.end,

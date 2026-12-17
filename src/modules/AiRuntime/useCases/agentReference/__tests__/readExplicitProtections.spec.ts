@@ -1261,6 +1261,32 @@ describe('readExplicitProtections', () => {
             expect(read.unresolved).toEqual([]);
         });
 
+        it.each([
+            'keep Drums unchanged and Bass locked',
+            'keep Drums unchanged, Bass locked',
+            'keep Drums unchanged and Bass untouched',
+            'keep Drums as it was and Bass unchanged',
+            'keep Drums locked and Bass unchanged',
+            'keep Drums unchanged and Bass stays unchanged',
+            'leave Drums alone and Bass locked',
+        ])('continues a closed list across a later closed member in "%s"', (protection) => {
+            const read = readExplicitProtections(`turn the Keys down 3 dB and ${protection}`, context);
+
+            expect(read.protectedTrackIds).toHaveLength(2);
+            expect(read.protectedTrackIds).toEqual(expect.arrayContaining([drums.id, bass.id]));
+            expect(read.unresolved).toEqual([]);
+        });
+
+        it.each([
+            'keep Drums unchanged and lower the Bass',
+            'keep Drums unchanged and Bass louder',
+            'keep Drums unchanged and Bass at -6 dB',
+        ])('protects only the closed member when nothing later closes in "%s"', (protection) => {
+            const read = readExplicitProtections(`turn the Keys down 3 dB and ${protection}`, context);
+
+            expect(read.protectedTrackIds).toEqual([drums.id]);
+        });
+
         it('keeps a track whose name ends in a stay word whole', () => {
             const bassStays = createTrack('track-bass-stays', 'Bass Stays');
             const project = { ...context, tracks: [...context.tracks, bassStays] };
