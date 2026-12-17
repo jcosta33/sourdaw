@@ -304,8 +304,8 @@ describe('offline device-param automation capability coverage', () => {
         // Channel and Engine Mode are no longer automatable, so their two
         // pairs leave this offline-only census while safe controls remain in
         // the descriptor contract. Gluten Lookahead also leaves the census
-        // because changing it alters latency.
-        expect(census.deviceLevelExemptions).toBe(176);
+        // because changing it alters latency. Crust Lookahead does likewise.
+        expect(census.deviceLevelExemptions).toBe(175);
         // Dutch Oven's 21 named residuals now carry pinned additive ordinals.
         // Toaster swing remains in the distinct host note-timing route.
         expect(census.parameterLevelExemptions).toBe(2);
@@ -343,6 +343,12 @@ describe('offline device-param automation capability coverage', () => {
         expect(Object.keys(PARAMETER_LEVEL_OFFLINE_AUTOMATION_EXEMPTIONS.fermenter ?? {}).sort()).toEqual([
             'activeLayer',
         ]);
+    });
+
+    it('excludes Crust Lookahead while keeping Gain in the automation population', () => {
+        const crust = getBuiltinPlugins().find((plugin) => plugin.id === 'crust');
+        expect(crust?.parameters.find((parameter) => parameter.id === 'lookahead')?.automatable).toBe(false);
+        expect(crust?.parameters.find((parameter) => parameter.id === 'gain')?.automatable).toBe(true);
     });
 
     it('excludes Gluten Lookahead while keeping Makeup in the automation population', () => {
