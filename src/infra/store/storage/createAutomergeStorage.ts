@@ -192,6 +192,23 @@ type CoreMutationInput<TData, TWriteMetadata> = {
     reconcile(value: TData | null, baseValue: Partial<TData> | null): void;
 };
 
+type MetadataMutation<TData, TWriteMetadata> =
+    | ((input: CoreMutationInput<TData, TWriteMetadata> & { authorityValue: TData | null }) => void)
+    | { withoutDecodedAuthority: (input: CoreMutationInput<TData, TWriteMetadata>) => void };
+
+function runMetadataMutation<TData, TWriteMetadata>(
+    mutation: MetadataMutation<TData, TWriteMetadata>,
+    decodeAuthority: () => TData | null,
+    buildInput: () => CoreMutationInput<TData, TWriteMetadata>
+): void {
+    if (typeof mutation === 'function') {
+        const authorityValue = decodeAuthority();
+        mutation({ ...buildInput(), authorityValue });
+        return;
+    }
+    mutation.withoutDecodedAuthority(buildInput());
+}
+
 type AutomergeStorageOptions<TData, TWriteMetadata = never> = {
     /**
      * REQUIRED for any adapter whose `fromCrdt`, `hydrateMissing`,
@@ -241,9 +258,7 @@ type AutomergeStorageOptions<TData, TWriteMetadata = never> = {
      * hook, this receives whole-slot clears. The function form receives fresh
      * decoded authority; the object form opts out of that decode.
      */
-    mutateCrdtWithMetadata?:
-        | ((input: CoreMutationInput<TData, TWriteMetadata> & { authorityValue: TData | null }) => void)
-        | { withoutDecodedAuthority: (input: CoreMutationInput<TData, TWriteMetadata>) => void };
+    mutateCrdtWithMetadata?: MetadataMutation<TData, TWriteMetadata>;
     /**
      * Whether an exact raw slot value is written in this adapter's own wire
      * encoding rather than the store's shape.
@@ -1892,35 +1907,32 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             changeFn: (doc) => {
                 validateBeforeMutation?.({ doc, key, metadata });
                 if (mutateCrdtWithMetadata) {
-                    const authorityValue =
-                        typeof mutateCrdtWithMetadata === 'function' ? (decodeDocumentValue(doc) ?? null) : null;
-                    const coreInput: CoreMutationInput<TData, TWriteMetadata> = {
-                        doc,
-                        key,
-                        baseValue: crdtBaseValue,
-                        value: crdtValue === null ? null : toDocSafe(crdtValue as TData),
-                        metadata,
-                        reconcile: (nextValue, nextBaseValue) => {
-                            const nextCrdtValue = nextValue !== null && toCrdt ? toCrdt(nextValue) : nextValue;
-                            if (nextCrdtValue === null) {
-                                delete doc[key];
-                                return;
-                            }
-                            reconcileCrdtSlot({
-                                doc,
-                                key,
-                                baseValue: nextBaseValue,
-                                value: toDocSafe(nextCrdtValue),
-                                identityByField: crdtEntityIdentity,
-                                documentPresence: baseDocumentPresence,
-                            });
-                        },
-                    };
-                    if (typeof mutateCrdtWithMetadata === 'function') {
-                        mutateCrdtWithMetadata({ ...coreInput, authorityValue });
-                    } else {
-                        mutateCrdtWithMetadata.withoutDecodedAuthority(coreInput);
-                    }
+                    runMetadataMutation(
+                        mutateCrdtWithMetadata,
+                        () => decodeDocumentValue(doc) ?? null,
+                        () => ({
+                            doc,
+                            key,
+                            baseValue: crdtBaseValue,
+                            value: crdtValue === null ? null : toDocSafe(crdtValue as TData),
+                            metadata,
+                            reconcile: (nextValue, nextBaseValue) => {
+                                const nextCrdtValue = nextValue !== null && toCrdt ? toCrdt(nextValue) : nextValue;
+                                if (nextCrdtValue === null) {
+                                    delete doc[key];
+                                    return;
+                                }
+                                reconcileCrdtSlot({
+                                    doc,
+                                    key,
+                                    baseValue: nextBaseValue,
+                                    value: toDocSafe(nextCrdtValue),
+                                    identityByField: crdtEntityIdentity,
+                                    documentPresence: baseDocumentPresence,
+                                });
+                            },
+                        })
+                    );
                     return;
                 }
                 if (crdtValue === null) {

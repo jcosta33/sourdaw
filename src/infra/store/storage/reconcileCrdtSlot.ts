@@ -333,21 +333,6 @@ function hasMatchingPlainShape(base: object, desired: object, presence: object):
     );
 }
 
-function hasDenseArrayLayout(base: unknown[], desired: object, presence: object, keyCount: number): boolean {
-    if (!Array.isArray(desired) || !Array.isArray(presence)) {
-        return false;
-    }
-    if (keyCount !== base.length + 1 || base.length !== desired.length || base.length !== presence.length) {
-        return false;
-    }
-    for (let index = 0; index < base.length; index += 1) {
-        if (!Object.hasOwn(base, index)) {
-            return false;
-        }
-    }
-    return true;
-}
-
 function matchingCapturedField(base: object, desired: object, presence: object, key: string): boolean {
     const left = Object.getOwnPropertyDescriptor(base, key);
     const middle = Object.getOwnPropertyDescriptor(desired, key);
@@ -361,6 +346,21 @@ function matchingCapturedField(base: object, desired: object, presence: object, 
     return isCompleteCapturedSubtree(left.value, middle.value, right.value);
 }
 
+function matchingCapturedArray(base: unknown[], desired: object, presence: object, keyCount: number): boolean {
+    if (!Array.isArray(desired) || !Array.isArray(presence)) {
+        return false;
+    }
+    if (keyCount !== base.length + 1 || base.length !== desired.length || base.length !== presence.length) {
+        return false;
+    }
+    for (let index = 0; index < base.length; index += 1) {
+        if (!matchingCapturedField(base, desired, presence, String(index))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 function isObject(value: unknown): value is object {
     return typeof value === 'object' && value !== null;
 }
@@ -369,9 +369,6 @@ function matchingCapturedKeys(base: object, desired: object, presence: object, k
     for (const key of keys) {
         if (typeof key !== 'string') {
             return false;
-        }
-        if (Array.isArray(base) && key === 'length') {
-            continue;
         }
         if (!matchingCapturedField(base, desired, presence, key)) {
             return false;
@@ -392,16 +389,17 @@ function isCompleteCapturedSubtree(base: unknown, desired: unknown, presence: un
     if (Reflect.ownKeys(desired).length !== keys.length || Reflect.ownKeys(presence).length !== keys.length) {
         return false;
     }
-    if (Array.isArray(base) && !hasDenseArrayLayout(base, desired, presence, keys.length)) {
-        return false;
+    if (Array.isArray(base)) {
+        return matchingCapturedArray(base, desired, presence, keys.length);
     }
     return matchingCapturedKeys(base, desired, presence, keys);
 }
 
 function canSkipUnchangedChild(base: unknown, desired: unknown, presence: unknown): boolean {
-    return presence === uncapturedDocumentPresence
-        ? isSameValue(base, desired)
-        : isCompleteCapturedSubtree(base, desired, presence);
+    if (presence === uncapturedDocumentPresence) {
+        return isSameValue(base, desired);
+    }
+    return isCompleteCapturedSubtree(base, desired, presence);
 }
 
 function reconcileChild(input: ReconcileChildInput): void {
