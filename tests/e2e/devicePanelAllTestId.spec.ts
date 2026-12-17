@@ -57,17 +57,23 @@ test.describe('All device panels — open, verify, close', () => {
         for (const capture of captures) {
             await expect(capture).toHaveCount(1);
             const box = await capture.boundingBox();
-            if (!box) throw new Error('Capture button has no bounding box');
+            if (!box) {
+                throw new Error('Capture button has no bounding box');
+            }
             boxes.push(box);
             const inset = await capture.evaluate((button) => {
                 const rect = button.getBoundingClientRect();
-                if (!button.parentElement) throw new Error('Capture button has no card');
+                if (!button.parentElement) {
+                    throw new Error('Capture button has no card');
+                }
                 const card = button.parentElement.getBoundingClientRect();
                 return Math.min(rect.left - card.left, card.right - rect.right);
             });
             expect(inset).toBeGreaterThanOrEqual(1.5);
             const face = await controls.boundingBox();
-            if (!face) throw new Error('Bacteria controls have no bounding box');
+            if (!face) {
+                throw new Error('Bacteria controls have no bounding box');
+            }
             expect(box.y + box.height).toBeLessThanOrEqual(face.y + face.height + 0.5);
             expect(box.y).toBeGreaterThanOrEqual(face.y - 0.5);
         }
@@ -77,14 +83,18 @@ test.describe('All device panels — open, verify, close', () => {
         );
         const face = await controls.boundingBox();
         const [input, , mix] = gainBoxes;
-        if (!input || !mix || !face) throw new Error('Gain controls or face have no bounding box');
+        if (!input || !mix || !face) {
+            throw new Error('Gain controls or face have no bounding box');
+        }
         expect(mix.x - input.x).toBeGreaterThan(face.width / 2);
         const macroBoxes = await Promise.all(
             Array.from({ length: 8 }, (_, i) => controls.getByRole('slider', { name: `Macro ${i + 1}` }).boundingBox())
         );
         const rows = new Map<number, number>();
         for (const box of macroBoxes) {
-            if (!box) throw new Error('Macro control has no bounding box');
+            if (!box) {
+                throw new Error('Macro control has no bounding box');
+            }
             const y = Math.round(box.y);
             rows.set(y, (rows.get(y) ?? 0) + 1);
         }
@@ -93,7 +103,9 @@ test.describe('All device panels — open, verify, close', () => {
         const heightHandle = dialog.getByLabel('Resize Bacteria height', { exact: true });
         for (let step = 0; step < 100; step++) {
             const height = await dialog.evaluate((element) => Math.round(element.getBoundingClientRect().height));
-            if (height <= 160) break;
+            if (height <= 160) {
+                break;
+            }
             await heightHandle.press('ArrowUp');
         }
         await expect
