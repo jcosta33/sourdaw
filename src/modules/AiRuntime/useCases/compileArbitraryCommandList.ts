@@ -293,7 +293,7 @@ function getCanonicalCommandIdentity(command: ToolCallResult): string {
 
 type ExecutableAppActionGroundingRules = NonNullable<ReturnType<typeof getExecutableAppActionGroundingRules>>;
 
-/** Admits a provider-named command only when the catalog executes it and no provider list may name it. */
+/** Admits a provider-named command only when the catalog executes it and it is not withheld from provider-authored lists. */
 function readAdmittedCatalogRules(name: string): ExecutableAppActionGroundingRules | RejectedCompilation {
     const rules = getExecutableAppActionGroundingRules(name);
     if (rules === null) {
