@@ -2097,6 +2097,19 @@ function AmpLineup({
     );
 }
 
+function SectionControls({ deviceId, patch, replacePatch, section }: Parameters<typeof ControlDeck>[0]): ReactElement {
+    return (
+        <div
+            className={
+                section === 'amp' ? 'grid min-w-0 gap-3 @4xl/grinder:grid-cols-2 @4xl/grinder:items-start' : 'contents'
+            }
+        >
+            <ControlDeck deviceId={deviceId} patch={patch} replacePatch={replacePatch} section={section} />
+            {section === 'amp' ? <AmpLineup patch={patch} replacePatch={replacePatch} /> : null}
+        </div>
+    );
+}
+
 export const GrinderPanel = ({ deviceId }: { deviceId: string }): ReactElement => {
     const allInstances = useStore(grinderStore, {});
     const projectParameterSnapshot = useStoreSelector(trackStore, (state) =>
@@ -2172,16 +2185,7 @@ export const GrinderPanel = ({ deviceId }: { deviceId: string }): ReactElement =
                         setCategory={setCategory}
                     />
                 </div>
-                <div
-                    className={
-                        section === 'amp'
-                            ? 'grid min-w-0 gap-3 @4xl/grinder:grid-cols-2 @4xl/grinder:items-start'
-                            : 'contents'
-                    }
-                >
-                    <ControlDeck deviceId={deviceId} patch={patch} replacePatch={replacePatch} section={section} />
-                    {section === 'amp' ? <AmpLineup patch={patch} replacePatch={replacePatch} /> : null}
-                </div>
+                <SectionControls deviceId={deviceId} patch={patch} replacePatch={replacePatch} section={section} />
                 <HeroStage deviceId={deviceId} patch={patch} section={section} />
                 <StatusStrip deviceId={deviceId} />
             </section>
