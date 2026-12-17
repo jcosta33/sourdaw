@@ -185,8 +185,12 @@ describe('handback admission', () => {
             r1: { totalCount: 1, nodes: [{ name: 'finished', prefix: 'refs/heads/fix/7/', target: { oid: head } }] },
         };
         const base = openGh([[]], 0);
-        const gh = (args: string[]) =>
-            isRemoteQuery(args) ? JSON.stringify({ data: { repository: remote } }) : base(args);
+        const gh = (args: string[]) => {
+            if (isRemoteQuery(args)) {
+                return JSON.stringify({ data: { repository: remote } });
+            }
+            return base(args);
+        };
         expect(() => assertNoHandbackSuccessor(request, proof, gh, () => inventory())).not.toThrow();
     });
     it.each([
@@ -197,10 +201,12 @@ describe('handback admission', () => {
         { r1: { totalCount: null, nodes: [] } },
     ])('refuses moved, successor or malformed remote refs', (patch) => {
         const base = openGh([[]], 0);
-        const gh = (args: string[]) =>
-            isRemoteQuery(args)
-                ? JSON.stringify({ data: { repository: { ...remoteRepository(), ...patch } } })
-                : base(args);
+        const gh = (args: string[]) => {
+            if (isRemoteQuery(args)) {
+                return JSON.stringify({ data: { repository: { ...remoteRepository(), ...patch } } });
+            }
+            return base(args);
+        };
         expect(() => assertNoHandbackSuccessor(request, proof, gh, () => inventory())).toThrow(/remote ref/);
     });
     it('refuses a remote successor appearing on the next settled read', () => {
