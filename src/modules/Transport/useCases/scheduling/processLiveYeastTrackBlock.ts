@@ -26,7 +26,7 @@ import {
 import { getBarBeatAtPosition, getTimeSignatureAtBeat, type TimeSignatureChange } from '../../models/TimeSignatureMap';
 import { type TransportState } from '../../models/TransportState';
 
-import { liveMidiProcessor, type LiveMidiProcessorEvent } from './liveMidiProcessor';
+import { liveMidiProcessor, type BrowserPlayStartup, type LiveMidiProcessorEvent } from './liveMidiProcessor';
 
 type MidiNote = MidiStoreState['notesByClipId'][string][number];
 
@@ -91,6 +91,7 @@ type ProcessLiveYeastTrackBlockInput = {
     discontinuityEpoch?: number;
     isCurrent: () => boolean;
     routeLineage?: ReadonlyMap<string, LiveYeastIteration>;
+    browserPlayStartup?: BrowserPlayStartup & { allowExtendedStartup: boolean };
 };
 
 type ProcessLiveYeastTrackBlockOutput = {
@@ -302,6 +303,7 @@ export async function processLiveYeastTrackBlock({
     discontinuityEpoch,
     isCurrent,
     routeLineage,
+    browserPlayStartup,
 }: ProcessLiveYeastTrackBlockInput): Promise<ProcessLiveYeastTrackBlockOutput | null> {
     const sampleRate = context.sampleRate;
     const tempoMap = {
@@ -500,6 +502,7 @@ export async function processLiveYeastTrackBlock({
                 tempoMap,
             },
             preserveInputTrackIds: true,
+            ...(browserPlayStartup ? { browserPlayStartup } : {}),
         });
         if (!isCurrent()) {
             return null;

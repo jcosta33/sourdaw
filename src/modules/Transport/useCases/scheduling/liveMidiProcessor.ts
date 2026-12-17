@@ -17,6 +17,11 @@ export type LiveMidiProcessorEvent = {
     tempoBpm?: number;
 };
 
+export type BrowserPlayStartup = {
+    isCurrent: () => boolean;
+    claimColdStart: () => boolean;
+};
+
 /** One block of a track's notes, with the transport the processor plays them against. */
 type LiveMidiProcessorBlock = {
     context: BaseAudioContext;
@@ -45,6 +50,7 @@ type LiveMidiProcessorBlock = {
         };
     };
     preserveInputTrackIds: boolean;
+    browserPlayStartup?: BrowserPlayStartup & { allowExtendedStartup: boolean };
 };
 
 /**

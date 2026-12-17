@@ -687,6 +687,36 @@ describe('initial playback witness reads only the prepared inputs (#6012)', () =
         expect(transportStore.value?.isPlaying).toBe(false);
     });
 
+    it('shares one startup opportunity between a bypassed device and the next track', async () => {
+        editTracks((tracks) => [
+            ...tracks.map((candidate) =>
+                candidate.id === YEAST_TRACK_ID
+                    ? { ...candidate, devices: candidate.devices.map((device) => ({ ...device, bypassed: true })) }
+                    : candidate
+            ),
+            yeastTrack(SECOND_YEAST_TRACK_ID, yeastClip(SECOND_YEAST_CLIP_ID, SECOND_YEAST_TRACK_ID)),
+        ]);
+        editMidi((midi) => ({
+            ...midi,
+            notesByClipId: { ...midi.notesByClipId, [SECOND_YEAST_CLIP_ID]: [yeastNote(67)] },
+        }));
+        const claims: Array<{ allowed: boolean; claimed: boolean }> = [];
+        mocks.processYeastMidi.mockImplementation(async (input) => {
+            if (input.browserPlayStartup) {
+                claims.push({
+                    allowed: input.browserPlayStartup.allowExtendedStartup,
+                    claimed: input.browserPlayStartup.claimColdStart(),
+                });
+            }
+            return [...input.events];
+        });
+        await executePlayheadSeek(0);
+        await startPlayback();
+        expect(claims.length).toBeGreaterThanOrEqual(2);
+        expect(claims[0]).toEqual({ allowed: false, claimed: true });
+        expect(claims.find((claim) => claim.allowed)).toEqual({ allowed: true, claimed: false });
+    });
+
     it('still refuses Play when only the probability seed changes while Yeast prepares', async () => {
         await expectRefusalWhenEditedWhileYeastPrepares(() =>
             editMidi((midi) => ({ ...midi, probabilitySeed: midi.probabilitySeed + 1 }))

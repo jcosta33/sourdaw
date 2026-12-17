@@ -27,6 +27,7 @@ import type { TransportState } from '../../models/TransportState';
 import type { tempoMapStore } from '../../stores/tempoMapStore';
 import type { resolveMidiWindowClips } from './resolveMidiWindowClips';
 import type { SchedulerCancellation } from './schedulerCancellation';
+import type { BrowserPlayStartup } from './liveMidiProcessor';
 
 type SchedulerTrack = NonNullable<(typeof trackStore)['value']>['tracks'][number];
 type SelectYeastNotesForSchedulerWindowInput = {
@@ -398,7 +399,8 @@ export async function prepareYeastTrackNotes(
     toBeat: number,
     changes: NonNullable<typeof tempoMapStore.value>['changes'],
     transport: TransportState,
-    cancellation?: SchedulerCancellation
+    cancellation?: SchedulerCancellation,
+    browserPlayStartup?: BrowserPlayStartup
 ) {
     const isCurrent = cancellation?.isCurrent ?? (() => true);
     const yeastDevice = findMidiTransformDevice(track.devices);
@@ -442,6 +444,10 @@ export async function prepareYeastTrackNotes(
             discontinuityEpoch: cancellation?.discontinuityEpoch,
             isCurrent,
             routeLineage: cancellation?.yeastRouteLineage,
+            browserPlayStartup: browserPlayStartup && {
+                ...browserPlayStartup,
+                allowExtendedStartup: !yeastDevice.bypassed,
+            },
         });
         if (!yeastResult) {
             return null;
