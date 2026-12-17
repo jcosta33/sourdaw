@@ -53,8 +53,12 @@ function validateInitial(state: HandbackState, request: HandbackRequest, operato
     if (new Set(state.boards.map((board) => `${board.projectId}/${board.itemId}`)).size !== state.boards.length) {
         stopHandback('duplicate board membership');
     }
+    return validateEpoch(state.events, request, operator);
+}
+
+function validateEpoch(events: HandbackEvent[], request: HandbackRequest, operator: string): HandbackClaimEvent {
     let boundary = -1;
-    for (const [index, event] of state.events.entries()) {
+    for (const [index, event] of events.entries()) {
         if (
             event.kind === 'closed' ||
             event.kind === 'reopened' ||
@@ -63,7 +67,7 @@ function validateInitial(state: HandbackState, request: HandbackRequest, operato
             boundary = index;
         }
     }
-    const epoch = state.events.slice(boundary + 1);
+    const epoch = events.slice(boundary + 1);
     const activeAdds = epoch.filter((event) => event.kind === 'labeled' && event.label === 'status:active');
     const activeAdd = activeAdds[0];
     if (activeAdds.length !== 1 || !activeAdd || activeAdd.kind !== 'labeled' || activeAdd.actor !== operator) {
@@ -73,7 +77,6 @@ function validateInitial(state: HandbackState, request: HandbackRequest, operato
     const claims = epoch.filter((event): event is HandbackClaimEvent => event.kind === 'claim');
     const claim = claims[0];
     if (
-        activeIndex < 0 ||
         claims.length !== 1 ||
         !claim ||
         claim.token !== request.claim ||
@@ -129,98 +132,120 @@ function validateState(state: HandbackState, intent: HandbackIntent, actor: stri
     return 'swapped';
 }
 
+function prepareIntent(request: HandbackRequest, port: HandbackPort): HandbackIntent {
+    if (
+        !Number.isSafeInteger(request.issue) ||
+        request.issue <= 0 ||
+        !Number.isSafeInteger(request.pullRequest) ||
+        request.pullRequest <= 0 ||
+        !request.claim ||
+        !Object.hasOwn(HAND_BACK_STATUS, request.disposition) ||
+        !port.writerActor
+    ) {
+        stopHandback('invalid request or writer identity');
+    }
+    let intent = port.readIntent();
+    const replay = intent !== null;
+    if (!intent) {
+        const initialState = port.readState();
+        const claim = validateInitial(initialState, request, port.writerActor);
+        const proof = port.verifyDelivery(claim);
+        if (!proof.receiptId || !proof.head || !proof.branch) {
+            stopHandback('delivery proof missing');
+        }
+        port.assertNoSuccessor(proof);
+        intent = structuredClone({ request, initialState, claimId: claim.id, proof });
+        port.writeIntent(intent);
+    }
+    if (!same(intent.request, request)) {
+        stopHandback('persisted intent belongs to a different request');
+    }
+    const claim = validateInitial(intent.initialState, request, port.writerActor);
+    if (claim.id !== intent.claimId || (replay && !same(port.verifyDelivery(claim), intent.proof))) {
+        stopHandback('delivery proof or original claim changed');
+    }
+    return intent;
+}
+
+type Inspection = { phase: 'initial' | 'swapped'; state: HandbackState };
+function transitionLabels(request: HandbackRequest, port: HandbackPort, inspect: () => Inspection): void {
+    if (inspect().phase === 'initial') {
+        try {
+            port.swapStatusLabels(HAND_BACK_STATUS[request.disposition].label);
+        } catch (error) {
+            stopHandback(`label write failed: ${String(error)}`);
+        }
+        if (inspect().phase !== 'swapped') {
+            stopHandback('label swap did not settle');
+        }
+    }
+}
+
+function transitionBoards(
+    request: HandbackRequest,
+    port: HandbackPort,
+    intent: HandbackIntent,
+    inspect: () => Inspection
+): void {
+    for (const original of intent.initialState.boards) {
+        const snapshot = inspect();
+        if (snapshot.phase !== 'swapped') {
+            stopHandback('label swap no longer present');
+        }
+        const current = snapshot.state.boards.find(
+            (board) => board.itemId === original.itemId && board.projectId === original.projectId
+        );
+        if (!current) {
+            stopHandback('board disappeared');
+        }
+        if (current.status === HAND_BACK_STATUS[request.disposition].board) {
+            continue;
+        }
+        try {
+            port.moveBoardStatus(current, HAND_BACK_STATUS[request.disposition].board);
+        } catch (error) {
+            stopHandback(`board write failed: ${String(error)}`);
+        }
+        const readback = inspect();
+        if (readback.phase !== 'swapped') {
+            stopHandback('board move changed issue state');
+        }
+        const moved = readback.state.boards.find(
+            (board) => board.itemId === original.itemId && board.projectId === original.projectId
+        );
+        if (!moved || moved.status !== HAND_BACK_STATUS[request.disposition].board) {
+            stopHandback('board move did not settle');
+        }
+    }
+}
+
+function reportReadback(request: HandbackRequest, port: HandbackPort, inspect: () => Inspection): void {
+    const final = inspect();
+    if (
+        final.phase !== 'swapped' ||
+        final.state.boards.some((board) => board.status !== HAND_BACK_STATUS[request.disposition].board)
+    ) {
+        stopHandback('not all boards reached the destination');
+    }
+    const cards =
+        final.state.boards.length === 0
+            ? 'no project cards'
+            : final.state.boards
+                  .map((board) => `project ${board.projectId}, item ${board.itemId}: ${board.status}`)
+                  .join('; ');
+    port.log(`Issue #${request.issue} OPEN, ${final.state.statusLabels.join(', ')}; ${cards}`);
+}
+
 export function executeIssueHandback(request: HandbackRequest, port: HandbackPort): void {
     port.withLease(() => {
-        if (
-            !Number.isSafeInteger(request.issue) ||
-            request.issue <= 0 ||
-            !Number.isSafeInteger(request.pullRequest) ||
-            request.pullRequest <= 0 ||
-            !request.claim ||
-            !Object.hasOwn(HAND_BACK_STATUS, request.disposition) ||
-            !port.writerActor
-        ) {
-            stopHandback('invalid request or writer identity');
-        }
-        let intent = port.readIntent();
-        const replay = intent !== null;
-        if (!intent) {
-            const initialState = port.readState();
-            const claim = validateInitial(initialState, request, port.writerActor);
-            const proof = port.verifyDelivery(claim);
-            if (!proof.receiptId || !proof.head || !proof.branch) {
-                stopHandback('delivery proof missing');
-            }
-            port.assertNoSuccessor(proof);
-            intent = structuredClone({ request, initialState, claimId: claim.id, proof });
-            port.writeIntent(intent);
-        }
-        if (!same(intent.request, request)) {
-            stopHandback('persisted intent belongs to a different request');
-        }
-        const claim = validateInitial(intent.initialState, request, port.writerActor);
-        if (claim.id !== intent.claimId || (replay && !same(port.verifyDelivery(claim), intent.proof))) {
-            stopHandback('delivery proof or original claim changed');
-        }
-        const pinnedIntent = intent;
+        const intent = prepareIntent(request, port);
         const inspect = () => {
-            port.assertNoSuccessor(pinnedIntent.proof);
+            port.assertNoSuccessor(intent.proof);
             const state = port.readState();
-            return { phase: validateState(state, pinnedIntent, port.writerActor), state };
+            return { phase: validateState(state, intent, port.writerActor), state };
         };
-        if (inspect().phase === 'initial') {
-            try {
-                port.swapStatusLabels(HAND_BACK_STATUS[request.disposition].label);
-            } catch (error) {
-                stopHandback(`label write failed: ${String(error)}`);
-            }
-            if (inspect().phase !== 'swapped') {
-                stopHandback('label swap did not settle');
-            }
-        }
-        for (const original of intent.initialState.boards) {
-            const snapshot = inspect();
-            if (snapshot.phase !== 'swapped') {
-                stopHandback('label swap no longer present');
-            }
-            const current = snapshot.state.boards.find(
-                (board) => board.itemId === original.itemId && board.projectId === original.projectId
-            );
-            if (!current) {
-                stopHandback('board disappeared');
-            }
-            if (current.status === HAND_BACK_STATUS[request.disposition].board) {
-                continue;
-            }
-            try {
-                port.moveBoardStatus(current, HAND_BACK_STATUS[request.disposition].board);
-            } catch (error) {
-                stopHandback(`board write failed: ${String(error)}`);
-            }
-            const readback = inspect();
-            if (readback.phase !== 'swapped') {
-                stopHandback('board move changed issue state');
-            }
-            const moved = readback.state.boards.find(
-                (board) => board.itemId === original.itemId && board.projectId === original.projectId
-            );
-            if (!moved || moved.status !== HAND_BACK_STATUS[request.disposition].board) {
-                stopHandback('board move did not settle');
-            }
-        }
-        const final = inspect();
-        if (
-            final.phase !== 'swapped' ||
-            final.state.boards.some((board) => board.status !== HAND_BACK_STATUS[request.disposition].board)
-        ) {
-            stopHandback('not all boards reached the destination');
-        }
-        const cards =
-            final.state.boards.length === 0
-                ? 'no project cards'
-                : final.state.boards
-                      .map((board) => `project ${board.projectId}, item ${board.itemId}: ${board.status}`)
-                      .join('; ');
-        port.log(`Issue #${request.issue} OPEN, ${final.state.statusLabels.join(', ')}; ${cards}`);
+        transitionLabels(request, port, inspect);
+        transitionBoards(request, port, intent, inspect);
+        reportReadback(request, port, inspect);
     });
 }

@@ -12,6 +12,8 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { issueEditLabelsArgs, trustedClaimRuntime } from './claimTrackerIssue.ts';
 import {
     authenticateOrchestratorSession,
     assertTrustedExecutingBlob,
@@ -20,11 +22,10 @@ import {
     originMainBlob,
     spawnCapture,
 } from './githubAppIdentity.ts';
-import { issueEditLabelsArgs, trustedClaimRuntime } from './claimTrackerIssue.ts';
-import { fail } from './prContract.ts';
-import { withRepositoryTrackerMutationLease } from './reconcileTrackerIssue.ts';
 import { assertNoHandbackSuccessor, verifyHandbackDelivery } from './handbackTrackerAdmission.ts';
 import { readHandbackState, type HandbackBoardOption } from './handbackTrackerState.ts';
+import { fail } from './prContract.ts';
+import { withRepositoryTrackerMutationLease } from './reconcileTrackerIssue.ts';
 import {
     executeIssueHandback,
     type HandbackIntent,
@@ -56,18 +57,19 @@ export function parseHandbackArgs(args: string[]): HandbackRequest {
     return { issue, pullRequest, claim, disposition };
 }
 
+const journalObject = (input: unknown): Record<string, unknown> => {
+    if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+        return fail('handback journal malformed');
+    }
+    return input as Record<string, unknown>;
+};
+const nonempty = (input: unknown): input is string => typeof input === 'string' && input.length > 0;
+
 function validateJournal(value: unknown): HandbackIntent {
-    const object = (input: unknown): Record<string, unknown> => {
-        if (typeof input !== 'object' || input === null || Array.isArray(input)) {
-            return fail('handback journal malformed');
-        }
-        return input as Record<string, unknown>;
-    };
-    const nonempty = (input: unknown): input is string => typeof input === 'string' && input.length > 0;
-    const intent = object(value);
-    const request = object(intent.request);
-    const state = object(intent.initialState);
-    const proof = object(intent.proof);
+    const intent = journalObject(value);
+    const request = journalObject(intent.request);
+    const state = journalObject(intent.initialState);
+    const proof = journalObject(intent.proof);
     if (
         !Number.isSafeInteger(request.issue) ||
         !Number.isSafeInteger(request.pullRequest) ||
@@ -85,8 +87,14 @@ function validateJournal(value: unknown): HandbackIntent {
     ) {
         return fail('handback journal malformed');
     }
-    for (const value of state.events) {
-        const event = object(value);
+    validateJournalEvents(state.events);
+    validateJournalBoards(state.boards);
+    return value as HandbackIntent;
+}
+
+function validateJournalEvents(events: unknown[]): void {
+    for (const value of events) {
+        const event = journalObject(value);
         if (!nonempty(event.id)) {
             return fail('handback journal event malformed');
         }
@@ -106,8 +114,11 @@ function validateJournal(value: unknown): HandbackIntent {
             return fail('handback journal event malformed');
         }
     }
-    for (const value of state.boards) {
-        const board = object(value);
+}
+
+function validateJournalBoards(boards: unknown[]): void {
+    for (const value of boards) {
+        const board = journalObject(value);
         if (
             !nonempty(board.itemId) ||
             !nonempty(board.projectId) ||
@@ -117,7 +128,6 @@ function validateJournal(value: unknown): HandbackIntent {
             return fail('handback journal board malformed');
         }
     }
-    return value as HandbackIntent;
 }
 
 function journal(primaryRoot: string, request: HandbackRequest) {

@@ -20,9 +20,9 @@ export type HandbackDeliveryProof = {
     receipts: { id: string; body: string; authorNodeId: string; createdAt: string; updatedAt: string }[];
 };
 
-/** Validate already-fetched live evidence; callers must prove the comment list is complete. */
-export function assertHandbackDeliveryProof(proof: HandbackDeliveryProof): string {
-    const reject = () => fail('handback delivery proof is missing, stale, or ambiguous');
+const reject = () => fail('handback delivery proof is missing, stale, or ambiguous');
+
+function validateEnvelope(proof: HandbackDeliveryProof) {
     if (
         !Number.isSafeInteger(proof.issue) ||
         proof.issue <= 0 ||
@@ -53,6 +53,12 @@ export function assertHandbackDeliveryProof(proof: HandbackDeliveryProof): strin
     ) {
         reject();
     }
+    return { created, merged, claim };
+}
+
+/** Validate already-fetched live evidence; callers must prove the comment list is complete. */
+export function assertHandbackDeliveryProof(proof: HandbackDeliveryProof): string {
+    const { created, merged, claim } = validateEnvelope(proof);
     const digest = createHash('sha256').update(proof.body).digest('hex');
     const candidates = proof.receipts
         .filter((receipt) => isAuthorBotNodeId(receipt.authorNodeId))

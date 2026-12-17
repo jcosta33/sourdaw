@@ -210,7 +210,8 @@ pnpm issue:handback <issue> --pr <pr> --claim <UUID> --status <ready|tracking|ne
 
 Choose `ready` when the next work is ready, `tracking` for ongoing tracking, or `needs-evidence`
 when the next action requires evidence. The command requires the original unedited current claim,
-the merged related PR and its exact immutable native delivery receipt. Legacy or multiple receipts,
+the merged related PR and its exact immutable native delivery receipt. A claim and PR created in the same timestamp second are refused because their order cannot be proven.
+Legacy or multiple receipts,
 newer claims, successor work, incomplete inventories, and unsafe project cards refuse handback.
 It changes only issue status labels and existing project Status fields. The same-primary sanctioned
 lease serializes cooperating writers; external GitHub changes do not participate. The durable intent

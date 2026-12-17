@@ -1,5 +1,5 @@
-import { ORCHESTRATOR_USER_NODE_ID, REQUIRED_REPOSITORY, parseGraphqlResponse } from './githubAppIdentity.ts';
 import { readSettledTimeline, type Gh } from './claimTrackerIssue.ts';
+import { ORCHESTRATOR_USER_NODE_ID, REQUIRED_REPOSITORY, parseGraphqlResponse } from './githubAppIdentity.ts';
 import { fail } from './prContract.ts';
 import {
     HAND_BACK_STATUS,
@@ -49,43 +49,9 @@ export type HandbackBoardOption = {
     destination: string;
 };
 
-/** Read a complete issue snapshot and preflight each board's destination option. */
-export function readHandbackState(
-    request: HandbackRequest,
-    gh: Gh,
-    onOptions?: (options: HandbackBoardOption[]) => void
-): HandbackState {
-    const [owner, name] = REQUIRED_REPOSITORY.split('/');
-    if (!owner || !name) {
-        return fail('invalid repository');
-    }
-    const response = object(
-        parseGraphqlResponse(
-            gh([
-                'api',
-                'graphql',
-                '-f',
-                `query=${QUERY}`,
-                '-f',
-                `owner=${owner}`,
-                '-f',
-                `name=${name}`,
-                '-F',
-                `number=${request.issue}`,
-            ]),
-            'handback state'
-        )
-    );
-    const issue = object(object(object(response.data).repository).issue);
-    if (issue.state !== 'OPEN' && issue.state !== 'CLOSED') {
-        return fail('handback issue state malformed');
-    }
-    const statusLabels = nodes(issue.labels)
-        .map((label) => string(label.name))
-        .filter((label) => label.startsWith('status:'))
-        .sort();
+function planBoards(projectItems: unknown, request: HandbackRequest) {
     const boardOptions: HandbackBoardOption[] = [];
-    const boards = nodes(issue.projectItems).map((item) => {
+    const boards = nodes(projectItems).map((item) => {
         const project = object(item.project);
         const fields = nodes(project.fields).filter((field) => field.name === 'Status');
         if (fields.length !== 1 || !fields[0]) {
@@ -122,51 +88,105 @@ export function readHandbackState(
             status: string(object(item.fieldValueByName).name),
         };
     });
+    return { boards, boardOptions };
+}
+
+type TimelineEntry = ReturnType<typeof readSettledTimeline>[number];
+
+function uniqueEventId(id: string, seen: Set<string>): string {
+    if (seen.has(id)) {
+        return fail('handback timeline has duplicate event ID');
+    }
+    seen.add(id);
+    return id;
+}
+
+function projectClaim(entry: TimelineEntry, seen: Set<string>): HandbackEvent | undefined {
+    const user = object(entry.user);
+    if (user.node_id !== ORCHESTRATOR_USER_NODE_ID || typeof entry.body !== 'string') {
+        return undefined;
+    }
+    const match = /^Claimed by pnpm issue:claim \(sourdaw-claim:v1:([0-9a-f-]{36})\)\.$/.exec(entry.body);
+    if (!match?.[1]) {
+        return undefined;
+    }
+    const createdAt = string(entry.created_at);
+    if (entry.updated_at !== createdAt || !Number.isFinite(Date.parse(createdAt))) {
+        return fail('handback claim was edited or has invalid time');
+    }
+    return { id: uniqueEventId(`comment:${eventId(entry.id)}`, seen), kind: 'claim', token: match[1], createdAt };
+}
+
+function projectLifecycle(entry: TimelineEntry, seen: Set<string>): HandbackEvent | undefined {
+    const kind = entry.event;
+    if (kind !== 'labeled' && kind !== 'unlabeled' && kind !== 'closed' && kind !== 'reopened') {
+        return undefined;
+    }
+    const label = kind === 'labeled' || kind === 'unlabeled' ? string(object(entry.label).name) : undefined;
+    if (label !== undefined && !label.startsWith('status:')) {
+        return undefined;
+    }
+    const id = uniqueEventId(`event:${eventId(entry.id)}`, seen);
+    const actor = string(object(entry.actor).node_id);
+    if (kind === 'labeled' || kind === 'unlabeled') {
+        if (label === undefined) {
+            return fail('handback label missing');
+        }
+        return { id, kind, actor, label };
+    }
+    return { id, kind, actor };
+}
+
+function projectTimeline(timeline: ReturnType<typeof readSettledTimeline>): HandbackEvent[] {
     const seen = new Set<string>();
     const events: HandbackEvent[] = [];
-    for (const raw of readSettledTimeline(request.issue, gh)) {
-        const entry = raw;
-        const kind = entry.event;
-        if (kind === 'commented') {
-            const user = object(entry.user);
-            if (user.node_id !== ORCHESTRATOR_USER_NODE_ID || typeof entry.body !== 'string') {
-                continue;
-            }
-            const match = /^Claimed by pnpm issue:claim \(sourdaw-claim:v1:([0-9a-f-]{36})\)\.$/.exec(entry.body);
-            if (!match?.[1]) {
-                continue;
-            }
-            const createdAt = string(entry.created_at);
-            if (entry.updated_at !== createdAt || !Number.isFinite(Date.parse(createdAt))) {
-                return fail('handback claim was edited or has invalid time');
-            }
-            const id = `comment:${eventId(entry.id)}`;
-            if (seen.has(id)) {
-                return fail('handback timeline has duplicate event ID');
-            }
-            seen.add(id);
-            events.push({ id, kind: 'claim', token: match[1], createdAt });
-        } else if (kind === 'labeled' || kind === 'unlabeled' || kind === 'closed' || kind === 'reopened') {
-            const label = kind === 'labeled' || kind === 'unlabeled' ? string(object(entry.label).name) : undefined;
-            if (label !== undefined && !label.startsWith('status:')) {
-                continue;
-            }
-            const id = `event:${eventId(entry.id)}`;
-            if (seen.has(id)) {
-                return fail('handback timeline has duplicate event ID');
-            }
-            seen.add(id);
-            const actor = string(object(entry.actor).node_id);
-            if (kind === 'labeled' || kind === 'unlabeled') {
-                if (label === undefined) {
-                    return fail('handback label missing');
-                }
-                events.push({ id, kind, actor, label });
-            } else {
-                events.push({ id, kind, actor });
-            }
+    for (const entry of timeline) {
+        const event = entry.event === 'commented' ? projectClaim(entry, seen) : projectLifecycle(entry, seen);
+        if (event === undefined) {
+            continue;
         }
+        events.push(event);
     }
+    return events;
+}
+
+/** Read a complete issue snapshot and preflight each board's destination option. */
+export function readHandbackState(
+    request: HandbackRequest,
+    gh: Gh,
+    onOptions?: (options: HandbackBoardOption[]) => void
+): HandbackState {
+    const [owner, name] = REQUIRED_REPOSITORY.split('/');
+    if (!owner || !name) {
+        return fail('invalid repository');
+    }
+    const response = object(
+        parseGraphqlResponse(
+            gh([
+                'api',
+                'graphql',
+                '-f',
+                `query=${QUERY}`,
+                '-f',
+                `owner=${owner}`,
+                '-f',
+                `name=${name}`,
+                '-F',
+                `number=${request.issue}`,
+            ]),
+            'handback state'
+        )
+    );
+    const issue = object(object(object(response.data).repository).issue);
+    if (issue.state !== 'OPEN' && issue.state !== 'CLOSED') {
+        return fail('handback issue state malformed');
+    }
+    const statusLabels = nodes(issue.labels)
+        .map((label) => string(label.name))
+        .filter((label) => label.startsWith('status:'))
+        .sort();
+    const { boards, boardOptions } = planBoards(issue.projectItems, request);
+    const events = projectTimeline(readSettledTimeline(request.issue, gh));
     onOptions?.(boardOptions);
     return { open: issue.state === 'OPEN', statusLabels, events, boards };
 }

@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
+
 import { describe, expect, it } from 'vitest';
+
 import { composeDeliveryReceipt } from '../deliveryReceipt.ts';
 import { AUTHOR_BOT_NODE_ID } from '../githubAppIdentity.ts';
 import { assertNoHandbackSuccessor, verifyHandbackDelivery } from '../handbackTrackerAdmission.ts';

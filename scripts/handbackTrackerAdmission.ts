@@ -3,6 +3,7 @@ import { isAbsolute } from 'node:path';
 import { REQUIRED_REPOSITORY, parseGraphqlResponse, parseJson } from './githubAppIdentity.ts';
 import { assertHandbackDeliveryProof } from './handbackDeliveryProof.ts';
 import { fail, parseLaneBranch } from './prContract.ts';
+
 import type { Gh } from './claimTrackerIssue.ts';
 import type { HandbackClaimEvent, HandbackProof, HandbackRequest } from './trackerIssueHandback.ts';
 
@@ -91,11 +92,50 @@ export function verifyHandbackDelivery(request: HandbackRequest, claim: Handback
     return { receiptId, head: text(head.sha), branch: text(head.ref) };
 }
 
-/** Refuse competing worktrees and open pull requests tied to this issue. */
-export function assertNoHandbackSuccessor(
+function readWorktreeRecord(record: string): { path: string; head: string; branch: string | undefined } {
+    const fields = record.split('\0');
+    const paths = fields.filter((field) => field.startsWith('worktree '));
+    const heads = fields.filter((field) => field.startsWith('HEAD '));
+    const branches = fields.filter((field) => field.startsWith('branch '));
+    const detached = fields.filter((field) => field === 'detached');
+    const locked = fields.filter((field) => field === 'locked' || field.startsWith('locked '));
+    const prunable = fields.filter((field) => field === 'prunable' || field.startsWith('prunable '));
+    if (
+        paths.length !== 1 ||
+        heads.length !== 1 ||
+        branches.length + detached.length !== 1 ||
+        locked.length > 1 ||
+        prunable.length > 1 ||
+        fields.length !==
+            paths.length + heads.length + branches.length + detached.length + locked.length + prunable.length
+    ) {
+        return fail('handback worktree record malformed');
+    }
+    const path = paths[0]?.slice('worktree '.length);
+    if (!path || !isAbsolute(path)) {
+        return fail('handback worktree path malformed');
+    }
+    const head = heads[0]?.slice(5);
+    if (!head || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(head)) {
+        return fail('handback worktree head malformed');
+    }
+    const ref = branches[0];
+    if (ref === undefined) {
+        return { path, head, branch: undefined };
+    }
+    if (!ref.startsWith('branch refs/heads/')) {
+        return fail('handback worktree branch malformed');
+    }
+    const branch = ref.slice('branch refs/heads/'.length);
+    if (!branch) {
+        return fail('handback worktree branch malformed');
+    }
+    return { path, head, branch };
+}
+
+function assertNoSuccessorWorktree(
     request: HandbackRequest,
     proof: HandbackProof,
-    gh: Gh,
     worktreeInventory: () => string
 ): void {
     const inventory = stable(worktreeInventory);
@@ -108,43 +148,13 @@ export function assertNoHandbackSuccessor(
     }
     const seenPaths = new Set<string>();
     for (const record of records) {
-        const fields = record.split('\0');
-        const paths = fields.filter((field) => field.startsWith('worktree '));
-        const heads = fields.filter((field) => field.startsWith('HEAD '));
-        const branches = fields.filter((field) => field.startsWith('branch '));
-        const detached = fields.filter((field) => field === 'detached');
-        const locked = fields.filter((field) => field === 'locked' || field.startsWith('locked '));
-        const prunable = fields.filter((field) => field === 'prunable' || field.startsWith('prunable '));
-        if (
-            paths.length !== 1 ||
-            heads.length !== 1 ||
-            branches.length + detached.length !== 1 ||
-            locked.length > 1 ||
-            prunable.length > 1 ||
-            fields.length !==
-                paths.length + heads.length + branches.length + detached.length + locked.length + prunable.length
-        ) {
-            return fail('handback worktree record malformed');
-        }
-        const path = paths[0]?.slice('worktree '.length);
-        if (!path || !isAbsolute(path) || seenPaths.has(path)) {
+        const { path, head, branch } = readWorktreeRecord(record);
+        if (seenPaths.has(path)) {
             return fail('handback worktree path malformed');
         }
         seenPaths.add(path);
-        const head = heads[0]?.slice(5);
-        if (!head || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(head)) {
-            return fail('handback worktree head malformed');
-        }
-        const ref = branches[0];
-        if (ref === undefined) {
+        if (branch === undefined) {
             continue;
-        }
-        if (!ref.startsWith('branch refs/heads/')) {
-            return fail('handback worktree branch malformed');
-        }
-        const branch = ref.slice('branch refs/heads/'.length);
-        if (!branch) {
-            return fail('handback worktree branch malformed');
         }
         if (branch === proof.branch && head === proof.head) {
             continue;
@@ -153,6 +163,9 @@ export function assertNoHandbackSuccessor(
             return fail('handback successor worktree exists');
         }
     }
+}
+
+function assertNoSuccessorPullRequest(request: HandbackRequest, gh: Gh): void {
     const pulls = stable(() => {
         const [owner, name] = REQUIRED_REPOSITORY.split('/');
         if (!owner || !name) {
@@ -218,4 +231,15 @@ export function assertNoHandbackSuccessor(
             return fail('handback successor PR exists');
         }
     }
+}
+
+/** Refuse competing worktrees and open pull requests tied to this issue. */
+export function assertNoHandbackSuccessor(
+    request: HandbackRequest,
+    proof: HandbackProof,
+    gh: Gh,
+    worktreeInventory: () => string
+): void {
+    assertNoSuccessorWorktree(request, proof, worktreeInventory);
+    assertNoSuccessorPullRequest(request, gh);
 }

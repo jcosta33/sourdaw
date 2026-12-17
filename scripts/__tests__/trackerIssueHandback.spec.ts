@@ -2,8 +2,9 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { withRepositoryTrackerMutationLease } from '../reconcileTrackerIssue.ts';
 import { describe, expect, it } from 'vitest';
+
+import { withRepositoryTrackerMutationLease } from '../reconcileTrackerIssue.ts';
 import {
     executeIssueHandback,
     type HandbackIntent,
