@@ -18,7 +18,7 @@ const proof = { receiptId: '1', head, branch };
 const inventory = (ref = branch, sha = head) => `worktree /lane\0HEAD ${sha}\0branch refs/heads/${ref}\0\0`;
 function deliveryGh(args: string[]): string {
     const endpoint = args.at(-1);
-    if (endpoint === 'repos/jcosta33/sourdaw/pulls/8')
+    if (endpoint === 'repos/jcosta33/sourdaw/pulls/8') {
         return JSON.stringify({
             number: 8,
             state: 'closed',
@@ -30,8 +30,11 @@ function deliveryGh(args: string[]): string {
             merged_at: '2026-01-01T00:03:00Z',
             merged_by: { node_id: AUTHOR_BOT_NODE_ID },
         });
-    if (endpoint === 'repos/jcosta33/sourdaw/issues/8') return JSON.stringify({ comments: 1 });
-    if (endpoint === 'repos/jcosta33/sourdaw/issues/8/comments?per_page=100')
+    }
+    if (endpoint === 'repos/jcosta33/sourdaw/issues/8') {
+        return JSON.stringify({ comments: 1 });
+    }
+    if (endpoint === 'repos/jcosta33/sourdaw/issues/8/comments?per_page=100') {
         return JSON.stringify([
             [
                 {
@@ -43,6 +46,7 @@ function deliveryGh(args: string[]): string {
                 },
             ],
         ]);
+    }
     throw new Error(`unexpected endpoint ${endpoint}`);
 }
 function openGh(pulls: unknown, count: number) {
@@ -82,8 +86,9 @@ describe('handback admission', () => {
     it('compares only relevant open PR fields across settled reads', () => {
         let reads = 0;
         const gh = (args: string[]) => {
-            if (args.includes('graphql'))
+            if (args.includes('graphql')) {
                 return JSON.stringify({ data: { repository: { pullRequests: { totalCount: 1 } } } });
+            }
             reads++;
             return JSON.stringify([[{ number: 9, head: { ref: 'fix/other' }, body: null, reactions: reads }]]);
         };

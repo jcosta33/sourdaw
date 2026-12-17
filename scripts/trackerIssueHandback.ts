@@ -137,7 +137,7 @@ export function executeIssueHandback(request: HandbackRequest, port: HandbackPor
             !Number.isSafeInteger(request.pullRequest) ||
             request.pullRequest <= 0 ||
             !request.claim ||
-            !HAND_BACK_STATUS[request.disposition] ||
+            !Object.hasOwn(HAND_BACK_STATUS, request.disposition) ||
             !port.writerActor
         ) {
             stopHandback('invalid request or writer identity');

@@ -34,10 +34,13 @@ export function assertHandbackDeliveryProof(proof: HandbackDeliveryProof): strin
         proof.base !== 'main' ||
         !/^[0-9a-f]{40}$/.test(proof.head) ||
         !isAuthorBotNodeId(proof.mergerNodeId)
-    )
+    ) {
         reject();
+    }
     const target = canonicalIssueReferenceFromBody(proof.body, REQUIRED_REPOSITORY);
-    if (target?.issue !== proof.issue || target.relationship !== 'relates') reject();
+    if (target?.issue !== proof.issue || target.relationship !== 'relates') {
+        reject();
+    }
     const created = Date.parse(proof.createdAt);
     const merged = Date.parse(proof.mergedAt);
     const claim = Date.parse(proof.claimCreatedAt);
@@ -47,8 +50,9 @@ export function assertHandbackDeliveryProof(proof: HandbackDeliveryProof): strin
         !Number.isFinite(claim) ||
         claim >= created ||
         created > merged
-    )
+    ) {
         reject();
+    }
     const digest = createHash('sha256').update(proof.body).digest('hex');
     const candidates = proof.receipts
         .filter((receipt) => isAuthorBotNodeId(receipt.authorNodeId))
@@ -56,9 +60,13 @@ export function assertHandbackDeliveryProof(proof: HandbackDeliveryProof): strin
             const payload = parseDeliveryReceipt(receipt.body);
             return payload === undefined ? [] : [{ payload, receipt, time: Date.parse(receipt.createdAt) }];
         });
-    if (candidates.length !== 1) reject();
+    if (candidates.length !== 1) {
+        reject();
+    }
     const receipt = candidates[0];
-    if (receipt === undefined) fail('handback delivery proof is missing, stale, or ambiguous');
+    if (receipt === undefined) {
+        fail('handback delivery proof is missing, stale, or ambiguous');
+    }
     if (
         receipt.receipt.id.trim() === '' ||
         receipt.receipt.createdAt !== receipt.receipt.updatedAt ||
@@ -71,7 +79,8 @@ export function assertHandbackDeliveryProof(proof: HandbackDeliveryProof): strin
         receipt.time < created ||
         receipt.time > merged ||
         receipt.time <= claim
-    )
+    ) {
         reject();
+    }
     return receipt.receipt.id;
 }

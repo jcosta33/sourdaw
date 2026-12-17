@@ -35,7 +35,9 @@ import { parseJsonWithoutDuplicateMembers } from './uniqueKeyJson.ts';
 
 const USAGE = 'usage: pnpm issue:handback <issue> --pr <pr> --claim <UUID> --status <ready|tracking|needs-evidence>';
 export function parseHandbackArgs(args: string[]): HandbackRequest {
-    if (args.length !== 7 || args[1] !== '--pr' || args[3] !== '--claim' || args[5] !== '--status') return fail(USAGE);
+    if (args.length !== 7 || args[1] !== '--pr' || args[3] !== '--claim' || args[5] !== '--status') {
+        return fail(USAGE);
+    }
     const issue = Number(args[0]);
     const pullRequest = Number(args[2]);
     const claim = args[4];
@@ -48,15 +50,17 @@ export function parseHandbackArgs(args: string[]): HandbackRequest {
         !claim ||
         !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(claim) ||
         (disposition !== 'ready' && disposition !== 'tracking' && disposition !== 'needs-evidence')
-    )
+    ) {
         return fail(USAGE);
+    }
     return { issue, pullRequest, claim, disposition };
 }
 
 function validateJournal(value: unknown): HandbackIntent {
     const object = (input: unknown): Record<string, unknown> => {
-        if (typeof input !== 'object' || input === null || Array.isArray(input))
+        if (typeof input !== 'object' || input === null || Array.isArray(input)) {
             return fail('handback journal malformed');
+        }
         return input as Record<string, unknown>;
     };
     const nonempty = (input: unknown): input is string => typeof input === 'string' && input.length > 0;
@@ -78,18 +82,29 @@ function validateJournal(value: unknown): HandbackIntent {
         !state.statusLabels.every(nonempty) ||
         !Array.isArray(state.events) ||
         !Array.isArray(state.boards)
-    )
+    ) {
         return fail('handback journal malformed');
+    }
     for (const value of state.events) {
         const event = object(value);
-        if (!nonempty(event.id)) return fail('handback journal event malformed');
+        if (!nonempty(event.id)) {
+            return fail('handback journal event malformed');
+        }
         if (event.kind === 'claim') {
-            if (!nonempty(event.token) || !nonempty(event.createdAt)) return fail('handback journal claim malformed');
+            if (!nonempty(event.token) || !nonempty(event.createdAt)) {
+                return fail('handback journal claim malformed');
+            }
         } else if (event.kind === 'labeled' || event.kind === 'unlabeled') {
-            if (!nonempty(event.actor) || !nonempty(event.label)) return fail('handback journal label malformed');
+            if (!nonempty(event.actor) || !nonempty(event.label)) {
+                return fail('handback journal label malformed');
+            }
         } else if (event.kind === 'closed' || event.kind === 'reopened') {
-            if (!nonempty(event.actor)) return fail('handback journal lifecycle malformed');
-        } else return fail('handback journal event malformed');
+            if (!nonempty(event.actor)) {
+                return fail('handback journal lifecycle malformed');
+            }
+        } else {
+            return fail('handback journal event malformed');
+        }
     }
     for (const value of state.boards) {
         const board = object(value);
@@ -98,8 +113,9 @@ function validateJournal(value: unknown): HandbackIntent {
             !nonempty(board.projectId) ||
             typeof board.archived !== 'boolean' ||
             !nonempty(board.status)
-        )
+        ) {
             return fail('handback journal board malformed');
+        }
     }
     return value as HandbackIntent;
 }
@@ -107,8 +123,9 @@ function validateJournal(value: unknown): HandbackIntent {
 function journal(primaryRoot: string, request: HandbackRequest) {
     const directory = join(primaryRoot, '.git', 'sourdaw-handback-intents');
     mkdirSync(directory, { mode: 0o700, recursive: true });
-    if (!lstatSync(directory).isDirectory() || lstatSync(directory).isSymbolicLink())
+    if (!lstatSync(directory).isDirectory() || lstatSync(directory).isSymbolicLink()) {
         return fail('handback journal directory is invalid');
+    }
     const path = join(directory, `${request.issue}-${request.claim}.json`);
     return {
         read(): HandbackIntent | null {
@@ -116,11 +133,15 @@ function journal(primaryRoot: string, request: HandbackRequest) {
             try {
                 fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
             } catch (error) {
-                if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+                if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+                    return null;
+                }
                 throw error;
             }
             try {
-                if (!fstatSync(fd).isFile()) return fail('handback journal is not a regular file');
+                if (!fstatSync(fd).isFile()) {
+                    return fail('handback journal is not a regular file');
+                }
                 const parsed = parseJsonWithoutDuplicateMembers(readFileSync(fd, 'utf8'));
                 return validateJournal(parsed);
             } finally {
@@ -159,8 +180,9 @@ function realDependencies(): HandbackCliDependencies {
     const runtime = trustedClaimRuntime();
     return {
         bind: () => {
-            if (realpathSync(process.cwd()) !== realpathSync(runtime.primaryRoot))
+            if (realpathSync(process.cwd()) !== realpathSync(runtime.primaryRoot)) {
                 return fail('handback must run in protected primary');
+            }
             const file = fileURLToPath(import.meta.url);
             assertTrustedExecutingBlob(
                 'scripts/handbackTrackerIssue.ts',
@@ -210,7 +232,9 @@ function realDependencies(): HandbackCliDependencies {
                             option.destination === destination
                     );
                     const option = matches[0];
-                    if (matches.length !== 1 || !option) return fail('handback board preflight missing');
+                    if (matches.length !== 1 || !option) {
+                        return fail('handback board preflight missing');
+                    }
                     gh([
                         'project',
                         'item-edit',
@@ -230,10 +254,13 @@ function realDependencies(): HandbackCliDependencies {
     };
 }
 
-export async function runHandbackTrackerIssueCli(
-    args: string[],
-    dependencies?: HandbackCliDependencies
-): Promise<number> {
+export function runHandbackTrackerIssueCli(args: string[], dependencies?: HandbackCliDependencies): Promise<number> {
+    return new Promise((resolve) => {
+        resolve(handbackTrackerIssueFromCli(args, dependencies));
+    });
+}
+
+function handbackTrackerIssueFromCli(args: string[], dependencies?: HandbackCliDependencies): number {
     if (args.length === 1 && args[0] === '--help') {
         console.log(USAGE);
         return 0;

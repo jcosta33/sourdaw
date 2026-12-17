@@ -13,6 +13,13 @@ const receipt = composeDeliveryReceipt({
     head,
     bodySha256: createHash('sha256').update(body).digest('hex'),
 });
+const receiptFixture = {
+    id: 'comment-1',
+    body: receipt,
+    authorNodeId: AUTHOR_BOT_NODE_ID,
+    createdAt: '2026-01-01T00:02:00Z',
+    updatedAt: '2026-01-01T00:02:00Z',
+};
 const proof: HandbackDeliveryProof = {
     issue: 7,
     pullRequest: 8,
@@ -26,15 +33,7 @@ const proof: HandbackDeliveryProof = {
     createdAt: '2026-01-01T00:01:00Z',
     mergedAt: '2026-01-01T00:03:00Z',
     mergerNodeId: AUTHOR_BOT_NODE_ID,
-    receipts: [
-        {
-            id: 'comment-1',
-            body: receipt,
-            authorNodeId: AUTHOR_BOT_NODE_ID,
-            createdAt: '2026-01-01T00:02:00Z',
-            updatedAt: '2026-01-01T00:02:00Z',
-        },
-    ],
+    receipts: [receiptFixture],
 };
 
 describe('handback delivery proof', () => {
@@ -52,8 +51,8 @@ describe('handback delivery proof', () => {
         { claimCreatedAt: proof.createdAt },
         { receipts: [] },
         { receipts: [...proof.receipts, ...proof.receipts] },
-        { receipts: [{ ...proof.receipts[0]!, updatedAt: '2026-01-01T00:02:01Z' }] },
-        { receipts: [{ ...proof.receipts[0]!, createdAt: '2026-01-01T00:04:00Z' }] },
+        { receipts: [{ ...receiptFixture, updatedAt: '2026-01-01T00:02:01Z' }] },
+        { receipts: [{ ...receiptFixture, createdAt: '2026-01-01T00:04:00Z' }] },
     ])('rejects missing or stale proof: %o', (change) => {
         expect(() => assertHandbackDeliveryProof({ ...proof, ...change })).toThrow();
     });

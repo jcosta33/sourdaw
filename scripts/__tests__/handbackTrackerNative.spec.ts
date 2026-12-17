@@ -89,7 +89,9 @@ describe('native handback reader', () => {
     it('keeps archived cards visible for the transition guard', () => {
         const state = nativeStateFixture();
         const item = state.data.repository.issue.projectItems.nodes[0];
-        if (!item) throw new Error('missing fixture item');
+        if (!item) {
+            throw new Error('missing fixture item');
+        }
         item.isArchived = true;
         const gh = ghFor(timeline, state);
         expect(readHandbackState(request, gh).boards).toEqual([
@@ -100,10 +102,14 @@ describe('native handback reader', () => {
         const state = nativeStateFixture();
         const items = state.data.repository.issue.projectItems;
         const first = items.nodes[0];
-        if (!first) throw new Error('missing fixture item');
+        if (!first) {
+            throw new Error('missing fixture item');
+        }
         const extra = structuredClone(first);
         const field = extra.project.fields.nodes[0];
-        if (!field) throw new Error('missing fixture Status field');
+        if (!field) {
+            throw new Error('missing fixture Status field');
+        }
         extra.id = 'second';
         extra.project.id = 'other';
         field.options = [{ id: 'one', name: 'In progress' }];

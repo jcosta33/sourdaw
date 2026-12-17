@@ -12,12 +12,15 @@ const QUERY = `query($owner:String!,$name:String!,$number:Int!){repository(owner
 
 type RecordValue = Record<string, unknown>;
 function object(value: unknown): RecordValue {
-    if (typeof value !== 'object' || value === null || Array.isArray(value))
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
         return fail('handback state returned malformed data');
+    }
     return value as RecordValue;
 }
 function string(value: unknown): string {
-    if (typeof value !== 'string' || value.length === 0) return fail('handback state returned malformed data');
+    if (typeof value !== 'string' || value.length === 0) {
+        return fail('handback state returned malformed data');
+    }
     return value;
 }
 function nodes(value: unknown): RecordValue[] {
@@ -26,13 +29,15 @@ function nodes(value: unknown): RecordValue[] {
         !Array.isArray(connection.nodes) ||
         !Number.isSafeInteger(connection.totalCount) ||
         connection.totalCount !== connection.nodes.length
-    )
+    ) {
         return fail('handback state connection is incomplete');
+    }
     return connection.nodes.map(object);
 }
 function eventId(value: unknown): string {
-    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0)
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
         return fail('handback timeline has invalid event ID');
+    }
     return String(value);
 }
 
@@ -51,7 +56,9 @@ export function readHandbackState(
     onOptions?: (options: HandbackBoardOption[]) => void
 ): HandbackState {
     const [owner, name] = REQUIRED_REPOSITORY.split('/');
-    if (!owner || !name) return fail('invalid repository');
+    if (!owner || !name) {
+        return fail('invalid repository');
+    }
     const response = object(
         parseGraphqlResponse(
             gh([
@@ -70,7 +77,9 @@ export function readHandbackState(
         )
     );
     const issue = object(object(object(response.data).repository).issue);
-    if (issue.state !== 'OPEN' && issue.state !== 'CLOSED') return fail('handback issue state malformed');
+    if (issue.state !== 'OPEN' && issue.state !== 'CLOSED') {
+        return fail('handback issue state malformed');
+    }
     const statusLabels = nodes(issue.labels)
         .map((label) => string(label.name))
         .filter((label) => label.startsWith('status:'))
@@ -79,21 +88,30 @@ export function readHandbackState(
     const boards = nodes(issue.projectItems).map((item) => {
         const project = object(item.project);
         const fields = nodes(project.fields).filter((field) => field.name === 'Status');
-        if (fields.length !== 1 || !fields[0]) return fail('handback board has ambiguous Status field');
+        if (fields.length !== 1 || !fields[0]) {
+            return fail('handback board has ambiguous Status field');
+        }
         const field = fields[0];
         const fieldId = string(field.id);
-        if (!Array.isArray(field.options)) return fail('handback board Status options malformed');
+        if (!Array.isArray(field.options)) {
+            return fail('handback board Status options malformed');
+        }
         const options = field.options.map(object);
         const destination = HAND_BACK_STATUS[request.disposition].board;
         let optionId = '';
         for (const required of ['In progress', destination]) {
             const matches = options.filter((option) => option.name === required);
-            if (matches.length !== 1 || !matches[0])
+            if (matches.length !== 1 || !matches[0]) {
                 return fail(`handback board lacks an unambiguous ${required} option`);
+            }
             const id = string(matches[0].id);
-            if (required === destination) optionId = id;
+            if (required === destination) {
+                optionId = id;
+            }
         }
-        if (typeof item.isArchived !== 'boolean') return fail('handback board archive state malformed');
+        if (typeof item.isArchived !== 'boolean') {
+            return fail('handback board archive state malformed');
+        }
         const itemId = string(item.id);
         const projectId = string(project.id);
         boardOptions.push({ itemId, projectId, fieldId, optionId, destination });
@@ -111,27 +129,42 @@ export function readHandbackState(
         const kind = entry.event;
         if (kind === 'commented') {
             const user = object(entry.user);
-            if (user.node_id !== ORCHESTRATOR_USER_NODE_ID || typeof entry.body !== 'string') continue;
+            if (user.node_id !== ORCHESTRATOR_USER_NODE_ID || typeof entry.body !== 'string') {
+                continue;
+            }
             const match = /^Claimed by pnpm issue:claim \(sourdaw-claim:v1:([0-9a-f-]{36})\)\.$/.exec(entry.body);
-            if (!match?.[1]) continue;
+            if (!match?.[1]) {
+                continue;
+            }
             const createdAt = string(entry.created_at);
-            if (entry.updated_at !== createdAt || !Number.isFinite(Date.parse(createdAt)))
+            if (entry.updated_at !== createdAt || !Number.isFinite(Date.parse(createdAt))) {
                 return fail('handback claim was edited or has invalid time');
+            }
             const id = `comment:${eventId(entry.id)}`;
-            if (seen.has(id)) return fail('handback timeline has duplicate event ID');
+            if (seen.has(id)) {
+                return fail('handback timeline has duplicate event ID');
+            }
             seen.add(id);
             events.push({ id, kind: 'claim', token: match[1], createdAt });
         } else if (kind === 'labeled' || kind === 'unlabeled' || kind === 'closed' || kind === 'reopened') {
             const label = kind === 'labeled' || kind === 'unlabeled' ? string(object(entry.label).name) : undefined;
-            if (label !== undefined && !label.startsWith('status:')) continue;
+            if (label !== undefined && !label.startsWith('status:')) {
+                continue;
+            }
             const id = `event:${eventId(entry.id)}`;
-            if (seen.has(id)) return fail('handback timeline has duplicate event ID');
+            if (seen.has(id)) {
+                return fail('handback timeline has duplicate event ID');
+            }
             seen.add(id);
             const actor = string(object(entry.actor).node_id);
             if (kind === 'labeled' || kind === 'unlabeled') {
-                if (label === undefined) return fail('handback label missing');
+                if (label === undefined) {
+                    return fail('handback label missing');
+                }
                 events.push({ id, kind, actor, label });
-            } else events.push({ id, kind, actor });
+            } else {
+                events.push({ id, kind, actor });
+            }
         }
     }
     onOptions?.(boardOptions);
