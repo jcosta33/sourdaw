@@ -192,7 +192,9 @@ const SECTIONS = ['Dynamics', 'Detector', 'Sidechain', 'Routing', 'Advanced', 'P
 type GlutenSection = (typeof SECTIONS)[number];
 
 function revealSection(workspace: HTMLElement | null, task: HTMLElement | null, section: GlutenSection): void {
-    if (!workspace || !task) return;
+    if (!workspace || !task) {
+        return;
+    }
     if (section === 'Dynamics') {
         workspace.scrollTop = 0;
         return;

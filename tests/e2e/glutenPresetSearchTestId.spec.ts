@@ -109,7 +109,9 @@ test.describe('Gluten panel — preset search filtering', () => {
                 await expect
                     .poll(async () => {
                         const view = await workspace.boundingBox();
-                        if (!view) return false;
+                        if (!view) {
+                            return false;
+                        }
                         for (const control of controls) {
                             const box = await control.boundingBox();
                             if (
@@ -118,8 +120,9 @@ test.describe('Gluten panel — preset search filtering', () => {
                                 box.y < view.y ||
                                 box.x + box.width > view.x + view.width ||
                                 box.y + box.height > view.y + view.height
-                            )
+                            ) {
                                 return false;
+                            }
                         }
                         return true;
                     })
