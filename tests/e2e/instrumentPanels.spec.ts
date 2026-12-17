@@ -79,12 +79,13 @@ test.describe('Instrument Panels — Synths & Samplers', () => {
         await panel.getByRole('button', { name: 'Warm Crumb', exact: true }).click();
 
         const checkAdjacency = async () => {
-            for (const name of ['Una corda', 'Sostenuto', 'Temperament']) {
+            for (const [role, name] of [
+                ['button', 'Una corda'],
+                ['button', 'Sostenuto'],
+                ['combobox', 'Temperament'],
+            ] as const) {
                 const label = panel.getByText(name, { exact: true });
-                const control =
-                    name === 'Temperament'
-                        ? panel.getByRole('combobox', { name })
-                        : panel.getByRole('button', { name, exact: true });
+                const control = panel.getByRole(role, { name, exact: true });
                 await expect(label).toBeVisible();
                 await expect(control).toBeVisible();
                 const text = await label.evaluate((element) => {
