@@ -118,8 +118,14 @@ function asRecord(value: unknown): Readonly<Record<string, unknown>> | null {
 
 /** `EACH` steps into every item of an array or every value of a record. */
 const EACH = Symbol('each');
+const ACTIVE_ALTERNATIVE = Symbol('active alternative');
 
-type IdScopeStep = string | typeof EACH | { key: string; ownerType: string };
+type IdScopeStep =
+    | string
+    | typeof EACH
+    | typeof ACTIVE_ALTERNATIVE
+    | { key: string; ownerType: string }
+    | { key: 'alternatives'; activeAlternative: true };
 
 type IdScopeDeclaration = {
     /** Path to each scope root from the enclosing namespace's root: the root document, or the parent scope's root. */
@@ -136,6 +142,13 @@ const TAKE_SOURCE_SCOPE: IdScopeDeclaration = {
     scopeIdsUniqueAcrossScopes: false,
     nestedScopes: [],
     reason: "A re-key freezes the clip's original MIDI rows, ids included, on every fragment's take; original-row replacement addresses those rows by id (#5051).",
+};
+
+const ACTIVE_ALTERNATIVE_CLIPS_SCOPE: IdScopeDeclaration = {
+    path: ['tracks', 'tracks', EACH, { key: 'alternatives', activeAlternative: true }, ACTIVE_ALTERNATIVE, 'clips'],
+    scopeIdsUniqueAcrossScopes: false,
+    nestedScopes: [],
+    reason: 'The active alternative retains a stale snapshot of live clip identities (#8460).',
 };
 
 const TOASTER_KIT_SCOPE: IdScopeDeclaration = {
@@ -166,7 +179,7 @@ const INDEPENDENT_ID_SCOPES: readonly IdScopeDeclaration[] = [
         // `duplicateArrangement` remints only the snapshot id, and
         // `syncCurrentArrangementToStore` overwrites every snapshot sharing it.
         scopeIdsUniqueAcrossScopes: true,
-        nestedScopes: [TAKE_SOURCE_SCOPE, TOASTER_KIT_SCOPE],
+        nestedScopes: [TAKE_SOURCE_SCOPE, TOASTER_KIT_SCOPE, ACTIVE_ALTERNATIVE_CLIPS_SCOPE],
         reason: 'An arrangement snapshot copies the tracks it arranges, ids included (#3032).',
     },
     {
@@ -189,12 +202,14 @@ const INDEPENDENT_ID_SCOPES: readonly IdScopeDeclaration[] = [
     },
     TAKE_SOURCE_SCOPE,
     TOASTER_KIT_SCOPE,
+    ACTIVE_ALTERNATIVE_CLIPS_SCOPE,
 ];
 
 /** A declared scope part-way matched: the path steps still to take below the current node. */
 type PendingScope = {
     readonly declaration: IdScopeDeclaration;
     readonly remainingPath: IdScopeDeclaration['path'];
+    readonly activeAlternativeId?: string;
 };
 
 type FoundScope = {
@@ -208,6 +223,36 @@ type IdNamespace = {
     readonly foundScopes: FoundScope[];
 };
 
+function matchesScopeStep(
+    step: IdScopeStep | undefined,
+    key: string | null,
+    owner?: Readonly<Record<string, unknown>>
+): boolean {
+    if (step === EACH || (key !== null && step === key)) {
+        return true;
+    }
+    return typeof step === 'object' && 'ownerType' in step && step.key === key && owner?.type === step.ownerType;
+}
+
+function advanceScope(
+    scope: PendingScope,
+    key: string | null,
+    owner?: Readonly<Record<string, unknown>>
+): PendingScope | null {
+    const [step, ...remainingPath] = scope.remainingPath;
+    if (typeof step === 'object' && 'activeAlternative' in step) {
+        const activeId = owner?.activeAlternativeId;
+        if (step.key !== key || typeof activeId !== 'string' || activeId.length === 0) {
+            return null;
+        }
+        return { declaration: scope.declaration, remainingPath, activeAlternativeId: activeId };
+    }
+    if (!matchesScopeStep(step, key, owner)) {
+        return null;
+    }
+    return { ...scope, remainingPath };
+}
+
 /** The scopes still matching after one step down: `key` for a record value, `null` for an array item. */
 function advancePendingScopes(
     pending: readonly PendingScope[],
@@ -216,10 +261,9 @@ function advancePendingScopes(
 ): PendingScope[] {
     const advanced: PendingScope[] = [];
     for (const scope of pending) {
-        const [step, ...remainingPath] = scope.remainingPath;
-        const matchesOwner = typeof step === 'object' && step.key === key && owner?.type === step.ownerType;
-        if (step === EACH || (key !== null && step === key) || matchesOwner) {
-            advanced.push({ declaration: scope.declaration, remainingPath });
+        const next = advanceScope(scope, key, owner);
+        if (next) {
+            advanced.push(next);
         }
     }
     return advanced;
@@ -232,7 +276,7 @@ function visitIdNamespaceChild(
     duplicates: Set<string>
 ): void {
     const completed = pending.find((scope) => scope.remainingPath.length === 0);
-    if (completed) {
+    if (completed && (completed.declaration !== ACTIVE_ALTERNATIVE_CLIPS_SCOPE || Array.isArray(child))) {
         namespace.foundScopes.push({ declaration: completed.declaration, root: child });
         return;
     }
@@ -257,8 +301,18 @@ function walkIdNamespace(
     namespace.visited.add(value);
     if (Array.isArray(value)) {
         const itemScopes = advancePendingScopes(pending, null);
+        const activeScope = pending.find((scope) => scope.remainingPath[0] === ACTIVE_ALTERNATIVE);
         for (const item of value) {
-            visitIdNamespaceChild(item, itemScopes, namespace, duplicates);
+            if (activeScope && asRecord(item)?.id === activeScope.activeAlternativeId) {
+                visitIdNamespaceChild(
+                    item,
+                    [...itemScopes, { ...activeScope, remainingPath: activeScope.remainingPath.slice(1) }],
+                    namespace,
+                    duplicates
+                );
+            } else {
+                visitIdNamespaceChild(item, itemScopes, namespace, duplicates);
+            }
         }
         return;
     }

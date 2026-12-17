@@ -1079,6 +1079,88 @@ describe('captureCommandBatchPreflightState', () => {
         expect(state.projectInvariantsValid).toBe(true);
     });
 
+    function alternativeMirrorDocument(
+        options: {
+            activeId?: unknown;
+            mirrorIds?: string[];
+            inactiveId?: string;
+            secondLiveId?: string;
+            nested?: boolean;
+            malformedClips?: boolean;
+            duplicateAlternative?: boolean;
+        } = {}
+    ): Record<string, unknown> {
+        const tracks = {
+            tracks: [
+                {
+                    id: 'track-vocal',
+                    kind: 'audio',
+                    gain: 1,
+                    pan: 0,
+                    outputId: 'master',
+                    clips: [{ id: 'clip-vocal', startBeat: 0, endBeat: 4 }],
+                    devices: [],
+                    sends: [],
+                    activeAlternativeId: options.activeId ?? 'active-alt',
+                    alternatives: [
+                        {
+                            id: 'active-alt',
+                            clips: options.malformedClips
+                                ? { id: 'clip-vocal' }
+                                : (options.mirrorIds ?? ['clip-vocal']).map((id) => ({ id })),
+                        },
+                        ...(options.inactiveId ? [{ id: 'inactive-alt', clips: [{ id: options.inactiveId }] }] : []),
+                        ...(options.duplicateAlternative ? [{ id: 'active-alt', clips: [] }] : []),
+                    ],
+                },
+                ...(options.secondLiveId
+                    ? [
+                          {
+                              id: 'track-other',
+                              kind: 'audio',
+                              gain: 1,
+                              pan: 0,
+                              outputId: 'master',
+                              clips: [{ id: options.secondLiveId, startBeat: 0, endBeat: 4 }],
+                              devices: [],
+                              sends: [],
+                          },
+                      ]
+                    : []),
+                {
+                    id: 'master',
+                    kind: 'master',
+                    gain: 1,
+                    pan: 0,
+                    outputId: 'hw_out',
+                    clips: [],
+                    devices: [],
+                    sends: [],
+                },
+            ],
+        };
+        return options.nested
+            ? rootDocumentWith({ arrangements: { arrangements: [{ id: 'arrangement-1', tracks }] } })
+            : rootDocumentWith({ tracks });
+    }
+
+    it.each([false, true])('admits active alternative snapshots under nested=%s in a document change', (nested) => {
+        expect(inspectInsideDocumentChange(alternativeMirrorDocument({ nested })).projectInvariantsValid).toBe(true);
+    });
+
+    it.each([
+        { mirrorIds: ['clip-vocal', 'clip-vocal'] },
+        { activeId: 'missing-alt' },
+        { activeId: 42 },
+        { malformedClips: true },
+        { duplicateAlternative: true },
+        { inactiveId: 'clip-vocal' },
+        { inactiveId: 'clip-vocal', nested: true },
+        { secondLiveId: 'clip-vocal' },
+    ])('rejects real or unselected duplicate identities: %o', (options) => {
+        expect(inspectInsideDocumentChange(alternativeMirrorDocument(options)).projectInvariantsValid).toBe(false);
+    });
+
     // Inside a change every list read returns a fresh proxy, so each declared
     // scope must hold by where it sits, not by which object it is.
     it.each([
