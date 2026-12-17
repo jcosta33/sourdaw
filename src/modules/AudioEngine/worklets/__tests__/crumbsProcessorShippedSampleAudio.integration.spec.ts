@@ -3,6 +3,11 @@ import { resolve } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
+
+import { createDeviceReadinessDiagnostics } from '../../engine/deviceReadinessDiagnostics';
+import { TrackNode, type TrackNodeDeps } from '../../engine/TrackNode';
+import { createEngineDeviceCollaborators } from '../../repositories/webAudioEngine/createEngineDeviceCollaborators';
 import { installWorkletGlobals, makeChannels } from '../../testing/wasmViewGrowthHarness';
 
 type CrumbsProcessorLike = {
@@ -128,6 +133,93 @@ describe('shipped Crumbs sample commit and audio', () => {
         expect(source.interleaved).toEqual(originalInterleaved);
         expect(source.left).toEqual(originalLeft);
         expect(source.right).toEqual(originalRight);
+    });
+    it('keeps a retired processor silent and renders only the replacement processor sample', async () => {
+        const { registry } = installWorkletGlobals<CrumbsProcessorLike>();
+        await import('../crumbsProcessor');
+        const Processor = registry.get('crumbs-processor');
+        if (!Processor) {
+            throw new Error('The production Crumbs processor did not register');
+        }
+        processor = new Processor({ processorOptions: { wasmModule } });
+        const old = processor;
+        send(old, { type: 'init' });
+        send(old, { type: 'param', name: 'attack', value: 0 });
+        send(old, {
+            type: 'loadSample',
+            loadToken: 1,
+            data: new Float32Array(4096).fill(0.25),
+            channels: 1,
+            sampleRate: SAMPLE_RATE,
+        });
+        send(old, { type: 'noteOn', note: 60, velocity: 100 });
+        const audible = makeChannels(2, FRAMES);
+        expect(old.process([], [audible])).toBe(true);
+        expect(audible[0]![FRAMES - 1]).toBeGreaterThan(0.05);
+        const lateDelivery = old.port.onmessage;
+        const context = createMockAudioContext();
+        const deps: TrackNodeDeps = {
+            context: context as unknown as AudioContext,
+            masterGainNode: context.createGain() as unknown as GainNode,
+            getBusGainNode: vi.fn(),
+            getTrackGainNode: vi.fn(),
+            getSendsForTrack: vi.fn(() => []),
+            pendingDevicePromises: new Set(),
+            readinessDiagnostics: createDeviceReadinessDiagnostics(),
+            collaborators: createEngineDeviceCollaborators(() => false).collaborators,
+        };
+        const track = new TrackNode('track-1', deps);
+        const carrier = context.createGain();
+        track.strip.deviceNodes.push({
+            deviceId: 'crumbs',
+            type: 'builtin-crumbs',
+            nodes: [carrier],
+            inputNode: carrier,
+            outputNode: carrier,
+            dispose: () => send(old, { type: 'dispose' }),
+        });
+        const token = Symbol('root');
+        expect(track.retireCrumbsWorklets(token)).toEqual({ found: true, changed: true });
+        lateDelivery?.({
+            data: {
+                type: 'loadSample',
+                loadToken: 2,
+                data: new Float32Array(4096).fill(0.8),
+                channels: 1,
+                sampleRate: SAMPLE_RATE,
+            },
+        });
+        expect(old.process([], [makeChannels(2, FRAMES)])).toBe(false);
+
+        vi.spyOn(track, 'addDevice').mockImplementation((deviceId, type) => {
+            processor = new Processor({ processorOptions: { wasmModule } });
+            const node = context.createGain();
+            track.strip.deviceNodes.push({ deviceId, type, nodes: [node], inputNode: node, outputNode: node });
+            return true;
+        });
+        expect(track.rehydrateRetiredCrumbsWorklets(token)).toEqual(['crumbs']);
+        const replacement = processor;
+        if (!replacement || replacement === old) {
+            throw new Error('Replacement processor was not admitted');
+        }
+        send(replacement, { type: 'init' });
+        send(replacement, { type: 'param', name: 'attack', value: 0 });
+        send(replacement, { type: 'noteOn', note: 60, velocity: 100 });
+        const empty = makeChannels(2, FRAMES);
+        expect(replacement.process([], [empty])).toBe(true);
+        expect(empty).toEqual(makeChannels(2, FRAMES));
+        send(replacement, {
+            type: 'loadSample',
+            loadToken: 3,
+            data: new Float32Array(4096).fill(-0.25),
+            channels: 1,
+            sampleRate: SAMPLE_RATE,
+        });
+        send(replacement, { type: 'padAuditionOn', note: 60, velocity: 100, auditionId: 1 });
+        const different = makeChannels(2, FRAMES);
+        expect(replacement.process([], [different])).toBe(true);
+        expect(different[0]![FRAMES - 1]).toBeLessThan(-0.05);
+        expect(different[1]![FRAMES - 1]).toBeLessThan(-0.05);
     });
     it('ends the pad audition while both transport pitches keep rendering', async () => {
         const { registry } = installWorkletGlobals<CrumbsProcessorLike>();

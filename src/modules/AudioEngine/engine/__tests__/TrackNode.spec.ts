@@ -74,6 +74,188 @@ describe('TrackNode', () => {
         setPluginBypass.mockResolvedValue(undefined);
     });
 
+    it('retires and retags a Crumbs slot without disposing it twice', () => {
+        const track = new TrackNode('track-1', deps);
+        const oldNode = ctx.createGain();
+        const destroy = vi.fn();
+        const controls = { ready: true, destroy, setParam: vi.fn() };
+        const old = {
+            deviceId: 'crumbs',
+            type: 'builtin-crumbs',
+            nodes: [oldNode],
+            inputNode: oldNode,
+            outputNode: oldNode,
+            controller: controls,
+        };
+        track.strip.deviceNodes.push(old);
+        const first = Symbol('first');
+        const next = Symbol('next');
+        expect(track.retireCrumbsWorklets(first)).toEqual({ found: true, changed: true });
+        const slot = track.strip.deviceNodes[0];
+        expect(slot).not.toBe(old);
+        expect(destroy).toHaveBeenCalledTimes(1);
+        expect(controls.ready).toBe(false);
+        expect(track.retireCrumbsWorklets(next)).toEqual({ found: true, changed: false });
+        expect(track.strip.deviceNodes[0]).toBe(slot);
+        expect(destroy).toHaveBeenCalledTimes(1);
+        expect(track.rehydrateRetiredCrumbsWorklets(first)).toEqual([]);
+    });
+
+    it('restores the inert slot after a refused re-add without removing its neighbour', () => {
+        const track = new TrackNode('track-1', deps);
+        const oldNode = ctx.createGain();
+        const neighbourNode = ctx.createGain();
+        const old = {
+            deviceId: 'crumbs',
+            type: 'builtin-crumbs',
+            nodes: [oldNode],
+            inputNode: oldNode,
+            outputNode: oldNode,
+            dispose: vi.fn(),
+        };
+        const neighbour = {
+            deviceId: 'other',
+            type: 'builtin-gain',
+            nodes: [neighbourNode],
+            inputNode: neighbourNode,
+            outputNode: neighbourNode,
+        };
+        track.strip.deviceNodes.push(old, neighbour);
+        const token = Symbol('root');
+        track.retireCrumbsWorklets(token);
+        const slot = track.strip.deviceNodes[0];
+        vi.spyOn(track, 'addDevice').mockReturnValue(false);
+        expect(() => track.rehydrateRetiredCrumbsWorklets(token)).toThrow(RuntimeGraphMutationRejected);
+        expect(track.strip.deviceNodes).toEqual([slot, neighbour]);
+    });
+
+    it('disconnects a throwing outgoing Crumbs carrier and retires later carriers', () => {
+        const track = new TrackNode('track-1', deps);
+        const first = ctx.createGain();
+        const second = ctx.createGain();
+        const neighbour = ctx.createGain();
+        const laterDispose = vi.fn();
+        const unrelated = {
+            deviceId: 'other',
+            type: 'builtin-gain',
+            nodes: [neighbour],
+            inputNode: neighbour,
+            outputNode: neighbour,
+        };
+        track.strip.deviceNodes.push(
+            {
+                deviceId: 'crumbs-1',
+                type: 'builtin-crumbs',
+                nodes: [first],
+                inputNode: first,
+                outputNode: first,
+                dispose: () => {
+                    throw new Error('dispose failed');
+                },
+            },
+            unrelated,
+            {
+                deviceId: 'crumbs-2',
+                type: 'builtin-crumbs',
+                nodes: [second],
+                inputNode: second,
+                outputNode: second,
+                dispose: laterDispose,
+            }
+        );
+        const failure = captureFailure(() => track.retireCrumbsWorklets(Symbol('root')));
+        expect(failure).toBeInstanceOf(RuntimeGraphMutationFailure);
+        expect(first.disconnect).toHaveBeenCalled();
+        expect(second.disconnect).toHaveBeenCalled();
+        expect(laterDispose).toHaveBeenCalledOnce();
+        expect(track.strip.deviceNodes[1]).toBe(unrelated);
+        expect(track.strip.deviceNodes.map((node) => node.deviceId)).toEqual(['crumbs-1', 'other', 'crumbs-2']);
+    });
+
+    it('rolls back an earlier real re-add when a later Crumbs slot is refused', () => {
+        const track = new TrackNode('track-1', deps);
+        const first = ctx.createGain();
+        const second = ctx.createGain();
+        track.strip.deviceNodes.push(
+            {
+                deviceId: 'crumbs-1',
+                type: 'builtin-crumbs',
+                nodes: [first],
+                inputNode: first,
+                outputNode: first,
+                dispose: vi.fn(),
+            },
+            {
+                deviceId: 'crumbs-2',
+                type: 'builtin-crumbs',
+                nodes: [second],
+                inputNode: second,
+                outputNode: second,
+                dispose: vi.fn(),
+            }
+        );
+        const token = Symbol('root');
+        track.retireCrumbsWorklets(token);
+        const inertSlots = [...track.strip.deviceNodes];
+        const created = ctx.createGain();
+        vi.spyOn(deps.collaborators, 'createBuiltinDeviceNode').mockReturnValue({
+            nodes: [created],
+            inputNode: created,
+            outputNode: created,
+            dispose: vi.fn(),
+        });
+        const realAdd = track.addDevice.bind(track);
+        vi.spyOn(track, 'addDevice').mockImplementation((...args) =>
+            args[0] === 'crumbs-2' ? false : realAdd(...args)
+        );
+        expect(() => track.rehydrateRetiredCrumbsWorklets(token)).toThrow(RuntimeGraphMutationRejected);
+        expect(track.strip.deviceNodes).toEqual(inertSlots);
+        expect(created.disconnect).toHaveBeenCalled();
+    });
+
+    it('does not retire a newer same-id owner when the admitted node vanishes during compensation', () => {
+        const track = new TrackNode('track-1', deps);
+        const first = ctx.createGain();
+        const second = ctx.createGain();
+        track.strip.deviceNodes.push(
+            { deviceId: 'one', type: 'builtin-crumbs', nodes: [first], inputNode: first, outputNode: first },
+            { deviceId: 'two', type: 'builtin-crumbs', nodes: [second], inputNode: second, outputNode: second }
+        );
+        const token = Symbol('root');
+        track.retireCrumbsWorklets(token);
+        const b = ctx.createGain();
+        const c = ctx.createGain();
+        const disposeB = vi.fn();
+        const disposeC = vi.fn();
+        const newer = {
+            deviceId: 'one',
+            type: 'builtin-crumbs',
+            nodes: [c],
+            inputNode: c,
+            outputNode: c,
+            dispose: disposeC,
+        };
+        vi.spyOn(track, 'addDevice').mockImplementation((id, type) => {
+            if (id === 'one') {
+                track.strip.deviceNodes.unshift({
+                    deviceId: id,
+                    type,
+                    nodes: [b],
+                    inputNode: b,
+                    outputNode: b,
+                    dispose: disposeB,
+                });
+                return true;
+            }
+            track.strip.deviceNodes[0] = newer;
+            return false;
+        });
+        expect(() => track.rehydrateRetiredCrumbsWorklets(token)).toThrow(RuntimeGraphMutationFailure);
+        expect(track.strip.deviceNodes[0]).toBe(newer);
+        expect(disposeB).toHaveBeenCalledOnce();
+        expect(disposeC).not.toHaveBeenCalled();
+    });
+
     it('should create and wire up nodes correctly on initialization', () => {
         const track = new TrackNode('track-1', deps);
 

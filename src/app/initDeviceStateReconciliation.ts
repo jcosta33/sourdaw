@@ -1,4 +1,12 @@
-import { DOC_PREFIX_ROOT, subscribeToCrdtChanges } from '#/modules/CrdtDocument/useCases';
+import { logger } from '#/infra/logger/appLogger';
+import { projectTrackToLiveStrip } from '#/modules/Arrangement/useCases';
+import { retireCrumbsWorkletsForRootReplacement } from '#/modules/AudioEngine/useCases';
+import {
+    captureProjectRootIdentity,
+    DOC_PREFIX_ROOT,
+    subscribeToActiveRootInstallations,
+    subscribeToCrdtChanges,
+} from '#/modules/CrdtDocument/useCases';
 import { configureCrumbsSampleProjectAccess, reconcileCrumbsDeviceStatesFromProject } from '#/modules/Crumbs/useCases';
 import { reconcileLevainDeviceStatesFromProject } from '#/modules/Levain/useCases';
 import { reconcileToasterKitsFromProject } from '#/modules/Toaster/useCases';
@@ -41,12 +49,10 @@ export function initDeviceStateReconciliation(): () => void {
     const sampleAccess = createCrumbsSampleProjectAccess();
     const disposeSampleAccess = configureCrumbsSampleProjectAccess(sampleAccess.capture);
     const disposeSamplePush = initCrumbsSamplePush();
-    const unsubscribe = subscribeToCrdtChanges((docId) => {
-        if (docId !== undefined && docId !== DOC_PREFIX_ROOT) {
-            return;
-        }
-        // Observe removal/replacement before burst coalescing can hide an owner ABA.
-        sampleAccess.refresh();
+    let root = captureProjectRootIdentity();
+    let retired: { root: string; retirement: ReturnType<typeof retireCrumbsWorkletsForRootReplacement> } | undefined;
+    let changedRoot: string | undefined;
+    function scheduleSweep(): void {
         if (sweepScheduled) {
             return;
         }
@@ -59,11 +65,43 @@ export function initDeviceStateReconciliation(): () => void {
             reconcileToasterKitsFromProject();
             reconcileLevainDeviceStatesFromProject();
             reconcileCrumbsDeviceStatesFromProject();
+            const current = retired;
+            if (current && current.root === changedRoot && current.root === captureProjectRootIdentity()) {
+                retired = undefined;
+                for (const trackId of current.retirement.trackIds) {
+                    projectTrackToLiveStrip({ mode: 'retired-crumbs', trackId, token: current.retirement.token });
+                }
+            }
         });
+    }
+    const unsubscribeRoot = subscribeToActiveRootInstallations(() => {
+        const installed = captureProjectRootIdentity();
+        if (installed === root) {
+            return;
+        }
+        root = installed;
+        const retirement = retireCrumbsWorkletsForRootReplacement();
+        if (root !== installed || captureProjectRootIdentity() !== installed) {
+            return;
+        }
+        retired = { root: installed, retirement };
+        for (const diagnostic of retirement.diagnostics) {
+            logger.warn(diagnostic);
+        }
+    });
+    const unsubscribe = subscribeToCrdtChanges((docId) => {
+        if (docId !== undefined && docId !== DOC_PREFIX_ROOT) {
+            return;
+        }
+        // Observe removal/replacement before burst coalescing can hide an owner ABA.
+        sampleAccess.refresh();
+        changedRoot = captureProjectRootIdentity();
+        scheduleSweep();
     });
     return () => {
         subscribed = false;
         unsubscribe();
+        unsubscribeRoot();
         disposeSamplePush();
         disposeSampleAccess();
         sampleAccess.dispose();

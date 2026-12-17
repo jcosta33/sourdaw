@@ -149,3 +149,6 @@ export type RuntimeGraphDeltaResult =
           reason: string;
           runtimeRevision: number;
       }>;
+
+/** Dedicated retirement admission carries the recreated device ids on success. */
+export type RetiredCrumbsInitializationResult = RuntimeGraphDeltaResult & Readonly<{ deviceIds?: readonly string[] }>;

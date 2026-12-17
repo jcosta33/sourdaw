@@ -2,6 +2,7 @@ import {
     getSidechainTargetCapability,
     hostsPadOutputs,
     initializeTrackStripFromSnapshot,
+    initializeRetiredCrumbsFromSnapshot,
     isMidiTransformDevice,
     reportLatency,
     setTrackGain,
@@ -41,6 +42,8 @@ type ProjectDeviceControlsInput = {
     activateDormantExternalPlugins?: boolean;
     onExternalPluginActivation?: ProjectTrackToLiveStripInput['onExternalPluginActivation'];
 };
+
+type ProjectRetiredCrumbsInput = { mode: 'retired-crumbs'; trackId: string; token: symbol };
 
 type ProjectTrackSendsInput = {
     mode: 'sends';
@@ -168,10 +171,14 @@ function hasPersistedLiveRoutingCycle(tracks: readonly Track[], owners: TrackOwn
 export function projectTrackToLiveStrip(input: ProjectTrackSendsInput): ProjectTrackSendsResult;
 export function projectTrackToLiveStrip(input: ProjectDeviceControlsInput): void;
 export function projectTrackToLiveStrip(
+    input: ProjectRetiredCrumbsInput
+): ReturnType<typeof initializeRetiredCrumbsFromSnapshot> | undefined;
+export function projectTrackToLiveStrip(
     input: ProjectTrackToLiveStripInput
 ): ReturnType<typeof initializeTrackStripFromSnapshot> | undefined;
 export function projectTrackToLiveStrip(
-    input: ProjectTrackToLiveStripInput | ProjectDeviceControlsInput | ProjectTrackSendsInput
+    input:
+        ProjectTrackToLiveStripInput | ProjectDeviceControlsInput | ProjectTrackSendsInput | ProjectRetiredCrumbsInput
 ): ReturnType<typeof initializeTrackStripFromSnapshot> | ProjectTrackSendsResult | undefined {
     const { trackId } = input;
     const tracks = trackStore.value?.tracks;
@@ -203,9 +210,8 @@ export function projectTrackToLiveStrip(
         replayTrackSends(track, owners);
         return { status: 'projected' };
     }
-    const { activateDormantExternalPlugins = false, onExternalPluginActivation } = input;
-
     if (input.mode === 'device-controls') {
+        const { activateDormantExternalPlugins = false, onExternalPluginActivation } = input;
         const target = resolveEligibleDeviceWriteTarget(input.deviceId);
         const device = track.devices.find((candidate) => candidate.id === input.deviceId);
         if (
@@ -226,8 +232,6 @@ export function projectTrackToLiveStrip(
         });
         return undefined;
     }
-    const { deferSidechainWiring = false, deferSends = false } = input;
-
     const audioDevices = track.devices.filter((device) => !isMidiTransformDevice(device.type));
     for (const device of audioDevices) {
         const target = resolveEligibleDeviceWriteTarget(device.id);
@@ -242,6 +246,23 @@ export function projectTrackToLiveStrip(
     if (!snapshot) {
         return undefined;
     }
+    if (input.mode === 'retired-crumbs') {
+        const initialization = initializeRetiredCrumbsFromSnapshot(snapshot, input.token);
+        if (initialization.acceptance === 'rejected' || initialization.application === 'needs-reconcile') {
+            return initialization;
+        }
+        for (const device of audioDevices.filter((candidate) => initialization.deviceIds?.includes(candidate.id))) {
+            replayDeviceToLiveStrip({ trackId, device, projectId: undefined });
+        }
+        return initialization;
+    }
+
+    const {
+        activateDormantExternalPlugins = false,
+        onExternalPluginActivation,
+        deferSidechainWiring = false,
+        deferSends = false,
+    } = input;
     const projectId = readProjectIdForHostedReplay(activateDormantExternalPlugins, audioDevices);
     const initialization = initializeTrackStripFromSnapshot(snapshot);
     if (initialization.acceptance === 'rejected' || initialization.application === 'needs-reconcile') {

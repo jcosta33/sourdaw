@@ -42,6 +42,7 @@ const native = vi.hoisted(() => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     updateDeviceParam: vi.fn(),
+    retireCrumbsWorkletsForRootReplacement: vi.fn(() => ({ token: Symbol('root'), trackIds: [], diagnostics: [] })),
 }));
 
 type Root = { tracks: { tracks: Track[] } };
