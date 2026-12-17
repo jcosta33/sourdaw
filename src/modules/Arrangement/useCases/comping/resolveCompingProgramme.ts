@@ -18,21 +18,14 @@ import { withMediaOffsetBeats } from '../withMediaOffsetBeats';
 
 import { resolveCompBaseGapWindow } from './resolveCompBaseGapWindow';
 
-function selectedAudioSource({
-    region,
-    take,
-    clip,
-    media,
-    overlapStart,
-    timeline,
-}: {
-    region: TakeLaneStoreState['lanes'][number]['activeCompRegions'][number];
-    take: TakeLaneStoreState['lanes'][number]['takes'][number];
-    clip: Clip;
-    media: NonNullable<ReturnType<typeof resolveTakeMedia>>;
-    overlapStart: number;
-    timeline: TempoTimeline;
-}): ReturnType<typeof audioSourceSnapshotAtBeat> | ReturnType<typeof audioTakeFragmentSource> {
+function selectedAudioSource(
+    region: TakeLaneStoreState['lanes'][number]['activeCompRegions'][number],
+    take: TakeLaneStoreState['lanes'][number]['takes'][number],
+    clip: Clip,
+    media: NonNullable<ReturnType<typeof resolveTakeMedia>>,
+    overlapStart: number,
+    timeline: TempoTimeline
+): ReturnType<typeof audioSourceSnapshotAtBeat> | ReturnType<typeof audioTakeFragmentSource> {
     if (clip.type !== 'audio') {
         return null;
     }
@@ -118,7 +111,7 @@ function resolveSelectedTakeRegion(
         throw new Error('Invalid MIDI take recording pass index');
     }
     const { loopOriginBeat: _sourceLoopOrigin, ...takeFragmentBasis } = takeFragment;
-    const audioSource = selectedAudioSource({ region, take, clip: sourceClip, media, overlapStart, timeline });
+    const audioSource = selectedAudioSource(region, take, sourceClip, media, overlapStart, timeline);
     const fragment: ResolvedClip = {
         ...takeFragmentBasis,
         ...audioSource,
