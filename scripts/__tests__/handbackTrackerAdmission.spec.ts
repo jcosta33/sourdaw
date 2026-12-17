@@ -49,7 +49,7 @@ function deliveryGh(args: string[]): string {
             ],
         ]);
     }
-    throw new Error(`unexpected endpoint ${endpoint}`);
+    throw new Error(`unexpected endpoint ${endpoint ?? '<missing>'}`);
 }
 function openGh(pulls: unknown, count: number, linkedPrs: unknown = 0, linkedBranches: unknown = 0) {
     return (args: string[]) => {
