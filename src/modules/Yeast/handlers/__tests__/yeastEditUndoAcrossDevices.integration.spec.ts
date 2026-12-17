@@ -588,6 +588,31 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
     });
 
+    it('replays a legacy restore naming no device past the leftover rack of a deleted Yeast device', async () => {
+        await seedRackBThenActivateA();
+        // Rack A shares the processor id, and stays stored after its device is deleted.
+        await addArpeggiator();
+        flushAutomergeStorageWrites();
+        const removed = processorOnB(PROCESSOR_ID);
+        await executeAppAction(removeArpeggiatorOnB(removed));
+        flushAutomergeStorageWrites();
+        replaceHistoryWithLegacyEntry(legacyRestoreAction(removed), legacyRemoveAction(removed));
+        const current = trackStore.value;
+        if (!current) {
+            throw new Error('Expected a hydrated track store');
+        }
+        trackStore.set({
+            ...current,
+            tracks: current.tracks.filter((track) => track.id !== TRACK_A),
+        });
+
+        const result = await undo();
+        flushAutomergeStorageWrites();
+
+        expect(result.headConsumed).toBe(true);
+        expect(processorOnB(PROCESSOR_ID)).toEqual(removed);
+    });
+
     it('replays a legacy restore naming no device in a project with one Yeast device', async () => {
         trackStore.set({ tracks: [createYeastTrack(TRACK_B, DEVICE_B)], selectedTrackId: TRACK_B, ghostClips: [] });
         setActiveYeastDevice(DEVICE_B);

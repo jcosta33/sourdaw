@@ -5,7 +5,6 @@ import { type YeastProcessorSnapshot } from '../events/yeastAppActions';
 import { namingYeastDevice } from '../models/YeastDeviceAddress';
 import {
     getActiveYeastDeviceId,
-    readAllYeastRacks,
     yeastDeviceIdsInProjectOrder,
     type YeastProcessorInfo,
     type YeastState,
@@ -74,7 +73,7 @@ export function resolveAddRack(payload: AddAddress, context?: HandlerValidationC
     if (!replaysRecordedAdd(payload, context)) {
         return readRackOf(getActiveYeastDeviceId());
     }
-    if (readAllYeastRacks().some((state) => findProcessor(state, payload.processorId))) {
+    if (projectRacks().some((rack) => findProcessor(rack.state, payload.processorId))) {
         return null;
     }
     return onlyRack(projectRacks());
