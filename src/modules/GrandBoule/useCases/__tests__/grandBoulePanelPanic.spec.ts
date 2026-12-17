@@ -13,16 +13,18 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     getAllTracks: () => [{ id: 'track-1', devices: [{ id: 'grand-1' }, { id: 'grand-2' }] }],
 }));
 vi.mock('#/modules/AudioEngine/useCases', () => {
-    const getStrip = () =>
-        mocks.stripAvailable
-            ? {
-                  deviceNodes: [
-                      { deviceId: 'grand-1', grandBouleControls: mocks.controls },
-                      { deviceId: 'grand-2', grandBouleControls: mocks.otherControls },
-                  ],
-                  analyserNode: null,
-              }
-            : null;
+    function getStrip() {
+        if (!mocks.stripAvailable) {
+            return null;
+        }
+        return {
+            deviceNodes: [
+                { deviceId: 'grand-1', grandBouleControls: mocks.controls },
+                { deviceId: 'grand-2', grandBouleControls: mocks.otherControls },
+            ],
+            analyserNode: null,
+        };
+    }
     return {
         ensureTrackStrip: getStrip,
         getTrackStrip: getStrip,
