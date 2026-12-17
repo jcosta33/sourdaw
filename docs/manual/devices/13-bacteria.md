@@ -282,8 +282,9 @@ Heading **Crossover controls**.
 
 To use the crossover, select **Parallel** in **Route** → **Routing mode** and choose at least two
 bands here. The slope chips select 12, 24, 36, or 48 dB per octave. **LR4** selects a minimum-phase
-crossover; **Linear** selects a linear-phase crossover. In Parallel, Linear adds 63 samples of
-crossover delay for each split. Its short filters can give weak separation at low cutoff frequencies.
+crossover. **Linear** selects a linear-phase crossover. In Parallel, Linear adds 63 samples of
+crossover delay for each split. Its short filters can give weak separation at low cutoff
+frequencies.
 
 Corners used as the count grows: 200 Hz, 800 Hz, 2500 Hz, 6000 Hz, 12 000 Hz. Each is 20 Hz to
 20 000 Hz.
