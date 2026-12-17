@@ -1249,6 +1249,31 @@ describe('readExplicitProtections', () => {
             expect(read.unresolved).toEqual([]);
         });
 
+        it.each([
+            ['keep Drums locked and Bass stays locked', [drums.id, bass.id]],
+            ['keep Bass safe, the Drums stay locked', [bass.id, drums.id]],
+            ['keep Bass safe, the Drums stays locked, the Keys remain fixed', [bass.id, drums.id, keys.id]],
+        ])('protects every member when the last one has a stay verb in "%s"', (protection, expected) => {
+            const read = readExplicitProtections(`turn the Vocals down 3 dB and ${protection}`, context);
+
+            expect(read.protectedTrackIds).toHaveLength(expected.length);
+            expect(read.protectedTrackIds).toEqual(expect.arrayContaining(expected));
+            expect(read.unresolved).toEqual([]);
+        });
+
+        it('keeps a track whose name ends in a stay word whole', () => {
+            const bassStays = createTrack('track-bass-stays', 'Bass Stays');
+            const project = { ...context, tracks: [...context.tracks, bassStays] };
+            const read = readExplicitProtections(
+                'turn the Vocals down 3 dB and keep Drums locked and Bass Stays locked',
+                project
+            );
+
+            expect(read.protectedTrackIds).toHaveLength(2);
+            expect(read.protectedTrackIds).toEqual(expect.arrayContaining([drums.id, bassStays.id]));
+            expect(read.unresolved).toEqual([]);
+        });
+
         it('reports a named fader that binds to no track', () => {
             expect(unresolvedIn(request('keep the Kick fader locked'))).toEqual(['Kick']);
         });

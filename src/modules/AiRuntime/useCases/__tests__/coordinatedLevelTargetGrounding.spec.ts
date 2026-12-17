@@ -1608,6 +1608,14 @@ describe('an explicit protection naming a reference that binds to nothing refuse
             expectRefusedOnEveryRoute(prompt, vocals, withVocals);
         });
 
+        it('refuses the cut of a last member that has a stay verb', () => {
+            expectRefusedOnEveryRoute(
+                'turn the Bass down 3 dB and keep Drums locked and Bass stays locked',
+                bass,
+                bassSelected
+            );
+        });
+
         it('refuses a position the resolver does not bind, as "alone" does, on every route', () => {
             const prompt = 'turn the Drums down 3 dB and keep the second track fixed';
             const result = bridge([gainCall(drums.id, { deltaDb: -3 })], prompt, drumsSecond);
