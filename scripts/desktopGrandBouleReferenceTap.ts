@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -269,6 +269,23 @@ function readPhaseSample(stream: Readable | null, deadline: number) {
     };
 }
 
+function watchPhaseSample(child: ChildProcess, deadline: number) {
+    const stream = child.stdio[PHASE_PIPE_FD] instanceof Readable ? child.stdio[PHASE_PIPE_FD] : null;
+    const freeze = readPhaseSample(stream, deadline);
+    let sample: IndependentEvidence['sourceCreatePhase'];
+    let frozen = false;
+    const release = () => {
+        if (!frozen) {
+            frozen = true;
+            sample = freeze();
+        }
+        return sample;
+    };
+    child.once('exit', release);
+    child.once('error', release);
+    return release;
+}
+
 type IndependentChannelSnapshot = Pick<
     IndependentEvidence,
     'sourceCreateEntry' | 'sourceCreateReturn' | 'channelState'
@@ -356,22 +373,10 @@ export async function captureReferencePair(
         child.stdio[RETURN_PIPE_FD] instanceof Readable ? child.stdio[RETURN_PIPE_FD] : null,
         observationDeadline
     );
-    const phaseStream = child.stdio[PHASE_PIPE_FD] instanceof Readable ? child.stdio[PHASE_PIPE_FD] : null;
-    const freezePhase = readPhaseSample(phaseStream, observationDeadline);
-    let phaseSample: IndependentEvidence['sourceCreatePhase'];
-    let phaseFrozen = false;
-    const releasePhase = () => {
-        if (phaseFrozen) {
-            return;
-        }
-        phaseFrozen = true;
-        phaseSample = freezePhase();
-    };
-    child.once('exit', releasePhase);
-    child.once('error', releasePhase);
+    const releasePhase = watchPhaseSample(child, observationDeadline);
     const reader = readStartup(child.stdout);
     const startup = await within(Promise.race([reader.ready, exited.promise]), TOOL_TIMEOUT_MS);
-    releasePhase();
+    const phaseSample = releasePhase();
     const { lastStartupStage, trace, channelFaults } = reader.snapshot();
     const independentEvidence: IndependentEvidence = {
         ...independentReturn(),
