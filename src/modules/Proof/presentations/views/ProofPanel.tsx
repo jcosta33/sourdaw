@@ -1241,7 +1241,7 @@ const MiniMeter = ({
     const normalize = (db: number) => Math.max(0, Math.min(1, (db + 60) / 60));
     const hL = normalize(peakL) * height;
     const hR = normalize(peakR) * height;
-    const accessibleName = meterName ? `${meterName} peak` : label ? `${label} peak` : 'Tap peak';
+    const accessibleName = `${meterName ?? label ?? 'Tap'} peak`;
     const clampDb = (db: number) => Math.round(Math.max(-60, Math.min(0, db)));
 
     return (
