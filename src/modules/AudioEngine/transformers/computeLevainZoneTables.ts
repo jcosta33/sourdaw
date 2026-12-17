@@ -25,7 +25,9 @@ export function computeLevainZoneTables(
                 zone.loVel,
                 zone.hiVel
             );
-            if (zone.isRelease) builder.mark_last_zone_release();
+            if (zone.isRelease) {
+                builder.mark_last_zone_release();
+            }
         }
         const built = request.velocityFallback
             ? builder.build_with_velocity_fallback(request.numArticulations, request.numMics)
