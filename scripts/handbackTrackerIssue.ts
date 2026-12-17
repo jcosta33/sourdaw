@@ -96,22 +96,22 @@ function validateJournalEvents(events: unknown[]): void {
     for (const value of events) {
         const event = journalObject(value);
         if (!nonempty(event.id)) {
-            return fail('handback journal event malformed');
+            fail('handback journal event malformed');
         }
         if (event.kind === 'claim') {
             if (!nonempty(event.token) || !nonempty(event.createdAt)) {
-                return fail('handback journal claim malformed');
+                fail('handback journal claim malformed');
             }
         } else if (event.kind === 'labeled' || event.kind === 'unlabeled') {
             if (!nonempty(event.actor) || !nonempty(event.label)) {
-                return fail('handback journal label malformed');
+                fail('handback journal label malformed');
             }
         } else if (event.kind === 'closed' || event.kind === 'reopened') {
             if (!nonempty(event.actor)) {
-                return fail('handback journal lifecycle malformed');
+                fail('handback journal lifecycle malformed');
             }
         } else {
-            return fail('handback journal event malformed');
+            fail('handback journal event malformed');
         }
     }
 }
@@ -125,7 +125,7 @@ function validateJournalBoards(boards: unknown[]): void {
             typeof board.archived !== 'boolean' ||
             !nonempty(board.status)
         ) {
-            return fail('handback journal board malformed');
+            fail('handback journal board malformed');
         }
     }
 }
@@ -191,7 +191,7 @@ function realDependencies(): HandbackCliDependencies {
     return {
         bind: () => {
             if (realpathSync(process.cwd()) !== realpathSync(runtime.primaryRoot)) {
-                return fail('handback must run in protected primary');
+                fail('handback must run in protected primary');
             }
             const file = fileURLToPath(import.meta.url);
             assertTrustedExecutingBlob(
@@ -257,7 +257,7 @@ function realDependencies(): HandbackCliDependencies {
                     );
                     const option = matches[0];
                     if (matches.length !== 1 || !option) {
-                        return fail('handback board preflight missing');
+                        fail('handback board preflight missing');
                     }
                     gh([
                         'project',

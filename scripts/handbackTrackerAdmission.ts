@@ -26,7 +26,7 @@ function pages(value: unknown): Row[] {
     }
     return value.flat().map(row);
 }
-function stable<T>(read: () => T): T {
+function stable<Value>(read: () => Value): Value {
     let previous = read();
     for (let i = 0; i < 3; i += 1) {
         const current = read();
@@ -140,17 +140,17 @@ function assertNoSuccessorWorktree(
 ): void {
     const inventory = stable(worktreeInventory);
     if (!inventory.endsWith('\0\0')) {
-        return fail('handback worktree inventory malformed');
+        fail('handback worktree inventory malformed');
     }
     const records = inventory.split('\0\0').filter(Boolean);
     if (records.length === 0) {
-        return fail('handback worktree inventory empty');
+        fail('handback worktree inventory empty');
     }
     const seenPaths = new Set<string>();
     for (const record of records) {
         const { path, head, branch } = readWorktreeRecord(record);
         if (seenPaths.has(path)) {
-            return fail('handback worktree path malformed');
+            fail('handback worktree path malformed');
         }
         seenPaths.add(path);
         if (branch === undefined) {
@@ -160,7 +160,7 @@ function assertNoSuccessorWorktree(
             continue;
         }
         if (parseLaneBranch(branch)?.issue === request.issue || branch.includes(`/${request.issue}/`)) {
-            return fail('handback successor worktree exists');
+            fail('handback successor worktree exists');
         }
     }
 }
@@ -217,7 +217,7 @@ function assertNoSuccessorPullRequest(request: HandbackRequest, gh: Gh): void {
     const issueUrl = new RegExp(`/issues/${request.issue}(?![0-9])`, 'i');
     for (const pr of pulls) {
         if (seen.has(pr.number)) {
-            return fail('handback open PR inventory malformed');
+            fail('handback open PR inventory malformed');
         }
         seen.add(pr.number);
         const branch = pr.branch;
@@ -228,7 +228,7 @@ function assertNoSuccessorPullRequest(request: HandbackRequest, gh: Gh): void {
             issueReference.test(body) ||
             issueUrl.test(body)
         ) {
-            return fail('handback successor PR exists');
+            fail('handback successor PR exists');
         }
     }
 }
@@ -236,13 +236,13 @@ function assertNoSuccessorPullRequest(request: HandbackRequest, gh: Gh): void {
 function assertNoSuccessorRef(request: HandbackRequest, proof: HandbackProof, refInventory: () => string): void {
     const inventory = stable(refInventory);
     if (!inventory || !inventory.endsWith('\n')) {
-        return fail('handback local ref inventory malformed');
+        fail('handback local ref inventory malformed');
     }
     const seen = new Set<string>();
     for (const line of inventory.slice(0, -1).split('\n')) {
         const match = /^refs\/heads\/([^\s]+)\t([0-9a-f]{40}|[0-9a-f]{64})$/.exec(line);
         if (!match?.[1] || !match[2] || seen.has(match[1])) {
-            return fail('handback local ref inventory malformed');
+            fail('handback local ref inventory malformed');
         }
         const branch = match[1];
         seen.add(branch);
@@ -254,7 +254,7 @@ function assertNoSuccessorRef(request: HandbackRequest, proof: HandbackProof, re
             parseLaneBranch(branch)?.issue === request.issue ||
             branch.includes(`/${request.issue}/`)
         ) {
-            return fail('handback successor local ref exists');
+            fail('handback successor local ref exists');
         }
     }
 }
