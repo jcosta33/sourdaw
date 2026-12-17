@@ -335,12 +335,13 @@ export function syncCrumbsNativeInstances(): () => void {
     const unsubscribeRetirement = subscribeCrumbsProjectRetirement(() => {
         for (const [deviceId, token] of live) {
             finishNativeOpening(deviceId, token.opening, false);
+            // An undispatched successor owns no native instance to retire; keep its predecessor's hold.
+            if (!token.dispatched) continue;
             holdCrumbsInstanceAttachment(deviceId);
-            const hold = { destroyed: !token.dispatched };
+            const hold = { destroyed: false };
             heldIds.set(deviceId, hold);
             forgetCrumbsInstanceLifecycle(deviceId);
             void syncCrumbsRecordingState(deviceId, 'detach');
-            if (!token.dispatched) continue;
             queue(deviceId, async () => {
                 try {
                     await destroyCrumbsInstance(deviceId);
