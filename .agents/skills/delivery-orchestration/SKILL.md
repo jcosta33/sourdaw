@@ -20,7 +20,7 @@ same route.
 
 Run these commands from the protected primary checkout:
 
-- Lane and tracker writes — `lane:publish`, `lane:sync-parent`, `issue:claim`, `issue:reconcile`,
+- Lane and tracker writes — `lane:publish`, `lane:sync-parent`, `issue:claim`, `issue:handback`, `issue:reconcile`,
   `branch:prune`, `pr:supersede`, `pr:retire`.
 - Review and delivery — `review:publish`, `review:publish:recover`, `review:repair`,
   `review:confirm`, `review:shadow-status`, `deliver`.

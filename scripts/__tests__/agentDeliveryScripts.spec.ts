@@ -1737,6 +1737,8 @@ describe('package scripts and gitignore', () => {
                 expected: [
                     'scripts/trustedGithubWriteBootstrap.ts',
                     'scripts/claimTrackerIssue.ts',
+                    'scripts/reconcileTrackerIssue.ts',
+                    'scripts/trackerIssueReconciliation.ts',
                     'scripts/githubAppIdentity.ts',
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
@@ -3226,7 +3228,7 @@ describe('package scripts and gitignore', () => {
                 expect(result.stderr).toMatch(/usage: trustedGithubWriteBootstrap\.ts/i);
                 // The usage must name every command `parseCommand` accepts, not a subset of them.
                 expect(result.stderr).toContain(
-                    'usage: trustedGithubWriteBootstrap.ts <deliver|issue:claim|issue:reconcile|lane:publish|lane:sync-parent|pr:supersede|review:accept|review:publish|review:publish:recover|review:repair|review:confirm|review:resolve|review:shadow-status|pr:retire|ruleset:harden|branch:prune|release:cut>'
+                    'usage: trustedGithubWriteBootstrap.ts <deliver|issue:claim|issue:handback|issue:reconcile|lane:publish|lane:sync-parent|pr:supersede|review:accept|review:publish|review:publish:recover|review:repair|review:confirm|review:resolve|review:shadow-status|pr:retire|ruleset:harden|branch:prune|release:cut>'
                 );
                 expect(result.stderr).not.toMatch(/trusted ps executable|protected primary checkout/i);
             } finally {
@@ -3420,10 +3422,34 @@ describe('package scripts and gitignore', () => {
         }
     });
 
+    it('pins the issue:handback trusted closure exactly', () => {
+        expect(trustedDependencyPaths('issue:handback')).toEqual([
+            'scripts/trustedGithubWriteBootstrap.ts',
+            'scripts/handbackTrackerIssue.ts',
+            'scripts/handbackTrackerState.ts',
+            'scripts/handbackTrackerAdmission.ts',
+            'scripts/handbackDeliveryProof.ts',
+            'scripts/trackerIssueHandback.ts',
+            'scripts/deliveryReceipt.ts',
+            'scripts/canonicalRecord.ts',
+            'scripts/evidenceSafety.ts',
+            'scripts/uniqueKeyJson.ts',
+            'scripts/claimTrackerIssue.ts',
+            'scripts/reconcileTrackerIssue.ts',
+            'scripts/trackerIssueReconciliation.ts',
+            'scripts/githubAppIdentity.ts',
+            'scripts/tokenBearingChildPlacement.ts',
+            'scripts/prContract.ts',
+            'scripts/guardFailureReceipt.ts',
+        ]);
+    });
+
     it('pins the issue:claim trusted closure exactly', () => {
         expect(trustedDependencyPaths('issue:claim')).toEqual([
             'scripts/trustedGithubWriteBootstrap.ts',
             'scripts/claimTrackerIssue.ts',
+            'scripts/reconcileTrackerIssue.ts',
+            'scripts/trackerIssueReconciliation.ts',
             'scripts/githubAppIdentity.ts',
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/prContract.ts',
