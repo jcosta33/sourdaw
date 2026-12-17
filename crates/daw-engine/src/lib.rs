@@ -429,21 +429,13 @@ pub enum ProjectTakeError {
 pub struct ProjectTakeTicket {
     receiver: std::sync::mpsc::Receiver<Result<ProjectTake, ProjectTakeError>>,
     cancel: Arc<AtomicBool>,
-    deadline: std::time::Instant,
 }
 
 impl ProjectTakeTicket {
     pub fn wait(self) -> Result<ProjectTake, ProjectTakeError> {
-        match self.receiver.recv_timeout(
-            self.deadline
-                .saturating_duration_since(std::time::Instant::now()),
-        ) {
-            Ok(result) => result,
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err(ProjectTakeError::Deadline),
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                Err(ProjectTakeError::Interrupted)
-            }
-        }
+        self.receiver
+            .recv()
+            .unwrap_or(Err(ProjectTakeError::Interrupted))
     }
 }
 
@@ -501,11 +493,7 @@ impl EngineHandle {
             deadline,
         };
         self.audio_thread.request_project_take(pending)?;
-        Ok(ProjectTakeTicket {
-            receiver,
-            cancel,
-            deadline,
-        })
+        Ok(ProjectTakeTicket { receiver, cancel })
     }
 
     pub fn instance_id(&self) -> u64 {

@@ -41,9 +41,10 @@ struct Route {
 }
 
 pub(crate) struct ProjectTakeController<S> {
-    pending: PendingProjectTake,
+    // On unexpected drop, stop streams before the pending sender disconnects.
     streams: Vec<S>,
     routes: Vec<Route>,
+    pending: PendingProjectTake,
 }
 
 impl<S> ProjectTakeController<S> {
@@ -201,6 +202,11 @@ impl<S> ProjectTakeController<S> {
     #[cfg(feature = "command-capture-fixture")]
     pub(crate) fn fixture_streams(&mut self) -> &mut [S] {
         &mut self.streams
+    }
+
+    #[cfg(test)]
+    pub(crate) fn expire_for_test(&mut self) {
+        self.pending.deadline = Instant::now();
     }
 
     pub(crate) fn panic_receipt(
