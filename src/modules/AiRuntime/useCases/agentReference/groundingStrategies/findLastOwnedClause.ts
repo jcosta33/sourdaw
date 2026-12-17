@@ -1,4 +1,4 @@
-import { type ClauseOwners } from './attributeTimePhrases';
+import { type ClauseOwners } from './readClauseOwners';
 
 /**
  * The last of the clauses the whole-request time-phrase guard gives the command clause at `index`

@@ -1,9 +1,11 @@
 import { blankRanges } from '../blankRanges';
 
-import { findQuotedLabelSpans, isBlankedQuotedLabel } from './maskQuotedLabels';
+import { findQuotedLabelSpans } from './findQuotedLabelSpans';
+import { isBlankedQuotedLabel } from './isBlankedQuotedLabel';
+import { isRepetitionPhrase } from './isRepetitionPhrase';
 import { readFigureTimePhrases } from './readFigureTimePhrases';
 import { readUnreadFigures } from './readUnreadFigures';
-import { isRepetitionPhrase, readWordedTimePhrases } from './readWordedTimePhrases';
+import { readWordedTimePhrases } from './readWordedTimePhrases';
 import { type RequestTimePhrase } from './requestTimePhrase';
 
 /**

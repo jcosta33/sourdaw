@@ -3,10 +3,10 @@ import { type getExecutableAppActionGroundingCatalog } from '#/modules/Command/u
 import { type ProjectContext } from '../../../models/ProjectContext';
 import { blankRanges } from '../blankRanges';
 
-import { readClauseOwners } from './attributeTimePhrases';
 import { findFirstOwnedClause } from './findFirstOwnedClause';
 import { findLastOwnedClause } from './findLastOwnedClause';
 import { getPromptClauses } from './getPromptClauses';
+import { readClauseOwners } from './readClauseOwners';
 import { readRequestTimePhrases } from './readRequestTimePhrases';
 import { withoutCarriedTimelineEditFigures } from './withoutCarriedTimelineEditFigures';
 
