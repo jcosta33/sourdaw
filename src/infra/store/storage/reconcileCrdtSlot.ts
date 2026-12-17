@@ -315,8 +315,78 @@ function readChild(container: MutableContainer | unknown[], field: string | numb
     throw new Error('CRDT slot reconciliation addressed a container with the wrong key kind');
 }
 
+/** Prove the detached capture contains exactly the writer's plain JSON subtree. */
+function isCompleteCapturedSubtree(base: unknown, desired: unknown, presence: unknown): boolean {
+    if (base === null || typeof base !== 'object') {
+        return (
+            (base === null ||
+                typeof base === 'string' ||
+                typeof base === 'boolean' ||
+                (typeof base === 'number' && Number.isFinite(base))) &&
+            Object.is(base, desired) &&
+            Object.is(base, presence)
+        );
+    }
+    if (typeof desired !== 'object' || desired === null || typeof presence !== 'object' || presence === null) {
+        return false;
+    }
+    const array = Array.isArray(base);
+    const prototype = array ? Array.prototype : Object.prototype;
+    if (
+        Object.getPrototypeOf(base) !== prototype ||
+        Object.getPrototypeOf(desired) !== prototype ||
+        Object.getPrototypeOf(presence) !== prototype
+    )
+        return false;
+    const keys = Reflect.ownKeys(base);
+    if (Reflect.ownKeys(desired).length !== keys.length || Reflect.ownKeys(presence).length !== keys.length)
+        return false;
+    if (
+        array &&
+        (keys.length !== base.length + 1 ||
+            !Array.isArray(desired) ||
+            !Array.isArray(presence) ||
+            base.length !== desired.length ||
+            base.length !== presence.length)
+    )
+        return false;
+    for (const key of keys) {
+        if (typeof key !== 'string') return false;
+        if (array && key === 'length') continue;
+        const left = Object.getOwnPropertyDescriptor(base, key);
+        const middle = Object.getOwnPropertyDescriptor(desired, key);
+        const right = Object.getOwnPropertyDescriptor(presence, key);
+        if (
+            !left ||
+            !middle ||
+            !right ||
+            !left.enumerable ||
+            !middle.enumerable ||
+            !right.enumerable ||
+            !('value' in left) ||
+            !('value' in middle) ||
+            !('value' in right) ||
+            !isCompleteCapturedSubtree(left.value, middle.value, right.value)
+        )
+            return false;
+    }
+    if (array) {
+        for (let index = 0; index < base.length; index += 1) {
+            if (!Object.hasOwn(base, index)) return false;
+        }
+    }
+    return true;
+}
+
 function reconcileChild(input: ReconcileChildInput): void {
     const { container, field, fieldName, base, desired, identityByField, presence } = input;
+    if (
+        presence === uncapturedDocumentPresence
+            ? isSameValue(base, desired)
+            : isCompleteCapturedSubtree(base, desired, presence)
+    ) {
+        return;
+    }
     const current = readChild(container, field);
 
     // A desired value identical to this write's base is not this writer's

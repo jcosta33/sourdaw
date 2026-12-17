@@ -180,6 +180,18 @@ export type AutomergeStorageDecoderState<State> = {
     restore(state: State): void;
 };
 
+type CoreMutationInput<TData, TWriteMetadata> = {
+    doc: AutomergeStorageMutableDoc;
+    key: string;
+    /** The value this write was derived from, already narrowed by `toCrdt`. */
+    baseValue: Partial<TData> | null;
+    value: TData | null;
+    /** Immutable owner-local intent captured by the adapter's opt-in write hook. */
+    metadata: TWriteMetadata | null;
+    /** Apply a domain-replayed value through the adapter's ordinary identity-aware reconciler. */
+    reconcile(value: TData | null, baseValue: Partial<TData> | null): void;
+};
+
 type AutomergeStorageOptions<TData, TWriteMetadata = never> = {
     /**
      * REQUIRED for any adapter whose `fromCrdt`, `hydrateMissing`,
@@ -226,21 +238,12 @@ type AutomergeStorageOptions<TData, TWriteMetadata = never> = {
     }) => void;
     /**
      * Explicit metadata-aware mutation path. Unlike the legacy `mutateCrdt`
-     * hook, this receives whole-slot clears and fresh decoded authority.
+     * hook, this receives whole-slot clears. The function form receives fresh
+     * decoded authority; the object form opts out of that decode.
      */
-    mutateCrdtWithMetadata?: (input: {
-        doc: AutomergeStorageMutableDoc;
-        key: string;
-        /** Fresh decoded slot authority from the draft being changed. */
-        authorityValue: TData | null;
-        /** The value this write was derived from, already narrowed by `toCrdt`. */
-        baseValue: Partial<TData> | null;
-        value: TData | null;
-        /** Immutable owner-local intent captured by the adapter's opt-in write hook. */
-        metadata: TWriteMetadata | null;
-        /** Apply a domain-replayed value through the adapter's ordinary identity-aware reconciler. */
-        reconcile(value: TData | null, baseValue: Partial<TData> | null): void;
-    }) => void;
+    mutateCrdtWithMetadata?:
+        | ((input: CoreMutationInput<TData, TWriteMetadata> & { authorityValue: TData | null }) => void)
+        | { withoutDecodedAuthority: (input: CoreMutationInput<TData, TWriteMetadata>) => void };
     /**
      * Whether an exact raw slot value is written in this adapter's own wire
      * encoding rather than the store's shape.
@@ -1889,11 +1892,11 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             changeFn: (doc) => {
                 validateBeforeMutation?.({ doc, key, metadata });
                 if (mutateCrdtWithMetadata) {
-                    const authorityValue = decodeDocumentValue(doc) ?? null;
-                    mutateCrdtWithMetadata({
+                    const authorityValue =
+                        typeof mutateCrdtWithMetadata === 'function' ? (decodeDocumentValue(doc) ?? null) : null;
+                    const coreInput: CoreMutationInput<TData, TWriteMetadata> = {
                         doc,
                         key,
-                        authorityValue,
                         baseValue: crdtBaseValue,
                         value: crdtValue === null ? null : toDocSafe(crdtValue as TData),
                         metadata,
@@ -1912,7 +1915,12 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                                 documentPresence: baseDocumentPresence,
                             });
                         },
-                    });
+                    };
+                    if (typeof mutateCrdtWithMetadata === 'function') {
+                        mutateCrdtWithMetadata({ ...coreInput, authorityValue });
+                    } else {
+                        mutateCrdtWithMetadata.withoutDecodedAuthority(coreInput);
+                    }
                     return;
                 }
                 if (crdtValue === null) {

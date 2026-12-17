@@ -844,6 +844,46 @@ describe('reconcileCrdtSlot placement against a live Automerge list', () => {
     });
 });
 
+describe('unchanged captured subtree access', () => {
+    it('does not skip a record whose base contains an omitted undefined own field', () => {
+        const doc: Doc = { slot: { nested: { retained: 1, omitted: 'old' }, title: 'before' } };
+        const base = { nested: { retained: 1, omitted: undefined }, title: 'before' };
+        reconcileCrdtSlot({
+            doc,
+            key: 'slot',
+            baseValue: base,
+            value: { nested: { retained: 1 }, title: 'after' },
+            documentPresence: { slot: { nested: { retained: 1 }, title: 'before' } },
+        });
+        expect(doc.slot).toEqual({ nested: { retained: 1 }, title: 'after' });
+    });
+
+    it('does not read a complete unchanged subtree from the live Automerge draft', () => {
+        const slot = { rows: [{ id: 'a', name: 'a' }], title: 'before' };
+        let reads = 0;
+        const initial = from<Doc>({ slot });
+        const result = change(initial, (draft) => {
+            const liveSlot = draft.slot;
+            if (typeof liveSlot !== 'object' || liveSlot === null) throw new Error('Missing slot');
+            const counted = new Proxy(liveSlot, {
+                get(target, key, receiver) {
+                    if (key === 'rows') reads += 1;
+                    return Reflect.get(target, key, receiver);
+                },
+            });
+            reconcileCrdtSlot({
+                doc: { slot: counted },
+                key: 'slot',
+                baseValue: slot,
+                value: { ...slot, title: 'after' },
+                documentPresence: { slot },
+            });
+        });
+        expect(reads).toBe(0);
+        expect((result.slot as typeof slot).title).toBe('after');
+    });
+});
+
 describe('reconcileCrdtSlot cost against a large live Automerge list', () => {
     const rowCount = 3000;
     const budgetMs = 3000;
