@@ -356,8 +356,7 @@ export async function captureReferencePair(
     if (!pid) {
         return { state: 'unavailable', reason: 'process-id' };
     }
-    const source = join(directory, 'source.bin');
-    const input = join(directory, 'input.bin');
+    const { source, input } = { source: join(directory, 'source.bin'), input: join(directory, 'input.bin') };
     const child = spawn(helper, [String(pid), realpathSync(binary), source, input], {
         stdio: ['ignore', 'pipe', 'ignore', 'pipe', 'pipe'],
     });
