@@ -124,12 +124,35 @@ describe('readRequestTimePhrases', () => {
         ['mute it twice', [{ kind: 'repetition', text: 'twice' }]],
         ['mute it 3 times', [{ kind: 'repetition', text: '3 times' }]],
         ['mute it four times', [{ kind: 'repetition', text: 'four times' }]],
+        ['mute it a few times', [{ kind: 'repetition', text: 'a few times' }]],
+        ['mute it a couple of times', [{ kind: 'repetition', text: 'a couple of times' }]],
+        ['mute it several times', [{ kind: 'repetition', text: 'several times' }]],
+        ['mute it multiple times', [{ kind: 'repetition', text: 'multiple times' }]],
+        ['mute it many times', [{ kind: 'repetition', text: 'many times' }]],
+        ['mute it 2x', [{ kind: 'repetition', text: '2x' }]],
+        ['mute it x2', [{ kind: 'repetition', text: 'x2' }]],
+        ['mute it repeatedly', [{ kind: 'repetition', text: 'repeatedly' }]],
+        ['mute it for the "bar 9"', [{ kind: 'quoted-time', text: '"bar 9"' }]],
+        ['mute it at - "bar 9"', [{ kind: 'quoted-time', text: '"bar 9"' }]],
+        ['mute it at ("bar 9")', [{ kind: 'quoted-time', text: '"bar 9"' }]],
+        ['mute it at a "bar 9"', [{ kind: 'quoted-time', text: '"bar 9"' }]],
+        ['mute it at: "bar 9"', [{ kind: 'quoted-time', text: '"bar 9"' }]],
         ['mute it for "2 bars"', [{ kind: 'quoted-time', text: '"2 bars"' }]],
         ['mute it at "bar 9"', [{ kind: 'quoted-time', text: '"bar 9"' }]],
         ['mute it "twice"', [{ kind: 'quoted-time', text: '"twice"' }]],
         ['mute the Drum Beat clip for "2 bars"', [{ kind: 'quoted-time', text: '"2 bars"' }]],
     ])('reads "%s"', (prompt, phrases) => {
         expect(read(prompt)).toEqual(phrases);
+    });
+
+    it.each([
+        'rename it to the "bar 9"',
+        'mute it in - "bar 9"',
+        'mute it named ("bar 9")',
+        'mute it called the "bar 9"',
+        'mute it on a "bar 9"',
+    ])('reads no quoted time in "%s", whose preposition introduces a name', (prompt) => {
+        expect(read(prompt)).toEqual([]);
     });
 
     it.each([
