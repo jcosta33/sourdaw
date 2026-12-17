@@ -390,10 +390,11 @@ describe('a time phrase in the clause of a called command that declares no time 
         [`${REMOVE} and mute the Drums for 2 seconds`, '2 seconds', 'a clock time'],
         [`${REMOVE}, mute the Drums twice`, 'twice', 'a repetition count'],
         [`${REMOVE} and mute the Drums 3 times`, '3 times', 'a repetition count'],
-    ])('refuses "%s", quoting "%s", and grounds neither call', (prompt, phrase, label) => {
+    ])('refuses "%s", rejecting the removal quoting "%s"', (prompt, phrase, label) => {
         const result = ground([{ name: REMOVAL, arguments: REMOVAL_AT_BAR_NINE }, MUTE_DRUMS], prompt);
 
-        expect(result.actions).toEqual([]);
+        // Calls ground independently; callers refuse the whole batch on any rejection
+        // (groundCompiledCommandBatch.ts:185, compilePreviewMeasurementProposal.ts:144).
         expect(result.rejections).toEqual([{ index: 0, name: REMOVAL, reason: cannotHonourTime(phrase, label) }]);
     });
 
@@ -437,7 +438,7 @@ describe('a quoted time', () => {
         ]);
     });
 
-    it('refuses a quoted repetition wherever it stands, even as another command\'s name', () => {
+    it("refuses a quoted repetition wherever it stands, even as another command's name", () => {
         const result = ground(
             [
                 { name: REMOVAL, arguments: REMOVAL_AT_BAR_NINE },
