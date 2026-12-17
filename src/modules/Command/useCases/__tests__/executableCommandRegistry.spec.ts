@@ -3253,7 +3253,7 @@ const WITHHELD_YEAST_TOOLS = [
  * device and the grounding catalog can resolve it (#8481).
  */
 describe('withheld Yeast MIDI-effect tools', () => {
-    it('stay registered as withheld so the panel, undo and stored commands still execute', () => {
+    it("stay registered with discoverability 'withheld'", () => {
         const registered = getExecutableCommandRegistrations().filter((registration) =>
             WITHHELD_YEAST_TOOLS.includes(registration.actionType)
         );
@@ -3276,7 +3276,7 @@ describe('withheld Yeast MIDI-effect tools', () => {
         ).toEqual([false, false, false, false, false]);
     });
 
-    it('keep exactly one production handler each', () => {
+    it('keep a handler in getYeastHandlers', () => {
         const handlers = getYeastHandlers();
 
         expect(WITHHELD_YEAST_TOOLS.map((actionType) => Object.hasOwn(handlers, actionType))).toEqual(
