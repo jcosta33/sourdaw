@@ -6,7 +6,7 @@
  * module. Models must not cross module boundaries; duplication is intentional.
  */
 
-import { type PluginDescriptor, type PluginParamDef } from '../DeviceParameterTypes';
+import { type DeviceParameter, type PluginDescriptor, type PluginParamDef } from '../DeviceParameterTypes';
 
 import { applySingleDescriptorGuidance, descriptorGuidance } from './DescriptorGuidance';
 import { GLUTEN_CHARACTER_PARAMETER_GUIDANCE } from './GlutenDescriptorGuidanceCharacter';
@@ -107,27 +107,28 @@ const GLUTEN_DESCRIPTOR_DATA: PluginDescriptor = {
     format: 'builtin',
     category: 'effect',
     hasCustomUI: true,
-    parameters: GLUTEN_PARAMS.map((param) => ({
-        id: param.id,
-        deviceId: 'gluten',
-        name: param.label,
-        type: param.step === 1 ? 'int' : 'float',
-        value: param.default,
-        defaultValue: param.default,
-        minValue: param.min,
-        maxValue: param.max,
-        legalSet: param.legalSet,
-        unit: param.unit,
-        scaling: param.scaling,
-        automatable: param.id !== 'lookahead',
-        ...(param.id === 'lookahead'
-            ? {
-                  automationUnavailableReason:
-                      'Changing Gluten Lookahead changes its processing latency, and Sourdaw cannot align this automation yet.',
-              }
-            : {}),
-        hasAutomation: false,
-    })),
+    parameters: GLUTEN_PARAMS.map((param) => {
+        const parameter: DeviceParameter = {
+            id: param.id,
+            deviceId: 'gluten',
+            name: param.label,
+            type: param.step === 1 ? 'int' : 'float',
+            value: param.default,
+            defaultValue: param.default,
+            minValue: param.min,
+            maxValue: param.max,
+            legalSet: param.legalSet,
+            unit: param.unit,
+            scaling: param.scaling,
+            automatable: param.id !== 'lookahead',
+            hasAutomation: false,
+        };
+        if (param.id === 'lookahead') {
+            parameter.automationUnavailableReason =
+                'Changing Gluten Lookahead changes its processing latency, and Sourdaw cannot align this automation yet.';
+        }
+        return parameter;
+    }),
 };
 
 export const GLUTEN_DESCRIPTOR = applySingleDescriptorGuidance(
