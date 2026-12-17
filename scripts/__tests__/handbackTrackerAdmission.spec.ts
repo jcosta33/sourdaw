@@ -1,0 +1,123 @@
+import { createHash } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { composeDeliveryReceipt } from '../deliveryReceipt.ts';
+import { AUTHOR_BOT_NODE_ID } from '../githubAppIdentity.ts';
+import { assertNoHandbackSuccessor, verifyHandbackDelivery } from '../handbackTrackerAdmission.ts';
+
+const request = { issue: 7, pullRequest: 8, claim: 'token', disposition: 'ready' } as const;
+const claim = { id: 'claim', kind: 'claim', token: 'token', createdAt: '2026-01-01T00:00:00Z' } as const;
+const head = 'a'.repeat(40);
+const branch = 'fix/7/finished';
+const body = '### 📌 Related issues & additional notes\nRelated #7';
+const receipt = composeDeliveryReceipt({
+    pullRequest: 8,
+    head,
+    bodySha256: createHash('sha256').update(body).digest('hex'),
+});
+const proof = { receiptId: '1', head, branch };
+const inventory = (ref = branch, sha = head) => `worktree /lane\0HEAD ${sha}\0branch refs/heads/${ref}\0\0`;
+function deliveryGh(args: string[]): string {
+    const endpoint = args.at(-1);
+    if (endpoint === 'repos/jcosta33/sourdaw/pulls/8')
+        return JSON.stringify({
+            number: 8,
+            state: 'closed',
+            merged: true,
+            head: { repo: { full_name: 'jcosta33/sourdaw' }, ref: branch, sha: head },
+            base: { repo: { full_name: 'jcosta33/sourdaw' }, ref: 'main' },
+            body,
+            created_at: '2026-01-01T00:01:00Z',
+            merged_at: '2026-01-01T00:03:00Z',
+            merged_by: { node_id: AUTHOR_BOT_NODE_ID },
+        });
+    if (endpoint === 'repos/jcosta33/sourdaw/issues/8') return JSON.stringify({ comments: 1 });
+    if (endpoint === 'repos/jcosta33/sourdaw/issues/8/comments?per_page=100')
+        return JSON.stringify([
+            [
+                {
+                    id: 1,
+                    body: receipt,
+                    user: { node_id: AUTHOR_BOT_NODE_ID },
+                    created_at: '2026-01-01T00:02:00Z',
+                    updated_at: '2026-01-01T00:02:00Z',
+                },
+            ],
+        ]);
+    throw new Error(`unexpected endpoint ${endpoint}`);
+}
+function openGh(pulls: unknown, count: number) {
+    return (args: string[]) =>
+        args.includes('graphql')
+            ? JSON.stringify({ data: { repository: { pullRequests: { totalCount: count } } } })
+            : JSON.stringify(pulls);
+}
+describe('handback admission', () => {
+    it('accepts immutable native merged related receipt', () => {
+        expect(verifyHandbackDelivery(request, claim, deliveryGh)).toEqual(proof);
+    });
+    it('allows the exact surviving delivered worktree', () => {
+        expect(() => assertNoHandbackSuccessor(request, proof, openGh([[]], 0), () => inventory())).not.toThrow();
+    });
+    it('accepts detached records with normal optional metadata', () => {
+        const detached = `worktree /other\0HEAD ${head}\0detached\0locked reason\0prunable reason\0\0`;
+        expect(() =>
+            assertNoHandbackSuccessor(request, proof, openGh([[]], 0), () => inventory() + detached)
+        ).not.toThrow();
+    });
+    it.each([
+        ['missing branch or detached marker', `worktree /other\0HEAD ${head}\0\0`],
+        ['empty path', `worktree \0HEAD ${head}\0detached\0\0`],
+        ['relative path', `worktree other\0HEAD ${head}\0detached\0\0`],
+        ['duplicate path', `worktree /lane\0HEAD ${head}\0detached\0\0`],
+        ['invalid object id', `worktree /other\0HEAD nothex\0detached\0\0`],
+        ['invalid object id length', `worktree /other\0HEAD ${'a'.repeat(41)}\0detached\0\0`],
+        ['mixed markers', `worktree /other\0HEAD ${head}\0detached\0branch refs/heads/fix/other\0\0`],
+        ['empty branch', `worktree /other\0HEAD ${head}\0branch refs/heads/\0\0`],
+        ['unknown marker', `worktree /other\0HEAD ${head}\0detached\0unexpected\0\0`],
+    ])('rejects malformed worktree: %s', (_name, malformed) => {
+        expect(() =>
+            assertNoHandbackSuccessor(request, proof, openGh([[]], 0), () => inventory() + malformed)
+        ).toThrow();
+    });
+    it('compares only relevant open PR fields across settled reads', () => {
+        let reads = 0;
+        const gh = (args: string[]) => {
+            if (args.includes('graphql'))
+                return JSON.stringify({ data: { repository: { pullRequests: { totalCount: 1 } } } });
+            reads++;
+            return JSON.stringify([[{ number: 9, head: { ref: 'fix/other' }, body: null, reactions: reads }]]);
+        };
+        expect(() => assertNoHandbackSuccessor(request, proof, gh, () => inventory())).not.toThrow();
+    });
+    it('refuses malformed bodies and duplicate open PR IDs', () => {
+        const item = { number: 9, head: { ref: 'fix/other' }, body: null };
+        expect(() =>
+            assertNoHandbackSuccessor(request, proof, openGh([[{ ...item, body: 3 }]], 1), () => inventory())
+        ).toThrow(/malformed/);
+        expect(() => assertNoHandbackSuccessor(request, proof, openGh([[item, item]], 2), () => inventory())).toThrow(
+            /malformed/
+        );
+    });
+    it('refuses a successor worktree', () => {
+        expect(() =>
+            assertNoHandbackSuccessor(request, proof, openGh([[]], 0), () => inventory('fix/7/next', 'b'.repeat(40)))
+        ).toThrow(/successor worktree/);
+    });
+    it.each(['Related #7', 'See https://github.com/jcosta33/sourdaw/issues/7'])(
+        'refuses an open PR referencing the issue: %s',
+        (body) => {
+            const pulls = [[{ number: 9, head: { ref: 'fix/other' }, body }]];
+            expect(() => assertNoHandbackSuccessor(request, proof, openGh(pulls, 1), () => inventory())).toThrow(
+                /successor PR/
+            );
+        }
+    );
+    it('refuses incomplete and malformed open PR inventories', () => {
+        expect(() => assertNoHandbackSuccessor(request, proof, openGh([[]], 1), () => inventory())).toThrow(
+            /incomplete/
+        );
+        expect(() => assertNoHandbackSuccessor(request, proof, openGh([{}], 0), () => inventory())).toThrow(
+            /pagination/
+        );
+    });
+});

@@ -193,13 +193,30 @@ the route label. Generic Task, Audit, Research, and Inventory forms remain neutr
 `--project "Sourdaw Features"` with `issue:file` or add the label manually when they belong there.
 Selecting Bugs or Refactors removes the Features route, and Bug or Change plan forms cannot target
 Features.
-No sanctioned script edits existing issues beyond the claim and reconciliation — `pnpm issue:claim
+The native tracker routes include claim, handback, and reconciliation — `pnpm issue:claim
 <issue>` swaps the status labels, posts its claim comment and moves the boards, and `pnpm issue:reconcile` applies
 digest-guarded body edits and closures at delivery; later corrections require manual `gh`, as does
 backfilling a pull request's own labels, milestone, or project membership when it predates
 `lane:publish`'s metadata assertion. Read live metadata
 with `gh label list`, `gh api repos/:owner/:repo/milestones`, and `gh project list --owner <owner>`,
 never a recorded list.
+
+After a related slice delivered with `lane:publish --relates` merges, return its still-open issue
+from the protected primary using the original exact current claim token and merged PR:
+
+```
+pnpm issue:handback <issue> --pr <pr> --claim <UUID> --status <ready|tracking|needs-evidence>
+```
+
+Choose `ready` when the next work is ready, `tracking` for ongoing tracking, or `needs-evidence`
+when the next action requires evidence. The command requires the original unedited current claim,
+the merged related PR and its exact immutable native delivery receipt. Legacy or multiple receipts,
+newer claims, successor work, incomplete inventories, and unsafe project cards refuse handback.
+It changes only issue status labels and existing project Status fields. The same-primary sanctioned
+lease serializes cooperating writers; external GitHub changes do not participate. The durable intent
+precedes the first write. A partial failure stops: inspect the reported state, resolve its cause and
+replay the exact same arguments only when that intent and state remain valid. Never blindly roll back
+or remove a malformed journal. Do not experiment on live issues to verify this operation.
 
 `issue:reconcile` performs the delivery-time reconciliation `deliver` does not perform itself, in two
 modes: replacing exact text in an open issue's body (an `--edits-file` JSON array of 1–64

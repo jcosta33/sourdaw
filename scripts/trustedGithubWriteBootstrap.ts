@@ -33,6 +33,7 @@ export const TRUSTED_GATE_WORKFLOW_ENV = 'SOURDAW_TRUSTED_GATE_WORKFLOW';
 export type TrustedGithubWriteCommand =
     | 'deliver'
     | 'issue:claim'
+    | 'issue:handback'
     | 'issue:reconcile'
     | 'lane:publish'
     | 'lane:sync-parent'
@@ -259,6 +260,26 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
     'issue:claim': [
         'scripts/trustedGithubWriteBootstrap.ts',
         'scripts/claimTrackerIssue.ts',
+        'scripts/reconcileTrackerIssue.ts',
+        'scripts/trackerIssueReconciliation.ts',
+        'scripts/githubAppIdentity.ts',
+        'scripts/tokenBearingChildPlacement.ts',
+        ...prContractSources,
+    ],
+    'issue:handback': [
+        'scripts/trustedGithubWriteBootstrap.ts',
+        'scripts/handbackTrackerIssue.ts',
+        'scripts/handbackTrackerState.ts',
+        'scripts/handbackTrackerAdmission.ts',
+        'scripts/handbackDeliveryProof.ts',
+        'scripts/trackerIssueHandback.ts',
+        'scripts/deliveryReceipt.ts',
+        'scripts/canonicalRecord.ts',
+        'scripts/evidenceSafety.ts',
+        'scripts/uniqueKeyJson.ts',
+        'scripts/claimTrackerIssue.ts',
+        'scripts/reconcileTrackerIssue.ts',
+        'scripts/trackerIssueReconciliation.ts',
         'scripts/githubAppIdentity.ts',
         'scripts/tokenBearingChildPlacement.ts',
         ...prContractSources,
@@ -504,6 +525,7 @@ export const commandEntries: Record<TrustedGithubWriteCommand, { path: string; r
     'pr:supersede': { path: 'scripts/supersedePullRequest.ts', runner: 'runSupersedePullRequestCli' },
     deliver: { path: 'scripts/deliverPullRequest.ts', runner: 'runDeliverCli' },
     'issue:claim': { path: 'scripts/claimTrackerIssue.ts', runner: 'runClaimTrackerIssueCli' },
+    'issue:handback': { path: 'scripts/handbackTrackerIssue.ts', runner: 'runHandbackTrackerIssueCli' },
     'issue:reconcile': { path: 'scripts/reconcileTrackerIssue.ts', runner: 'runReconcileTrackerIssueCli' },
     'lane:publish': { path: 'scripts/publishLane.ts', runner: 'runPublishLaneCli' },
     'lane:sync-parent': { path: 'scripts/syncParentLane.ts', runner: 'runSyncParentCli' },
@@ -6511,6 +6533,7 @@ function parseCommand(value: string | undefined): TrustedGithubWriteCommand {
     if (
         value === 'deliver' ||
         value === 'issue:claim' ||
+        value === 'issue:handback' ||
         value === 'issue:reconcile' ||
         value === 'lane:publish' ||
         value === 'lane:sync-parent' ||
@@ -6530,7 +6553,7 @@ function parseCommand(value: string | undefined): TrustedGithubWriteCommand {
         return value;
     }
     throw new Error(
-        'usage: trustedGithubWriteBootstrap.ts <deliver|issue:claim|issue:reconcile|lane:publish|lane:sync-parent|pr:supersede|review:accept|review:publish|review:publish:recover|review:repair|review:confirm|review:resolve|review:shadow-status|pr:retire|ruleset:harden|branch:prune|release:cut> [args...]'
+        'usage: trustedGithubWriteBootstrap.ts <deliver|issue:claim|issue:handback|issue:reconcile|lane:publish|lane:sync-parent|pr:supersede|review:accept|review:publish|review:publish:recover|review:repair|review:confirm|review:resolve|review:shadow-status|pr:retire|ruleset:harden|branch:prune|release:cut> [args...]'
     );
 }
 
