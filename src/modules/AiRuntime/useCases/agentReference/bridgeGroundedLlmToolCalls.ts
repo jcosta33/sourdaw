@@ -1195,11 +1195,18 @@ function continuesActionFaderLevel(input: {
     decibelLevelForms: readonly ('absolute-decibel' | 'relative-decibel')[];
     groundingRules: GroundingRules;
     previousScope: ActionPromptScope | undefined;
+    /** A clause between the previous scope and this one levelled another fader and opened no scope. */
+    skippedSincePreviousScope: boolean;
 }): boolean {
     const { actionName, clause, context } = input;
     return (
         input.previousScope?.coordinatedTargets === undefined &&
-        continuesLevelChange(clause, input.decibelLevelForms, input.previousScope, context) &&
+        continuesLevelChange(
+            clause,
+            input.decibelLevelForms,
+            input.skippedSincePreviousScope ? undefined : input.previousScope,
+            context
+        ) &&
         !namesLevelOutsideActionFader(actionName, clause, context) &&
         !continuesOntoNonTrackObject(input.groundingRules.targetRules[0]?.capability, clause, context)
     );
@@ -1753,6 +1760,7 @@ function resolveActionPromptScope({
     });
     const matchingScopes: PromptClauseScope[] = [];
     let takesContinuation = false;
+    let skippedSincePreviousScope = false;
     for (const [clauseIndex, clause] of clauses.entries()) {
         const continuesScope = takesContinuation;
         takesContinuation = false;
@@ -1791,6 +1799,7 @@ function resolveActionPromptScope({
                     // The clause carries the level verb even though another fader owns its level,
                     // so the next clause may still continue that verb onto this action's fader.
                     takesContinuation = decibelLevelForms.length > 0;
+                    skippedSincePreviousScope = true;
                     continue;
                 }
                 if (!readsAsTrackLevelClause(actionName, clause, catalog, context)) {
@@ -1805,6 +1814,7 @@ function resolveActionPromptScope({
                     intentPhrase: intent.phrase,
                     sameActionAssertedArguments,
                 });
+                skippedSincePreviousScope = false;
                 if (sendSetScope !== null) {
                     matchingScopes.push(sendSetScope);
                     continue;
@@ -1824,8 +1834,17 @@ function resolveActionPromptScope({
         const previousScope = matchingScopes.at(-1);
         if (
             continuesScope &&
-            continuesActionFaderLevel({ actionName, clause, context, decibelLevelForms, groundingRules, previousScope })
+            continuesActionFaderLevel({
+                actionName,
+                clause,
+                context,
+                decibelLevelForms,
+                groundingRules,
+                previousScope,
+                skippedSincePreviousScope,
+            })
         ) {
+            skippedSincePreviousScope = false;
             if (previousScope) {
                 matchingScopes[matchingScopes.length - 1] = mergeLevelContinuation(
                     previousScope,

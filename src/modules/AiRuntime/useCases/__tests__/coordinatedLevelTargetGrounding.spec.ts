@@ -484,6 +484,38 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             }
         );
 
+        describe('a percent continuation after a clause that levels another fader', () => {
+            it.each([
+                'set Vocals volume to 75%, lower the send to 30% and 60% on Drums',
+                'set Vocals volume to 75%, lower the send to 30%, Drums to 60%',
+            ])('does not continue the Vocals level over the send clause in "%s"', (prompt) => {
+                const drumsCall = bridge(
+                    [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
+                    prompt
+                );
+                const sendFigureCall = bridge(
+                    [gainCall(vocals.id, { gain: 0.3 }), gainCall(drums.id, { gain: 0.6 })],
+                    prompt
+                );
+
+                expect(drumsCall.actions).not.toContainEqual(gainAction(drums.id, { gain: 0.6 }));
+                expect(sendFigureCall.actions).not.toContainEqual(gainAction(vocals.id, { gain: 0.3 }));
+            });
+        });
+
+        describe('a percent level stated twice for one track', () => {
+            it.each([
+                'set the volume to 75% on Vocals and 60% on Vocals',
+                'set the volume to 75% on Vocals, 60% on Drums and 50% on Vocals',
+            ])('grounds no Vocals call for "%s"', (prompt) => {
+                for (const gain of [0.75, 0.6, 0.5]) {
+                    const result = bridge([gainCall(vocals.id, { gain })], prompt);
+
+                    expect(result.actions).not.toContainEqual(gainAction(vocals.id, { gain }));
+                }
+            });
+        });
+
         // The figure-first decibel head "-6 dB on Vocals" is not yet a level clause (#7462), so this
         // list grounds nothing, in either pairing: no level is bound to the wrong track.
         it.each([

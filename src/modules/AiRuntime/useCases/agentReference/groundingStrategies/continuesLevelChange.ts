@@ -39,15 +39,19 @@ function isPercentLevelContinuationClause(
     return getNamedReferenceSpans(clause.text, context.tracks).some((span) => span.start === start && span.end === end);
 }
 
-/** Whether the clause continues the level change before it in decibels or in percent onto another track. */
+/**
+ * Whether the clause continues the level change before it in decibels or in percent onto another track.
+ * A percent continuation reads only the scope directly before it, so the caller passes no
+ * `percentScope` when a skipped clause between them levelled another fader.
+ */
 export function continuesLevelChange(
     clause: PromptClause,
     decibelLevelForms: readonly ('absolute-decibel' | 'relative-decibel')[],
-    previousScope: ActionPromptScope | undefined,
+    percentScope: ActionPromptScope | undefined,
     context: ProjectContext
 ): boolean {
     return (
         isLevelContinuationClause(clause.masked, decibelLevelForms) ||
-        isPercentLevelContinuationClause(clause, previousScope, context)
+        isPercentLevelContinuationClause(clause, percentScope, context)
     );
 }
