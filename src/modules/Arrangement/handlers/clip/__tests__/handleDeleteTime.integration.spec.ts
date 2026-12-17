@@ -42,6 +42,7 @@ import {
 import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
 import {
     getMidiGrooveHandlers,
+    getChordTrackHandlers,
     getMidiNoteTransformHandlers,
     isValidMidiTimeStateRestorePlan,
     prepareMidiGlobalTimeTransaction,
@@ -120,6 +121,7 @@ function hydrateProductionContracts(): void {
         getAutomationHandlers(),
         getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
         getMidiNoteTransformHandlers(),
+        getChordTrackHandlers(),
         getMidiGrooveHandlers(),
         getProjectHandlers(),
         getTransportHandlers(),
@@ -1027,6 +1029,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
             getAutomationHandlers(),
             getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
             getMidiNoteTransformHandlers(),
+            getChordTrackHandlers(),
             getMidiGrooveHandlers(),
             getProjectHandlers(),
             getTransportHandlers(),
@@ -1057,6 +1060,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
             getAutomationHandlers(),
             getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
             getMidiNoteTransformHandlers(),
+            getChordTrackHandlers(),
             getMidiGrooveHandlers(),
             getProjectHandlers(),
             getTransportHandlers(),

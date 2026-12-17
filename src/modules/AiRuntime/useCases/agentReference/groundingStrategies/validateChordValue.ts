@@ -28,8 +28,10 @@ function holdsValue(rule: ChordValueRule, assertedValue: unknown, reading: Chord
                 Math.abs(reading.length.beats - assertedValue) <= BEAT_EPSILON
             );
         }
-        default:
-            return rule.kind;
+        default: {
+            const _unhandledKind: never = rule.kind;
+            return false;
+        }
     }
 }
 

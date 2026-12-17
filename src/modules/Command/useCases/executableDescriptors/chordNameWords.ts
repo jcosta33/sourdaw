@@ -1,24 +1,4 @@
-export const CHORD_QUALITIES = [
-    'major',
-    'minor',
-    'dim',
-    'aug',
-    'sus2',
-    'sus4',
-    '7',
-    'maj7',
-    'min7',
-    'dim7',
-    'aug7',
-    '6',
-    'min6',
-    '9',
-    'add9',
-    'min9',
-    '7sus4',
-] as const;
-
-export type ChordQualityName = (typeof CHORD_QUALITIES)[number];
+import { type ChordQualityName } from '#/utils/chordVocabulary';
 
 /**
  * The words a request uses for each quality. A bare digit never names one, so a beat or a bar number

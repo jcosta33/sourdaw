@@ -35,6 +35,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import {
     getMidiGrooveHandlers,
+    getChordTrackHandlers,
     getMidiNoteTransformHandlers,
     isValidMidiTimeStateRestorePlan,
     prepareMidiGlobalTimeTransaction,
@@ -89,6 +90,7 @@ function hydrateProductionContracts(): void {
         getAutomationHandlers(),
         getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
         getMidiNoteTransformHandlers(),
+        getChordTrackHandlers(),
         getMidiGrooveHandlers(),
         getProjectHandlers(),
         getTransportHandlers(),

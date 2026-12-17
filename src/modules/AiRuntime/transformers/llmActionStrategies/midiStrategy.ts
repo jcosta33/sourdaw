@@ -1,3 +1,4 @@
+import { CHORD_QUALITIES, MIN_CHORD_DURATION_BEATS } from '#/utils/chordVocabulary';
 import { ADD_NOTES_MAX_NOTES_PER_COMMAND, MIDI_NOTE_MIN_DURATION_BEATS } from '#/utils/midiNoteBatchLimits';
 
 import { type ProjectContext, type ProjectContextClip } from '../../models/ProjectContext';
@@ -26,25 +27,7 @@ export const midiActionNames = [
     'addChordEvent',
 ] as const satisfies readonly Extract<RuntimeActionType, string>[];
 
-const CHORD_QUALITIES = [
-    'major',
-    'minor',
-    'dim',
-    'aug',
-    'sus2',
-    'sus4',
-    '7',
-    'maj7',
-    'min7',
-    'dim7',
-    'aug7',
-    '6',
-    'min6',
-    '9',
-    'add9',
-    'min9',
-    '7sus4',
-] as const;
+const CHORD_ARGUMENTS_REASON = `Expected a non-negative beat, an integer root from 0 through 11, a known chord quality, and a duration of at least ${MIN_CHORD_DURATION_BEATS} beats when given`;
 
 type AddChordEventPayload = Extract<RuntimeAction, { type: 'addChordEvent' }>['payload'];
 
@@ -419,20 +402,12 @@ const midiStrategyDefinitions = [
                 !isIntegerInRange(args.root, 0, 11) ||
                 !isChordQuality(args.quality)
             ) {
-                return rejection(
-                    index,
-                    call.name,
-                    'Expected a non-negative beat, an integer root from 0 through 11, a known chord quality, and a duration of at least 0.25 beats when given'
-                );
+                return rejection(index, call.name, CHORD_ARGUMENTS_REASON);
             }
             const payload: AddChordEventPayload = { beat: args.beat, root: args.root, quality: args.quality };
             if (Object.hasOwn(args, 'duration')) {
-                if (!isFiniteNumber(args.duration) || args.duration < 0.25) {
-                    return rejection(
-                        index,
-                        call.name,
-                        'Expected a non-negative beat, an integer root from 0 through 11, a known chord quality, and a duration of at least 0.25 beats when given'
-                    );
+                if (!isFiniteNumber(args.duration) || args.duration < MIN_CHORD_DURATION_BEATS) {
+                    return rejection(index, call.name, CHORD_ARGUMENTS_REASON);
                 }
                 payload.duration = args.duration;
             }

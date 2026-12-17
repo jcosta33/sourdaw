@@ -51,6 +51,7 @@ import {
 import { midiStore } from '#/modules/MIDI/stores';
 import {
     getMidiGrooveHandlers,
+    getChordTrackHandlers,
     getMidiNoteTransformHandlers,
     isValidMidiTimeStateRestorePlan,
     prepareMidiGlobalTimeTransaction,
@@ -190,6 +191,7 @@ describe('completed command metadata and audio source admission', () => {
             getAutomationHandlers(),
             getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
             getMidiNoteTransformHandlers(),
+            getChordTrackHandlers(),
             getMidiGrooveHandlers(),
             getProjectHandlers(),
             getTransportHandlers(),

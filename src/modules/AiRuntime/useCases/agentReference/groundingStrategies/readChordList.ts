@@ -1,7 +1,6 @@
-import { getExecutableAppActionGroundingRules } from '#/modules/Command/useCases';
-
 import { type ProjectContext } from '../../../models/ProjectContext';
 
+import { getChordVocabulary, longestFirst, SENTENCE_END, STRAY_QUANTITY } from './chordReaderParts';
 import { escapeRegExp } from './escapeRegExp';
 import { maskQuotedLabels } from './maskQuotedLabels';
 import { readBarPositionBeat } from './readChordClause';
@@ -20,20 +19,7 @@ const REFUSED: ChordListReading = { kind: 'refused' };
 const NUMBER = String.raw`\d+(?:\.\d+)?`;
 const JOINER = String.raw`\s*(?:,\s*and\s+|,\s*|\s+and\s+)`;
 const VERB = String.raw`(?:[Aa]dd|[Ii]nsert|[Pp]lace)`;
-const SENTENCE_END = /[.;!?\n](?!\d)/u;
-const STRAY_QUANTITY = /\d|\b(?:beats?|bars?|seconds?|secs?|ms|minutes?|half|quarter|measures?|bpm)\b/iu;
 const NOTE_BOUNDARY = String.raw`\p{L}\p{N}#♯♭`;
-
-function getVocabulary() {
-    const rules = getExecutableAppActionGroundingRules('addChordEvent')?.valueRules ?? [];
-    const names = rules.find((rule) => rule.kind === 'pitch-class')?.names ?? [];
-    const phrases = rules.find((rule) => rule.kind === 'chord-quality')?.phrases ?? {};
-    return { names, phrases };
-}
-
-function longestFirst(values: readonly string[]): string[] {
-    return [...values].toSorted((left, right) => right.length - left.length);
-}
 
 function getRootPattern(names: readonly (readonly string[])[]): string {
     const spellings = longestFirst(names.flat());
@@ -99,7 +85,7 @@ function pairMembers(
 
 /** "Add C, F and G chords at bars 1, 2 and 3": bare roots read as major, paired with the positions in order. */
 function readRootsThenPositions(prompt: string, context: ProjectContext): ChordListReading {
-    const { names } = getVocabulary();
+    const { names } = getChordVocabulary();
     const root = getRootPattern(names);
     const pattern = new RegExp(
         String.raw`\b${VERB}\s+(${root}(?:${JOINER}${root})+)\s+chords\s+(?:at|on)\s+(bars?|beats?)\s+(${NUMBER}(?:${JOINER}${NUMBER})*)`,
@@ -130,7 +116,7 @@ function readRootsThenPositions(prompt: string, context: ProjectContext): ChordL
 
 /** "Add chords C major at beat 0 and F minor at beat 4": each member states its own root, quality and position. */
 function readNamedMembers(prompt: string, context: ProjectContext): ChordListReading {
-    const { names, phrases } = getVocabulary();
+    const { names, phrases } = getChordVocabulary();
     const root = getRootPattern(names);
     const quality = getQualityPattern(phrases);
     const item = String.raw`(${root})\s+(${quality})\s+(?:at|on)\s+(beat|bar)\s+(${NUMBER})`;

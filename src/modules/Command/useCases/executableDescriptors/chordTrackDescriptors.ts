@@ -1,4 +1,6 @@
-import { CHORD_QUALITIES, CHORD_QUALITY_PHRASES, PITCH_CLASS_NAMES } from './chordNameWords';
+import { CHORD_QUALITIES, MIN_CHORD_DURATION_BEATS } from '#/utils/chordVocabulary';
+
+import { CHORD_QUALITY_PHRASES, PITCH_CLASS_NAMES } from './chordNameWords';
 
 import type { ExecutableAppActionDescriptor } from './sharedDescriptorParts';
 
@@ -31,7 +33,7 @@ export const chordTrackDescriptors = [
                 quality: { type: 'string', enum: [...CHORD_QUALITIES], description: 'Chord quality' },
                 duration: {
                     type: 'number',
-                    minimum: 0.25,
+                    minimum: MIN_CHORD_DURATION_BEATS,
                     description: 'Chord length in beats, at least 0.25; omit unless the request states a length',
                 },
             },

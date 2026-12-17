@@ -1,9 +1,9 @@
-import { getExecutableAppActionGroundingRules } from '#/modules/Command/useCases';
 import { timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { getBarStartBeat } from '#/modules/Transport/useCases';
 
 import { type ProjectContext } from '../../../models/ProjectContext';
 
+import { getChordVocabulary, longestFirst, NUMBER_WORDS, SENTENCE_END, STRAY_QUANTITY } from './chordReaderParts';
 import { escapeRegExp } from './escapeRegExp';
 import { maskQuotedLabels } from './maskQuotedLabels';
 
@@ -34,25 +34,9 @@ type Meter = {
     changes: readonly { beat: number; numerator: number; denominator: number }[];
 };
 
-const CHORD_START = /\b(?:(?:add|insert|place)\s+(?:an?\s+)?chords?|a\s+chord)\b/giu;
-const SENTENCE_END = /[.;!?\n](?!\d)/u;
 const TRAILING_CONNECTIVE = /[\s,]*(?:\b(?:and|then)\b)?[\s,]*$/iu;
 const LEADING_INTENT = /^[\s,]*(?:(?:and|then)\s+)?(?:(?:add|insert|place)\s+(?:an?\s+)?)?chords?\b/iu;
 
-const NUMBER_WORDS: Readonly<Record<string, number>> = {
-    one: 1,
-    two: 2,
-    three: 3,
-    four: 4,
-    five: 5,
-    six: 6,
-    seven: 7,
-    eight: 8,
-    nine: 9,
-    ten: 10,
-    eleven: 11,
-    twelve: 12,
-};
 const NUMBER = String.raw`\d+(?:\.\d+)?|${Object.keys(NUMBER_WORDS).join('|')}`;
 const UNIT = String.raw`beats?|bars?`;
 const BEAT_OF_BAR = new RegExp(String.raw`\bbeats?\s+(?:${NUMBER})\s+(?:of|in)\s+bars?\s+(?:${NUMBER})`, 'iu');
@@ -61,22 +45,11 @@ const LENGTH = new RegExp(
     String.raw`\b(?:for|lasting|lasts|spanning)\s+(${NUMBER})\s+(${UNIT})\b|\b(${NUMBER})\s+(${UNIT})\s+long\b`,
     'giu'
 );
-const STRAY_QUANTITY = new RegExp(
-    String.raw`\d|\b(?:${Object.keys(NUMBER_WORDS).join('|')}|beats?|bars?|seconds?|secs?|ms|minutes?|half|quarter|measures?|bpm)\b`,
-    'iu'
-);
 const BASS_PHRASE = /\b(?:over|bass|inversion|slash)\b|[A-G][#b♯♭]?\s*\/\s*[A-G]/u;
 const POSITION_EPSILON = 1e-9;
 const NOTE_SPELLING_MAX_LENGTH = 2;
 const LETTER_OR_ACCIDENTAL = String.raw`\p{L}\p{N}#♯♭`;
 const LETTER_OR_DIGIT = String.raw`\p{L}\p{N}`;
-
-function getVocabulary() {
-    const rules = getExecutableAppActionGroundingRules('addChordEvent')?.valueRules ?? [];
-    const names = rules.find((rule) => rule.kind === 'pitch-class')?.names ?? [];
-    const phrases = rules.find((rule) => rule.kind === 'chord-quality')?.phrases ?? {};
-    return { names, phrases };
-}
 
 function findSpans(text: string, pattern: RegExp): Span[] {
     return Array.from(text.matchAll(pattern), (match) => ({ start: match.index, end: match.index + match[0].length }));
@@ -212,14 +185,36 @@ function readLength(text: string, beat: number | null, context: ProjectContext):
     return { stated: true, beats: beat === null ? null : readBarsAsBeats(amount, beat, context) };
 }
 
+/**
+ * A chord clause starts at its intent phrase ("add a chord", "add chords"), at an elided repeat ("a chord",
+ * "an F minor chord"), or at an intent that names the chord in its own words ("add a C major chord").
+ */
+function buildChordStart(): RegExp {
+    const { names, phrases } = getChordVocabulary();
+    const roots = longestFirst(names.flat()).map(escapeRegExp).join('|');
+    const qualities = longestFirst(Object.values(phrases).flat())
+        .map((phrase) =>
+            phrase
+                .split(' ')
+                .map(escapeRegExp)
+                .join(String.raw`\s+`)
+        )
+        .join('|');
+    const namedChord = String.raw`an?\s+(?:${roots})(?:\s+(?:${qualities}))?\s+chords?`;
+    return new RegExp(
+        String.raw`\b(?:(?:add|insert|place)\s+(?:an?\s+)?chords?|a\s+chord|(?:(?:add|insert|place)\s+)?${namedChord})\b`,
+        'giu'
+    );
+}
+
 /** Where each chord clause of the request runs: from its chord phrase to the next chord or the sentence end. */
 export function splitChordClauses(prompt: string): ChordClause[] {
     const masked = maskQuotedLabels(prompt);
     const clauses: ChordClause[] = [];
     let previousStart: number | null = null;
     const starts: number[] = [];
-    for (const match of masked.matchAll(CHORD_START)) {
-        const elided = /^a\s/iu.test(match[0]);
+    for (const match of masked.matchAll(buildChordStart())) {
+        const elided = /^an?\s/iu.test(match[0]);
         const continuesSentence =
             previousStart !== null && !SENTENCE_END.test(masked.slice(previousStart, match.index));
         if (elided && !continuesSentence) {
@@ -245,7 +240,7 @@ export function readChordClause(
     context: ProjectContext,
     slotMatches: boolean
 ): ChordClauseReading {
-    const { names, phrases } = getVocabulary();
+    const { names, phrases } = getChordVocabulary();
     const text = clause.masked.replace(LEADING_INTENT, (intent) => ' '.repeat(intent.length));
     const roots = readRoots(text, names);
     const qualities = readQualities(text, phrases);

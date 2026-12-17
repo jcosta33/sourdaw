@@ -365,3 +365,55 @@ describe('several chords in one clause pair their members in order', () => {
         expect(result.rejections).toHaveLength(3);
     });
 });
+
+describe('a chord named by its own words starts its clause', () => {
+    it.each([
+        {
+            label: 'a root and quality between the article and the noun',
+            args: { beat: 4, root: 0, quality: 'major' },
+            prompt: 'Add a C major chord at beat 4',
+        },
+        {
+            label: 'an article that agrees with an F and a bar position',
+            args: { beat: 8, root: 5, quality: 'minor' },
+            prompt: 'Insert an F minor chord at bar 3',
+        },
+        {
+            label: 'a flat root, a seventh quality and a length',
+            args: { beat: 8, root: 10, quality: 'maj7', duration: 2 },
+            prompt: 'Add a Bb maj7 chord at beat 8 for 2 beats',
+        },
+    ])('admits $label', ({ args, prompt }) => {
+        expectAdmitted(args, prompt);
+    });
+
+    it.each([
+        {
+            label: 'a chord with no root',
+            argument: 'root',
+            args: { beat: 4, root: 0, quality: 'major' },
+            prompt: 'Add a chord at beat 4',
+        },
+        {
+            label: 'a chord with a root and no quality',
+            argument: 'quality',
+            args: { beat: 4, root: 0, quality: 'major' },
+            prompt: 'Add a C chord at beat 4',
+        },
+    ])('still refuses $label', ({ argument, args, prompt }) => {
+        expectRefusedAt(argument, args, prompt);
+    });
+
+    it.each([
+        'Add a C major chord at beat 4 and an F minor chord at beat 8',
+        'Add a C major chord at beat 4. Insert an F minor chord at beat 8.',
+    ])('splits two such clauses into one chord each: %s', (prompt) => {
+        const result = ground(
+            [call({ beat: 4, root: 0, quality: 'major' }), call({ beat: 8, root: 5, quality: 'minor' })],
+            prompt
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toHaveLength(2);
+    });
+});
