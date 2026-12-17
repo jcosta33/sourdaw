@@ -110,7 +110,9 @@ setNotificationEventBus(
 
 function seed808(scenario: 'normal' | 'custom' | 'incomplete' = 'normal') {
     const source = getToasterPresetKit('808-classic');
-    if (!source) throw new Error('Missing 808 kit');
+    if (!source) {
+        throw new Error('Missing 808 kit');
+    }
     const parent = createTrack({ id: 'drums', name: 'Drums', kind: 'midi', withoutDefaultDevice: true });
     const children = source.pads.map((pad, index) => ({
         ...createTrack({
@@ -122,7 +124,9 @@ function seed808(scenario: 'normal' | 'custom' | 'incomplete' = 'normal') {
         parentId: parent.id,
         outputId: parent.id,
     }));
-    if (scenario === 'incomplete') children.pop();
+    if (scenario === 'incomplete') {
+        children.pop();
+    }
     trackStore.set({
         ...defaultTrackState,
         tracks: [
@@ -185,7 +189,9 @@ describe('factory kit pad track names', () => {
         trackStore.set({ ...defaultTrackState, tracks: [] });
         const plan = compileToasterTrackStackActions();
         const target = getToasterPresetKit('909-punchy');
-        if (!plan || !target || !plan.deviceIds[0]) throw new Error('Missing Toaster stack or kit');
+        if (!plan || !target || !plan.deviceIds[0]) {
+            throw new Error('Missing Toaster stack or kit');
+        }
         const result = await executeAppActionBatch([...plan.actions], {
             groupId: 'create-kit',
             groupLabel: plan.groupLabel,
@@ -212,9 +218,17 @@ describe('factory kit pad track names', () => {
         ]);
         await undo();
         expect(
+            getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks.find((track) => track.id === plan.trackId)
+                ?.devices[0]?.deviceState
+        ).toEqual(createDefaultToasterDeviceState());
+        expect(
             trackStore.value?.tracks.filter((track) => track.parentId === plan.trackId).map((track) => track.name)
         ).toEqual(before?.map((track) => track.name));
         await redo();
+        expect(
+            getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks.find((track) => track.id === plan.trackId)
+                ?.devices[0]?.deviceState
+        ).toEqual(toToasterKitState(target));
         expect(
             trackStore.value?.tracks.filter((track) => track.parentId === plan.trackId).map((track) => track.name)
         ).toEqual(target.pads.map((pad) => pad.name));
@@ -223,7 +237,9 @@ describe('factory kit pad track names', () => {
     it('renames the routed children when selecting Rye 909', async () => {
         seed808();
         const target = getToasterPresetKit('909-punchy');
-        if (!target) throw new Error('Missing 909 kit');
+        if (!target) {
+            throw new Error('Missing 909 kit');
+        }
         await selectToasterFactoryKit('toaster', '909-punchy');
         const raw = getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks;
         expect(raw?.[0]?.devices[0]?.deviceState).toEqual(toToasterKitState(target));
@@ -233,20 +249,24 @@ describe('factory kit pad track names', () => {
     it.each(['custom', 'incomplete'] as const)('preserves %s child labels when switching kits', async (scenario) => {
         const { source } = seed808(scenario);
         const target = getToasterPresetKit('909-punchy');
-        if (!target) throw new Error('Missing 909 kit');
+        if (!target) {
+            throw new Error('Missing 909 kit');
+        }
         await selectToasterFactoryKit('toaster', '909-punchy');
         const result = trackStore.value?.tracks.slice(1) ?? [];
         expect(result[5]?.name).toBe(scenario === 'custom' ? 'My rim' : 'Rim');
         expect(result[14]?.name).toBe(scenario === 'custom' ? target.pads[14]?.name : source.pads[14]?.name);
     });
     it('does not overwrite a peer rename that reaches the raw document before the batch', async () => {
-        const { children } = seed808();
+        const { source, children } = seed808();
         race.beforeBatch = () =>
             mutateCrdtDoc<{ tracks: TrackStoreState }>({
                 id: 'root',
                 changeFn: (document) => {
                     const child = document.tracks.tracks.find((track) => track.id === children[5]?.id);
-                    if (!child) throw new Error('Missing peer child');
+                    if (!child) {
+                        throw new Error('Missing peer child');
+                    }
                     child.name = 'Peer rim';
                 },
             });
@@ -255,6 +275,10 @@ describe('factory kit pad track names', () => {
             getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks.find((track) => track.id === children[5]?.id)
                 ?.name
         ).toBe('Peer rim');
+        expect(getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks[0]?.devices[0]?.deviceState).toEqual(
+            toToasterKitState(source)
+        );
+        expect(undoHistoryStore.value?.past ?? []).toEqual([]);
     });
     it('replays grouped chained guarded renames', async () => {
         const track = createTrack({ id: 'chain', name: 'A', kind: 'midi', withoutDefaultDevice: true });
@@ -285,7 +309,9 @@ describe('factory kit pad track names', () => {
                 id: 'root',
                 changeFn: (document) => {
                     const child = document.tracks.tracks.find((track) => track.id === children[5]?.id);
-                    if (!child) throw new Error('Missing peer child');
+                    if (!child) {
+                        throw new Error('Missing peer child');
+                    }
                     child.name = 'Peer rim';
                 },
             });
@@ -329,13 +355,17 @@ describe('factory kit pad track names', () => {
     it('preserves a raw peer rename and the selected kit when grouped undo conflicts', async () => {
         const { children } = seed808();
         const target = getToasterPresetKit('909-punchy');
-        if (!target) throw new Error('Missing 909 kit');
+        if (!target) {
+            throw new Error('Missing 909 kit');
+        }
         await selectToasterFactoryKit('toaster', '909-punchy');
         mutateCrdtDoc<{ tracks: TrackStoreState }>({
             id: 'root',
             changeFn: (document) => {
                 const child = document.tracks.tracks.find((track) => track.id === children[5]?.id);
-                if (!child) throw new Error('Missing peer child');
+                if (!child) {
+                    throw new Error('Missing peer child');
+                }
                 child.name = 'Peer rim';
             },
         });
@@ -355,7 +385,9 @@ describe('factory kit pad track names', () => {
                     const first = document.tracks.tracks.findIndex((track) => track.id === children[5]?.id);
                     const second = document.tracks.tracks.findIndex((track) => track.id === children[6]?.id);
                     const [moved] = document.tracks.tracks.splice(first, 1);
-                    if (!moved || second < 0) throw new Error('Missing peer children');
+                    if (!moved || second < 0) {
+                        throw new Error('Missing peer children');
+                    }
                     document.tracks.tracks.splice(second, 0, moved);
                 },
             });
@@ -367,7 +399,9 @@ describe('factory kit pad track names', () => {
     it('restores the selected kit and child labels after document reopen', async () => {
         seed808();
         const target = getToasterPresetKit('909-punchy');
-        if (!target) throw new Error('Missing 909 kit');
+        if (!target) {
+            throw new Error('Missing 909 kit');
+        }
         await selectToasterFactoryKit('toaster', '909-punchy');
         flushAutomergeStorageWrites();
         await vi.waitFor(() => expect(countPendingAutomergeStorageWrites()).toBe(0));
@@ -402,11 +436,15 @@ describe('factory kit pad track names', () => {
         trackStore.set({ ...defaultTrackState, tracks: [track] });
         flushAutomergeStorageWrites();
         const doc = getCrdtDoc<Record<string, unknown>>('root');
-        if (!doc) throw new Error('Missing root');
+        if (!doc) {
+            throw new Error('Missing root');
+        }
         const preview = createAutomergeStoragePreview(new Map([['root', doc]]));
         const action = { type: 'renameTrack', payload: { trackId: 'preview', expectedName: 'A', name: 'B' } } as const;
         const handler = getArrangementHandlers().renameTrack;
-        if (!handler) throw new Error('Missing rename handler');
+        if (!handler) {
+            throw new Error('Missing rename handler');
+        }
         try {
             preview.scope(() => {
                 const context = { actions: [action], actionIndex: 0, executionMode: 'isolated-preview' } as const;

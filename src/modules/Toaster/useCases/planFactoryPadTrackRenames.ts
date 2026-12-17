@@ -1,7 +1,7 @@
 import { runOutsideAutomergeStoragePublisherScope } from '#/infra/store/storage/createAutomergeStorage';
-import { DOC_PREFIX_ROOT, getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import { getAllTracks } from '#/modules/Arrangement/useCases';
 import { findPadOutputHost } from '#/modules/AudioEngine/useCases';
+import { DOC_PREFIX_ROOT, getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 import { isRecord } from '#/utils/structuralEquality';
 
@@ -47,10 +47,15 @@ export function planFactoryPadTrackRenames(trackId: string, deviceId: string, be
             actions.push({ type: 'renameTrack', payload: { trackId: child.id, name, expectedName: child.name } });
         }
     }
+    if (actions.length === 0) {
+        return null;
+    }
     const rawOrderMatches = () =>
         runOutsideAutomergeStoragePublisherScope(() => {
             const document = getCrdtDoc<Readonly<Record<string, unknown>>>(DOC_PREFIX_ROOT);
-            if (!document || !isRecord(document.tracks) || !Array.isArray(document.tracks.tracks)) return false;
+            if (!document || !isRecord(document.tracks) || !Array.isArray(document.tracks.tracks)) {
+                return false;
+            }
             const rawChildren = document.tracks.tracks.filter(
                 (track: unknown) => isRecord(track) && track.parentId === trackId
             );
@@ -66,9 +71,6 @@ export function planFactoryPadTrackRenames(trackId: string, deviceId: string, be
             );
         });
     if (!rawOrderMatches()) {
-        return null;
-    }
-    if (actions.length === 0) {
         return null;
     }
     return {
