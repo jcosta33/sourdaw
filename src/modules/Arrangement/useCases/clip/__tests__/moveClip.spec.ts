@@ -42,6 +42,46 @@ describe('moveClip', () => {
         vi.clearAllMocks();
     });
 
+    it('preserves unrelated tracks and avoids filtering their clips in a large cross-track move', () => {
+        const tracks = Array.from({ length: 100 }, (_, trackIndex) => ({
+            id: `track-${trackIndex}`,
+            kind: 'audio' as const,
+            clips: Array.from({ length: 128 }, (_, clipIndex) => ({
+                id: `clip-${trackIndex}-${clipIndex}`,
+                type: 'audio' as const,
+                trackId: `track-${trackIndex}`,
+                startBeat: clipIndex * 4,
+                endBeat: clipIndex * 4 + 4,
+            })),
+        }));
+        const source = tracks[10]!;
+        const target = tracks[90]!;
+        const unrelated = tracks.filter((track) => track !== source && track !== target);
+        const filters = unrelated.map((track) => vi.spyOn(track.clips, 'filter'));
+        mocks.getTrackState.mockReturnValue({ tracks });
+
+        expect(moveClip('clip-10-64', target.id, 600)).toBe(true);
+        const updated = mocks.setTrackState.mock.calls[0]?.[0].tracks;
+        if (!updated) {
+            throw new Error('expected setTrackState to have been called');
+        }
+        const filterCalls = filters.reduce((count, filter) => count + filter.mock.calls.length, 0);
+        filters.forEach((filter) => filter.mockRestore());
+        expect(updated[10]?.clips.map((clip) => clip.id)).toEqual(
+            source.clips.map((clip) => clip.id).filter((id) => id !== 'clip-10-64')
+        );
+        expect(updated[90]?.clips.slice(0, -1)).toEqual(target.clips);
+        expect(updated[90]?.clips.at(-1)).toMatchObject({
+            id: 'clip-10-64',
+            trackId: target.id,
+            startBeat: 600,
+            endBeat: 604,
+        });
+        expect.soft(unrelated.filter((track) => updated[tracks.indexOf(track)] === track).length).toBe(98);
+        expect.soft(unrelated.filter((track) => updated[tracks.indexOf(track)]?.clips === track.clips).length).toBe(98);
+        expect.soft(filterCalls).toBe(0);
+    });
+
     it('moves a clip between tracks and updates its position', () => {
         mocks.getTrackState.mockReturnValue({
             tracks: [
@@ -71,6 +111,24 @@ describe('moveClip', () => {
             startBeat: 10,
             endBeat: 14,
         });
+    });
+
+    it('does not filter clips when moving within a track', () => {
+        const clips = [
+            { id: 'c1', type: 'audio' as const, startBeat: 0, endBeat: 4 },
+            { id: 'c2', type: 'audio' as const, startBeat: 4, endBeat: 8 },
+        ];
+        const filter = vi.spyOn(clips, 'filter');
+        mocks.getTrackState.mockReturnValue({ tracks: [{ id: 't1', kind: 'audio', clips }] });
+
+        expect(moveClip('c1', 't1', 10)).toBe(true);
+        const filterCalls = filter.mock.calls.length;
+        filter.mockRestore();
+        expect(filterCalls).toBe(0);
+        expect(mocks.setTrackState.mock.calls[0]?.[0].tracks[0]?.clips).toEqual([
+            expect.objectContaining({ id: 'c1', startBeat: 10, endBeat: 14 }),
+            clips[1],
+        ]);
     });
 
     it('shifts MIDI notes when moving', () => {
