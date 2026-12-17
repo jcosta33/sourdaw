@@ -9,7 +9,9 @@ export function beginNativeOpening(id: string): Opening {
 }
 
 export function finishNativeOpening(id: string, opening: Opening, ready: boolean): void {
-    if (openings.get(id) === opening) openings.delete(id);
+    if (openings.get(id) === opening) {
+        openings.delete(id);
+    }
     opening.resolve(ready);
 }
 

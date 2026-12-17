@@ -209,12 +209,16 @@ describe('syncCrumbsNativeInstances', () => {
         let successorCreated = false;
         try {
             createMock.mockImplementation(async () => {
-                if (destroyMock.mock.calls.length > 0) successorCreated = true;
+                if (destroyMock.mock.calls.length > 0) {
+                    successorCreated = true;
+                }
                 return { attached: true };
             });
             destroyMock.mockReturnValueOnce(destroy.promise);
             loadSampleMock.mockImplementation(async () => {
-                if (!successorCreated) throw new Error('Successor carrier not created');
+                if (!successorCreated) {
+                    throw new Error('Successor carrier not created');
+                }
                 return { ...loadedSample(), sampleId: 23 };
             });
             stop = syncCrumbsNativeInstances();
@@ -283,7 +287,9 @@ describe('syncCrumbsNativeInstances', () => {
             const current = trackStore.value;
             const track = current?.tracks[0];
             const original = track?.devices[0];
-            if (!current || !track || !original) throw new Error('Expected the project fixture');
+            if (!current || !track || !original) {
+                throw new Error('Expected the project fixture');
+            }
             trackStore.set({ ...current, tracks: [{ ...track, devices: [original, { ...original, id: other }] }] });
             await vi.waitFor(() => expect(crumbsNativeLifecycleStore.value?.[other]).toBe('bound'));
             await loadSampleFromPath(other, '/samples/independent.wav');
@@ -391,6 +397,35 @@ describe('syncCrumbsNativeInstances', () => {
         expect(createMock).toHaveBeenCalledTimes(2);
         expect(destroyMock.mock.invocationCallOrder[0]).toBeLessThan(createMock.mock.invocationCallOrder[1] ?? 0);
         expect(crumbsEngineAttachmentStore.value).toEqual(new Set([DEVICE]));
+    });
+
+    it('does not adopt A after an undispatched B retires and A destruction fails', async () => {
+        const destroy = Promise.withResolvers<void>();
+        stop = syncCrumbsNativeInstances();
+        projectWithCrumbs();
+        await vi.waitFor(() => expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('bound'));
+        destroyMock.mockReturnValueOnce(destroy.promise);
+        createMock.mockRejectedValueOnce(new Error('already exists'));
+        try {
+            retireCrumbsProjectSessions();
+            projectWithCrumbs();
+            await vi.waitFor(() => expect(destroyMock).toHaveBeenCalledOnce());
+            expect(createMock).toHaveBeenCalledTimes(1);
+            retireCrumbsProjectSessions();
+            projectWithCrumbs();
+            await settle();
+            expect(createMock).toHaveBeenCalledTimes(1);
+            destroy.reject(new Error('destroy refused'));
+            await vi.waitFor(() => expect(createMock).toHaveBeenCalledTimes(2));
+            await settle();
+            expect(destroyMock).toHaveBeenCalledOnce();
+            expect(destroyMock.mock.invocationCallOrder[0]).toBeLessThan(createMock.mock.invocationCallOrder[1] ?? 0);
+            markCrumbsEngineAttached({ instanceId: DEVICE });
+            expect(crumbsEngineAttachmentStore.value).toEqual(new Set());
+            expect(crumbsNativeLifecycleStore.value?.[DEVICE]).not.toBe('bound');
+        } finally {
+            destroy.resolve();
+        }
     });
 
     it('does not adopt a duplicate after retired destruction fails', async () => {

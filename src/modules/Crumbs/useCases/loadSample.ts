@@ -108,10 +108,14 @@ export async function loadSampleFromPath(
     try {
         const opening = currentNativeOpening(instanceId);
         if (opening && !(await opening)) {
-            if (ownsPublication()) setLoading(instanceId, false);
+            if (ownsPublication()) {
+                setLoading(instanceId, false);
+            }
             return;
         }
-        if (!isCurrentLoad()) return;
+        if (!isCurrentLoad()) {
+            return;
+        }
         const result = await loadSample(instanceId, filePath);
         // Last-started-wins, the Levain bridge's load-sequence law: a decode
         // that finishes after a newer load for this device started must not
@@ -199,7 +203,9 @@ export async function loadSampleFromPath(
         if (ownsPublication()) {
             setLoading(instanceId, false);
         }
-        if (!isCurrentOwner()) return;
+        if (!isCurrentOwner()) {
+            return;
+        }
         throw error;
     }
 }

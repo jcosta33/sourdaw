@@ -193,18 +193,26 @@ async function setupAuthorityFixture({
             return undefined;
         }
         if (command === 'create_crumbs') {
-            if (typeof input?.[0] !== 'string') throw new TypeError('Expected instance id');
+            if (typeof input?.[0] !== 'string') {
+                throw new TypeError('Expected instance id');
+            }
             incarnations.set(input[0], String(++incarnationSequence));
             return { attached: true };
         }
         if (command === 'destroy_crumbs') {
-            if (typeof input?.[0] === 'string') incarnations.delete(input[0]);
+            if (typeof input?.[0] === 'string') {
+                incarnations.delete(input[0]);
+            }
             return undefined;
         }
         if (command === 'get_crumbs_recording_state') {
-            if (typeof input?.[0] !== 'string') throw new TypeError('Expected instance id');
+            if (typeof input?.[0] !== 'string') {
+                throw new TypeError('Expected instance id');
+            }
             const incarnation = incarnations.get(input[0]);
-            if (!incarnation) throw new Error('Missing instance');
+            if (!incarnation) {
+                throw new Error('Missing instance');
+            }
             return {
                 instance_id: input[0],
                 instance_incarnation: incarnation,
@@ -426,7 +434,9 @@ describe('Crumbs waveform authority from the actual application producer', () =>
     it('restores the saved successor sample on a fresh same-ID carrier without resetting projections', async () => {
         const savedB = change(clone(root()), (document) => {
             const target = document.tracks.tracks.find((track) => track.id === TRACK)?.devices[0];
-            if (!target) throw new Error('Expected the successor device');
+            if (!target) {
+                throw new Error('Expected the successor device');
+            }
             target.deviceState = {
                 version: 1,
                 data: {
@@ -488,7 +498,9 @@ describe('Crumbs waveform authority from the actual application producer', () =>
         ).toBe(false);
         expect(await screen.findByText('b.wav', { exact: true })).toBeInTheDocument();
         const projectedB = trackStore.value?.tracks.find((track) => track.id === TRACK)?.devices[0];
-        if (!projectedB) throw new Error('Expected the successor device');
+        if (!projectedB) {
+            throw new Error('Expected the successor device');
+        }
         expect(captureOfflineDeviceSetup(projectedB)).toMatchObject({
             kind: 'builtin-crumbs',
             value: { filePath: '/b.wav' },
