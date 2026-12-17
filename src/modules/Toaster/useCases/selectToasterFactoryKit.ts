@@ -9,6 +9,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { toToasterKitState } from '../models/ToasterKitState';
 
 import { getToasterPresetKit } from './getToasterPresetKit';
+import { planFactoryPadTrackRenames } from './planFactoryPadTrackRenames';
 
 export async function selectToasterFactoryKit(deviceId: string, presetId: string): Promise<void> {
     const kit = getToasterPresetKit(presetId);
@@ -43,6 +44,7 @@ export async function selectToasterFactoryKit(deviceId: string, presetId: string
         return;
     }
     const label = `Load ${kit.name}`;
+    const renames = planFactoryPadTrackRenames(trackId, deviceId, before, kit);
     try {
         const result = await executeAppActionBatch(
             [
@@ -50,13 +52,14 @@ export async function selectToasterFactoryKit(deviceId: string, presetId: string
                     type: 'setToasterFactoryKit',
                     payload: { deviceId, trackId, deviceIds: [...deviceIds], label, before, after },
                 },
+                ...(renames?.actions ?? []),
             ],
             {
                 groupId: crypto.randomUUID(),
                 groupLabel: label,
                 source: 'manual',
                 skipMacroRecording: true,
-                shouldExecute: authority.isCurrent,
+                shouldExecute: renames ? () => authority.isCurrent() && renames.isCurrent() : authority.isCurrent,
             }
         );
         if ('reason' in result) {
