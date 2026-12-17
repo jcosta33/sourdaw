@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { gainEnvelopeStore, trackStore, type Track } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
-import { transportStore } from '#/modules/Transport/stores';
 import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -19,6 +18,7 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { transportStore } from '#/modules/Transport/stores';
 
 const mocks = vi.hoisted(() => ({
     setEngineTransportMaps: vi.fn(),
@@ -216,7 +216,9 @@ describe('committed audio clip moves during native play', () => {
         nativeLiveGraphSession.programmeCarrier = true;
         nativeLiveGraphSession.carriedStripIds = new Set(['source', 'target']);
         const transportBefore = transportStore.value;
-        if (!transportBefore) throw new Error('Expected transport state');
+        if (!transportBefore) {
+            throw new Error('Expected transport state');
+        }
         transportStore.set({ ...transportBefore, isPlaying: true });
         armNativeLiveAutomationWriter({
             stripTracks: [source, target],
@@ -228,12 +230,8 @@ describe('committed audio clip moves during native play', () => {
         function expectBatch(expected: Array<{ trackId: string; startTime: number }>) {
             expect(applied).toHaveLength(1);
             const commands = applied[0]!.commands;
-            expect(
-                commands
-                    .filter((c) => c.kind === 'clear-clips')
-                    .map((c) => c.trackId)
-                    .sort()
-            ).toEqual(['source', 'target']);
+            const cleared = commands.filter((command) => command.kind === 'clear-clips');
+            expect(cleared.map((command) => command.trackId).sort()).toEqual(['source', 'target']);
             expect(commands.every((c) => c.kind === 'clear-clips' || c.kind === 'schedule-clip')).toBe(true);
             const scheduled = commands.filter((c) => c.kind === 'schedule-clip');
             expect(scheduled.map((c) => ({ trackId: c.playback.trackId, startTime: c.playback.startTime }))).toEqual(
@@ -288,12 +286,13 @@ describe('committed audio clip moves during native play', () => {
                 backendId: 'native/live',
                 apply: (batch) => {
                     applied.push(batch);
-                    if (rejectNext)
+                    if (rejectNext) {
                         return Promise.resolve({
                             acceptance: 'rejected',
                             application: 'not-applied',
                             reason: 'test refusal',
                         });
+                    }
                     return Promise.resolve(APPLIED);
                 },
                 dispose: () => undefined,
@@ -326,14 +325,16 @@ describe('committed audio clip moves during native play', () => {
             await nativeLiveGraphSession.pending;
             expect(applied).toHaveLength(1);
             expect(
-                nativeLiveGraphSession.clipProgrammeSource?.stripTracks
+                nativeLiveGraphSession.clipProgrammeSource.stripTracks
                     .find((track) => track.id === 'target')
                     ?.clips.find((clip) => clip.id === 'moving')?.startBeat
             ).toBe(7);
             applied.length = 0;
             const beforeTempoMove = nativeLiveGraphSession.clipProgrammeSource;
             const currentTransport = transportStore.value;
-            if (!currentTransport) throw new Error('Expected transport state');
+            if (!currentTransport) {
+                throw new Error('Expected transport state');
+            }
             transportStore.set({ ...currentTransport, tempo: 130 });
             expect(
                 await executeAppActionBatch(
@@ -344,6 +345,51 @@ describe('committed audio clip moves during native play', () => {
             await nativeLiveGraphSession.pending;
             expect(applied).toEqual([]);
             expect(nativeLiveGraphSession.clipProgrammeSource).toBe(beforeTempoMove);
+
+            transportStore.set({ ...currentTransport, tempo: 120 });
+            clearUndoHistory();
+            const left = audioClip('source', 0, 4, 'left');
+            const middle = audioClip('source', 0, 4, 'middle');
+            const right = audioClip('source', 0, 4, 'right');
+            const orderedSource = createTrack('source', [left, middle, right]);
+            const orderedTarget = createTrack('target', [audioClip('target', 8, 12, 'other')]);
+            trackStore.set({ tracks: [orderedSource, orderedTarget], selectedTrackId: 'source', ghostClips: [] });
+            nativeLiveGraphSession.clipProgrammeSource = {
+                stripTracks: [orderedSource, orderedTarget],
+                sampleRate: SAMPLE_RATE,
+                scheduledStripIds: new Set(['source', 'target']),
+                installedClipCounts: new Map([
+                    ['source', 3],
+                    ['target', 1],
+                ]),
+                flatTempoBpm: 120,
+                capacityExcludedClipIds: new Set(),
+            };
+            await executeAppActionBatch(
+                [{ type: 'moveClip', payload: { clipId: 'middle', trackId: 'target', startBeat: 4 } }],
+                { source: 'manual', requireCompensation: true }
+            );
+            await nativeLiveGraphSession.pending;
+            const changedState = trackStore.value;
+            if (!changedState) {
+                throw new Error('Expected track state');
+            }
+            trackStore.set({
+                ...changedState,
+                tracks: changedState.tracks.map((track) => {
+                    if (track.id === 'source') {
+                        return { ...track, clips: [...track.clips, audioClip('source', 0, 4, 'unrelated')] };
+                    }
+                    return track;
+                }),
+            });
+            await undo();
+            await nativeLiveGraphSession.pending;
+            expect(
+                nativeLiveGraphSession.clipProgrammeSource.stripTracks
+                    .find((track) => track.id === 'source')
+                    ?.clips.map((clip) => clip.id)
+            ).toEqual(['left', 'middle', 'right']);
         } finally {
             disarmNativeLiveAutomationWriter();
             transportStore.set(transportBefore);

@@ -7,7 +7,6 @@ import { moveClip } from '../../useCases/clip/moveClip';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 
 import { nativeClipMoveEffect } from './nativeClipMoveEffect';
-
 import { isMoveClipSessionEntry } from './validateClipPlacementSessionEntries';
 
 function moveState(
@@ -42,27 +41,29 @@ function placementsMatch(left: ClipMoveActionSnapshot, right: ClipMoveActionSnap
 export const handleMoveClip = createHandler<'moveClip'>({
     validateSessionEntry: isMoveClipSessionEntry,
     execute: (action) => {
-        const source = isNativeProgrammeOutputOwned()
-            ? getTrackStoreState()?.tracks.find((track) =>
-                  track.clips.some((clip) => clip.id === action.payload.clipId)
-              )
-            : undefined;
-        const clip = source?.clips.find((candidate) => candidate.id === action.payload.clipId);
-        const afterCommit =
-            clip?.type === 'audio' && source
-                ? nativeClipMoveEffect(
-                      clip.id,
-                      source.id,
-                      action.payload.trackId,
-                      action.payload.startBeat,
-                      action.payload.startBeat + (clip.endBeat - clip.startBeat)
-                  )
-                : undefined;
-        if (!moveClip(action.payload.clipId, action.payload.trackId, action.payload.startBeat))
+        let afterCommit: (() => void) | undefined;
+        if (isNativeProgrammeOutputOwned()) {
+            const source = getTrackStoreState()?.tracks.find((track) =>
+                track.clips.some((clip) => clip.id === action.payload.clipId)
+            );
+            const clip = source?.clips.find((candidate) => candidate.id === action.payload.clipId);
+            if (clip?.type === 'audio' && source) {
+                afterCommit = nativeClipMoveEffect({
+                    clipId: clip.id,
+                    sourceTrackId: source.id,
+                    targetTrackId: action.payload.trackId,
+                    expectedStartBeat: action.payload.startBeat,
+                    expectedEndBeat: action.payload.startBeat + (clip.endBeat - clip.startBeat),
+                });
+            }
+        }
+        if (!moveClip(action.payload.clipId, action.payload.trackId, action.payload.startBeat)) {
             return { status: 'no-write' };
-        return afterCommit
-            ? { status: 'written', afterCommit, afterAmbiguousCommit: afterCommit }
-            : { status: 'written' };
+        }
+        if (afterCommit) {
+            return { status: 'written', afterCommit, afterAmbiguousCommit: afterCommit };
+        }
+        return { status: 'written' };
     },
     describe: (action) => {
         const state = getTrackStoreState();

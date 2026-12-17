@@ -9,7 +9,6 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { projectClipThroughPriorBatchActions, type ProjectedClipState } from '../projectClipThroughPriorBatchActions';
 
 import { nativeClipMoveEffect } from './nativeClipMoveEffect';
-
 import { isRestoreClipPlacementSessionPayload } from './validateClipPlacementSessionEntries';
 
 function placementsMatch(left: ClipMoveActionSnapshot, right: ClipMoveActionSnapshot): boolean {
@@ -107,21 +106,21 @@ export const handleRestoreClipPlacement = createHandler<'restoreClipPlacement'>(
                 afterClipId: action.payload.replacement.afterClipId,
             };
         }
-        const currentClip = isNativeProgrammeOutputOwned()
-            ? getTrackStoreState()
-                  ?.tracks.find((track) => track.id === action.payload.expected.trackId)
-                  ?.clips.find((clip) => clip.id === action.payload.clipId)
-            : undefined;
-        const afterCommit =
-            currentClip?.type === 'audio'
-                ? nativeClipMoveEffect(
-                      action.payload.clipId,
-                      action.payload.expected.trackId,
-                      action.payload.replacement.trackId,
-                      action.payload.replacement.startBeat,
-                      action.payload.replacement.endBeat
-                  )
-                : undefined;
+        let afterCommit: (() => void) | undefined;
+        if (isNativeProgrammeOutputOwned()) {
+            const currentClip = getTrackStoreState()
+                ?.tracks.find((track) => track.id === action.payload.expected.trackId)
+                ?.clips.find((clip) => clip.id === action.payload.clipId);
+            if (currentClip?.type === 'audio') {
+                afterCommit = nativeClipMoveEffect({
+                    clipId: action.payload.clipId,
+                    sourceTrackId: action.payload.expected.trackId,
+                    targetTrackId: action.payload.replacement.trackId,
+                    expectedStartBeat: action.payload.replacement.startBeat,
+                    expectedEndBeat: action.payload.replacement.endBeat,
+                });
+            }
+        }
         const moved = moveClip(
             action.payload.clipId,
             action.payload.replacement.trackId,
@@ -136,9 +135,10 @@ export const handleRestoreClipPlacement = createHandler<'restoreClipPlacement'>(
         ) {
             return { status: 'conflict' };
         }
-        return afterCommit
-            ? { status: 'written', afterCommit, afterAmbiguousCommit: afterCommit }
-            : { status: 'written' };
+        if (afterCommit) {
+            return { status: 'written', afterCommit, afterAmbiguousCommit: afterCommit };
+        }
+        return { status: 'written' };
     },
     describe: () => ({ label: 'Restore clip placement', inverseAction: null }),
     isNoop: (action) => {
