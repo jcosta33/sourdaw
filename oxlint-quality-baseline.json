@@ -1478,7 +1478,7 @@
     },
     "src/infra/store/storage/createAutomergeStorage.ts": {
         "eslint/complexity": {
-            "count": 11
+            "count": 10
         },
         "eslint/max-depth": {
             "count": 15
@@ -1487,10 +1487,10 @@
             "count": 9
         },
         "eslint/max-params": {
-            "count": 5
+            "count": 4
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 11
+            "count": 9
         },
         "sourdaw-craft/no-external-data-assertion": {
             "count": 4
@@ -1499,7 +1499,7 @@
             "count": 3
         },
         "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 3
+            "count": 2
         }
     },
     "src/infra/store/storage/createLocalStorage.ts": {
