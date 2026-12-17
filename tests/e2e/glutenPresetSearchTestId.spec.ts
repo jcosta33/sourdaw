@@ -196,6 +196,21 @@ test.describe('Gluten panel — preset search filtering', () => {
         await expect(filter).toBeInViewport({ ratio: 0.9 });
         await expect.poll(() => panelBody.evaluate((element) => element.scrollTop)).toBe(0);
 
+        await workspace.focus();
+        await page.keyboard.press('Home');
+        await expect.poll(() => workspace.evaluate((element) => element.scrollTop)).toBe(0);
+        await sidechain.press('Enter');
+        await expect.poll(() => workspace.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+        const task = workspace.getByRole('region', { name: 'Sidechain', exact: true });
+        await expect
+            .poll(async () => {
+                const view = await workspace.boundingBox();
+                const bounds = await task.boundingBox();
+                return view !== null && bounds !== null && bounds.y >= view.y - 1 && bounds.y < view.y + 48;
+            })
+            .toBe(true);
+        await expect.poll(() => panelBody.evaluate((element) => element.scrollTop)).toBe(0);
+
         await sections.getByRole('button', { name: 'Dynamics' }).press('Enter');
         const autoGain = workspace.getByRole('button', { name: 'Auto gain', exact: true });
         await autoGain.focus();

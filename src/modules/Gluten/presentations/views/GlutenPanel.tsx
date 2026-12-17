@@ -191,6 +191,19 @@ const STYLES: GlutenStyle[] = ['glue', 'punch', 'smooth', 'pump'];
 const SECTIONS = ['Dynamics', 'Detector', 'Sidechain', 'Routing', 'Advanced', 'Presets'] as const;
 type GlutenSection = (typeof SECTIONS)[number];
 
+function revealSection(workspace: HTMLElement | null, task: HTMLElement | null, section: GlutenSection): void {
+    if (!workspace || !task) return;
+    if (section === 'Dynamics') {
+        workspace.scrollTop = 0;
+        return;
+    }
+    const viewport = workspace.getBoundingClientRect();
+    const sectionTop = task.getBoundingClientRect().top;
+    if (sectionTop < viewport.top || sectionTop > viewport.bottom - 48) {
+        workspace.scrollTop += sectionTop - viewport.top;
+    }
+}
+
 const CATEGORIES = ['all', ...new Set(GLUTEN_PRESETS.map((preset) => preset.category))];
 
 function formatValue(value: number, unit?: string): string {
@@ -618,23 +631,12 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     }
 
     useEffect(() => {
-        const workspace = workspaceRef.current;
-        const task = sectionRef.current;
-        if (!workspace || !task) return;
-        if (section === 'Dynamics') {
-            workspace.scrollTop = 0;
-            return;
-        }
-        const viewport = workspace.getBoundingClientRect();
-        const sectionTop = task.getBoundingClientRect().top;
-        if (sectionTop < viewport.top || sectionTop > viewport.bottom - 48) {
-            workspace.scrollTop += sectionTop - viewport.top;
-        }
+        revealSection(workspaceRef.current, sectionRef.current, section);
     }, [section]);
 
     function selectSection(next: GlutenSection): void {
-        if (next === section && next === 'Dynamics' && workspaceRef.current) {
-            workspaceRef.current.scrollTop = 0;
+        if (next === section) {
+            revealSection(workspaceRef.current, sectionRef.current, section);
         }
         setSection(next);
     }
