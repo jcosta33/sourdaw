@@ -304,8 +304,9 @@ describe('offline device-param automation capability coverage', () => {
         // Channel and Engine Mode are no longer automatable, so their two
         // pairs leave this offline-only census while safe controls remain in
         // the descriptor contract. Gluten Lookahead also leaves the census
-        // because changing it alters latency. Crust Lookahead does likewise.
-        expect(census.deviceLevelExemptions).toBe(175);
+        // because changing it alters latency. Crust Lookahead and Bacteria
+        // crossover mode and band count also change latency.
+        expect(census.deviceLevelExemptions).toBe(173);
         // Dutch Oven's 21 named residuals now carry pinned additive ordinals.
         // Toaster swing remains in the distinct host note-timing route.
         expect(census.parameterLevelExemptions).toBe(2);
@@ -355,6 +356,13 @@ describe('offline device-param automation capability coverage', () => {
         const gluten = getBuiltinPlugins().find((plugin) => plugin.id === 'gluten');
         expect(gluten?.parameters.find((parameter) => parameter.id === 'lookahead')?.automatable).toBe(false);
         expect(gluten?.parameters.find((parameter) => parameter.id === 'makeup')?.automatable).toBe(true);
+    });
+    it('excludes Bacteria latency controls while retaining slope', () => {
+        const bacteria = getBuiltinPlugins().find((plugin) => plugin.id === 'bacteria');
+        for (const id of ['crossoverMode', 'bandCount']) {
+            expect(bacteria?.parameters.find((parameter) => parameter.id === id)?.automatable).toBe(false);
+        }
+        expect(bacteria?.parameters.find((parameter) => parameter.id === 'crossoverSlope')?.automatable).toBe(true);
     });
 
     it('excludes only Grinder Channel and Engine Mode from the offline automation population', () => {

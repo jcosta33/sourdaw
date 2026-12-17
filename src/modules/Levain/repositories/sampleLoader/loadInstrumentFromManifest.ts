@@ -49,6 +49,7 @@ export type LevainZoneSpan = {
     hiKey: number;
     loVel: number;
     hiVel: number;
+    isRelease?: boolean;
 };
 
 /** The LUT as interleaved (offset, count) words, and the arena of zone ids it indexes. */
@@ -60,7 +61,12 @@ export type LevainZoneTables = { lut: Uint32Array; arena: Uint32Array };
  * at once on `signal`.
  */
 export type LevainZoneTableBuilder = (
-    request: { zones: readonly LevainZoneSpan[]; numArticulations: number; numMics: number },
+    request: {
+        zones: readonly LevainZoneSpan[];
+        numArticulations: number;
+        numMics: number;
+        velocityFallback?: boolean;
+    },
     signal?: AbortSignal
 ) => Promise<LevainZoneTables>;
 
@@ -602,6 +608,18 @@ async function uploadSampleInChunks(
     nodePort.postMessage({ type: 'sealSample', loadToken, sampleId });
 }
 
+function createZoneTableRequest(
+    zones: readonly LevainZoneSpan[],
+    dimensions: { numArticulations: number; numMics: number },
+    velocityFallback: boolean | undefined
+): Parameters<LevainZoneTableBuilder>[0] {
+    const request: Parameters<LevainZoneTableBuilder>[0] = { zones, ...dimensions };
+    if (velocityFallback) {
+        request.velocityFallback = true;
+    }
+    return request;
+}
+
 /**
  * Post a bank's zone tables as `reserveZoneTables`, then the LUT and the arena
  * in `zoneTableChunk` messages of at most `LEVAIN_ZONE_TABLE_CHUNK_ENTRIES`
@@ -676,7 +694,7 @@ async function uploadZoneDescriptors({
         signal?.throwIfAborted();
         const { zone, articulationId } = bankZone;
         descriptors.push(describeZoneDescriptor({ bank, sampleIdMap, bankZone, zoneId }));
-        zoneSpans.push({
+        const span: LevainZoneSpan = {
             zoneId,
             articulationId,
             micId: zone.micId,
@@ -684,7 +702,11 @@ async function uploadZoneDescriptors({
             hiKey: zone.hiKey,
             loVel: zone.loVel,
             hiVel: zone.hiVel,
-        });
+        };
+        if (zone.isRelease) {
+            span.isRelease = true;
+        }
+        zoneSpans.push(span);
         zoneId++;
         if (descriptors.length === LEVAIN_ZONE_DESCRIPTOR_CHUNK_SIZE) {
             const start = zoneId - descriptors.length;
@@ -706,8 +728,9 @@ export type LoadInstrumentFromManifestInput = {
     basePath: string;
     expectedInstrumentId: string;
     nodePort: MessagePort;
-    /** Computes the bank's zone tables off the render thread; there is no fallback. */
+    /** Computes the bank's zone tables off the render thread; never builds them on the render thread. */
     buildZoneTables: LevainZoneTableBuilder;
+    velocityFallback?: boolean;
     lod?: SampleLodConfig;
     onProgress?: (progress: number | { type: 'activity' }) => void;
     signal?: AbortSignal;
@@ -747,6 +770,7 @@ export async function loadInstrumentFromManifest({
     expectedInstrumentId,
     nodePort,
     buildZoneTables,
+    velocityFallback,
     lod = DEFAULT_LOD,
     onProgress,
     signal,
@@ -915,7 +939,8 @@ export async function loadInstrumentFromManifest({
         // The build stops at once on an abort, on this load's refusal or on the
         // processor ending, and nothing is staged once any of them has come.
         const building = signal ? AbortSignal.any([signal, pacer.stopped]) : pacer.stopped;
-        const tables = await raceAbortSignal(buildZoneTables({ zones: zoneSpans, ...dimensions }, building), building);
+        const request = createZoneTableRequest(zoneSpans, dimensions, velocityFallback);
+        const tables = await raceAbortSignal(buildZoneTables(request, building), building);
         building.throwIfAborted();
         await uploadZoneTables(nodePort, loadToken, dimensions, tables, pacer);
 

@@ -323,6 +323,74 @@ describe('Inspector device automation target admission', () => {
         expect(automationStore.value?.lanes.map(({ parameterId }) => parameterId)).toEqual(['gluten-1:makeup']);
     });
 
+    it('refuses Bacteria latency controls and preserves an existing lane while admitting slope', async () => {
+        const reason =
+            'Changing Bacteria crossover mode or band count can change its processing latency, and Sourdaw cannot align this automation yet.';
+        const retainedLane: AutomationLane = {
+            id: 'legacy-bacteria',
+            trackId: TRACK_ID,
+            parameterId: 'bacteria-1:bandCount',
+            parameterName: 'Bands',
+            points: [{ id: 'old-point', beat: 1, value: 2, curve: 'step', tension: 0 }],
+            objects: [],
+            visible: true,
+            enabled: true,
+            collapsed: false,
+            minValue: 1,
+            maxValue: 6,
+        };
+        setTrackStoreState({
+            ...defaultTrackState,
+            selectedTrackId: TRACK_ID,
+            tracks: [
+                {
+                    ...createTrack({ id: TRACK_ID, name: 'Bus', kind: 'audio' }),
+                    devices: [
+                        {
+                            id: 'bacteria-1',
+                            name: 'Bacteria',
+                            type: 'bacteria',
+                            bypassed: false,
+                            parameterValues: { bandCount: 2, crossoverMode: 0, crossoverSlope: 1 },
+                        },
+                    ],
+                },
+            ],
+        });
+        render(<Inspector />);
+        fireEvent.click(screen.getByRole('button', { name: 'Add automation lane' }));
+        expect(screen.getByRole('menuitem', { name: new RegExp(`Bands.*Unavailable: ${reason}`) })).toBeDisabled();
+        expect(screen.getByRole('menuitem', { name: new RegExp(`XOver Mode.*Unavailable: ${reason}`) })).toBeDisabled();
+        for (const parameterId of ['bandCount', 'crossoverMode']) {
+            await expect(
+                commandUseCases.executeAppAction({
+                    type: 'addAutomationLane',
+                    payload: {
+                        trackId: TRACK_ID,
+                        parameterId: `bacteria-1:${parameterId}`,
+                        parameterName: parameterId,
+                        laneId: `refused-${parameterId}`,
+                    },
+                })
+            ).rejects.toThrow(reason);
+        }
+        automationStore.set({ lanes: [retainedLane] });
+        expect(automationStore.value?.lanes).toEqual([retainedLane]);
+        await commandUseCases.executeAppAction({
+            type: 'addAutomationLane',
+            payload: {
+                trackId: TRACK_ID,
+                parameterId: 'bacteria-1:crossoverSlope',
+                parameterName: 'Slope',
+                laneId: 'allowed-slope',
+            },
+        });
+        expect(automationStore.value?.lanes[0]).toEqual(retainedLane);
+        expect(automationStore.value?.lanes.map(({ parameterId }) => parameterId)).toContain(
+            'bacteria-1:crossoverSlope'
+        );
+    });
+
     it('discloses unsupported Grinder lanes, retains clip points, and leaves manual writes and safe lanes available', async () => {
         const reason =
             'Changing Grinder oversampling changes its processing latency, and Sourdaw cannot align this automation yet.';

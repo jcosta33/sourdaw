@@ -254,6 +254,7 @@ describe('two shipped Levain processors through the offline MIDI route', () => {
             zones: [{ zoneId: 0, articulationId: 0, micId: 0, loKey: 0, hiKey: 127, loVel: 0, hiVel: 127 }],
             numArticulations: 1,
             numMics: 1,
+            velocityFallback: true,
         } satisfies LevainZoneTableRequest;
         // Compute with the shipped engine before either simulated processor owns a WASM instance.
         const zoneTables = computeLevainZoneTables(wasmModule, expectedZoneRequest);
