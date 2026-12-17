@@ -671,7 +671,7 @@ describe('Proof cumulative disclosure in project truth', () => {
             ['Exciter', 'Exciter Drive'],
             ['Dynamics', 'Dynamics Threshold'],
             ['Imager', 'Imager Width'],
-        ]) {
+        ] as const) {
             const group = within(macros).getByRole('group', { name: `${stage} stage` });
             expect(within(group).getByRole('button', { name: `${stage} module` })).toHaveAttribute(
                 'aria-pressed',
