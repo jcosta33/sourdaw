@@ -4,6 +4,8 @@ const mocks = vi.hoisted(() => ({
     subscribe: vi.fn((_listener: (docId?: string) => void) => vi.fn()),
     subscribeRoot: vi.fn((_listener: () => void) => vi.fn()),
     retire: vi.fn(),
+    retireWorklets: vi.fn(() => ({ token: Symbol('root'), trackIds: ['track-1'], diagnostics: [] })),
+    project: vi.fn(),
     getDocument: vi.fn((_id: string) => undefined),
     captureRootIdentity: vi.fn(() => JSON.stringify({ rootIdentityEpoch: 0 })),
     toasterSweep: vi.fn(),
@@ -13,6 +15,8 @@ const mocks = vi.hoisted(() => ({
     initSamplePush: vi.fn(() => vi.fn()),
 }));
 
+vi.mock('#/modules/AudioEngine/useCases', () => ({ retireCrumbsWorkletsForRootReplacement: mocks.retireWorklets }));
+vi.mock('#/modules/Arrangement/useCases', () => ({ projectTrackToLiveStrip: mocks.project }));
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
     DOC_PREFIX_ROOT: 'root',
     subscribeToCrdtChanges: mocks.subscribe,
@@ -76,7 +80,7 @@ describe('initDeviceStateReconciliation', () => {
         }
         expect(capture('missing-crumbs-device')).toBeNull();
         expect(mocks.getDocument).toHaveBeenCalledExactlyOnceWith('root');
-        expect(mocks.captureRootIdentity).toHaveBeenCalledOnce();
+        expect(mocks.captureRootIdentity).toHaveBeenCalledTimes(2);
         const dispose = mocks.configureSampleAccess.mock.results.at(-1)?.value;
         if (!dispose) {
             throw new Error('Expected the sample access disposer');
@@ -87,8 +91,8 @@ describe('initDeviceStateReconciliation', () => {
     });
 
     it('retires sessions once per new root and disposes the installation listener', () => {
-        const listener = mocks.subscribeRoot.mock.calls.at(-1)?.[0];
-        const dispose = mocks.subscribeRoot.mock.results.at(-1)?.value;
+        const listener = mocks.subscribeRoot.mock.calls[0]?.[0];
+        const dispose = mocks.subscribeRoot.mock.results[0]?.value;
         if (!listener || !dispose) {
             throw new Error('Expected the root installation subscription');
         }
@@ -101,6 +105,66 @@ describe('initDeviceStateReconciliation', () => {
         stop?.();
         stop = undefined;
         expect(dispose).toHaveBeenCalledOnce();
+    });
+
+    it('retires worklets synchronously and projects the latest root after the sweep', async () => {
+        const listener = mocks.subscribeRoot.mock.calls.at(-1)?.[0];
+        if (!listener) {
+            throw new Error('Expected the root installation listener');
+        }
+        mocks.captureRootIdentity.mockReturnValue('root-1');
+        listener();
+        expect(mocks.retireWorklets).toHaveBeenCalledOnce();
+        expect(mocks.project).not.toHaveBeenCalled();
+        documentOriginListener()('root');
+        await flushSweep();
+        expect(mocks.project).toHaveBeenCalledWith({
+            mode: 'retired-crumbs',
+            trackId: 'track-1',
+            token: expect.any(Symbol),
+        });
+        expect(mocks.crumbsSweep.mock.invocationCallOrder[0]).toBeLessThan(mocks.project.mock.invocationCallOrder[0]!);
+    });
+
+    it('does not consume C retirement on the queued B change', async () => {
+        const listener = mocks.subscribeRoot.mock.calls.at(-1)?.[0];
+        if (!listener) {
+            throw new Error('Expected the root installation listener');
+        }
+        mocks.captureRootIdentity.mockReturnValue('root-B');
+        listener();
+        documentOriginListener()('root');
+        mocks.captureRootIdentity.mockReturnValue('root-C');
+        listener();
+        await flushSweep();
+        expect(mocks.project).not.toHaveBeenCalled();
+        documentOriginListener()('root');
+        await flushSweep();
+        expect(mocks.project).toHaveBeenCalledOnce();
+    });
+
+    it('keeps the newest retirement if a newer root installs during retirement', async () => {
+        const listener = mocks.subscribeRoot.mock.calls.at(-1)?.[0];
+        if (!listener) {
+            throw new Error('Expected root listener');
+        }
+        const newestToken = Symbol('newest');
+        mocks.retireWorklets
+            .mockImplementationOnce(() => {
+                mocks.captureRootIdentity.mockReturnValue('root-C');
+                listener();
+                return { token: Symbol('old'), trackIds: ['old'], diagnostics: [] };
+            })
+            .mockImplementationOnce(() => ({ token: newestToken, trackIds: ['new'], diagnostics: [] }));
+        mocks.captureRootIdentity.mockReturnValue('root-B');
+        listener();
+        documentOriginListener()('root');
+        await flushSweep();
+        expect(mocks.project).toHaveBeenCalledExactlyOnceWith({
+            mode: 'retired-crumbs',
+            trackId: 'new',
+            token: newestToken,
+        });
     });
 
     it('registers and disposes the live sample subscription', () => {

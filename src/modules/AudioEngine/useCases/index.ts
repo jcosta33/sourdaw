@@ -276,6 +276,8 @@ export { createRuntimeGraphTopologyFingerprint } from './createRuntimeGraphTopol
 export { applyRuntimeGraphDelta } from './applyRuntimeGraphDelta';
 export { getRuntimeGraphRevision } from './getRuntimeGraphRevision';
 export { initializeTrackStripFromSnapshot } from './initializeTrackStripFromSnapshot';
+export { initializeRetiredCrumbsFromSnapshot } from './initializeRetiredCrumbsFromSnapshot';
+export { retireCrumbsWorkletsForRootReplacement } from './retireCrumbsWorkletsForRootReplacement';
 export { matchesRuntimeDeviceChainTopology } from './matchesRuntimeDeviceChainTopology';
 
 export { captureOfflineRenderInput } from './offlineRender/captureOfflineRenderInput';

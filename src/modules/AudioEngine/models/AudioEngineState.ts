@@ -563,6 +563,11 @@ export type AudioEngine = {
     applyRuntimeGraphDelta(delta: unknown): RuntimeGraphDeltaResult;
     /** Rehydration-only baseline; validates one complete strip before publishing it. */
     initializeTrackStripFromSnapshot(snapshot: unknown): RuntimeGraphDeltaResult;
+    retireCrumbsWorkletsForRootReplacement(): { token: symbol; trackIds: string[]; diagnostics: string[] };
+    initializeRetiredCrumbsFromSnapshot(
+        snapshot: unknown,
+        token: symbol
+    ): import('./RuntimeGraphDelta').RetiredCrumbsInitializationResult;
     ensureTrackStrip(trackId: string): TrackChannelStrip;
     /** Tears down the strip of a track that left the project; each device it held leaves with it. */
     removeTrackStrip(trackId: string): void;

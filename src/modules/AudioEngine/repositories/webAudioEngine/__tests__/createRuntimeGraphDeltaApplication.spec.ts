@@ -30,21 +30,31 @@ function createFixture() {
     const revision = createRuntimeGraphRevision();
     const source = {
         trackId: 'track-1',
-        strip: { trackId: 'track-1', deviceNodes: [] },
+        strip: { trackId: 'track-1', deviceNodes: [], outputId: 'master' },
+        rehydrateRetiredCrumbsWorklets: vi.fn(() => ['crumbs']),
         setOutput: vi.fn(() => true),
         applyDeviceChain: vi.fn(() => true),
     };
     const nodes = new Map<string, unknown>();
+    const isCurrent = vi.fn(() => true);
+    const hasDestination = vi.fn((outputId: string) => outputId === 'master');
+    let beforeMutation: () => void = () => {};
+
     const createTrackNode = vi.fn(() => source as unknown as TrackNode);
     const application = createRuntimeGraphDeltaApplication({
         readRevision: revision.current,
         readProjectRevisionValidator: revision.projectRevisionValidator,
         readTopologyValidator: revision.topologyValidator,
-        mutateRuntimeGraph: revision.mutate,
+        mutateRuntimeGraph: (operation) => {
+            beforeMutation();
+            return revision.mutate(operation);
+        },
+        recordRuntimeGraphMutation: revision.recordMutation,
+        isCurrentCrumbsRetirement: isCurrent,
         isFallback: () => false,
         readTrackNode: (trackId) => nodes.get(trackId) as TrackNode | undefined,
         readToasterPadBinding: () => undefined,
-        hasOutputDestination: (outputId) => outputId === 'master',
+        hasOutputDestination: hasDestination,
         ensureTrackStripInGraph: vi.fn(),
         createTrackNode,
         registerTrackNode: (trackId, node) => {
@@ -55,10 +65,85 @@ function createFixture() {
         },
         setTrackOutputTransaction: () => ({ value: undefined, changed: true }),
     });
-    return { application, revision, source, nodes, createTrackNode };
+    return {
+        application,
+        revision,
+        source,
+        nodes,
+        createTrackNode,
+        isCurrent,
+        hasDestination,
+        setBeforeMutation: (callback: () => void) => {
+            beforeMutation = callback;
+        },
+    };
 }
 
 describe('createRuntimeGraphDeltaApplication', () => {
+    it('requires an existing routed matching strip and consumes its retired slot', () => {
+        const { application, source, nodes } = createFixture();
+        const token = Symbol('root');
+        expect(application.initializeRetiredCrumbsFromSnapshot(INITIALIZATION_INPUT, token).acceptance).toBe(
+            'rejected'
+        );
+        nodes.set('track-1', source);
+        source.strip.outputId = 'elsewhere';
+        expect(application.initializeRetiredCrumbsFromSnapshot(INITIALIZATION_INPUT, token).acceptance).toBe(
+            'rejected'
+        );
+        source.strip.outputId = 'master';
+        expect(application.initializeRetiredCrumbsFromSnapshot(INITIALIZATION_INPUT, token).application).toBe(
+            'applied'
+        );
+        source.rehydrateRetiredCrumbsWorklets.mockReturnValue([]);
+        expect(application.initializeRetiredCrumbsFromSnapshot(INITIALIZATION_INPUT, token).acceptance).toBe(
+            'rejected'
+        );
+    });
+
+    it('refuses unrouted and missing destination before touching retired slots', () => {
+        const { application, source, nodes, hasDestination } = createFixture();
+        nodes.set('track-1', source);
+        Object.assign(source.strip, { outputId: undefined });
+        expect(application.initializeRetiredCrumbsFromSnapshot(INITIALIZATION_INPUT, Symbol()).acceptance).toBe(
+            'rejected'
+        );
+        source.strip.outputId = 'master';
+        hasDestination.mockReturnValue(false);
+        expect(application.initializeRetiredCrumbsFromSnapshot(INITIALIZATION_INPUT, Symbol()).application).toBe(
+            'needs-reconcile'
+        );
+        expect(source.rehydrateRetiredCrumbsWorklets).not.toHaveBeenCalled();
+    });
+
+    it('rechecks root token and graph destination inside mutation', () => {
+        const { application, source, nodes, isCurrent, hasDestination, setBeforeMutation, revision } = createFixture();
+        nodes.set('track-1', source);
+        setBeforeMutation(() => isCurrent.mockReturnValue(false));
+        expect(application.initializeRetiredCrumbsFromSnapshot(INITIALIZATION_INPUT, Symbol()).acceptance).toBe(
+            'rejected'
+        );
+        expect(revision.current()).toBe(0);
+        isCurrent.mockReturnValue(true);
+        setBeforeMutation(() => hasDestination.mockReturnValue(false));
+        expect(application.initializeRetiredCrumbsFromSnapshot(INITIALIZATION_INPUT, Symbol()).acceptance).toBe(
+            'rejected'
+        );
+        expect(source.rehydrateRetiredCrumbsWorklets).not.toHaveBeenCalled();
+        expect(revision.current()).toBe(0);
+    });
+
+    it('refuses a project topology mismatch before changing a retired slot', () => {
+        const { application, source, nodes, revision } = createFixture();
+        nodes.set('track-1', source);
+        revision.setTopologyValidator(() => false);
+        expect(application.initializeRetiredCrumbsFromSnapshot(INITIALIZATION_INPUT, Symbol()).acceptance).toBe(
+            'rejected'
+        );
+        expect(source.rehydrateRetiredCrumbsWorklets).not.toHaveBeenCalled();
+        expect(revision.current()).toBe(0);
+    });
+
     it('refuses input the compiler rejects, with the compiler reason', () => {
         const { application, revision } = createFixture();
 

@@ -14,7 +14,7 @@ import {
 } from './createRuntimeTrackStripInitialization';
 import { rejectRuntimeGraphDelta } from './rejectRuntimeGraphDelta';
 
-import type { RuntimeGraphDeltaResult } from '../../models/RuntimeGraphDelta';
+import type { RetiredCrumbsInitializationResult, RuntimeGraphDeltaResult } from '../../models/RuntimeGraphDelta';
 
 export type RuntimeGraphDeltaApplicationPorts = RuntimeDeviceChainDeltaPorts &
     RuntimeOutputDeltaPorts &
@@ -32,6 +32,7 @@ export type RuntimeGraphDeltaApplication = {
      * snapshot, preventing bootstrap callers from reaching device graph writes.
      */
     initializeTrackStripFromSnapshot(input: unknown): RuntimeGraphDeltaResult;
+    initializeRetiredCrumbsFromSnapshot(input: unknown, token: symbol): RetiredCrumbsInitializationResult;
     /** Lets a withheld device type warn again, once, in the next project. */
     forgetWithheldDeviceNotices(): void;
 };
@@ -69,9 +70,21 @@ export function createRuntimeGraphDeltaApplication(
         return stripInitialization.apply(compilation.delta);
     }
 
+    function initializeRetiredCrumbsFromSnapshot(input: unknown, token: symbol): RetiredCrumbsInitializationResult {
+        const compilation = compileRuntimeGraphDelta(input);
+        if (compilation.status === 'invalid') {
+            return rejectRuntimeGraphDelta(compilation.reason);
+        }
+        if (compilation.delta.command !== 'initialize-track-strip') {
+            return rejectRuntimeGraphDelta('Runtime strip initialization requires an initialization snapshot');
+        }
+        return stripInitialization.rehydrateRetiredCrumbs(compilation.delta, token);
+    }
+
     return {
         apply,
         initializeTrackStripFromSnapshot,
+        initializeRetiredCrumbsFromSnapshot,
         forgetWithheldDeviceNotices: stripInitialization.forgetWithheldDeviceNotices,
     };
 }

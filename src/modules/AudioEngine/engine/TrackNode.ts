@@ -7,6 +7,7 @@ import { SIDECHAIN_COMPRESSOR_WORKLET_OPTIONS } from '../models/BuiltinDeviceRun
 import { projectPersistentRuntimeDevices } from '../services/matchesRuntimeDeviceChainTopology';
 
 import { getAudioDeviceRuntimeSink } from './audioDeviceRuntimeSink';
+import { isCrumbsDevice } from './CrumbsNode';
 import { createHostedPluginControls, type HostedPluginControls } from './hostedPluginControls';
 import {
     captureGrinderPresetReceipts,
@@ -216,6 +217,7 @@ export class TrackNode {
     private _rebuildScheduled = false;
     private readonly _deviceReadinessTokens = new Map<string, DeviceReadinessToken>();
     private readonly _pendingGraphReadinessTokens = new Set<DeviceReadinessToken>();
+    private readonly _retiredCrumbs = new WeakMap<BuiltinDeviceNode, symbol>();
     private _disposed = false;
     private _outputDestination: AudioNode | null = null;
     private readonly _failedDeviceLoads = new Set<string>();
@@ -1087,6 +1089,20 @@ export class TrackNode {
         this.disconnectDeviceNode(device);
     }
 
+    /** Crumbs retirement must disconnect even when the carrier's disposer throws. */
+    private retireCrumbsCarrier(device: BuiltinDeviceNode): void {
+        runAllEffects([
+            () => {
+                if (device.controller?.destroy) {
+                    device.controller.destroy();
+                } else {
+                    device.dispose?.();
+                }
+            },
+            () => this.disconnectDeviceNode(device),
+        ]);
+    }
+
     private failDeviceConstruction(
         readinessToken: DeviceReadinessToken,
         error: unknown,
@@ -1270,6 +1286,13 @@ export class TrackNode {
                         signal: pendingLoad.abortController.signal,
                         onLoaded: (finalDn) => this.completePendingDeviceLoad(deviceId, pendingLoad, finalDn),
                         onContentLoadSettled: (outcome) => {
+                            if (
+                                isCrumbsDevice(deviceType) &&
+                                (this._deviceReadinessTokens.get(deviceId) !== readinessToken ||
+                                    pendingLoad.abortController.signal.aborted)
+                            ) {
+                                return;
+                            }
                             if (outcome === 'failed') {
                                 this._failedDeviceLoads.add(deviceId);
                             }
@@ -1360,6 +1383,188 @@ export class TrackNode {
             throw error;
         }
         return true;
+    }
+
+    /** Silence and retire only Crumbs carriers while retaining their ordered slots. */
+    public retireCrumbsWorklets(token: symbol): { found: boolean; changed: boolean } {
+        if (this._disposed) {
+            return { found: false, changed: false };
+        }
+        let found = false;
+        let changed = false;
+        const effects: Array<() => void> = [];
+        for (let index = 0; index < this.strip.deviceNodes.length; index++) {
+            const device = this.strip.deviceNodes[index];
+            if (!device || !isCrumbsDevice(device.type)) {
+                continue;
+            }
+            found = true;
+            if (this._retiredCrumbs.has(device)) {
+                this._retiredCrumbs.set(device, token);
+                continue;
+            }
+            try {
+                const silent = this.deps.context.createGain();
+                silent.gain.value = 0;
+                const placeholder: BuiltinDeviceNode = {
+                    deviceId: device.deviceId,
+                    type: device.type,
+                    nodes: [silent],
+                    inputNode: silent,
+                    outputNode: silent,
+                    isGenerator: true,
+                    bypassed: device.bypassed,
+                    parameterIds: device.parameterIds,
+                    externalInstanceId: device.externalInstanceId,
+                };
+                this.strip.deviceNodes[index] = placeholder;
+                this._retiredCrumbs.set(placeholder, token);
+            } catch (error) {
+                // With no safe replacement, remove the slot before disposal so a
+                // later graph rebuild cannot reconnect the outgoing generator.
+                this.strip.deviceNodes.splice(index, 1);
+                index--;
+                effects.push(() => {
+                    throw error;
+                });
+            }
+            changed = true;
+            if (device.controller) {
+                device.controller.ready = false;
+            }
+            if (device.crumbsControls) {
+                device.crumbsControls.ready = false;
+            }
+            const readiness = this._deviceReadinessTokens.get(device.deviceId);
+            this._deviceReadinessTokens.delete(device.deviceId);
+            if (readiness) {
+                this._pendingGraphReadinessTokens.delete(readiness);
+                effects.push(() => this.deps.readinessDiagnostics.removeDevice(readiness));
+            }
+            const pending = this._pendingDeviceLoads.get(device.deviceId);
+            this._failedDeviceLoads.delete(device.deviceId);
+            if (pending) {
+                effects.push(() =>
+                    this.invalidatePendingDeviceLoad({
+                        deviceId: device.deviceId,
+                        expectedPendingLoad: pending,
+                        abortPublished: true,
+                    })
+                );
+            }
+            effects.push(() => this.retireCrumbsCarrier(device));
+        }
+        if (changed) {
+            effects.push(() => this.rebuildChain());
+        }
+        try {
+            runAllEffects(effects);
+        } catch (error) {
+            throw new RuntimeGraphMutationFailure(
+                Object.freeze({
+                    application: 'needs-reconcile',
+                    reason: 'Crumbs retirement changed the graph before teardown failed',
+                }),
+                error
+            );
+        }
+        return { found, changed };
+    }
+
+    /** Replace only slots retired by this root, compensating the whole track on failure. */
+    public rehydrateRetiredCrumbsWorklets(token: symbol): string[] {
+        if (this._disposed) {
+            return [];
+        }
+        const slots = this.strip.deviceNodes.filter((device) => this._retiredCrumbs.get(device) === token);
+        const replaced: Array<{ slot: BuiltinDeviceNode; node: BuiltinDeviceNode }> = [];
+        try {
+            for (const slot of slots) {
+                const index = this.strip.deviceNodes.indexOf(slot);
+                if (index < 0 || this._retiredCrumbs.get(slot) !== token) {
+                    throw new Error('Retired Crumbs slot changed');
+                }
+                const preceding = this.strip.deviceNodes.slice(0, index).map((device) => device.deviceId);
+                this.strip.deviceNodes.splice(index, 1);
+                try {
+                    if (
+                        !this.addDevice(slot.deviceId, slot.type, slot.externalInstanceId, preceding, slot.parameterIds)
+                    ) {
+                        throw new Error('Crumbs re-add was refused');
+                    }
+                } catch (error) {
+                    if (this.strip.deviceNodes.some((device) => device.deviceId === slot.deviceId)) {
+                        throw new RuntimeGraphMutationFailure(
+                            Object.freeze({
+                                application: 'needs-reconcile',
+                                reason: 'Crumbs re-add left a device in the retired slot',
+                            }),
+                            error
+                        );
+                    }
+                    this.strip.deviceNodes.splice(index, 0, slot);
+                    throw error;
+                }
+                const node = this.strip.deviceNodes.find((device) => device.deviceId === slot.deviceId);
+                if (!node) {
+                    throw new RuntimeGraphMutationFailure(
+                        Object.freeze({ application: 'needs-reconcile', reason: 'Crumbs re-add lost its new slot' }),
+                        new Error('Missing new device')
+                    );
+                }
+                replaced.push({ slot, node });
+            }
+        } catch (error) {
+            const rollbackEffects: Array<() => void> = [];
+            for (const { slot, node } of replaced.reverse()) {
+                const index = this.strip.deviceNodes.indexOf(node);
+                if (index < 0) {
+                    rollbackEffects.push(() => {
+                        throw new Error('New Crumbs slot changed during compensation');
+                    });
+                    rollbackEffects.push(() => this.retireCrumbsCarrier(node));
+                    continue;
+                }
+                this.strip.deviceNodes[index] = slot;
+                const readiness = this._deviceReadinessTokens.get(node.deviceId);
+                const pending = this._pendingDeviceLoads.get(node.deviceId);
+                this._deviceReadinessTokens.delete(node.deviceId);
+                this._failedDeviceLoads.delete(node.deviceId);
+                if (readiness) {
+                    this._pendingGraphReadinessTokens.delete(readiness);
+                    rollbackEffects.push(() => this.deps.readinessDiagnostics.removeDevice(readiness));
+                }
+                if (pending) {
+                    rollbackEffects.push(() =>
+                        this.invalidatePendingDeviceLoad({
+                            deviceId: node.deviceId,
+                            expectedPendingLoad: pending,
+                            abortPublished: true,
+                        })
+                    );
+                }
+                rollbackEffects.push(() => this.retireCrumbsCarrier(node));
+            }
+            rollbackEffects.push(() => this.rebuildChain());
+            try {
+                runAllEffects(rollbackEffects);
+            } catch (rollbackError) {
+                throw new RuntimeGraphMutationFailure(
+                    Object.freeze({ application: 'needs-reconcile', reason: 'Crumbs rehydration compensation failed' }),
+                    error,
+                    rollbackError
+                );
+            }
+            if (error instanceof RuntimeGraphMutationFailure) {
+                throw error;
+            }
+            throw new RuntimeGraphMutationRejected('Crumbs re-add was rolled back', error);
+        }
+        for (const { slot } of replaced) {
+            this._retiredCrumbs.delete(slot);
+            this.disconnectDeviceNode(slot);
+        }
+        return replaced.map(({ slot }) => slot.deviceId);
     }
 
     /** Removes a device that has left the project, and announces that it left. */

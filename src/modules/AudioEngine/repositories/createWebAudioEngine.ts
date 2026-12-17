@@ -175,11 +175,15 @@ export function composeWebAudioEngine(
     });
     const { trackNodes, busNodes } = strips;
 
+    let crumbsRootToken: symbol | null = null;
+
     const runtimeGraphDeltas = createRuntimeGraphDeltaApplication({
         readRevision: () => runtimeGraph.current(),
         readProjectRevisionValidator: () => runtimeGraph.projectRevisionValidator(),
         readTopologyValidator: () => runtimeGraph.topologyValidator(),
         mutateRuntimeGraph: runtimeGraph.mutate,
+        recordRuntimeGraphMutation: runtimeGraph.recordMutation,
+        isCurrentCrumbsRetirement: (token) => crumbsRootToken === token,
         isFallback,
         readTrackNode: (trackId) => trackNodes.get(trackId),
         readToasterPadBinding: (trackId) => toasterPads.routes.get(trackId),
@@ -232,6 +236,7 @@ export function composeWebAudioEngine(
     }
 
     function resetProjectGraph(): void {
+        crumbsRootToken = null;
         runtimeGraphDeltas.forgetWithheldDeviceNotices();
         // The carried set names tracks of the project being torn down; a strip
         // ensured for the next one must not inherit a closed gate from it.
@@ -383,6 +388,39 @@ export function composeWebAudioEngine(
         setUseCaseDeviceCollaborators: deviceCollaborators.setUseCaseCollaborators,
         applyRuntimeGraphDelta: (input) => runtimeGraphDeltas.apply(input),
         initializeTrackStripFromSnapshot: (input) => runtimeGraphDeltas.initializeTrackStripFromSnapshot(input),
+        retireCrumbsWorkletsForRootReplacement: () => {
+            const token = Symbol('crumbs root');
+            crumbsRootToken = token;
+            const trackIds: string[] = [];
+            const diagnostics: string[] = [];
+            runtimeGraph.mutate(() => {
+                let changed = false;
+                for (const [trackId, node] of trackNodes) {
+                    if (crumbsRootToken !== token) {
+                        break;
+                    }
+                    try {
+                        const result = node.retireCrumbsWorklets(token);
+                        if (result.found) {
+                            trackIds.push(trackId);
+                        }
+                        changed ||= result.changed;
+                    } catch (error) {
+                        trackIds.push(trackId);
+                        changed = true;
+                        diagnostics.push(`Track ${trackId}: ${String(error)}`);
+                    }
+                }
+                return { value: undefined, changed };
+            });
+            return { token, trackIds, diagnostics };
+        },
+        initializeRetiredCrumbsFromSnapshot: (input, token) => {
+            if (crumbsRootToken !== token) {
+                return { acceptance: 'rejected', application: 'not-applied', reason: 'Stale Crumbs root token' };
+            }
+            return runtimeGraphDeltas.initializeRetiredCrumbsFromSnapshot(input, token);
+        },
 
         ensureTrackStrip: strips.ensureTrackStrip,
         removeTrackStrip: strips.removeTrackStrip,

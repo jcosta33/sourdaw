@@ -22,6 +22,13 @@ const mocks = vi.hoisted(() => ({
         correlation: { appRevision: 0, projectRevision: 'project-revision-1' },
         runtimeRevision: 1,
     })),
+    initializeRetiredCrumbsFromSnapshot: vi.fn(() => ({
+        acceptance: 'accepted' as const,
+        application: 'applied' as const,
+        correlation: { appRevision: 0, projectRevision: 'project-revision-1' },
+        runtimeRevision: 1,
+        deviceIds: ['retired'],
+    })),
     ensureTrackStrip: vi.fn(),
     setTrackOutput: vi.fn(),
     setTrackGain: vi.fn(),
@@ -66,6 +73,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getSidechainTargetCapability: actual.getSidechainTargetCapability,
         getRuntimeGraphRevision: mocks.getRuntimeGraphRevision,
         initializeTrackStripFromSnapshot: mocks.initializeTrackStripFromSnapshot,
+        initializeRetiredCrumbsFromSnapshot: mocks.initializeRetiredCrumbsFromSnapshot,
         ensureTrackStrip: mocks.ensureTrackStrip,
         setTrackOutput: mocks.setTrackOutput,
         setTrackGain: mocks.setTrackGain,
@@ -280,6 +288,26 @@ describe('projectTrackToLiveStrip', () => {
             mocks.wireSidechainRoutes,
         ].map((call) => call.mock.invocationCallOrder[0]);
         expect(replayOrder).toEqual([...replayOrder].sort((left, right) => (left ?? 0) - (right ?? 0)));
+    });
+
+    it('replays controls only for the Crumbs slots admitted for this root', () => {
+        const track = createTrack({ id: 'audio-1', name: 'Audio', kind: 'audio' });
+        track.devices = [
+            {
+                id: 'retired',
+                name: 'Retired',
+                type: 'builtin-crumbs',
+                bypassed: true,
+                parameterValues: { attack: 0.2 },
+            },
+            { id: 'live', name: 'Live', type: 'builtin-crumbs', bypassed: false, parameterValues: { attack: 0.5 } },
+        ];
+        trackStore.set({ tracks: [track], selectedTrackId: null });
+        projectTrackToLiveStrip({ mode: 'retired-crumbs', trackId: track.id, token: Symbol('root') });
+        expect(mocks.updateDeviceParam.mock.calls).toEqual([[track.id, 'retired', 'attack', 0.2]]);
+        expect(mocks.updateDeviceBypass.mock.calls).toEqual([[track.id, 'retired', true]]);
+        expect(mocks.setTrackGain).not.toHaveBeenCalled();
+        expect(mocks.wireSidechainRoutes).not.toHaveBeenCalled();
     });
 
     it('projects only the current device controls without rebuilding or changing the strip', () => {
