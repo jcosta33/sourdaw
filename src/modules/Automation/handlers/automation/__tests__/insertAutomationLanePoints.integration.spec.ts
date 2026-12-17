@@ -387,13 +387,13 @@ describe('local automation lane insertion', () => {
     });
 
     it.each([
-        ['grinder', 'channel', 'grinder-1:channel'],
-        ['grinder', 'engineMode', 'grinder-1:engineMode'],
-        ['crust', 'truePeak', 'crust-1:truePeak'],
-        ['crust', 'truePeak', 'truePeak'],
+        ['grinder', 'grinder-1:channel'],
+        ['grinder', 'grinder-1:engineMode'],
+        ['crust', 'crust-1:truePeak'],
+        ['crust', 'truePeak'],
     ] as const)(
         'refuses new %s %s points and strokes without changing a saved lane, while Gain remains editable',
-        async (deviceType, parameterId, parameterTargetId) => {
+        async (deviceType, parameterTargetId) => {
             const deviceId = `${deviceType}-1`;
             const oldPoints: AutomationPoint[] = [
                 { id: 'saved-start', beat: 0, value: 0, curve: 'step', tension: 0 },
