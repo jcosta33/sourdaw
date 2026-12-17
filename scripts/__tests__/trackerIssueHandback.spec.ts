@@ -21,7 +21,7 @@ function firstBoard(state: HandbackState) {
 
 const request = { issue: 1, pullRequest: 2, claim: 'token', disposition: 'ready' } as const;
 function fixture() {
-    let state: HandbackState = {
+    const state: HandbackState = {
         open: true,
         statusLabels: ['status:active'],
         events: [

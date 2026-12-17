@@ -159,14 +159,30 @@ export function assertNoHandbackSuccessor(
             return fail('handback repository malformed');
         }
         const query =
-            'query($owner:String!,$name:String!){repository(owner:$owner,name:$name){pullRequests(states:OPEN){totalCount}}}';
+            'query($owner:String!,$name:String!,$issue:Int!){repository(owner:$owner,name:$name){pullRequests(states:OPEN){totalCount} issue(number:$issue){closedByPullRequestsReferences(first:1,includeClosedPrs:false){totalCount} linkedBranches(first:1){totalCount}}}}';
         const envelope = row(
             parseGraphqlResponse(
-                gh(['api', 'graphql', '-f', `query=${query}`, '-f', `owner=${owner}`, '-f', `name=${name}`]),
+                gh([
+                    'api',
+                    'graphql',
+                    '-f',
+                    `query=${query}`,
+                    '-f',
+                    `owner=${owner}`,
+                    '-f',
+                    `name=${name}`,
+                    '-F',
+                    `issue=${request.issue}`,
+                ]),
                 'handback open PR count'
             )
         );
-        const count = row(row(row(envelope.data).repository).pullRequests).totalCount;
+        const repository = row(row(envelope.data).repository);
+        const issue = row(repository.issue);
+        if (row(issue.closedByPullRequestsReferences).totalCount !== 0 || row(issue.linkedBranches).totalCount !== 0) {
+            return fail('handback issue has native successor links or incomplete link inventory');
+        }
+        const count = row(repository.pullRequests).totalCount;
         const result = paged(gh, `repos/${REQUIRED_REPOSITORY}/pulls?state=open&per_page=100`);
         if (!Number.isSafeInteger(count) || count !== result.length) {
             return fail('handback open PR inventory incomplete');

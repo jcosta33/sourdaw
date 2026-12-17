@@ -49,10 +49,20 @@ function deliveryGh(args: string[]): string {
     }
     throw new Error(`unexpected endpoint ${endpoint}`);
 }
-function openGh(pulls: unknown, count: number) {
+function openGh(pulls: unknown, count: number, linkedPrs: unknown = 0, linkedBranches: unknown = 0) {
     return (args: string[]) =>
         args.includes('graphql')
-            ? JSON.stringify({ data: { repository: { pullRequests: { totalCount: count } } } })
+            ? JSON.stringify({
+                  data: {
+                      repository: {
+                          pullRequests: { totalCount: count },
+                          issue: {
+                              closedByPullRequestsReferences: { totalCount: linkedPrs },
+                              linkedBranches: { totalCount: linkedBranches },
+                          },
+                      },
+                  },
+              })
             : JSON.stringify(pulls);
 }
 describe('handback admission', () => {
@@ -87,7 +97,17 @@ describe('handback admission', () => {
         let reads = 0;
         const gh = (args: string[]) => {
             if (args.includes('graphql')) {
-                return JSON.stringify({ data: { repository: { pullRequests: { totalCount: 1 } } } });
+                return JSON.stringify({
+                    data: {
+                        repository: {
+                            pullRequests: { totalCount: 1 },
+                            issue: {
+                                closedByPullRequestsReferences: { totalCount: 0 },
+                                linkedBranches: { totalCount: 0 },
+                            },
+                        },
+                    },
+                });
             }
             reads++;
             return JSON.stringify([[{ number: 9, head: { ref: 'fix/other' }, body: null, reactions: reads }]]);
@@ -102,6 +122,23 @@ describe('handback admission', () => {
         expect(() => assertNoHandbackSuccessor(request, proof, openGh([[item, item]], 2), () => inventory())).toThrow(
             /malformed/
         );
+    });
+    it('refuses native successor links even when the open PR has a neutral branch and body', () => {
+        const pulls = [[{ number: 9, head: { ref: 'fix/other' }, body: null }]];
+        expect(() => assertNoHandbackSuccessor(request, proof, openGh(pulls, 1, 1), () => inventory())).toThrow(
+            /successor links/
+        );
+    });
+    it.each([
+        [0, 1],
+        [null, 0],
+        [0, null],
+        ['0', 0],
+        [0, '0'],
+    ])('refuses native link counts %s, %s', (prs, branches) => {
+        expect(() =>
+            assertNoHandbackSuccessor(request, proof, openGh([[]], 0, prs, branches), () => inventory())
+        ).toThrow(/successor links/);
     });
     it('refuses a successor worktree', () => {
         expect(() =>
