@@ -1,4 +1,4 @@
-import { namesObject } from './namesProtectionObject';
+import { namesObject, ROLE_FAMILY_NAME } from './namesProtectionObject';
 import { protectionSlots, type Range } from './readProtectionSlots';
 import { refinementProtectionForms } from './refinementProtectionForms';
 
@@ -94,12 +94,33 @@ const CLAUSE_BOUNDARY = /[;:\n]|[.!?](?=\s|$)|,(?!\s*(?:and|or|then|plus|as\s+we
 const ENDS_IN_LIST_JOINER = /(?:\b(?:and|or|then|plus|as\s+well\s+as|along\s+with)|[,&])\s*$/iu;
 const FIRST_WORD = /^\s*(\p{L}+)/u;
 
+const LEAD_WORD = /\p{L}+/gu;
+const THEN_WORD = /^then$/iu;
+
+/**
+ * Whether `lead` is an ordinary instruction whose own objects the stay slot's first member follows: a non-causative
+ * first verb and no list start inside it. The slot reader skips a member only after a `then` joiner or a causative
+ * verb, so a `then` or any causative word in the lead ("lower Guitar 2 dB but Keys then Bass stay locked", "lower
+ * Guitar 2 dB and let Keys then Bass stay locked") marks a skipped named member. A role family word is no exemption
+ * either: a family cannot be counted as the instruction's single object ("lower the guitars but the Keys then the
+ * drums stay locked").
+ */
+function isOrdinaryInstruction(lead: string): boolean {
+    const verb = FIRST_WORD.exec(lead)?.[1] ?? '';
+    if (CAUSATIVE_VERB.test(verb) || !protectionSlots.statesAction(lead)) {
+        return false;
+    }
+    const words = lead.match(LEAD_WORD) ?? [];
+    return !ROLE_FAMILY_NAME.test(lead) && !words.some((word) => THEN_WORD.test(word) || CAUSATIVE_VERB.test(word));
+}
+
 /**
  * Whether a stay slot's subject list starts mid-list: the slot reader starts it after a `then` joiner or a causative
  * verb, so a member named earlier in the clause ("Keys then Bass stay locked", "let the drums and the Keys stay
  * locked") is left out while the held closer counts as read. That is so when the text from the clause start up to the
- * first member that read something names a protection object and ends in a list joiner, unless it is an instruction
- * with a non-causative verb ("lower Vocals 3 dB and Bass stays locked"), whose object is the instruction's own.
+ * first member that read something names a protection object and ends in a list joiner, unless it is an ordinary
+ * instruction with a non-causative verb and no `then`, causative or role family word ("lower Vocals 3 dB and Bass
+ * stays locked"), whose object is the instruction's own.
  */
 function startsMidList(masked: string, slot: { lead: unknown; start: number }, memberStart: number): boolean {
     if (slot.lead !== null) {
@@ -111,8 +132,7 @@ function startsMidList(masked: string, slot: { lead: unknown; start: number }, m
     if (!ENDS_IN_LIST_JOINER.test(lead) || !namesObject(masked, clauseStart, memberStart)) {
         return false;
     }
-    const verb = FIRST_WORD.exec(lead)?.[1] ?? '';
-    return CAUSATIVE_VERB.test(verb) || !protectionSlots.statesAction(lead);
+    return !isOrdinaryInstruction(lead);
 }
 
 export const heldCloserConsumption = {

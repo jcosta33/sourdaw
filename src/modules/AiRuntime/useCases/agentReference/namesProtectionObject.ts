@@ -14,7 +14,7 @@ function escapeForPattern(text: string): string {
  * (`readRoleFamilyWords`, `PHRASED_ROLES`). The match is lexical: a stretch naming a family names a protection object
  * whether or not a track resolves, since over-refusing a held word is the accepted fail-safe.
  */
-const ROLE_FAMILY_NAME = new RegExp(
+export const ROLE_FAMILY_NAME = new RegExp(
     String.raw`\b(?:${[
         ...SEMANTIC_COMMAND_LIST_ROLE_FAMILIES.flatMap(readRoleFamilyWords).map(escapeForPattern),
         ...PHRASED_ROLES.map((role) => `${escapeForPattern(role)}s?`),

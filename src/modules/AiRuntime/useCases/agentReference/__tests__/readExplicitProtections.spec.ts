@@ -2157,6 +2157,33 @@ describe('readExplicitProtections', () => {
                 expect(read.unresolved).toEqual([]);
             });
 
+            // An instruction exempts its stay clause only when its lead shows no list start: the slot reader skips a
+            // member after `then` or a causative verb, which leaves a named track unread.
+            it.each([
+                ['lower Guitar 2 dB but Keys then Bass stay locked', ['stay locked']],
+                ['lower Guitar 2 dB while Keys then Bass stay locked', ['stay locked']],
+                ['lower Guitar 2 dB and let Keys then Bass stay locked', ['stay locked']],
+                ['raise Guitar and make Keys then Bass stay locked', ['stay locked']],
+                ['lower Guitar 2 dB - Keys then Bass stay locked', ['stay locked']],
+                ['lower Guitar 2 dB (Keys then Bass stay locked)', ['stay locked']],
+                ['lower Guitar 2 dB but Keys and Drums then Bass stay locked', ['stay locked']],
+                ['raise Drums while Keys then Bass and Vocals stay frozen', ['stay frozen']],
+                ['raise Drums but the guitars then Keys remain as they were', ['remain as they were']],
+            ])('refuses "%s" because its instruction lead shows a list start', (prompt, clauses) => {
+                const read = readExplicitProtections(prompt, context);
+
+                expect(read.unreadHeldClauses).toEqual(clauses);
+                expect(read.unresolved).toEqual([]);
+            });
+
+            // Fail-safe: the causative word in the lead makes the whole list the stay verb's subject, so the clause is
+            // refused though its only named track is read. An ordinary request refused is the accepted fail-safe.
+            it('refuses "make the guitar quieter and Bass stays locked" as a documented over-refusal', () => {
+                const read = readExplicitProtections('make the guitar quieter and Bass stays locked', context);
+
+                expect(read.unreadHeldClauses).toEqual(['stays locked']);
+            });
+
             it.each([
                 ['lower Vocals 3 dB and Bass stays locked', [bass.id]],
                 // The comma is a member separator, so the Guitar is read as a member beside Bass, as it was.
@@ -2173,6 +2200,14 @@ describe('readExplicitProtections', () => {
 
             it('leaves the non-held "Keys then Bass stay unchanged" as it was read', () => {
                 const read = readExplicitProtections('Keys then Bass stay unchanged', context);
+
+                expect(read.protectedTrackIds).toEqual([bass.id]);
+                expect(read.unreadHeldClauses).toEqual([]);
+            });
+
+            // Known parity hole with main: a non-held closer drops Keys silently, as it always did.
+            it('leaves the non-held "lower Guitar 2 dB but Keys then Bass stay unchanged" as it was read', () => {
+                const read = readExplicitProtections('lower Guitar 2 dB but Keys then Bass stay unchanged', context);
 
                 expect(read.protectedTrackIds).toEqual([bass.id]);
                 expect(read.unreadHeldClauses).toEqual([]);
