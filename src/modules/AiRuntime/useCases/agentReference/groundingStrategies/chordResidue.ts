@@ -3,7 +3,6 @@ import { getRetractionCues } from './getRetractionCues';
 import { hasBareRootPosition } from './hasBareRootPosition';
 import { hasChordVocabulary } from './hasChordVocabulary';
 import { hasMaskedQuotation } from './hasMaskedQuotation';
-import { hasUnlabelledQuotation } from './hasUnlabelledQuotation';
 import { isOwnedByOtherCommand } from './isOwnedByOtherCommand';
 import { splitChordSegments } from './splitChordSegments';
 
@@ -96,7 +95,7 @@ export function readChordTalkOutside(
     if (getRetractionCues(rest.toLowerCase()).length > 0) {
         return CHORD_WITHDRAWN_REASON;
     }
-    if (spans.some((span) => hasUnlabelledQuotation(masked.slice(span.start, span.end)))) {
+    if (spans.some((span) => hasMaskedQuotation(masked.slice(span.start, span.end)))) {
         return CHORD_OUTSIDE_REASON;
     }
     if (spans.length === 0) {

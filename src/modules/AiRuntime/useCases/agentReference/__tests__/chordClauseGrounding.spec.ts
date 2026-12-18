@@ -172,12 +172,6 @@ describe('a chord add is read from its own clause', () => {
                 prompt: 'add a chord at beat 8, C major, two beats long',
             },
             {
-                label: 'a root named only inside a quoted label',
-                argument: 'root',
-                args: { beat: 8, root: 0, quality: 'minor' },
-                prompt: 'add a chord at beat 8, minor, on "Keys C"',
-            },
-            {
                 label: 'the first of two chords asked as one call',
                 argument: 'root',
                 args: { beat: 8, root: 0, quality: 'minor' },
@@ -227,6 +221,14 @@ describe('a chord add is read from its own clause', () => {
             },
         ])('$label', ({ argument, args, prompt }) => {
             expect(observe([args], prompt)).toMatchObject(refusedAt(argument));
+        });
+
+        it('refuses a root named only inside a quoted label as an unread clause', () => {
+            const args = { beat: 8, root: 0, quality: 'minor' };
+
+            expect(observe([args], 'add a chord at beat 8, minor, on "Keys C"')).toMatchObject(
+                refusedWith(OUTSIDE, [args])
+            );
         });
 
         it('refuses a length in bars where the meter is not one over the chord', () => {
@@ -1347,6 +1349,7 @@ describe('round 7: a segment outside the chord is owned only by a call the batch
                 prompt: 'Add a C major chord at bar 1 and please "also add D minor at bar 3"',
             },
             { id: 'R6', prompt: 'Add a C major chord at bar 1 "then D minor at bar 3"' },
+            { id: 'R6b', prompt: 'Add a C major chord at bar 1 for "then D minor at bar 3"' },
         ])('$id refuses a chord whose clause holds a masked quotation: $prompt', ({ prompt }) => {
             const result = groundWith([call(cAtBar1)], prompt);
 
