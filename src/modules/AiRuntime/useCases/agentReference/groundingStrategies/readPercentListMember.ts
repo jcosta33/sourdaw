@@ -2,9 +2,10 @@ import { type ProjectContext } from '../../../models/ProjectContext';
 
 import { getNamedReferenceSpans } from './getNamedReferenceSpans';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
+import { PERCENT_FIGURE_SOURCE } from './percentFigureSource';
 import { type PromptClause } from './promptScope';
 
-const FIGURE = String.raw`(?:\d+(?:\.\d+)?|\.\d+)\s*%`;
+const FIGURE = PERCENT_FIGURE_SOURCE;
 const REFERENCE = `${PROJECT_REFERENCE_MASK_GLYPH}+`;
 
 /** "N% on|for [the] <Track> [track]": a member that states its figure before the track it levels. */

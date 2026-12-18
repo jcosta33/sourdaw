@@ -1,7 +1,11 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
 
 import { isFigureFirstPercentMember } from './isFigureFirstPercentMember';
+import { PERCENT_FIGURE_SOURCE } from './percentFigureSource';
 import { type ActionPromptScope, type PromptClause } from './promptScope';
+
+// Not global: a global pattern keeps its position between tests.
+const PERCENT_FIGURE = new RegExp(PERCENT_FIGURE_SOURCE, 'u');
 
 /**
  * Whether a figure-first member ("60% on Drums") continues the percent level the scope before it states onto its
@@ -13,6 +17,8 @@ export function continuesPurePercentList(
     context: ProjectContext
 ): boolean {
     return (
-        previousScope !== undefined && /\d%/u.test(previousScope.masked) && isFigureFirstPercentMember(clause, context)
+        previousScope !== undefined &&
+        PERCENT_FIGURE.test(previousScope.masked) &&
+        isFigureFirstPercentMember(clause, context)
     );
 }

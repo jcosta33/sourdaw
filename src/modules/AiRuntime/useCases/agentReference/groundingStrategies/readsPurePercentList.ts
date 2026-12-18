@@ -4,10 +4,11 @@ import { refinementCourtesy } from '../refinementCourtesy';
 import { getNamedReferenceSpans } from './getNamedReferenceSpans';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { normalizePromptText } from './normalizePromptText';
+import { PERCENT_FIGURE_SOURCE } from './percentFigureSource';
 import { type PromptClause } from './promptScope';
 import { readPercentListMember } from './readPercentListMember';
 
-const PERCENT_FIGURE = /(?:\d+(?:\.\d+)?|\.\d+)\s*%/gu;
+const PERCENT_FIGURE = new RegExp(PERCENT_FIGURE_SOURCE, 'gu');
 
 function isStrictCourtesy(clause: PromptClause): boolean {
     return (

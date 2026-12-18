@@ -2471,6 +2471,11 @@ describe('a pure percent list states one figure per track', () => {
             gains: [0.75, 0.6, 0.5],
         },
         {
+            prompt: 'set the volume to 75 % on Vocals, 60 % on Drums',
+            tracks: [vocals, drums],
+            gains: [0.75, 0.6],
+        },
+        {
             prompt: 'set the volume to 75% on Vocals, please, 60% on Drums',
             tracks: [vocals, drums],
             gains: [0.75, 0.6],
