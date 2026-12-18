@@ -1238,6 +1238,27 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 ]);
             });
 
+            // Only a percent list is withdrawn before an unread track clause; a decibel list is read as on main,
+            // so its two stated levels ground whatever follows.
+            it.each([
+                [
+                    'set Vocals to -6 dB, Drums to -3 dB and Bass please',
+                    { vocals: { gainDb: -6 }, drums: { gainDb: -3 } },
+                ],
+                [
+                    'turn Vocals down 3 dB and Drums down 2 dB and Bass',
+                    { vocals: { deltaDb: -3 }, drums: { deltaDb: -2 } },
+                ],
+            ])('leaves the decibel list "%s" grounded', (prompt, values) => {
+                const result = bridge([gainCall(vocals.id, values.vocals), gainCall(drums.id, values.drums)], prompt);
+
+                expect(result.rejections).toEqual([]);
+                expect(result.actions).toEqual([
+                    gainAction(vocals.id, values.vocals),
+                    gainAction(drums.id, values.drums),
+                ]);
+            });
+
             it('still grounds each track its figure when a courtesy tail ends the list', () => {
                 const result = bridge(
                     [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
