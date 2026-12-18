@@ -1212,6 +1212,37 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(yeastSlotSnapshot()).toEqual(slotBefore);
     });
 
+    it('refuses a legacy restore naming no device while the only project rack already holds the processor', async () => {
+        trackStore.set({ tracks: [createYeastTrack(TRACK_B, DEVICE_B)], selectedTrackId: TRACK_B, ghostClips: [] });
+        setActiveYeastDevice(DEVICE_B);
+        await addArpeggiator();
+        flushAutomergeStorageWrites();
+        // A peer re-added the processor, identical to the one the entry would restore, so the replay has nothing to
+        // restore and must not be taken for an already-satisfied step.
+        const present = processorOnB(PROCESSOR_ID);
+        const legacyEntryId = replaceHistoryWithLegacyEntry(legacyRestoreAction(present), legacyRemoveAction(present));
+
+        await expectLegacyUndoRefused(legacyEntryId);
+
+        expect(processorOnB(PROCESSOR_ID)).toEqual(present);
+    });
+
+    it('refuses a legacy remove naming no device once the only project rack lost the processor', async () => {
+        trackStore.set({ tracks: [createYeastTrack(TRACK_B, DEVICE_B)], selectedTrackId: TRACK_B, ghostClips: [] });
+        setActiveYeastDevice(DEVICE_B);
+        await addArpeggiator();
+        flushAutomergeStorageWrites();
+        const removed = processorOnB(PROCESSOR_ID);
+        await executeAppAction(removeArpeggiatorOnB(removed));
+        flushAutomergeStorageWrites();
+        // The entry's inverse removes a processor the only rack no longer holds, which is not a step already done.
+        const legacyEntryId = replaceHistoryWithLegacyEntry(legacyRemoveAction(removed), legacyRestoreAction(removed));
+
+        await expectLegacyUndoRefused(legacyEntryId);
+
+        expect(readYeastRack(DEVICE_B).processors.some((entry) => entry.id === PROCESSOR_ID)).toBe(false);
+    });
+
     it("replays a legacy param edit onto the one device's rack while only the parked legacy rack is stored", async () => {
         trackStore.set({ tracks: [createYeastTrack(TRACK_B, DEVICE_B)], selectedTrackId: TRACK_B, ghostClips: [] });
         setActiveYeastDevice(DEVICE_B);
@@ -1303,6 +1334,32 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
 
         expect(yeastSlotSnapshot()).toEqual(slotBefore);
         expect(undoHistoryStore.value?.past).toEqual(pastBefore);
+    });
+
+    it('stores both named edits to non-active rack B when one batch makes them on different processors', async () => {
+        await seedRackBThenActivateA();
+
+        await executeAppActionBatch(
+            [
+                setParamOnB('rate_denom', EDITED_RATE),
+                {
+                    type: 'setYeastProcessorBypass',
+                    payload: {
+                        processorId: SECOND_PROCESSOR_ID,
+                        bypassed: true,
+                        expectedBypassed: false,
+                        deviceId: DEVICE_B,
+                    },
+                },
+            ],
+            { source: 'prompt', requireCompensation: true, groupId: 'two-edits-on-b', groupLabel: 'Two edits on B' }
+        );
+        flushAutomergeStorageWrites();
+
+        const storedB = readStoredProcessors(yeastSlotSnapshot() as StoredYeastSlot, DEVICE_B);
+        expect((storedB[SECOND_PROCESSOR_ID] as { value: { bypassed: boolean } }).value.bypassed).toBe(true);
+        expect(rateOnB()).toBe(EDITED_RATE);
+        expect(processorOnB(SECOND_PROCESSOR_ID).bypassed).toBe(true);
     });
 
     it('keeps a processor a peer adds to rack B while a batch holds a pending write to rack B across an await', async () => {

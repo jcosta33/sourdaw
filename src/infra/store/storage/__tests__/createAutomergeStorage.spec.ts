@@ -522,6 +522,31 @@ describe('createAutomergeStorage', () => {
         next.release();
     });
 
+    it('records a preview clear as a clear operation in that preview journal', () => {
+        const { doc, port } = createTestPort({ initialDoc: { state: { count: 0 } } });
+        configureAutomergeStoragePort(port);
+        const storage = createAutomergeStorage<{ count: number }, readonly ('set' | 'clear')[]>('root', 'state', {
+            writeMetadata: {
+                captureMode: 'operation',
+                capture: ({ operation }) => [operation],
+                reduce: ({ current, captured }) => (current ? [...current, ...captured] : captured),
+            },
+        });
+        expect(storage.hydrate?.()).toBe(true);
+        const preview = createAutomergeStoragePreview(new Map([['root', from<TestDoc>({ state: { count: 0 } })]]));
+
+        preview.scope(() => {
+            storage.set({ count: 1 });
+            storage.clear();
+            expect(storage.readOwnPendingWriteMetadata()).toEqual(['set', 'clear']);
+            expect(storage.get()).toBeNull();
+        });
+
+        expect(preview.getDocument('root')).toEqual({});
+        expect(doc.state).toEqual({ count: 0 });
+        preview.release();
+    });
+
     it('keeps an empty captured journal on its owner replay path after a newer scoped commit', () => {
         const { doc, port } = createTestPort({ initialDoc: { state: { count: 0 } } });
         configureAutomergeStoragePort(port);

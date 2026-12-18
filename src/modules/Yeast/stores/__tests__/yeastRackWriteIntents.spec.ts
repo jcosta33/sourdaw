@@ -56,6 +56,7 @@ describe('rebaseDeviceRackWriteIntents', () => {
     const b1: YeastProcessorInfo = { id: 'b1', type: 'transposer', name: 'b1', bypassed: false };
     const b1Renamed: YeastProcessorInfo = { ...b1, name: 'renamed' };
     const b2: YeastProcessorInfo = { id: 'b2', type: 'transposer', name: 'b2', bypassed: false };
+    const b2Edited: YeastProcessorInfo = { ...b2, name: 'b2 edited' };
 
     it('keeps a peer processor the write never saw and advances the base to the merged rack', () => {
         const [rebased] = rebaseDeviceRackWriteIntents(
@@ -77,7 +78,7 @@ describe('rebaseDeviceRackWriteIntents', () => {
             [
                 active,
                 { kind: 'device', deviceId: 'B', processors: [b1Renamed], baseProcessors: [b1] },
-                { kind: 'device', deviceId: 'B', processors: [], baseProcessors: [b1Renamed] },
+                { kind: 'device', deviceId: 'B', processors: [b1Renamed, b2Edited], baseProcessors: [b1Renamed, b2] },
                 { kind: 'device', deviceId: 'D', processors: [b1], baseProcessors: [] },
             ],
             (deviceId) => (deviceId === 'B' ? [b1, b2] : [])
@@ -85,8 +86,28 @@ describe('rebaseDeviceRackWriteIntents', () => {
 
         expect(rebased[0]).toBe(active);
         expect(rebased[1]).toMatchObject({ processors: [b1Renamed, b2] });
-        // The second write removed the first's rack: only b1 goes, the peer's b2 stays.
-        expect(rebased[2]).toMatchObject({ processors: [b2] });
+        // The second write leaves b1 as the first wrote it and edits only b2, so b1 stays renamed.
+        expect(rebased[2]).toMatchObject({ processors: [b1Renamed, b2Edited] });
         expect(rebased[3]).toMatchObject({ processors: [b1], baseProcessors: [] });
+    });
+
+    it('does not undo a peer change when a rebased write is rebased again over a later rack', () => {
+        const b1Peer: YeastProcessorInfo = { ...b1, name: 'peer' };
+        const [rebased] = rebaseDeviceRackWriteIntents(
+            [{ kind: 'device', deviceId: 'B', processors: [b1, b2Edited], baseProcessors: [b1, b2] }],
+            () => [b1Peer, b2]
+        );
+        if (rebased?.kind !== 'device') {
+            throw new Error('Expected a device write');
+        }
+        expect(rebased.processors).toEqual([b1Peer, b2Edited]);
+
+        // The same write rebased once more, over a rack where the peer renamed b1 again and added b3: the
+        // write never touched b1, so the peer's newer name stands rather than the first rebase's.
+        const b1PeerAgain: YeastProcessorInfo = { ...b1, name: 'peer again' };
+        const b3: YeastProcessorInfo = { id: 'b3', type: 'transposer', name: 'b3', bypassed: false };
+        const [again] = rebaseDeviceRackWriteIntents([rebased], () => [b1PeerAgain, b2, b3]);
+
+        expect(again).toMatchObject({ processors: [b1PeerAgain, b2Edited, b3] });
     });
 });

@@ -125,6 +125,56 @@ describe('Yeast collaboration storage', () => {
         expect(mergedStorage.get()?.processors.map((processor) => processor.id)).toEqual(['left', 'right']);
     });
 
+    it("keeps both peers' processors when a write to a device that is not viewed lands over a conflicting slot", () => {
+        const viewedDeviceId = 'device-collab';
+        const otherDeviceId = 'device-other';
+        const viewedState = createState([createProcessor('viewed')]);
+
+        function createDeviceView() {
+            return createYeastAutomergeStorage({
+                getLocalState: () => viewedState,
+                getActiveDeviceId: () => viewedDeviceId,
+                resolveFirstYeastDeviceId: () => viewedDeviceId,
+            });
+        }
+
+        function writeOtherRack(peer: ReturnType<typeof createPeer>, ids: string[]): void {
+            const view = createDeviceView();
+            configureAutomergeStoragePort(peer.port);
+            view.withRackWrittenForDevice(otherDeviceId, ids.map(createProcessor), () => {
+                view.storage.set(viewedState);
+            });
+            flushAutomergeStorageWrites();
+        }
+
+        const empty = from<RootDocument>({});
+        const leftPeer = createPeer(clone(empty));
+        const rightPeer = createPeer(clone(empty));
+        writeOtherRack(leftPeer, ['left']);
+        writeOtherRack(rightPeer, ['right']);
+        // Both peers created the whole `yeast` slot, so the merged document holds two conflicting values for it.
+        const mergedPeer = createPeer(merge(leftPeer.getDoc(), rightPeer.getDoc()));
+        const view = createDeviceView();
+        configureAutomergeStoragePort(mergedPeer.port);
+        expect(view.storage.hydrate?.()).toBe(true);
+        const merged = view.readRack(otherDeviceId).processors.map((processor) => processor.id);
+        expect(merged).toEqual(['left', 'right']);
+
+        view.withRackWrittenForDevice(otherDeviceId, [...merged.map(createProcessor), createProcessor('mine')], () => {
+            view.storage.set(viewedState);
+        });
+        flushAutomergeStorageWrites();
+
+        const reader = createDeviceView();
+        configureAutomergeStoragePort(createPeer(mergedPeer.getDoc()).port);
+        expect(reader.storage.hydrate?.()).toBe(true);
+        expect(reader.readRack(otherDeviceId).processors.map((processor) => processor.id)).toEqual([
+            'left',
+            'right',
+            'mine',
+        ]);
+    });
+
     it('deletes the active Yeast slot when storage is cleared', () => {
         const peer = createPeer(from<RootDocument>({}));
         const storage = createStorage();
