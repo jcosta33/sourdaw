@@ -1,5 +1,6 @@
 import { createAutomergeStorage } from '#/infra/store/storage/createAutomergeStorage';
 import { type StorageAdapter } from '#/infra/store/storage/types';
+import { valuesEqual } from '#/utils/structuralEquality';
 
 import { PROCESSOR_TYPES } from '../models/ProcessorCatalog';
 import { type YeastProcessorInfo, type YeastState } from '../models/YeastState';
@@ -696,14 +697,20 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
                 if (operation === 'clear') {
                     return null;
                 }
-                return [
-                    deviceRackWriteInProgress ?? {
-                        kind: 'active',
-                        deviceId: authoringDeviceId(),
-                        processors: nextValue?.processors ?? [],
-                        baseProcessors: beforeValue?.processors ?? [],
-                    },
-                ];
+                if (deviceRackWriteInProgress) {
+                    return [deviceRackWriteInProgress];
+                }
+                const processors = nextValue?.processors ?? [];
+                const baseProcessors = beforeValue?.processors ?? [];
+                // A set that leaves the rack as it was (a runtime-status or UI-level publish) changes no
+                // device's rack. Recording it would let the commit create a rack key, or adopt a parked
+                // legacy rack, under whichever device the view reflects, inside an unrelated edit. An empty
+                // journal is still a recorded intent, so the write keeps its own commit and never falls
+                // back to the pending value.
+                if (valuesEqual(processors, baseProcessors)) {
+                    return [];
+                }
+                return [{ kind: 'active', deviceId: authoringDeviceId(), processors, baseProcessors }];
             },
             reduce: ({ current, captured }) => (current === null ? captured : [...current, ...captured]),
         },
