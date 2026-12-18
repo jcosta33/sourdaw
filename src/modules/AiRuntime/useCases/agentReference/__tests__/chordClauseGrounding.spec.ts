@@ -1641,6 +1641,30 @@ describe('round 11: a chord shorthand is a word, a symbol or a loose length word
         expect(JSON.stringify(result)).toContain(OMITTED);
     });
 
+    it('R11-1b refuses a chord when a tempo segment hides Am7 after a figure with its unit', () => {
+        const result = groundWith(
+            [call(cAtZero), setTempo],
+            'Add a C major chord at beat 0 and set tempo to 100 bpm Am7'
+        );
+
+        expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
+        expect(result.rejections.map((rejection) => rejection.reason)).toContain(OUTSIDE);
+    });
+
+    it('R11-2b rejects the whole batch for the Dm7 a tempo-only plan omits after a figure with its unit', () => {
+        const result = groundBatch([setTempo], 'Set tempo to 100 BPM, Dm7 at bar 3');
+
+        expect(result).toMatchObject({ status: 'rejected' });
+        expect(JSON.stringify(result)).toContain(OMITTED);
+    });
+
+    it('R11-C still grounds the chord and the tempo when the tempo segment holds only its figure and unit', () => {
+        const result = groundWith([call(cAtZero), setTempo], 'Add a C major chord at beat 0 and set tempo to 100 bpm');
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions.map((action) => action.type)).toEqual(['addChordEvent', 'setTempo']);
+    });
+
     it('R11-3 does not ground a batch whose marker name carries Am7 beside an omitted chord', () => {
         const result = groundBatch(
             [{ name: 'addMarker', arguments: { beat: 8, name: 'Verse' } }],
