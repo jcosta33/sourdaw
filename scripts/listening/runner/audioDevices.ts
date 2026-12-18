@@ -1,4 +1,5 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
 
 import { HarnessError } from './harnessError';
 import { refuseUnderTest } from './hostInterlock';
@@ -10,6 +11,7 @@ export type DeviceSnapshot = { output: string; input: string };
 export const BLACKHOLE_DEVICE = 'BlackHole 2ch';
 
 const SWITCH_TIMEOUT_MS = 5000;
+const execFileAsync = promisify(execFile);
 
 /** `SwitchAudioSource -c` prints the device name and a newline. */
 export function parseDeviceName(stdout: string): string {
@@ -24,6 +26,26 @@ function switchAudioSource(args: readonly string[]): string {
     refuseUnderTest(`SwitchAudioSource ${args.join(' ')}`);
     try {
         return execFileSync('SwitchAudioSource', [...args], { encoding: 'utf8', timeout: SWITCH_TIMEOUT_MS });
+    } catch (error) {
+        throw new HarnessError(
+            `SwitchAudioSource ${args.join(' ')} failed: ${error instanceof Error ? error.message : String(error)}`
+        );
+    }
+}
+
+/**
+ * The default device, read without blocking the event loop. The output watch polls with this:
+ * a blocking read every 250 ms stalled Playwright's Electron launch handshake until it timed out.
+ */
+export async function readDefaultDeviceAsync(kind: AudioKind): Promise<string> {
+    const args = ['-c', '-t', kind];
+    refuseUnderTest(`SwitchAudioSource ${args.join(' ')}`);
+    try {
+        const { stdout } = await execFileAsync('SwitchAudioSource', args, {
+            encoding: 'utf8',
+            timeout: SWITCH_TIMEOUT_MS,
+        });
+        return parseDeviceName(stdout);
     } catch (error) {
         throw new HarnessError(
             `SwitchAudioSource ${args.join(' ')} failed: ${error instanceof Error ? error.message : String(error)}`

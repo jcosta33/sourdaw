@@ -80,6 +80,12 @@ describe('output watchdog', () => {
         expect(pending).toHaveLength(2);
         expect(onTrip).not.toHaveBeenCalled();
         watch.stop();
+
+        // A read still in flight when the watch is disarmed cannot trip it afterwards.
+        pending[1]?.('Mac mini Speakers');
+        await vi.advanceTimersByTimeAsync(250);
+        expect(onTrip).not.toHaveBeenCalled();
+        expect(() => watch.assertHeld()).not.toThrow();
     });
 });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { assertSignalAllowed } from '../listening/runner/appProcessTree.ts';
-import { readDefaultDevice, setDefaultOutput } from '../listening/runner/audioDevices.ts';
+import { readDefaultDevice, readDefaultDeviceAsync, setDefaultOutput } from '../listening/runner/audioDevices.ts';
 import { descendsFrom, underTest } from '../listening/runner/hostInterlock.ts';
 import { launchApp } from '../listening/runner/launchApp.ts';
 import { acquireLock, LIVE_CAPTURE_LOCK } from '../listening/runner/lockFile.ts';
@@ -13,9 +13,10 @@ describe('the host interlock under Vitest', () => {
         expect(underTest()).toBe(true);
     });
 
-    it('refuses to read or switch the default audio device', () => {
+    it('refuses to read or switch the default audio device', async () => {
         expect(() => readDefaultDevice('output')).toThrow('refused under Vitest');
         expect(() => setDefaultOutput('BlackHole 2ch')).toThrow('refused under Vitest');
+        await expect(readDefaultDeviceAsync('output')).rejects.toThrow('refused under Vitest');
     });
 
     it('refuses the host-wide live-capture lock', () => {
