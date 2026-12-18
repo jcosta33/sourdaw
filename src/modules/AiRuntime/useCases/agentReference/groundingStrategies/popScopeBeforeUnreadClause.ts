@@ -1,6 +1,5 @@
 import { isStrictCourtesyClause } from '../isStrictCourtesyClause';
 
-import { getNamedReferenceSpans } from './getNamedReferenceSpans';
 import { type ActionPromptScope, type PromptClause } from './promptScope';
 
 /**
@@ -25,18 +24,12 @@ function statesFigure(maskedClause: string): boolean {
  *   ("please", "thanks"), which states no level.
  * - A clause after an intervening action clause ("mute Keys, 50% on the guitars") no longer continues the
  *   list, so only a clause that states a figure withdraws it; "mute Bass, looks good" leaves the list as it
- *   was. A figure clause that names whole a track another action's call in the batch targets ("pan Bass 30%
- *   left, Keys 20% right" beside a pan on Keys) may continue that action rather than state a level, so the
- *   list stays read; any other figure clause states a level of its own and withdraws it.
+ *   was. When that action clause itself states a figure ("pan Bass 30% left, Keys 20% right"), the figure
+ *   clause after it may continue that other action rather than state a level, so the list stays read.
  */
 export function popScopeBeforeUnreadClause(
     scopes: ActionPromptScope[],
-    input: {
-        clause: PromptClause;
-        continuesScope: boolean;
-        otherActionTrackIds: ReadonlySet<string>;
-        tracks: readonly { id: string; name: string }[];
-    }
+    input: { clause: PromptClause; continuesScope: boolean; latestOtherActionClause: PromptClause | undefined }
 ): void {
     if (!followsPercentList(scopes.at(-1))) {
         return;
@@ -47,18 +40,9 @@ export function popScopeBeforeUnreadClause(
         }
         return;
     }
-    if (statesFigure(input.clause.masked) && !namesOtherActionTrack(input)) {
+    const otherActionStatesFigure =
+        input.latestOtherActionClause !== undefined && statesFigure(input.latestOtherActionClause.masked);
+    if (statesFigure(input.clause.masked) && !otherActionStatesFigure) {
         scopes.pop();
     }
-}
-
-/** Whether the clause names whole a track that a call of another action in the batch targets. */
-function namesOtherActionTrack(input: {
-    clause: PromptClause;
-    otherActionTrackIds: ReadonlySet<string>;
-    tracks: readonly { id: string; name: string }[];
-}): boolean {
-    return getNamedReferenceSpans(input.clause.text, input.tracks).some((span) =>
-        input.otherActionTrackIds.has(span.id)
-    );
 }

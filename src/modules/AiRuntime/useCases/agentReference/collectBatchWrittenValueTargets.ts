@@ -3,7 +3,6 @@ import { type getExecutableAppActionGroundingCatalog } from '#/modules/Command/u
 import { type ProjectContext } from '../../models/ProjectContext';
 import { type WorkflowCapabilityId } from '../../models/WorkflowCapability';
 
-import { collectOtherActionTrackIds } from './collectOtherActionTrackIds';
 import { type AgentReferenceTextRange } from './findAgentReferenceNameSpans';
 
 type GroundingCatalog = ReturnType<typeof getExecutableAppActionGroundingCatalog>;
@@ -31,7 +30,6 @@ type CollectBatchWrittenValueTargetsInput<Call extends BatchCallShape, Scope> = 
         catalog: GroundingCatalog;
         compilerExpandedTargets: boolean;
         context: ProjectContext;
-        otherActionTrackIds?: ReadonlySet<string>;
         plannedActionNames: readonly string[];
         prompt: string;
         ranges: string[];
@@ -85,7 +83,6 @@ export function collectBatchWrittenValueTargets<Call extends BatchCallShape, Sco
             compilerExpandedTargets:
                 index < transformCallCount || compilerTargetOverridesByCallIndex?.get(index) !== undefined,
             context,
-            otherActionTrackIds: collectOtherActionTrackIds(calls, call.name),
             plannedActionNames,
             prompt,
             ranges: [],
