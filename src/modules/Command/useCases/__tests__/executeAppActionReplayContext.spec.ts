@@ -190,6 +190,24 @@ describe('telling a handler a dispatch replays recorded history', () => {
         }
     });
 
+    it("tells a runtime handler's isNoop whether a single dispatch replays recorded history", async () => {
+        const { handler, isNoopContexts } = createObservingHandler('runtime');
+        registerHandlerMap({ setEditingTool: handler });
+
+        await executeAppAction(action);
+        const freshContexts = isNoopContexts.splice(0);
+        await executeAppAction(action, { undoEntryId: ENTRY_ID });
+
+        expect(freshContexts.length).toBeGreaterThan(0);
+        for (const context of freshContexts) {
+            expect(context?.replaysRecordedHistory).toBeUndefined();
+        }
+        expect(isNoopContexts.length).toBeGreaterThan(0);
+        for (const context of isNoopContexts) {
+            expect(context?.replaysRecordedHistory).toBe(true);
+        }
+    });
+
     it('tells isNoop, but not describe, that each member of a multi-action replay batch replays recorded history', async () => {
         const { handler, describeCalls, isNoopContexts } = createObservingHandler();
         registerHandlerMap({ setEditingTool: handler });

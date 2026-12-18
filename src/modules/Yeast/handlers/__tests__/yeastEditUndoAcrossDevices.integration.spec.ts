@@ -21,6 +21,8 @@ import {
     isAppActionConflictError,
     redo,
     registerProductionCommandHandlers,
+    startMacroRecording,
+    stopMacroRecording,
     undo,
 } from '#/modules/Command/useCases';
 import { type AppAction } from '#/utils/handlerContract';
@@ -114,6 +116,14 @@ function processorOnB(processorId: string): YeastProcessor {
     const found = readYeastRack(DEVICE_B).processors.find((entry) => entry.id === processorId);
     if (!found) {
         throw new Error(`Expected processor ${processorId} on device B`);
+    }
+    return structuredClone(found);
+}
+
+function processorOnA(processorId: string): YeastProcessor {
+    const found = readYeastRack(DEVICE_A).processors.find((entry) => entry.id === processorId);
+    if (!found) {
+        throw new Error(`Expected processor ${processorId} on device A`);
     }
     return structuredClone(found);
 }
@@ -799,6 +809,126 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(recorded?.type === 'setYeastProcessorParam' ? recorded.payload.deviceId : undefined).toBe(DEVICE_A);
     });
 
+    /** Fresh actions naming no device, each editing something rack A holds, built after the shared-id seed. */
+    const FRESH_DEVICE_LESS_ROWS: { name: string; action: () => AppAction }[] = [
+        { name: 'setYeastProcessorParam', action: () => unnamedParamAction(EDITED_RATE) },
+        {
+            name: 'setYeastProcessorBypass',
+            action: () => ({
+                type: 'setYeastProcessorBypass',
+                payload: { processorId: PROCESSOR_ID, bypassed: true, expectedBypassed: false },
+            }),
+        },
+        {
+            name: 'setYeastArpPattern',
+            action: () => ({
+                type: 'setYeastArpPattern',
+                payload: { processorId: PROCESSOR_ID, steps: patternWithFirstVelocity(64) },
+            }),
+        },
+        {
+            name: 'removeYeastProcessor',
+            action: () => ({
+                type: 'removeYeastProcessor',
+                payload: {
+                    processorId: PROCESSOR_ID,
+                    expectedProcessor: processorOnA(PROCESSOR_ID),
+                    expectedIndex: 0,
+                },
+            }),
+        },
+        {
+            name: 'reorderYeastProcessor',
+            action: () => ({
+                type: 'reorderYeastProcessor',
+                payload: {
+                    processorId: PROCESSOR_ID,
+                    toIndex: 1,
+                    expectedOrder: readYeastRack(DEVICE_A).processors.map((entry) => entry.id),
+                },
+            }),
+        },
+        {
+            name: 'addYeastProcessor',
+            action: () => ({
+                type: 'addYeastProcessor',
+                payload: { processorId: 'added-fresh', type: 'transposer', name: 'Transposer' },
+            }),
+        },
+    ];
+
+    function boundDevice(action: AppAction | null | undefined): string | undefined {
+        const payload: object = action?.payload ?? {};
+        return 'deviceId' in payload && typeof payload.deviceId === 'string' ? payload.deviceId : undefined;
+    }
+
+    function lastRecordedEntry(): { action: AppAction | undefined; inverseAction: AppAction | null | undefined } {
+        const entry = undoHistoryStore.value?.past.at(-1);
+        if (entry?.kind !== 'action') {
+            return { action: undefined, inverseAction: undefined };
+        }
+        return { action: entry.action, inverseAction: entry.inverseAction };
+    }
+
+    it.each(FRESH_DEVICE_LESS_ROWS)(
+        'binds a batched $name naming no device to the device active at dispatch although selection moves, and undoes it there',
+        async ({ action }) => {
+            await seedSharedIdRacksThenActivateA();
+            flushAutomergeStorageWrites();
+            const rackABefore = structuredClone(readYeastRack(DEVICE_A));
+            const rackBBefore = structuredClone(readYeastRack(DEVICE_B));
+
+            const result = await executeAppActionBatch([action()], {
+                source: 'prompt',
+                groupId: 'selection-moves-each',
+                groupLabel: 'Selection moves',
+                // Runs after the batch is described and before its first handler executes.
+                authorizeFirstHandler: () => {
+                    setActiveYeastDevice(DEVICE_B);
+                    return null;
+                },
+            });
+            flushAutomergeStorageWrites();
+
+            expect(result.status, JSON.stringify(result)).toBe('committed');
+            expect(readYeastRack(DEVICE_A)).not.toEqual(rackABefore);
+            expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
+            const recorded = lastRecordedEntry();
+            expect(boundDevice(recorded.action)).toBe(DEVICE_A);
+            expect(boundDevice(recorded.inverseAction)).toBe(DEVICE_A);
+
+            await undo();
+            flushAutomergeStorageWrites();
+            expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
+            expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
+        }
+    );
+
+    it.each(FRESH_DEVICE_LESS_ROWS)(
+        'records a fresh single $name naming no device with the bound device on its action and inverse, and undoes it there after selection moves',
+        async ({ action }) => {
+            await seedSharedIdRacksThenActivateA();
+            flushAutomergeStorageWrites();
+            const rackABefore = structuredClone(readYeastRack(DEVICE_A));
+            const rackBBefore = structuredClone(readYeastRack(DEVICE_B));
+
+            await executeAppAction(action());
+            flushAutomergeStorageWrites();
+
+            expect(readYeastRack(DEVICE_A)).not.toEqual(rackABefore);
+            expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
+            const recorded = lastRecordedEntry();
+            expect(boundDevice(recorded.action)).toBe(DEVICE_A);
+            expect(boundDevice(recorded.inverseAction)).toBe(DEVICE_A);
+
+            setActiveYeastDevice(DEVICE_B);
+            await undo();
+            flushAutomergeStorageWrites();
+            expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
+            expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
+        }
+    );
+
     it('lands a fresh processor edit naming no device on the active rack only in a project with two Yeast devices, and its undo entry names that device', async () => {
         await seedRackBThenActivateA();
         await addArpeggiator();
@@ -1233,6 +1363,38 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(notifyUser).not.toHaveBeenCalled();
     });
 
+    it('plays a macro recorded from an unnamed edit onto the device active when it was recorded, then refuses it once that device is deleted', async () => {
+        await seedRackBThenActivateA();
+        await addArpeggiator();
+        flushAutomergeStorageWrites();
+        macroStore.set({ macros: [], recording: false, currentRecording: [] });
+
+        startMacroRecording();
+        await executeAppAction(unnamedParamAction(EDITED_RATE));
+        stopMacroRecording('Recorded on A');
+        const recorded = macroStore.value?.macros[0]?.actions[0];
+        expect(recorded?.type === 'setYeastProcessorParam' ? recorded.payload.deviceId : undefined).toBe(DEVICE_A);
+        const macroId = macroStore.value?.macros[0]?.id ?? '';
+        await executeAppAction(setParamOn(DEVICE_A, 'rate_denom', INITIAL_RATE));
+        flushAutomergeStorageWrites();
+        const rackBBefore = structuredClone(readYeastRack(DEVICE_B));
+
+        // Another device is active at playback, but the recorded step names the device it was recorded on.
+        setActiveYeastDevice(DEVICE_B);
+        await executeUserAppAction({ type: 'playMacro', payload: { macroId } });
+        flushAutomergeStorageWrites();
+        expect(rateOn(DEVICE_A)).toBe(EDITED_RATE);
+        expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
+
+        deleteYeastDeviceOnTrack(TRACK_A);
+        const slotBefore = yeastSlotSnapshot();
+        vi.mocked(notifyUser).mockClear();
+        await executeUserAppAction({ type: 'playMacro', payload: { macroId } });
+        flushAutomergeStorageWrites();
+        expect(yeastSlotSnapshot()).toEqual(slotBefore);
+        expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
+    });
+
     it('refuses a legacy inverse naming no device while rack B is the active device', async () => {
         await seedRackBThenActivateA();
         await executeAppAction(setParamOnB('rate_denom', EDITED_RATE));
@@ -1339,6 +1501,163 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(undoHistoryStore.value?.past.map((entry) => entry.id)).toEqual([legacyEntryId]);
         expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
         expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
+    });
+
+    it('leaves a fresh restore naming no device unbound, so it is refused instead of landing on the active rack', async () => {
+        await seedRackBThenActivateA();
+        setActiveYeastDevice(DEVICE_B);
+        const ghost: YeastProcessor = { ...processorOnB(SECOND_PROCESSOR_ID), id: 'ghost-processor' };
+        const slotBefore = yeastSlotSnapshot();
+        const history = structuredClone(undoHistoryStore.value);
+        const materialized: AppAction[] = [];
+
+        await expect(
+            executeAppAction(
+                {
+                    type: 'addYeastProcessor',
+                    payload: {
+                        processorId: ghost.id,
+                        type: 'velocity',
+                        name: ghost.name,
+                        restore: { processor: ghost, atIndex: 0, grooveAssignments: [] },
+                    },
+                },
+                { observeMaterializedAction: (action) => materialized.push(action) }
+            )
+        ).rejects.toSatisfy(isAppActionConflictError);
+        flushAutomergeStorageWrites();
+
+        const seen = materialized[0];
+        if (seen?.type !== 'addYeastProcessor') {
+            throw new Error('Expected the add to reach materialization');
+        }
+        expect(seen.payload.deviceId).toBeUndefined();
+        expect(yeastSlotSnapshot()).toEqual(slotBefore);
+        expect(readYeastRack(DEVICE_B).processors.map((entry) => entry.id)).not.toContain(ghost.id);
+        expect(undoHistoryStore.value).toEqual(history);
+    });
+
+    describe('replaying an add that Command holds as a pending redo', () => {
+        const REPLAY_OPTIONS = { skipUndo: true, skipMacroRecording: true, replaysRecordedAction: true } as const;
+
+        /** The pending entry of an add that was dispatched on rack B and undone, so its redo adds to rack B again. */
+        async function undoneAddOnB(): Promise<ReturnType<typeof futureAdd>> {
+            await seedRackBThenActivateA();
+            await executeAppAction({
+                type: 'addYeastProcessor',
+                payload: {
+                    processorId: ADDED_PROCESSOR_ID,
+                    type: 'transposer',
+                    name: 'Transposer',
+                    deviceId: DEVICE_B,
+                },
+            });
+            await undo();
+            flushAutomergeStorageWrites();
+            return futureAdd(0);
+        }
+
+        function futureAdd(index: number) {
+            const entry = undoHistoryStore.value?.future[index];
+            if (entry?.kind !== 'action' || entry.inverseAction?.type !== 'removeYeastProcessor') {
+                throw new Error('Expected a pending add whose inverse is a remove');
+            }
+            return { ...entry, inverseAction: entry.inverseAction, redo: entry.redoAction ?? entry.action };
+        }
+
+        function hasAddedOnB(): boolean {
+            return readYeastRack(DEVICE_B).processors.some((entry) => entry.id === ADDED_PROCESSOR_ID);
+        }
+
+        /** A second pending entry with the same redo arguments as `entry` and inverse and redo objects of its own. */
+        function twin(entry: ReturnType<typeof futureAdd>, id: string) {
+            return {
+                ...entry,
+                id,
+                inverseAction: structuredClone(entry.inverseAction),
+                redoAction: structuredClone(entry.redo),
+            };
+        }
+
+        it('refuses a copy of the pending redo that carries its entry id but no recorded redo, and keeps the entry', async () => {
+            const entry = await undoneAddOnB();
+            const future = structuredClone(undoHistoryStore.value?.future);
+            const slotBefore = yeastSlotSnapshot();
+
+            await expect(
+                executeAppAction(structuredClone(entry.redo), {
+                    ...REPLAY_OPTIONS,
+                    undoEntryId: entry.id,
+                })
+            ).rejects.toSatisfy(isAppActionConflictError);
+            flushAutomergeStorageWrites();
+
+            expect(hasAddedOnB()).toBe(false);
+            expect(yeastSlotSnapshot()).toEqual(slotBefore);
+            expect(undoHistoryStore.value?.future).toEqual(future);
+        });
+
+        it('replays the pending redo whose own inverse it holds when an earlier entry has the same redo arguments', async () => {
+            const decoy = await undoneAddOnB();
+            const target = twin(decoy, 'target-entry');
+            const history = undoHistoryStore.value;
+            if (!history) {
+                throw new Error('Expected an undo history');
+            }
+            undoHistoryStore.set({ ...history, future: [decoy, target] });
+
+            await executeAppAction(target.redoAction, { ...REPLAY_OPTIONS, undoEntryId: target.id });
+            flushAutomergeStorageWrites();
+
+            expect(hasAddedOnB()).toBe(true);
+            expect(readYeastRack(DEVICE_B).processors.filter((entry) => entry.id === ADDED_PROCESSOR_ID)).toHaveLength(
+                1
+            );
+            expect(undoHistoryStore.value?.future.map((entry) => entry.id)).toEqual([decoy.id, target.id]);
+        });
+
+        it('takes only the redone entry off the stack when a later entry has the same redo arguments', async () => {
+            const first = await undoneAddOnB();
+            const second = twin(first, 'second-entry');
+            const history = undoHistoryStore.value;
+            if (!history) {
+                throw new Error('Expected an undo history');
+            }
+            undoHistoryStore.set({ ...history, future: [first, second] });
+
+            await redo();
+            flushAutomergeStorageWrites();
+
+            expect(hasAddedOnB()).toBe(true);
+            expect(undoHistoryStore.value?.future.map((entry) => entry.id)).toEqual([second.id]);
+            expect(undoHistoryStore.value?.past.at(-1)?.id).toBe(first.id);
+        });
+
+        it('refuses a captured redo once its entry holds another inverse object, although Command still vouches for it', async () => {
+            const entry = await undoneAddOnB();
+            const action = structuredClone(entry.redo);
+            if (action.type !== 'addYeastProcessor') {
+                throw new Error('Expected an add as the pending redo');
+            }
+            const recordedRedo = { inverseAction: entry.inverseAction, isCurrent: () => true };
+            const context = { actions: [action], actionIndex: 0, undoEntryId: entry.id, recordedRedo };
+            handleAddYeastProcessor.describe(action, { actions: [action], actionIndex: 0, recordedRedo });
+            expect(handleAddYeastProcessor.validate?.(action, context)).toBe(true);
+            const history = undoHistoryStore.value;
+            if (!history) {
+                throw new Error('Expected an undo history');
+            }
+            undoHistoryStore.set({
+                ...history,
+                future: [{ ...entry, inverseAction: structuredClone(entry.inverseAction) }],
+            });
+            const slotBefore = yeastSlotSnapshot();
+
+            expect(handleAddYeastProcessor.validate?.(action, context)).toBe(false);
+            expect(handleAddYeastProcessor.execute(action, context)).toEqual({ status: 'conflict' });
+            expect(hasAddedOnB()).toBe(false);
+            expect(yeastSlotSnapshot()).toEqual(slotBefore);
+        });
     });
 
     it('refuses a legacy param edit naming no device once its own rack lost the shared processor to a peer', async () => {
