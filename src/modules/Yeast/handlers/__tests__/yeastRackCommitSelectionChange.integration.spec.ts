@@ -11,7 +11,13 @@ import {
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, selectTrack, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores';
-import { executeAppAction, redo, registerProductionCommandHandlers, undo } from '#/modules/Command/useCases';
+import {
+    executeAppAction,
+    isAppActionConflictError,
+    redo,
+    registerProductionCommandHandlers,
+    undo,
+} from '#/modules/Command/useCases';
 
 import { readYeastRack, setActiveYeastDevice, yeastStore } from '../../stores/yeastStore';
 import { publishYeastRuntimeStatus } from '../../useCases/publishYeastRuntimeStatus';
@@ -299,10 +305,13 @@ describe('a Yeast parameter edit committed while the selection moves to another 
         expect(yeastStore.value?.processors.map((processor) => processor.id)).toEqual([CHORD_A]);
         expect(readYeastRack(DEVICE_A).processors.map((processor) => processor.id)).toEqual([CHORD_A]);
 
-        await executeAppAction({
-            type: 'setYeastProcessorParam',
-            payload: { processorId: ARP_B, paramId: 'rate_denom', value: EDITED_RATE, deviceId: DEVICE_A },
-        }).catch(() => undefined);
+        // A's rack holds no such processor, so the edit conflicts with the project instead of landing.
+        await expect(
+            executeAppAction({
+                type: 'setYeastProcessorParam',
+                payload: { processorId: ARP_B, paramId: 'rate_denom', value: EDITED_RATE, deviceId: DEVICE_A },
+            })
+        ).rejects.toSatisfy(isAppActionConflictError);
         flushAutomergeStorageWrites();
 
         expect(persistedRack(document, DEVICE_A)).toEqual(rackABefore);
