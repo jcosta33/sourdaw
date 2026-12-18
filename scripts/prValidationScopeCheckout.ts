@@ -2,17 +2,12 @@ import { execFileSync } from 'node:child_process';
 
 export type ChangedRecord = { path: string; status: string };
 
-/** Working-tree inputs browser selection reads; any uncommitted change to them disables narrowing. */
+/** Working-tree inputs the selection checkout must hold committed; an uncommitted change to them is refused. */
 export const SELECTION_INPUTS = [
     'src',
     'public',
     'tests',
-    'scripts/e2eSuiteOwners.json',
-    'scripts/e2eAffectedGraph.ts',
-    'scripts/e2eCoverageSelection.ts',
     'scripts/e2eFileGraph.ts',
-    'scripts/e2eTestSideGraph.ts',
-    'scripts/e2eTestSideRoute.ts',
     'tsconfig.json',
     'playwright.config.ts',
     'vite.config.ts',

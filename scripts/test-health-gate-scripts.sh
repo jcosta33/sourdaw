@@ -170,7 +170,7 @@ esac
 SH
 chmod +x "$fake_bin/gh"
 
-WORKFLOW_PATH="$repo_root/.github/workflows/health-gates.yml" VALIDATION_WORKFLOW_PATH="$repo_root/.github/workflows/validation.yml" HEAVY_WORKFLOW_PATH="$repo_root/.github/workflows/heavy-gates.yml" NIGHTLY_PATH="$repo_root/.github/workflows/nightly.yml" REPO_ROOT="$repo_root" TEST_TEMP_ROOT="$temp_root" FAKE_BIN="$fake_bin" node --input-type=module <<'NODE'
+WORKFLOW_PATH="$repo_root/.github/workflows/health-gates.yml" VALIDATION_WORKFLOW_PATH="$repo_root/.github/workflows/validation.yml" NIGHTLY_PATH="$repo_root/.github/workflows/nightly.yml" REPO_ROOT="$repo_root" TEST_TEMP_ROOT="$temp_root" FAKE_BIN="$fake_bin" node --input-type=module <<'NODE'
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { parse } from 'yaml';
@@ -212,7 +212,6 @@ const { assertLedgerMeasurementOutsideGate, assertLedgerMeasurementWorkflow, ass
 );
 const workflow = parse(readFileSync(process.env.WORKFLOW_PATH, 'utf8'));
 const validationWorkflow = parse(readFileSync(process.env.VALIDATION_WORKFLOW_PATH, 'utf8'));
-const heavyWorkflow = parse(readFileSync(process.env.HEAVY_WORKFLOW_PATH, 'utf8'));
 const nightly = parse(readFileSync(process.env.NIGHTLY_PATH, 'utf8'));
 const projectFields = parse(readFileSync(`${process.env.REPO_ROOT}/.github/workflows/project-fields.yml`, 'utf8'));
 const hostedQuantumMeasurement = parse(
@@ -234,7 +233,6 @@ assertSetupPnpmActionCacheFree(
 assertLedgerMeasurementOutsideGate({
     'health-gates.yml': workflow,
     'validation.yml': validationWorkflow,
-    'heavy-gates.yml': heavyWorkflow,
 });
 const gitleaksHelper = readFileSync(`${process.env.REPO_ROOT}/scripts/run-gitleaks-history-scan.sh`, 'utf8');
 const gitleaksConfig = readFileSync(`${process.env.REPO_ROOT}/.gitleaks.toml`, 'utf8');
@@ -318,7 +316,6 @@ function runResolveScope(event, scopes) {
         env: {
             ...process.env,
             EVENT: event,
-            BROWSER: scopes.browser ?? 'false',
             PROFILE: scopes.profile ?? 'broad',
             MODE: 'full',
             RUST: scopes.rust,
@@ -372,7 +369,6 @@ function expectShardFailureWarning(step, slug, suite, shard, matrixReference) {
 
 const events = workflow.on;
 const validationEvents = validationWorkflow.on;
-const heavyEvents = heavyWorkflow.on;
 const concurrency = workflow.concurrency;
 // The validation lane is one definition called from both workflows, so its jobs
 // are read from that file rather than from either caller.
@@ -396,7 +392,6 @@ expect(
 );
 expect(stepNamed(lint, 'Checkout')?.with === undefined, 'lint checkout must preserve the full input tree');
 const boundaries = validationWorkflow.jobs?.boundaries;
-const smoke = validationWorkflow.jobs?.smoke;
 const prSecrets = validationWorkflow.jobs?.['pr-secrets'];
 const prSecretsTrustedCheckout = stepNamed(prSecrets, 'Checkout trusted scanner');
 const prSecretsTargetCheckout = stepNamed(prSecrets, 'Checkout scan target');
@@ -408,15 +403,12 @@ const TOKEN_PATTERN = /GITHUB_TOKEN|GH_TOKEN|github\.token|\$\{\{\s*secrets\./iu
 const secrets = nightly.jobs?.secrets;
 const requiredCodeql = workflow.jobs?.codeql;
 const unit = validationWorkflow.jobs?.unit;
-const e2e = heavyWorkflow.jobs?.e2e;
 const nightlyUnit = nightly.jobs?.unit;
 const nightlyE2e = nightly.jobs?.e2e;
 const nightlySecrets = nightly.jobs?.secrets;
 const gate = workflow.jobs?.gate;
-const heavyGate = heavyWorkflow.jobs?.['heavy-gate'];
 const dependencyReview = validationWorkflow.jobs?.['dependency-review'];
 const dependencyReviewWith = stepNamed(dependencyReview, 'Review dependency changes')?.with ?? {};
-const browserAiWebGpu = heavyWorkflow.jobs?.['browser-ai-webgpu'];
 const nightlyReport = nightly.jobs?.['nightly-report'];
 const resolveScopeRun = stepNamed(decide, 'Resolve scope')?.run ?? '';
 const nightlyResolveScopeRun = stepNamed(nightly.jobs?.decide, 'Resolve scope')?.run ?? '';
@@ -431,23 +423,20 @@ const secretScanUses = secretScan?.uses ?? '';
 const secretsEnv = secrets?.env ?? {};
 const secretScanEnvJson = JSON.stringify([secretsEnv, positiveControl?.env ?? {}, secretScan?.env ?? {}]);
 const unitRunStep = stepNamed(unit, 'Run shard');
-const e2eRunStep = stepNamed(e2e, 'Run shard');
 const unitFailureWarning = stepNamed(unit, 'Report shard failure');
-const e2eFailureWarning = stepNamed(e2e, 'Report shard failure');
+const e2eFailureWarning = stepNamed(nightlyE2e, 'Report shard failure');
 const unitRun = unitRunStep?.run ?? '';
 const nightlyUnitRun = 'node scripts/runIsolatedUnitShard.ts shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/6';
 const nightlyReportCheckout = stepNamed(nightlyReport, 'Checkout');
 const nightlyReportStep = stepNamed(nightlyReport, 'Open or update the nightly failure issue');
 const nightlyReportRun = nightlyReportStep?.run ?? '';
 const gateStep = stepNamed(gate, 'Require selected checks to succeed');
-const heavyGateStep = stepNamed(heavyGate, 'Require selected browser jobs to succeed');
 const gateRun = gateStep?.run ?? '';
-const heavyGateRun = heavyGateStep?.run ?? '';
 const gateNeeds = gate?.needs ?? [];
 // One entry, because the validation lane is one reusable workflow now. A
 // The reusable validation lane includes its own explicit selected-result
 // summary, so the outer Gate can require one result for that whole lane.
-const expectedGateNeeds = ['scope', 'e2e-build', 'validation', 'affected', 'codeql'];
+const expectedGateNeeds = ['scope', 'validation', 'codeql'];
 const expectedValidationJobs = [
     'decide',
     'static',
@@ -456,7 +445,6 @@ const expectedValidationJobs = [
     'unit',
     'unit-coverage',
     'tooling-unit',
-    'smoke',
     'build',
     'rust',
     'native-macos',
@@ -468,7 +456,6 @@ const expectedValidationJobs = [
     'pr-secrets',
     'validation-gate',
 ];
-const expectedHeavyGateNeeds = ['e2e', 'e2e-report', 'browser-ai-webgpu'];
 const scope = workflow.jobs?.scope;
 const scopePlan = stepNamed(scope, 'Plan affected checks');
 const scopeCheckout = stepNamed(scope, 'Checkout');
@@ -480,14 +467,11 @@ expect(scopePlan?.id === 'plan' && scopePlan?.run === 'node scripts/prValidation
     scopePlan?.env?.BASE_SHA === '${{ github.event.pull_request.base.sha }}' &&
     scopePlan?.env?.HEAD_SHA === '${{ github.event.pull_request.head.sha }}',
     'required scope must plan against immutable base and head SHAs');
-for (const name of ['profile', 'matrix', 'browser', 'browser-ai', 'codeql', 'lint']) {
+for (const name of ['profile', 'codeql', 'lint']) {
     expect(scope?.outputs?.[name] === `\${{ steps.plan.outputs.${name} }}`,
         `required scope must export ${name} from its plan`);
 }
-expect(Object.keys(scope?.outputs ?? {}).length === 6, 'required scope must export exactly selected-check outputs');
-const sharedBuild = workflow.jobs?.['e2e-build'];
-expect(sharedBuild?.needs === 'scope' && sharedBuild?.if === '${{ github.event.pull_request.draft == false && needs.scope.result == \'success\' && fromJSON(needs.scope.outputs.matrix || \'{"include":[]}\').include[0] != null }}',
-    'shared E2E build must start after a non-draft scope and independently of validation');
+expect(Object.keys(scope?.outputs ?? {}).length === 3, 'required scope must export exactly selected-check outputs');
 expect(stepNamed(scope, 'Upload scope manifest')?.with?.path === 'pr-validation-scope.json' &&
     stepNamed(scope, 'Upload scope manifest')?.with?.['if-no-files-found'] === 'error',
     'required scope must publish its manifest or fail');
@@ -505,7 +489,6 @@ try {
     assertPullRequestGateWorkflows({
         'health-gates.yml': workflow,
         'validation.yml': validationWorkflow,
-        'heavy-gates.yml': heavyWorkflow,
         'nightly.yml': nightly,
         'project-fields.yml': projectFields,
         'quantum-measurements.yml': hostedQuantumMeasurement,
@@ -519,20 +502,6 @@ try {
 expect(gateBoundaryError === undefined, `the required Gate boundary must hold: ${gateBoundaryError?.message ?? ''}`);
 expect(gate?.if === '${{ always() }}', 'Gate must evaluate cancelled upstream jobs rather than become a skipped required check');
 expect(gateStep?.if === '${{ always() }}', 'Gate assertion must run even after cancellation');
-// The heavy lane is reusable and only the pull-request workflow calls it.
-expect(heavyWorkflow.name === 'Heavy gates', 'heavy workflow name must stay Heavy gates');
-expect(
-    JSON.stringify(Object.keys(heavyEvents ?? {}).sort()) === JSON.stringify(['workflow_call']),
-    'the heavy workflow must be reusable-only so no review event starts a duplicate run'
-);
-expect(
-    heavyEvents?.workflow_call?.inputs?.matrix?.required === true &&
-        heavyEvents?.workflow_call?.inputs?.matrix?.type === 'string' &&
-        heavyEvents?.workflow_call?.inputs?.['browser-ai']?.required === true &&
-        heavyEvents?.workflow_call?.inputs?.['browser-ai']?.type === 'boolean',
-    'reusable browser checks must require the selected matrix and hardware decision'
-);
-expect(heavyEvents?.pull_request === undefined, 'the heavy workflow must not run on a pull-request push');
 expect(
     nightly.on?.schedule?.[0]?.cron === '23 3 * * *',
     'the nightly cron must survive the move of the schedule event to nightly.yml'
@@ -553,7 +522,6 @@ function gateNameViolations(file, jobs) {
 }
 for (const [file, parsed] of [
     ['validation.yml', validationWorkflow],
-    ['heavy-gates.yml', heavyWorkflow],
     ['nightly.yml', nightly],
     ['project-fields.yml', projectFields],
     ['quantum-measurements.yml', hostedQuantumMeasurement],
@@ -575,11 +543,6 @@ expect(
 expect(
     gateNameViolations('mutant.yml', { Gate: { name: '', needs: ['decide'] } }).length === 1,
     'the Gate-name guard must catch an empty-named Gate-keyed job'
-);
-expect(heavyGate?.name === 'HeavyGate', 'the heavy summary must keep its own distinct, non-required name');
-expect(
-    JSON.stringify(heavyGate?.needs ?? []) === JSON.stringify(expectedHeavyGateNeeds),
-    `HeavyGate needs must stay exactly: ${expectedHeavyGateNeeds.join(', ')}`
 );
 // The shared lane is a reusable workflow and nothing else: a second trigger
 // would let it mint its own check runs beside the callers'.
@@ -607,7 +570,8 @@ for (const exportName of ['heavy', 'rust', 'server', 'e2e', 'web', 'code', 'tool
 }
 expect(workflow.jobs?.validation?.uses === './.github/workflows/validation.yml', 'the PR workflow must call shared validation');
 expect(workflow.jobs?.validation?.needs === 'scope', 'validation must wait for selected scope');
-expect(workflow.jobs?.validation?.with?.browser === "${{ needs.scope.outputs.browser == 'true' }}", 'validation smoke must use selected browser scope');
+expect(workflow.jobs?.validation?.with?.browser === undefined && validationEvents?.workflow_call?.inputs?.browser === undefined,
+    'pull requests run no end-to-end tests, so validation takes no browser decision');
 expect(workflow.jobs?.validation?.with?.profile === '${{ needs.scope.outputs.profile }}', 'validation must use selected profile');
 expect(workflow.jobs?.validation?.with?.lint === '${{ needs.scope.outputs.lint }}' &&
     validationEvents?.workflow_call?.inputs?.lint?.type === 'string' &&
@@ -616,16 +580,6 @@ expect(workflow.jobs?.validation?.with?.lint === '${{ needs.scope.outputs.lint }
     stepNamed(lint, 'Lint')?.run === 'node scripts/prLintScope.ts',
     'required lint must consume the checkout-bound affected plan');
 expect(workflow.jobs?.validation?.with?.mode === undefined, 'required validation must not select a mode that can skip jobs');
-expect(workflow.jobs?.affected?.uses === './.github/workflows/heavy-gates.yml', 'the PR workflow must call selected browser checks');
-expect(JSON.stringify(workflow.jobs?.affected?.needs) === JSON.stringify(['scope', 'e2e-build']),
-    'selected browser checks must wait for scope and the shared producer independently of validation');
-const affectedAdmission = typeof workflow.jobs?.affected?.if === 'string'
-    ? workflow.jobs.affected.if.replace(/\s+/gu, ' ')
-    : '';
-expect(affectedAdmission === "${{ github.event.pull_request.draft == false && !cancelled() && needs.scope.result == 'success' && ((fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] != null && needs.e2e-build.result == 'success') || (fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] == null && needs.e2e-build.result == 'skipped')) }}",
-    'selected browser checks must admit a non-draft matching producer result, including the empty-matrix hardware route');
-expect(workflow.jobs?.affected?.with?.matrix === '${{ needs.scope.outputs.matrix }}', 'selected browser checks must use scope matrix');
-expect(workflow.jobs?.affected?.with?.['browser-ai'] === "${{ needs.scope.outputs.browser-ai == 'true' }}", 'hardware proof must use selected scope');
 expect(
     workflow.jobs?.validation?.if === undefined,
     'the health validation lane must follow scope with no extra condition'
@@ -634,7 +588,6 @@ expect(
     concurrency?.group === 'health-gates-${{ github.event.pull_request.number }}',
     'pull-request validation must group by pull request'
 );
-expect(heavyWorkflow.concurrency === undefined, 'reusable browser checks must not run their own approval concurrency group');
 // A job-level `concurrency` is its own group, independent of the
 // workflow-level one: a constant group with cancellation on a matrix job
 // would let queued shards cancel in-progress ones. Nightly is swept with the
@@ -643,7 +596,6 @@ expect(heavyWorkflow.concurrency === undefined, 'reusable browser checks must no
 for (const [file, parsed, exempt] of [
     ['health-gates.yml', workflow],
     ['validation.yml', validationWorkflow],
-    ['heavy-gates.yml', heavyWorkflow],
     ['nightly.yml', nightly, 'deploy-web'],
 ]) {
     for (const [id, job] of Object.entries(parsed.jobs ?? {})) {
@@ -676,8 +628,8 @@ expect(nightly.concurrency?.['cancel-in-progress'] === false, 'nightly must not 
 expect(workflow.jobs?.['deploy-web'] === undefined, 'the pull-request workflow must not deploy');
 expect(workflow.jobs?.e2e === undefined, 'the pull-request workflow must not run the end-to-end suite');
 const allFalseScopes = { rust: 'false', server: 'false', e2e: 'false', web: 'false' };
-const pullRequestScopes = { rust: 'true', server: 'false', e2e: 'true', web: 'false', browser: 'true' };
-const unclassifiedScopes = { ...allFalseScopes, unclassified: 'true', browser: 'true' };
+const pullRequestScopes = { rust: 'true', server: 'false', e2e: 'true', web: 'false' };
+const unclassifiedScopes = { ...allFalseScopes, unclassified: 'true' };
 function runNightlyResolveScope(event) {
     const outputPath = `${process.env.TEST_TEMP_ROOT}/resolve-scope-nightly-${event}.output`;
     writeFileSync(outputPath, '');
@@ -709,12 +661,19 @@ expect(
     'an unclassified path must force every fast scope rather than skipping the checks that would observe it'
 );
 expect(
-    runResolveScope('pull_request', { ...unclassifiedScopes, web: 'true', browser: 'false', profile: 'tooling' }) ===
+    runResolveScope('pull_request', { ...unclassifiedScopes, web: 'true', profile: 'tooling' }) ===
         'heavy=false\nrust=false\nserver=false\ne2e=false\nweb=false\ncode=true\ntooling=true\n',
     'known review tooling must retain script checks without product work'
 );
+// A head touching only tests/e2e or playwright.config.ts matches the browser-surface filter alone. It
+// still carries code, so lint and boundaries run, and no smoke or browser job exists to select.
 expect(
-    runResolveScope('pull_request', { ...unclassifiedScopes, browser: 'false', profile: 'docs' }) ===
+    runResolveScope('pull_request', { rust: 'false', server: 'false', e2e: 'true', web: 'false' }) ===
+        'heavy=false\nrust=false\nserver=false\ne2e=true\nweb=false\ncode=true\ntooling=false\n',
+    'a head that touches only the browser surface must still be code-bearing'
+);
+expect(
+    runResolveScope('pull_request', { ...unclassifiedScopes, profile: 'docs' }) ===
         'heavy=false\nrust=false\nserver=false\ne2e=false\nweb=false\ncode=false\ntooling=false\n',
     'agent documentation must not promote unclassified product work'
 );
@@ -793,14 +752,6 @@ expect(
 expect(
     stepNamed(nightly.jobs?.static, 'Release proof')?.['continue-on-error'] === undefined,
     'nightly static Release proof must stay blocking'
-);
-expect(
-    smoke?.if === "github.event.pull_request != null && needs.decide.outputs.e2e == 'true'",
-    'the offline smoke set must run on every pull-request run that touches the browser surface, including the review run an approval leaves reporting'
-);
-expect(
-    stepNamed(smoke, 'Run offline smoke set')?.run === 'pnpm test:e2e tests/e2e/smoke.spec.ts --retries=0',
-    'the offline smoke set must run without retries, which would hide a flake instead of reporting it'
 );
 expect(
     prSecrets?.if === 'github.event.pull_request != null',
@@ -903,14 +854,8 @@ expect(
         Object.keys(requiredCodeql?.permissions ?? {}).length === 3,
     'the required CodeQL job must grant exactly contents: read, security-events: write, and actions: read'
 );
-// The planner reads the nightly coverage map artifact: a read-only actions grant, nothing more.
-expect(
-    JSON.stringify(workflow.jobs?.scope?.permissions) ===
-        JSON.stringify({ contents: 'read', 'pull-requests': 'read', actions: 'read' }),
-    'required scope must grant exactly contents: read, pull-requests: read, and actions: read'
-);
 for (const [jobId, job] of Object.entries(workflow.jobs ?? {})) {
-    if (jobId !== 'codeql' && jobId !== 'scope') {
+    if (jobId !== 'codeql') {
         expect(job?.permissions === undefined, `required ${jobId} must inherit read-only workflow permissions`);
     }
 }
@@ -1142,13 +1087,6 @@ for (const shard of ['1/6', '2/6', '3/6', '4/6', '5/6', '6/6']) {
     }
 }
 expect(
-    e2eRunStep?.run === 'node scripts/prValidationScope.ts run' &&
-        e2eRunStep?.env?.E2E_SPECS === '${{ toJSON(matrix.specs) }}' &&
-        e2e?.strategy?.matrix === '${{ fromJSON(inputs.matrix) }}' &&
-        e2e?.if === 'fromJSON(inputs.matrix).include[0] != null',
-    'required end-to-end jobs must run only the selected validated spec groups'
-);
-expect(
     stepNamed(nightlyUnit, 'Run shard')?.run === nightlyUnitRun,
     'nightly unit shard must delegate its exact matrix shard through the same isolated account as the required unit suite'
 );
@@ -1161,12 +1099,7 @@ expect(
     unit?.['continue-on-error'] === undefined,
     'unit suite must not use job-level continue-on-error'
 );
-expect(
-    e2e?.['continue-on-error'] === undefined,
-    'end-to-end suite must not use job-level continue-on-error'
-);
 expect(unitRunStep?.id === 'run_shard', 'unit Run shard step must keep its stable id');
-expect(e2eRunStep?.id === 'run_shard', 'end-to-end Run shard step must keep its stable id');
 // Both suites reach Gate, so a softened step would report a failing suite
 // as a passing required check.
 // `continue-on-error` on any event, not merely on the pull-request events it
@@ -1174,10 +1107,6 @@ expect(e2eRunStep?.id === 'run_shard', 'end-to-end Run shard step must keep its 
 expect(
     unitRunStep?.['continue-on-error'] === undefined,
     'unit Run shard must fail its job on every event so a failing shard fails the required Gate'
-);
-expect(
-    e2eRunStep?.['continue-on-error'] === undefined,
-    'end-to-end Run shard must fail its job on every event so a failing shard fails the required Gate'
 );
 expect(
     stepNamed(nightlyUnit, 'Run shard')?.['continue-on-error'] === undefined,
@@ -1231,7 +1160,6 @@ const isSetupNodeCacheStep = (step) =>
 for (const [file, parsed] of [
     ['health-gates.yml', workflow],
     ['validation.yml', validationWorkflow],
-    ['heavy-gates.yml', heavyWorkflow],
     ['nightly.yml', nightly],
     ['project-fields.yml', projectFields],
     ['quantum-measurements.yml', hostedQuantumMeasurement],
@@ -1291,7 +1219,6 @@ const workflowsByFile = {
     'nightly-evidence-report.yml': parse(readFileSync(`${process.env.REPO_ROOT}/.github/workflows/nightly-evidence-report.yml`, 'utf8')),
     'health-gates.yml': workflow,
     'validation.yml': validationWorkflow,
-    'heavy-gates.yml': heavyWorkflow,
     'nightly.yml': nightly,
     'project-fields.yml': projectFields,
     'quantum-measurements.yml': hostedQuantumMeasurement,
@@ -1366,9 +1293,9 @@ expect(
     'end-to-end shard failure warning must observe the failed Run shard outcome'
 );
 expectShardFailureWarning(unitFailureWarning, 'unit', 'Unit suite', '2', '${{ matrix.shard }}');
-expectShardFailureWarning(e2eFailureWarning, 'e2e', 'End-to-end', '11', '${{ matrix.id }}');
-expect(e2e?.strategy?.['fail-fast'] === true && nightlyE2e?.strategy?.['fail-fast'] === false,
-    'only the affected browser matrix must stop its remaining siblings after a shard failure');
+expectShardFailureWarning(e2eFailureWarning, 'e2e', 'End-to-end', '11', '${{ matrix.shard }}');
+expect(nightlyE2e?.strategy?.['fail-fast'] === false,
+    'the nightly browser matrix must run every shard to completion so one failure never hides another');
 expect(
     dependencyReview?.if === 'github.event.pull_request != null',
     'dependency review must gate on the pull request payload, not on the pull_request event, so an approval run can validate the head after any in-flight push run finishes'
@@ -1382,12 +1309,6 @@ expect(
     'dependency review must pass the explicit pull request head SHA, which the action cannot infer on a pull_request_review run'
 );
 expect(gate?.name === 'Gate', 'required Gate job name must stay exact');
-expect(browserAiWebGpu !== undefined, 'browser-ai-webgpu job must remain connected to the heavy workflow');
-expect(
-    (heavyGate?.needs ?? []).includes('browser-ai-webgpu'),
-    'HeavyGate must depend on browser-ai-webgpu, which is the only runner that reaches the admitted side of AI availability'
-);
-expect(heavyGate?.if === '${{ !cancelled() }}', 'HeavyGate must release cancelled workflows');
 expect(gate?.if === '${{ always() }}', 'Gate must evaluate cancelled selected checks');
 // Job-level continue-on-error concludes the required check success over red
 // needs, and a conditional guard step can skip the only refusal the summary
@@ -1401,14 +1322,6 @@ expect(
     'the Gate guard step must run after cancellation'
 );
 expect(
-    heavyGate?.['continue-on-error'] === undefined,
-    'the HeavyGate job must not continue on error, which would conclude success over failed needs'
-);
-expect(
-    heavyGateStep?.if === '${{ !cancelled() }}',
-    'the HeavyGate guard step must release cancelled workflows'
-);
-expect(
     Array.isArray(gateNeeds) &&
         gateNeeds.length === expectedGateNeeds.length &&
         gateNeeds.every((need, index) => need === expectedGateNeeds[index]),
@@ -1417,75 +1330,56 @@ expect(
 // `unit` reaches the required Gate through the validation lane it lives in, and
 // its shards fail their job, so a failing unit suite fails `Gate`.
 expect(expectedValidationJobs.includes('unit'), 'unit suite must stay inside the validation lane the required Gate depends on');
-expect(gateNeeds.includes('affected') && gateNeeds.includes('codeql'), 'selected browser and CodeQL checks must decide Gate');
+expect(gateNeeds.includes('codeql'), 'CodeQL must decide Gate');
+expect(!gateNeeds.some((need) => /e2e|affected|browser/u.test(need)), 'no end-to-end job may decide Gate');
 expect(
     gateRun.includes('.scope.result == "success"') &&
-        gateRun.includes('.["e2e-build"].result == $selected') &&
         gateRun.includes('.validation.result == "success"') &&
-        gateRun.includes('.affected.result == "success"') &&
         gateRun.includes('.codeql.result == "success"') &&
-        gateRun.includes('.codeql.result == "skipped"'),
-    'Gate must require successful selected dependencies and the exact CodeQL skip'
+        gateRun.includes('.codeql.result == "skipped"') &&
+        !/e2e|affected|MATRIX/u.test(gateRun),
+    'Gate must require successful scope and validation and the exact CodeQL skip, with no end-to-end input'
 );
-expect(
-    heavyGateRun.includes('.e2e.result == $selected') &&
-        heavyGateRun.includes('.["e2e-report"].result == $selected') &&
-        heavyGateRun.includes('.["browser-ai-webgpu"].result == $hardware'),
-    'HeavyGate must require the exact outcomes for selected browser jobs'
-);
-const selectedMatrix = JSON.stringify({ include: [{ id: 1, specs: ['tests/e2e/export.spec.ts'] }] });
-const emptyMatrix = '{"include":[]}';
-const requiredResults = (codeql, overrides = {}) => {
-    const matrix = overrides.matrix ?? selectedMatrix;
-    const build = overrides['e2e-build'] ?? (JSON.parse(matrix).include.length > 0 ? 'success' : 'skipped');
-    return JSON.stringify({
-        scope: { result: overrides.scope ?? 'success', outputs: { matrix, browser: 'true', 'browser-ai': 'false', codeql } },
-        'e2e-build': { result: build },
-        validation: { result: overrides.validation ?? 'success' },
-        affected: { result: overrides.affected ?? 'success' },
-        codeql: { result: overrides.codeql ?? (codeql === 'true' ? 'success' : 'skipped') },
-    });
-};
-const gateStatus = (results) => workflowShellStatus(gateRun, {
-    RESULTS: results,
-    MATRIX: JSON.parse(results).scope?.outputs?.matrix ?? '',
-    DRAFT: 'false',
+const requiredResults = (codeql, overrides = {}) => JSON.stringify({
+    scope: { result: overrides.scope ?? 'success', outputs: { codeql } },
+    validation: { result: overrides.validation ?? 'success' },
+    codeql: { result: overrides.codeql ?? (codeql === 'true' ? 'success' : 'skipped') },
 });
-expect(gateStatus(requiredResults('true')) === 0, 'selected CodeQL success and selected E2E build must pass Gate');
+const gateStatus = (results) => workflowShellStatus(gateRun, { RESULTS: results, DRAFT: 'false' });
+expect(gateStatus(requiredResults('true')) === 0, 'selected CodeQL success must pass Gate');
 expect(gateStatus(requiredResults('false')) === 0, 'unselected CodeQL skip must pass Gate');
-expect(gateStatus(requiredResults('true', { matrix: emptyMatrix, 'e2e-build': 'skipped' })) === 0,
-    'an empty E2E matrix may skip the producer while an independent hardware-only route passes Gate');
 for (const job of expectedGateNeeds) {
     expect(gateStatus(requiredResults('true', { [job]: 'cancelled' })) !== 0,
         `${job} cancellation must fail Gate`);
 }
 expect(gateStatus(requiredResults('false', { codeql: 'success' })) !== 0,
     'unexpected CodeQL execution must fail Gate');
-for (const result of ['failure', 'cancelled', 'skipped']) {
-    expect(gateStatus(requiredResults('true', { 'e2e-build': result })) !== 0,
-        `selected E2E producer ${result} must fail Gate`);
+const missingValidation = JSON.parse(requiredResults('true'));
+delete missingValidation.validation;
+expect(gateStatus(JSON.stringify(missingValidation)) !== 0, 'a missing validation result must fail Gate');
+const extraNeed = { ...JSON.parse(requiredResults('true')), affected: { result: 'success' } };
+expect(gateStatus(JSON.stringify(extraNeed)) !== 0, 'an unexpected extra need must fail Gate');
+// Pull-request CI runs no Playwright test; only the nightly does.
+for (const [file, candidate] of [['health-gates.yml', workflow], ['validation.yml', validationWorkflow]]) {
+    for (const [jobId, job] of Object.entries(candidate.jobs ?? {})) {
+        expect(job.uses === undefined || job.uses === './.github/workflows/validation.yml',
+            `${file} job ${jobId} must not call a workflow other than validation.yml`);
+        for (const step of job.steps ?? []) {
+            const run = step.run ?? '';
+            expect(!/playwright\s+test|test:e2e|verifyPlaywrightRuntime|mcr\.microsoft\.com\/playwright/u.test(run) || run.trim() === 'pnpm typecheck:e2e',
+                `${file} job ${jobId} must not execute Playwright on a pull request`);
+        }
+    }
 }
-expect(gateStatus(requiredResults('true', { matrix: emptyMatrix, 'e2e-build': 'success' })) !== 0,
-    'unexpected E2E producer success with an empty matrix must fail Gate');
-for (const matrix of ['not-json', '{"include":null}', '{"include":[{"id":"1","specs":[]}]}', '']) {
-    expect(gateStatus(requiredResults('true', { matrix, 'e2e-build': 'skipped' })) !== 0,
-        'malformed or absent matrix must fail closed in Gate');
-}
-const missingBuild = JSON.parse(requiredResults('true'));
-delete missingBuild['e2e-build'];
-expect(gateStatus(JSON.stringify(missingBuild)) !== 0, 'missing shared producer result must fail Gate');
 const draftGate = spawnSync('bash', ['-c', gateRun], {
     cwd: process.env.TEST_TEMP_ROOT,
     encoding: 'utf8',
     env: {
         ...process.env,
         DRAFT: 'true',
-        MATRIX: '',
         RESULTS: JSON.stringify({
             scope: { result: 'skipped', outputs: {} },
-            'e2e-build': { result: 'skipped' },
             validation: { result: 'skipped' },
-            affected: { result: 'skipped' },
             codeql: { result: 'skipped' },
         }),
     },
@@ -1498,7 +1392,6 @@ const passingDraft = spawnSync('bash', ['-c', gateRun], {
     env: {
         ...process.env,
         DRAFT: 'true',
-        MATRIX: selectedMatrix,
         RESULTS: requiredResults('false'),
     },
 });
@@ -1507,30 +1400,6 @@ expect(
         passingDraft.stdout === '::error title=Gate refused::pull request is a draft\n',
     'a draft must fail Gate even when every selected job would pass'
 );
-const browserResults = (e2e, report, hardware) => JSON.stringify({
-    e2e: { result: e2e }, 'e2e-report': { result: report },
-    'browser-ai-webgpu': { result: hardware },
-});
-expect(workflowShellStatus(heavyGateRun, { RESULTS: browserResults('success', 'success', 'skipped'), MATRIX: selectedMatrix, BROWSER_AI: 'false' }) === 0,
-    'selected browser checks must pass HeavyGate');
-expect(workflowShellStatus(heavyGateRun, { RESULTS: browserResults('skipped', 'skipped', 'skipped'), MATRIX: emptyMatrix, BROWSER_AI: 'false' }) === 0,
-    'unselected browser checks must skip HeavyGate');
-expect(workflowShellStatus(heavyGateRun, { RESULTS: browserResults('skipped', 'skipped', 'success'), MATRIX: emptyMatrix, BROWSER_AI: 'true' }) === 0,
-    'an empty matrix must still admit the hardware-only Browser AI route');
-for (const job of ['e2e', 'e2e-report']) {
-    for (const result of ['failure', 'cancelled', 'skipped']) {
-        const results = { e2e: { result: 'success' }, 'e2e-report': { result: 'success' }, 'browser-ai-webgpu': { result: 'skipped' } };
-        results[job] = { result };
-        expect(workflowShellStatus(heavyGateRun, { RESULTS: JSON.stringify(results), MATRIX: selectedMatrix, BROWSER_AI: 'false' }) !== 0,
-            `selected ${job} ${result} must fail HeavyGate`);
-    }
-}
-expect(workflowShellStatus(heavyGateRun, { RESULTS: browserResults('success', 'success', 'success'), MATRIX: selectedMatrix, BROWSER_AI: 'false' }) !== 0,
-    'unexpected Browser AI execution must fail HeavyGate');
-for (const result of ['failure', 'cancelled', 'skipped']) {
-    expect(workflowShellStatus(heavyGateRun, { RESULTS: browserResults('success', 'success', result), MATRIX: selectedMatrix, BROWSER_AI: 'true' }) !== 0,
-        `selected Browser AI ${result} must fail HeavyGate`);
-}
 // The daily web train. It is the only route to production now that the Vercel
 // Git integration is off, so what it refuses to deploy from matters as much as
 // what it deploys.
@@ -1792,7 +1661,6 @@ const seenAllowedSteps = new Set();
 for (const [file, parsed] of [
     ['health-gates.yml', workflow],
     ['validation.yml', validationWorkflow],
-    ['heavy-gates.yml', heavyWorkflow],
     ['nightly.yml', nightly],
     ['project-fields.yml', projectFields],
     ['quantum-measurements.yml', hostedQuantumMeasurement],

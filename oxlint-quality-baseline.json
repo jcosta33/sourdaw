@@ -302,10 +302,7 @@
     },
     "scripts/__tests__/prValidationScope.spec.ts": {
         "sourdaw-craft/no-external-data-assertion": {
-            "count": 7
-        },
-        "vitest/no-conditional-expect": {
-            "count": 8
+            "count": 1
         }
     },
     "scripts/__tests__/productionFaustProbe.spec.ts": {
@@ -715,16 +712,6 @@
             "count": 2
         },
         "typescript/no-unnecessary-type-parameters": {
-            "count": 1
-        }
-    },
-    "scripts/e2eCoverageSelection.ts": {
-        "sourdaw-craft/no-silent-catch": {
-            "count": 2
-        }
-    },
-    "scripts/e2eShardPartition.ts": {
-        "sourdaw-craft/no-external-data-assertion": {
             "count": 1
         }
     },

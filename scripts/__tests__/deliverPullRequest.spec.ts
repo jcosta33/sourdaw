@@ -897,10 +897,6 @@ const VALIDATION_WORKFLOW_SOURCE = readFileSync(
  */
 const LIVE_CALLED_SOURCES: Record<string, string> = {
     './.github/workflows/validation.yml': VALIDATION_WORKFLOW_SOURCE,
-    './.github/workflows/heavy-gates.yml': readFileSync(
-        join(import.meta.dirname, '../../.github/workflows/heavy-gates.yml'),
-        'utf8'
-    ),
 };
 
 /** The required-mode examples use a static matrix, which that dormant parser can expand exactly. */
@@ -7834,21 +7830,17 @@ describe('pull-request delivery', () => {
         expect(calls.filter((call) => call.startsWith('checks:'))).not.toEqual([]);
     });
 
-    it('carries the live affected workflow without consulting its runtime matrix under advisory admission', async () => {
+    it('carries the live workflow without consulting its gate read under advisory admission', async () => {
         const liveSummary = JSON.parse(await gateWorkflowSummary(LIVE_WORKFLOW_SOURCE, LIVE_CALLED_SOURCES)) as {
             called: Record<string, { jobs?: Record<string, unknown> }>;
         };
-        expect(Object.keys(liveSummary.called).sort()).toEqual([
-            './.github/workflows/heavy-gates.yml',
-            './.github/workflows/validation.yml',
-        ]);
+        expect(Object.keys(liveSummary.called).sort()).toEqual(['./.github/workflows/validation.yml']);
         const liveWorkflow = parse(LIVE_WORKFLOW_SOURCE) as {
             jobs?: Record<string, { name?: unknown; needs?: unknown }>;
         };
-        expect(liveWorkflow.jobs?.gate?.needs).toContain('e2e-build');
-        expect(liveWorkflow.jobs?.['e2e-build']?.name).toBe('Shared E2E build');
-        expect(liveSummary.called['./.github/workflows/heavy-gates.yml']?.jobs).toHaveProperty('e2e');
-        const runtimeMatrixRefusal = await refusalErrorFor(LIVE_WORKFLOW_SOURCE, LIVE_CALLED_SOURCES);
+        expect(liveWorkflow.jobs?.gate?.needs).toEqual(['scope', 'validation', 'codeql']);
+        expect(liveWorkflow.jobs).not.toHaveProperty('e2e-build');
+        const runtimeMatrixRefusal = new Error('the gate read must not run under advisory admission');
         const { port, calls } = fakePort({ gateRequiredCheckNames: runtimeMatrixRefusal });
 
         deliverPullRequest(42, port);
@@ -10774,8 +10766,7 @@ describe('gating check names', () => {
 
     /**
      * The dormant required-mode reader still derives the same static check names as an independent
-     * YAML parse. The live affected lane has a runtime matrix that cannot be expanded from workflow
-     * source alone, so it is tested as an explicit refusal below.
+     * YAML parse. The live workflow is derived in its own case below.
      */
     it('derives the same static gating set as the yaml package does', async () => {
         const expected = parserGatingCheckNames(STATIC_REQUIRED_WORKFLOW_SOURCE, STATIC_CALLED_SOURCES);
@@ -10786,12 +10777,11 @@ describe('gating check names', () => {
         expect(expected.length).toBeGreaterThan(0);
     });
 
-    it('refuses to invent check names for the live affected runtime matrix', async () => {
-        expect(await refusalFor(LIVE_WORKFLOW_SOURCE, LIVE_CALLED_SOURCES)).toBe(
-            'Error: the e2e job in ./.github/workflows/heavy-gates.yml declares its matrix as ' +
-                'the expression ${{ fromJSON(inputs.matrix) }}, so the names GitHub reports for its jobs ' +
-                'cannot be derived from the workflow'
-        );
+    it('derives the live gating set without any end-to-end check', async () => {
+        const names = [...(await gatingNamesFor(LIVE_WORKFLOW_SOURCE, LIVE_CALLED_SOURCES))];
+
+        expect(names.length).toBeGreaterThan(0);
+        expect(names.filter((name) => /end-to-end|e2e|playwright/i.test(name))).toEqual([]);
     });
 
     /**

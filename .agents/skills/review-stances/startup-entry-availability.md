@@ -8,8 +8,8 @@ UI or a request count never proves which phase is live. Drive the real served do
 identity through `performance.timeOrigin`, and keep real same-project saved state and future Undo preservation as a
 separate integration obligation (`project-integrity.md` probe 10) whenever recovery navigates. Initiating transport
 causes stay unknown unless direct lifecycle or network-initiator evidence distinguishes them. Browser cases are
-Playwright specs: inspect the Affected end-to-end job on the head,
-confirms the plan selected the named spec, and reads the fixed commit for the guarded edge.
+Playwright specs: run the named spec on the head under the guard
+(`pnpm guard --profile broad -- pnpm test:e2e <spec>`), read the latest nightly result for it, and read the fixed commit for the guarded edge.
 
 ## Standing probes
 
