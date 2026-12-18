@@ -5364,11 +5364,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/handlers/device/handleBypassDevice.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/handlers/device/handleRemoveDevice.ts": {
         "eslint/complexity": {
             "count": 2
@@ -5396,11 +5391,6 @@
         },
         "typescript/no-non-null-assertion": {
             "count": 3
-        }
-    },
-    "src/modules/Arrangement/handlers/device/handleRestoreDevice.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
         }
     },
     "src/modules/Arrangement/handlers/device/handleSetDeviceParameter.ts": {
@@ -5708,11 +5698,6 @@
     },
     "src/modules/Arrangement/handlers/trackAlternative/retiredAlternativeClips.ts": {
         "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/handlers/validateCreationSessionEntries.ts": {
-        "eslint/complexity": {
             "count": 1
         }
     },

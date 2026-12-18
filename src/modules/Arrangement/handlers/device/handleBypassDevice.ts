@@ -2,28 +2,63 @@ import { createHandler } from '#/utils/createHandler';
 
 import { bypassDevice } from '../../useCases/device/bypassDevice';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
-import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
+import { toGuardedHandlerExecutionResult } from '../toHandlerExecutionResult';
+
+function findDevice(deviceId: string) {
+    return getTrackStoreState()
+        ?.tracks.flatMap((track) => track.devices)
+        .find((device) => device.id === deviceId);
+}
 
 export const handleBypassDevice = createHandler<'bypassDevice'>({
+    canReportConflict: true,
     execute: (alpha) => {
-        return toHandlerExecutionResult(bypassDevice(alpha.payload.deviceId, alpha.payload.bypassed));
+        if (alpha.payload.expectedBypassed !== undefined) {
+            const device = findDevice(alpha.payload.deviceId);
+            if (!device || device.bypassed !== alpha.payload.expectedBypassed) {
+                return { status: 'conflict' };
+            }
+        }
+        return toGuardedHandlerExecutionResult(bypassDevice(alpha.payload.deviceId, alpha.payload.bypassed), {
+            guarded: alpha.payload.expectedBypassed !== undefined,
+        });
     },
-    isNoop: (action) =>
-        getTrackStoreState()
-            ?.tracks.flatMap((track) => track.devices)
-            .find((device) => device.id === action.payload.deviceId)?.bypassed === action.payload.bypassed,
+    isNoop: (action) => {
+        const device = findDevice(action.payload.deviceId);
+        if (action.payload.expectedBypassed !== undefined) {
+            if (!device || device.bypassed !== action.payload.expectedBypassed) {
+                return false;
+            }
+        }
+        return device?.bypassed === action.payload.bypassed;
+    },
     describe: (alpha) => {
         // Re-bypassing an already-bypassed device is a forward no-op, so the
         // inverse restores the captured pre-state instead of negating the
         // payload. The use case forwards both directions to the live engine.
-        const prev = getTrackStoreState()
-            ?.tracks.flatMap((time) => time.devices)
-            .find((data) => data.id === alpha.payload.deviceId);
+        const prev = findDevice(alpha.payload.deviceId);
+        const label = alpha.payload.bypassed ? 'Bypass device' : 'Enable device';
+        if (!prev) {
+            return { label, inverseAction: null };
+        }
         return {
-            label: alpha.payload.bypassed ? 'Bypass device' : 'Enable device',
-            inverseAction: prev
-                ? { type: 'bypassDevice', payload: { deviceId: prev.id, bypassed: prev.bypassed } }
-                : null,
+            label,
+            inverseAction: {
+                type: 'bypassDevice',
+                payload: {
+                    deviceId: prev.id,
+                    bypassed: prev.bypassed,
+                    expectedBypassed: alpha.payload.bypassed,
+                },
+            },
+            redoAction: {
+                type: 'bypassDevice',
+                payload: {
+                    deviceId: prev.id,
+                    bypassed: alpha.payload.bypassed,
+                    expectedBypassed: prev.bypassed,
+                },
+            },
         };
     },
     undoable: true,

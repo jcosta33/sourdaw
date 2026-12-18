@@ -76,6 +76,27 @@ export const handleDrawClip = createHandler<'drawClip'>({
     describe: (action) => {
         const state = getDrawClipState(action);
         const plan = appliedRipplePlan(state);
+        const insertDuration = action.payload.endBeat - action.payload.startBeat;
+        const shiftedPlacements: { clipId: string; trackId: string; startBeat: number; endBeat: number }[] = [];
+        if (plan) {
+            for (const shifted of plan.shiftedClips) {
+                shiftedPlacements.push({
+                    clipId: shifted.clipId,
+                    trackId: action.payload.trackId,
+                    startBeat: shifted.origStartBeat + insertDuration,
+                    endBeat: shifted.origEndBeat + insertDuration,
+                });
+            }
+        }
+        const expectedPlacements = [
+            {
+                clipId: state.clipId,
+                trackId: action.payload.trackId,
+                startBeat: action.payload.startBeat,
+                endBeat: action.payload.endBeat,
+            },
+            ...shiftedPlacements,
+        ];
         // Filled in place by `discardDrawnClip` at undo time and read by the redo:
         // a take naming the drawn clip can land after the draw, so only the undo can
         // capture what removing the clip retires.
@@ -89,6 +110,7 @@ export const handleDrawClip = createHandler<'drawClip'>({
                     trackId: action.payload.trackId,
                     ripplePlan: plan ? { shiftedClips: structuredClone(plan.shiftedClips) } : null,
                     retiredTakeLanes,
+                    expectedPlacements,
                 },
             },
             // Redo replays the captured plan through `restoreDrawnClip` rather

@@ -130,4 +130,25 @@ describe('handleNudgeClip', () => {
     it('is undoable', () => {
         expect(handleNudgeClip.undoable).toBe(true);
     });
+
+    it('returns conflict when guarded nudge writer returns false, while unguarded returns no-write', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', clips: [{ id: 'c1', startBeat: 2, endBeat: 6 }] }],
+        });
+        mocks.nudgeClip.mockReturnValue(false);
+
+        expect(
+            handleNudgeClip.execute({
+                type: 'nudgeClip',
+                payload: { clipId: 'c1', beats: 1, expectedStartBeat: 2 },
+            })
+        ).toEqual({ status: 'conflict' });
+
+        expect(
+            handleNudgeClip.execute({
+                type: 'nudgeClip',
+                payload: { clipId: 'c1', beats: 1 },
+            })
+        ).toEqual({ status: 'no-write' });
+    });
 });

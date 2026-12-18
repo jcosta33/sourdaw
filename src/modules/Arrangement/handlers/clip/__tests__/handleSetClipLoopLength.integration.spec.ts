@@ -595,4 +595,37 @@ describe('handleSetClipLoopLength atomic integration', () => {
         expect(Object.hasOwn(currentClip(), 'loopLength')).toBe(false);
         expect(undoStore.value?.past).toHaveLength(0);
     });
+
+    it('refuses undo instead of swallowing conflict when clip holds replacement length but is locked', async () => {
+        setClipLoopLength('clip-1', 1);
+        await executeAppActionBatch([{ type: 'setClipLoopLength', payload: { clipId: 'clip-1', loopLength: 2 } }]);
+        setClipLoopLength('clip-1', 1);
+        const state = trackStore.value;
+        if (!state) {
+            throw new Error('Expected seeded trackStore');
+        }
+        trackStore.set({
+            ...state,
+            tracks: state.tracks.map((track) => ({
+                ...track,
+                clips: track.clips.map((clip) => (clip.id === 'clip-1' ? { ...clip, locked: true } : clip)),
+            })),
+        });
+
+        expect(
+            handleRestoreClipLoopLength.isNoop?.({
+                type: 'restoreClipLoopLength',
+                payload: {
+                    clipId: 'clip-1',
+                    expected: { present: true, value: 2 },
+                    replacement: { present: true, value: 1 },
+                },
+            })
+        ).toBe(false);
+
+        const undoResult = await undo();
+
+        expect(undoResult.headConsumed).toBe(false);
+        expect(undoStore.value?.past).toHaveLength(1);
+    });
 });

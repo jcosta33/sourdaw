@@ -550,7 +550,7 @@ describe('handleAddDevice', () => {
         ).resolves.toBeUndefined();
 
         expect(mocks.applyDeviceChainRuntimeDelta).toHaveBeenCalledOnce();
-        expect(mocks.getTrackStoreState).toHaveBeenCalledTimes(3);
+        expect(mocks.getTrackStoreState).toHaveBeenCalledTimes(4);
         expect(mocks.updateDeviceParam).toHaveBeenCalledWith('t1', 'device-1', 'threshold', -12);
     });
 
@@ -575,7 +575,7 @@ describe('handleAddDevice', () => {
         ).resolves.toBeUndefined();
 
         expect(mocks.applyDeviceChainRuntimeDelta).toHaveBeenCalledOnce();
-        expect(mocks.getTrackStoreState).toHaveBeenCalledTimes(3);
+        expect(mocks.getTrackStoreState).toHaveBeenCalledTimes(4);
         expect(mocks.updateDeviceParam).not.toHaveBeenCalled();
     });
 
@@ -610,7 +610,7 @@ describe('handleAddDevice', () => {
         ).resolves.toBeUndefined();
 
         expect(mocks.applyDeviceChainRuntimeDelta).toHaveBeenCalledOnce();
-        expect(mocks.getTrackStoreState).toHaveBeenCalledTimes(3);
+        expect(mocks.getTrackStoreState).toHaveBeenCalledTimes(4);
         expect(mocks.updateDeviceParam).not.toHaveBeenCalled();
     });
 
@@ -636,7 +636,107 @@ describe('handleAddDevice', () => {
 
         expect(undoStore.value?.past).toHaveLength(1);
         expect(mocks.applyDeviceChainRuntimeDelta).toHaveBeenCalledOnce();
-        expect(mocks.getTrackStoreState).toHaveBeenCalledTimes(3);
+        expect(mocks.getTrackStoreState).toHaveBeenCalledTimes(4);
         expect(mocks.updateDeviceParam).toHaveBeenCalledWith('t1', 'device-1', 'threshold', -12);
+    });
+
+    it('guards redoAction with track chain and freeze state so diverged redo conflicts', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', kind: 'audio', frozen: false, devices: [{ id: 'd-existing' }] }],
+        });
+        const action = {
+            type: 'addDevice',
+            payload: { trackId: 't1', deviceType: 'builtin-eq', deviceId: 'd-new' },
+        } as const;
+
+        const desc = handleAddDevice.describe(action);
+
+        expect(desc.redoAction).toEqual({
+            type: 'addDevice',
+            payload: {
+                trackId: 't1',
+                deviceType: 'builtin-eq',
+                deviceId: 'd-new',
+                expectedDeviceIds: ['d-existing'],
+                expectedFrozen: false,
+            },
+        });
+        if (!desc.redoAction) {
+            throw new Error('Expected guarded redoAction');
+        }
+
+        // Collaborator freezes the track or alters the device chain before redo
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', kind: 'audio', frozen: true, devices: [{ id: 'd-existing' }] }],
+        });
+        expect(handleAddDevice.execute(desc.redoAction)).toEqual({ status: 'conflict' });
+
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 't1',
+                    kind: 'audio',
+                    frozen: false,
+                    devices: [{ id: 'd-existing' }, { id: 'd-collab' }],
+                },
+            ],
+        });
+        expect(handleAddDevice.execute(desc.redoAction)).toEqual({ status: 'conflict' });
+
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [] });
+        expect(handleAddDevice.execute(desc.redoAction)).toEqual({ status: 'conflict' });
+        expect(mocks.writeDeviceToProject).not.toHaveBeenCalled();
+    });
+
+    it('guards inverseAction with expectedFrozen and returns conflict when guarded writeDeviceToProject returns null', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', kind: 'audio', frozen: false, devices: [{ id: 'd-existing' }] }],
+        });
+
+        const desc = handleAddDevice.describe({
+            type: 'addDevice',
+            payload: { trackId: 't1', deviceType: 'builtin-eq', deviceId: 'd-new' },
+        });
+
+        expect(desc.inverseAction).toEqual({
+            type: 'removeDevice',
+            payload: {
+                deviceId: 'd-new',
+                expectedTrackId: 't1',
+                expectedDeviceIds: [],
+                expectedFrozen: false,
+            },
+        });
+
+        // Guarded addDevice (expectedDeviceIds / expectedFrozen / afterDeviceId) whose writer returns null
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', kind: 'vca', frozen: false, devices: [{ id: 'd-existing' }] }],
+        });
+        mocks.writeDeviceToProject.mockReturnValue(null);
+
+        expect(
+            handleAddDevice.execute({
+                type: 'addDevice',
+                payload: {
+                    trackId: 't1',
+                    deviceType: 'builtin-eq',
+                    deviceId: 'd-new',
+                    expectedDeviceIds: ['d-existing'],
+                    expectedFrozen: false,
+                },
+            })
+        ).toEqual({ status: 'conflict' });
+
+        expect(
+            handleAddDevice.execute({
+                type: 'addDevice',
+                payload: {
+                    trackId: 't1',
+                    deviceType: 'builtin-eq',
+                    deviceId: 'd-new',
+                    afterDeviceId: 'd-existing',
+                },
+            })
+        ).toEqual({ status: 'conflict' });
     });
 });

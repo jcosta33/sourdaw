@@ -19,10 +19,11 @@ import {
     setVcaRuntimeProjectionDependencies,
 } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
-import { clearHandlerRegistry, macroStore } from '#/modules/Command/stores';
+import { clearHandlerRegistry, macroStore, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     executeAppAction,
+    redo,
     registerProductionCommandHandlers,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
@@ -246,5 +247,84 @@ describe('direct timeline and mixer edits and Undo', () => {
         );
         expect.soft(vcaGroupStore.value?.groups[0]?.trackIds).toEqual([]);
         expect.soft(trackColor()).toBe('#222222');
+    });
+
+    it('refuses redo of addGainEnvelopePoint on a non-empty envelope after collaborator clip deletion or envelope edit', async () => {
+        const seedTrackWithClip = () =>
+            setTrackStoreState({
+                ...defaultTrackState,
+                tracks: [
+                    {
+                        ...createTrack({ id: 't-vox', name: 'Vox', kind: 'audio' }),
+                        clips: [
+                            {
+                                id: 'clip-vox',
+                                trackId: 't-vox',
+                                name: 'Vocal',
+                                type: 'audio',
+                                startBeat: 0,
+                                endBeat: 8,
+                                gain: 1,
+                                pan: 0,
+                                muted: false,
+                                locked: false,
+                                color: '#4488ff',
+                            },
+                        ],
+                    },
+                ],
+                selectedTrackId: 't-vox',
+            });
+        const initialEnvelope = {
+            clipId: 'clip-vox',
+            enabled: true,
+            points: [
+                { id: 'p1', beatOffset: 0, gainDb: 0 },
+                { id: 'p2', beatOffset: 4, gainDb: -9 },
+            ],
+        };
+
+        // 1. Collaborator edits the envelope after undo -> redo conflicts without mutating
+        seedTrackWithClip();
+        gainEnvelopeStore.set({ envelopes: { 'clip-vox': structuredClone(initialEnvelope) } });
+        await executeAppAction({
+            type: 'addGainEnvelopePoint',
+            payload: { clipId: 'clip-vox', beatOffset: 2, gainDb: -3 },
+        });
+        expect(await undo()).toEqual({ headConsumed: true });
+        const collaboratorEnvelope = {
+            clipId: 'clip-vox',
+            enabled: false,
+            points: [{ id: 'p1', beatOffset: 0, gainDb: 2 }],
+        };
+        gainEnvelopeStore.set({ envelopes: { 'clip-vox': structuredClone(collaboratorEnvelope) } });
+
+        await redo();
+        expect(undoStore.value?.past).toHaveLength(0);
+        expect(undoStore.value?.future).toHaveLength(1);
+        expect(notifications.at(-1)?.message).toContain('Cannot redo');
+        expect(gainEnvelopeStore.value?.envelopes['clip-vox']).toEqual(collaboratorEnvelope);
+
+        // 2. Collaborator deletes the clip after undo -> redo conflicts without writing an orphaned envelope
+        clearUndoHistory();
+        seedTrackWithClip();
+        gainEnvelopeStore.set({ envelopes: { 'clip-vox': structuredClone(initialEnvelope) } });
+        await executeAppAction({
+            type: 'addGainEnvelopePoint',
+            payload: { clipId: 'clip-vox', beatOffset: 2, gainDb: -3 },
+        });
+        expect(await undo()).toEqual({ headConsumed: true });
+        setTrackStoreState({
+            ...defaultTrackState,
+            tracks: [createTrack({ id: 't-vox', name: 'Vox', kind: 'audio' })],
+            selectedTrackId: 't-vox',
+        });
+        gainEnvelopeStore.set({ envelopes: {} });
+
+        await redo();
+        expect(undoStore.value?.past).toHaveLength(0);
+        expect(undoStore.value?.future).toHaveLength(1);
+        expect(notifications.at(-1)?.message).toContain('Cannot redo');
+        expect(gainEnvelopeStore.value?.envelopes['clip-vox']).toBeUndefined();
     });
 });

@@ -2,7 +2,7 @@ import { createHandler } from '#/utils/createHandler';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { restoreClipLoopLength } from '../../useCases/clipLoop/restoreClipLoopLength';
-import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
+import { toGuardedHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import {
     clipLoopLengthStatesMatch,
@@ -43,6 +43,7 @@ function loopLengthRestoreGuard(action: RestoreClipLoopLengthAction): LoopLength
 }
 
 export const handleRestoreClipLoopLength = createHandler<'restoreClipLoopLength'>({
+    canReportConflict: true,
     batchExecution: 'singleton',
     // `expected` is mandatory on this payload, so every instance carries a real precondition
     // `validate` re-checks.
@@ -57,8 +58,9 @@ export const handleRestoreClipLoopLength = createHandler<'restoreClipLoopLength'
             return { status: 'no-write' };
         }
         const replacement = action.payload.replacement;
-        return toHandlerExecutionResult(
-            restoreClipLoopLength(action.payload.clipId, replacement.present ? replacement.value : undefined)
+        return toGuardedHandlerExecutionResult(
+            restoreClipLoopLength(action.payload.clipId, replacement.present ? replacement.value : undefined),
+            { guarded: true }
         );
     },
     describe: () => ({ label: 'Restore clip loop length', inverseAction: null }),
@@ -67,7 +69,11 @@ export const handleRestoreClipLoopLength = createHandler<'restoreClipLoopLength'
             return false;
         }
         const clip = findClipForLoopLength(action.payload.clipId);
-        return clip ? clipLoopLengthStatesMatch(readClipLoopLengthState(clip), action.payload.replacement) : false;
+        return (
+            clip !== undefined &&
+            !clip.locked &&
+            clipLoopLengthStatesMatch(readClipLoopLengthState(clip), action.payload.replacement)
+        );
     },
     undoable: false,
 });

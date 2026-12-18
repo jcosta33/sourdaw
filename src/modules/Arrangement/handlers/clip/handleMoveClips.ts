@@ -103,6 +103,33 @@ function mergedNeighborShifts(state: MoveClipsState) {
     return [...shiftMap.values()];
 }
 
+function captureExpectedPlacements(
+    movedClips: readonly ClipMoveTarget[],
+    neighborShifts: readonly { readonly clipId: string }[]
+) {
+    const targetIds = new Set([
+        ...movedClips.map((moved) => moved.clipId),
+        ...neighborShifts.map((shifted) => shifted.clipId),
+    ]);
+    const placements: { clipId: string; trackId: string; startBeat: number; endBeat: number }[] = [];
+    const seen = new Set<string>();
+    for (const track of getTrackStoreState()?.tracks ?? []) {
+        for (const clip of track.clips) {
+            if (!targetIds.has(clip.id) || seen.has(clip.id)) {
+                continue;
+            }
+            seen.add(clip.id);
+            placements.push({
+                clipId: clip.id,
+                trackId: track.id,
+                startBeat: clip.startBeat,
+                endBeat: clip.endBeat,
+            });
+        }
+    }
+    return placements;
+}
+
 function finalizeDescription(action: MoveClipsAction, state: MoveClipsState): void {
     const pending = pendingDescriptions.get(action);
     if (!pending) {
@@ -112,11 +139,14 @@ function finalizeDescription(action: MoveClipsAction, state: MoveClipsState): vo
         pending.inverseAction = null;
         return;
     }
+    const movedClips = state.restoredClips.map((restored) => ({ ...restored }));
+    const neighborShifts = mergedNeighborShifts(state);
     pending.inverseAction = {
         type: 'restoreClipMoves',
         payload: {
-            movedClips: state.restoredClips.map((restored) => ({ ...restored })),
-            neighborShifts: mergedNeighborShifts(state),
+            movedClips,
+            neighborShifts,
+            expectedPlacements: captureExpectedPlacements(movedClips, neighborShifts),
         },
     };
 }

@@ -1,5 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+vi.mock('../../../useCases/getTrackStoreState', () => ({
+    getTrackStoreState: vi.fn(() => null),
+}));
+
 vi.mock('../../../stores/gainEnvelopeStore', () => ({
     getEnvelope: vi.fn(),
     setEnvelope: vi.fn(),
@@ -29,6 +33,7 @@ import { addGainEnvelopePoint } from '../../../useCases/clipGainEnvelope/addGain
 import { removeGainEnvelopePoint } from '../../../useCases/clipGainEnvelope/removeGainEnvelopePoint';
 import { resetClipGainEnvelope } from '../../../useCases/clipGainEnvelope/resetClipGainEnvelope';
 import { toggleClipGainEnvelope } from '../../../useCases/clipGainEnvelope/toggleClipGainEnvelope';
+import { getTrackStoreState } from '../../../useCases/getTrackStoreState';
 import { handleAddGainEnvelopePoint } from '../handleAddGainEnvelopePoint';
 import { handleRemoveGainEnvelopePoint } from '../handleRemoveGainEnvelopePoint';
 import { handleResetClipGainEnvelope } from '../handleResetClipGainEnvelope';
@@ -36,9 +41,11 @@ import { handleSetClipGainEnvelope } from '../handleSetClipGainEnvelope';
 import { handleToggleClipGainEnvelope } from '../handleToggleClipGainEnvelope';
 
 const mockedGetEnvelope = vi.mocked(getEnvelope);
+const mockedGetTrackStoreState = vi.mocked(getTrackStoreState);
 
 beforeEach(() => {
     vi.clearAllMocks();
+    mockedGetTrackStoreState.mockReturnValue(null);
 });
 
 const priorEnvelope = {
@@ -90,7 +97,15 @@ describe('handleToggleClipGainEnvelope', () => {
         });
         expect(inverseAction).toEqual({
             type: 'setClipGainEnvelope',
-            payload: { clipId: 'clip-vox', envelope: null },
+            payload: {
+                clipId: 'clip-vox',
+                envelope: null,
+                expectedEnvelope: {
+                    clipId: 'clip-vox',
+                    enabled: false,
+                    points: [{ id: expect.stringMatching(/^gep-/), beatOffset: 0, gainDb: 0 }],
+                },
+            },
         });
     });
 });
@@ -106,11 +121,39 @@ describe('handleAddGainEnvelopePoint', () => {
         const [, , , pointId] = vi.mocked(addGainEnvelopePoint).mock.calls[0]!;
         expect(pointId).toMatch(/^gep-/);
         expect(action.payload.pointId).toBe(pointId);
-        const { inverseAction } = handleAddGainEnvelopePoint.describe(action);
+        const { inverseAction, redoAction } = handleAddGainEnvelopePoint.describe(action);
         expect(inverseAction).toEqual({
             type: 'removeGainEnvelopePoint',
-            payload: { clipId: 'clip-vox', pointId },
+            payload: {
+                clipId: 'clip-vox',
+                pointId,
+                expectedPoint: { id: pointId, beatOffset: 2, gainDb: -3 },
+            },
         });
+        const expectedRedoEnvelope = {
+            clipId: 'clip-vox',
+            enabled: true,
+            points: [
+                { id: 'p1', beatOffset: 0, gainDb: 0 },
+                { id: pointId, beatOffset: 2, gainDb: -3 },
+                { id: 'p2', beatOffset: 4, gainDb: -9 },
+            ],
+        };
+        expect(redoAction).toEqual({
+            type: 'setClipGainEnvelope',
+            payload: {
+                clipId: 'clip-vox',
+                envelope: expectedRedoEnvelope,
+                expectedEnvelope: priorEnvelope,
+            },
+        });
+        if (redoAction?.type !== 'setClipGainEnvelope') {
+            throw new Error('Expected setClipGainEnvelope redoAction');
+        }
+        mockedGetTrackStoreState.mockReturnValue({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        mockedGetEnvelope.mockReturnValue(undefined);
+        expect(handleSetClipGainEnvelope.execute(redoAction)).toEqual({ status: 'conflict' });
+        expect(setEnvelope).not.toHaveBeenCalled();
     });
 
     it('restores the whole prior envelope when the add created it on an empty clip', () => {
@@ -121,7 +164,18 @@ describe('handleAddGainEnvelopePoint', () => {
         });
         expect(inverseAction).toEqual({
             type: 'setClipGainEnvelope',
-            payload: { clipId: 'clip-vox', envelope: null },
+            payload: {
+                clipId: 'clip-vox',
+                envelope: null,
+                expectedEnvelope: {
+                    clipId: 'clip-vox',
+                    enabled: true,
+                    points: [
+                        { id: expect.stringMatching(/^gep-/), beatOffset: 0, gainDb: 0 },
+                        { id: 'gep-x', beatOffset: 2, gainDb: -3 },
+                    ],
+                },
+            },
         });
     });
 });
@@ -143,7 +197,15 @@ describe('handleRemoveGainEnvelopePoint', () => {
         });
         expect(inverseAction).toEqual({
             type: 'setClipGainEnvelope',
-            payload: { clipId: 'clip-vox', envelope: priorEnvelope },
+            payload: {
+                clipId: 'clip-vox',
+                envelope: priorEnvelope,
+                expectedEnvelope: {
+                    clipId: 'clip-vox',
+                    enabled: true,
+                    points: [{ id: 'p1', beatOffset: 0, gainDb: 0 }],
+                },
+            },
         });
     });
 
@@ -168,7 +230,15 @@ describe('handleResetClipGainEnvelope', () => {
         });
         expect(inverseAction).toEqual({
             type: 'setClipGainEnvelope',
-            payload: { clipId: 'clip-vox', envelope: priorEnvelope },
+            payload: {
+                clipId: 'clip-vox',
+                envelope: priorEnvelope,
+                expectedEnvelope: {
+                    clipId: 'clip-vox',
+                    enabled: true,
+                    points: [{ id: expect.stringMatching(/^gep-/), beatOffset: 0, gainDb: 0 }],
+                },
+            },
         });
     });
 
@@ -180,7 +250,15 @@ describe('handleResetClipGainEnvelope', () => {
         });
         expect(inverseAction).toEqual({
             type: 'setClipGainEnvelope',
-            payload: { clipId: 'clip-vox', envelope: null },
+            payload: {
+                clipId: 'clip-vox',
+                envelope: null,
+                expectedEnvelope: {
+                    clipId: 'clip-vox',
+                    enabled: true,
+                    points: [{ id: expect.stringMatching(/^gep-/), beatOffset: 0, gainDb: 0 }],
+                },
+            },
         });
     });
 });
@@ -213,7 +291,125 @@ describe('handleSetClipGainEnvelope', () => {
         });
         expect(inverseAction).toEqual({
             type: 'setClipGainEnvelope',
-            payload: { clipId: 'clip-vox', envelope: priorEnvelope },
+            payload: { clipId: 'clip-vox', envelope: priorEnvelope, expectedEnvelope: null },
         });
+    });
+
+    function expectSetEnvelopeInverse(action: AppAction | null | undefined) {
+        if (action?.type !== 'setClipGainEnvelope') {
+            throw new Error('Expected setClipGainEnvelope inverse');
+        }
+        return action;
+    }
+
+    function expectRemovePointInverse(action: AppAction | null | undefined) {
+        if (action?.type !== 'removeGainEnvelopePoint') {
+            throw new Error('Expected removeGainEnvelopePoint inverse');
+        }
+        return action;
+    }
+
+    it('refuses undo of setClipGainEnvelope, addGainEnvelopePoint, removeGainEnvelopePoint, resetClipGainEnvelope, and toggleClipGainEnvelope when live envelope diverged', () => {
+        const collaboratorEnvelope = {
+            clipId: 'clip-vox',
+            enabled: false,
+            points: [{ id: 'p-collab', beatOffset: 1, gainDb: 3 }],
+        };
+
+        // 1. setClipGainEnvelope undo refuses when live state diverges from what forward write left.
+        mockedGetEnvelope.mockReturnValue(priorEnvelope);
+        const setDesc = handleSetClipGainEnvelope.describe({
+            type: 'setClipGainEnvelope',
+            payload: { clipId: 'clip-vox', envelope: null },
+        });
+        mockedGetEnvelope.mockReturnValue(collaboratorEnvelope);
+        expect(handleSetClipGainEnvelope.execute(expectSetEnvelopeInverse(setDesc.inverseAction))).toEqual({
+            status: 'conflict',
+        });
+        expect(setEnvelope).not.toHaveBeenCalled();
+
+        // 2. addGainEnvelopePoint (existing envelope) undo refuses when collaborator modified the added point.
+        mockedGetEnvelope.mockReturnValue(priorEnvelope);
+        const addDesc = handleAddGainEnvelopePoint.describe({
+            type: 'addGainEnvelopePoint',
+            payload: { clipId: 'clip-vox', beatOffset: 2, gainDb: -3, pointId: 'gep-added' },
+        });
+        mockedGetEnvelope.mockReturnValue({
+            ...priorEnvelope,
+            points: [...priorEnvelope.points, { id: 'gep-added', beatOffset: 2, gainDb: 6 }],
+        });
+        expect(handleRemoveGainEnvelopePoint.execute(expectRemovePointInverse(addDesc.inverseAction))).toEqual({
+            status: 'conflict',
+        });
+        expect(removeGainEnvelopePoint).not.toHaveBeenCalled();
+
+        // 3. removeGainEnvelopePoint undo refuses when collaborator modified the envelope.
+        mockedGetEnvelope.mockReturnValue(priorEnvelope);
+        const removeDesc = handleRemoveGainEnvelopePoint.describe({
+            type: 'removeGainEnvelopePoint',
+            payload: { clipId: 'clip-vox', pointId: 'p2' },
+        });
+        mockedGetEnvelope.mockReturnValue(collaboratorEnvelope);
+        expect(handleSetClipGainEnvelope.execute(expectSetEnvelopeInverse(removeDesc.inverseAction))).toEqual({
+            status: 'conflict',
+        });
+        expect(setEnvelope).not.toHaveBeenCalled();
+
+        // 4. resetClipGainEnvelope undo refuses when collaborator modified the envelope.
+        mockedGetEnvelope.mockReturnValue(priorEnvelope);
+        const resetDesc = handleResetClipGainEnvelope.describe({
+            type: 'resetClipGainEnvelope',
+            payload: { clipId: 'clip-vox' },
+        });
+        mockedGetEnvelope.mockReturnValue(collaboratorEnvelope);
+        expect(handleSetClipGainEnvelope.execute(expectSetEnvelopeInverse(resetDesc.inverseAction))).toEqual({
+            status: 'conflict',
+        });
+        expect(setEnvelope).not.toHaveBeenCalled();
+
+        // 5. toggleClipGainEnvelope (first toggle creating envelope) undo refuses when collaborator modified the envelope.
+        mockedGetEnvelope.mockReturnValue(undefined);
+        const toggleDesc = handleToggleClipGainEnvelope.describe({
+            type: 'toggleClipGainEnvelope',
+            payload: { clipId: 'clip-vox' },
+        });
+        mockedGetEnvelope.mockReturnValue(collaboratorEnvelope);
+        expect(handleSetClipGainEnvelope.execute(expectSetEnvelopeInverse(toggleDesc.inverseAction))).toEqual({
+            status: 'conflict',
+        });
+        expect(removeEnvelope).not.toHaveBeenCalled();
+    });
+
+    it('conflicts without writing orphaned envelopes when a guarded replay targets a deleted clip', () => {
+        mockedGetTrackStoreState.mockReturnValue({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        mockedGetEnvelope.mockReturnValue(undefined);
+
+        expect(
+            handleSetClipGainEnvelope.execute({
+                type: 'setClipGainEnvelope',
+                payload: { clipId: 'clip-deleted', envelope: priorEnvelope, expectedEnvelope: null },
+            })
+        ).toEqual({ status: 'conflict' });
+        expect(setEnvelope).not.toHaveBeenCalled();
+
+        expect(
+            handleRemoveGainEnvelopePoint.execute({
+                type: 'removeGainEnvelopePoint',
+                payload: {
+                    clipId: 'clip-deleted',
+                    pointId: 'p2',
+                    expectedPoint: { id: 'p2', beatOffset: 4, gainDb: -9 },
+                },
+            })
+        ).toEqual({ status: 'conflict' });
+        expect(removeGainEnvelopePoint).not.toHaveBeenCalled();
+
+        expect(
+            handleToggleClipGainEnvelope.execute({
+                type: 'toggleClipGainEnvelope',
+                payload: { clipId: 'clip-deleted', expectedEnabled: false },
+            })
+        ).toEqual({ status: 'conflict' });
+        expect(toggleClipGainEnvelope).not.toHaveBeenCalled();
     });
 });
