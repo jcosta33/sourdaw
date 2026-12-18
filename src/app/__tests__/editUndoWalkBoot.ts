@@ -253,6 +253,8 @@ export function bootWalkProject(): void {
     registerWalkHandlers();
     reconcileSessionUndoForProject({ projectId: walkProjectId, captureWitness: captureDurableDocumentWitness });
     stopProjection = setupProjectionBridge();
+    // The boot writes projectMeta straight into the document, so it must be loaded the way a project open does.
+    reprojectFromDocument();
 }
 
 export function teardownWalkProject(): void {
@@ -268,6 +270,16 @@ export function teardownWalkProject(): void {
 export function reprojectFromDocument(): void {
     flushAutomergeStorageWrites();
     projectCrdtToStores({ resetProjections: true });
+}
+
+/**
+ * A non-load re-projection: it keeps declared runtime fields (selection, transport) and must leave every
+ * durable field equal to the document (CrdtDocument CLAUDE.md, "A Projection Leaves Durable Fields Equal To
+ * The Document" and "A Re-Projection Keeps Runtime Fields").
+ */
+export function reprojectKeepingRuntimeState(): void {
+    flushAutomergeStorageWrites();
+    projectCrdtToStores();
 }
 
 export function stopWalkProjection(): void {

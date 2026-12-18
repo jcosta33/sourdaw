@@ -3,14 +3,14 @@ import { vi } from 'vitest';
 
 import { createSeededRandom, type SeededRandom } from '#/helpers/__tests__/seededRandom';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
-import { markerStore, trackStore, gainEnvelopeStore } from '#/modules/Arrangement/stores';
-import { automationStore } from '#/modules/Automation/stores';
 import { undoHistoryStore } from '#/modules/Command/stores';
 import { executeAppAction, redo, undo } from '#/modules/Command/useCases';
 import { actionHistoryStore } from '#/modules/CrdtDocument/stores';
-import { exportSdawFile, prepareExternalProjectDocument } from '#/modules/CrdtDocument/useCases';
-import { midiStore } from '#/modules/MIDI/stores';
-import { transportStore } from '#/modules/Transport/stores';
+import {
+    exportSdawFile,
+    prepareExternalProjectDocument,
+    projectSlotProjectionRegistry,
+} from '#/modules/CrdtDocument/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { generateAction, readWalkWorld } from './editUndoWalkActions';
@@ -21,6 +21,7 @@ import {
     readRoot,
     readWalkProjectId,
     reprojectFromDocument,
+    reprojectKeepingRuntimeState,
     startWalkProjection,
     stopWalkProjection,
     teardownWalkProject,
@@ -45,9 +46,10 @@ export type KnownUndoDefect = {
 
 /**
  * Real product defects the walks found. Each is excluded as narrowly as possible, and has a pinned
- * `it.fails` reproduction in the spec that runs the shortest explicit action list and asserts the
- * correct behaviour: it fails today, and flips red when the product is fixed, which forces the
- * exclusion below to be removed. Product code is out of scope for this lane, so nothing is fixed here.
+ * reproduction in the spec that runs the shortest explicit action list and asserts the exact wrong
+ * result observed today (it is not the specification). A fix, and an unrelated break, both change that
+ * result and turn the case red; the fix PR replaces the pin with the correct exact-undo assertion and
+ * deletes the matching handling below. Product code is out of scope for this lane, so nothing is fixed here.
  */
 export const KNOWN_UNDO_DEFECTS = {
     'D1-move-marker-rounds-undo': {
@@ -167,18 +169,20 @@ export function captureDurableState(exact = false): Record<string, unknown> {
     return plain;
 }
 
-/** The durable slice every projected store holds, as plain data. */
+/**
+ * What every store registered as a project slot projection holds, as plain data keyed by slot. It reads
+ * the registry itself, so a slot a future action writes is compared with no list to keep in step here.
+ * Callers compare these live values with the same stores after a re-projection of the document; the
+ * `toCrdt` shape each store persists is not reachable through the public barrels, so the store is
+ * compared with its own projection of the document rather than with the raw slot.
+ */
 function captureStoreSlices(): Record<string, unknown> {
-    const slices = {
-        tracks: trackStore.value?.tracks,
-        markers: markerStore.value,
-        gainEnvelopes: gainEnvelopeStore.value,
-        automation: automationStore.value,
-        midi: midiStore.value,
-        tempo: transportStore.value?.tempo,
-    };
-    const plain = toPlain(slices);
-    return isRecord(plain) ? plain : {};
+    const slices: Record<string, unknown> = {};
+    for (const projection of projectSlotProjectionRegistry.read('edit/undo property walk')) {
+        const { store } = projection;
+        slices[projection.slot] = 'value' in store ? toPlain(store.value) : undefined;
+    }
+    return slices;
 }
 
 export function diffPaths(
@@ -230,7 +234,8 @@ function checkStoresAgreeWithDocument(phase: string, stepsRun: number): WalkFail
         return failure(phase, stepsRun, `${pendingWriteCount()} Automerge storage write(s) were pending`);
     }
     const live = captureStoreSlices();
-    reprojectFromDocument();
+    // A plain re-projection, as production does after an edit: runtime fields stay, durable fields must match.
+    reprojectKeepingRuntimeState();
     if (pendingWriteCount() !== 0) {
         return failure(phase, stepsRun, 'Re-projecting the document left Automerge storage writes pending');
     }
@@ -316,7 +321,8 @@ function createReplaySource(script: readonly WalkStep[]): StepSource {
 async function saveAndReopen(stepsRun: number): Promise<WalkFailure | null> {
     const phase = 'save-reopen';
     reprojectFromDocument();
-    const durableBefore = captureDurableState();
+    // Exact: the undo-defect normalizations must not hide a persistence difference.
+    const durableBefore = captureDurableState(true);
     const slicesBefore = captureStoreSlices();
     class UnavailableWorker {
         constructor() {
@@ -346,7 +352,7 @@ async function saveAndReopen(stepsRun: number): Promise<WalkFailure | null> {
             stepsRun,
             'Reopened document differs from the saved one',
             durableBefore,
-            captureDurableState()
+            captureDurableState(true)
         ) ??
         compareStates(
             phase,

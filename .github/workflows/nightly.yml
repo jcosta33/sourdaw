@@ -126,7 +126,7 @@ jobs:
 
       # Seeded random walks over executeAppAction, undo, redo and save/reopen.
       # Nightly only, by owner decision (PR CI is a bottleneck); the spec is a
-      # no-op unless SOURDAW_PROPERTY_WALKS=1. Measured at about one minute.
+      # no-op unless SOURDAW_PROPERTY_WALKS=1.
       - name: Edit and undo property walks
         timeout-minutes: 10
         env:
