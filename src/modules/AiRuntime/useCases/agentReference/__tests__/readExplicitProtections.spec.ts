@@ -1426,6 +1426,26 @@ describe('readExplicitProtections', () => {
             expect(read.protectedControls.filter((control) => control.trackId === keys.id)).toEqual([]);
         });
 
+        it.each([
+            ['lower Keys and keep: Drums locked', 'keep: Drums locked'],
+            ['lower Keys and keep:\n- Drums locked\n- Bass', 'keep:\n- Drums locked'],
+        ])('refuses a protection verb before a colon rather than dropping it in "%s"', (prompt, clause) => {
+            const read = readExplicitProtections(prompt, context);
+
+            expect(read.protectedTrackIds).toEqual([]);
+            expect(read.unreadHeldClauses).toEqual([clause]);
+        });
+
+        it.each([
+            ['lower Guitars and keep Drums locked: Bass is fine', [drums.id]],
+            ['note: the loop is locked, keep Bass unchanged', [bass.id]],
+        ])('keeps the protection and names no unread clause in "%s"', (prompt, expected) => {
+            const read = readExplicitProtections(prompt, context);
+
+            expect(read.protectedTrackIds).toEqual(expected);
+            expect(read.unreadHeldClauses).toEqual([]);
+        });
+
         it('reads a line break inside a protection as part of its clause', () => {
             const read = readExplicitProtections('turn the Vocals down 3 dB and keep Drums and\nBass locked', context);
 

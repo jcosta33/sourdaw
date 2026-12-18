@@ -9,7 +9,7 @@ import { refinementProtectionForms } from './refinementProtectionForms';
 
 const HELD_WORD = new RegExp(String.raw`\b${refinementProtectionForms.heldStatePhrase}\b`, 'giu');
 const VERB_OR_STAY = new RegExp(String.raw`\b(?:${PROTECTION_VERB}|${STAY_VERB})\b`, 'giu');
-const SENTENCE_END = /[;:]|[.!?](?=\s|$)/gu;
+const SENTENCE_END = /;|[.!?](?=\s|$)/gu;
 /** A copula or becoming verb right before a word makes it a description, which no closer closes after. */
 const COPULA_BEFORE = /\b(?:is|are|was|were|be|been|being|get|gets|got|getting)\s*$/iu;
 
