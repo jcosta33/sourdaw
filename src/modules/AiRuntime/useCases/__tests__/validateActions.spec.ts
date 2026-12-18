@@ -461,7 +461,18 @@ describe('naming why a level request was refused', () => {
             { type: 'setTrackGain', reason: CEILING_6 },
             { type: 'setTrackPan', reason: null },
         ]);
-        expect(describeRejectedActions(rejected)).toBe(`setTrackGain: ${CEILING_6}, setTrackPan`);
+        expect(describeRejectedActions(rejected)).toBe(
+            "setTrackGain: 9.5 dB is above this control's ceiling of 6.0 dB, setTrackPan"
+        );
+    });
+
+    it('joins a reason that ends in a period and a bare type without doubled punctuation', () => {
+        const described = describeRejectedActions([
+            { type: 'setTrackGain', reason: CEILING_6 },
+            { type: 'setClipGain', reason: null },
+        ]);
+
+        expect(described).toBe("setTrackGain: 9.5 dB is above this control's ceiling of 6.0 dB, setClipGain");
     });
 
     it('lists nothing when every action survives validation', () => {

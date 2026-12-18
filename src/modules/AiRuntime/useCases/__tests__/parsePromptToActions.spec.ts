@@ -852,7 +852,7 @@ describe('parsePromptToActions', () => {
 
         expect(result.actions).toEqual([]);
         expect(result.rejectionReason).toBe(
-            "Recognized command failed runtime validation: setTrackGain: 9.5 dB is above this control's ceiling of 6.0 dB."
+            "Recognized command failed runtime validation: setTrackGain: 9.5 dB is above this control's ceiling of 6.0 dB"
         );
         expect(generateToolCalls).not.toHaveBeenCalled();
     });
