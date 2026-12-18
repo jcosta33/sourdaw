@@ -402,6 +402,12 @@ const KEPT_UNMEASURED_MOVE = new RegExp(
     'dgiu'
 );
 
+/** A later move of unmeasured words alone under the same keep: "and the drums from getting dimmer". */
+const KEPT_UNMEASURED_CONTINUATION = new RegExp(
+    String.raw`${LIST_JOIN}(?:${OBJECT_LIST}\s+)?${FROM}${STRESSED}\s+${DIRECTION_LEAD}(?<lead>${UNMEASURED_RUN}${UNMEASURED_COMPARATIVE})(?=${CLAUSE_STOP}|${LIST_JOIN})`,
+    'dyiu'
+);
+
 /** The move's own object, or, for "…, from getting brighter", the object of the part it continues. */
 function moveObjectOf(match: RegExpExecArray, prompt: string, before: KeepPart | undefined): string | null {
     const span = match.indices?.groups?.object;
@@ -443,6 +449,11 @@ function readNextKeepPart(text: KeepText, last: ReadKeepPart): ReadKeepPart | nu
     const move = KEPT_MOVE_CONTINUATION.exec(unread);
     if (move !== null) {
         return { part: readMovePart(move, prompt, last.part), end: move.index + move[0].length };
+    }
+    KEPT_UNMEASURED_CONTINUATION.lastIndex = last.end;
+    const unmeasured = KEPT_UNMEASURED_CONTINUATION.exec(unread);
+    if (unmeasured !== null) {
+        return { part: readMovePart(unmeasured, prompt, last.part), end: unmeasured.index + unmeasured[0].length };
     }
     return null;
 }
@@ -522,16 +533,9 @@ function pushKeepPart(
     descriptorOf: QualityPattern['descriptorOf']
 ) {
     if (keep.kind === 'move') {
-        if (keep.part.constraintIds.length === 0) {
-            if (keep.part.skipped !== null) {
-                pushUnsupported(reader, clause, keep.part.skipped);
-            }
-            return;
-        }
-        const before = reader.unsupported.length;
-        pushMeasuredHolds(reader, clause, { ...keep.part, unreadable: null });
-        if (keep.part.skipped !== null && reader.unsupported.length === before) {
-            pushUnsupported(reader, clause, keep.part.skipped);
+        // The unmeasured terms of a move are recorded once for the whole chain, by `pushKeepChain`.
+        if (keep.part.constraintIds.length > 0) {
+            pushMeasuredHolds(reader, clause, { ...keep.part, unreadable: null });
         }
         return;
     }
@@ -549,6 +553,26 @@ function pushKeepPart(
     }
     for (const term of part.terms) {
         pushQualityTerm(reader, { term, clause, part }, descriptorOf);
+    }
+}
+
+/**
+ * Every part of one keep chain, its unmeasured terms recorded unsupported once for the clause, naming each,
+ * unless a part already recorded the clause unsupported.
+ */
+function pushKeepChain(
+    reader: RequestReader,
+    clause: ReadClause,
+    parts: readonly KeepPart[],
+    descriptorOf: QualityPattern['descriptorOf']
+) {
+    const before = reader.unsupported.length;
+    for (const part of parts) {
+        pushKeepPart(reader, clause, part, descriptorOf);
+    }
+    const unmeasuredTerms = [...new Set(parts.flatMap((part) => (part.kind === 'move' ? part.part.unmeasured : [])))];
+    if (unmeasuredTerms.length > 0 && reader.unsupported.length === before) {
+        pushUnsupported(reader, clause, describeUnmeasuredTerms(unmeasuredTerms));
     }
 }
 
@@ -588,9 +612,7 @@ function readKeepConstraints(unread: string, reader: RequestReader, quality: Qua
             continue;
         }
         const clause = readClauseOf({ start, end }, prompt);
-        for (const part of parts) {
-            pushKeepPart(reader, clause, part, descriptorOf);
-        }
+        pushKeepChain(reader, clause, parts, descriptorOf);
     }
     return spans;
 }

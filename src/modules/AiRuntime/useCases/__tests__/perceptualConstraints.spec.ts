@@ -5475,6 +5475,35 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ['keep the intro from getting longer', [], []],
     ])('reads "%s"', readsAs);
 
+    // F: a keep chain records its unmeasured terms once, naming every one
+    it.each<ReadingRow>([
+        [
+            'keep the vocal from getting harsher and the drums from getting punchier or louder',
+            louderOn('keep the vocal from getting harsher and the drums from getting punchier or louder', 'drums'),
+            [
+                unread(
+                    'keep the vocal from getting harsher and the drums from getting punchier or louder',
+                    'No measurement the application takes shows that “harsher” and “punchier” holds.'
+                ),
+            ],
+        ],
+        [
+            'keep the vocal from getting harsher and the drums from getting dimmer',
+            [],
+            [
+                unread(
+                    'keep the vocal from getting harsher and the drums from getting dimmer',
+                    'No measurement the application takes shows that “harsher” and “dimmer” holds.'
+                ),
+            ],
+        ],
+        [
+            'keep the drums from getting punchier, harsher or louder',
+            louderOn('keep the drums from getting punchier, harsher or louder', 'drums'),
+            [unread('keep the drums from getting punchier, harsher or louder', punchierHarsher)],
+        ],
+    ])('reads "%s"', readsAs);
+
     // The reader must stay linear in the prompt: a request may be 65,536 characters long.
     it('reads a restated modal continuation repeated to the longest request in linear time', () => {
         const first = "the vocal mustn't get louder";
