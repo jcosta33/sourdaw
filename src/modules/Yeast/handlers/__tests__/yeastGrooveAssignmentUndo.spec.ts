@@ -15,6 +15,7 @@ import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores
 import {
     executeAppAction,
     executeAppActionBatch,
+    isAppActionConflictError,
     redo,
     registerProductionCommandHandlers,
     undo,
@@ -380,19 +381,25 @@ describe('Yeast processor removal undo restores groove assignments (#4124)', () 
                 processorId: 'filter-1',
                 expectedProcessor: { id: 'filter-1', type: 'filter', name: 'Filter', bypassed: false, params: {} },
                 expectedIndex: 1,
+                deviceId: DEVICE_ID,
             },
         },
         {
             type: 'reorderYeastProcessor',
-            payload: { processorId: 'filter-1', toIndex: 0, expectedOrder: ['groove-1', 'filter-1', 'arp-1'] },
+            payload: {
+                processorId: 'filter-1',
+                toIndex: 0,
+                expectedOrder: ['groove-1', 'filter-1', 'arp-1'],
+                deviceId: DEVICE_ID,
+            },
         },
         {
             type: 'setYeastProcessorBypass',
-            payload: { processorId: 'filter-1', bypassed: true, expectedBypassed: false },
+            payload: { processorId: 'filter-1', bypassed: true, expectedBypassed: false, deviceId: DEVICE_ID },
         },
         {
             type: 'setYeastProcessorParam',
-            payload: { processorId: 'arp-1', paramId: 'mode', value: 1, expectedValue: 0 },
+            payload: { processorId: 'arp-1', paramId: 'mode', value: 1, expectedValue: 0, deviceId: DEVICE_ID },
         },
         {
             type: 'setYeastArpPattern',
@@ -400,9 +407,26 @@ describe('Yeast processor removal undo restores groove assignments (#4124)', () 
                 processorId: 'arp-1',
                 steps: [{ ...defaultStep(), octaveOffset: 1 }],
                 expectedSteps: createDefaultPattern(8),
+                deviceId: DEVICE_ID,
             },
         },
     ] satisfies AppAction[];
+
+    it("refuses an edit naming no device while another device's rack is stored, leaving every rack untouched", async () => {
+        seedRacks();
+        flushAutomergeStorageWrites();
+        const racksBefore = structuredClone(toJS(document).yeast);
+
+        await expect(
+            executeAppAction({
+                type: 'setYeastProcessorParam',
+                payload: { processorId: 'arp-1', paramId: 'mode', value: 1, expectedValue: 0 },
+            })
+        ).rejects.toSatisfy(isAppActionConflictError);
+        flushAutomergeStorageWrites();
+
+        expect(toJS(document).yeast).toEqual(racksBefore);
+    });
 
     function seedRacks(): void {
         setActiveYeastDevice('other-device');

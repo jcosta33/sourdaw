@@ -31,7 +31,8 @@ vi.mock('../../stores/yeastStore', () => ({
     setActiveYeastDevice: vi.fn(),
     // By default no Yeast device is in the project: every action edits the store's rack, unbound.
     // A test that replays recorded history names one with `useOneYeastDevice`, whose rack is the store's.
-    getActiveYeastDeviceId: () => null,
+    // A fresh add resolves only to a project device, so the first project device is the active one.
+    getActiveYeastDeviceId: () => mocks.projectDeviceIds.value[0] ?? null,
     nonActiveYeastDeviceId: () => null,
     yeastDeviceIdsInProjectOrder: () => mocks.projectDeviceIds.value,
     // The real commitYeastProjection's groove reconcile reads the rack union.
@@ -124,7 +125,7 @@ describe('handleAddYeastProcessor', () => {
         });
 
         expect(result).toEqual({ status: 'written' });
-        expect(mocks.addUseCase).toHaveBeenCalledWith(null, 'chord', { processorId: 'chord-9', name: 'Chord' });
+        expect(mocks.addUseCase).toHaveBeenCalledWith('yeast-1', 'chord', { processorId: 'chord-9', name: 'Chord' });
     });
 
     it('conflicts when the materialized id is already taken', () => {
@@ -243,6 +244,7 @@ describe('handleAddYeastProcessor', () => {
                 processorId: 'chord-9',
                 expectedProcessor: { id: 'chord-9', type: 'chord', name: 'Chord', bypassed: false, params: {} },
                 expectedIndex: 2,
+                deviceId: 'yeast-1',
             },
         });
     });

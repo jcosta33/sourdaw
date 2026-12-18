@@ -50,24 +50,35 @@ function leftoverRacks(): { deviceId: string; state: YeastState }[] {
 }
 
 /**
+ * Whether a deleted device's rack is still stored. Recorded history naming no device may have been
+ * made on that rack, whether or not it holds the processor now, so it cannot be applied to a
+ * project rack. The parked legacy rack is adopted by the project's first device, so it is not
+ * another device's.
+ */
+function holdsOtherDeviceLeftover(): boolean {
+    return leftoverRacks().some((entry) => entry.deviceId !== LEGACY_SHARED_RACK_DEVICE_ID);
+}
+
+/**
  * The rack a processor-addressed action edits: the device it names, else the project's single
  * rack, provided it holds the processor. An action naming no device was recorded before edits
  * named their device, so such history cannot prove which device it came from once the project
  * holds several racks. Racks duplicated before #7982 share processor ids, a deleted device's
  * leftover rack may be the one that edit was made on, and the rack that edit was made on may have
- * lost the processor since. With several project racks, a leftover rack holding the processor, or
- * a rack without the processor, such history resolves to no rack, which the handlers refuse as a
- * conflict, rather than to the active rack or to another project rack.
+ * lost the processor since. With several project racks, any stored leftover rack of another
+ * device (whether or not it holds the processor), or a rack without the processor, such history
+ * resolves to no rack, which the handlers refuse as a conflict, rather than to the active rack or
+ * to another project rack.
  */
 export function resolveProcessorRack(payload: ProcessorAddress): AddressedRack | null {
     if (payload.deviceId !== undefined) {
         return readRackOf(payload.deviceId);
     }
-    const holdsProcessor = (rack: { state: YeastState }): boolean =>
-        findProcessor(rack.state, payload.processorId) !== undefined;
-    if (leftoverRacks().some(holdsProcessor)) {
+    if (holdsOtherDeviceLeftover()) {
         return null;
     }
+    const holdsProcessor = (rack: { state: YeastState }): boolean =>
+        findProcessor(rack.state, payload.processorId) !== undefined;
     const rack = onlyRack(projectRacks());
     return rack !== null && holdsProcessor(rack) ? rack : null;
 }
@@ -79,26 +90,33 @@ function replaysRecordedAdd(payload: AddAddress, context: HandlerValidationConte
     );
 }
 
+/** The active device's rack, only while that device is in the project: a pinned device whose track was deleted is not. */
+function readActiveProjectRack(): AddressedRack | null {
+    const activeDeviceId = getActiveYeastDeviceId();
+    if (activeDeviceId === null || !yeastDeviceIdsInProjectOrder().includes(activeDeviceId)) {
+        return null;
+    }
+    return readRackOf(activeDeviceId);
+}
+
 /**
- * The rack an add edits: the device it names; else, for a fresh add, the active device (none when the
- * project has no Yeast device, as there is nowhere to write); else, for
- * recorded history naming no device, the project's only rack while no rack holds the processor.
- * With several racks, with no Yeast device, or with a deleted device's rack still stored, such
- * history cannot prove which device it came from, so it resolves to no rack.
+ * The rack an add edits: the device it names; else, for a fresh add, the active device, provided it is
+ * a Yeast device of the project (a pinned device whose track was deleted, or none, leaves nowhere
+ * to write); else, for recorded history naming no device, the project's only rack while no rack
+ * holds the processor. With several racks, with no Yeast device, or with a deleted device's rack
+ * still stored, such history cannot prove which device it came from, so it resolves to no rack.
  */
 export function resolveAddRack(payload: AddAddress, context?: HandlerValidationContext): AddressedRack | null {
     if (payload.deviceId !== undefined) {
         return readRackOf(payload.deviceId);
     }
     if (!replaysRecordedAdd(payload, context)) {
-        // With no Yeast device the store's rack is device-less and not stored, so a fresh add would write nowhere.
-        return yeastDeviceIdsInProjectOrder().length === 0 ? null : readRackOf(getActiveYeastDeviceId());
+        return readActiveProjectRack();
     }
     if (projectRacks().some((rack) => findProcessor(rack.state, payload.processorId))) {
         return null;
     }
-    // The parked legacy rack is adopted by the project's first device, so it is not another device's.
-    if (leftoverRacks().some((entry) => entry.deviceId !== LEGACY_SHARED_RACK_DEVICE_ID)) {
+    if (holdsOtherDeviceLeftover()) {
         return null;
     }
     // With no Yeast device the store's rack is device-less and not stored, so a replay onto it would be lost.

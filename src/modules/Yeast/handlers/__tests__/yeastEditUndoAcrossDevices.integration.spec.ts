@@ -657,6 +657,32 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(document.yeast ?? null).toBeNull();
     });
 
+    it("refuses a fresh add naming no device while the pinned device's track is deleted and its rack is still stored", async () => {
+        setActiveYeastDevice(DEVICE_A);
+        await executeAppAction({
+            type: 'addYeastProcessor',
+            payload: { processorId: SECOND_PROCESSOR_ID, type: 'velocity', name: 'Velocity', deviceId: DEVICE_A },
+        });
+        flushAutomergeStorageWrites();
+        const current = trackStore.value;
+        if (!current) {
+            throw new Error('Expected a hydrated track store');
+        }
+        // The panel stays pinned to device A after its track is deleted; its stored rack is now a leftover.
+        trackStore.set({ ...current, tracks: current.tracks.filter((track) => track.id !== TRACK_A) });
+        expect(getActiveYeastDeviceId()).toBe(DEVICE_A);
+        const rackABefore = structuredClone(readYeastRack(DEVICE_A));
+        const rackBBefore = structuredClone(readYeastRack(DEVICE_B));
+        const history = structuredClone(undoHistoryStore.value);
+
+        await expect(addArpeggiator()).rejects.toSatisfy(isAppActionConflictError);
+        flushAutomergeStorageWrites();
+
+        expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
+        expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
+        expect(undoHistoryStore.value).toEqual(history);
+    });
+
     it("adds a fresh processor naming no device to the active device's rack in a project with two Yeast devices, and its undo entry names that device", async () => {
         setActiveYeastDevice(DEVICE_A);
         const rackBBefore = structuredClone(readYeastRack(DEVICE_B));
@@ -827,6 +853,44 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
 
         expect(rateOnB()).toBe(EDITED_RATE);
         expect(readYeastRack(DEVICE_A).processors.some((entry) => entry.id === PROCESSOR_ID)).toBe(false);
+    });
+
+    it("refuses a legacy param edit naming no device while the deleted device's stored rack no longer holds the shared processor", async () => {
+        setActiveYeastDevice(DEVICE_A);
+        await addArpeggiator();
+        await executeAppAction(setParamOn(DEVICE_A, 'rate_denom', EDITED_RATE));
+        setActiveYeastDevice(DEVICE_B);
+        await addArpeggiator();
+        await executeAppAction(setParamOnB('rate_denom', EDITED_RATE));
+        const removedFromA = structuredClone(
+            readYeastRack(DEVICE_A).processors.find((entry) => entry.id === PROCESSOR_ID)
+        );
+        if (!removedFromA) {
+            throw new Error('Expected the Arpeggiator on device A');
+        }
+        await executeAppAction({
+            type: 'removeYeastProcessor',
+            payload: {
+                processorId: PROCESSOR_ID,
+                expectedProcessor: removedFromA,
+                expectedIndex: 0,
+                deviceId: DEVICE_A,
+            },
+        });
+        flushAutomergeStorageWrites();
+        const legacyEntryId = replaceHistoryWithLegacyEntry(
+            legacyParamAction(INITIAL_RATE, EDITED_RATE),
+            legacyParamAction(EDITED_RATE, INITIAL_RATE)
+        );
+        // Rack A's track is deleted, so its rack is stored without the processor and rack B is the only project rack.
+        deleteYeastDeviceOnTrack(TRACK_A);
+        expect(rateOnB()).toBe(EDITED_RATE);
+        expect(readYeastRack(DEVICE_A).processors.some((entry) => entry.id === PROCESSOR_ID)).toBe(false);
+
+        // Rack B holds the id at the edited value, so resolving to it would pass the inverse's guard.
+        await expectLegacyUndoRefused(legacyEntryId);
+
+        expect(rateOnB()).toBe(EDITED_RATE);
     });
 
     function deleteYeastDeviceOnTrack(trackId: string): void {
