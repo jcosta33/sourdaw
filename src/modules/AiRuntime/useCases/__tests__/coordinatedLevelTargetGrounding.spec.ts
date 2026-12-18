@@ -1063,6 +1063,10 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 'set the volume to 75% for Vocals, Drums to 60%',
                 'set the volume to 75% on the Vocals track, Drums to 60%',
                 'set the volume to 75% on Vocals track, Drums to 60%',
+                // A track directly before "to" with the level noun ahead of it, and no "of" or "on" between.
+                'set volume Vocals to 75%, Drums to 60%',
+                'set the volume Vocals to 75%, Drums to 60%',
+                'set volume for Vocals to 75%, Drums to 60%',
             ])('reads "%s" as an absolute head', (prompt) => {
                 const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })], prompt);
 
@@ -1225,6 +1229,53 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 expect(result.actions).toEqual([
                     gainAction(vocals.id, { gain: 0.75 }),
                     gainAction(drums.id, { gain: 0.6 }),
+                ]);
+            });
+
+            // The clause after a clause that opens its own action does not continue the list, so the list is
+            // not withdrawn before it: only a clause directly after the list is held to it.
+            it('keeps the list when a clause after a mute clause is unread courtesy', () => {
+                const result = bridge(
+                    [
+                        gainCall(vocals.id, { gain: 0.75 }),
+                        gainCall(drums.id, { gain: 0.6 }),
+                        { name: 'muteTrack', arguments: { trackId: bass.id, muted: true } },
+                    ],
+                    'set Vocals volume to 75%, Drums to 60% and mute Bass, looks good'
+                );
+
+                expect(result.rejections).toEqual([]);
+                expect(result.actions).toHaveLength(3);
+                expect(result.actions.slice(0, 2)).toEqual([
+                    gainAction(vocals.id, { gain: 0.75 }),
+                    gainAction(drums.id, { gain: 0.6 }),
+                ]);
+            });
+
+            // The "named in several clauses" refusal is for percent lists: a decibel list that names Vocals twice
+            // grounds its first two calls and refuses only the repeated write, as on main.
+            it.each([
+                [
+                    'set Vocals volume to -6 dB, Drums to -3 dB, Vocals to -2 dB',
+                    [{ gainDb: -6 }, { gainDb: -3 }, { gainDb: -2 }],
+                ],
+                [
+                    'turn Vocals down 3 dB, Drums down 2 dB, Vocals down 1 dB',
+                    [{ deltaDb: -3 }, { deltaDb: -2 }, { deltaDb: -1 }],
+                ],
+            ])('grounds the first two calls of the decibel list "%s"', (prompt, values) => {
+                const result = bridge(
+                    [gainCall(vocals.id, values[0]!), gainCall(drums.id, values[1]!), gainCall(vocals.id, values[2]!)],
+                    prompt
+                );
+
+                expect(result.actions).toEqual([gainAction(vocals.id, values[0]!), gainAction(drums.id, values[1]!)]);
+                expect(result.rejections).toEqual([
+                    {
+                        index: 2,
+                        name: 'setTrackGain',
+                        reason: 'Provider batch writes the same target field more than once',
+                    },
                 ]);
             });
 
