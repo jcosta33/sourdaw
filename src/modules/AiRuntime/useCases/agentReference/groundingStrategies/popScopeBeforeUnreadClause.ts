@@ -24,11 +24,12 @@ function statesFigure(maskedClause: string): boolean {
  *   ("please", "thanks"), which states no level.
  * - A clause after an intervening action clause ("mute Keys, 50% on the guitars") no longer continues the
  *   list, so only a clause that states a figure withdraws it; "mute Bass, looks good" leaves the list as it
- *   was.
+ *   was. When that action clause itself states a figure ("pan Bass 30% left, Keys 20% right"), the figure
+ *   clause after it may continue that other action rather than state a level, so the list stays read.
  */
 export function popScopeBeforeUnreadClause(
     scopes: ActionPromptScope[],
-    input: { clause: PromptClause; continuesScope: boolean }
+    input: { clause: PromptClause; continuesScope: boolean; latestOtherActionClause: PromptClause | undefined }
 ): void {
     if (!followsPercentList(scopes.at(-1))) {
         return;
@@ -39,7 +40,9 @@ export function popScopeBeforeUnreadClause(
         }
         return;
     }
-    if (statesFigure(input.clause.masked)) {
+    const otherActionStatesFigure =
+        input.latestOtherActionClause !== undefined && statesFigure(input.latestOtherActionClause.masked);
+    if (statesFigure(input.clause.masked) && !otherActionStatesFigure) {
         scopes.pop();
     }
 }
