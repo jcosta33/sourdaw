@@ -1675,13 +1675,18 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
             expect(
                 handleSetYeastProcessorBypass.isNoop?.({
                     type: 'setYeastProcessorBypass',
-                    payload: { processorId: PROCESSOR_ID, bypassed: false, deviceId: DEVICE_B },
+                    payload: {
+                        processorId: PROCESSOR_ID,
+                        bypassed: false,
+                        expectedBypassed: false,
+                        deviceId: DEVICE_B,
+                    },
                 })
             ).toBe(true);
             expect(
                 handleSetYeastProcessorBypass.isNoop?.({
                     type: 'setYeastProcessorBypass',
-                    payload: { processorId: PROCESSOR_ID, bypassed: true, deviceId: DEVICE_B },
+                    payload: { processorId: PROCESSOR_ID, bypassed: true, expectedBypassed: false, deviceId: DEVICE_B },
                 })
             ).toBe(false);
         });
