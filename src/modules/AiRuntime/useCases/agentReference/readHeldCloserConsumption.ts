@@ -1,3 +1,4 @@
+import { namesObject } from './namesProtectionObject';
 import { protectionSlots, type Range } from './readProtectionSlots';
 import { refinementProtectionForms } from './refinementProtectionForms';
 
@@ -67,4 +68,56 @@ function followsInstructionVerb(masked: string, memberStart: number, memberEnd: 
     return protectionSlots.statesAction(masked.slice(lastWord.index, memberEnd));
 }
 
-export const heldCloserConsumption = { consume: consumeClosers, followsInstructionVerb } as const;
+/**
+ * Whether a named member that protected nothing leaves its held closer unread, even beside a marker. The one name an
+ * instruction verb right before the member takes ("lower Vocals 3 dB") is that instruction's object, not a protection
+ * member; a member naming several tracks ("Drums while Vocals") is no such object.
+ */
+function leavesHeldCloserUnread(input: {
+    masked: string;
+    range: Range;
+    namesBoundToken: boolean;
+    references: readonly Range[];
+    readNothing: boolean;
+}): boolean {
+    const { masked, range, namesBoundToken, references, readNothing } = input;
+    if (!readNothing || !namesBoundToken) {
+        return false;
+    }
+    const namedCount = references.filter((ref) => ref.start >= range.start && ref.end <= range.end).length;
+    const isInstructionObject = namedCount === 1 && followsInstructionVerb(masked, range.start, range.end);
+    return !isInstructionObject;
+}
+
+/** The marks that end a clause before a stay slot; a comma that goes on into a list joiner ("Keys, then") does not. */
+const CLAUSE_BOUNDARY = /[;:\n]|[.!?](?=\s|$)|,(?!\s*(?:and|or|then|plus|as\s+well\s+as|along\s+with)\b)/gu;
+const ENDS_IN_LIST_JOINER = /(?:\b(?:and|or|then|plus|as\s+well\s+as|along\s+with)|[,&])\s*$/iu;
+const FIRST_WORD = /^\s*(\p{L}+)/u;
+
+/**
+ * Whether a stay slot's subject list starts mid-list: the slot reader starts it after a `then` joiner or a causative
+ * verb, so a member named earlier in the clause ("Keys then Bass stay locked", "let the drums and the Keys stay
+ * locked") is left out while the held closer counts as read. That is so when the text from the clause start up to the
+ * first member that read something names a protection object and ends in a list joiner, unless it is an instruction
+ * with a non-causative verb ("lower Vocals 3 dB and Bass stays locked"), whose object is the instruction's own.
+ */
+function startsMidList(masked: string, slot: { lead: unknown; start: number }, memberStart: number): boolean {
+    if (slot.lead !== null) {
+        return false;
+    }
+    const boundary = Array.from(masked.slice(0, slot.start).matchAll(CLAUSE_BOUNDARY)).at(-1);
+    const clauseStart = boundary === undefined ? 0 : boundary.index + boundary[0].length;
+    const lead = masked.slice(clauseStart, memberStart);
+    if (!ENDS_IN_LIST_JOINER.test(lead) || !namesObject(masked, clauseStart, memberStart)) {
+        return false;
+    }
+    const verb = FIRST_WORD.exec(lead)?.[1] ?? '';
+    return CAUSATIVE_VERB.test(verb) || !protectionSlots.statesAction(lead);
+}
+
+export const heldCloserConsumption = {
+    consume: consumeClosers,
+    followsInstructionVerb,
+    leavesHeldCloserUnread,
+    startsMidList,
+} as const;

@@ -21,6 +21,7 @@ import { protectionMemberRanges, type MemberRange } from './readProtectionMember
 import { protectionSlots, type Range, type Slot } from './readProtectionSlots';
 import { readRequestTargetTrackIds } from './readRequestTargetTrackIds';
 import { readRoleFamilyProtection, type RoleTrackIds } from './readRoleFamilyProtection';
+import { slotReferences, type NamedRange } from './readSlotReferences';
 import { readTrackPosition } from './readTrackPosition';
 import { unreadHeldClauses } from './readUnreadHeldClauses';
 import { refinementRequestReading } from './refinementRequestReading';
@@ -181,8 +182,9 @@ type SlotMemberState = {
     namedBefore: boolean;
     pendingControls: string[];
     lastOwner: { controls: string[] } | null;
+    /** Whether an earlier member of the slot read something. */
+    readAnyMember: boolean;
 };
-type NamedRange = Range & { denotes: ReadonlySet<string> };
 
 /** Whether every token belongs to one track owner and its controls, or to a control waiting for its owner. */
 function fullyStatesTrackMember(tokens: readonly Token[]): boolean {
@@ -358,26 +360,37 @@ function statesNonTrackReference(reading: SlotReading, range: Range): boolean {
     return reading.nonTrackReferences.some((reference) => reference.start >= range.start && reference.end <= range.end);
 }
 
-/**
- * Whether a named member that protected nothing leaves its held closer unread, even beside a marker. The one name an
- * instruction verb right before the member takes ("lower Vocals 3 dB") is that instruction's object, not a protection
- * member; a member naming several tracks ("Drums while Vocals") is no such object.
- */
-function leavesHeldCloserUnread(input: {
+/** What one member leaves for the held closers: the closer it shed, and whether its list leaves a named member unread. */
+function recordMemberClosers(input: {
+    state: SlotMemberState;
+    slot: Slot;
     masked: string;
-    range: Range;
-    parsed: ReturnType<typeof parseSlotMember>;
+    range: MemberRange;
     references: readonly NamedRange[];
-    readNothing: boolean;
-}): boolean {
-    const { masked, range, parsed, references, readNothing } = input;
-    if (!readNothing || !parsed.tokens.some(isBoundToken)) {
-        return false;
+    namesBoundToken: boolean;
+    readSomething: boolean;
+    parked: boolean;
+}): void {
+    const { state, slot, masked, range, readSomething, parked } = input;
+    const { reading } = state;
+    // A closer a member shed counts as read only when that member read something.
+    reading.lastMemberRead = readSomething || statesNonTrackReference(reading, range);
+    if (reading.lastMemberRead) {
+        reading.strippedClosers.push(range.stripped);
     }
-    const namedCount = references.filter((ref) => ref.start >= range.start && ref.end <= range.end).length;
-    const isInstructionObject =
-        namedCount === 1 && heldCloserConsumption.followsInstructionVerb(masked, range.start, range.end);
-    return !isInstructionObject;
+    reading.namedMemberUnread ||= heldCloserConsumption.leavesHeldCloserUnread({
+        masked,
+        range,
+        namesBoundToken: input.namesBoundToken,
+        references: input.references,
+        readNothing: !readSomething || parked,
+    });
+    // A stay slot's list may start after a member it never read: the first member that reads something decides.
+    // A member parked after `then` changes the signature but protects nothing.
+    if (readSomething && !parked && !state.readAnyMember) {
+        reading.namedMemberUnread ||= heldCloserConsumption.startsMidList(masked, slot, range.start);
+    }
+    state.readAnyMember ||= readSomething && !parked;
 }
 
 function readSlotMembers(input: {
@@ -395,7 +408,7 @@ function readSlotMembers(input: {
     const reading: SlotReading = {
         complete: true,
         uniqueTrackOwners: true,
-        nonTrackReferences: readNonTrackReferences(slot, references, trackIds, context),
+        nonTrackReferences: slotReferences.readNonTrackReferences(slot, references, trackIds, context),
         unreadContinuations: [],
         strippedClosers: [],
         lastMemberRead: true,
@@ -408,7 +421,13 @@ function readSlotMembers(input: {
     const bounds = protectionMemberRanges.read(masked, slot);
     // Controls listed before their owner ("the fader and pan of Vocals") wait for it; ones after an owner that
     // names a control ("the Vocals pan and fader") join it. An owner protected whole never narrows to them.
-    const state: SlotMemberState = { reading, namedBefore: false, pendingControls: [], lastOwner: null };
+    const state: SlotMemberState = {
+        reading,
+        namedBefore: false,
+        pendingControls: [],
+        lastOwner: null,
+        readAnyMember: false,
+    };
     for (const range of bounds) {
         if (range.resetsOwner) {
             reading.complete &&= state.pendingControls.length === 0;
@@ -421,18 +440,15 @@ function readSlotMembers(input: {
         applySlotMember(state, range, parsed, references, trackIds);
         // A member parked as an unread continuation after `then` changes the signature but protects nothing.
         const parked = reading.unreadContinuations.length > parkedBefore;
-        // A closer a member shed counts as read only when that member read something.
-        const readSomething = readingSignature(state) !== before;
-        reading.lastMemberRead = readSomething || statesNonTrackReference(reading, range);
-        if (reading.lastMemberRead) {
-            reading.strippedClosers.push(range.stripped);
-        }
-        reading.namedMemberUnread ||= leavesHeldCloserUnread({
+        recordMemberClosers({
+            state,
+            slot,
             masked,
             range,
-            parsed,
             references,
-            readNothing: !readSomething || parked,
+            namesBoundToken: parsed.tokens.some(isBoundToken),
+            readSomething: readingSignature(state) !== before,
+            parked,
         });
     }
     if (slot.memberSeparators.length > 0 && state.pendingControls.length > 0) {
@@ -440,23 +456,6 @@ function readSlotMembers(input: {
     }
     reading.controls.push(...state.pendingControls);
     return reading;
-}
-
-/** The project references a slot states that name something other than tracks and VCA groups with members. */
-function readNonTrackReferences(
-    slot: Slot,
-    references: readonly NamedRange[],
-    trackIds: ReadonlySet<string>,
-    context: ProjectContext
-): Range[] {
-    const groupIds = new Set(
-        (context.vcaGroups ?? []).filter((group) => group.trackIds.length > 0).map(({ id }) => id)
-    );
-    const namesTracks = (id: string) => trackIds.has(id) || groupIds.has(id);
-    const stated = references.filter((reference) => reference.start >= slot.start && reference.end <= slot.end);
-    return stated
-        .filter((reference) => !Array.from(reference.denotes).every(namesTracks))
-        .map(({ start, end }) => ({ start, end }));
 }
 
 /** Gives an owner naming a control the controls listed before it, and returns it when later controls may join it. */
@@ -515,23 +514,6 @@ function readSelectionMembers(
             protectControls(found, selectedTrack.id, member.controls);
         }
     }
-}
-
-/** The member tracks of every VCA group the slot names. */
-function readVcaMemberTracks(
-    references: readonly NamedRange[],
-    slot: Range,
-    vcaGroups: ReadonlyMap<string, readonly string[]>,
-    unreadContinuations: readonly Range[]
-): string[] {
-    return references
-        .filter(
-            (reference) =>
-                reference.start >= slot.start &&
-                reference.end <= slot.end &&
-                !unreadContinuations.some((range) => reference.start < range.end && reference.end > range.start)
-        )
-        .flatMap((reference) => Array.from(reference.denotes).flatMap((id) => vcaGroups.get(id) ?? []));
 }
 
 /**
@@ -653,7 +635,12 @@ function readProtectionClauses(
             if (slot.strict) {
                 // "Leave the Drums alone otherwise" keeps everything but the request's own targets.
                 protectBoundMembers(reading.bound, found, targetTrackIds, slot.otherwise);
-                for (const trackId of readVcaMemberTracks(references, slot, vcaGroups, reading.unreadContinuations)) {
+                for (const trackId of slotReferences.readVcaMemberTracks(
+                    references,
+                    slot,
+                    vcaGroups,
+                    reading.unreadContinuations
+                )) {
                     found.wholeTrackIds.add(trackId);
                 }
                 wholeBeforeCarveOut = [...found.wholeTrackIds];

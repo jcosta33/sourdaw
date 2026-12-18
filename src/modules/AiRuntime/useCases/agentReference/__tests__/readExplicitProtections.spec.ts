@@ -2146,6 +2146,38 @@ describe('readExplicitProtections', () => {
                 expect(read.unreadHeldClauses).toEqual(clauses);
             });
 
+            // The slot reader starts a stay clause's subjects after `then`, so an earlier named member is left out.
+            it.each([
+                ['Keys then Bass stay locked', ['stay locked']],
+                ['Keys, then Bass remain frozen', ['remain frozen']],
+            ])('refuses "%s" because its subject list starts mid-list', (prompt, clauses) => {
+                const read = readExplicitProtections(prompt, context);
+
+                expect(read.unreadHeldClauses).toEqual(clauses);
+                expect(read.unresolved).toEqual([]);
+            });
+
+            it.each([
+                ['lower Vocals 3 dB and Bass stays locked', [bass.id]],
+                // The comma is a member separator, so the Guitar is read as a member beside Bass, as it was.
+                ['lower the Guitar, Bass stays locked', [bass.id, guitar.id]],
+                ['keep Keys and Bass locked', [keys.id, bass.id]],
+                ['Keys and Bass stay locked', [keys.id, bass.id]],
+                ['turn Vocals down 2 dB and turn Drums down 2 dB, the Bass stays frozen', [bass.id]],
+            ])('keeps protecting "%s" beside the mid-list rule', (prompt, protectedIds) => {
+                const read = readExplicitProtections(prompt, context);
+
+                expect(read.protectedTrackIds.toSorted()).toEqual(protectedIds.toSorted());
+                expect(read.unreadHeldClauses).toEqual([]);
+            });
+
+            it('leaves the non-held "Keys then Bass stay unchanged" as it was read', () => {
+                const read = readExplicitProtections('Keys then Bass stay unchanged', context);
+
+                expect(read.protectedTrackIds).toEqual([bass.id]);
+                expect(read.unreadHeldClauses).toEqual([]);
+            });
+
             it('refuses a floating determiner after a kind noun beside a request naming another track', () => {
                 const pads = createTrack('track-pads', 'Pads');
                 const project = { ...context, tracks: [...context.tracks, pads] };

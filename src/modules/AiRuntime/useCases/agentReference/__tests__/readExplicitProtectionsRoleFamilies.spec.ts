@@ -381,6 +381,19 @@ describe('readExplicitProtections over a held word whose protection names a role
         expect(readExplicitProtections(prompt, context).unreadHeldClauses).toEqual([clause]);
     });
 
+    // The slot reader starts a stay clause's subjects after `then` or a causative verb, so an earlier family member
+    // is left out; its held closer is withheld rather than read as closing the later member alone.
+    it.each([
+        ['the drums then Bass stay locked', 'stay locked'],
+        ['let the drums and the Keys stay locked', 'stay locked'],
+        ['let all the drums and the Keys stay locked', 'stay locked'],
+        ['have all the drums, and the Keys stay frozen', 'stay frozen'],
+        ['let drums or the Keys remain frozen', 'remain frozen'],
+        ['make the mix warmer, have the drums, Keys stay fixed', 'stay fixed'],
+    ])('"%s" refuses the held closer of a stay clause whose subject list starts mid-list', (prompt, clause) => {
+        expect(readExplicitProtections(prompt, context).unreadHeldClauses).toEqual([clause]);
+    });
+
     it.each(['keep the drums locked', 'keep the drums alone'])('"%s" protects the drums family', (prompt) => {
         expect(readExplicitProtections(prompt, context)).toEqual({ ...NOTHING, protectedTrackIds: DRUM_IDS });
     });
