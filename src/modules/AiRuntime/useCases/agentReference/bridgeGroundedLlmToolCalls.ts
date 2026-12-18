@@ -123,6 +123,7 @@ import {
 } from './getSyncopatedArpeggioPromptScope';
 import { getUnresolvedClipProtectionMembers } from './getUnresolvedClipProtectionMembers';
 import { appliesOneExplicitScope } from './groundingStrategies/appliesOneExplicitScope';
+import { applyCoordinatedLevelClause } from './groundingStrategies/applyCoordinatedLevelClause';
 import { bindDecibelFiguresToReferences } from './groundingStrategies/bindDecibelFiguresToReferences';
 import {
     classifyPromptDecibelFigures,
@@ -377,6 +378,8 @@ type ResolveActionPromptScopeInput = {
     sameActionAssertedArguments: readonly Readonly<Record<string, unknown>>[];
     sameActionCallCount: number;
     statedNames: readonly string[];
+    /** Receives the tracks the request states a percent level for that no call of the action sets. */
+    unansweredLevelTracks: string[];
     workflowCapabilityId?: WorkflowCapabilityId;
 };
 
@@ -1683,37 +1686,6 @@ function resolveCompiledClauseGroup(input: {
     return assigned.size === assertedIds.length ? selected : null;
 }
 
-/**
- * Applies one clause of a coordinated level list. A list that grounds nothing (`scope` null) opens no
- * scope, yet it still states a level no call answers, so it latches a withdrawal like any unread clause.
- */
-function applyCoordinatedLevelClause(
-    scopes: PromptClauseScope[],
-    input: {
-        actionName: string;
-        clause: PromptClauseSpan;
-        clauseIndex: number;
-        context: ProjectContext;
-        continuesScope: boolean;
-        coordinatedList: CoordinatedLevelList;
-        latch: WithdrawalLatch;
-        decibelLevelForms: readonly string[];
-    }
-): boolean {
-    const { coordinatedList, clauseIndex, decibelLevelForms } = input;
-    if (coordinatedList.scope === null) {
-        latchWithdrawalBeforeUnreadClause(scopes, {
-            actionName: input.actionName,
-            clause: input.clause,
-            continuesScope: input.continuesScope,
-            latch: input.latch,
-            otherActionName: undefined,
-            context: input.context,
-        });
-    }
-    return recordLevelRanges.applyCoordinatedClause(scopes, coordinatedList, clauseIndex, decibelLevelForms);
-}
-
 function resolveActionPromptScope({
     actionName,
     actionOrdinal,
@@ -1729,6 +1701,7 @@ function resolveActionPromptScope({
     sameActionAssertedArguments,
     sameActionCallCount,
     statedNames,
+    unansweredLevelTracks,
     workflowCapabilityId,
 }: ResolveActionPromptScopeInput):
     | (ActionPromptScope &
@@ -1974,8 +1947,8 @@ function resolveActionPromptScope({
         actionName,
         context,
         latch: withdrawal,
-        ranges,
         sameActionAssertedArguments,
+        unansweredLevelTracks,
     });
     const appliesOneScope = appliesOneExplicitScope(compilerExpandedTargets, matchingScopes, actionName);
     const referenceSlotCount = countReferenceSlots(matchingScopes, actionName);
@@ -4892,6 +4865,7 @@ function groundToolCall({
      */
     const admitsCreativeCall = creativeAdmission?.status === 'admitted';
     const ranges: string[] = [];
+    const unansweredLevelTracks: string[] = [];
     const resolvedActionScope = resolveActionPromptScope({
         actionName: call.name,
         actionOrdinal,
@@ -4907,6 +4881,7 @@ function groundToolCall({
         sameActionAssertedArguments,
         sameActionCallCount,
         statedNames,
+        unansweredLevelTracks,
         workflowCapabilityId,
     });
     const admitsCreativeWholePrompt =
@@ -4925,7 +4900,7 @@ function groundToolCall({
         (admitsPlanCreatedObject || admitsCreativeWholePrompt ? buildWholePromptActionScope(prompt, context) : null);
     const instruction = getInstructionRange(resolvedActionScope);
     if (!actionScope) {
-        return rejection(index, call.name, readUngroundedReason(call.name, ranges));
+        return rejection(index, call.name, readUngroundedReason(call.name, { ranges, unansweredLevelTracks }));
     }
     const clipRenameCarrier = call.name === 'renameClip' ? getClipRenameCarrier(actionScope, context) : null;
     if (clipRenameCarrier?.kind === 'invalid') {

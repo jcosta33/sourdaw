@@ -1,5 +1,4 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
-import { UNANSWERED_LEVEL_MARKER } from '../readUngroundedReason';
 
 import { countLevelFigures } from './countLevelFigures';
 import { countReferenceSlots } from './countReferenceSlots';
@@ -44,7 +43,7 @@ function findUnansweredPercentTrack(
  *   never grounds beside it.
  * - A percent fader scope names a track no call of the action sets: the request states a level that gets no call,
  *   so a stray call for another track must not ground the rest, which would silently drop that level. The reason
- *   names the track, carried in `ranges` for the refusal to read. A decibel scope is read as it always was.
+ *   names the track, carried in `unansweredLevelTracks` for the refusal to read. A decibel scope is read as it always was.
  */
 export function clearWithdrawnScopes(
     scopes: ActionPromptScope[],
@@ -52,9 +51,9 @@ export function clearWithdrawnScopes(
         actionName: string;
         context: Pick<ProjectContext, 'tracks'>;
         latch: WithdrawalLatch;
-        /** Why the scopes were dropped, read by the refusal. */
-        ranges: string[];
         sameActionAssertedArguments: readonly Readonly<Record<string, unknown>>[];
+        /** Receives the track the refusal names. */
+        unansweredLevelTracks: string[];
     }
 ): void {
     if (isWithdrawalLatched(scopes, input.latch)) {
@@ -67,7 +66,7 @@ export function clearWithdrawnScopes(
     }
     const unansweredTrack = findUnansweredPercentTrack(scopes, input);
     if (unansweredTrack !== undefined) {
-        input.ranges.push(`${UNANSWERED_LEVEL_MARKER}${unansweredTrack}`);
+        input.unansweredLevelTracks.push(unansweredTrack);
         scopes.length = 0;
     }
 }
