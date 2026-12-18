@@ -279,13 +279,22 @@ const HOLD_PATTERNS: readonly HoldPattern[] = [
     ),
     // "the mix must not get louder", "the vocal shouldn't be louder", "the drums should never get wider"
     holdPattern(
-        String.raw`${CLAUSE_HEAD}${OBJECT_LIST}\s+${MODAL_NEGATION}\s+${DIRECTION_CLAUSE}`,
+        String.raw`${CLAUSE_HEAD}${OBJECT_LIST}\s+(?!${ABILITY_LIMIT_AHEAD})${MODAL_NEGATION}\s+${DIRECTION_CLAUSE}`,
         MODAL_CONTINUATIONS
+    ),
+    // "the vocal can't get any punchier and the drums can't get louder": an ability's limit neither restates nor is restated
+    holdPattern(
+        String.raw`${CLAUSE_HEAD}${OBJECT_LIST}\s+${ABILITY_LIMIT_AHEAD}${MODAL_NEGATION}\s+${DIRECTION_CLAUSE}`,
+        DIRECTION_CONTINUATIONS
     ),
     // "make sure the vocal isn't any louder": after "make sure" a copula negation asks for a bound
     holdPattern(
-        String.raw`\b${ASSURING_LEAD}\s+${OBJECT_LIST}\s+${ASSURED_NEGATION}\s+${DIRECTION_CLAUSE}`,
+        String.raw`\b${ASSURING_LEAD}\s+${OBJECT_LIST}\s+(?!${ABILITY_LIMIT_AHEAD})${ASSURED_NEGATION}\s+${DIRECTION_CLAUSE}`,
         ASSURED_CONTINUATIONS
+    ),
+    holdPattern(
+        String.raw`\b${ASSURING_LEAD}\s+${OBJECT_LIST}\s+${ABILITY_LIMIT_AHEAD}${ASSURED_NEGATION}\s+${DIRECTION_CLAUSE}`,
+        DIRECTION_CONTINUATIONS
     ),
     // "without the mix getting louder", "without the drums really getting louder": "without" may name the
     // subject of the move it rules out

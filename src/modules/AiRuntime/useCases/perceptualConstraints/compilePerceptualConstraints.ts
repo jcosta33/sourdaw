@@ -615,10 +615,11 @@ function readKeepConstraints(unread: string, reader: RequestReader, quality: Qua
             continue;
         }
         const { parts, end } = readKeepParts(opening, text);
-        spans.push({ start, end });
+        // A lone unmeasured move records nothing here and consumes nothing, so the net reads it as it reads any other.
         if (isLoneUnmeasuredMove(parts)) {
             continue;
         }
+        spans.push({ start, end });
         const clause = readClauseOf({ start, end }, prompt);
         pushKeepChain(reader, clause, parts, descriptorOf);
     }

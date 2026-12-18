@@ -5603,6 +5603,64 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ],
     ])('reads "%s"', readsAs);
 
+    // I1: an ability's limit with "any" neither continues into a restated modal clause nor is continued by one
+    it.each<ReadingRow>([
+        [
+            "the vocal can't get any punchier and the drums can't get louder",
+            louderOn("the drums can't get louder", 'drums'),
+            [],
+        ],
+        [
+            "the vocal cannot get any punchier and the drums mustn't get louder",
+            louderOn("the drums mustn't get louder", 'drums'),
+            [],
+        ],
+        [
+            "the vocal can't get any punchier, and the bass mustn't get wider",
+            [measured('stereo-width-not-widened-v1', "the bass mustn't get wider", onTracks('bass'))],
+            [],
+        ],
+        [
+            "make sure the vocal can't get any punchier and the drums can't get louder",
+            louderOn("the drums can't get louder", 'drums'),
+            [],
+        ],
+        [
+            "the vocal can't get any harsher or punchier and the bass can't get louder",
+            louderOn("the bass can't get louder", 'bass'),
+            [
+                unread(
+                    "the vocal can't get any harsher or punchier",
+                    'No measurement the application takes shows that “harsher” and “punchier” holds.'
+                ),
+            ],
+        ],
+        [
+            "add warmth so the vocal can't get any punchier and the drums don't get louder",
+            [measured('loudness-not-raised-v1', "don't get louder", MIX)],
+            [],
+        ],
+    ])('reads "%s"', readsAs);
+
+    // I2: a lone unmeasured kept move is left to the net, as on main
+    it.each<ReadingRow>([
+        ['keep the vocal from getting lower', [], [unread('keep the vocal from getting lower', NET_REASON)]],
+        ['stop the vocal from getting lower', [], [unread('stop the vocal from getting lower', NET_REASON)]],
+        ['prevent the vocal from getting lower', [], [unread('prevent the vocal from getting lower', NET_REASON)]],
+        [
+            'keep the drums from getting lower, keep the vocal bright',
+            [measured('brightness-held-v1', 'keep the vocal bright', onTracks('vocal'))],
+            [unread('keep the drums from getting lower', NET_REASON)],
+        ],
+        [
+            'keep the vocal from getting lower; keep the drums from getting louder',
+            louderOn('keep the drums from getting louder', 'drums'),
+            [unread('keep the vocal from getting lower', NET_REASON)],
+        ],
+        ['keep the vocal from getting harsher', [], []],
+        ['keep the intro from getting longer', [], []],
+    ])('reads "%s"', readsAs);
+
     // G3: a kept quality beside a lone unmeasured kept move records nothing for that move
     it.each<ReadingRow>([
         [
