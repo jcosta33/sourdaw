@@ -8,7 +8,7 @@ import { rebasePendingYeastState } from './rebasePendingYeastState';
 import {
     applyRackWriteIntents,
     lastDeviceRackWrite,
-    rebaseDeviceRackWriteIntents,
+    rebaseRackWriteIntents,
     type RackWriteIntent,
     writtenRackDeviceIds,
 } from './yeastRackWriteIntents';
@@ -684,15 +684,25 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             projectedDeviceId = getActiveDeviceId();
             return decodeActiveRack();
         },
-        // Every write records the device it is for when it is authored, so the commit never asks which
-        // device is projected by then: a copied rack lands under the copy's id whatever is selected.
+        // Every write records the device it is for AND its own rack when it is authored, so the commit
+        // reads neither which device is projected by then nor the pending value: a device switch inside
+        // the open transaction replaces that value with another device's rack (`setProjected`), and a
+        // copied rack lands under the copy's id whatever is selected. `beforeValue` and `nextValue` are
+        // the view's racks — the view reflects the authoring device — so they are this write's base and
+        // its processors.
         writeMetadata: {
-            captureMode: 'operation',
-            capture: ({ operation }) => {
+            capture: ({ beforeValue, nextValue, operation }) => {
                 if (operation === 'clear') {
                     return null;
                 }
-                return [deviceRackWriteInProgress ?? { kind: 'active', deviceId: authoringDeviceId() }];
+                return [
+                    deviceRackWriteInProgress ?? {
+                        kind: 'active',
+                        deviceId: authoringDeviceId(),
+                        processors: nextValue?.processors ?? [],
+                        baseProcessors: beforeValue?.processors ?? [],
+                    },
+                ];
             },
             reduce: ({ current, captured }) => (current === null ? captured : [...current, ...captured]),
         },
@@ -702,14 +712,24 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
                 return;
             }
             // A value with no recorded intent is a write nothing authored through `set` (no capture ran):
-            // it keeps the previous behaviour of belonging to the device the view reflects.
-            const authored = metadata ?? [{ kind: 'active', deviceId: authoringDeviceId() } as const];
-            // A device write is a delta over the rack the document holds now, so owners that wrote the
-            // same rack concurrently, or a peer's merged edit, survive the commit.
-            const intents = rebaseDeviceRackWriteIntents(authored, (deviceId) =>
+            // it belongs to the device the view reflects and writes the pending value.
+            // Its base is the rack the document holds, so the rebase below writes it verbatim.
+            const unrecordedDeviceId = authoringDeviceId();
+            const authored: readonly RackWriteIntent[] = metadata ?? [
+                {
+                    kind: 'active',
+                    deviceId: unrecordedDeviceId,
+                    processors: value.processors,
+                    baseProcessors:
+                        unrecordedDeviceId === null ? [] : hydratedProcessorsFromDoc(doc, key, unrecordedDeviceId),
+                },
+            ];
+            // A write is a delta over the rack the document holds now, so owners that wrote the same
+            // rack concurrently, or a peer's merged edit, survive the commit.
+            const intents = rebaseRackWriteIntents(authored, (deviceId) =>
                 hydratedProcessorsFromDoc(doc, key, deviceId)
             );
-            applyRackWriteIntents(intents, value.processors, (deviceId, processors) => {
+            applyRackWriteIntents(intents, (deviceId, processors) => {
                 mutateRackSlot({ doc, key, deviceId, processors });
             });
         },

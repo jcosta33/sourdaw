@@ -222,12 +222,15 @@ describe('Yeast device rack writes rebased with their pending metadata', () => {
         });
 
         it('still serves the pending edit of the device the view left', () => {
+            let readWhileOpen: string[] = [];
             const owner = runWithAutomergeStorageTransaction(undefined, () => {
                 yeastStore.set({ processors: [processor('edit')], uiLevel: 1 });
                 setActiveYeastDevice(TARGET_DEVICE);
+                // The pending journal belongs to the open owner, so it is read inside it.
+                readWhileOpen = readYeastRack(ACTIVE_DEVICE).processors.map((entry) => entry.id);
             });
 
-            expect(readYeastRack(ACTIVE_DEVICE).processors.map((entry) => entry.id)).toEqual(['edit']);
+            expect(readWhileOpen).toEqual(['edit']);
             owner.commit();
             flushAutomergeStorageWrites();
         });
