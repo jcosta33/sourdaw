@@ -1258,13 +1258,13 @@ describe('round 7: a segment outside the chord is owned only by a call the batch
             },
         ];
 
-        it('refuses a naming phrase beside chord words, a kept over-refusal since round 22', () => {
+        it('does not read a note name with an octave as a chord', () => {
             const result = groundWith(
                 progression,
                 'Create a MIDI track named Chords with a four-beat Melody clip, add C4 at beat 0 and G4 at beat 1'
             );
 
-            expect(JSON.stringify(result.rejections)).toContain('chords the plan does not add');
+            expect(JSON.stringify(result.rejections)).not.toContain('chords the plan does not add');
         });
 
         it('pins every command and transform whose intent phrases hold the word chord', () => {

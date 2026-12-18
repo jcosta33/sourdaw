@@ -16,6 +16,15 @@ import { splitChordClauses } from './splitChordClauses';
 import { splitChordSegmentSpans } from './splitChordSegmentSpans';
 
 /**
+ * A naming phrase ("named Chords", "titled Am7"): a naming word and the token it introduces. The omission
+ * detector drops it from a segment's text before it reads chord vocabulary, because a stated name is a label
+ * and never a chord request ("a track named Chords", "add C4 ... named G"). It lives here alone: the check
+ * for a chord beside another command keeps the name in view, since a name can hide a chord there, and the
+ * detector is best-effort, so a chord request worded inside a name is an accepted miss.
+ */
+const NAMING_PHRASE = /\b(?:named|called|titled)\s+\S+/gi;
+
+/**
  * Whether a cancellation or a negation right before the segment's verb withdraws the chord it names. A
  * correction cue ("oops", "no wait", "just kidding") may replace the chord's place but withdraws nothing, so
  * the request stands and the plan must answer it.
@@ -65,7 +74,7 @@ export function promptRequestsChords(
         if (isWithdrawn(segment) || isOwnedByOtherCommand(segment, plannedActionNames)) {
             return false;
         }
-        const text = unmasked.slice(span.start, span.end);
+        const text = unmasked.slice(span.start, span.end).replaceAll(NAMING_PHRASE, '');
         return namesChordOutright(text) || hasBareRootPosition(text) || (!plansAChord && opensAChordAdd(text));
     });
 }
