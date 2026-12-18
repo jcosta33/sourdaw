@@ -5881,6 +5881,16 @@ describe('bounding measured members after unmeasured ones and reading restated p
             ],
         ],
         [
+            'keep the vocal from getting harsher and the drums from ever getting dimmer',
+            [],
+            [
+                unread(
+                    'keep the vocal from getting harsher and the drums from ever getting dimmer',
+                    'No measurement the application takes shows that “harsher” and “dimmer” holds.'
+                ),
+            ],
+        ],
+        [
             'keep the drums from getting punchier, harsher or louder',
             louderOn('keep the drums from getting punchier, harsher or louder', 'drums'),
             [unread('keep the drums from getting punchier, harsher or louder', punchierHarsher)],
