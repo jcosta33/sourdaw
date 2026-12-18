@@ -30,7 +30,14 @@ function readHeadTrackId(clause: PromptClause, context: ProjectContext): string 
  * least one member that states its figure before its track. Only in such a list does a figure-first member
  * continue the head's percent level onto its own track.
  */
-export function readsPurePercentList(clauses: readonly PromptClause[], context: ProjectContext): boolean {
+export function readsPurePercentList(
+    actionName: string,
+    clauses: readonly PromptClause[],
+    context: ProjectContext
+): boolean {
+    if (actionName !== 'setTrackGain') {
+        return false;
+    }
     const [head, ...rest] = clauses;
     const headTrackId = head === undefined ? null : readHeadTrackId(head, context);
     if (headTrackId === null) {

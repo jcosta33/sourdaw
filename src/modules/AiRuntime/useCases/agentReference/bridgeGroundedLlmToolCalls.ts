@@ -1187,6 +1187,24 @@ function getProposedCreationNames(
 }
 
 /**
+ * Whether one explicit scope stands for the compiler's expansion of its targets. A pure percent list names each
+ * track once, so a call for every named track is owed whatever the route.
+ */
+function appliesOneScopeToCompilerExpansion(input: {
+    callCount: number;
+    compilerExpandedTargets: boolean;
+    inPurePercentList: boolean;
+    referenceSlotCount: number;
+    scopeCount: number;
+}): boolean {
+    return (
+        input.compilerExpandedTargets &&
+        input.scopeCount === 1 &&
+        !(input.inPurePercentList && input.referenceSlotCount !== input.callCount)
+    );
+}
+
+/**
  * Whether a clause continues the level change before it onto this action's own fader: one more track
  * reference and its figure in decibels or percent, naming no other fader and no object other than a track.
  */
@@ -1744,7 +1762,7 @@ function resolveActionPromptScope({
     const proposedNames = getProposedCreationNames(actionName, sameActionAssertedArguments);
     const decibelLevelForms = catalog.find((entry) => entry.actionType === actionName)?.decibelLevelForms ?? [];
     const clauses = splitAttachedSourceClauses(getPromptClauses(prompt, maskedPrompt), catalog);
-    const inPurePercentList = actionName === 'setTrackGain' && readsPurePercentList(clauses, context);
+    const inPurePercentList = readsPurePercentList(actionName, clauses, context);
     const coordinatedLevelLists = getCoordinatedLevelLists({
         actionName,
         catalog,
@@ -1867,11 +1885,13 @@ function resolveActionPromptScope({
         takesContinuation = retainsCourtesyLevelContinuation(continuesScope, clause.masked, decibelLevelForms);
     }
     const referenceSlotCount = matchingScopes.reduce((count, scope) => count + (scope.referenceSlots ?? 1), 0);
-    // A pure percent list names each track once, so a call for every named track is owed whatever the route.
-    const appliesOneExplicitScopeToCompilerExpansion =
-        compilerExpandedTargets &&
-        matchingScopes.length === 1 &&
-        !(inPurePercentList && referenceSlotCount !== sameActionCallCount);
+    const appliesOneExplicitScopeToCompilerExpansion = appliesOneScopeToCompilerExpansion({
+        callCount: sameActionCallCount,
+        compilerExpandedTargets,
+        inPurePercentList,
+        referenceSlotCount,
+        scopeCount: matchingScopes.length,
+    });
     const compiledGroup =
         compilerExpandedTargets &&
         compilerSameActionCalls &&
