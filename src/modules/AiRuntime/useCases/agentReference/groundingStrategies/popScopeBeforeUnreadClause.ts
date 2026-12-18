@@ -1,21 +1,80 @@
 import { isStrictCourtesyClause } from '../isStrictCourtesyClause';
 
+import { classifyPromptDecibelFigures } from './classifyPromptDecibelFigures';
+import { findPromptNumbers } from './findPromptNumbers';
 import { getNamedReferenceSpans } from './getNamedReferenceSpans';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { type ActionPromptScope, type PromptClause } from './promptScope';
 
-/**
- * Whether the scope states a percent figure: any Unicode number character (`\p{N}`, so superscripts and
- * fullwidth digits count), then a percent sign (`%`, `％`, `٪`) or the word "percent" or "per cent". The
- * reading paths take fewer forms, so this only widens what is refused.
- */
-function statesPercent(scope: ActionPromptScope): boolean {
-    return /\p{N}\s*(?:[%％٪]|per\s*cent)/iu.test(scope.masked);
+/** Whether the text states a figure: any Unicode number character. */
+function statesFigure(maskedText: string): boolean {
+    return /\p{N}/u.test(maskedText);
 }
 
-/** Whether the clause states a figure: any Unicode number character in its masked text. */
-function statesFigure(maskedClause: string): boolean {
-    return /\p{N}/u.test(maskedClause);
+/** Whether the text states a decibel figure, read by the shared decibel figure classifier. */
+function statesDecibel(maskedText: string): boolean {
+    return classifyPromptDecibelFigures(maskedText, findPromptNumbers(maskedText)).length > 0;
+}
+
+/**
+ * Whether the scope's head states a figure and is no decibel head, however it spells its unit. The head is
+ * the text before the first continuation, so a track-first percent list that took in a decibel continuation
+ * is still a percent list. A decibel head or list is read as before.
+ */
+function statesNonDecibelFigure(scope: ActionPromptScope): boolean {
+    const head = scope.masked
+        .slice(0, scope.continuationStarts?.[0])
+        .replaceAll(NUMERIC_POSITIONS, ' ')
+        .replaceAll(NAME_NUMBER_SUFFIX, PROJECT_REFERENCE_MASK_GLYPH);
+    return statesFigure(head) && !statesDecibel(head);
+}
+
+/**
+ * A number a project name ends in ("Snare 2" once "Snare" is masked): the figure follows the reference with
+ * nothing between and carries no percent sign, so it names an object and states no level.
+ */
+const NAME_NUMBER_SUFFIX = new RegExp(`${PROJECT_REFERENCE_MASK_GLYPH}\\s*\\d+(?![\\d.]|\\s*[%％٪])`, 'gu');
+
+/** The action name of a pan, whose percent is a stereo position and no level. */
+const PAN_ACTION_NAME = 'setTrackPan';
+
+/**
+ * A numeric track position, alone or in a list ("track 2", "tracks 1, 2 and 3", "track 1 and track 2"):
+ * a figure that names a track and states no level.
+ */
+const NUMERIC_POSITIONS =
+    /\b(?:tracks?|channels?)\s+#?\d+(?:\s*(?:,|&|\band\b|\bor\b)\s*(?:(?:tracks?|channels?)\s+)?#?\d+)*/giu;
+
+/**
+ * A figure with a percent unit, in any spelling the prompt writes it: a percent sign (`%`, `％`, `٪`), or
+ * "percent", "per cent", "per-cent", "pct" or "pc" after a number character.
+ */
+const PERCENT_FIGURE = /\p{N}\s*(?:[%％٪]|per[\s-]?cent|pct|pc)(?!\p{L})/iu;
+
+/**
+ * Whether the clause states a figure with a level unit (a percent form or decibels) and names no project
+ * reference, so no object owns the level: "set it to 60%", "set it to -3 dB" after "mute Drums".
+ */
+function statesOwnerlessLevel(maskedClause: string): boolean {
+    return (
+        !maskedClause.includes(PROJECT_REFERENCE_MASK_GLYPH) &&
+        (PERCENT_FIGURE.test(maskedClause) || statesDecibel(maskedClause))
+    );
+}
+
+/**
+ * Whether a clause that opens another action withdraws a read scope: it names a track beside a figure, or
+ * carries a level unit through a pronoun with no reference at all. "set tempo to 120" and "mute Drums" do
+ * neither.
+ */
+function withdrawsOnOtherAction(input: {
+    actionName: string;
+    clause: PromptClause;
+    tracks: readonly { id: string; name: string }[];
+}): boolean {
+    // A pan states a percent that is a position in the stereo field, never a level.
+    const carriesLevel = input.actionName !== PAN_ACTION_NAME && statesOwnerlessLevel(input.clause.masked);
+    return namesTrackBesideFigure(input.clause, input.tracks) || carriesLevel;
 }
 
 /** Whether the clause names a track whole. A device or other object it names ("Reverb") is no track. */
@@ -51,11 +110,11 @@ function namesTrackBesideFigure(clause: PromptClause, tracks: readonly { id: str
  */
 function withdrawsLoneHead(input: {
     clause: PromptClause;
-    opensOtherAction: boolean;
+    otherActionName: string | undefined;
     tracks: readonly { id: string; name: string }[];
 }): boolean {
-    if (input.opensOtherAction) {
-        return namesTrackBesideFigure(input.clause, input.tracks);
+    if (input.otherActionName !== undefined) {
+        return withdrawsOnOtherAction({ ...input, actionName: input.otherActionName });
     }
     return statesOwnerlessOrTrackFigure(input.clause, input.tracks);
 }
@@ -80,23 +139,29 @@ function withdrawsLoneHead(input: {
  * - A clause after an intervening action clause ("mute Keys, 50% on the guitars") no longer continues the
  *   list, so only a clause that states a figure withdraws it; "mute Bass, looks good" leaves the list as it
  *   was.
- * - A clause that opens another action (`opensOtherAction`: "set Bass to 50%", read as a device parameter)
- *   withdraws it only when it names a track beside a figure in any unit, since that may state the track's level
- *   and no call of the list answers it; a mute, a tempo change or a pan with no named track leaves the list.
+ * - A clause that opens another action (`otherActionName`: "set Bass to 50%", read as a device parameter)
+ *   withdraws it only when it names a track beside a figure in any unit, or carries a percent or decibel
+ *   figure with no project reference and is no pan ("mute Drums and set it to 60%"), since that may state a
+ *   track's level and no call of the list answers it; a mute, a tempo change or a pan with no named track
+ *   leaves the list.
+ *
+ * A scope is read when its head states a figure and is no decibel head, in whatever unit spelling; numeric
+ * track positions and the number a name ends in are no figures.
  */
 export function popScopeBeforeUnreadClause(
     scopes: ActionPromptScope[],
     input: {
         clause: PromptClause;
         continuesScope: boolean;
-        opensOtherAction: boolean;
+        /** The action another clause opens ("set Bass to 50%" reads as a device parameter), when it opens one. */
+        otherActionName: string | undefined;
         tracks: readonly { id: string; name: string }[];
         /** VCA groups carry a fader of their own, so a figure beside one may state its level. */
         vcaGroups: readonly { id: string; name: string }[] | undefined;
     }
 ): void {
     const last = scopes.at(-1);
-    if (last === undefined || !statesPercent(last)) {
+    if (last === undefined || !statesNonDecibelFigure(last)) {
         return;
     }
     const vcaGroups = input.vcaGroups ?? [];
@@ -107,8 +172,8 @@ export function popScopeBeforeUnreadClause(
         }
         return;
     }
-    if (input.opensOtherAction) {
-        if (namesTrackBesideFigure(input.clause, faders)) {
+    if (input.otherActionName !== undefined) {
+        if (withdrawsOnOtherAction({ actionName: input.otherActionName, clause: input.clause, tracks: faders })) {
             scopes.pop();
         }
         return;
