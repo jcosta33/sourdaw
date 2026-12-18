@@ -1,20 +1,33 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
 
 import { CHORD_WITHDRAWN_REASON } from './chordResidue';
+import { getRetractionCues } from './getRetractionCues';
 import { hasBareRootPosition } from './hasBareRootPosition';
 import { isNegatedBefore } from './isNegatedBefore';
+import { isOwnedByOtherCommand } from './isOwnedByOtherCommand';
 import { maskChordPrompt } from './maskChordPrompt';
 import { maskMidiTransformPhrases } from './maskMidiTransformPhrases';
 import { namesChordOutright } from './namesChordOutright';
 import { readChordList } from './readChordList';
-import { resolvesToPlannedCommand } from './resolvesToPlannedCommand';
 import { splitChordClauses } from './splitChordClauses';
 import { splitChordSegments } from './splitChordSegments';
 
+const REQUEST_VERB = /\b(?:add|insert|put|place|write|create|give|make)\b/iu;
+
+/** Whether a retraction or a negation right before the segment's verb withdraws the chord it names. */
+function isWithdrawn(segment: string): boolean {
+    if (getRetractionCues(segment.toLowerCase()).length > 0) {
+        return true;
+    }
+    const verb = REQUEST_VERB.exec(segment);
+    return verb !== null && isNegatedBefore(segment.slice(0, verb.index));
+}
+
 /**
  * Whether the prompt asks for at least one chord to be added: a read list, a chord clause nothing negates,
- * or unnegated chord vocabulary outside quotations that no other command of the batch and no MIDI
- * transform phrase ("chord progression") owns. The plan must answer such a request with a chord call.
+ * or chord vocabulary outside quotations in a segment nothing withdraws and no other command of the batch
+ * owns whole. MIDI transform phrases ("chord progression") and "chord track" name no chord add. The plan
+ * must answer such a request with a chord call.
  */
 export function promptRequestsChords(
     prompt: string,
@@ -33,8 +46,8 @@ export function promptRequestsChords(
     }
     return splitChordSegments(maskMidiTransformPhrases(maskChordPrompt(prompt, context))).some(
         (segment) =>
-            !isNegatedBefore(segment) &&
-            !resolvesToPlannedCommand(segment, plannedActionNames) &&
+            !isWithdrawn(segment) &&
+            !isOwnedByOtherCommand(segment, plannedActionNames) &&
             (namesChordOutright(segment) || hasBareRootPosition(segment))
     );
 }

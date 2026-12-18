@@ -2,13 +2,19 @@ import { getMidiTransformDescriptors } from '#/modules/Command/stores';
 
 import { escapeRegExp } from './escapeRegExp';
 
+/** Phrases that name a thing other than a chord to add, though they hold the word chord. No command adds one. */
+const NON_CHORD_PHRASES = ['chord track', 'chord tracks'];
+
 /**
- * The text with every intent phrase of a registered MIDI transform ("chord progression", "backing
- * chords") blanked. A transform is a command of its own that the compiler expands, so the chord words
- * inside its phrase never ask for a chord add.
+ * The text with every phrase that holds the word chord yet asks for no chord add blanked: the intent
+ * phrases of a registered MIDI transform ("chord progression", "backing chords"), which the compiler
+ * expands as a command of its own, and "chord track".
  */
 export function maskMidiTransformPhrases(text: string): string {
-    const phrases = getMidiTransformDescriptors().flatMap((descriptor) => descriptor.intentPhrases);
+    const phrases = [
+        ...getMidiTransformDescriptors().flatMap((descriptor) => descriptor.intentPhrases),
+        ...NON_CHORD_PHRASES,
+    ];
     return phrases.reduce(
         (result, phrase) =>
             result.replaceAll(

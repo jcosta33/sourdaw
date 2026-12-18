@@ -17,7 +17,7 @@ export const NUMBER_WORDS: Readonly<Record<string, number>> = {
 };
 
 /** A sentence ends at a stop, semicolon, question or exclamation mark or a line break, but not before a digit. */
-export const SENTENCE_END = /[.;!?\n](?!\d)/u;
+export const SENTENCE_END = /[.;!?\n。；](?!\d)/u;
 
 /** Any figure or quantity word a reader that consumed its own figures must find none of in what is left. */
 export const STRAY_QUANTITY = new RegExp(

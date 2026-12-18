@@ -1300,4 +1300,139 @@ describe('round 7: a segment outside the chord is owned only by a call the batch
             }
         );
     });
+
+    describe('round 8: a segment is owned by another command only whole', () => {
+        const bass = { ...lead, id: 'track-bass', name: 'Bass' };
+        const bassContext = { ...fourFour, tracks: [lead, drums, bass] };
+        const muteBass = { name: 'muteTrack', arguments: { trackId: 'track-bass', muted: true } };
+        const setTempo = { name: 'setTempo', arguments: { bpm: 100 } };
+        const OMITTED = 'The request asks for chords the plan does not add';
+        const cAtBar1 = { beat: 0, root: 0, quality: 'major' };
+
+        it('R1 refuses a chord a with-joined segment hides inside a mute', () => {
+            const result = groundWith(
+                [call(cAtBar1), muteBass],
+                'Add a C major chord at bar 1 and mute track Bass with D at bar 3',
+                bassContext
+            );
+
+            expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
+            expect(result.rejections.map((rejection) => rejection.reason)).toContain(OUTSIDE);
+        });
+
+        it('R2 refuses a chord move an after-joined segment hides inside a tempo change', () => {
+            const result = groundWith(
+                [call(cAtBar1), setTempo],
+                'Add a C major chord at bar 1 and set tempo to 90 after moving C to bar 3'
+            );
+
+            expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
+            expect(result.rejections.map((rejection) => rejection.reason)).toContain(OUTSIDE);
+        });
+
+        it.each([
+            { id: 'R3', prompt: 'Set tempo to 100 with a D minor chord at bar 2' },
+            { id: 'R4', prompt: 'Set tempo to 100 and without delay add a C major chord at bar 1' },
+        ])('$id rejects the whole batch for the chord it omits: $prompt', ({ prompt }) => {
+            const result = groundBatch([setTempo], prompt);
+
+            expect(result).toMatchObject({ status: 'rejected' });
+            expect(JSON.stringify(result)).toContain(OMITTED);
+            expect(result).not.toHaveProperty('actions');
+        });
+
+        it.each([
+            {
+                id: 'R5',
+                prompt: 'Add a C major chord at bar 1 and please "also add D minor at bar 3"',
+            },
+            { id: 'R6', prompt: 'Add a C major chord at bar 1 "then D minor at bar 3"' },
+        ])('$id refuses a chord whose clause holds a masked quotation: $prompt', ({ prompt }) => {
+            const result = groundWith([call(cAtBar1)], prompt);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections.map((rejection) => rejection.reason)).toEqual([OUTSIDE]);
+        });
+
+        it.each([
+            'after',
+            'before',
+            'with',
+            'for',
+            'or',
+            'instead of',
+            'except',
+            'unless',
+            'although',
+            'as well as',
+            '&',
+            '/',
+            '|',
+        ])('splits a segment at the joiner %s', (joiner) => {
+            const result = groundWith(
+                [call(cAtBar1), mute],
+                `Add a C major chord at bar 1 and mute Drums ${joiner} D at bar 3`
+            );
+
+            expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
+            expect(result.rejections.map((rejection) => rejection.reason)).toContain(OUTSIDE);
+        });
+
+        it('splits a segment at the fullwidth comma and full stop', () => {
+            expect(
+                groundWith([call(cAtBar1), mute], 'Add a C major chord at bar 1 and mute Drums，D at bar 3').rejections
+            ).not.toEqual([]);
+            expect(
+                groundWith([call(cAtBar1), mute], 'Add a C major chord at bar 1 and mute Drums。D at bar 3').rejections
+            ).not.toEqual([]);
+        });
+
+        it('keeps a time signature in an owned command whole', () => {
+            const result = groundWith(
+                [call(cAtBar1), { name: 'setTimeSignature', arguments: { numerator: 3, denominator: 4 } }],
+                'Add a C major chord at bar 1 and set the time signature to 3/4'
+            );
+
+            expect(result.rejections).toEqual([]);
+        });
+
+        it('N1 leaves a chord track and a tempo change as main grounds them', () => {
+            const result = groundBatch([setTempo], 'Add a chord track and set tempo to 100');
+
+            expect(JSON.stringify(result)).not.toContain(OMITTED);
+        });
+
+        it('N2 does not reject a negated chord beside a tempo change for the chord it omits', () => {
+            const result = groundBatch([setTempo], "Don't add a C major chord, set tempo to 100");
+
+            expect(JSON.stringify(result)).not.toContain(OMITTED);
+        });
+
+        describe('G7 observations: a digit-suffixed root is read only beside a chord call', () => {
+            const g7 = { beat: 4, root: 7, quality: '7' };
+
+            it('G1 grounds the tempo alone and never notices the G7 it omits', () => {
+                const result = groundBatch([setTempo], 'Set tempo to 100 with G7 at bar 2');
+
+                expect(result).toMatchObject({ status: 'grounded', actions: [{ type: 'setTempo' }] });
+            });
+
+            it('G2 grounds the tempo alone and never notices the G7 it omits after an add', () => {
+                const result = groundBatch([setTempo], 'Add G7 at bar 2 and set tempo to 100');
+
+                expect(result).toMatchObject({ status: 'grounded', actions: [{ type: 'setTempo' }] });
+            });
+
+            it('G3 refuses the G7 chord call with the census reason', () => {
+                const result = groundWith([call(g7)], 'Add G7 at bar 2');
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections.map((rejection) => rejection.reason)).toEqual([OUTSIDE]);
+            });
+
+            it('G4 answers an empty batch with the empty status and no rejection', () => {
+                expect(groundBatch([], 'Add G7 at bar 2')).toEqual({ status: 'empty' });
+            });
+        });
+    });
 });

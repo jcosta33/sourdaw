@@ -2,7 +2,9 @@ import { SENTENCE_END } from './chordReaderParts';
 import { getRetractionCues } from './getRetractionCues';
 import { hasBareRootPosition } from './hasBareRootPosition';
 import { hasChordVocabulary } from './hasChordVocabulary';
-import { resolvesToPlannedCommand } from './resolvesToPlannedCommand';
+import { hasMaskedQuotation } from './hasMaskedQuotation';
+import { hasUnlabelledQuotation } from './hasUnlabelledQuotation';
+import { isOwnedByOtherCommand } from './isOwnedByOtherCommand';
 import { splitChordSegments } from './splitChordSegments';
 
 export type Span = { start: number; end: number };
@@ -13,21 +15,11 @@ export const CHORD_LIST_REASON = 'The chord list does not pair exactly with the 
 
 export const WORD = /[\p{L}\p{N}]+/gu;
 const REFERRING_WORD = /\b(?:it|them|those|that|this)\b/iu;
-/** A word that points back at something already said, or counts or orders what was added. */
-const POINTING_WORD =
-    /\b(?:it|them|those|that|this|one|first|second|last|previous|next|another|both|each|every|same|other)\b/iu;
 const CHANGE_VERB =
     /\b(?:make|turn|change|set|move|shift|transpose|raise|lower|extend|shorten|lengthen|double|swap|replace)\b/iu;
 /** Quote marks and the project-name mask: what a masked quotation or name leaves of a segment. */
 const MASKED_TEXT = /["'“”‘’□]/u;
-/** A quotation whose words were masked: its quote marks around nothing but blanks. */
-const MASKED_QUOTATION = /["“‘']\s+["”’']/u;
-
-/** A segment that is nothing but a masked quotation, whose hidden words may say anything. */
-function isQuotationAlone(segment: string): boolean {
-    return segment.match(WORD) === null && MASKED_QUOTATION.test(segment);
-}
-export const CLAUSE_COORDINATOR = /\s*,\s*(?:(?:and then|then|and)\s+)?|\s+(?:and then|then|and)\s+/giu;
+export const CLAUSE_COORDINATOR = /\s*[,，]\s*(?:(?:and then|then|and)\s+)?|\s+(?:and then|then|and)\s+/giu;
 
 function blank(text: string, spans: readonly Span[]): string {
     return spans.reduce(
@@ -73,21 +65,9 @@ function isClosingCourtesy(words: readonly string[]): boolean {
 }
 
 /**
- * Another command owns a segment only when the batch holds a call of the very action the segment
- * resolves to, and the segment talks neither of chords nor of something already added ("the first").
- */
-function isOwnedCommand(segment: string, plannedActionNames: readonly string[]): boolean {
-    return (
-        resolvesToPlannedCommand(segment, plannedActionNames) &&
-        !hasChordVocabulary(segment) &&
-        !POINTING_WORD.test(segment)
-    );
-}
-
-/**
- * A segment outside the chord is owned when it holds at least one word and is politeness alone, or when
- * a call the batch holds owns it. A segment with no word that only a masked quotation or name left is
- * unowned, since the quoted text may say anything.
+ * A segment outside the chord is owned when it holds at least one word and is politeness alone with no
+ * quotation, or when a call the batch holds owns the whole of it. A segment with no word that only a
+ * masked quotation or name left is unowned, since the quoted text may say anything.
  */
 function isOwnedSegment(segment: string, plannedActionNames: readonly string[]): boolean {
     const words = (segment.match(WORD) ?? []).map((word) => word.toLowerCase());
@@ -95,9 +75,9 @@ function isOwnedSegment(segment: string, plannedActionNames: readonly string[]):
         return !MASKED_TEXT.test(segment);
     }
     if (words.every((word) => POLITE_WORDS.has(word)) || isClosingCourtesy(words)) {
-        return true;
+        return !hasMaskedQuotation(segment);
     }
-    return isOwnedCommand(segment, plannedActionNames);
+    return isOwnedByOtherCommand(segment, plannedActionNames);
 }
 
 /**
@@ -116,7 +96,7 @@ export function readChordTalkOutside(
     if (getRetractionCues(rest.toLowerCase()).length > 0) {
         return CHORD_WITHDRAWN_REASON;
     }
-    if (spans.some((span) => splitChordSegments(masked.slice(span.start, span.end)).some(isQuotationAlone))) {
+    if (spans.some((span) => hasUnlabelledQuotation(masked.slice(span.start, span.end)))) {
         return CHORD_OUTSIDE_REASON;
     }
     if (spans.length === 0) {
