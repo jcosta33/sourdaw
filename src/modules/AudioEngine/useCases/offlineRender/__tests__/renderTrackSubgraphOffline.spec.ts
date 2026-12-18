@@ -506,6 +506,47 @@ describe('renderTrackSubgraphOffline', () => {
         expect(mocks.instrumentNoteOff).toHaveBeenCalledWith(69, Math.round(0.5 * SAMPLE_RATE));
     });
 
+    it('starts no note inside the tail it appends after the region', async () => {
+        const track = TrackDummy.create({
+            id: 'track-1',
+            kind: 'midi',
+            clips: [midiClip({ endBeat: 8 })],
+            devices: [
+                { id: 'fermenter-1', name: 'Fermenter', type: 'fermenter', bypassed: false, parameterValues: {} },
+            ],
+        });
+        const { midiStore } = await import('#/modules/MIDI/stores');
+        // At 120 bpm the region of beats 0-2 is 1 s; the second note starts at 2 s, inside the 3 s tail.
+        midiStore.set({
+            probabilitySeed: 1,
+            notesByClipId: {
+                'clip-1': [
+                    { id: 'inside', pitch: 69, startBeat: 0, duration: 1, velocity: 100 },
+                    { id: 'in-tail', pitch: 72, startBeat: 4, duration: 1, velocity: 100 },
+                ],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        mocks.buildDeviceChain.mockImplementation(() =>
+            Promise.resolve([createHistorySensitiveInstrumentEntry('fermenter-1')])
+        );
+        let scheduledNotes = -1;
+
+        await renderTrackSubgraphOffline({
+            targetTrackId: track.id,
+            renderTracks: [track],
+            startBeat: 0,
+            endBeat: 2,
+            tailSeconds: 3,
+            onScheduled: (tally) => {
+                scheduledNotes = tally.scheduledNotes;
+            },
+        });
+
+        expect(scheduledNotes).toBe(1);
+    });
+
     it('returns the requested region with the same instrument history as a full playthrough', async () => {
         const track = TrackDummy.create({
             id: 'track-1',

@@ -287,4 +287,35 @@ describe('projectNativeOfflineMidiCommands — the region end', () => {
             { time: 0.75 + COMPENSATION_SECONDS, note: 60, velocity: 0, channel: 0, isNoteOn: false },
         ]);
     });
+
+    it('lifts a pedal still down at the region end, at the region end', () => {
+        // The pedal goes down at 1.5 s and the region ends at 1.75 s, so its stored lift never plays.
+        const lifts = (project(1.75) ?? []).filter(
+            (event) => 'message' in event && event.message.kind === 'control-change' && event.message.value === 0
+        );
+
+        expect(lifts).toEqual([
+            { time: 1.75, channel: 0, message: { kind: 'control-change', controller: 64, value: 0 } },
+        ]);
+    });
+
+    it('moves that lift with the strip’s compensation, like every other event', () => {
+        const lifts = (project(1.75, COMPENSATION_SECONDS) ?? []).filter(
+            (event) => 'message' in event && event.message.kind === 'control-change' && event.message.value === 0
+        );
+
+        expect(lifts).toEqual([
+            {
+                time: 1.75 + COMPENSATION_SECONDS,
+                channel: 0,
+                message: { kind: 'control-change', controller: 64, value: 0 },
+            },
+        ]);
+    });
+
+    it('adds no lift when the pedal has not gone down by the region end', () => {
+        const messages = (project(1.25) ?? []).filter((event) => 'message' in event);
+
+        expect(messages).toEqual([]);
+    });
 });

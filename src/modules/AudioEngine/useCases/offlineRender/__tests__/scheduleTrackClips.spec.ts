@@ -655,6 +655,17 @@ describe('scheduleTrackClips — no event starts after the region end', () => {
             mocks.projection.yeastGenerated = [];
         }
     });
+
+    it('closes the Yeast block at the region end, not at the end of the tail-inclusive render', async () => {
+        // The render runs 60 s; the region ends at 0.75 s = 36 000 frames at 48 kHz.
+        await runSchedule({ withYeast: true, regionEndSeconds: 0.75 });
+
+        expect(mocks.processYeastMidi).toHaveBeenCalledTimes(1);
+        expect(mocks.processYeastMidi.mock.calls[0]?.[0]).toMatchObject({
+            blockStartSamples: 0,
+            blockEndSamples: 36_000,
+        });
+    });
 });
 
 describe('scheduleTrackClips — legacy instrument parity', () => {
@@ -3576,14 +3587,74 @@ describe('scheduleTrackClips — stored controllers for offline worklet instrume
     }
 
     it('drops a stored controller at or after the region end, however much tail the render carries', async () => {
-        // The pedal goes down at 0.5 s and lifts at 1 s; the region ends at 0.75 s inside a 60 s render.
-        const { events } = await scheduleWithPedalLane({ regionEndSeconds: 0.75 });
+        // The mod wheel moves at 0.5 s and again at 1 s; the region ends at 0.75 s inside a 60 s render.
+        const { events } = await scheduleWithPedalLane({
+            controlChanges: [storedController('up', 1, 100, 1), storedController('down', 1, 20, 2)],
+            regionEndSeconds: 0.75,
+        });
 
         expect(
             events
                 .filter(isPendingControlWorkletEvent)
                 .map(({ time, controller, value }) => ({ time, controller, value }))
-        ).toEqual([{ time: 0.5, controller: 64, value: 127 }]);
+        ).toEqual([{ time: 0.5, controller: 1, value: 100 }]);
+    });
+
+    function pedalMoves(events: readonly PendingWorkletEvent[]) {
+        return events
+            .filter(isPendingControlWorkletEvent)
+            .map(({ time, controller, value }) => ({ time, controller, value }));
+    }
+
+    it('lifts a pedal still down at the region end, at the region end', async () => {
+        const { events } = await scheduleWithPedalLane({ regionEndSeconds: 0.75 });
+
+        expect(pedalMoves(events)).toContainEqual({ time: 0.75, controller: 64, value: 0 });
+    });
+
+    it('lifts a pedal still down at the region end of a strip delayed by latency compensation, at the delayed end', async () => {
+        // The strip sounds 0.25 s late: the press lands at 0.75 s, the region ends at 1 s.
+        mocks.getCompensationDelay.mockReturnValue(0.25);
+        try {
+            const { events } = await scheduleWithPedalLane({ regionEndSeconds: 0.75 });
+
+            expect(pedalMoves(events)).toContainEqual({ time: 1, controller: 64, value: 0 });
+        } finally {
+            mocks.getCompensationDelay.mockReturnValue(0);
+        }
+    });
+
+    it('adds no lift for a pedal already up at the region end', async () => {
+        const { events } = await scheduleWithPedalLane({ regionEndSeconds: 1.5 });
+
+        expect(pedalMoves(events)).toEqual([
+            { time: 0.5, controller: 64, value: 127 },
+            { time: 1, controller: 64, value: 0 },
+        ]);
+    });
+
+    it('adds no lift for a pedal the strip never touched', async () => {
+        const { events } = await scheduleWithPedalLane({ controlChanges: [], regionEndSeconds: 0.75 });
+
+        expect(pedalMoves(events)).toEqual([]);
+    });
+
+    it.each([64, 66, 67])('lifts controller %i exactly once when it is down at the region end', async (controller) => {
+        const { events } = await scheduleWithPedalLane({
+            controlChanges: [{ id: 'down', controller, value: 100, beat: 1, channel: 0 }],
+            regionEndSeconds: 0.75,
+        });
+
+        expect(pedalMoves(events).filter((move) => move.value === 0)).toEqual([{ time: 0.75, controller, value: 0 }]);
+    });
+
+    it('lifts no controller that is not a pedal at the region end', async () => {
+        const { events } = await scheduleWithPedalLane({
+            controlChanges: [{ id: 'mod', controller: 1, value: 100, beat: 1, channel: 0 }],
+            regionEndSeconds: 0.75,
+        });
+
+        expect(pedalMoves(events)).toEqual([{ time: 0.5, controller: 1, value: 100 }]);
     });
 
     it('queues each pedal move as a control event at the frame a note on that beat gets', async () => {

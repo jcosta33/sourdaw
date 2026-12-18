@@ -56,6 +56,7 @@ import { type captureOfflineSchedulingInput } from './captureOfflineSchedulingIn
 import { YIELD_EVERY_N_NOTES } from './constants';
 import { drivesTrackMixer } from './drivesTrackMixer';
 import { getSourceOccurrenceOffset } from './getSourceOccurrenceOffset';
+import { listHeldPedalLifts } from './heldPedalLifts';
 import { type OfflineRenderSessionSource } from './OfflineRenderSource';
 import { projectOfflineAudioClipPlaybacks } from './projectOfflineAudioClipPlaybacks';
 import { projectOfflineYeastTrackNotes } from './projectOfflineYeastTrackNotes';
@@ -1283,6 +1284,12 @@ export async function scheduleTrackClips({
     }
 
     if (dispatchControl && pendingWorkletEvents) {
+        // A pedal still down at the region end is lifted there: its stored lift, past the end, never plays.
+        if (delayedRegionEndSeconds < durationSeconds) {
+            for (const { controller } of listHeldPedalLifts(workletControlEvents, delayedRegionEndSeconds)) {
+                workletControlEvents.push({ time: delayedRegionEndSeconds, controller, value: 0, atClipClose: false });
+            }
+        }
         for (const { atClipClose, ...event } of workletControlEvents) {
             pendingWorkletEvents.push({
                 type: atClipClose ? 'closing-control' : 'control',

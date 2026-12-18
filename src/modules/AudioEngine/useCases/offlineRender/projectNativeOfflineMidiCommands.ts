@@ -1,8 +1,9 @@
 import { type Track } from '#/modules/Arrangement/stores';
 
-import { type AudioGraphScheduleMidiCommand } from '../../models/AudioGraphBackend';
+import { type AudioGraphScheduledMidiEvent, type AudioGraphScheduleMidiCommand } from '../../models/AudioGraphBackend';
 import { projectLiveMidiProgramme, type LiveMidiProgrammeInput } from '../livePlayback/projectLiveMidiProgramme';
 
+import { listHeldPedalLifts, type PedalMove } from './heldPedalLifts';
 import { type NativeOfflineHostedRuntime } from './nativeOfflineHostedDevice';
 
 /** What the notes are projected from: the render's captured musical projections, not live stores. */
@@ -10,6 +11,14 @@ export type NativeOfflineMidiSource = Omit<
     LiveMidiProgrammeInput,
     'stripTracks' | 'attachedInstanceIds' | 'bakedStripIds' | 'carriedStripIds' | 'span'
 >;
+
+/** A controller move an event carries, or none for a note, a bend or any other message. */
+function readControllerMove(event: AudioGraphScheduledMidiEvent): PedalMove[] {
+    if (!('message' in event) || event.message.kind !== 'control-change') {
+        return [];
+    }
+    return [{ time: event.time, channel: event.channel, ...event.message }];
+}
 
 /**
  * The `schedule-midi` a hosted-instrument track owes the native export (#6777).
@@ -46,13 +55,21 @@ export function projectNativeOfflineMidiCommands(input: {
         carriedStripIds: new Set([track.id]),
         span: { startSeconds: 0, endSeconds: regionEndSeconds },
     });
-    return programme.targets.map(({ target, events }): AudioGraphScheduleMidiCommand => ({
-        kind: 'schedule-midi',
-        target,
-        probabilitySeed: source.probabilitySeed,
-        notes: events.map((event) => ({
-            ...event,
-            time: Math.min(event.time, regionEndSeconds) + compensationDelaySeconds,
-        })),
-    }));
+    return programme.targets.map(({ target, events }): AudioGraphScheduleMidiCommand => {
+        // A note held across the region end is released there; a pedal still down there is lifted there.
+        const bounded = events.map((event) => ({ ...event, time: Math.min(event.time, regionEndSeconds) }));
+        const lifts = listHeldPedalLifts(bounded.flatMap(readControllerMove), regionEndSeconds).map(
+            ({ controller, channel }): AudioGraphScheduledMidiEvent => ({
+                time: regionEndSeconds,
+                channel,
+                message: { kind: 'control-change', controller, value: 0 },
+            })
+        );
+        return {
+            kind: 'schedule-midi',
+            target,
+            probabilitySeed: source.probabilitySeed,
+            notes: [...bounded, ...lifts].map((event) => ({ ...event, time: event.time + compensationDelaySeconds })),
+        };
+    });
 }
