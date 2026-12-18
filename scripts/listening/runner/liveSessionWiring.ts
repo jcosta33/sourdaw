@@ -1,0 +1,115 @@
+import { BLACKHOLE_DEVICE, setDefaultOutput, type DeviceSnapshot } from './audioDevices';
+import {
+    installEmergencyHandlers,
+    settleOutput,
+    switchToCapture,
+    writeStderrSync,
+    type EmergencyState,
+    type OutputSettlement,
+} from './deviceSession';
+import { recordEmergency } from './emergencyRecord';
+import { describeError, HarnessError } from './harnessError';
+import { prepareHost } from './hostPreparation';
+import { clearAfterRestore, writePendingRestore, type PendingRestore } from './pendingRestore';
+
+import type { TreeStop } from './appProcessTree';
+import type { HeldLock } from './lockFile';
+import type { RunRecord } from './runRecord';
+
+export type WiringInit = {
+    record: RunRecord;
+    runDir: string;
+    scenarioId: string;
+    /** The lane's `electron/out/main.js`, which finds the app's processes by command line. */
+    appMarker: string;
+    lock: HeldLock;
+    /** Where the pending-restore record lives; a temp path in specs. */
+    restorePath: string;
+};
+
+export type WiringDependencies = {
+    prepare: (record: RunRecord) => DeviceSnapshot;
+    install: (state: EmergencyState, overrides: Parameters<typeof installEmergencyHandlers>[1]) => () => void;
+    switchOutput: (name: string) => string;
+    settleOutput: (snapshot: DeviceSnapshot, tree: TreeStop | null) => OutputSettlement;
+    log: (line: string) => void;
+};
+
+const DEFAULT_WIRING: WiringDependencies = {
+    prepare: (record) => prepareHost(record),
+    install: installEmergencyHandlers,
+    switchOutput: setDefaultOutput,
+    settleOutput: (snapshot, tree) => settleOutput(snapshot, tree),
+    log: writeStderrSync,
+};
+
+export type LiveWiring = {
+    emergency: EmergencyState;
+    removeHandlers: () => void;
+    /** Writes the pending-restore record, then switches the output to BlackHole; throws unless it reads back. */
+    arm: () => void;
+    /** The launch learned the app's pid: the emergency state and the record both follow it. */
+    onAppPid: (pid: number) => void;
+    /** Settles the output, fills the run record, and retires the pending-restore record after a restore that read back ok. */
+    settle: (tree: TreeStop | null) => void;
+};
+
+/**
+ * The bookkeeping that keeps a killed or interrupted run recoverable (#8651): the pending-restore
+ * record, the emergency handlers and what each settlement does to them. `runScenario` only calls
+ * these, so specs drive the real wiring through injected doubles and temp paths.
+ */
+export function createLiveWiring(init: WiringInit, overrides: Partial<WiringDependencies> = {}): LiveWiring {
+    const deps: WiringDependencies = { ...DEFAULT_WIRING, ...overrides };
+    const snapshot = deps.prepare(init.record);
+    const emergency: EmergencyState = { snapshot, appPid: null, launchStarted: false, lock: init.lock };
+    const current: { pending: PendingRestore } = {
+        pending: {
+            runnerPid: process.pid,
+            startedAt: init.record.startedAt,
+            scenario: init.scenarioId,
+            runDir: init.runDir,
+            restoreTo: snapshot.output,
+            inputAtStart: snapshot.input,
+            appMarker: init.appMarker,
+            appPid: null,
+        },
+    };
+    const removeHandlers = deps.install(emergency, {
+        onSettled: (outcome) => {
+            recordEmergency(init.record, init.runDir, init.restorePath, outcome, deps.log);
+        },
+    });
+    return {
+        emergency,
+        removeHandlers,
+        arm: () => {
+            // The record goes down first: a run killed after the switch must still say what to restore.
+            const switched = switchToCapture(current.pending, init.restorePath, deps.switchOutput);
+            if (switched !== BLACKHOLE_DEVICE) {
+                throw new HarnessError(
+                    `Could not switch the default output to ${BLACKHOLE_DEVICE}; it reads "${switched}".`
+                );
+            }
+        },
+        onAppPid: (pid) => {
+            emergency.appPid = pid;
+            current.pending = { ...current.pending, appPid: pid };
+            // A failed update leaves appPid null in the record; recovery still finds the app by its marker.
+            try {
+                writePendingRestore(init.restorePath, current.pending);
+            } catch (error) {
+                deps.log(`Could not record the app pid in ${init.restorePath}: ${describeError(error)}`);
+            }
+        },
+        settle: (tree) => {
+            const settled = deps.settleOutput(snapshot, tree);
+            init.record.deviceRestore = settled.restore;
+            init.record.outputHeld = settled.held;
+            const clearFailure = clearAfterRestore(init.restorePath, settled, deps.log);
+            if (clearFailure !== null) {
+                init.record.failure ??= clearFailure;
+            }
+        },
+    };
+}

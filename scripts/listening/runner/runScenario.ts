@@ -12,26 +12,12 @@ import { stopLaunchedApp, type TreeStop } from './appProcessTree';
 import { openTemplateFixture } from './appStartup';
 import { BLACKHOLE_DEVICE, snapshotDevices } from './audioDevices';
 import { collectBuildInputs, laneRoot, type BuildInput } from './buildInputs';
-import {
-    installEmergencyHandlers,
-    settleOutput,
-    switchToCapture,
-    writeStderrSync as syncStderr,
-    type EmergencyState,
-} from './deviceSession';
-import { recordEmergency } from './emergencyRecord';
 import { describeError, HarnessError } from './harnessError';
-import { prepareHost } from './hostPreparation';
 import { appMainScript, createRuntimeScope, launchApp, quitApp, type AppSession } from './launchApp';
+import { createLiveWiring, type LiveWiring } from './liveSessionWiring';
 import { acquireLock, LIVE_CAPTURE_LOCK, type HeldLock } from './lockFile';
 import { watchOutput, type OutputWatch } from './outputGuard';
-import {
-    clearAfterRestore,
-    LIVE_CAPTURE_RESTORE,
-    RESTORE_COMMAND,
-    writePendingRestore,
-    type PendingRestore,
-} from './pendingRestore';
+import { LIVE_CAPTURE_RESTORE, RESTORE_COMMAND } from './pendingRestore';
 import {
     diffSnapshots,
     listScopeFiles,
@@ -96,10 +82,8 @@ function laneHead(lane: string): string {
 }
 
 type Session = {
-    emergency: EmergencyState;
-    removeHandlers: () => void;
-    /** What the pending-restore record says; `appPid` follows the launch. */
-    pending: PendingRestore;
+    /** The pending-restore record, the emergency handlers and the settle's effect on them. */
+    wiring: LiveWiring;
     /** Set as soon as the app exists, so a failing step can still quit it. */
     app: AppSession | null;
 };
@@ -141,30 +125,17 @@ export async function runLive(run: LiveRun): Promise<string | null> {
 }
 
 function armOutputWatch(record: RunRecord, session: Session): OutputWatch {
-    // The record goes down first: a run killed after the switch must still say what to restore.
-    const switched = switchToCapture(session.pending, LIVE_CAPTURE_RESTORE);
-    if (switched !== BLACKHOLE_DEVICE) {
-        throw new HarnessError(`Could not switch the default output to ${BLACKHOLE_DEVICE}; it reads "${switched}".`);
-    }
+    const { emergency } = session.wiring;
+    session.wiring.arm();
     record.devices.during = snapshotDevices();
     return watchOutput(
         createTripHandler({
             record,
-            snapshot: session.emergency.snapshot,
-            appPid: () => session.emergency.appPid,
-            launchStarted: () => session.emergency.launchStarted,
+            snapshot: emergency.snapshot,
+            appPid: () => emergency.appPid,
+            launchStarted: () => emergency.launchStarted,
         })
     );
-}
-
-/** A failed update leaves appPid null in the record; recovery still finds the app by its marker. */
-function rememberAppPid(session: Session, pid: number): void {
-    session.pending = { ...session.pending, appPid: pid };
-    try {
-        writePendingRestore(LIVE_CAPTURE_RESTORE, session.pending);
-    } catch (error) {
-        console.error(`Could not record the app pid in ${LIVE_CAPTURE_RESTORE}: ${describeError(error)}`);
-    }
 }
 
 async function driveApp(
@@ -177,10 +148,9 @@ async function driveApp(
 ): Promise<void> {
     const scope = createRuntimeScope(join(runDir, 'app'));
     record.runtimeScope = scope;
-    session.emergency.launchStarted = true;
+    session.wiring.emergency.launchStarted = true;
     const app = await launchApp(lane, scope, SCRATCH_TMP, (pid) => {
-        session.emergency.appPid = pid;
-        rememberAppPid(session, pid);
+        session.wiring.onAppPid(pid);
     });
     session.app = app;
     record.droppedEnv = app.droppedEnv;
@@ -213,10 +183,11 @@ async function finishApp(record: RunRecord, session: Session): Promise<void> {
             record.failure ??= `Quitting the app failed: ${describeError(error)}`;
         }
     }
-    record.appTree = stopLaunchedApp(session.emergency);
+    const { emergency } = session.wiring;
+    record.appTree = stopLaunchedApp(emergency);
     if (record.appTree?.confirmed === true) {
-        session.emergency.appPid = null;
-        session.emergency.launchStarted = false;
+        emergency.appPid = null;
+        emergency.launchStarted = false;
     }
 }
 
@@ -242,24 +213,15 @@ function verifyRealLocations(
 }
 
 function startSession(lane: string, runDir: string, scenario: Scenario, record: RunRecord, lock: HeldLock): Session {
-    const snapshot = prepareHost(record);
-    const emergency: EmergencyState = { snapshot, appPid: null, launchStarted: false, lock };
-    const pending: PendingRestore = {
-        runnerPid: process.pid,
-        startedAt: record.startedAt,
-        scenario: scenario.id,
+    const wiring = createLiveWiring({
+        record,
         runDir,
-        restoreTo: snapshot.output,
-        inputAtStart: snapshot.input,
+        scenarioId: scenario.id,
         appMarker: appMainScript(lane),
-        appPid: null,
-    };
-    const removeHandlers = installEmergencyHandlers(emergency, {
-        onSettled: (outcome) => {
-            recordEmergency(record, runDir, LIVE_CAPTURE_RESTORE, outcome, syncStderr);
-        },
+        lock,
+        restorePath: LIVE_CAPTURE_RESTORE,
     });
-    return { emergency, removeHandlers, pending, app: null };
+    return { wiring, app: null };
 }
 
 async function liveSession(lane: string, runDir: string, scenario: Scenario, record: RunRecord): Promise<void> {
@@ -272,7 +234,6 @@ async function liveSession(lane: string, runDir: string, scenario: Scenario, rec
         lock.release();
         throw error;
     }
-    const snapshot = session.emergency.snapshot;
     const locations = realLocations();
     const registry: NonNullable<RunRecord['registry']> = {
         before: [],
@@ -299,14 +260,7 @@ async function liveSession(lane: string, runDir: string, scenario: Scenario, rec
                 return record.appTree;
             },
             settle: (tree) => {
-                const settled = settleOutput(snapshot, tree);
-                record.deviceRestore = settled.restore;
-                record.outputHeld = settled.held;
-                // Only a restore that read back ok retires the record; a held output keeps it.
-                const clearFailure = clearAfterRestore(LIVE_CAPTURE_RESTORE, settled, syncStderr);
-                if (clearFailure !== null) {
-                    record.failure ??= clearFailure;
-                }
+                session.wiring.settle(tree);
             },
         });
         if (failure !== null) {
@@ -325,7 +279,7 @@ async function liveSession(lane: string, runDir: string, scenario: Scenario, rec
             }
         } finally {
             lock.release();
-            session.removeHandlers();
+            session.wiring.removeHandlers();
         }
     }
 }

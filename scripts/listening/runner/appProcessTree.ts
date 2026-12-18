@@ -90,7 +90,16 @@ export function assertSignalAllowed(pid: number, list: () => ProcessRow[] = () =
 
 /** The real dependencies, with the process listing bound to `psTimeoutMs` (and, in specs, a spawn double). */
 export function treeDependencies(psTimeoutMs: number = PS_TIMEOUT_MS, spawn: ListSpawn = spawnSync): TreeDependencies {
-    return { ...DEFAULT_DEPENDENCIES, list: () => listProcesses(psTimeoutMs, spawn) };
+    const list = (): ProcessRow[] => listProcesses(psTimeoutMs, spawn);
+    return {
+        ...DEFAULT_DEPENDENCIES,
+        list,
+        // Under Vitest the guard lists processes too, so it takes the same capped, injectable listing.
+        signal: (pid, group) => {
+            assertSignalAllowed(pid, list);
+            process.kill(group ? -pid : pid, 'SIGKILL');
+        },
+    };
 }
 
 const DEFAULT_DEPENDENCIES: TreeDependencies = {

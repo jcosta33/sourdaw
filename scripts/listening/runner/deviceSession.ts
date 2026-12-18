@@ -135,9 +135,9 @@ export const EMERGENCY_SWITCH_CALLS = 2;
  * The emergency log goes through `writeSync`: a pipe write from `console.error` is
  * asynchronous on macOS, and a line written just before `process.exit` can be lost.
  */
-export function writeStderrSync(line: string): boolean {
+export function writeStderrSync(line: string, write: (fd: number, text: string) => unknown = writeSync): boolean {
     try {
-        writeSync(2, `${line}\n`);
+        write(2, `${line}\n`);
         return true;
     } catch {
         // stderr is gone or full; nothing else can report this, so the caller only learns it failed.
@@ -153,14 +153,30 @@ export function emergencyTreeDependencies(spawn?: ListSpawn): TreeDependencies {
     return treeDependencies(EMERGENCY_PS_TIMEOUT_MS, spawn);
 }
 
-const DEFAULT_EMERGENCY: EmergencyDependencies = {
-    stopTree: (root, timeoutMs) => stopAppTree(root, emergencyTreeDependencies(), timeoutMs),
-    restore: (snapshot, log) => restoreOutput(snapshot, { log, timeoutMs: EMERGENCY_SWITCH_TIMEOUT_MS }),
-    hold: () => holdOnBlackHole({ timeoutMs: EMERGENCY_SWITCH_TIMEOUT_MS }),
-    exit: (code) => process.exit(code),
-    log: writeStderrSync,
-    onSettled: () => undefined,
+/** The host calls the emergency defaults make; specs replace them so nothing real runs under Vitest. */
+export type EmergencySeams = {
+    spawn?: ListSpawn;
+    setOutput?: (name: string, timeoutMs?: number) => string;
+    write?: (fd: number, text: string) => unknown;
 };
+
+/**
+ * The emergency path's real wiring: the capped `ps` listing, the capped SwitchAudioSource
+ * calls and the synchronous logger. A factory so specs can observe each cap through doubles.
+ */
+export function emergencyDefaults(seams: EmergencySeams = {}): EmergencyDependencies {
+    const set = seams.setOutput;
+    return {
+        stopTree: (root, timeoutMs) => stopAppTree(root, emergencyTreeDependencies(seams.spawn), timeoutMs),
+        restore: (snapshot, log) => restoreOutput(snapshot, { log, timeoutMs: EMERGENCY_SWITCH_TIMEOUT_MS, set }),
+        hold: () => holdOnBlackHole({ timeoutMs: EMERGENCY_SWITCH_TIMEOUT_MS, set }),
+        exit: (code) => process.exit(code),
+        log: (line) => writeStderrSync(line, seams.write),
+        onSettled: () => undefined,
+    };
+}
+
+const DEFAULT_EMERGENCY: EmergencyDependencies = emergencyDefaults();
 
 function attempt(deps: EmergencyDependencies, what: string, run: () => void): void {
     try {

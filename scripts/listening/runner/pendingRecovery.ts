@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 
-import { escapeRegExp, listProcesses, type ProcessRow } from './appProcessTree';
+import { escapeRegExp, listProcesses, type ListSpawn, type ProcessRow } from './appProcessTree';
 import { BLACKHOLE_DEVICE, readDefaultDevice, type DeviceSnapshot } from './audioDevices';
 import { restoreOutput, type DeviceRestore } from './deviceSession';
 import { describeError, HarnessError } from './harnessError';
@@ -35,8 +35,8 @@ export type RecoveryDependencies = {
 };
 
 /** `pgrep -f`: exit 1 means no match; anything else that is not a listing means the search failed. */
-export function findByMarker(marker: string): number[] {
-    const result = spawnSync('pgrep', ['-f', escapeRegExp(marker)], { encoding: 'utf8', timeout: 2000 });
+export function findByMarker(marker: string, spawn: ListSpawn = spawnSync): number[] {
+    const result = spawn('pgrep', ['-f', escapeRegExp(marker)], { encoding: 'utf8', timeout: 2000 });
     if (result.error !== undefined) {
         throw result.error;
     }
@@ -55,7 +55,7 @@ export function findByMarker(marker: string): number[] {
 const DEFAULT_RECOVERY: RecoveryDependencies = {
     isAlive: isProcessAlive,
     list: () => listProcesses(),
-    findByMarker,
+    findByMarker: (marker) => findByMarker(marker),
     readOutput: () => readDefaultDevice('output'),
     readInput: () => readDefaultDevice('input'),
     // Only the output is switched; `restoreOutput` never touches the snapshot's input.
