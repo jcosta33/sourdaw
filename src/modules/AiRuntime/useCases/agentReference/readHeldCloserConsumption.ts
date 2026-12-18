@@ -31,7 +31,7 @@ function withholdHeldClosers(
  * The closers a slot consumes: none unless a closing word closed it, and none when it protects nothing, so its held
  * word stays unread for the backstop to refuse. Otherwise the closers its members that read something shed, and the
  * slot's own closer only when its last member read something, since that member is the one the closer ends. A held
- * closer counts as read only when no member naming a track read nothing, else none of the slot's is consumed.
+ * closer counts as read only when no member holding a content word read nothing, else none of the slot's is consumed.
  */
 function consumeClosers(
     slot: { closerRange: Range | null },
@@ -87,9 +87,25 @@ function followsInstructionVerb(masked: string, memberStart: number, memberEnd: 
 }
 
 /**
- * Whether a named member that protected nothing leaves its held closer unread, even beside a marker. The one name an
- * instruction verb right before the member takes ("lower Vocals 3 dB") is that instruction's object, not a protection
- * member; a member naming several tracks ("Drums while Vocals") is no such object.
+ * The words a skipped stretch or a member may hold without naming anything: articles and determiners, list joiners and
+ * conjunctions, and the courtesy openers. The list is closed (any other word is content), and the longer phrases come
+ * before the words they hold. `refinementCourtesy` lists whole clauses, not words, so no shared list fits.
+ */
+const NO_CONTENT_WORDS = String.raw`as\s+well\s+as|along\s+with|together\s+with|the|an?|and|or|then|plus|but|so|because|with|please|ok|okay|also|now|just`;
+const NO_CONTENT = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${NO_CONTENT_WORDS})(?![\p{L}\p{N}])|&`, 'giu');
+const CONTENT_CHARACTER = new RegExp(String.raw`[\p{L}\p{N}${PROJECT_REFERENCE_MASK_GLYPH}]`, 'u');
+
+/** Whether the text holds a word outside the closed list, a masked project name or a number. */
+function holdsContentWord(text: string): boolean {
+    return CONTENT_CHARACTER.test(text.replaceAll(NO_CONTENT, ' '));
+}
+
+/**
+ * Whether a member that protected nothing leaves its held closer unread, even beside a marker: any member holding a
+ * content word ("all tracks", "the rest", "these", "the mix", "the loud Vocals") is dropped silently once a member
+ * beside it reads and consumes the closer. The one name an instruction verb right before the member takes ("lower
+ * Vocals 3 dB") is that instruction's object, not a protection member; a member naming several tracks ("Drums while
+ * Vocals") or a role family, which takes the whole family ("lower the drums"), is no such object.
  */
 function leavesHeldCloserUnread(input: {
     masked: string;
@@ -102,15 +118,15 @@ function leavesHeldCloserUnread(input: {
     if (!readNothing) {
         return false;
     }
-    // A role family names no bound token, yet a family member that reads nothing ("the loud drums") is dropped
-    // silently once a member beside it reads and consumes the closer. A family is never a single instruction's object
-    // ("lower the drums" takes the whole family), so its held closer is unread whenever the member names one.
-    if (!namesBoundToken) {
-        return namesObject(masked, range.start, range.end);
-    }
     const namedCount = references.filter((ref) => ref.start >= range.start && ref.end <= range.end).length;
-    const isInstructionObject = namedCount === 1 && followsInstructionVerb(masked, range.start, range.end);
-    return !isInstructionObject;
+    if (namesBoundToken && namedCount === 1 && followsInstructionVerb(masked, range.start, range.end)) {
+        return false;
+    }
+    return (
+        namesBoundToken ||
+        namesObject(masked, range.start, range.end) ||
+        holdsContentWord(masked.slice(range.start, range.end))
+    );
 }
 
 /**
@@ -164,15 +180,6 @@ function readLeadStart(masked: string, clauseStart: number): number {
     return last === undefined ? 0 : last.index + last[0].length;
 }
 
-/**
- * The words a skipped stretch may hold without naming anything: articles and determiners, list joiners and
- * conjunctions, and the courtesy openers. The list is closed (any other word is content), and the longer phrases come
- * before the words they hold. `refinementCourtesy` lists whole clauses, not words, so no shared list fits.
- */
-const NO_CONTENT_WORDS = String.raw`as\s+well\s+as|along\s+with|together\s+with|the|an?|and|or|then|plus|but|so|because|with|please|ok|okay|also|now|just`;
-const NO_CONTENT = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${NO_CONTENT_WORDS})(?![\p{L}\p{N}])|&`, 'giu');
-const CONTENT_CHARACTER = new RegExp(String.raw`[\p{L}\p{N}${PROJECT_REFERENCE_MASK_GLYPH}]`, 'u');
-
 /** The quoted text the quote scan blanked: every stretch of positions where the scanned text differs from the prompt. */
 function readQuotedRanges(prompt: string, scanned: string): Range[] {
     const ranges: Range[] = [];
@@ -223,7 +230,7 @@ function holdsContent(
     if (hasUnreadQuotation) {
         return true;
     }
-    return CONTENT_CHARACTER.test(blankReadRanges(masked, stretch, readByEarlierSlots).replaceAll(NO_CONTENT, ' '));
+    return holdsContentWord(blankReadRanges(masked, stretch, readByEarlierSlots));
 }
 
 /**
