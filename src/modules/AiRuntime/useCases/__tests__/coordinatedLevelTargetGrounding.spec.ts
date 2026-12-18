@@ -827,6 +827,33 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             });
         });
 
+        describe('a percent level list that ends in a bare track name', () => {
+            // "60% on Drums and Vocals" could be read as Vocals at 60%, so the level is ambiguous: refuse.
+            it.each([
+                'set the volume to 75% on Vocals, 60% on Drums and Vocals',
+                'set the volume to 75% on Vocals, 60% on Drums, Vocals',
+                'set Vocals volume to 75%, Drums to 60% and Vocals',
+            ])('grounds neither call for "%s"', (prompt) => {
+                const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })], prompt);
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+            });
+
+            it('still grounds each track its figure when a courtesy tail ends the list', () => {
+                const result = bridge(
+                    [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
+                    'set the volume to 75% on Vocals, 60% on Drums, thanks'
+                );
+
+                expect(result.rejections).toEqual([]);
+                expect(result.actions).toEqual([
+                    gainAction(vocals.id, { gain: 0.75 }),
+                    gainAction(drums.id, { gain: 0.6 }),
+                ]);
+            });
+        });
+
         // The figure-first decibel head "-6 dB on Vocals" is not yet a level clause (#7462), so this
         // list grounds nothing, in either pairing: no level is bound to the wrong track.
         it.each([
