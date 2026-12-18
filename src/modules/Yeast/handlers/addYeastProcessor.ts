@@ -13,9 +13,11 @@ import { restoreYeastGrooveAssignments } from '../useCases/restoreYeastGrooveAss
 
 import {
     type AddressedRack,
+    bindFreshRackDevice,
     findProcessor,
     findRackProcessor,
     isSameProcessorSnapshot,
+    isSameSnapshot,
     resolveAddRack,
     withRackDevice,
 } from './rackState';
@@ -86,6 +88,15 @@ function removeInvertsAdd(action: AddAction, inverseAction: RemoveAction, rack: 
     );
 }
 
+/**
+ * Whether `entry` is the pending redo that replays `action`. A replay is materialized into a clone, so the
+ * entry's own redo object is never the dispatched one; the same arguments stand for it, and every caller
+ * also holds the entry's inverse object, which Command never clones.
+ */
+function isRedoOf(entry: { readonly redoAction?: AppAction; readonly action: AppAction }, action: AddAction): boolean {
+    return isSameSnapshot(entry.redoAction ?? entry.action, action);
+}
+
 function findRecordedAdd(action: AddAction, context: HandlerValidationContext | undefined): RecordedAdd | null {
     const recorded = context?.recordedRedo;
     const inverseAction = recorded?.inverseAction;
@@ -97,9 +108,7 @@ function findRecordedAdd(action: AddAction, context: HandlerValidationContext | 
     const params = snapshot?.params;
     const entry = undoHistoryStore.value?.future.find(
         (candidate) =>
-            candidate.kind === 'action' &&
-            (candidate.redoAction ?? candidate.action) === action &&
-            candidate.inverseAction === inverseAction
+            candidate.kind === 'action' && isRedoOf(candidate, action) && candidate.inverseAction === inverseAction
     );
     if (!entry || !rack || !snapshot || !params || !removeInvertsAdd(action, inverseAction, rack)) {
         return null;
@@ -124,7 +133,7 @@ function recordedAddIsCurrent(capture: RecordedAdd, context?: HandlerValidationC
             (entry) =>
                 entry.kind === 'action' &&
                 entry.id === capture.entryId &&
-                (entry.redoAction ?? entry.action) === capture.action &&
+                isRedoOf(entry, capture.action) &&
                 entry.inverseAction === capture.inverseAction
         ) === true &&
         rack !== null &&
@@ -181,10 +190,12 @@ export const handleAddYeastProcessor = createHandler<'addYeastProcessor'>({
         if (hasCapture && (!capture || !recordedAddIsCurrent(capture, context))) {
             return { status: 'conflict' };
         }
+        // A replay of a pending redo that was not authenticated carries its entry id; a fresh add never does.
         if (
             !hasCapture &&
+            context?.undoEntryId !== undefined &&
             undoHistoryStore.value?.future.some(
-                (entry) => entry.kind === 'action' && (entry.redoAction ?? entry.action) === action
+                (entry) => entry.kind === 'action' && entry.id === context.undoEntryId && isRedoOf(entry, action)
             )
         ) {
             return { status: 'conflict' };
@@ -297,5 +308,9 @@ export const handleAddYeastProcessor = createHandler<'addYeastProcessor'>({
             },
         };
     },
+    materializeCommandArguments: (action, context) => {
+        bindFreshRackDevice(action.payload, context);
+    },
+    materializeCommandArgumentsAt: 'admission',
     undoable: true,
 });

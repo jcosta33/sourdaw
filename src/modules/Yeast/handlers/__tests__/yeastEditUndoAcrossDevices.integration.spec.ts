@@ -752,6 +752,41 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(rateOnB()).toBe(INITIAL_RATE);
     });
 
+    it('lands a batched add naming no device on the device active at dispatch although selection moves before it runs, and undoes it there', async () => {
+        await seedRackBThenActivateA();
+        flushAutomergeStorageWrites();
+        const hasAdded = (deviceId: string): boolean =>
+            readYeastRack(deviceId).processors.some((entry) => entry.id === ADDED_PROCESSOR_ID);
+
+        const result = await executeAppActionBatch(
+            [
+                {
+                    type: 'addYeastProcessor',
+                    payload: { processorId: ADDED_PROCESSOR_ID, type: 'transposer', name: 'Transposer' },
+                },
+            ],
+            {
+                source: 'prompt',
+                groupId: 'selection-moves-add',
+                groupLabel: 'Selection moves add',
+                authorizeFirstHandler: () => {
+                    setActiveYeastDevice(DEVICE_B);
+                    return null;
+                },
+            }
+        );
+        flushAutomergeStorageWrites();
+
+        expect(result.status, JSON.stringify(result)).toBe('committed');
+        expect(hasAdded(DEVICE_A)).toBe(true);
+        expect(hasAdded(DEVICE_B)).toBe(false);
+
+        await undo();
+        flushAutomergeStorageWrites();
+        expect(hasAdded(DEVICE_A)).toBe(false);
+        expect(hasAdded(DEVICE_B)).toBe(false);
+    });
+
     it('records the device a fresh single edit naming none was bound to in its undo entry action', async () => {
         await seedSharedIdRacksThenActivateA();
         flushAutomergeStorageWrites();
