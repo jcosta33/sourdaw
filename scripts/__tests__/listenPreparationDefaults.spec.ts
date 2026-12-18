@@ -59,4 +59,24 @@ describe('the preparation defaults reach the real seams (#8651)', () => {
         expect(record.recoveredRestore).toEqual(RECOVERED);
         expect(lines).toEqual([`Previous run's pending restore: ${RECOVERED.message}.`]);
     });
+
+    it('recovers from the record path it is given, not the real one', () => {
+        vi.mocked(recoverPendingRestore).mockReturnValue(null);
+        vi.mocked(snapshotDevices).mockReturnValue({ output: 'Built-in Speakers', input: 'Built-in Microphone' });
+        const record = createRunRecord({
+            scenarioId: 'wired',
+            scenarioPath: 'wired.json',
+            scenarioSha256: '0'.repeat(64),
+            laneHead: 'head',
+            buildInputs: [],
+            lockPath: 'lock',
+            restorePath: '/tmp/wired-restore.json',
+        });
+
+        prepareHost(record, { restorePath: '/tmp/wired-restore.json' });
+
+        expect(recoverPendingRestore).toHaveBeenCalledTimes(1);
+        expect(recoverPendingRestore).toHaveBeenCalledWith('/tmp/wired-restore.json');
+        expect(recoverPendingRestore).not.toHaveBeenCalledWith(LIVE_CAPTURE_RESTORE);
+    });
 });

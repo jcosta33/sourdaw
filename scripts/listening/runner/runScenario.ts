@@ -293,7 +293,8 @@ function hasNoApplicableExpectations(results: readonly ExpectationResult[]): boo
 
 /** The output was left held, or the app tree was not confirmed gone: sound could follow the output. */
 function treeMayBeAlive(record: RunRecord): boolean {
-    return record.outputHeld || (record.appTree !== null && !record.appTree.confirmed);
+    // A start refused with no hold read back leaves the output possibly audible: no later scenario may start.
+    return record.outputHeld || record.refusedAtStart || (record.appTree !== null && !record.appTree.confirmed);
 }
 
 export function describeProblems(record: RunRecord): string | null {

@@ -30,7 +30,7 @@ export type WiringInit = {
 };
 
 export type WiringDependencies = {
-    prepare: (record: RunRecord) => DeviceSnapshot;
+    prepare: (record: RunRecord, restorePath: string) => DeviceSnapshot;
     install: (state: EmergencyState, overrides: Parameters<typeof installEmergencyHandlers>[1]) => () => void;
     switchOutput: (name: string) => string;
     /** The settle's two outcomes: the real `settleOutput` chooses between them from the tree. */
@@ -40,7 +40,7 @@ export type WiringDependencies = {
 };
 
 const DEFAULT_WIRING: WiringDependencies = {
-    prepare: (record) => prepareHost(record),
+    prepare: (record, restorePath) => prepareHost(record, { restorePath }),
     install: installEmergencyHandlers,
     switchOutput: setDefaultOutput,
     restore: (snapshot) => restoreOutput(snapshot),
@@ -60,9 +60,9 @@ export type LiveWiring = {
 };
 
 /** A refusal at recovery or preparation says whether the output is held, so the run reports it and the batch stops. */
-function prepareOrRecordRefusal(deps: WiringDependencies, record: RunRecord): DeviceSnapshot {
+function prepareOrRecordRefusal(deps: WiringDependencies, record: RunRecord, restorePath: string): DeviceSnapshot {
     try {
-        return deps.prepare(record);
+        return deps.prepare(record, restorePath);
     } catch (error) {
         if (error instanceof RecoveryRefusal) {
             record.outputHeld = error.outputHeld;
@@ -79,7 +79,7 @@ function prepareOrRecordRefusal(deps: WiringDependencies, record: RunRecord): De
  */
 export function createLiveWiring(init: WiringInit, overrides: Partial<WiringDependencies> = {}): LiveWiring {
     const deps: WiringDependencies = { ...DEFAULT_WIRING, ...overrides };
-    const snapshot = prepareOrRecordRefusal(deps, init.record);
+    const snapshot = prepareOrRecordRefusal(deps, init.record, init.restorePath);
     const emergency: EmergencyState = { snapshot, appPid: null, launchStarted: false, lock: init.lock };
     const current: { pending: PendingRestore } = {
         pending: {

@@ -151,6 +151,10 @@ describe('a run whose hold failed or whose output is held (#8651)', () => {
             outputHeld: true,
         });
         expect(outcomeOf(failedHold, null)).toMatchObject({ runDir: null, exitCode: 2, outputHeld: true });
+        const refusedFailedHold = newRecord();
+        refusedFailedHold.refusedAtStart = true;
+        refusedFailedHold.outputHeld = false;
+        expect(outcomeOf(refusedFailedHold, null)).toMatchObject({ outputHeld: true });
         expect(outcomeOf(clean, '/runs/clean')).toMatchObject({ exitCode: 0, failure: null, outputHeld: false });
     });
 });
@@ -173,6 +177,23 @@ describe('the summary names why the output is held and how to restore it (#8651)
         expect(line).toContain('no app was launched');
         expect(line).toContain('pnpm listen:restore');
         expect(line).not.toContain("app's processes were not confirmed gone");
+    });
+
+    it('says the hold failed and the output may be audible when a refused start did not hold', () => {
+        const record = newRecord();
+        record.refusedAtStart = true;
+        record.outputHeld = false;
+        record.failure = 'refused; the output is NOT confirmed held.';
+
+        const line = renderSummary(record)
+            .split('\n')
+            .find((text) => text.startsWith('- Restore:'));
+
+        expect(line).toContain('hold on BlackHole 2ch FAILED');
+        expect(line).toContain('may be audible');
+        expect(line).toContain('pnpm listen:restore');
+        expect(line).not.toContain('HELD');
+        expect(describeProblems(record)).toContain('NOT confirmed held');
     });
 
     it('says the app processes were not confirmed gone, and names the restore command', () => {
@@ -267,6 +288,21 @@ describe('the batch stops on a held output (#8651)', () => {
         expect(code).toBe(2);
         expect(runScenarioFile).toHaveBeenCalledTimes(1);
         expect(errors.join('\n')).toContain('remaining scenarios were not run');
+    });
+
+    it('stops after a start refused with a failed hold, which leaves the output possibly audible', async () => {
+        const refused = newRecord();
+        refused.refusedAtStart = true;
+        refused.outputHeld = false;
+        refused.exitCode = 2;
+        refused.failure = 'refused; the output is NOT confirmed held on BlackHole 2ch: mute it by hand.';
+        vi.mocked(runScenarioFile).mockResolvedValue(outcomeOf(refused, null));
+        vi.spyOn(console, 'log').mockImplementation(() => undefined);
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+        await runListenRun(['a.json', 'b.json', '--out', '/out']);
+
+        expect(runScenarioFile).toHaveBeenCalledTimes(1);
     });
 
     it('goes on to the next scenario when the output is not held', async () => {

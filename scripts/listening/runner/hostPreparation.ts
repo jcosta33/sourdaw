@@ -6,13 +6,16 @@ import { LIVE_CAPTURE_RESTORE, RESTORE_COMMAND } from './pendingRestore';
 import type { RunRecord } from './runRecord';
 
 export type PreparationDependencies = {
-    recover: () => RunRecord['recoveredRestore'];
+    /** The pending-restore record recovery reads: the path the run writes to, so both agree. */
+    restorePath: string;
+    recover: (restorePath: string) => RunRecord['recoveredRestore'];
     snapshot: () => DeviceSnapshot;
     log: (line: string) => void;
 };
 
 const DEFAULT_PREPARATION: PreparationDependencies = {
-    recover: () => recoverPendingRestore(LIVE_CAPTURE_RESTORE),
+    restorePath: LIVE_CAPTURE_RESTORE,
+    recover: (restorePath) => recoverPendingRestore(restorePath),
     snapshot: snapshotDevices,
     log: (line) => {
         console.error(line);
@@ -30,7 +33,7 @@ const DEFAULT_PREPARATION: PreparationDependencies = {
  */
 export function prepareHost(record: RunRecord, overrides: Partial<PreparationDependencies> = {}): DeviceSnapshot {
     const deps: PreparationDependencies = { ...DEFAULT_PREPARATION, ...overrides };
-    record.recoveredRestore = deps.recover();
+    record.recoveredRestore = deps.recover(deps.restorePath);
     if (record.recoveredRestore !== null) {
         deps.log(`Previous run's pending restore: ${record.recoveredRestore.message}.`);
     }

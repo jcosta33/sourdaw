@@ -84,7 +84,8 @@ describe('the live session wiring defaults reach the real seams (#8651)', () => 
         const { record } = build();
 
         expect(prepareHost).toHaveBeenCalledTimes(1);
-        expect(prepareHost).toHaveBeenCalledWith(record);
+        // Recovery reads the wired record path, not a fixed one.
+        expect(prepareHost).toHaveBeenCalledWith(record, { restorePath: restorePath() });
     });
 
     it('installs the real emergency handlers over the emergency state, and hands back their remover', () => {

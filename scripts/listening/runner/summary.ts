@@ -97,6 +97,14 @@ function heldCause(record: RunRecord): string {
     return "because the app's processes were not confirmed gone";
 }
 
+/** A refused start that did not hold leaves the output possibly audible; say so instead of "not attempted". */
+function notHeldRestore(record: RunRecord): string {
+    if (record.refusedAtStart) {
+        return `the start was refused and the hold on BlackHole 2ch FAILED (${describeRestore(record.deviceRestore)}), so the output may be audible: mute it, then run \`${RESTORE_COMMAND}\` or reset it by hand`;
+    }
+    return describeRestore(record.deviceRestore);
+}
+
 function deviceLines(record: RunRecord): string[] {
     const describe = (label: string, devices: RunRecord['devices']['before']) =>
         `- ${label}: ${devices === null ? 'not read' : `output "${devices.output}", input "${devices.input}"`}`;
@@ -107,7 +115,7 @@ function deviceLines(record: RunRecord): string[] {
         describe('After', record.devices.after),
         record.outputHeld
             ? `- Restore: HELD on BlackHole, ${heldCause(record)} (${describeRestore(record.deviceRestore)}); run \`${RESTORE_COMMAND}\` once it is safe, or reset the output by hand`
-            : `- Restore: ${describeRestore(record.deviceRestore)}`,
+            : `- Restore: ${notHeldRestore(record)}`,
         `- App processes: ${record.appTree === null ? 'no stop recorded' : describeTreeStop(record.appTree)}`,
     ];
 }
