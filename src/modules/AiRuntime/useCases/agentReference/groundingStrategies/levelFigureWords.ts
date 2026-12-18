@@ -51,43 +51,66 @@ export const QUIETER_RANGE_VERBS: readonly string[] = ['dip', 'duck'];
 export const LOUDER_RANGE_VERBS: readonly string[] = ['lift'];
 
 /**
- * Words that say the figure names where the level lands, or that a new clause states a level.
- * A change word governs a later figure only until one of these intervenes: "to 60%" and "so it
- * reads 60%" are landings, however the verb before them moves the level.
+ * Words that may stand between a change word and its figure without ending its reach: the thing
+ * the level belongs to ("lower the Vocals fader 5%", "lower Vocals now 5%"). Only the percent
+ * reader reads this table. The masked reference counts as one of them, and so does an apostrophe.
  */
-export const LEVEL_LANDING_WORDS: ReadonlySet<string> = new Set([
-    'to',
-    'at',
-    'into',
-    'onto',
-    'from',
-    'so',
-    'until',
-    'till',
-    'making',
-    'leaving',
-    'where',
-    'which',
-    'when',
-    'while',
-    'is',
-    'are',
-    'was',
-    'be',
-    'reads',
-    'sits',
-    'hits',
-    'becomes',
-    'lands',
-    'stays',
-    'shows',
-    'measures',
-    'currently',
-    'set',
-    'make',
-    'put',
-    'keep',
+export const REACH_OBJECT_WORDS: ReadonlySet<string> = new Set([
+    'it',
+    'its',
+    'them',
+    'their',
+    'this',
+    'that',
+    'volume',
+    'gain',
+    'level',
+    'levels',
+    'fader',
+    'faders',
+    'send',
+    'sends',
+    'master',
+    'metronome',
+    'click',
+    'track',
+    'tracks',
+    'channel',
+    'bus',
+    's',
+    'of',
+    'now',
 ]);
+
+/**
+ * Words that soften or qualify a figure and may stand between a change word and it ("by about
+ * 5%", "lower Vocals a good 5%"). Only the percent reader reads this table.
+ */
+export const REACH_HEDGE_WORDS: ReadonlySet<string> = new Set([
+    'a',
+    'an',
+    'the',
+    'about',
+    'around',
+    'roughly',
+    'approximately',
+    'approx',
+    'nearly',
+    'almost',
+    'some',
+    'good',
+    'solid',
+    'another',
+    'further',
+    'extra',
+    'just',
+]);
+
+/**
+ * Particle verbs the percent reader treats like a scope phrase, which the shared scope phrases do
+ * not list: "bring down Vocals 5%" lowers by 5. "set up" is deliberately absent.
+ */
+export const PERCENT_PARTICLE_VERB_PHRASES: readonly string[] = ['bring down', 'bring up', 'pull down', 'pull up'];
 
 /**
  * Inflected change verbs and change nouns that govern a later percent figure as single words:
@@ -140,18 +163,11 @@ export const PERCENT_CHANGE_WORDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Words that bring a level toward a figure without stating a change of it: "down toward 60%",
- * "lowered near 60%". They land the figure only when they stand directly before it. Further back
- * they say nothing about the figure ("lower Vocals toward the end 5%" still lowers by 5%), so
- * they are not in `LEVEL_LANDING_WORDS`, which ends the governance wherever it stands.
- */
-export const FIGURE_APPROACH_WORDS: ReadonlySet<string> = new Set(['toward', 'towards', 'near']);
-
-/**
  * Phrases that land the figure after them: "should end up 60%" says where the level lands, though
- * the "up" in it would read as a relative connector. Normalized lowercase, space-joined.
+ * the "up" in it would read as a relative connector, and "set up a 60% send" configures one.
+ * Normalized lowercase, space-joined.
  */
-export const LEVEL_LANDING_PHRASES: readonly string[] = ['end up', 'ends up', 'ended up', 'ending up'];
+export const LEVEL_LANDING_PHRASES: readonly string[] = ['end up', 'ends up', 'ended up', 'ending up', 'set up'];
 
 /**
  * Phrases that contain a landing word yet still state a distance: "by up to 5%" and "by at least

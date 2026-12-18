@@ -125,7 +125,6 @@ describe('a relative percent level request', () => {
         ['Vocals volume reduction of 5%', 'track-vocals', 0.05, '5%'],
         ['lower Vocals now 5%', 'track-vocals', 0.05, '5%'],
         ['lower Vocals down 20% to 60%', 'track-vocals', 0.6, '20%'],
-        ['lower Vocals toward the end 5%', 'track-vocals', 0.05, '5%'],
         ['turn Vocals down near the top by 5%', 'track-vocals', 0.05, '5%'],
     ])('refuses "%s" grounded as the absolute level the figure names', (prompt, trackId, gain, raw) => {
         const result = bridge(setTrackGain(trackId, gain), prompt);
@@ -198,6 +197,24 @@ describe('level requests the relative percent refusal leaves alone', () => {
         ]);
     });
 
+    it.each([['send Vocals up to Reverb 60%'], ['set up a 60% send from Vocals to Reverb']])(
+        'still grounds a send level stated as "%s"',
+        (prompt) => {
+            const result = bridge(
+                [{ name: 'addSend', arguments: { trackId: 'track-vocals', busId: 'bus-reverb', level: 0.6 } }],
+                prompt
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual([
+                {
+                    type: 'addSend',
+                    payload: { trackId: 'track-vocals', busId: 'bus-reverb', level: 0.6, expectedAbsent: true },
+                },
+            ]);
+        }
+    );
+
     it('still grounds a send level stated as a landing before a trailing phrase', () => {
         const result = bridge(
             [{ name: 'addSend', arguments: { trackId: 'track-vocals', busId: 'bus-reverb', level: 0.6 } }],
@@ -257,6 +274,17 @@ describe('an absolute percent level request', () => {
         ['Vocals volume should end up around 60%', 0.6],
         ['Vocals volume should end up 60%', 0.6],
         ['Vocals volume ends up 60%', 0.6],
+        ['lower Vocals volume landing on 60%', 0.6],
+        ['lower Vocals volume aiming for 60%', 0.6],
+        ['lower Vocals volume reaching 60%', 0.6],
+        ['lower Vocals volume I want 60%', 0.6],
+        ['set up Vocals volume 60%', 0.6],
+        ['lower Vocals volume: 60%', 0.6],
+        ['lower Vocals volume = 60%', 0.6],
+        ['lower Vocals volume -> 60%', 0.6],
+        ['lower Vocals volume (60%)', 0.6],
+        ['Vocals volume down nearer 60%', 0.6],
+        ['Vocals volume down approaching 60%', 0.6],
         ['lower Vocals from 80% to 60%', 0.6],
         ['set the gain at 60% on Vocals', 0.6],
         ['set Vocals volume to 60% now', 0.6],

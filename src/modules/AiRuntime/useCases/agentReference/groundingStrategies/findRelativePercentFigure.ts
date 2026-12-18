@@ -1,21 +1,21 @@
 import { findPromptNumbers } from './findPromptNumbers';
 import {
-    FIGURE_APPROACH_WORDS,
     LEVEL_LANDING_PHRASES,
-    LEVEL_LANDING_WORDS,
     LOUDER_RANGE_VERBS,
     LOUDER_SCOPE_PHRASES,
     LOUDER_SUFFIXES,
     PERCENT_CHANGE_WORDS,
+    PERCENT_PARTICLE_VERB_PHRASES,
     QUALIFIED_CHANGE_PHRASES,
     QUIETER_RANGE_VERBS,
     QUIETER_SCOPE_PHRASES,
     QUIETER_SUFFIXES,
+    REACH_HEDGE_WORDS,
+    REACH_OBJECT_WORDS,
     RELATIVE_CONNECTORS,
     type PromptNumber,
 } from './levelFigureWords';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
-import { normalizePromptText } from './normalizePromptText';
 
 /** `%` (or the full-width form) after optional whitespace, then the words that name a percent. */
 const PERCENT_SIGN_PATTERN = /^\s*[%％]/u;
@@ -46,8 +46,11 @@ function isPanFigure(maskedScope: string, number: PromptNumber, unitEnd: number)
 
 const MASK_RUN_PATTERN = new RegExp(`${PROJECT_REFERENCE_MASK_GLYPH}+`, 'gu');
 
-/** Stands in for a masked reference: never a governing or landing word. */
+/** Stands in for a masked reference: an object word, never a change word. */
 const REFERENCE_WORD = 'zzreference';
+
+/** A word, or one punctuation mark: punctuation stops a change word's reach. */
+const TOKEN_PATTERN = /[\p{L}\p{N}]+|[^\s\p{L}\p{N}]/gu;
 
 /** The first word right after the unit, with whitespace before it and no punctuation between. */
 const FOLLOWING_WORD_PATTERN = /^\s+([\p{L}]+)/u;
@@ -69,6 +72,7 @@ const SCOPE_VERB_SEQUENCES = toWordSequences([
     ...LOUDER_SCOPE_PHRASES,
     ...QUIETER_RANGE_VERBS,
     ...LOUDER_RANGE_VERBS,
+    ...PERCENT_PARTICLE_VERB_PHRASES,
 ]);
 
 const QUALIFIED_CHANGE_SEQUENCES = toWordSequences(QUALIFIED_CHANGE_PHRASES);
@@ -98,65 +102,75 @@ function isFollowedByComparative(maskedScope: string, unitEnd: number): boolean 
     return !((word === 'more' || word === 'less') && MORE_OR_LESS_PATTERN.test(afterWord));
 }
 
-/** The words before the figure, each masked reference standing as one word. */
-function readWordsBefore(maskedScope: string, number: PromptNumber): string[] {
-    const preceding = maskedScope.slice(0, number.index).replaceAll(MASK_RUN_PATTERN, ` ${REFERENCE_WORD} `);
-    return normalizePromptText(preceding).split(' ');
-}
-
 /**
- * Whether the words up to and including `end` close on a governing phrase: a connector, a sign
- * word, an inflected change word, or a scope verb or qualified phrase.
+ * The words and punctuation marks before the figure, lowercase, each masked reference standing as
+ * one word. A punctuation mark is a token of its own.
  */
-function endsOnGoverningPhrase(words: readonly string[], end: number): boolean {
-    const upToWord = words.slice(0, end + 1);
-    const word = words[end] ?? '';
-    return (
-        RELATIVE_CONNECTORS.has(word) ||
-        SIGN_WORDS.has(word) ||
-        PERCENT_CHANGE_WORDS.has(word) ||
-        SCOPE_VERB_SEQUENCES.some((sequence) => endsWithWords(upToWord, sequence)) ||
-        QUALIFIED_CHANGE_SEQUENCES.some((sequence) => endsWithWords(upToWord, sequence))
-    );
-}
-
-/** A landing word before a masked reference names a destination ("send Vocals to Reverb"). */
-function isDestinationWord(words: readonly string[], index: number): boolean {
-    return words[index + 1] === REFERENCE_WORD;
-}
-
-/** Whether the words up to and including `end` close on a phrase that lands the figure after it. */
-function endsOnLandingPhrase(words: readonly string[], end: number): boolean {
-    const upToWord = words.slice(0, end + 1);
-    return LANDING_PHRASE_SEQUENCES.some((sequence) => endsWithWords(upToWord, sequence));
-}
-
-/** "down toward 60%": an approach word directly before the figure lands it. */
-function isLandedByApproachWord(words: readonly string[]): boolean {
-    const lastWord = words.findLast((word) => word !== '') ?? '';
-    return FIGURE_APPROACH_WORDS.has(lastWord);
+function readTokensBefore(maskedScope: string, number: PromptNumber): string[] {
+    const preceding = maskedScope.slice(0, number.index).replaceAll(MASK_RUN_PATTERN, ` ${REFERENCE_WORD} `);
+    return preceding.toLowerCase().match(TOKEN_PATTERN) ?? [];
 }
 
 /**
- * Whether a change word governs the figure: walking back from it, a governing phrase is reached
- * before any landing word or phrase. Punctuation never stops the walk, and no other word does
- * either.
+ * How far the change word that the tokens up to and including `end` close on reaches: `wide` for
+ * a scope phrase, an inflected change word or a qualified phrase, which may reach across object
+ * words; `narrow` for a bare connector or sign word ("by", "down", "up", "minus", "plus"), which
+ * reaches across hedge words only; `null` when they close on no change word.
+ */
+function readReachEndingAt(tokens: readonly string[], end: number): 'narrow' | 'wide' | null {
+    const upToToken = tokens.slice(0, end + 1);
+    const token = tokens[end] ?? '';
+    if (
+        PERCENT_CHANGE_WORDS.has(token) ||
+        SCOPE_VERB_SEQUENCES.some((sequence) => endsWithWords(upToToken, sequence)) ||
+        QUALIFIED_CHANGE_SEQUENCES.some((sequence) => endsWithWords(upToToken, sequence))
+    ) {
+        return 'wide';
+    }
+    return RELATIVE_CONNECTORS.has(token) || SIGN_WORDS.has(token) ? 'narrow' : null;
+}
+
+/** Whether the tokens up to and including `end` close on a phrase that lands the figure after it. */
+function endsOnLandingPhrase(tokens: readonly string[], end: number): boolean {
+    const upToToken = tokens.slice(0, end + 1);
+    return LANDING_PHRASE_SEQUENCES.some((sequence) => endsWithWords(upToToken, sequence));
+}
+
+/**
+ * What a token between a change word and its figure is: an object word (the apostrophe, the masked
+ * reference, or a destination "to" that names a masked reference), a hedge word, or anything else,
+ * which stops the reach.
+ */
+function readGapToken(tokens: readonly string[], index: number): 'hedge' | 'object' | 'stop' {
+    const token = tokens[index] ?? '';
+    const isDestination = token === 'to' && tokens[index + 1] === REFERENCE_WORD;
+    if (token === "'" || token === REFERENCE_WORD || isDestination || REACH_OBJECT_WORDS.has(token)) {
+        return 'object';
+    }
+    return REACH_HEDGE_WORDS.has(token) ? 'hedge' : 'stop';
+}
+
+/**
+ * Whether a change word governs the figure: walking back from it, a change word is reached with
+ * nothing between but words of the closed gap sets. Any other word or punctuation mark ends the
+ * reach, and so does a landing phrase. A narrow change word is reached across hedge words only.
  */
 function isGovernedByChangeWord(maskedScope: string, number: PromptNumber): boolean {
-    const words = readWordsBefore(maskedScope, number);
-    if (isLandedByApproachWord(words)) {
-        return false;
-    }
-    for (let index = words.length - 1; index >= 0; index -= 1) {
-        if (endsOnLandingPhrase(words, index)) {
+    const tokens = readTokensBefore(maskedScope, number);
+    let crossedObject = false;
+    for (let index = tokens.length - 1; index >= 0; index -= 1) {
+        if (endsOnLandingPhrase(tokens, index)) {
             return false;
         }
-        if (endsOnGoverningPhrase(words, index)) {
-            return true;
+        const reach = readReachEndingAt(tokens, index);
+        if (reach !== null) {
+            return reach === 'wide' || !crossedObject;
         }
-        if (LEVEL_LANDING_WORDS.has(words[index] ?? '') && !isDestinationWord(words, index)) {
+        const gap = readGapToken(tokens, index);
+        if (gap === 'stop') {
             return false;
         }
+        crossedObject ||= gap === 'object';
     }
     return false;
 }
@@ -172,13 +186,14 @@ function statesChange(maskedScope: string, number: PromptNumber, unitEnd: number
 /**
  * The first percent figure the scope states as a change, or `null` when it states none.
  *
- * Once a change word governs a figure, refusal is the default, because a wrong edit is worse than
- * a refusal: walking back from the figure, a scope verb, an inflected change word ("lowered",
- * "dropped", "reduction"), a relative connector ("by", "down", "up") or "minus"/"plus" governs it
- * across any hedge, article, name or punctuation, until a landing word ("to", "at", "so",
- * "until", "currently" ...) ends the governance. A quieter or louder word right after the unit
- * ("5% quieter"), or a leading `+`, states a change on its own. Wording with no change word
- * grounds as before, and a pan figure sharing the scope is not a level and never counts.
+ * A change word governs a figure only across a closed gap: walking back from the figure, a scope
+ * verb, an inflected change word ("lowered", "dropped", "reduction") or a qualified phrase is
+ * reached across object and hedge words, and a bare connector ("by", "down", "up") or
+ * "minus"/"plus" across hedge words only. Any other word or any punctuation mark ends the reach,
+ * and so does a landing phrase ("end up", "set up"). A figure outside the reach falls back to the
+ * plain reading, which treats it as the level. A quieter or louder word right after the unit
+ * ("5% quieter"), or a leading `+`, states a change on its own, and a pan figure sharing the
+ * scope is not a level and never counts.
  */
 export function findRelativePercentFigure(maskedScope: string): PromptNumber | null {
     for (const number of findPromptNumbers(maskedScope)) {
