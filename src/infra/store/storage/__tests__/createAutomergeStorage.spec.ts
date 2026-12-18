@@ -500,6 +500,68 @@ describe('createAutomergeStorage', () => {
         expect(storage.readOwnPendingWriteMetadata()).toBeNull();
     });
 
+    describe('reading the journal of the visible pending write', () => {
+        function createJournaledStorage() {
+            const { port } = createTestPort({ initialDoc: { state: { count: 0 } } });
+            configureAutomergeStoragePort(port);
+            let nextTag = 0;
+            const storage = createAutomergeStorage<{ count: number }, readonly number[]>('root', 'state', {
+                writeMetadata: {
+                    captureMode: 'operation',
+                    capture: () => [++nextTag],
+                    reduce: ({ current, captured }) => (current ? [...current, ...captured] : captured),
+                },
+            });
+            expect(storage.hydrate?.()).toBe(true);
+            return storage;
+        }
+
+        it('returns the journal of the pending write the view reflects, from outside its owner scope', () => {
+            const storage = createJournaledStorage();
+            expect(storage.readVisiblePendingWriteMetadata()).toBeNull();
+
+            const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+                storage.set({ count: 1 });
+                storage.set({ count: 2 });
+            });
+
+            expect(storage.readOwnPendingWriteMetadata()).toBeNull();
+            expect(storage.readVisiblePendingWriteMetadata()).toEqual([1, 2]);
+            transaction.abort();
+        });
+
+        it('returns null once the visible write has committed', () => {
+            const storage = createJournaledStorage();
+            const transaction = runWithAutomergeStorageTransaction(undefined, () => storage.set({ count: 1 }));
+            expect(storage.readVisiblePendingWriteMetadata()).toEqual([1]);
+
+            transaction.commit();
+
+            expect(storage.readVisiblePendingWriteMetadata()).toBeNull();
+        });
+
+        it('returns null once the visible write has rolled back', () => {
+            const storage = createJournaledStorage();
+            const transaction = runWithAutomergeStorageTransaction(undefined, () => storage.set({ count: 1 }));
+            expect(storage.readVisiblePendingWriteMetadata()).toEqual([1]);
+
+            transaction.abort();
+
+            expect(storage.readVisiblePendingWriteMetadata()).toBeNull();
+        });
+
+        it('keeps returning the write journal after setProjected replaces the visible value', () => {
+            const storage = createJournaledStorage();
+            const transaction = runWithAutomergeStorageTransaction(undefined, () => storage.set({ count: 1 }));
+
+            storage.setProjected?.({ count: 9 });
+
+            expect(storage.get()).toEqual({ count: 9 });
+            expect(storage.readVisiblePendingWriteMetadata()).toEqual([1]);
+            transaction.abort();
+        });
+    });
+
     it('keeps a preview write journal inside that preview and hands its metadata to the CRDT write', () => {
         const { doc, port } = createTestPort({ initialDoc: { state: { count: 0 } } });
         configureAutomergeStoragePort(port);
