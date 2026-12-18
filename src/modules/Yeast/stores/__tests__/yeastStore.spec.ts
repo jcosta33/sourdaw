@@ -19,6 +19,7 @@ import {
 } from '../../models/ArpPattern';
 import { hydrateYeastState } from '../../useCases/hydrateYeastState';
 import {
+    readAllYeastRackEntries,
     readAllYeastRacks,
     readYeastRack,
     setActiveYeastDevice,
@@ -473,6 +474,29 @@ describe('yeastStore', () => {
         expect(Object.keys(adoptedSlot.racks).sort()).toEqual([DEVICE_ID, SECOND_DEVICE_ID].sort());
         expect(Object.keys(persistedRack(DEVICE_ID))).toEqual(['legacy-shared']);
         expect(persistedRack(DEVICE_ID)['legacy-shared']?.value.bypassed).toBe(false);
+    });
+
+    it('lists a parked legacy rack once, under the first device that adopts it', () => {
+        seedYeastDevices(DEVICE_ID, SECOND_DEVICE_ID);
+        // A legacy single-rack slot with no rack stored for the first device: the parked rack the first
+        // device adopts on hydrate.
+        document = change(document, (draft) => {
+            draft.yeast = {
+                schemaVersion: 1,
+                processors: {
+                    'parked-groove': {
+                        deleted: false,
+                        value: { id: 'parked-groove', type: 'groove', name: 'Parked groove', bypassed: false },
+                    },
+                },
+            };
+        });
+        yeastStore.hydrate();
+
+        const entries = readAllYeastRackEntries();
+        expect(entries.map((entry) => entry.deviceId)).toEqual([DEVICE_ID]);
+        expect(entries[0]?.state.processors.map((entry) => entry.id)).toEqual(['parked-groove']);
+        expect(readAllYeastRacks()).toHaveLength(1);
     });
 
     it('round-trips a custom arp pattern through the project CRDT document', () => {

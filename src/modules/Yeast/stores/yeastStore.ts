@@ -218,9 +218,12 @@ export function readAllYeastRackEntries(): { deviceId: string; state: YeastState
     const firstDeviceId = yeastDeviceIdsInProjectOrder()[0];
     const storedIds = yeastStorageView.listRackDeviceIds();
     const adoptsLegacyRack = firstDeviceId !== undefined && !storedIds.includes(firstDeviceId);
-    return storedIds
-        .filter((deviceId) => !(adoptsLegacyRack && deviceId === LEGACY_SHARED_RACK_DEVICE_ID))
-        .map((deviceId) => ({ deviceId, state: yeastStorageView.readRack(deviceId) }));
+    return storedIds.map((storedId) => {
+        // The adopting device's read resolves to the parked rack's state, so the entry carries the
+        // device's id: the rack neither disappears from the listing nor appears twice.
+        const deviceId = adoptsLegacyRack && storedId === LEGACY_SHARED_RACK_DEVICE_ID ? firstDeviceId : storedId;
+        return { deviceId, state: yeastStorageView.readRack(deviceId) };
+    });
 }
 
 /**

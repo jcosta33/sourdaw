@@ -29,10 +29,10 @@ const TARGET_DEVICE = 'device-target';
 const REFUSED_DEVICE = 'device-refused';
 
 type PersistedRack = { deleted: boolean; order?: number; value: YeastProcessorInfo };
-type TestDocument = { yeast?: unknown };
 type RackSlot = { racks: Record<string, { processors: Record<string, PersistedRack> }> };
+type RootDocument = { yeast?: RackSlot };
 
-let document: Doc<TestDocument>;
+let document: Doc<RootDocument>;
 
 function processor(id: string): YeastProcessorInfo {
     return { id, type: 'groove', name: id, bypassed: false };
@@ -55,7 +55,7 @@ function seedDevices(): void {
 
 /** The ids a rack keeps alive in the document, in no particular order. */
 function liveProcessorIds(deviceId: string): string[] {
-    const slot = document.yeast as RackSlot | undefined;
+    const slot = document.yeast;
     const processors = slot?.racks[deviceId]?.processors ?? {};
     const alive = Object.entries(processors).filter(([, entity]) => !entity.deleted);
     return alive.map(([id]) => id).sort();
@@ -64,7 +64,7 @@ function liveProcessorIds(deviceId: string): string[] {
 /** A peer adds a processor to a rack in the live document. */
 function peerAddsProcessor(deviceId: string, id: string): void {
     document = change(document, (draft) => {
-        const slot = (draft as { yeast?: RackSlot }).yeast;
+        const slot = draft.yeast;
         const rack = slot?.racks[deviceId];
         if (!rack) {
             throw new Error(`Expected a rack for ${deviceId}`);
@@ -90,7 +90,7 @@ describe('Yeast device rack writes rebased with their pending metadata', () => {
             getSemanticMessage: () => undefined,
             hasDoc: () => true,
             mutateDoc: ({ changeFn }) => {
-                document = change(document, (draft) => changeFn(draft as unknown as Record<string, unknown>));
+                document = change(document, (draft) => changeFn(draft));
             },
         });
         yeastStore.hydrate();
