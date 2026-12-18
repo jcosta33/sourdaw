@@ -122,15 +122,12 @@ import {
     type SyncopatedArpeggioRequestScope,
 } from './getSyncopatedArpeggioPromptScope';
 import { getUnresolvedClipProtectionMembers } from './getUnresolvedClipProtectionMembers';
-import { appliesOneExplicitScope } from './groundingStrategies/appliesOneExplicitScope';
-import { applyCoordinatedLevelClause } from './groundingStrategies/applyCoordinatedLevelClause';
 import { bindDecibelFiguresToReferences } from './groundingStrategies/bindDecibelFiguresToReferences';
 import {
     classifyPromptDecibelFigures,
     type PromptDecibelFigure,
     type PromptNumber,
 } from './groundingStrategies/classifyPromptDecibelFigures';
-import { clearWithdrawnScopes } from './groundingStrategies/clearWithdrawnScopes';
 import {
     collectClearSolosRestrictionClauses,
     type ClearSolosRestrictionActionSpan,
@@ -138,7 +135,6 @@ import {
 import { resolveCommandScopeOverride } from './groundingStrategies/commandScopeOverrideStrategy';
 import { continuesLevelChange } from './groundingStrategies/continuesLevelChange';
 import { continuesOntoNonTrackObject } from './groundingStrategies/continuesOntoNonTrackObject';
-import { countReferenceSlots } from './groundingStrategies/countReferenceSlots';
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
 import { findPromptNumbers } from './groundingStrategies/findPromptNumbers';
 import { findTrailingRangePhrase } from './groundingStrategies/findTrailingRangePhrase';
@@ -159,11 +155,6 @@ import { hasTrailingIntentCancellation } from './groundingStrategies/hasTrailing
 import { isDirectGlueClipPairScope } from './groundingStrategies/isDirectGlueClipPairScope';
 import { isExplicitClipLoopLengthPrompt } from './groundingStrategies/isExplicitClipLoopLengthPrompt';
 import { isLevelContinuationClause } from './groundingStrategies/isLevelContinuationClause';
-import { isTrackLevelStatedInSeveralClauses } from './groundingStrategies/isTrackLevelStatedInSeveralClauses';
-import {
-    latchWithdrawalBeforeUnreadClause,
-    type WithdrawalLatch,
-} from './groundingStrategies/latchWithdrawalBeforeUnreadClause';
 import { maskActionPrompt } from './groundingStrategies/maskActionPrompt';
 import { maskGlueClipPairConjunction } from './groundingStrategies/maskGlueClipPairConjunction';
 import { maskGlueQuotedLabels } from './groundingStrategies/maskGlueQuotedLabels';
@@ -378,8 +369,6 @@ type ResolveActionPromptScopeInput = {
     sameActionAssertedArguments: readonly Readonly<Record<string, unknown>>[];
     sameActionCallCount: number;
     statedNames: readonly string[];
-    /** Receives the tracks the request states a percent level for that no call of the action sets. */
-    unansweredLevelTracks: string[];
     workflowCapabilityId?: WorkflowCapabilityId;
 };
 
@@ -1206,18 +1195,11 @@ function continuesActionFaderLevel(input: {
     decibelLevelForms: readonly ('absolute-decibel' | 'relative-decibel')[];
     groundingRules: GroundingRules;
     previousScope: ActionPromptScope | undefined;
-    /** A clause between the previous scope and this one levelled another fader and opened no scope. */
-    skippedSincePreviousScope: boolean;
 }): boolean {
     const { actionName, clause, context } = input;
     return (
         input.previousScope?.coordinatedTargets === undefined &&
-        continuesLevelChange(
-            clause,
-            input.decibelLevelForms,
-            input.skippedSincePreviousScope ? undefined : input.previousScope,
-            context
-        ) &&
+        continuesLevelChange(clause, input.decibelLevelForms, input.previousScope, context) &&
         !namesLevelOutsideActionFader(actionName, clause, context) &&
         !continuesOntoNonTrackObject(input.groundingRules.targetRules[0]?.capability, clause, context)
     );
@@ -1701,7 +1683,6 @@ function resolveActionPromptScope({
     sameActionAssertedArguments,
     sameActionCallCount,
     statedNames,
-    unansweredLevelTracks,
     workflowCapabilityId,
 }: ResolveActionPromptScopeInput):
     | (ActionPromptScope &
@@ -1771,9 +1752,7 @@ function resolveActionPromptScope({
         ranges,
     });
     const matchingScopes: PromptClauseScope[] = [];
-    const withdrawal: WithdrawalLatch = { withdrawn: false };
     let takesContinuation = false;
-    let skippedSincePreviousScope = false;
     for (const [clauseIndex, clause] of clauses.entries()) {
         const continuesScope = takesContinuation;
         takesContinuation = false;
@@ -1781,16 +1760,12 @@ function resolveActionPromptScope({
             (list) => clauseIndex >= list.firstClauseIndex && clauseIndex <= list.lastClauseIndex
         );
         if (coordinatedList) {
-            takesContinuation = applyCoordinatedLevelClause(matchingScopes, {
-                actionName,
-                clause,
-                clauseIndex,
-                context,
-                continuesScope,
+            takesContinuation = recordLevelRanges.applyCoordinatedClause(
+                matchingScopes,
                 coordinatedList,
-                decibelLevelForms,
-                latch: withdrawal,
-            });
+                clauseIndex,
+                decibelLevelForms
+            );
             continue;
         }
         const controlTargetReferences = getAssertedControlTargetReferences(
@@ -1810,43 +1785,15 @@ function resolveActionPromptScope({
                         text: clause.text,
                     })
                 ) {
-                    // A conditional level ("only if it is loud") is left unread, so it withdraws a read head.
-                    latchWithdrawalBeforeUnreadClause(matchingScopes, {
-                        actionName,
-                        clause,
-                        continuesScope,
-                        latch: withdrawal,
-                        otherActionName: undefined,
-                        context,
-                    });
                     continue;
                 }
                 if (namesLevelOutsideActionFader(actionName, clause, context)) {
                     // The clause carries the level verb even though another fader owns its level,
-                    // so the next clause may still continue that verb onto this action's fader. No call
-                    // answers that level, so it still withdraws a read head.
-                    latchWithdrawalBeforeUnreadClause(matchingScopes, {
-                        actionName,
-                        clause,
-                        continuesScope,
-                        latch: withdrawal,
-                        otherActionName: undefined,
-                        context,
-                    });
+                    // so the next clause may still continue that verb onto this action's fader.
                     takesContinuation = decibelLevelForms.length > 0;
-                    skippedSincePreviousScope = true;
                     continue;
                 }
                 if (!readsAsTrackLevelClause(actionName, clause, catalog, context)) {
-                    // A level no call answers ("set Drums volume to 60% at bar 5") still withdraws a read head.
-                    latchWithdrawalBeforeUnreadClause(matchingScopes, {
-                        actionName,
-                        clause,
-                        continuesScope,
-                        latch: withdrawal,
-                        otherActionName: undefined,
-                        context,
-                    });
                     recordLevelRanges.inline(ranges, { actionName, catalog, clause, context });
                     continue;
                 }
@@ -1858,7 +1805,6 @@ function resolveActionPromptScope({
                     intentPhrase: intent.phrase,
                     sameActionAssertedArguments,
                 });
-                skippedSincePreviousScope = false;
                 if (sendSetScope !== null) {
                     matchingScopes.push(sendSetScope);
                     continue;
@@ -1872,34 +1818,14 @@ function resolveActionPromptScope({
                     referencedKindNoun: intent.referenceKindNoun,
                 });
                 takesContinuation = decibelLevelForms.length > 0;
-            } else {
-                // Another action's clause that names a track beside a percent figure ("set Bass to 50%") may
-                // state that track's level, which no call of this list answers.
-                latchWithdrawalBeforeUnreadClause(matchingScopes, {
-                    clause,
-                    continuesScope,
-                    actionName,
-                    latch: withdrawal,
-                    otherActionName: intent.actionType,
-                    context,
-                });
             }
             continue;
         }
         const previousScope = matchingScopes.at(-1);
         if (
             continuesScope &&
-            continuesActionFaderLevel({
-                actionName,
-                clause,
-                context,
-                decibelLevelForms,
-                groundingRules,
-                previousScope,
-                skippedSincePreviousScope,
-            })
+            continuesActionFaderLevel({ actionName, clause, context, decibelLevelForms, groundingRules, previousScope })
         ) {
-            skippedSincePreviousScope = false;
             if (previousScope) {
                 matchingScopes[matchingScopes.length - 1] = mergeLevelContinuation(
                     previousScope,
@@ -1915,23 +1841,7 @@ function resolveActionPromptScope({
             takesContinuation = true;
             continue;
         }
-        popQualifiedLevelScope(matchingScopes, {
-            actionName,
-            catalog,
-            clause,
-            context,
-            continuesScope,
-            latch: withdrawal,
-            ranges,
-        });
-        latchWithdrawalBeforeUnreadClause(matchingScopes, {
-            clause,
-            continuesScope,
-            actionName,
-            latch: withdrawal,
-            otherActionName: undefined,
-            context,
-        });
+        popQualifiedLevelScope(matchingScopes, { actionName, catalog, clause, context, continuesScope, ranges });
         const directionalIntentPhrase =
             groundingRules.directionalIntent &&
             isExplicitDirectionalCommandClause(clause.text, groundingRules.directionalIntent, controlTargetReferences)
@@ -1943,15 +1853,8 @@ function resolveActionPromptScope({
         }
         takesContinuation = retainsCourtesyLevelContinuation(continuesScope, clause.masked, decibelLevelForms);
     }
-    clearWithdrawnScopes(matchingScopes, {
-        actionName,
-        context,
-        latch: withdrawal,
-        sameActionAssertedArguments,
-        unansweredLevelTracks,
-    });
-    const appliesOneScope = appliesOneExplicitScope(compilerExpandedTargets, matchingScopes, actionName);
-    const referenceSlotCount = countReferenceSlots(matchingScopes, actionName);
+    const appliesOneExplicitScopeToCompilerExpansion = compilerExpandedTargets && matchingScopes.length === 1;
+    const referenceSlotCount = matchingScopes.reduce((count, scope) => count + (scope.referenceSlots ?? 1), 0);
     const compiledGroup =
         compilerExpandedTargets &&
         compilerSameActionCalls &&
@@ -1968,12 +1871,14 @@ function resolveActionPromptScope({
                   sameActionAssertedArguments,
               })
             : null;
-    if (!appliesOneScope && referenceSlotCount !== sameActionCallCount && !compiledGroup) {
+    if (!appliesOneExplicitScopeToCompilerExpansion && referenceSlotCount !== sameActionCallCount && !compiledGroup) {
         return null;
     }
     let selectedScope =
         compiledGroup?.scope ??
-        (appliesOneScope ? matchingScopes[0] : getScopeAtOrdinal(matchingScopes, actionOrdinal));
+        (appliesOneExplicitScopeToCompilerExpansion
+            ? matchingScopes[0]
+            : getScopeAtOrdinal(matchingScopes, actionOrdinal));
     if (!selectedScope) {
         return null;
     }
@@ -1983,7 +1888,7 @@ function resolveActionPromptScope({
         const firstOrdinal = matchingScopes
             .slice(0, scopeIndex)
             .reduce((count, scope) => count + (scope.referenceSlots ?? 1), 0);
-        const assignedArguments = appliesOneScope
+        const assignedArguments = appliesOneExplicitScopeToCompilerExpansion
             ? sameActionAssertedArguments
             : sameActionAssertedArguments.slice(firstOrdinal, firstOrdinal + coordinatedTargets.memberIds.length);
         if (
@@ -4122,19 +4027,9 @@ function validateGroundedValues(
         context
     );
     const valueScope = getAnchorValueScope(actionScope, groundingRules.targetRules, groundedArguments, context);
-    const statesTrackLevelTwice = isTrackLevelStatedInSeveralClauses(
-        actionScope,
-        groundingRules.targetRules,
-        groundedArguments,
-        context
-    );
     for (const valueRule of groundingRules.valueRules) {
         if (statesLevelInAnotherForm(valueRule, groundingRules, groundedArguments)) {
             continue;
-        }
-        // No one figure of a level the list states twice for this track is the track's own.
-        if (statesTrackLevelTwice && valueRule.kind === 'number-if-present') {
-            return getValueMismatchReason(valueRule.argument);
         }
         const assertedValue = groundedArguments[valueRule.argument];
         let valueRejection: string | null;
@@ -4865,7 +4760,6 @@ function groundToolCall({
      */
     const admitsCreativeCall = creativeAdmission?.status === 'admitted';
     const ranges: string[] = [];
-    const unansweredLevelTracks: string[] = [];
     const resolvedActionScope = resolveActionPromptScope({
         actionName: call.name,
         actionOrdinal,
@@ -4881,7 +4775,6 @@ function groundToolCall({
         sameActionAssertedArguments,
         sameActionCallCount,
         statedNames,
-        unansweredLevelTracks,
         workflowCapabilityId,
     });
     const admitsCreativeWholePrompt =
@@ -4900,7 +4793,7 @@ function groundToolCall({
         (admitsPlanCreatedObject || admitsCreativeWholePrompt ? buildWholePromptActionScope(prompt, context) : null);
     const instruction = getInstructionRange(resolvedActionScope);
     if (!actionScope) {
-        return rejection(index, call.name, readUngroundedReason(call.name, { ranges, unansweredLevelTracks }));
+        return rejection(index, call.name, readUngroundedReason(call.name, ranges));
     }
     const clipRenameCarrier = call.name === 'renameClip' ? getClipRenameCarrier(actionScope, context) : null;
     if (clipRenameCarrier?.kind === 'invalid') {

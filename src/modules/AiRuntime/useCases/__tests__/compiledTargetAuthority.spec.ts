@@ -4669,26 +4669,17 @@ describe('a call reads the figures of the other tracks in its scope only where t
         expect(targetsOf(result)).toEqual([mixVocals.id, mixDrums.id]);
     });
 
-    it('refuses Drums at the level "set the volume to 75% on Vocals, Drums to 60%" gives Vocals', () => {
-        const result = compileMix('set the volume to 75% on Vocals, Drums to 60%', [
+    it.each([
+        ['set the volume to 75% on Vocals, Drums to 60%'],
+        ['set the volume to 75% on Vocals, Drums to 60%, Keys to 50%'],
+    ])('refuses Drums at the level "%s" gives Vocals', (prompt) => {
+        const result = compileMix(prompt, [
             trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
             trackItem('setTrackGain', mixDrums, { gain: 0.75 }),
         ]);
 
         expect(targetsOf(result)).toEqual([mixVocals.id]);
         expect(result.rejections).toHaveLength(1);
-    });
-
-    // The list states three levels and the compiled list holds two calls, so the list is held to its three
-    // slots and refuses whole, rather than grounding Vocals beside a Keys level no call carries.
-    it('refuses both calls when the compiled list omits Keys from "set the volume to 75% on Vocals, Drums to 60%, Keys to 50%"', () => {
-        const result = compileMix('set the volume to 75% on Vocals, Drums to 60%, Keys to 50%', [
-            trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
-            trackItem('setTrackGain', mixDrums, { gain: 0.75 }),
-        ]);
-
-        expect(targetsOf(result)).toEqual([]);
-        expect(result.rejections).toHaveLength(2);
     });
 
     it('refuses Keys at the 60% "set the volume to 75% on Vocals, Drums to 60%, Keys to 50%" gives Drums', () => {
@@ -4759,18 +4750,17 @@ describe('a call reads the figures of the other tracks in its scope only where t
         expect(targetsOf(result)).toEqual([mixVocals.id]);
     });
 
-    // A continuation is the track and its figure alone, as a decibel continuation is; a lead word asks. The
-    // clause then states a figure beside a named track no continuation reads, so a lone head is refused too.
+    // A continuation is the track and its figure alone, as a decibel continuation is; a lead word asks.
     it.each([['set Vocals volume to 75%, plus Drums to 60%'], ['set Vocals volume to 75%, also Drums to 60%']])(
-        'refuses Drums and the lone Vocals head for "%s", whose clause opens on a word no continuation takes',
+        'refuses Drums for "%s", whose clause opens on a word no continuation takes',
         (prompt) => {
             const result = compileMix(prompt, [
                 trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
                 trackItem('setTrackGain', mixDrums, { gain: 0.6 }),
             ]);
 
-            expect(targetsOf(result)).toEqual([]);
-            expect(result.rejections.map((rejection) => rejection.index)).toEqual([0, 1]);
+            expect(targetsOf(result)).toEqual([mixVocals.id]);
+            expect(result.rejections.map((rejection) => rejection.index)).toEqual([1]);
         }
     );
 

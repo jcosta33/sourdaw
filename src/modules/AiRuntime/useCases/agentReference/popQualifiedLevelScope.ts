@@ -2,11 +2,7 @@ import { type getExecutableAppActionGroundingCatalog } from '#/modules/Command/u
 
 import { type ProjectContext } from '../../models/ProjectContext';
 
-import {
-    latchWithdrawalBeforeUnreadClause,
-    type WithdrawalLatch,
-} from './groundingStrategies/latchWithdrawalBeforeUnreadClause';
-import { type ActionPromptScope, type PromptClause } from './groundingStrategies/promptScope';
+import { type PromptClause } from './groundingStrategies/promptScope';
 import { statesLevelQualifier } from './groundingStrategies/statesLevelQualifier';
 import { statesLevelRange } from './groundingStrategies/statesLevelRange';
 
@@ -18,15 +14,13 @@ import { statesLevelRange } from './groundingStrategies/statesLevelRange';
  * ("in the chorus", "over 4 bars") is also recorded in `ranges`, so the refusal can name it.
  */
 export function popQualifiedLevelScope(
-    scopes: ActionPromptScope[],
+    scopes: object[],
     input: {
         actionName: string;
         catalog: ReturnType<typeof getExecutableAppActionGroundingCatalog>;
         clause: PromptClause;
         context: ProjectContext;
         continuesScope: boolean;
-        /** The request's withdrawal latch, set when the qualified level leaves a read head beside it. */
-        latch: WithdrawalLatch;
         ranges: string[];
     }
 ): void {
@@ -36,19 +30,7 @@ export function popQualifiedLevelScope(
     if (!isLevelScope || entry === undefined || !statesLevelQualifier({ clause, context, entry })) {
         return;
     }
-    const qualified = scopes.pop();
-    if (qualified !== undefined) {
-        // The qualified level is left unread, so it and any read head beside it no longer stand alone. The
-        // qualified scope is itself read, since it may be the percent head the qualifier follows.
-        latchWithdrawalBeforeUnreadClause([...scopes, qualified], {
-            actionName,
-            clause: qualified,
-            continuesScope: true,
-            latch: input.latch,
-            otherActionName: undefined,
-            context,
-        });
-    }
+    scopes.pop();
     if (statesLevelRange({ clause, context, entry })) {
         input.ranges.push(clause.text.trim());
     }
