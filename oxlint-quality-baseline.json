@@ -300,11 +300,6 @@
             "count": 8
         }
     },
-    "scripts/__tests__/prValidationScope.spec.ts": {
-        "sourdaw-craft/no-external-data-assertion": {
-            "count": 1
-        }
-    },
     "scripts/__tests__/productionFaustProbe.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 2

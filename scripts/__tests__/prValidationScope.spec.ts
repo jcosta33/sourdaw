@@ -1,7 +1,16 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+    appendFileSync,
+    chmodSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    renameSync,
+    rmSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -9,6 +18,7 @@ import { parseChangedPaths, selectValidationPlan } from '../prValidationScope';
 
 // Synchronous Git fixture and planner child-process work can exceed Vitest's 5000 ms default on shared CI runners.
 const GIT_PLANNER_CASE_TIMEOUT_MS = 30_000;
+const IMMUTABLE_PACKAGE_ROUTES_TIMEOUT_MS = 60_000;
 
 // Pull requests run no end-to-end test, so the planner only chooses a validation profile and
 // whether CodeQL runs. No path selects a browser suite, whatever it touches.
@@ -262,7 +272,7 @@ describe('required validation plan command', () => {
             env: { ...process.env, BASE_SHA: base, HEAD_SHA: head, GITHUB_OUTPUT: join(root, 'github-output') },
         });
         expect(result.status, result.stderr).toBe(0);
-        return JSON.parse(readFileSync(join(root, 'pr-validation-scope.json'), 'utf8')) as Record<string, unknown>;
+        return readManifest(root);
     }
 
     it(
@@ -302,6 +312,383 @@ describe('required validation plan command', () => {
             expect(e2e).not.toHaveProperty('browser');
         },
         GIT_PLANNER_CASE_TIMEOUT_MS
+    );
+
+    const planPath = resolve('scripts/prValidationScope.ts');
+    function runPlan(root: string, base: string, head: string, output: string) {
+        writeFileSync(output, '');
+        return spawnSync(process.execPath, [planPath, 'plan'], {
+            cwd: root,
+            encoding: 'utf8',
+            env: { ...process.env, BASE_SHA: base, HEAD_SHA: head, GITHUB_OUTPUT: output },
+        });
+    }
+    function readManifest(root: string): Record<string, unknown> {
+        const parsed: unknown = JSON.parse(readFileSync(join(root, 'pr-validation-scope.json'), 'utf8'));
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+            throw new Error('validation manifest is not an object');
+        }
+        return Object.fromEntries(Object.entries(parsed));
+    }
+    function readLintOutput(output: string): unknown {
+        const line = /^lint=(.*)$/mu.exec(readFileSync(output, 'utf8'))?.[1];
+        if (line === undefined) {
+            throw new Error('plan wrote no lint output');
+        }
+        return JSON.parse(line);
+    }
+
+    it(
+        'emits exact integration lint targets and falls back for an unproven edit',
+        () => {
+            const root = temporaryRoot();
+            const native = 'crates/daw-engine/src/probe.rs';
+            const spec = 'src/modules/Tuner/__tests__/probe.spec.ts';
+            const before = "import { expect, it } from 'vitest';\nit('probe', () => { expect(1).toBe(1); });\n";
+            const after = before.replace('expect(1).toBe(1)', 'expect(2).toBe(2)');
+            const write = (path: string, source: string) => {
+                mkdirSync(dirname(join(root, path)), { recursive: true });
+                writeFileSync(join(root, path), source);
+            };
+            const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+            const commit = (message: string) => {
+                git('add', '.');
+                git('commit', '-qm', message);
+                return git('rev-parse', 'HEAD');
+            };
+            git('init', '-qb', 'main');
+            git('config', 'user.email', 'ci@example.invalid');
+            git('config', 'user.name', 'Lint scope');
+            write('.gitignore', 'github-output\npr-validation-scope.json\n');
+            write('tests/e2e/README.md', '# Empty inventory\n');
+            write(native, 'fn original() {}\n');
+            write(spec, before);
+            const base = commit('base');
+            write('scripts/onMain.ts', 'export const baseOnly = 1;\n');
+            commit('advance main');
+            const output = join(root, 'github-output');
+            const plan = (head: string, codeql: boolean) => {
+                const result = runPlan(root, base, head, output);
+                expect(result.status, result.stderr).toBe(0);
+                const manifest = readManifest(root);
+                expect(readFileSync(output, 'utf8')).toMatch(
+                    new RegExp(`^profile=broad\\ncodeql=${codeql}\\nlint=\\{.*\\}\\n$`, 'u')
+                );
+                expect(readLintOutput(output)).toEqual(manifest.lint);
+                return manifest.lint;
+            };
+            const cases: [name: string, path: string, source: string, expected: { mode: string; files?: string[] }][] =
+                [
+                    ['native', native, 'fn changed() {}\n', { mode: 'rust-only' }],
+                    ['body', spec, after, { mode: 'files', files: [spec] }],
+                    ['outside', spec, `${after}export const outside = 1;\n`, { mode: 'full' }],
+                    [
+                        'dependency',
+                        spec,
+                        after.replace('expect(2)', "void import('./other'); expect(2)"),
+                        { mode: 'full' },
+                    ],
+                    ['config', '.oxlintrc.json', '{}\n', { mode: 'full' }],
+                    ['global', spec, after.replace("import { expect, it } from 'vitest';\n", ''), { mode: 'full' }],
+                    ['syntax', spec, after.replace('expect(2)', 'const = 2; expect(2)'), { mode: 'full' }],
+                ];
+            for (const [name, path, source, expected] of cases) {
+                git('checkout', '-qb', name, base);
+                write(path, source);
+                const head = commit(name);
+                expect(plan(head, path.endsWith('.ts')), `${name} without an integration checkout`).toEqual({
+                    mode: 'full',
+                });
+                git('checkout', '-qb', `integration-${name}`, 'main');
+                git('merge', '-q', '--no-ff', '-m', name, head);
+                const checkout = git('rev-parse', 'HEAD');
+                expect(plan(head, path.endsWith('.ts')), name).toEqual(
+                    expected.mode === 'full' ? expected : { ...expected, checkout }
+                );
+            }
+        },
+        GIT_PLANNER_CASE_TIMEOUT_MS
+    );
+
+    it(
+        'plans a verified integration from its first parent and refuses an unverified checkout',
+        () => {
+            const root = temporaryRoot();
+            mkdirSync(join(root, 'tests/e2e'), { recursive: true });
+            mkdirSync(join(root, 'scripts'), { recursive: true });
+            mkdirSync(join(root, 'src/app'), { recursive: true });
+            appendFileSync(join(root, '.gitignore'), 'github-output\npr-validation-scope.json\n');
+            writeFileSync(join(root, 'tests/e2e/undo.spec.ts'), 'export const undo = 0;\n');
+            writeFileSync(join(root, 'scripts/claimTrackerIssue.ts'), 'export const claim = 0;\n');
+            writeFileSync(join(root, 'src/app/bootstrap.ts'), 'export const app = 0;\n');
+            const writePackage = (route: boolean, dependency: string) =>
+                writeFileSync(
+                    join(root, 'package.json'),
+                    `${JSON.stringify(
+                        {
+                            name: 'integration-fixture',
+                            scripts: route ? { 'retarget:plan': 'node scripts/retargetCapabilitySnapshot.ts' } : {},
+                            dependencies: { fixture: dependency },
+                        },
+                        null,
+                        4
+                    )}\n`
+                );
+            writePackage(false, '0');
+            const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+            git('init', '-q', '-b', 'main');
+            git('config', 'user.email', 'ci@example.invalid');
+            git('config', 'user.name', 'Scope test');
+            git('add', '.');
+            git('commit', '-q', '-m', 'base');
+            const base = git('rev-parse', 'HEAD');
+            git('checkout', '-q', '-b', 'candidate');
+            writeFileSync(join(root, 'scripts/claimTrackerIssue.ts'), 'export const claim = 1;\n');
+            writePackage(true, '0');
+            git('add', '.');
+            git('commit', '-q', '-m', 'tooling candidate');
+            const head = git('rev-parse', 'HEAD');
+            git('checkout', '-q', 'main');
+            writeFileSync(join(root, 'src/app/bootstrap.ts'), 'export const app = 1;\n');
+            writePackage(false, '1');
+            git('add', '.');
+            git('commit', '-q', '-m', 'concurrent product');
+            git('merge', '-q', '--no-ff', '-m', 'integration', 'candidate');
+            const output = join(root, 'github-output');
+            const result = runPlan(root, base, head, output);
+            expect(result.status, result.stderr).toBe(0);
+            expect(readManifest(root)).toMatchObject({
+                profile: 'tooling',
+                codeql: true,
+                reasons: [{ path: 'package.json' }, { path: 'scripts/claimTrackerIssue.ts' }],
+            });
+            const firstParent = git('rev-parse', 'HEAD^1');
+            expect(result.stdout).toContain(
+                JSON.stringify({
+                    eventBase: base,
+                    candidateHead: head,
+                    integrationFirstParent: firstParent,
+                    checkout: git('rev-parse', 'HEAD'),
+                })
+            );
+            for (const invalidHead of [base, firstParent]) {
+                const wrongParent = runPlan(root, base, invalidHead, output);
+                expect(wrongParent.status).toBe(1);
+                expect(wrongParent.stderr).toContain('not a two-parent merge of the candidate head');
+            }
+            const unrelatedBase = runPlan(root, head, head, output);
+            expect(unrelatedBase.status).toBe(1);
+            expect(unrelatedBase.stderr).toContain('first parent does not descend from the event base');
+            writeFileSync(join(root, 'scripts/claimTrackerIssue.ts'), '// uncommitted tracked edit\n');
+            const dirty = runPlan(root, base, head, output);
+            expect(dirty.status).toBe(1);
+            expect(dirty.stderr).toContain('dirty tracked inputs');
+            writeFileSync(join(root, 'scripts/claimTrackerIssue.ts'), 'export const claim = 1;\n');
+            writeFileSync(join(root, 'tests/e2e/untracked.spec.ts'), 'export const untracked = 1;\n');
+            const dirtyInventory = runPlan(root, base, head, output);
+            expect(dirtyInventory.status).toBe(1);
+            expect(dirtyInventory.stderr).toContain('uncommitted inventory or graph inputs');
+            rmSync(join(root, 'tests/e2e/untracked.spec.ts'));
+            const recovered = runPlan(root, base, head, output);
+            expect(recovered.status, recovered.stderr).toBe(0);
+        },
+        GIT_PLANNER_CASE_TIMEOUT_MS
+    );
+
+    it(
+        'admits only immutable known package script route changes',
+        () => {
+            const root = temporaryRoot();
+            const git = (args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+            const packagePath = join(root, 'package.json');
+            const output = join(root, 'output');
+            const packageText = (scripts: Record<string, string>, fields: Record<string, unknown> = {}) =>
+                `${JSON.stringify({ name: 'scope-fixture', scripts, ...fields }, null, 4)}\n`;
+            const known = {
+                test: 'node scripts/other.ts',
+                'retarget:plan': 'node scripts/retargetCapabilitySnapshot.ts',
+                'lane:cleanup': 'node scripts/cleanupLanesCli.ts',
+                'lane:cleanup:install': 'node scripts/installCleanupLanes.ts',
+            };
+            const baseline = { test: 'node scripts/other.ts' };
+            const writePackage = (contents: string | null) => {
+                rmSync(packagePath, { force: true });
+                if (contents !== null) {
+                    writeFileSync(packagePath, contents);
+                }
+            };
+            const commit = (message: string) => {
+                git(['add', '-A']);
+                git(['commit', '--quiet', '--allow-empty', '-m', message]);
+                return git(['rev-parse', 'HEAD']);
+            };
+            const planAt = (base: string, head: string) => {
+                const result = runPlan(root, base, head, output);
+                expect(result.status, result.stderr).toBe(0);
+                const plan = readManifest(root);
+                expect(readFileSync(output, 'utf8')).toContain(
+                    `profile=${String(plan.profile)}\ncodeql=${String(plan.codeql)}\nlint=`
+                );
+                return plan;
+            };
+            const expectRefusal = (base: string, head: string) => {
+                const result = runPlan(root, base, head, output);
+                expect(result.status).toBe(1);
+                expect(result.stderr).toContain('not a two-parent merge of the candidate head');
+            };
+            const expectBroad = (base: string, head: string) => {
+                expect(planAt(base, head)).toMatchObject({ profile: 'broad', codeql: true });
+            };
+
+            git(['init', '--quiet']);
+            git(['config', 'user.email', 'ci@example.invalid']);
+            git(['config', 'user.name', 'Scope test']);
+            writeFileSync(join(root, '.gitignore'), 'output\npr-validation-scope.json\n');
+            mkdirSync(join(root, 'tests/e2e'), { recursive: true });
+            writeFileSync(join(root, 'tests/e2e/undo.spec.ts'), 'export const undo = 0;\n');
+            writePackage(packageText(baseline));
+            const base = commit('base');
+
+            mkdirSync(join(root, 'scripts'), { recursive: true });
+            writeFileSync(join(root, 'scripts/retargetCapabilitySnapshot.ts'), 'export const fixture = true;\n');
+            mkdirSync(join(root, 'docs'), { recursive: true });
+            writeFileSync(join(root, 'docs/change.md'), '# Tooling\n');
+            writePackage(packageText(known));
+            const head = commit('known operational route and tooling');
+            expect(planAt(base, head)).toMatchObject({
+                profile: 'tooling',
+                codeql: true,
+                reasons: expect.arrayContaining([
+                    {
+                        path: 'package.json',
+                        reason: 'known operational script route; security/static checks without end-to-end execution',
+                    },
+                ]),
+            });
+            expect(readFileSync(output, 'utf8')).toMatch(/^profile=tooling\ncodeql=true\nlint=/u);
+            writePackage(
+                packageText({ ...known, surprise: 'node scripts/other.ts' }, { dependencies: { new: '1.0.0' } })
+            );
+            expect(planAt(base, head).profile).toBe('tooling');
+            writePackage(packageText(baseline));
+            const removalHead = commit('remove known route');
+            expect(planAt(head, removalHead)).toMatchObject({ profile: 'tooling', codeql: true });
+            expectRefusal(base, head);
+
+            writePackage(packageText({ ...baseline, 'retarget:plan': 'node scripts/unknown.ts' }));
+            const unsafeCandidate = commit('unsafe candidate package command');
+            writePackage(packageText(known));
+            const safeCheckout = commit('safe checkout after candidate');
+            expect(git(['rev-parse', 'HEAD'])).toBe(safeCheckout);
+            expectRefusal(removalHead, unsafeCandidate);
+
+            const cases: { name: string; before: string; after: string | null; extra?: string }[] = [
+                {
+                    name: 'unknown old route',
+                    before: packageText({ ...baseline, 'retarget:plan': 'node scripts/unknown.ts' }),
+                    after: packageText(known),
+                },
+                {
+                    name: 'unknown new route',
+                    before: packageText(known),
+                    after: packageText({ ...baseline, 'retarget:plan': 'node scripts/unknown.ts' }),
+                },
+                {
+                    name: 'unknown script key',
+                    before: packageText(baseline),
+                    after: packageText({ ...baseline, 'other:plan': 'node scripts/retargetCapabilitySnapshot.ts' }),
+                },
+                {
+                    name: 'route flag',
+                    before: packageText(baseline),
+                    after: packageText({
+                        ...baseline,
+                        'retarget:plan': 'node scripts/retargetCapabilitySnapshot.ts --unsafe',
+                    }),
+                },
+                {
+                    name: 'dependency change',
+                    before: packageText(baseline),
+                    after: packageText(known, { dependencies: { new: '1.0.0' } }),
+                },
+                {
+                    name: 'package manager change',
+                    before: packageText(baseline),
+                    after: packageText(known, { packageManager: 'pnpm@99' }),
+                },
+                {
+                    name: 'unknown field change',
+                    before: packageText(baseline),
+                    after: packageText(known, { futurePolicy: true }),
+                },
+                {
+                    name: 'product mix',
+                    before: packageText(baseline),
+                    after: packageText(known),
+                    extra: 'src/app/bootstrap.ts',
+                },
+                {
+                    name: 'shared mix',
+                    before: packageText(baseline),
+                    after: packageText(known),
+                    extra: 'scripts/e2eServerIdentity.ts',
+                },
+                {
+                    name: 'config mix',
+                    before: packageText(baseline),
+                    after: packageText(known),
+                    extra: 'vite.config.ts',
+                },
+                {
+                    name: 'lockfile mix',
+                    before: packageText(baseline),
+                    after: packageText(known),
+                    extra: 'pnpm-lock.yaml',
+                },
+                { name: 'malformed JSON', before: packageText(baseline), after: '{' },
+                {
+                    name: 'duplicate key',
+                    before: packageText(baseline),
+                    after: '{"name":"scope-fixture","scripts":{},"scripts":{"retarget:plan":"node scripts/retargetCapabilitySnapshot.ts"}}\n',
+                },
+                {
+                    name: 'missing scripts',
+                    before: packageText(baseline),
+                    after: `${JSON.stringify({ name: 'scope-fixture' }, null, 4)}\n`,
+                },
+                {
+                    name: 'non-string command',
+                    before: packageText(baseline),
+                    after: `${JSON.stringify({ name: 'scope-fixture', scripts: { 'retarget:plan': 1 } }, null, 4)}\n`,
+                },
+                { name: 'deleted package', before: packageText(baseline), after: null },
+            ];
+            for (const testCase of cases) {
+                writePackage(testCase.before);
+                const caseBase = commit(`${testCase.name} base`);
+                writePackage(testCase.after);
+                if (testCase.extra) {
+                    const fullPath = join(root, testCase.extra);
+                    mkdirSync(dirname(fullPath), { recursive: true });
+                    writeFileSync(fullPath, '// mixed change\n');
+                }
+                const caseHead = commit(testCase.name);
+                expectBroad(caseBase, caseHead);
+            }
+
+            writePackage(packageText(baseline));
+            const deletionBase = commit('deletion base');
+            writePackage(packageText(known));
+            chmodSync(packagePath, 0o755);
+            const executableHead = commit('executable package');
+            expectBroad(deletionBase, executableHead);
+            chmodSync(packagePath, 0o644);
+            const renameBase = commit('restore package mode');
+            renameSync(packagePath, join(root, 'renamed-package.json'));
+            const renameHead = commit('rename package');
+            expectBroad(renameBase, renameHead);
+        },
+        IMMUTABLE_PACKAGE_ROUTES_TIMEOUT_MS
     );
 
     it('refuses any mode other than plan', () => {

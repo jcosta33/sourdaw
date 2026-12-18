@@ -112,6 +112,7 @@ export const LEDGER_READERS: Readonly<Record<string, LedgerReader>> = {
         kind: 'excluded',
         reason: 'exercises fixture ledgers only, not the merged-tree quality budget',
     },
+    'scripts/__tests__/prValidationScope.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/__tests__/deliverPullRequest.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/__tests__/healthGatesWorkflow.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/repositoryToolingPaths.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
