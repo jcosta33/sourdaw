@@ -1222,8 +1222,36 @@ describe('readExplicitProtections', () => {
             'turn the Vocals down 3 dB and keep the Vocals locked\u2026',
             'turn the Vocals down 3 dB and keep the Vocals locked.',
             'turn the Vocals down 3 dB and (keep the Vocals frozen).',
+            'turn the Vocals down 3 dB {keep the Vocals locked}',
+            'turn the Vocals down 3 dB and keep the Vocals locked"',
+            "turn the Vocals down 3 dB and keep the Vocals locked'",
+            'turn the Vocals down 3 dB and keep the Vocals locked\u201D',
+            'turn the Vocals down 3 dB and keep the Vocals locked\u2019',
+            'turn the Vocals down 3 dB and keep the Vocals locked\u00BB',
         ])('closes on a held state followed by closing marks in "%s"', (prompt) => {
             expect(readExplicitProtections(prompt, context).protectedTrackIds).toEqual([vocals.id]);
+        });
+
+        it.each([
+            ['turn Drums down 3 dB (keep Vocals locked)', 'keep Vocals locked)'],
+            ['turn Drums down 3 dB, keep Vocals locked...', 'keep Vocals locked..'],
+        ])('resolves the clause of a held state followed by closing marks in "%s"', (prompt, clause) => {
+            const read = readExplicitProtections(prompt, context);
+
+            expect(read.protectedTrackIds).toEqual([vocals.id]);
+            expect(read.unreadHeldClauses).toEqual([]);
+            expect(read.resolvedTrackClauses.map(({ start, end }) => prompt.slice(start, end))).toEqual([clause]);
+        });
+
+        it.each([
+            'the mix is great; Keys stay locked',
+            'the mix is great! Keys stay locked',
+            'the mix is great? Keys stay locked',
+        ])('protects the track a stay clause names after a sentence boundary in "%s"', (prompt) => {
+            const read = readExplicitProtections(prompt, context);
+
+            expect(read.protectedTrackIds).toEqual([keys.id]);
+            expect(read.unreadHeldClauses).toEqual([]);
         });
 
         it.each([
@@ -2167,6 +2195,7 @@ describe('readExplicitProtections', () => {
                 ],
                 // A colon and a line break end a sentence for the quote start as a full stop does.
                 ['Note: make the loud Vocals and Bass stay locked', ['make the loud Vocals and Bass stay locked']],
+                ['Note; make the loud Vocals and Bass stay locked', ['make the loud Vocals and Bass stay locked']],
                 ['Note\nmake the loud Vocals and Bass stay locked', ['make the loud Vocals and Bass stay locked']],
                 ['Note:\nmake the loud Vocals and Bass stay locked', ['make the loud Vocals and Bass stay locked']],
                 [

@@ -365,7 +365,9 @@ function recordMemberClosers(input: {
 }): void {
     const { state, masked, range, readSomething, parked } = input;
     const { reading } = state;
-    // A closer a member shed counts as read only when that member read something.
+    // A closer a member shed counts as read only when that member read something. The guard below is a backstop
+    // behind `namedMemberUnread`, which already withholds held closers for every member that reads nothing, so no
+    // prompt reaches it alone.
     reading.lastMemberRead = readSomething;
     if (reading.lastMemberRead) {
         reading.strippedClosers.push(range.stripped);

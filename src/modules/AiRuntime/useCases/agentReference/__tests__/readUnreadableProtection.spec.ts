@@ -98,6 +98,16 @@ describe('unreadableProtection.readRefinementClarification', () => {
         });
     });
 
+    it('asks about the mark, not the held clause, when a prompt holds both', () => {
+        const prompt = 'mute Bass 🚫 and keep the Vocals locked for me';
+
+        expect(readExplicitProtections(prompt, context).unreadHeldClauses).toEqual(['keep the Vocals locked']);
+        expect(unreadableProtection.readRefinementClarification(prompt, context, [])).toEqual({
+            reason: 'The refinement holds a mark its clause grammar does not read.',
+            questions: ['What does "🚫" in "mute Bass 🚫" mean? Restate the change in words, without it.'],
+        });
+    });
+
     it('asks nothing when neither is present', () => {
         expect(unreadableProtection.readRefinementClarification('turn Vocals down 2 dB', context, [])).toBeNull();
     });
