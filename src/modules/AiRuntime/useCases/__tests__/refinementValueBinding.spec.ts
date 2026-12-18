@@ -1344,7 +1344,7 @@ describe('binding a terse refinement to the pending card it refines', () => {
                 `Could not tell which tracks the protection "${clause}" keeps unchanged, so the request needs clarifying`
             );
             expect(result.status === 'clarify' ? result.planningOutcome.questions : []).toEqual([
-                'Which tracks should stay unchanged? Name each track to leave alone, for example "keep Vocals unchanged"',
+                'Which tracks should stay unchanged? Name each track to leave alone, for example "keep <track name> unchanged"',
             ]);
         });
 
@@ -1362,109 +1362,21 @@ describe('binding a terse refinement to the pending card it refines', () => {
             );
         });
 
-        it.each([
-            ['an opening curly quote', 'Lead \u201CA'],
-            ['a closing curly quote', 'Lead A\u201D'],
-            ['a pair of curly quotes', 'Lead \u201CA\u201D'],
-            ['an empty name', ''],
-            ['a blank name', '   '],
-        ])('skips the first track in the question when its name is %s', (_label, name) => {
-            const oddContext = projectContext([
-                projectTrack('track-lead', name),
-                ...BASE_TRACKS,
-                projectTrack('track-drums', 'Drums'),
-            ]);
+        it('shows the placeholder, never the first project track, when that track is the one the request changes', () => {
+            // Vocals is the first project track and the request's own target: suggesting "keep Vocals unchanged"
+            // would block the requested cut.
+            expect(DRUMS_CONTEXT.tracks[0]?.name).toBe('Vocals');
 
             const result = refine(
                 P0_CARD,
-                'turn Drums down 2 dB and keep the Drums locked to the grid',
-                [vocalsBy(-3), drumsBy(-2)],
-                oddContext
-            );
-
-            expect(result.status).toBe('clarify');
-            expect(result.status === 'clarify' ? result.planningOutcome.questions : []).toEqual([
-                'Which tracks should stay unchanged? Name each track to leave alone, for example "keep Vocals unchanged"',
-            ]);
-        });
-
-        it('names the first uniquely named track when the first two tracks share a name', () => {
-            const sharedContext = projectContext([
-                projectTrack('track-snare', 'Snare'),
-                projectTrack('track-snare-b', 'Snare'),
-                projectTrack('track-vocals', 'Vocals'),
-            ]);
-
-            const result = refine(
-                P0_CARD,
-                'turn Vocals down 2 dB and keep the Vocals locked to the grid',
+                'turn Vocals down 2 dB and keep the Drums locked to the grid',
                 [vocalsBy(-2)],
-                sharedContext
-            );
-
-            expect(result.status).toBe('clarify');
-            expect(result.status === 'clarify' ? result.planningOutcome.questions : []).toEqual([
-                'Which tracks should stay unchanged? Name each track to leave alone, for example "keep Vocals unchanged"',
-            ]);
-        });
-
-        it('names no track in the question when every track name is shared', () => {
-            const sharedContext = projectContext([
-                ...BASE_TRACKS,
-                ...BASE_TRACKS.map((track) => projectTrack(`${track.id}-b`, track.name)),
-            ]);
-
-            // The pending card grounds in the ordinary project; only the refinement meets the shared names.
-            const result = ground(
-                'turn Vocals down 2 dB and keep the Vocals locked to the grid',
-                [vocalsBy(-2)],
-                cardBasis(P0_CARD.prompt, P0_CARD.calls),
-                sharedContext
+                DRUMS_CONTEXT
             );
 
             expect(result.status).toBe('clarify');
             expect(result.status === 'clarify' ? result.planningOutcome.questions : []).toEqual([
                 'Which tracks should stay unchanged? Name each track to leave alone, for example "keep <track name> unchanged"',
-            ]);
-        });
-
-        it('names the first track of a project with no Drums track in the question', () => {
-            const leadContext = projectContext([projectTrack('track-lead', 'Lead'), ...BASE_TRACKS]);
-            const leadBy = (deltaDb: number): ProviderCall => ({
-                name: 'setTrackGain',
-                arguments: { trackId: 'track-lead', deltaDb },
-            });
-
-            const result = refine(
-                P0_CARD,
-                'turn Lead down 2 dB and keep the Lead locked to the grid',
-                [vocalsBy(-3), leadBy(-2)],
-                leadContext
-            );
-
-            expect(result.status).toBe('clarify');
-            expect(result.status === 'clarify' ? result.planningOutcome.questions : []).toEqual([
-                'Which tracks should stay unchanged? Name each track to leave alone, for example "keep Lead unchanged"',
-            ]);
-        });
-
-        it('skips a quoted first track in the question when its name holds a double quote', () => {
-            const quotedContext = projectContext([
-                projectTrack('track-lead', 'Lead "A"'),
-                ...BASE_TRACKS,
-                projectTrack('track-drums', 'Drums'),
-            ]);
-
-            const result = refine(
-                P0_CARD,
-                'turn Drums down 2 dB and keep the Drums locked to the grid',
-                [vocalsBy(-3), drumsBy(-2)],
-                quotedContext
-            );
-
-            expect(result.status).toBe('clarify');
-            expect(result.status === 'clarify' ? result.planningOutcome.questions : []).toEqual([
-                'Which tracks should stay unchanged? Name each track to leave alone, for example "keep Vocals unchanged"',
             ]);
         });
 

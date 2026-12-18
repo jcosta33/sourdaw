@@ -1668,7 +1668,7 @@ describe('an explicit protection naming a reference that binds to nothing refuse
         });
 
         const UNREAD_HELD_REASON =
-            /Could not tell which tracks the protections? .* keeps? unchanged, so the request is refused\. Name each track to leave alone, for example "keep \S+ unchanged"$/u;
+            /Could not tell which tracks the protections? .* keeps? unchanged, so the request is refused\. Name each track to leave alone, for example "keep <track name> unchanged"$/u;
 
         it.each([
             ['turn the Drums down 3 dB and keep Bass locked yet mute Keys', drums],
@@ -1840,41 +1840,20 @@ describe('an explicit protection naming a reference that binds to nothing refuse
                 {
                     index: 0,
                     name: '<batch>',
-                    reason: `Could not tell which tracks the protection "${clause}" keeps unchanged, so the request is refused. Name each track to leave alone, for example "keep ${drums.name} unchanged"`,
+                    reason: `Could not tell which tracks the protection "${clause}" keeps unchanged, so the request is refused. Name each track to leave alone, for example "keep <track name> unchanged"`,
                 },
             ]);
         });
 
-        it.each([
-            ['the first two tracks share a name', ['Bass', 'Bass', 'Keys'], 'Keys', []],
-            ['every track name is shared', ['Bass', 'Bass', 'Keys', 'Keys'], '<track name>', []],
-            ['the first name ends in punctuation', ['Keys!', 'Bass', 'Drums'], 'Bass', []],
-            ['the first name is a selection phrase', ['it', 'Bass', 'Drums'], 'Bass', []],
-            [
-                'a track is named after the closer word, so no restatement reads and the placeholder shows',
-                ['Unchanged', 'Bass', 'Drums'],
-                '<track name>',
-                [],
-            ],
-            ['a VCA group shares the first name', ['Keys', 'Bass', 'Drums'], 'Bass', ['Keys']],
-        ])('suggests a uniquely named track when %s', (_label, names, example, vcaNames) => {
-            const sharedContext: ProjectContext = {
-                ...projectContext,
-                tracks: names.map((name, index) => createTrack({ id: `track-shared-${index}`, name })),
-                vcaGroups: vcaNames.map((name) => ({
-                    id: `vca-shared-${name}`,
-                    name,
-                    gain: 1,
-                    muted: false,
-                    trackIds: ['track-shared-1'],
-                })),
-            };
+        it('shows the placeholder, never the first project track, when that track is the one the request changes', () => {
+            // Drums is the first project track and the request's own target: suggesting "keep Drums unchanged"
+            // would block the requested cut.
+            expect(projectContext.tracks[0]).toBe(drums);
 
-            // The protection names no track, so a shared name never makes the request itself ambiguous.
             const result = bridge(
-                [gainCall('track-shared-2', { deltaDb: -3 })],
-                'turn track-shared-2 down 3 dB; keep the Overall Level locked',
-                sharedContext
+                [gainCall(drums.id, { deltaDb: -3 })],
+                'turn the Drums down 3 dB; keep Bass locked to the grid',
+                bassSelected
             );
 
             expect(result.actions).toEqual([]);
@@ -1882,7 +1861,7 @@ describe('an explicit protection naming a reference that binds to nothing refuse
                 {
                     index: 0,
                     name: '<batch>',
-                    reason: `Could not tell which tracks the protection "keep the Overall Level locked" keeps unchanged, so the request is refused. Name each track to leave alone, for example "keep ${example} unchanged"`,
+                    reason: 'Could not tell which tracks the protection "keep Bass locked" keeps unchanged, so the request is refused. Name each track to leave alone, for example "keep <track name> unchanged"',
                 },
             ]);
         });
@@ -1899,7 +1878,7 @@ describe('an explicit protection naming a reference that binds to nothing refuse
                 {
                     index: 0,
                     name: '<batch>',
-                    reason: `Could not tell which tracks the protections "keep Drums locked", "keep Keys locked" keep unchanged, so the request is refused. Name each track to leave alone, for example "keep ${drums.name} unchanged"`,
+                    reason: `Could not tell which tracks the protections "keep Drums locked", "keep Keys locked" keep unchanged, so the request is refused. Name each track to leave alone, for example "keep <track name> unchanged"`,
                 },
             ]);
         });

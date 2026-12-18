@@ -346,12 +346,12 @@ function describeUnreadHeldRefusal(clauses: readonly string[]): string {
 }
 
 /**
- * How to restate a protection the app could not read: name each track to leave alone, with `exampleName` as the
- * example. The caller passes `readRemedyExampleName`'s result, a track whose restatement the protection reader accepts
- * as protecting exactly that track; with `undefined` the example shows the placeholder.
+ * How to restate a protection the app could not read: name each track to leave alone. The example shows the form, not a
+ * project track, because no track name is safe to suggest without knowing which tracks the musician means to leave
+ * alone (a named track may be the one the request changes, and following the suggestion would block that change).
  */
-function describeUnreadHeldRemedy(exampleName: string | undefined): string {
-    return `Name each track to leave alone, for example "keep ${exampleName ?? '<track name>'} unchanged"`;
+function describeUnreadHeldRemedy(): string {
+    return 'Name each track to leave alone, for example "keep <track name> unchanged"';
 }
 
 export const unreadHeldClauses = {

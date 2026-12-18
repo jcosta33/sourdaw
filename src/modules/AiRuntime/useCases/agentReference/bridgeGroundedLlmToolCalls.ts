@@ -201,7 +201,6 @@ import { proposalCommandShape } from './proposalCommandShape';
 import { proposalProtection } from './proposalProtection';
 import { LEVEL_CONTROL_WORDS, protectionObjectForms } from './protectionObjectForms';
 import { inertProtectionClauses, readExplicitProtections } from './readExplicitProtections';
-import { readRemedyExampleName } from './readRemedyExampleName';
 import { readStoredCardRemoval } from './readStoredCardRemoval';
 import { readUngroundedReason } from './readUngroundedReason';
 import { unreadHeldClauses } from './readUnreadHeldClauses';
@@ -6851,9 +6850,7 @@ function readUnreadRefinementClarification(
         rejections: [],
         clarification: {
             reason: `${unreadHeldClauses.describeRefusal(unreadHeld)}, so the request needs clarifying`,
-            questions: [
-                `Which tracks should stay unchanged? ${unreadHeldClauses.describeRemedy(readRemedyExampleName(context))}`,
-            ],
+            questions: [`Which tracks should stay unchanged? ${unreadHeldClauses.describeRemedy()}`],
         },
     };
 }
@@ -7350,16 +7347,13 @@ function reachesOutsideWorkflowSubjects(
 }
 
 /** Why a protection cannot be read, an unresolved reference before an unread held clause, or null when it reads. */
-function describeUnreadableProtection(
-    protections: ReturnType<typeof readExplicitProtections>,
-    context: BridgeGroundedLlmToolCallsInput['context']
-): string | null {
+function describeUnreadableProtection(protections: ReturnType<typeof readExplicitProtections>): string | null {
     if (protections.unresolved.length > 0) {
         const references = protections.unresolved.map((reference) => `"${reference}"`).join(', ');
         return `Protection names ${references}, which resolves to no track, clip, device or group, so the request is refused`;
     }
     if (protections.unreadHeldClauses.length > 0) {
-        return `${unreadHeldClauses.describeRefusal(protections.unreadHeldClauses)}, so the request is refused. ${unreadHeldClauses.describeRemedy(readRemedyExampleName(context))}`;
+        return `${unreadHeldClauses.describeRefusal(protections.unreadHeldClauses)}, so the request is refused. ${unreadHeldClauses.describeRemedy()}`;
     }
     return null;
 }
@@ -7389,7 +7383,7 @@ function refuseWhenProtectionIsUnresolved(
         return grounded;
     }
     const protections = readExplicitProtections(input.prompt, context);
-    const unreadable = describeUnreadableProtection(protections, context);
+    const unreadable = describeUnreadableProtection(protections);
     if (unreadable !== null) {
         return refuseProtectedRequest(unreadable);
     }
@@ -7640,7 +7634,7 @@ function bridgeUnrefinedLlmToolCalls(
         let protectedObjects = requestProtections?.facts.protectedUnchanged;
         if (requestProtections === undefined) {
             const trackProtections = readExplicitProtections(prompt, context);
-            const unreadable = describeUnreadableProtection(trackProtections, context);
+            const unreadable = describeUnreadableProtection(trackProtections);
             if (unreadable !== null) {
                 return refuseProtectedRequest(unreadable);
             }
