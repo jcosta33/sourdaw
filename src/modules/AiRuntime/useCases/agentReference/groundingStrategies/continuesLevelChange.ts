@@ -6,7 +6,7 @@ import { escapeRegExp } from './escapeRegExp';
 import { getNamedReferenceSpans } from './getNamedReferenceSpans';
 import { isGenericDeviceIntent } from './isGenericDeviceIntent';
 import { isLevelContinuationClause } from './isLevelContinuationClause';
-import { EFFECT_LEVEL_QUALIFIER_WORDS, LEVEL_CARRIER_VERBS } from './levelClauseWords';
+import { EFFECT_LEVEL_QUALIFIER_WORDS, LEVEL_CARRIER_VERBS, LEVEL_NOUN_PREPOSITIONS } from './levelClauseWords';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { type ActionPromptScope, type PromptClause } from './promptScope';
 
@@ -59,6 +59,10 @@ function readHeadClause(scope: ActionPromptScope): { masked: string; text: strin
 
 const WORD_START = String.raw`(?<![\p{L}\p{N}])`;
 const WORD_END = String.raw`(?![\p{L}\p{N}])`;
+/** The prepositions that hand a figure-first head's level to its track; "75% of Vocals" may be a proportion. */
+const FIGURE_OWNER_PREPOSITIONS = Array.from(LEVEL_NOUN_PREPOSITIONS)
+    .filter((word) => word !== 'of')
+    .join('|');
 const TO_OR_AT_TAIL = /\s+(?:to|at)\s*$/iu;
 const LEVEL_NOUN_TAIL = new RegExp(`${WORD_START}(?:${LEVEL_CONTROL_WORDS.map(escapeRegExp).join('|')})$`, 'iu');
 const THE_TAIL = new RegExp(`${WORD_START}the\\s+$`, 'iu');
@@ -181,13 +185,13 @@ function statesAbsolutePercentLevel(scope: ActionPromptScope, percent: string, c
         return false;
     }
     const figureFirst = new RegExp(
-        String.raw`${percent}\s+on\s+(?:(?:the|a|an)\s+)?(${PROJECT_REFERENCE_MASK_GLYPH}+)\s*$`,
+        String.raw`${percent}\s+(?:${FIGURE_OWNER_PREPOSITIONS})\s+(?:(?:the|a|an)\s+)?(${PROJECT_REFERENCE_MASK_GLYPH}+)(?:\s+track)?\s*$`,
         'iu'
     ).exec(head.masked);
     const [, reference] = figureFirst ?? [];
-    if (reference !== undefined) {
-        const end = head.masked.trimEnd().length;
-        return isWholeTrack(spans, end - reference.length, end);
+    if (figureFirst !== null && reference !== undefined) {
+        const start = figureFirst.index + figureFirst[0].lastIndexOf(reference);
+        return isWholeTrack(spans, start, start + reference.length);
     }
     return namesTrackBeforeFigure(head.masked, percent, figure.index, spans);
 }

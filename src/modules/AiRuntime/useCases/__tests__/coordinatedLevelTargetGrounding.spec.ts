@@ -424,6 +424,9 @@ describe('one level change stated for a coordinated list of named tracks', () =>
         "set Vocals's volume to 75%, Drums to 60%",
         'set Vocals’ volume to 75%, Drums to 60%',
         'set Vocals’s volume to 75%, Drums to 60%',
+        'set the volume to 75% for Vocals, Drums to 60%',
+        'set the volume to 75% on the Vocals track, Drums to 60%',
+        'set the volume to 75% on Vocals track, Drums to 60%',
     ])('refuses a Drums call carrying the figure "%s" gives Vocals', (prompt) => {
         const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.75 })], prompt);
 
@@ -949,6 +952,11 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 'set the Vocals track to 75%, Drums to 60%',
                 // Two figures: the head states a range, not one level.
                 'change Vocals volume from 50% to 75%, Drums to 60%',
+                // "75% of Vocals" can mean a proportion of Vocals' level, and a qualified head ("in the mix")
+                // may state a level of something other than the fader.
+                'set the volume to 75% of Vocals, Drums to 60%',
+                'set Vocals volume to 75% in the mix, Drums to 60%',
+                'set Vocals volume in the mix to 75%, Drums to 60%',
             ])('refuses a continuation after the head "%s"', (prompt) => {
                 const faderProject: ProjectContext = {
                     ...projectContext,
@@ -1052,6 +1060,9 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 "set Vocals's volume to 75%, Drums to 60%",
                 'set Vocals’ volume to 75%, Drums to 60%',
                 'set Vocals’s volume to 75%, Drums to 60%',
+                'set the volume to 75% for Vocals, Drums to 60%',
+                'set the volume to 75% on the Vocals track, Drums to 60%',
+                'set the volume to 75% on Vocals track, Drums to 60%',
             ])('reads "%s" as an absolute head', (prompt) => {
                 const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })], prompt);
 
