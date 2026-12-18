@@ -570,6 +570,35 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
     });
 
+    it('refuses the edit of rack B beside a removal naming a deleted device, since that removal might edit rack B', async () => {
+        await seedSharedIdRacksThenActivateA();
+        const removed = processorOnA(PROCESSOR_ID);
+        const removal: AppAction = {
+            type: 'removeYeastProcessor',
+            payload: { processorId: PROCESSOR_ID, expectedProcessor: removed, expectedIndex: 0, deviceId: DEVICE_A },
+        };
+        const current = trackStore.value;
+        if (!current) {
+            throw new Error('Expected a hydrated track store');
+        }
+        // Rack A's device leaves the project, so the removal's rack resolves to nothing.
+        trackStore.set({ ...current, tracks: current.tracks.filter((track) => track.id !== TRACK_A) });
+        const slotBefore = structuredClone(document.yeast ?? null);
+
+        const result = await executeAppActionBatch([setParamOnB('rate_denom', EDITED_RATE), removal], {
+            source: 'prompt',
+        });
+        flushAutomergeStorageWrites();
+
+        if (result.status !== 'conflicted') {
+            throw new Error(`Expected the batch to be conflicted, got ${result.status}`);
+        }
+        // The edit is the step refused: its rack is judged against a neighbour whose rack is unknown.
+        expect(result.reason).toContain('setYeastProcessorParam');
+        expect(structuredClone(document.yeast ?? null)).toEqual(slotBefore);
+        expect(rateOnB()).toBe(INITIAL_RATE);
+    });
+
     it('undoes and redoes a grouped batch and a coalesced gesture on rack B whole', async () => {
         await seedRackBThenActivateA();
         const rackABefore = structuredClone(readYeastRack(DEVICE_A));
@@ -1465,6 +1494,42 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         // The same action without the recorded redo is a fresh request on the active rack, which accepts it.
         const fresh = { actions: [action], actionIndex: 0 };
         expect(handleSetYeastProcessorParam.validate?.(action, fresh)).toBe(true);
+    });
+
+    it('materializes a device-less redo carrying only a recorded redo without binding it to the active device', async () => {
+        await seedSharedIdRacksThenActivateA();
+        await executeAppAction(setParamOnB('rate_denom', EDITED_RATE));
+        await undo();
+        flushAutomergeStorageWrites();
+        const history = undoHistoryStore.value;
+        const entry = history?.future[0];
+        if (!history || entry?.kind !== 'action') {
+            throw new Error('Expected the undone edit on the redo stack');
+        }
+        // The entry predates edits naming their device, so its redo names none. Command's recorded redo marks the
+        // replay; no entry id rides along, as a replay Command does not issue through `redo()` carries none.
+        const redoAction = legacyParamAction(EDITED_RATE, INITIAL_RATE);
+        undoHistoryStore.set({
+            past: [],
+            future: [{ ...entry, inverseAction: legacyParamAction(INITIAL_RATE, EDITED_RATE), redoAction }],
+        });
+        // Rack B is active and holds the processor at the value the edit expects, so a bound redo would land there.
+        setActiveYeastDevice(DEVICE_B);
+        const materialized: AppAction[] = [];
+
+        await executeAppAction(redoAction, {
+            skipUndo: true,
+            skipMacroRecording: true,
+            observeMaterializedAction: (action) => materialized.push(action),
+        });
+        flushAutomergeStorageWrites();
+
+        // Materialization names no device for it: binding is only for a fresh request, never a recorded redo.
+        const seen = materialized[0];
+        if (seen?.type !== 'setYeastProcessorParam') {
+            throw new Error('Expected the redo to reach materialization');
+        }
+        expect(seen.payload.deviceId).toBeUndefined();
     });
 
     it('refuses a legacy inverse naming no device in a project with two Yeast devices although one rack holds its processor', async () => {
