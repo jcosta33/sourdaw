@@ -10,9 +10,11 @@ import { type ActionPromptScope, type PromptClause } from './promptScope';
 /**
  * Whether a clause stated a level no call answers; once set it stays set for the whole request. It also
  * remembers the pan clause the walk last read: the count of this action's scopes when it was read, so a
- * later clause that opens another of this action's scopes no longer continues that pan.
+ * later clause that opens another of this action's scopes no longer continues that pan. `unreadPercentLevel`
+ * records an unread clause that stated a track's percent level, which withdraws the calls only once a
+ * percent scope opens ("put Keys at 30%; set the volume to 45% on Bass and 60% on Drums").
  */
-export type WithdrawalLatch = { withdrawn: boolean; panScopeCount?: number };
+export type WithdrawalLatch = { withdrawn: boolean; panScopeCount?: number; unreadPercentLevel?: boolean };
 
 /** Whether the text states a figure: any Unicode number character. */
 function statesFigure(maskedText: string): boolean {
@@ -185,12 +187,13 @@ export function latchWithdrawalBeforeUnreadClause(
     if (input.otherActionName !== undefined) {
         input.latch.panScopeCount = input.otherActionName === PAN_ACTION_NAME ? scopes.length : undefined;
     }
+    const vcaGroups = input.context.vcaGroups ?? [];
+    const tracks = [...input.context.tracks, ...vcaGroups];
+    latchUnreadPercentLevel({ ...input, continuesPan, tracks });
     const readScopes = scopes.filter(statesNonDecibelFigure);
     if (input.actionName !== LEVEL_ACTION_NAME || readScopes.length === 0) {
         return;
     }
-    const vcaGroups = input.context.vcaGroups ?? [];
-    const tracks = [...input.context.tracks, ...vcaGroups];
     const tookContinuation = readScopes.some((scope) => scope.continuationStarts !== undefined);
     if (tookContinuation && withdrawsList({ ...input, tracks })) {
         input.latch.withdrawn = true;
@@ -198,6 +201,38 @@ export function latchWithdrawalBeforeUnreadClause(
     }
     if (!tookContinuation && withdrawsLoneHead({ ...input, continuesPan, tracks })) {
         input.latch.withdrawn = true;
+    }
+}
+
+/**
+ * Whether an unread clause states a percent level of a track. A figure no reference owns ("lower the send to
+ * 30%") may be another fader's, so it is no track's level, and a stereo position is never a level.
+ */
+function statesUnreadPercentLevel(input: {
+    clause: PromptClause;
+    continuesPan: boolean;
+    otherActionName: string | undefined;
+    tracks: readonly { id: string; name: string }[];
+}): boolean {
+    return (
+        PERCENT_FIGURE.test(input.clause.masked) && namesTrack(input.clause, input.tracks) && withdrawsLoneHead(input)
+    );
+}
+
+/**
+ * Remembers an unread percent level of a track, whatever scopes were read before it: it may be a fader's, so
+ * it counts once a percent fader scope opens (see `isWithdrawalLatched`).
+ */
+function latchUnreadPercentLevel(input: {
+    actionName: string;
+    clause: PromptClause;
+    continuesPan: boolean;
+    latch: WithdrawalLatch;
+    otherActionName: string | undefined;
+    tracks: readonly { id: string; name: string }[];
+}): void {
+    if (input.actionName === LEVEL_ACTION_NAME && statesUnreadPercentLevel(input)) {
+        input.latch.unreadPercentLevel = true;
     }
 }
 

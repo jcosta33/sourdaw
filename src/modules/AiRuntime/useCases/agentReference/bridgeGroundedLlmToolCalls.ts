@@ -129,6 +129,7 @@ import {
     type PromptDecibelFigure,
     type PromptNumber,
 } from './groundingStrategies/classifyPromptDecibelFigures';
+import { clearWithdrawnScopes } from './groundingStrategies/clearWithdrawnScopes';
 import {
     collectClearSolosRestrictionClauses,
     type ClearSolosRestrictionActionSpan,
@@ -1683,16 +1684,6 @@ function resolveCompiledClauseGroup(input: {
 }
 
 /**
- * Drops every scope once a clause latched a withdrawal, so no call of the action grounds against a scope a
- * later clause opened: the request states a level no call answers, and it is refused whole.
- */
-function clearScopesWhenWithdrawn(scopes: PromptClauseScope[], latch: WithdrawalLatch): void {
-    if (latch.withdrawn) {
-        scopes.length = 0;
-    }
-}
-
-/**
  * Applies one clause of a coordinated level list. A list that grounds nothing (`scope` null) opens no
  * scope, yet it still states a level no call answers, so it latches a withdrawal like any unread clause.
  */
@@ -1979,7 +1970,13 @@ function resolveActionPromptScope({
         }
         takesContinuation = retainsCourtesyLevelContinuation(continuesScope, clause.masked, decibelLevelForms);
     }
-    clearScopesWhenWithdrawn(matchingScopes, withdrawal);
+    clearWithdrawnScopes(matchingScopes, {
+        actionName,
+        context,
+        latch: withdrawal,
+        ranges,
+        sameActionAssertedArguments,
+    });
     const appliesOneScope = appliesOneExplicitScope(compilerExpandedTargets, matchingScopes, actionName);
     const referenceSlotCount = countReferenceSlots(matchingScopes, actionName);
     const compiledGroup =
