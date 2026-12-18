@@ -177,9 +177,10 @@ export function setActiveYeastDevice(deviceId: string | null): void {
  * One device's rack, independent of the active device — the per-instance read
  * the audio scheduling paths use so each rack processes its own processors.
  * Inside an action transaction it includes the racks that transaction has
- * already written through {@link writeYeastRackForDevice}, and never another
- * open transaction's uncommitted writes. Outside every transaction it shows
- * every pending write.
+ * already written through {@link writeYeastRackForDevice}. For a device the
+ * view is not showing it never includes another open transaction's uncommitted
+ * writes; the viewed device reads the store's live value, shared by every
+ * owner, so it can. Outside every transaction it shows every pending write.
  */
 export function readYeastRack(deviceId: string): YeastState {
     return yeastStorageView.readRack(deviceId);

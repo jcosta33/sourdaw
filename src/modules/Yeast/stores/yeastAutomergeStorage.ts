@@ -364,8 +364,10 @@ export type YeastAutomergeStorageView = {
     viewedDeviceId(): string | null;
     /**
      * One device's rack, independent of which device is active, with its newest pending write laid over
-     * it. Inside a transaction that is the transaction's own writes and the unscoped write's, never another
-     * open transaction's; outside every transaction it is every pending write.
+     * it. For a device the view is not showing, inside a transaction that is the transaction's own writes
+     * and the unscoped write's, never another open transaction's; outside every transaction it is every
+     * pending write. The viewed device is the exception: its rack is the store's live value, which every
+     * owner shares, so it can include another open transaction's uncommitted edit.
      */
     readRack(deviceId: string): YeastState;
     /**
@@ -716,9 +718,11 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
     /**
      * The pending rack writes the caller may see, oldest first. A write reaches `decodedRacks` only at
      * commit, and a rollback drops it from its journal. Inside a scoped transaction these are that
-     * transaction's writes and the unscoped write's, so it never authors over another open transaction's
-     * uncommitted edit; outside every transaction (a selection change during an action's `await`) they
-     * are every owner's, which also survives a later write that journals nothing becoming the visible one.
+     * transaction's writes and the unscoped write's, so the journal it lays over a non-viewed device never
+     * carries another open transaction's uncommitted edit (the viewed device's live store value is shared
+     * by every owner and is not filtered here); outside every transaction (a selection change during an
+     * action's `await`) they are every owner's, which also survives a later write that journals nothing
+     * becoming the visible one.
      */
     function pendingRackWrites(): readonly RackWriteIntent[] {
         // The storage orders journals by each owner's latest revision, so one owner's older write can sort
