@@ -83,6 +83,13 @@ export const REACH_OBJECT_WORDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Words that, right after "left" or "right" behind a percent figure, make an idiom of it ("5%
+ * right now", "5% right away"), so the side word names no pan side. Only the percent reader reads
+ * this table.
+ */
+export const PAN_SIDE_IDIOM_WORDS: readonly string[] = ['now', 'away', 'after', 'then', 'here', 'there'];
+
+/**
  * Words that soften or qualify a figure and may stand between a change word and it ("by about
  * 5%", "lower Vocals a good 5%"). Only the percent reader reads this table.
  */

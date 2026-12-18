@@ -4,6 +4,7 @@ import {
     LOUDER_RANGE_VERBS,
     LOUDER_SCOPE_PHRASES,
     LOUDER_SUFFIXES,
+    PAN_SIDE_IDIOM_WORDS,
     PERCENT_CHANGE_WORDS,
     PERCENT_PARTICLE_VERB_PHRASES,
     QUALIFIED_CHANGE_PHRASES,
@@ -24,7 +25,11 @@ const PERCENT_WORD_PATTERN = /^\s*(?:percentage\s+points?|per[\s-]?cent|pct)\b/i
 
 const PAN_SIDE_BEFORE_PATTERN = /\b(?:left|right)\s*$/iu;
 
-const PAN_SIDE_AFTER_PATTERN = /^\s*(?:left|right)\b/iu;
+/** A side word after the figure, unless an idiom word follows it ("5% right now" is no pan). */
+const PAN_SIDE_AFTER_PATTERN = new RegExp(
+    `^\\s*(?:left|right)\\b(?!\\s+(?:${PAN_SIDE_IDIOM_WORDS.join('|')})\\b)`,
+    'iu'
+);
 
 /** Where the figure's percent unit ends, or `null` when it states no percent. */
 function getPercentUnitEnd(maskedScope: string, number: PromptNumber): number | null {
@@ -102,13 +107,22 @@ function isFollowedByComparative(maskedScope: string, unitEnd: number): boolean 
     return !((word === 'more' || word === 'less') && MORE_OR_LESS_PATTERN.test(afterWord));
 }
 
+/** A typographic apostrophe reads as the straight one. */
+const SMART_APOSTROPHE_PATTERN = /[\u2018\u2019]/gu;
+
+/** The abbreviation "approx." is the hedge `approx`; its full stop is part of the word. */
+const APPROX_ABBREVIATION_PATTERN = /\bapprox\./gu;
+
 /**
  * The words and punctuation marks before the figure, lowercase, each masked reference standing as
  * one word. A punctuation mark is a token of its own.
  */
 function readTokensBefore(maskedScope: string, number: PromptNumber): string[] {
-    const preceding = maskedScope.slice(0, number.index).replaceAll(MASK_RUN_PATTERN, ` ${REFERENCE_WORD} `);
-    return preceding.toLowerCase().match(TOKEN_PATTERN) ?? [];
+    const preceding = maskedScope
+        .slice(0, number.index)
+        .replaceAll(MASK_RUN_PATTERN, ` ${REFERENCE_WORD} `)
+        .replaceAll(SMART_APOSTROPHE_PATTERN, "'");
+    return preceding.toLowerCase().replaceAll(APPROX_ABBREVIATION_PATTERN, 'approx').match(TOKEN_PATTERN) ?? [];
 }
 
 /**

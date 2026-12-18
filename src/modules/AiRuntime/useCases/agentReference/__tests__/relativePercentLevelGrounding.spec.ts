@@ -126,6 +126,12 @@ describe('a relative percent level request', () => {
         ['lower Vocals now 5%', 'track-vocals', 0.05, '5%'],
         ['lower Vocals down 20% to 60%', 'track-vocals', 0.6, '20%'],
         ['turn Vocals down near the top by 5%', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals by 5% right now', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals by 5% right away', 'track-vocals', 0.05, '5%'],
+        ['turn Vocals down 5% right now', 'track-vocals', 0.05, '5%'],
+        ['raise Pad by 5% right now', 'track-pad', 0.05, '5%'],
+        ['lower Vocals’s volume 5%', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals’ volume 12%', 'track-vocals', 0.12, '12%'],
     ])('refuses "%s" grounded as the absolute level the figure names', (prompt, trackId, gain, raw) => {
         const result = bridge(setTrackGain(trackId, gain), prompt);
 
@@ -179,6 +185,45 @@ describe('a relative percent level request', () => {
         expect(result.actions).toEqual([]);
         expect(result.rejections).toEqual([{ index: 0, name: 'addSend', reason: refusalReason('level', '10%') }]);
     });
+});
+
+/**
+ * A pan figure names a side, never a level. These pin the outcomes the reader gave before the
+ * "right now" idiom table: a pan call grounds where the request words a pan, and a linear-level
+ * call is never grounded from a pan figure.
+ */
+describe('a percent pan request', () => {
+    const NOT_GROUNDED = 'Provider action is not grounded in the user request';
+
+    it.each([
+        ['pan Vocals right 20%', 20],
+        ['pan Vocals 20% left', -20],
+    ])('grounds the pan call for "%s"', (prompt, pan) => {
+        const result = bridge([{ name: 'setTrackPan', arguments: { trackId: 'track-vocals', pan } }], prompt);
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([{ type: 'setTrackPan', payload: { trackId: 'track-vocals', pan } }]);
+    });
+
+    it('leaves a pan call without a pan verb ungrounded, as it was', () => {
+        const result = bridge(
+            [{ name: 'setTrackPan', arguments: { trackId: 'track-vocals', pan: 20 } }],
+            'move Vocals right 20%'
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'setTrackPan', reason: NOT_GROUNDED }]);
+    });
+
+    it.each([['pan Vocals right 20%'], ['pan Vocals 20% left'], ['move Vocals right 20%']])(
+        'never grounds a linear level from "%s"',
+        (prompt) => {
+            const result = bridge(setTrackGain('track-vocals', 0.2), prompt);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([{ index: 0, name: 'setTrackGain', reason: NOT_GROUNDED }]);
+        }
+    );
 });
 
 describe('level requests the relative percent refusal leaves alone', () => {
