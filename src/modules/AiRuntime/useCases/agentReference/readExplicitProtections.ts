@@ -353,11 +353,6 @@ function readingSignature(state: SlotMemberState): string {
     ].join(',');
 }
 
-/** Whether a project reference that is no track states itself inside the member. */
-function statesNonTrackReference(reading: SlotReading, range: Range): boolean {
-    return reading.nonTrackReferences.some((reference) => reference.start >= range.start && reference.end <= range.end);
-}
-
 /** What one member leaves for the held closers: the closer it shed, and whether its list leaves a named member unread. */
 function recordMemberClosers(input: {
     state: SlotMemberState;
@@ -371,7 +366,7 @@ function recordMemberClosers(input: {
     const { state, masked, range, readSomething, parked } = input;
     const { reading } = state;
     // A closer a member shed counts as read only when that member read something.
-    reading.lastMemberRead = readSomething || statesNonTrackReference(reading, range);
+    reading.lastMemberRead = readSomething;
     if (reading.lastMemberRead) {
         reading.strippedClosers.push(range.stripped);
     }

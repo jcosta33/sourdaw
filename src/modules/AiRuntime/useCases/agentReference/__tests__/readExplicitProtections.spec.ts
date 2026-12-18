@@ -2083,11 +2083,14 @@ describe('readExplicitProtections', () => {
             }
         );
 
-        it('refuses a held word after a trim form that names a track control rather than an instruction', () => {
-            const read = readExplicitProtections('keep the Bass trimmed locked to the grid', context);
+        it.each(['keep it loud and trimming the energy locked', 'keep it loud and trimmed the energy locked'])(
+            'refuses a held word after a trim form, which may name a control and so opens no instruction, in "%s"',
+            (prompt) => {
+                const read = readExplicitProtections(prompt, context);
 
-            expect(read.unreadHeldClauses).toEqual(['keep the Bass trimmed locked']);
-        });
+                expect(read.unreadHeldClauses).toEqual([prompt]);
+            }
+        );
 
         it('refuses one clause once when the same held clause stands in two sentences', () => {
             const read = readExplicitProtections('keep the loud Keys locked. keep the loud Keys locked', context);

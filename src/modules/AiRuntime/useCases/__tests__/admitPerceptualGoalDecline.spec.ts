@@ -71,7 +71,7 @@ describe('admitPerceptualGoalDecline', () => {
     it('admits the clarification when a held word the reader could not read stands in the request', () => {
         const admission = admitPerceptualGoalDecline({
             decline,
-            prompt: 'make the Bass warmer but keep Keys at the fixed level',
+            prompt: 'make the Bass warmer but keep the Overall Level locked',
             context,
             unresolvedExplicitReferences: [],
         });
