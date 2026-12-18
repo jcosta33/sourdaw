@@ -1,0 +1,123 @@
+---
+name: listening-tests
+description: >-
+    Judge what Sourdaw renders and plays by capturing audio, measuring it and reading spectrogram
+    images against declared acoustic expectations. ALWAYS apply when you author or run a listening
+    scenario, run `pnpm listen` or `pnpm listen:run`, judge playback, loop seams, export or mixdown
+    output by its audio, or report an audible defect — even if the prompt only says "check how it
+    sounds". Skip DSP unit tests (test-design), offline render code (native-audio-engine,
+    web-audio-engine), UI-only inspection (playwright-ui-bridge) and anything that needs taste.
+---
+
+## Purpose
+
+Agents cannot hear. They capture what the product renders (offline mixdown export) and plays (live loopback through BlackHole 2ch), turn the audio into measurements and spectrogram PNGs, look at the PNGs with the Read tool and judge against acoustic expectations declared in a scenario. The checks are properties and nulls against fresh renders. No golden audio is committed, and no audio at all is committed: captures live in the artifact workspace.
+
+Two commands: `pnpm listen` analyzes one WAV. `pnpm listen:run` drives the app, captures and then analyzes every capture through the same code path as `pnpm listen`.
+
+## Host prerequisites
+
+- macOS with BlackHole 2ch and `SwitchAudioSource` installed.
+- The lane's unpackaged app built. The runner never builds and refuses, naming the missing output, when the renderer bundle, Electron main, preload or native addon is absent. Build in the lane with these guarded commands, in order:
+
+```bash
+pnpm guard --profile focused --show-output -- pnpm exec install-electron
+pnpm guard --profile focused --show-output -- pnpm exec vite build --sourcemap false
+pnpm guard --profile focused --show-output -- pnpm exec tsc -p electron/tsconfig.build.json
+pnpm guard --profile focused --show-output -- node scripts/buildElectronPreload.ts
+pnpm guard --profile focused --show-output -- node scripts/buildNativeAddon.ts
+```
+
+These are the `desktop:build` steps minus packaging. `BUILD_COMMANDS` in `scripts/listening/runner/buildInputs.ts` is the source if they drift.
+
+## Capture
+
+```bash
+pnpm listen:run <scenario.json...> --out <dir outside the checkout>
+```
+
+`--out` must be outside the git checkout; use the artifact workspace `/Volumes/Development/.agents/artifacts/sourdaw/listening/`. Scenarios run one after another. Each run writes `<out>/<scenario id>/<UTC timestamp>/` holding:
+
+- `run.json`: the record. It has the lane HEAD, build input mtimes, every step with timing, device snapshots before, during and after, registry verification, engine observation per capture, the Play press time and each analysis.
+- `captures/<id>.wav`: export captures (stereo, float or 24-bit) and loopback captures (mono).
+- `analysis/<id>/`: `report.json`, `report.md`, `spectrogram.png` and, for a null, `difference-spectrogram.png`.
+- `summary.md`: the verdict per expectation. Start here, then Read the PNGs.
+
+Exit codes: 0 every applicable expectation passed, 1 an expectation failed or none was applicable, 2 a harness or setup failure (also a changed real app-data location, a failed output restore or a broken analysis).
+
+## Analysis
+
+```bash
+pnpm listen <wav> --out <dir> [--reference <wav> --reference-capture <id>] [--scenario <file> --capture <id>] [--title <text>]
+```
+
+`--scenario` and `--capture` come together and evaluate that capture's expectations. `--reference` adds a null and a difference image. Exit codes: 0 success, 1 failed expectations, 2 usage or input error. Output goes under `--out`, outside the checkout. Use it to re-judge an existing capture without relaunching the app.
+
+What the report measures:
+
+- Loudness: integrated, momentary and short-term LUFS, true peak (dBTP) and sample peak (dBFS).
+- `clipping`: runs of full-scale samples. `dcOffsetDbfs`: constant offset.
+- `clicks`: impulses and steps found on the second difference. Sharp musical transients also trigger it.
+- `discontinuities`: abrupt jumps in the waveform itself, as at a bad seam or edit.
+- `silenceGaps`: digital silence inside the program that is long enough to hear as a dropout, plus lead-in and tail silence.
+- `stereo`: correlation overall and per window. Absent for mono captures.
+- `noiseFloorDbfs`, `tailSeconds` (how long the sound decays), `onsets` (detected attack times for grid checks).
+- `comparison`: residual in dB after aligning the capture to its reference, plain and gain-matched, with the worst window.
+
+## Scenario format
+
+JSON with `"schema": "sourdaw.listening-scenario/v1"`, `id`, `description`, `fixture`, `steps` and `expectations`. The types in `scripts/listening/scenarioTypes.ts` are the contract. `scripts/listening/scenarios/` holds working examples; copy one rather than writing from memory.
+
+- `fixture`: `{ "kind": "template", "template": "<demo template id>" }` opens a built-in demo in the isolated app.
+- `engine`: declared sample rate and buffer size. The runner refuses a scenario that sets it; leave it out.
+- `steps`, in order: `setLoop {startBar,endBar}`, `loopOff`, `seek {bar}`, `play`, `stop`, `wait {seconds}`, and `capture {id, capture}`. A capture is `{kind:"export", range:"song"|"loop"}` (mixdown WAV through the real export dialog) or `{kind:"loopback", seconds, fromBar?}` (live, through BlackHole, starting slightly before Play).
+- `expectations`, each `{id, capture, kind, ...}`:
+    - `threshold`: a report metric with `min` and/or `max` (for example `integratedLufs`, `truePeakDbtp`, `tailSeconds`, `onsets.count`, `durationSeconds`).
+    - `absent`: no `clicks`, `discontinuities`, `silenceGaps` or `clipping`, in the whole capture, in `withinSeconds`, or in `aroundSeam {periodBeats,bpm,index,halfWidthSeconds}`. The seam sits `index * periodBeats * 60 / bpm` seconds after the Play press recorded in `run.json`.
+    - `null`: this capture against another capture (`reference`) with `maxResidualDb`, optional `gainMatched` and `alignMaxMs`.
+    - `periodic`: successive periods of one capture null against each other within `maxResidualDb`, optionally after `skipSeconds`.
+
+Bar convention: bars are 1-based, `endBar` is exclusive, and bar-to-beat mapping assumes a constant tempo in 4/4. A fixture with tempo or meter changes cannot use bar steps.
+
+Extension rule: additive kinds (new steps, captures, fixtures, metrics, per-capture settings) keep v1. A change that alters or removes the meaning of an existing field bumps the schema string.
+
+## Isolation and safety invariants
+
+The runner has to leave the owner's machine and projects untouched.
+
+- The app runs with `SOURDAW_DESKTOP_RUNTIME_SCOPE_ROOT` pointing at a fresh scope under the run directory on the SSD. Before and after, the runner snapshots the real application-data locations and the plugin registry hash. Any difference fails the run with exit 2. An earlier live check overwrote a real project; this is why.
+- The only test seam is a main-process stub of the native save dialog that routes the export to the run directory. There is no product hook, flag or test-only code path in the app.
+- The default output is switched to BlackHole for the whole session and verified before every Play. A 250 ms watchdog presses Stop at once if it changes. The original output is restored in `finally` and in SIGINT, SIGTERM and uncaught-error handlers, and the restore is read back.
+- Nothing audible, ever. If playback might reach speakers, stop.
+- Never answer an OS permission dialog (such as microphone access) for the user. The runner reports it; the owner answers and reruns.
+- `--out` must resolve outside the checkout. Captures are never committed.
+
+## Serialization
+
+A live capture records all system output, so only one live run may exist host-wide. The runner enforces it with the lock file `/Volumes/Development/.agents/artifacts/sourdaw/listening/.live-capture.lock`, which names the holder pid, scenario and start time. While a run is live, do no other audible work on the host (no other player, no other lane's app with sound). A lock whose pid is gone is stale: the next run reports it and takes over. A lock that is not valid JSON is refused; inspect it and remove it by hand. Never delete a lock whose holder is alive.
+
+## Expectation rules that prevent false positives
+
+- Cross-engine nulls: a live-vs-export null is meaningful only when both run the native engine. The runner samples the status-bar engine title during each live capture and records it per capture in `run.json`. A null whose live capture was not native is reported as not-applicable, neither pass nor fail. On today's demos live playback is Web Audio whenever a strip device lacks a native body. If every expectation is not applicable the run exits 1, since nothing was proved.
+- Seams and free-running content: consecutive loop passes, and live takes of content with free-running LFOs, tremolo, delay or reverb tails across the seam, or grain and random devices, are not expected to null. Test seams with `absent` for `discontinuities` and `silenceGaps` using `aroundSeam`. Use `periodic` or deep nulls (for example below -80 dB) only on deterministic, stateless fixtures.
+- Export determinism: render the same range twice and null the second against the first. The pilot measured about -112 dB, so a deep bound is appropriate here. Offline export has no timing noise.
+- Click counts: the click detector also flags sharp musical transients. Prefer `discontinuities` and seam-scoped `absent` checks over whole-song click counts.
+- Mono loopback: live captures are mono because the receive worklet averages channels. Stereo metrics are unavailable live, and nulls downmix the reference to its channel mean before comparing.
+- Truncated event lists: a seam-scoped `absent` fails if the report's event list was capped and showed nothing in range, because absence is then unproven. Narrow the scenario or fix the cause instead of widening the window.
+
+## Defect or owner audition
+
+Report as a defect, with evidence, only what a measurement shows: dropouts or silence gaps during playback, discontinuities at seams or edits, clipping or true-peak overs that the source does not have, export nondeterminism, a failing null between same-engine renders, a missing tail, DC offset, onsets off the grid.
+
+A defect report names the scenario id, capture id, timestamp, the analyzer message, the spectrogram path and the `run.json` path. Say what you measured and what you did not. Product defects are reported, never fixed inside a listening-test PR; file or update an issue per the root rules.
+
+Anything without a measurable property needs the owner's ears: tone, balance, musical taste, subjective quality, sound-design intent. Flag it as "owner audition" with the capture path. Do not call it a defect and do not pass it silently.
+
+Judging the spectrogram is part of the job: Read `spectrogram.png` (and the difference image for nulls) and say what you see, for example a vertical line at a seam, a hole in the band, or a smeared tail. Treat the image as corroboration of the numbers, not a replacement.
+
+## Limits
+
+- The runner drives the unpackaged lane build through Playwright's Electron API, not the packaged app. That leaves unverified the packaged app's fused runtime, packaged asset paths, code signing and entitlements, microphone permission as a packaged app, and the packaged native addon.
+- Live capture timing is relative: capture starts slightly before Play, and `playPressedAtSeconds` is an upper bound.
+- Live runs cannot be collected by CI. PR CI runs only the small pure specs for the analyzer and runner helpers.
+- Thresholds in committed scenarios are pilot bounds, not acceptance truth. Tighten them from measurements, and say so in the scenario description.

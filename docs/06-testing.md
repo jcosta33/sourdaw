@@ -711,6 +711,15 @@ binaries and fails if the render cannot use the native engine. It copies the thr
 the artifact directory. Auto-detect displays the plugin's reported tail, and the dialog's two-second
 minimum determines the Auto WAV length for this fixture.
 
+### Listening tests
+
+Agents judge rendered and played audio through measurements and spectrogram images, not by ear. Capture
+with `pnpm listen:run <scenario.json...> --out <dir outside the checkout>` (macOS, BlackHole 2ch, an
+unpackaged lane build; one live run at a time host-wide). Analyze a WAV with
+`pnpm listen <wav> --out <dir>`. The [listening-tests skill](../.agents/skills/listening-tests/SKILL.md)
+holds the scenario format, safety invariants, expectation rules and the defect-versus-owner-audition line.
+Live runs are not CI-collectable.
+
 ### Hosted browser quantum measurements
 
 Changes to the browser quantum harness, its measured DSP closure, or the committed WASM it loads trigger
