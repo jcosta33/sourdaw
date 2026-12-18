@@ -49,6 +49,8 @@ describe('findRelativePercentFigure', () => {
         [`lower ${TRACK} down 20% to 60%`, '20%'],
         [`lower ${TRACK} by 20% to 60%`, '20%'],
         [`raise ${TRACK} by 5 to 10%`, '10%'],
+        [`lower ${TRACK} 3 to 5%`, '5%'],
+        [`raise ${TRACK} 10 to 15%`, '15%'],
     ])('reads "%s" as a change of %s, a narrow word reaching before the landing', (scope, raw) => {
         expect(findRelativePercentFigure(scope)?.raw).toBe(raw);
     });

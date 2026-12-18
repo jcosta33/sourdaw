@@ -147,6 +147,13 @@ describe('a relative percent level request', () => {
         ['lower Vocals by 20% to 60%', 'track-vocals', 0.2, '20%'],
         ['raise Pad by 5 to 10%', 'track-pad', 0.1, '10%'],
         ['lower Vocals by 5% (to 10%)', 'track-vocals', 0.1, '5%'],
+        ['lower Vocals 3 to 5%', 'track-vocals', 0.05, '5%'],
+        ['turn down Vocals 3 to 5%', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals about 3 to 5%', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals 3 up to 5%', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals 5 to 10 percent', 'track-vocals', 0.1, '10'],
+        ['Vocals volume lowered 3 to 5%', 'track-vocals', 0.05, '5%'],
+        ['raise Pad 10 to 15%', 'track-pad', 0.15, '15%'],
     ])('refuses "%s" grounded as the absolute level the figure names', (prompt, trackId, gain, raw) => {
         const result = bridge(setTrackGain(trackId, gain), prompt);
 

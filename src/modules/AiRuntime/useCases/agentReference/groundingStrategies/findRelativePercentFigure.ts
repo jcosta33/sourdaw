@@ -192,16 +192,30 @@ function isGovernedByChangeWord(maskedScope: string, number: PromptNumber): bool
 }
 
 /**
- * Whether the figure ends a range a narrow word opens: "by 3 to 5%", "by 5% to 10%" and "by 5 up
- * to 10%" state a change from the first figure to the last, so the last is part of the change.
+ * Whether a figure opens a range: a narrow change word reaches it with or without a percent unit
+ * ("by 3 to 5%", "by 5% to 10%"), and any change word reaches it without one ("lower Vocals 3 to
+ * 5%"). A wide-governed figure with a percent unit is where a move starts ("80% to 60%") and
+ * opens none.
+ */
+function opensRange(maskedScope: string, figure: PromptNumber, unitEnd: number | null): boolean {
+    const reach = readGoverningReach(maskedScope, figure);
+    return reach === 'narrow' || (reach === 'wide' && unitEnd === null);
+}
+
+/**
+ * Whether the figure ends a range: "by 3 to 5%", "by 5% to 10%", "by 5 up to 10%" and "lower
+ * Vocals 3 to 5%" state a change from the first figure to the last, so the last is part of it.
  */
 function isRangeEnd(maskedScope: string, number: PromptNumber): boolean {
     const previous = findPromptNumbers(maskedScope).findLast((candidate) => candidate.end <= number.index);
-    if (previous === undefined || readGoverningReach(maskedScope, previous) !== 'narrow') {
+    if (previous === undefined) {
         return false;
     }
-    const previousEnd = getPercentUnitEnd(maskedScope, previous) ?? previous.end;
-    return RANGE_JOIN_PATTERN.test(maskedScope.slice(previousEnd, number.index));
+    const previousUnitEnd = getPercentUnitEnd(maskedScope, previous);
+    if (!opensRange(maskedScope, previous, previousUnitEnd)) {
+        return false;
+    }
+    return RANGE_JOIN_PATTERN.test(maskedScope.slice(previousUnitEnd ?? previous.end, number.index));
 }
 
 function statesChange(maskedScope: string, number: PromptNumber, unitEnd: number): boolean {
