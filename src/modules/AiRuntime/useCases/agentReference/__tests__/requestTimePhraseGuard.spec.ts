@@ -788,6 +788,15 @@ describe('time phrases a command consumes, and object names holding a time word'
         [`${REMOVE} once you can`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
         [`Once we're done here, ${REMOVE}`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
         [
+            'Once that is done, add a time signature change to 3/4 at bar 9',
+            'addTimeSignatureChange',
+            { range: BAR_NINE, numerator: 3, denominator: 4 },
+            { type: 'addTimeSignatureChange', payload: { beat: 32, numerator: 3, denominator: 4 } },
+        ],
+        [`${REMOVE} once it is saved`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
+        [`${REMOVE} once the take is in`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
+        [`Once everything is recorded, ${REMOVE}`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
+        [
             'remove the time signature change in Verse 2',
             REMOVAL,
             { range: { section: 'Verse 2' } },
