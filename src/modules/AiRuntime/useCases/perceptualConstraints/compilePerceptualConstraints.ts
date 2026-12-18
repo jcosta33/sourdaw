@@ -29,6 +29,7 @@ import {
     MASK_GLYPH,
     MIX_PRONOUNS,
     MOVE_JOIN,
+    MOVE_LEAD_VERB,
     NEGATION,
     NO,
     NOT_PERMITTED,
@@ -401,13 +402,13 @@ const KEPT_MOVE_CONTINUATION = new RegExp(
  * nothing itself, but opens the chain a measured move may continue ("… and the drums from getting louder").
  */
 const KEPT_UNMEASURED_MOVE = new RegExp(
-    String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}${STRESSED}\s+${DIRECTION_LEAD}(?<lead>${UNMEASURED_RUN}${UNMEASURED_COMPARATIVE})(?=${CLAUSE_STOP}|${LIST_JOIN})`,
+    String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}${STRESSED}\s+(?=${MOVE_LEAD_VERB}\s)${DIRECTION_LEAD}(?<lead>${UNMEASURED_RUN}${UNMEASURED_COMPARATIVE})(?=${CLAUSE_STOP}|${LIST_JOIN})`,
     'dgiu'
 );
 
 /** A later move of unmeasured words alone under the same keep: "and the drums from getting dimmer". */
 const KEPT_UNMEASURED_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?:${OBJECT_LIST}\s+)?${FROM}${STRESSED}\s+${DIRECTION_LEAD}(?<lead>${UNMEASURED_RUN}${UNMEASURED_COMPARATIVE})(?=${CLAUSE_STOP}|${LIST_JOIN})`,
+    String.raw`${LIST_JOIN}(?:${OBJECT_LIST}\s+)?${FROM}${STRESSED}\s+(?=${MOVE_LEAD_VERB}\s)${DIRECTION_LEAD}(?<lead>${UNMEASURED_RUN}${UNMEASURED_COMPARATIVE})(?=${CLAUSE_STOP}|${LIST_JOIN})`,
     'dyiu'
 );
 

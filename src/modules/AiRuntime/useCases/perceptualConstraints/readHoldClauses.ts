@@ -157,9 +157,11 @@ const MEASURED_DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${DIRECTION_LIST}$
  */
 const DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${OPENING_MOVES}${DIRECTION_CLAUSE_END}`;
 /**
- * The direction clause straight after a subject's own negation ("the vocal mustn't get louder"). No
- * causing verb stands before it, so a bare "-er" word right after the negation is a verb or noun
- * ("the drums don't matter"), never a move: an unmeasured move opens only through its lead verb.
+ * The direction clause straight after a modal's or a purpose's negation ("the vocal mustn't get louder").
+ * No causing verb stands before it, so a bare "-er" word right after the negation is a verb or noun
+ * ("the drums don't matter"), never a move: an unmeasured move opens only through its lead verb. After
+ * "make sure" a copula is the move's own verb ("isn't punchier"), so those patterns keep the plain
+ * direction clause.
  */
 const SUBJECT_DIRECTION_CLAUSE = String.raw`(?=${MOVE_LEAD_VERB}\s|(?:${ANY}\s+)?(?!${UNMEASURED_COMPARATIVE}))${DIRECTION_CLAUSE}`;
 /** The direction clause a later object continues with: any mix of moves holding at least one measured move. */
@@ -178,7 +180,7 @@ const DIRECTION_CONTINUATION = new RegExp(
  * drums don't get punchier".
  */
 const RESTATED_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}\s+${ASSURED_NEGATION}\s+${SUBJECT_DIRECTION_CLAUSE}`,
+    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}\s+${ASSURED_NEGATION}\s+${DIRECTION_CLAUSE}`,
     'dyiu'
 );
 /** A later object that restates a modal negation: "the vocal mustn't get louder and the drums mustn't get punchier". */
@@ -323,11 +325,11 @@ const HOLD_PATTERNS: readonly HoldPattern[] = [
     ),
     // "make sure the vocal isn't any louder": after "make sure" a copula negation asks for a bound
     holdPattern(
-        String.raw`\b${ASSURING_LEAD}\s+${OBJECT_LIST}\s+(?!${ABILITY_LIMIT_AHEAD})${ASSURED_NEGATION}\s+${SUBJECT_DIRECTION_CLAUSE}`,
+        String.raw`\b${ASSURING_LEAD}\s+${OBJECT_LIST}\s+(?!${ABILITY_LIMIT_AHEAD})${ASSURED_NEGATION}\s+${DIRECTION_CLAUSE}`,
         ASSURED_CONTINUATIONS
     ),
     holdPattern(
-        String.raw`\b${ASSURING_LEAD}\s+${OBJECT_LIST}\s+${ABILITY_LIMIT_AHEAD}${ASSURED_NEGATION}\s+${SUBJECT_DIRECTION_CLAUSE}`,
+        String.raw`\b${ASSURING_LEAD}\s+${OBJECT_LIST}\s+${ABILITY_LIMIT_AHEAD}${ASSURED_NEGATION}\s+${DIRECTION_CLAUSE}`,
         ASSURED_CONTINUATIONS
     ),
     // "without the mix getting louder", "without the drums really getting louder": "without" may name the

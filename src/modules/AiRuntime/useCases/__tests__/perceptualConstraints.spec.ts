@@ -5253,11 +5253,53 @@ describe('bounding measured members after unmeasured ones and reading restated p
             [measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal'))],
             [],
         ],
-        // after "make sure" too, where main recorded "differ" unsupported
+    ])('reads "%s"', readsAs);
+
+    // after "make sure" the copula is the move's own verb, so the clause reads as main reads it
+    it.each<ReadingRow>([
         [
             "make sure the vocal doesn't get louder and the drums don't differ",
-            [measured('loudness-not-raised-v1', "make sure the vocal doesn't get louder", onTracks('vocal'))],
-            [],
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "make sure the vocal doesn't get louder and the drums don't differ",
+                    onTracks('vocal')
+                ),
+            ],
+            [unread("make sure the vocal doesn't get louder and the drums don't differ", unmeasured('differ'))],
+        ],
+        [
+            "make sure the vocal isn't punchier and the drums aren't louder",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "make sure the vocal isn't punchier and the drums aren't louder",
+                    onTracks('drums')
+                ),
+            ],
+            [unread("make sure the vocal isn't punchier and the drums aren't louder", unmeasured('punchier'))],
+        ],
+        [
+            "make sure the vocal doesn't matter and the drums don't get louder",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "make sure the vocal doesn't matter and the drums don't get louder",
+                    onTracks('drums')
+                ),
+            ],
+            [unread("make sure the vocal doesn't matter and the drums don't get louder", unmeasured('matter'))],
+        ],
+        [
+            "make sure the vocal isn't harsher and the drums aren't any louder",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "make sure the vocal isn't harsher and the drums aren't any louder",
+                    onTracks('drums')
+                ),
+            ],
+            [unread("make sure the vocal isn't harsher and the drums aren't any louder", unmeasured('harsher'))],
         ],
     ])('reads "%s"', readsAs);
 
@@ -5632,6 +5674,17 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ],
         ['keep the vocal from getting harsher', [], []],
         ['keep the intro from getting longer', [], []],
+        // a kept unmeasured move opens only through its lead verb
+        [
+            'keep the vocal from getting louder and the drums from matter',
+            louderOn('keep the vocal from getting louder', 'vocal'),
+            [],
+        ],
+        [
+            'keep the vocal from getting louder and the drums from either',
+            louderOn('keep the vocal from getting louder', 'vocal'),
+            [],
+        ],
     ])('reads "%s"', readsAs);
 
     // G1: a later object's own measured move is bounded beside an ability's limit on an unmeasured one
