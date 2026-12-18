@@ -4,8 +4,12 @@ import { blankRanges } from '../blankRanges';
 import { bindDecibelFiguresToReferences, type PromptReferenceSpan } from './bindDecibelFiguresToReferences';
 import { findPromptNumbers } from './findPromptNumbers';
 import { type AnchorTargetRules, getAnchorReferences } from './getAnchorReferences';
+import { PROMPT_CLAUSE_CONNECTOR_SOURCE } from './getPromptClauses';
 import { isFigureFirstPercentMember } from './isFigureFirstPercentMember';
 import { type ActionPromptScope } from './promptScope';
+
+/** The separators, and the connector word the clause splitter cuts at, that end a clause's text. */
+const TRAILING_SEPARATORS = new RegExp(String.raw`(?:[\s,;]+${PROMPT_CLAUSE_CONNECTOR_SOURCE})?[\s,;]*$`, 'iu');
 
 /**
  * The figures a scope gives the call's own track. In a scope that took in continuation clauses each
@@ -50,10 +54,11 @@ function readsAsFigureFirstClause(
     clause: { start: number; end: number },
     context: ProjectContext
 ): boolean {
-    // The clause runs from its own start to the next one's, so it carries the separators around it.
+    // The clause runs from its own start to the next one's, so it carries the separators and the connector
+    // word ("and", "then") that cut the next clause off around it.
     const text = actionScope.text.slice(clause.start, clause.end);
     const leading = /^[\s,;]*/u.exec(text)?.[0].length ?? 0;
-    const trailing = /[\s,;]*$/u.exec(text)?.[0].length ?? 0;
+    const trailing = TRAILING_SEPARATORS.exec(text)?.[0].length ?? 0;
     const start = clause.start + leading;
     const end = clause.end - trailing;
     return isFigureFirstPercentMember(

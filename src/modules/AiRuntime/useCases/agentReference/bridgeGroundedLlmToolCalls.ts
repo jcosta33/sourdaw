@@ -175,6 +175,7 @@ import { type ActionPromptScope, type PromptClause } from './groundingStrategies
 import { readsAsLevelClause } from './groundingStrategies/readsAsLevelClause';
 import { readSourceSetLiftShape } from './groundingStrategies/readSourceSetLiftShape';
 import { readsPurePercentList } from './groundingStrategies/readsPurePercentList';
+import { refusesPurePercentList } from './groundingStrategies/refusesPurePercentList';
 import { readStatedRangeBeats } from './groundingStrategies/readStatedRangeBeats';
 import { readVcaLevelReferenceSlot } from './groundingStrategies/readVcaLevelReferenceSlot';
 import { REASON_OPENER_WORDS } from './groundingStrategies/reasonOpenerWords';
@@ -1762,7 +1763,8 @@ function resolveActionPromptScope({
     const proposedNames = getProposedCreationNames(actionName, sameActionAssertedArguments);
     const decibelLevelForms = catalog.find((entry) => entry.actionType === actionName)?.decibelLevelForms ?? [];
     const clauses = splitAttachedSourceClauses(getPromptClauses(prompt, maskedPrompt), catalog);
-    const inPurePercentList = readsPurePercentList(actionName, clauses, context);
+    const purePercentList = readsPurePercentList(actionName, clauses, context);
+    const inPurePercentList = purePercentList !== null;
     const coordinatedLevelLists = getCoordinatedLevelLists({
         actionName,
         catalog,
@@ -1885,6 +1887,18 @@ function resolveActionPromptScope({
         takesContinuation = retainsCourtesyLevelContinuation(continuesScope, clause.masked, decibelLevelForms);
     }
     const referenceSlotCount = matchingScopes.reduce((count, scope) => count + (scope.referenceSlots ?? 1), 0);
+    if (
+        refusesPurePercentList({
+            calls: sameActionAssertedArguments,
+            context,
+            percents: purePercentList,
+            referenceSlotCount,
+            scopes: matchingScopes,
+            targetRules: groundingRules.targetRules,
+        })
+    ) {
+        return null;
+    }
     const appliesOneExplicitScopeToCompilerExpansion = appliesOneScopeToCompilerExpansion({
         callCount: sameActionCallCount,
         compilerExpandedTargets,

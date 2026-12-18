@@ -30,22 +30,33 @@ function readNamedTrackId(clause: PromptClause, pattern: RegExp, context: Projec
     const start = match.index + match[0].indexOf(reference);
     const spans = getNamedReferenceSpans(clause.text, context.tracks);
     const span = spans.find((candidate) => candidate.start === start && candidate.end === start + reference.length);
-    return spans.length === 1 && span !== undefined ? span.id : null;
+    if (spans.length !== 1 || span === undefined) {
+        return null;
+    }
+    // The master's level is its own fader, never a track a percent list counts.
+    return context.tracks.find((track) => track.id === span.id)?.kind === 'master' ? null : span.id;
+}
+
+/** The percent figure a member clause states, as the number before its percent sign ("60 %" is 60). */
+function readStatedPercent(clause: PromptClause): number {
+    return Number.parseFloat(new RegExp(PERCENT_FIGURE_SOURCE, 'u').exec(clause.masked)?.[0] ?? '');
 }
 
 /**
  * The member of a percent list a clause is: exactly one percent figure and one whole-named track, with no other
  * words but an optional leading "and", "the" and a trailing "track". The figure stands either before the track
- * ("60% on Drums") or after it ("Drums to 60%").
+ * ("60% on Drums") or after it ("Drums to 60%"). The master is never a member.
  */
 export function readPercentListMember(
     clause: PromptClause,
     context: ProjectContext
-): { figureFirst: boolean; trackId: string } | null {
+): { figureFirst: boolean; percent: number; trackId: string } | null {
     const figureFirstTrackId = readNamedTrackId(clause, FIGURE_FIRST_MEMBER, context);
     if (figureFirstTrackId !== null) {
-        return { figureFirst: true, trackId: figureFirstTrackId };
+        return { figureFirst: true, percent: readStatedPercent(clause), trackId: figureFirstTrackId };
     }
     const nameFirstTrackId = readNamedTrackId(clause, NAME_FIRST_MEMBER, context);
-    return nameFirstTrackId === null ? null : { figureFirst: false, trackId: nameFirstTrackId };
+    return nameFirstTrackId === null
+        ? null
+        : { figureFirst: false, percent: readStatedPercent(clause), trackId: nameFirstTrackId };
 }
