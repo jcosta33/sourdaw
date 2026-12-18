@@ -694,6 +694,19 @@ fn render_invariance_tone_and_musical_time_agree_across_sample_rates() {
         spread(&lfo_periods),
         2.0 * slowest_period / 10.0,
     );
+    // The same bounds held against the generated tone itself, so an error
+    // shared by every rate fails too: a sine of peak 0.5 has RMS 0.5/sqrt(2).
+    let expected_rms = f64::from(TONE_PEAK) / std::f64::consts::SQRT_2;
+    for ((rate, rms), hz) in RATES.iter().zip(&levels).zip(&pitches) {
+        if (rms - expected_rms).abs() > 1e-6 {
+            report.push(format!("{rate} Hz: tone rms {rms} is not {expected_rms}"));
+        }
+        if (hz - TONE_HZ).abs() > 1e-3 {
+            report.push(format!(
+                "{rate} Hz: tone frequency {hz} Hz is not {TONE_HZ} Hz"
+            ));
+        }
+    }
     for (rate, midpoint) in RATES.iter().zip(&midpoints) {
         if (midpoint - 0.4).abs() > ramp_bound {
             report.push(format!(
