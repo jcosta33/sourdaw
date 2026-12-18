@@ -78,6 +78,11 @@ export type ScenarioExpectation =
           maxResidualDb: number;
           gainMatched?: boolean | undefined;
           alignMaxMs?: number | undefined;
+          /**
+           * An exact repeat: the captures must align at lag 0 and samples outside the overlap
+           * (a truncated or padded render) count as residual energy. Excludes `gainMatched`.
+           */
+          strict?: boolean | undefined;
       })
     | (ExpectationBase & {
           kind: 'periodic';

@@ -15,7 +15,8 @@
             "id": "second-render-nulls",
             "capture": "mix-b",
             "reference": "mix-a",
-            "maxResidualDb": -60
+            "maxResidualDb": -60,
+            "strict": true
         }
     ]
 }

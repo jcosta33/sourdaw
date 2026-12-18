@@ -260,9 +260,24 @@ function checkNull(
             timestamps: [],
         };
     }
+    const strict = expectation.strict === true;
+    if (strict && comparison.lagSamples !== 0) {
+        return {
+            passed: false,
+            message: `${expectation.id}: strict null needs lag 0 but the captures align at ${comparison.lagSamples} samples (${(comparison.lagSeconds * 1000).toFixed(3)} ms)`,
+            timestamps: [],
+        };
+    }
     const gainMatched = expectation.gainMatched === true;
-    const observed = gainMatched ? comparison.gainMatchedResidualDb : comparison.nullResidualDb;
-    const kind = gainMatched ? 'gain-matched residual' : 'null residual';
+    let observed = comparison.nullResidualDb;
+    let kind = 'null residual';
+    if (strict) {
+        observed = comparison.strictNullResidualDb;
+        kind = `strict null residual (length difference ${comparison.lengthDifferenceSamples} samples)`;
+    } else if (gainMatched) {
+        observed = comparison.gainMatchedResidualDb;
+        kind = 'gain-matched residual';
+    }
     // Negated so a NaN residual (non-finite samples) fails instead of comparing false.
     if (!(observed <= expectation.maxResidualDb)) {
         const worst = comparison.worstWindow;

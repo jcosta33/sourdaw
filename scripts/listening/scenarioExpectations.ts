@@ -99,17 +99,21 @@ function parseNull(source: Record<string, unknown>, path: string, errors: Errors
     readObject(
         source,
         path,
-        ['kind', 'id', 'capture', 'reference', 'maxResidualDb', 'gainMatched', 'alignMaxMs'],
+        ['kind', 'id', 'capture', 'reference', 'maxResidualDb', 'gainMatched', 'alignMaxMs', 'strict'],
         errors
     );
     const reference = readKebab(source, 'reference', path, errors);
     const maxResidualDb = readNumber(source, 'maxResidualDb', path, errors, 'finite');
     const gainMatched = readOptionalBoolean(source, 'gainMatched', path, errors);
     const alignMaxMs = readOptionalNumber(source, 'alignMaxMs', path, errors, 'positive');
+    const strict = readOptionalBoolean(source, 'strict', path, errors);
+    if (strict === true && gainMatched === true) {
+        fail(errors, `${path}/strict`, 'cannot be combined with gainMatched: a strict null compares without gain');
+    }
     if (reference === undefined || maxResidualDb === undefined) {
         return undefined;
     }
-    return { kind: 'null' as const, ...common, reference, maxResidualDb, gainMatched, alignMaxMs };
+    return { kind: 'null' as const, ...common, reference, maxResidualDb, gainMatched, alignMaxMs, strict };
 }
 
 function parsePeriodic(source: Record<string, unknown>, path: string, errors: Errors, common: Common) {

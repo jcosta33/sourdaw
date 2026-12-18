@@ -13,6 +13,10 @@ export type Comparison = {
     /** `mean` when a multichannel reference was averaged to match a mono capture. */
     referenceDownmix: 'mean' | null;
     lagSamples: number;
+    /** capture length minus reference length in frames; the null residual counts only the aligned overlap. */
+    lengthDifferenceSamples: number;
+    /** Null residual in which samples outside the overlap count as differing from silence. */
+    strictNullResidualDb: number;
     lagSeconds: number;
     correlation: number;
     /** 20 log10(rms(capture - reference) / rms(reference)), no gain matching. */
@@ -55,6 +59,38 @@ function residualDb(differenceEnergy: number, referenceEnergy: number): number {
         return differenceEnergy === 0 ? amplitudeToDb(0) : 0;
     }
     return amplitudeToDb(Math.sqrt(differenceEnergy / referenceEnergy));
+}
+
+/** Energy of every channel's samples outside `[start, end)`. */
+function energyOutside(channels: Channels, start: number, end: number): number {
+    let energy = 0;
+    for (const channel of channels) {
+        for (let index = 0; index < channel.length; index++) {
+            if (index < start || index >= end) {
+                energy += channel[index]! * channel[index]!;
+            }
+        }
+    }
+    return energy;
+}
+
+function totalEnergy(channels: Channels): number {
+    return energyOutside(channels, 0, 0);
+}
+
+/**
+ * Residual of an exact repeat: the overlap's difference energy plus the energy of the
+ * samples either signal has beyond the overlap, which differ from silence. A truncated or
+ * padded render therefore cannot read as a perfect null.
+ */
+function strictResidual(capture: Channels, reference: Channels, range: Range, overlapDifference: number): number {
+    const captureEnd = range.captureStart + range.length;
+    const referenceEnd = range.referenceStart + range.length;
+    const difference =
+        overlapDifference +
+        energyOutside(capture, range.captureStart, captureEnd) +
+        energyOutside(reference, range.referenceStart, referenceEnd);
+    return residualDb(difference, totalEnergy(reference));
 }
 
 function gainMatchedResidual(capture: Channels, reference: Channels, range: Range, gain: number): number {
@@ -145,6 +181,8 @@ export function compareSignals(
     return {
         referenceDownmix,
         lagSamples: alignment.lagSamples,
+        lengthDifferenceSamples: capture.length - reference.length,
+        strictNullResidualDb: strictResidual(capture.channels, reference.channels, range, total.difference),
         lagSeconds: alignment.lagSamples / capture.sampleRate,
         correlation: alignment.correlation,
         nullResidualDb: residualDb(total.difference, total.reference),
