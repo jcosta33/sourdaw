@@ -40,7 +40,7 @@ const LEVEL_ACTION_NAME = 'setTrackGain';
  * A figure with a percent unit, in any spelling the prompt writes it: a percent sign (`%`, `％`, `٪`), or
  * "percent", "per cent", "per-cent", "pct" or "pc" after a number character.
  */
-const PERCENT_FIGURE = /\p{N}\s*(?:[%％٪]|per[\s-]?cent|pct|pc)(?!\p{L})/iu;
+export const PERCENT_FIGURE = /\p{N}\s*(?:[%％٪]|per[\s-]?cent|pct|pc)(?!\p{L})/iu;
 
 /**
  * Whether the clause states a figure with a level unit (a percent form or decibels) and names no project

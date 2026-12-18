@@ -136,6 +136,7 @@ import {
 import { resolveCommandScopeOverride } from './groundingStrategies/commandScopeOverrideStrategy';
 import { continuesLevelChange } from './groundingStrategies/continuesLevelChange';
 import { continuesOntoNonTrackObject } from './groundingStrategies/continuesOntoNonTrackObject';
+import { countReferenceSlots } from './groundingStrategies/countReferenceSlots';
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
 import { findPromptNumbers } from './groundingStrategies/findPromptNumbers';
 import { findTrailingRangePhrase } from './groundingStrategies/findTrailingRangePhrase';
@@ -1980,7 +1981,7 @@ function resolveActionPromptScope({
     }
     clearScopesWhenWithdrawn(matchingScopes, withdrawal);
     const appliesOneExplicitScopeToCompilerExpansion = appliesOneExplicitScope(compilerExpandedTargets, matchingScopes);
-    const referenceSlotCount = matchingScopes.reduce((count, scope) => count + (scope.referenceSlots ?? 1), 0);
+    const referenceSlotCount = countReferenceSlots(matchingScopes, compilerExpandedTargets);
     const compiledGroup =
         compilerExpandedTargets &&
         compilerSameActionCalls &&

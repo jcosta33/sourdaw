@@ -1791,8 +1791,8 @@ describe('one level change stated for a coordinated list of named tracks', () =>
 
             expect(result.actions).toEqual([]);
             expect(result.rejections.map(({ reason }) => reason)).toEqual([
-                'Provider value gain does not match the user request',
-                'Provider value gain does not match the user request',
+                'Provider action is not grounded in the user request',
+                'Provider action is not grounded in the user request',
             ]);
         });
 
