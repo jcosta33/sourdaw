@@ -34,7 +34,7 @@ function statesNonDecibelFigure(scope: ActionPromptScope): boolean {
 const PAN_ACTION_NAME = 'setTrackPan';
 
 /** The fader-level action whose scopes this module reads; any other action's scope is no level. */
-const LEVEL_ACTION_NAME = 'setTrackGain';
+export const LEVEL_ACTION_NAME = 'setTrackGain';
 
 /**
  * A figure with a percent unit, in any spelling the prompt writes it: a percent sign (`%`, `％`, `٪`), or

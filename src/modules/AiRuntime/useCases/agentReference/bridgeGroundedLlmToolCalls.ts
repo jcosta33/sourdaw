@@ -1981,7 +1981,7 @@ function resolveActionPromptScope({
     }
     clearScopesWhenWithdrawn(matchingScopes, withdrawal);
     const appliesOneExplicitScopeToCompilerExpansion = appliesOneExplicitScope(compilerExpandedTargets, matchingScopes);
-    const referenceSlotCount = countReferenceSlots(matchingScopes, compilerExpandedTargets);
+    const referenceSlotCount = countReferenceSlots(matchingScopes, compilerExpandedTargets, actionName);
     const compiledGroup =
         compilerExpandedTargets &&
         compilerSameActionCalls &&

@@ -1829,6 +1829,19 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             }
         );
 
+        // A VCA group has no fader call, so the answered pair is the one a track named for the group's place
+        // would give: both calls on tracks, the second level stated for the group. Recorded as it stands.
+        it.each(directJoiners.flatMap(directStringsPrompts))('records the Vocals and Drums pair in "%s"', (prompt) => {
+            const result = bridge(
+                [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
+                prompt,
+                projectWithStringsGroup
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+        });
+
         it('keeps a pure decibel pair with unsplit joiner as it was', () => {
             const result = bridge(
                 [gainCall(drums.id, { gainDb: -6 }), gainCall(bass.id, { gainDb: -3 })],
