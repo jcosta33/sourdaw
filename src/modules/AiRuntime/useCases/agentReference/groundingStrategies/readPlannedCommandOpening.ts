@@ -13,8 +13,6 @@ export type PlannedCommandOpening = {
     phrase: string;
     /** Where the phrase opens in `text`, as an offset into `text` itself (not into its normalized form). */
     index: number;
-    /** The command the phrase resolved to. */
-    actionType: string;
 };
 
 const WORD = /[\p{L}\p{N}]+/gu;
@@ -45,5 +43,5 @@ export function readPlannedCommandOpening(
         return null;
     }
     const index = readRawIndex(text, intent.index);
-    return index === null ? null : { text, phrase: intent.phrase, index, actionType: intent.actionType };
+    return index === null ? null : { text, phrase: intent.phrase, index };
 }

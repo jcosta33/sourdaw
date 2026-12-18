@@ -1,6 +1,5 @@
 import { hasChordVocabulary } from './hasChordVocabulary';
 import { hasMaskedQuotation } from './hasMaskedQuotation';
-import { hasUnlabelledQuotation } from './hasUnlabelledQuotation';
 import { hasUnreadMark } from './hasUnreadMark';
 import {
     NAMED_KIND_NOUNS,
@@ -10,13 +9,6 @@ import {
     WORDS_AFTER_ROOT,
 } from './ownedArgumentVocabulary';
 import { type PlannedCommandOpening, readPlannedCommandOpening } from './readPlannedCommandOpening';
-import { takesNameArgument } from './takesNameArgument';
-
-/** The name a command gives what it creates ("named Chords") is a label, never a chord request. */
-function withoutNames(text: string): string {
-    return text.replaceAll(/\b(?:named|called|titled)\s+\S+/giu, ' ');
-}
-
 /** A figure: a number, optionally followed by a unit of the vocabulary ("100", "6db", "50%"). */
 const FIGURE = /^\p{N}+(?:db|%|percent|hz|khz|ms|bpm)?$/u;
 
@@ -78,8 +70,7 @@ function findPhraseEnd(tokens: readonly string[], phraseTokens: readonly string[
  * Whether the masked reference at the position stands in a name slot. Inside the matched opening phrase's own
  * span (between its first and last matched word, as in "turn □ down") or directly after the phrase's last
  * word, past articles ("mute the Drums"), it is the command's name. Past that point it counts only directly
- * after a kind noun ("marker B"), past articles; "named", "called" and "titled" names are removed before the
- * tokens are read. Anywhere else it may be a chord root that the masking hid ("mute Drums D"), so it is unread.
+ * after a kind noun ("marker B"), past articles. Anywhere else it may be a chord root that the masking hid ("mute Drums D"), so it is unread.
  */
 function isInNameSlot(tokens: readonly string[], position: number, phraseEnd: number): boolean {
     if (position < phraseEnd) {
@@ -156,7 +147,7 @@ function hasOnlyOwnedWords({ text, phrase, index }: PlannedCommandOpening): bool
     }
     const phraseTokens = readWords(phrase);
     const phraseWords = new Set(phraseTokens);
-    const tokens = readTokens(withoutNames(text.slice(index)));
+    const tokens = readTokens(text.slice(index));
     const words = withoutNameWords(tokens, findPhraseEnd(tokens, phraseTokens));
     return words.every(
         (word, position) => (OWNED_ARGUMENT_WORDS.has(word) || phraseWords.has(word)) && isArticleAt(words, position)
@@ -169,18 +160,12 @@ function withoutFigureMarks(segment: string): string {
 }
 
 /**
- * Whether the segment holds a quotation its owning command cannot read: one no naming word introduces, or,
- * for a command that takes no name argument, any quotation at all, since its quoted words are free text.
- */
-function hasDisallowedQuotation(segment: string, actionType: string): boolean {
-    return takesNameArgument(actionType) ? hasUnlabelledQuotation(segment) : hasMaskedQuotation(segment);
-}
-
-/**
  * Whether another command owns the whole segment: it resolves to a command other than a chord add, the
- * batch holds a call of that command, no quotation is unlabelled, and every word after the opening words
+ * batch holds a call of that command, the segment holds no quotation, and every word after the opening words
  * belongs to the closed argument vocabulary. Any other word may carry a chord, so it leaves the segment
- * unowned. A percent sign is the unit of a figure ("50%") and a slash directly between two digits joins the
+ * unowned. Beside a chord, another command's segment holds no quotation and no naming phrase ("named",
+ * "called", "titled" are not in the vocabulary): quoted or named words are free text that may carry a chord
+ * request, and refusing a command that names what it creates is a kept over-refusal. A percent sign is the unit of a figure ("50%") and a slash directly between two digits joins the
  * figures of a time signature ("3/4"); the token reader judges each figure, so both are taken out before the
  * mark check here and nowhere else.
  */
@@ -188,7 +173,7 @@ export function isOwnedByOtherCommand(segment: string, plannedActionNames: reado
     const opening = readPlannedCommandOpening(segment, plannedActionNames);
     return (
         opening !== null &&
-        !hasDisallowedQuotation(segment, opening.actionType) &&
+        !hasMaskedQuotation(segment) &&
         !hasUnreadMark(withoutFigureMarks(segment)) &&
         hasOnlyOwnedWords(opening)
     );

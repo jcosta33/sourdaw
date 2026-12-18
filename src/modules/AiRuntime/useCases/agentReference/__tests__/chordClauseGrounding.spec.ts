@@ -1202,13 +1202,13 @@ describe('round 7: a segment outside the chord is owned only by a call the batch
         expect(result.rejections.map((rejection) => rejection.reason)).toContain(OUTSIDE);
     });
 
-    it('keeps a quote inside another owned command owned', () => {
+    it('refuses a quote inside another command beside a chord, a kept over-refusal since round 22', () => {
         const result = groundWith(
             [call(cMajorAtZero), { name: 'addMarker', arguments: { beat: 8, name: 'Drop' } }],
             'Add a C major chord at beat 0 and add a marker named "Drop" at beat 8'
         );
 
-        expect(result.rejections).toEqual([]);
+        expect(result.rejections.map((rejection) => rejection.reason)).toContain(OUTSIDE);
     });
 
     function groundBatch(toolCalls: readonly PlannedCall[], prompt: string) {
@@ -1258,13 +1258,13 @@ describe('round 7: a segment outside the chord is owned only by a call the batch
             },
         ];
 
-        it('does not read a note name with an octave as a chord', () => {
+        it('refuses a naming phrase beside chord words, a kept over-refusal since round 22', () => {
             const result = groundWith(
                 progression,
                 'Create a MIDI track named Chords with a four-beat Melody clip, add C4 at beat 0 and G4 at beat 1'
             );
 
-            expect(JSON.stringify(result.rejections)).not.toContain('chords the plan does not add');
+            expect(JSON.stringify(result.rejections)).toContain('chords the plan does not add');
         });
 
         it('pins every command and transform whose intent phrases hold the word chord', () => {
@@ -2426,6 +2426,48 @@ describe('round 21: a quotation after a naming word is a label only for a comman
                 [muteDrums],
                 'Add a C major chord at beat 0 and mute track Drums named "add F major at beat 4"',
                 drums
+            )
+        ).toMatchObject(refusedAsOutside);
+    });
+});
+
+describe('round 22: another command beside a chord holds no quotation and no naming phrase', () => {
+    const cAtZero = { beat: 0, root: 0, quality: 'major' };
+
+    function observeChord(calls: readonly PlannedCall[], prompt: string) {
+        const result = ground([call(cAtZero), ...calls], prompt, fourFour);
+
+        return {
+            chordAdded: result.actions.some((action) => action.type === 'addChordEvent'),
+            reasons: result.rejections.map((rejection) => rejection.reason),
+        };
+    }
+
+    const refusedAsOutside = { chordAdded: false, reasons: expect.arrayContaining([OUTSIDE]) };
+
+    it('R22-1 refuses a chord when a track is titled with a quotation that hides a chord', () => {
+        expect(
+            observeChord(
+                [{ name: 'addTrack', arguments: { kind: 'midi' } }],
+                'Add a C major chord at beat 0 and add a midi track titled "also add an F major chord at beat 4"'
+            )
+        ).toMatchObject(refusedAsOutside);
+    });
+
+    it('R22-2 refuses a chord when a second quotation follows the marker name', () => {
+        expect(
+            observeChord(
+                [{ name: 'addMarker', arguments: { beat: 8, name: 'A' } }],
+                'Add a C major chord at beat 0 and add a marker named "A" at beat 8 called "add an F major chord at beat 4"'
+            )
+        ).toMatchObject(refusedAsOutside);
+    });
+
+    it('R22-3 refuses a chord when a tempo is named with a chord shorthand', () => {
+        expect(
+            observeChord(
+                [{ name: 'setTempo', arguments: { bpm: 100 } }],
+                'Add a C major chord at beat 0 and set tempo to 100 named Am7'
             )
         ).toMatchObject(refusedAsOutside);
     });
