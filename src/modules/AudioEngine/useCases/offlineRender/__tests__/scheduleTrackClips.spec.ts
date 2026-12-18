@@ -4516,6 +4516,13 @@ describe('scheduleTrackClips — built-in voice creation is deferred to just ahe
 
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.takeLaneValue.value = null;
+        mocks.automationValue.value = null;
+        mocks.getCompensationDelay.mockReturnValue(0);
+        mocks.projection.startOffset = 0;
+        mocks.projection.velocity = null;
+        mocks.projection.yeastTranspose = 0;
+        mocks.projection.yeastGenerated = [];
         mocks.getDrumKitDefByIndex.mockReturnValue(null);
         mocks.getSynthParamsFromDevices.mockReturnValue(null);
         mocks.resolveDrumKit.mockReturnValue(null);
@@ -4563,7 +4570,7 @@ describe('scheduleTrackClips — built-in voice creation is deferred to just ahe
                 const time = times[index]!;
                 expect(time).toBeGreaterThanOrEqual(start - 1.5);
                 expect(time).toBeLessThan(start - 0.5);
-                expect((time! - 0.5) % 1).toBe(0);
+                expect((time - 0.5) % 1).toBe(0);
             }
         });
 
@@ -4578,9 +4585,11 @@ describe('scheduleTrackClips — built-in voice creation is deferred to just ahe
 
             expect(startsOf(voice(), at.start)).toEqual([0.2, 5, 30]);
             expect(startsOf(voice(), at.pitch)).toEqual([60, 62, 64]);
-            if (at.duration !== undefined) {
-                expect(startsOf(voice(), at.duration)).toEqual([0.5, 0.5, 0.5]);
-            }
+            // A drum hit takes no duration; the others are given the note's half second, to rounding.
+            const durations = at.duration === undefined ? [] : startsOf(voice(), at.duration);
+            expect(durations.map((duration) => Math.round(duration * 1e6) / 1e6)).toEqual(
+                at.duration === undefined ? [] : [0.5, 0.5, 0.5]
+            );
         });
 
         it('creates every voice at once when the render has no frame scheduler', async () => {
