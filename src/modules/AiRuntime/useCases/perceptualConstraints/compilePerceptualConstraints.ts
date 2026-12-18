@@ -60,6 +60,7 @@ import {
     WORD_END,
 } from './constraintDirections';
 import { matchesOf } from './matchesOf';
+import { normalizeObjectName } from './normalizeObjectName';
 import { normalizeObjectText } from './normalizeObjectText';
 import { normalizePhrase } from './normalizePhrase';
 import { readAcrossBrackets } from './readAcrossBrackets';
@@ -574,11 +575,12 @@ function pushKeepChain(
     }
     const unmeasuredTerms = [...new Set(parts.flatMap((part) => (part.kind === 'move' ? part.part.unmeasured : [])))];
     const moveParts = parts.flatMap((part) => (part.kind === 'move' ? [part.part] : []));
-    // One term restated on one object is one member, as the hold readers count it, so it makes no list. A kept
-    // quality beside one lone unmeasured move makes no list either: that move records nothing, as alone.
+    // One term restated on one object (compared by its name, as tracks are matched) is one member, as the
+    // hold readers count it, so it makes no list. A kept quality beside one lone unmeasured move makes no
+    // list either: that move records nothing, as alone.
     const distinctMembers = new Set(
         moveParts.flatMap((move) =>
-            move.unmeasured.map((term) => `${(move.object ?? '').trim().toLowerCase()}\u0000${term}`)
+            move.unmeasured.map((term) => `${normalizeObjectName(move.object ?? '')}\u0000${term}`)
         )
     );
     const makesList = distinctMembers.size >= 2 || moveParts.some((move) => move.constraintIds.length > 0);

@@ -605,9 +605,10 @@ function readUnmeasuredMembers(
     masked: string
 ): SkippedMembers | null {
     const terms: string[] = [];
-    // A part's term counts once per object, so one term restated on one object is one member. A trailing
-    // member names an object that no part carries, so with any part beside it the clause lists more than
-    // one. The list only decides when no part states a measured move, and then every part carries a term.
+    // A part's term counts once per object, compared by its name as tracks are matched, so one term
+    // restated on one object is one member. A trailing member names an object that no part carries, so with
+    // any part beside it the clause lists more than one. The list only decides when no part states a
+    // measured move, and then every part carries a term.
     const partMembers = new Set<string>();
     let hasTrailingMember = false;
     let end = 0;
@@ -616,7 +617,7 @@ function readUnmeasuredMembers(
         if (part !== undefined) {
             terms.push(...part.unmeasured);
             for (const term of part.unmeasured) {
-                partMembers.add(`${part.object ?? ''}\u0000${term}`);
+                partMembers.add(`${normalizeObjectName(part.object ?? '')}\u0000${term}`);
             }
         }
         end = match.index + match[0].length;
