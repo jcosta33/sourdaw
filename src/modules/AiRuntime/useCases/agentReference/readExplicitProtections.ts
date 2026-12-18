@@ -16,6 +16,7 @@ import {
     type Token,
 } from './protectionObjectForms';
 import { protectsNothing } from './protectsNothing';
+import { readCollectiveProtectionMember } from './readCollectiveProtectionMember';
 import { heldCloserConsumption } from './readHeldCloserConsumption';
 import { protectionMemberRanges, type MemberRange } from './readProtectionMemberEnd';
 import { protectionSlots, type Range, type Slot } from './readProtectionSlots';
@@ -48,6 +49,12 @@ import { type BoundMember, type SelectionMember, type SlotReading } from './Slot
  * drums' faders"), outside every project name and quotation, keeps every track the shared selector
  * resolver places in that family, as naming each of them would; one that is a whole canonical role
  * phrase ("the backing vocals", "the kick track") keeps the tracks of that role alone.
+ *
+ * In a closed protection a member that is the rest of the mix ("everything else", "the rest", "the
+ * others"), alone or after controls ("the faders of the rest"), keeps every project track but the
+ * request's own targets, and with no target named it is unresolved, since nothing says what "else"
+ * leaves out. A plural pronoun or quantifier ("them", "these", "both", "all of them", "their faders")
+ * binds to no one object and is always unresolved. "The selected tracks" binds the one selected track.
  */
 
 export type ProtectionReading = {
@@ -91,6 +98,10 @@ const SELECTION_PHRASES: ReadonlyMap<string, 'any' | 'track'> = new Map([
     ['selected channel', 'track'],
     ['current track', 'track'],
     ['current channel', 'track'],
+    // The app selects one track, so a plural phrase binds that one track.
+    ['selected tracks', 'track'],
+    ['selected channels', 'track'],
+    ['selected ones', 'any'],
 ]);
 const RESERVED_SELECTION = new RegExp(
     `\\b(?:${[...SELECTION_PHRASES.keys()].toSorted((left, right) => right.length - left.length).join('|')})\\b`,
@@ -105,7 +116,7 @@ type MemberReading =
     | { kind: 'controls'; controls: string[] }
     | { kind: 'bound'; controls: string[]; onlyNames: boolean }
     | { kind: 'variant'; trackIds: string[] }
-    | { kind: 'family'; trackIds: string[]; controls: string[] }
+    | { kind: 'family'; trackIds: string[]; controls: string[]; restPhrase?: string }
     | { kind: 'selection'; phrase: string; scope: 'any' | 'track'; controls: string[]; pronoun: boolean };
 
 function countLeadingVerbs(tokens: readonly Token[]): number {
@@ -244,8 +255,9 @@ function parseSlotMember(input: {
     range: MemberRange;
     objects: readonly ProtectableObjectName[];
     familyTrackIds: RoleTrackIds;
+    allTrackIds: readonly string[];
 }): { member: MemberReading; tokens: Token[]; complete: boolean } {
-    const { prompt, blanked, masked, slot, range, objects, familyTrackIds } = input;
+    const { prompt, blanked, masked, slot, range, objects, familyTrackIds, allTrackIds } = input;
     const raw = readTokens(blanked, masked, range);
     const isPossessiveS = (token: Token, index: number) => token.lower === 's' && index > 0;
     const tokens = raw.filter((token, index) => !isPossessiveS(token, index));
@@ -259,6 +271,12 @@ function parseSlotMember(input: {
     const family = slot.strict ? readFamilyMember(tokens, familyTrackIds) : null;
     if (family !== null) {
         return { member: family, tokens, complete: true };
+    }
+    const collective = slot.strict
+        ? readCollectiveProtectionMember(tokens.slice(countLeadingVerbs(tokens)), allTrackIds)
+        : null;
+    if (collective !== null) {
+        return { member: collective, tokens, complete: collective.kind === 'family' || fullyStatesTrackMember(tokens) };
     }
     const member = unboundOwner ?? readMember({ tokens, phrase, slot, possessive: raw.some(isPossessiveS), objects });
     return { member, tokens, complete: fullyStatesTrackMember(tokens) };
@@ -324,7 +342,12 @@ function applyOwnerMember(
     } else if (member.kind === 'variant') {
         state.reading.bound.push({ trackIds: member.trackIds, controls: [], byName: true });
     } else if (member.kind === 'family') {
-        const family = { trackIds: member.trackIds, controls: [...member.controls], byName: false };
+        const family: BoundMember = {
+            trackIds: member.trackIds,
+            controls: [...member.controls],
+            byName: false,
+            ...(member.restPhrase === undefined ? {} : { restPhrase: member.restPhrase }),
+        };
         state.reading.bound.push(family);
         state.lastOwner = adoptControls(family, pending);
     } else {
@@ -426,7 +449,16 @@ function readSlotMembers(input: {
             state.pendingControls = [];
             state.lastOwner = null;
         }
-        const parsed = parseSlotMember({ prompt, blanked, masked, slot, range, objects, familyTrackIds });
+        const parsed = parseSlotMember({
+            prompt,
+            blanked,
+            masked,
+            slot,
+            range,
+            objects,
+            familyTrackIds,
+            allTrackIds: context.tracks.map((track) => track.id),
+        });
         const before = readingSignature(state);
         const parkedBefore = reading.unreadContinuations.length;
         applySlotMember(state, range, parsed, references, trackIds);
@@ -524,6 +556,11 @@ function protectBoundMembers(
     otherwise: boolean
 ): void {
     for (const member of bound) {
+        // "Everything else" leaves out what the request changes; with no target named, nothing says what that is.
+        if (member.restPhrase !== undefined && targetTrackIds.size === 0) {
+            found.unresolved.add(member.restPhrase);
+            continue;
+        }
         const exemptsTargets = otherwise || !member.byName;
         for (const trackId of member.trackIds.filter((id) => !exemptsTargets || !targetTrackIds.has(id))) {
             protectControls(found, trackId, member.controls);

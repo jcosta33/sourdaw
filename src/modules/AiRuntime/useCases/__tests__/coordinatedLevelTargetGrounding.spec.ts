@@ -2747,3 +2747,74 @@ describe('a coordinated level list whose level noun precedes its first member (#
         expect(result.actions).toEqual([]);
     });
 });
+
+describe('a protection of the rest of the mix, a plural pronoun or the selected tracks (#8573)', () => {
+    const bassSelected = { ...projectContext, selectedTrackId: bass.id };
+
+    it.each(['keep everything else unchanged', 'keep the rest as it is', 'keep the other tracks locked'])(
+        'refuses a Bass change beside "turn the Vocals down 3 dB and %s"',
+        (protection) => {
+            const prompt = `turn the Vocals down 3 dB and ${protection}`;
+            const result = bridge([gainCall(vocals.id, { deltaDb: -3 }), gainCall(bass.id, { deltaDb: -3 })], prompt);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([
+                { index: 0, name: '<batch>', reason: expect.stringContaining('Request changes "Bass"') },
+            ]);
+        }
+    );
+
+    it('keeps the stated change when only the target changes beside the rest kept unchanged', () => {
+        const result = bridge(
+            [gainCall(vocals.id, { deltaDb: -3 })],
+            'turn the Vocals down 3 dB and keep everything else unchanged'
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([gainAction(vocals.id, { deltaDb: -3 })]);
+    });
+
+    it.each(['keep them unchanged', 'keep them locked'])(
+        'refuses "turn the Vocals down 3 dB and %s", naming the pronoun',
+        (protection) => {
+            const result = bridge(
+                [gainCall(vocals.id, { deltaDb: -3 })],
+                `turn the Vocals down 3 dB and ${protection}`,
+                bassSelected
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([
+                { index: 0, name: '<batch>', reason: expect.stringContaining('"them"') },
+            ]);
+        }
+    );
+
+    it.each(['keep the selected tracks unchanged', 'keep the selected tracks as they are'])(
+        'blocks a Bass change beside "turn the Vocals down 3 dB and %s" with Bass selected',
+        (protection) => {
+            const result = bridge(
+                [gainCall(vocals.id, { deltaDb: -3 }), gainCall(bass.id, { deltaDb: -3 })],
+                `turn the Vocals down 3 dB and ${protection}`,
+                bassSelected
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([
+                { index: 0, name: '<batch>', reason: expect.stringContaining('Request changes "Bass"') },
+            ]);
+        }
+    );
+
+    it('refuses the selected tracks kept unchanged with nothing selected, naming the phrase', () => {
+        const result = bridge(
+            [gainCall(vocals.id, { deltaDb: -3 })],
+            'turn the Vocals down 3 dB and keep the selected tracks unchanged'
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([
+            { index: 0, name: '<batch>', reason: expect.stringContaining('selected tracks') },
+        ]);
+    });
+});
