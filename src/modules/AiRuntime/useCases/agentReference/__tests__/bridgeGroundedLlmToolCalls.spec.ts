@@ -9929,3 +9929,30 @@ describe('explicit clip exclusions on the ordinary direct route', () => {
         }
     );
 });
+
+describe('a negated state verb protects only the state it names on a direct call', () => {
+    const guitarGain = { name: 'setTrackGain', arguments: { trackId: guitar.id, gain: 0.75 } };
+    const mute = (trackId: string) => ({ name: 'muteTrack', arguments: { trackId, muted: true } });
+    const vocalsGain = { name: 'setTrackGain', arguments: { trackId: vocals.id, gain: 0.75 } };
+    const eqBypass = { name: 'bypassDevice', arguments: { deviceId: 'device-eq', bypassed: true } };
+
+    it.each([
+        ["set Guitar volume to 75% and don't mute Guitar", 'the Guitar gain', true, guitarGain],
+        ["set Guitar volume to 75% and don't mute Guitar", 'the Guitar mute', false, mute(guitar.id)],
+        ["set Vocals volume to 75% and don't mute Guitar", 'the Guitar gain', false, guitarGain],
+        ["Don't mute Guitar, mute Vocals", 'the Vocals mute', true, mute(vocals.id)],
+        ["Don't mute Guitar, mute Vocals", 'the Guitar mute', false, mute(guitar.id)],
+        ["set Vocals volume to 75% and don't bypass the Vocals EQ", 'the Vocals gain', true, vocalsGain],
+        ["set Vocals volume to 75% and don't bypass the Vocals EQ", 'the Vocals EQ bypass', false, eqBypass],
+        ["set Vocals volume to 75% and don't bypass Vocals", 'the Vocals EQ bypass', false, eqBypass],
+        ["Mute Vocals and don't mute track 2.", 'the Vocals mute', true, mute(vocals.id)],
+        ["Mute Vocals and don't mute the second track.", 'the Vocals mute', true, mute(vocals.id)],
+    ])('"%s" with %s admitted: %s', (prompt, _label, admitted, call) => {
+        const result = bridge([call], prompt);
+
+        expect({ actions: result.actions.length, refused: result.rejections.length > 0 }).toEqual({
+            actions: admitted ? 1 : 0,
+            refused: !admitted,
+        });
+    });
+});

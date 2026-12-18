@@ -13,6 +13,8 @@ export type BoundMember = { trackIds: string[]; controls: string[]; byName: bool
 /** What the protection reader read from one slot's members. */
 export type SlotReading = {
     complete: boolean;
+    /** Whether every member that names an owner binds one: none is unbound, unresolved or handed off. */
+    everyOwnerBinds: boolean;
     uniqueTrackOwners: boolean;
     /**
      * Project references the slot states that name something other than tracks and VCA groups with

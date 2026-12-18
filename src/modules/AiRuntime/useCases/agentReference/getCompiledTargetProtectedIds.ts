@@ -6,7 +6,7 @@ import { blankRanges } from './blankRanges';
 import { type AgentReferenceTextRange } from './findAgentReferenceNameSpans';
 import { getApplicationProtectedObjects } from './getApplicationProtectedObjects';
 import { maskNumericTrackNonPositions } from './maskNumericTrackNonPositions';
-import { readExplicitProtections } from './readExplicitProtections';
+import { readExplicitProtections, stateProtectionClauses } from './readExplicitProtections';
 import { readNumericTrackPositionIds } from './readNumericTrackPositionIds';
 import { readStatedNaming } from './readStatedNaming';
 import { resolveAgentReference, type ResolveAgentReferenceInput } from './resolveAgentReference';
@@ -108,7 +108,10 @@ export function getCompiledTargetProtectedIds(input: {
         (range) => actionName === undefined || range.actionTypes.includes(actionName)
     );
     const genericRestrictionIds = new Set<string>();
-    const genericRestrictions = blankRanges(prompt, consumed, ' ');
+    // A negated state verb clause whose every member binds is held per control by the protection reader, so its names
+    // restrict no other state of their owners ("don't mute Keys or solo Drums, mute Drums" admits the Drums mute).
+    const resolvedStateClauses = stateProtectionClauses.readResolved(prompt, context);
+    const genericRestrictions = blankRanges(prompt, [...consumed, ...resolvedStateClauses], ' ');
     for (const range of [...input.restrictionRanges, ...matchingNegatedRanges]) {
         const restriction = genericRestrictions.slice(range.start, range.end);
         for (const id of readWithNamedOwners(readReferencedIds, {

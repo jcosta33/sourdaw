@@ -81,6 +81,25 @@ export const SELECTION_WORDS: ReadonlySet<string> = new Set(['selected', 'this',
 /** The verbs that set what they name aside from the request's change: "skip Keys", "ignoring Bass". */
 export const SKIP_VERBS = ['skip', 'skipping', 'ignore', 'ignoring'] as const;
 /**
+ * The state toggles the refinement's operation words leave out, each with the operations that set it. The operation
+ * words that toggle a state (`mute`, `solo`, `arm`) keep their actions in that one table, which the protection reader
+ * reads them from.
+ */
+export const STATE_TOGGLE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
+    unmute: ['muteTrack'],
+    unsolo: ['soloTrack'],
+    disarm: ['armTrack'],
+    bypass: ['bypassDevice'],
+    lock: ['lockClip'],
+    unlock: ['lockClip'],
+};
+/**
+ * The verbs that toggle a state. A negation turns one into a prohibition of that state alone on the object it names:
+ * "don't mute Keys" keeps the Keys mute, "never bypass Keys" the bypass of its devices, "don't lock Keys" the lock of
+ * its clips.
+ */
+export const STATE_TOGGLE_VERBS: readonly string[] = ['mute', 'solo', 'arm', ...Object.keys(STATE_TOGGLE_ACTIONS)];
+/**
  * Words that stand for the project's aggregate mix or conventional routing: "the overall level",
  * "the Master bus", "the FX return", "the Click track". Quoting a name still makes its whole owner explicit.
  */
