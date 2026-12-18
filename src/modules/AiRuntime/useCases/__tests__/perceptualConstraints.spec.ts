@@ -5221,6 +5221,71 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ],
     ])('reads "%s"', readsAs);
 
+    // a bare "-er" word after a subject's negation is a verb or noun, never a move
+    it.each<ReadingRow>([
+        [
+            "the vocal mustn't get louder and the drums don't matter",
+            [measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal'))],
+            [],
+        ],
+        [
+            "the vocal mustn't get louder and the bass doesn't bother",
+            [measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal'))],
+            [],
+        ],
+        [
+            "the vocal shouldn't be louder and the drums shouldn't suffer",
+            [measured('loudness-not-raised-v1', "the vocal shouldn't be louder", onTracks('vocal'))],
+            [],
+        ],
+        [
+            "add warmth so the vocal doesn't get louder and the drums don't matter",
+            [measured('loudness-not-raised-v1', "the vocal doesn't get louder", onTracks('vocal'))],
+            [],
+        ],
+        [
+            "the drums shouldn't matter and the vocal shouldn't get louder",
+            [measured('loudness-not-raised-v1', "the vocal shouldn't get louder", onTracks('vocal'))],
+            [],
+        ],
+        [
+            "the vocal mustn't get louder and the drums shouldn't either",
+            [measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal'))],
+            [],
+        ],
+    ])('reads "%s"', readsAs);
+
+    // a subject's negation still opens an unmeasured move through its lead verb
+    it.each<ReadingRow>([
+        [
+            "the vocal mustn't get louder and the drums don't get punchier",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "the vocal mustn't get louder and the drums don't get punchier",
+                    onTracks('vocal')
+                ),
+            ],
+            [unread("the vocal mustn't get louder and the drums don't get punchier", unmeasured('punchier'))],
+        ],
+        [
+            "the vocal mustn't get louder and the drums don't ever get louder",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "the vocal mustn't get louder and the drums don't ever get louder",
+                    onTracks('vocal')
+                ),
+                measured(
+                    'loudness-not-raised-v1',
+                    "the vocal mustn't get louder and the drums don't ever get louder",
+                    onTracks('drums')
+                ),
+            ],
+            [],
+        ],
+    ])('reads "%s"', readsAs);
+
     // An ability's negation followed by "any" states no bound, whatever move follows, and a stressing
     // adverb changes nothing it governs.
     const louderOn = (clause: string, ...tracks: string[]) =>

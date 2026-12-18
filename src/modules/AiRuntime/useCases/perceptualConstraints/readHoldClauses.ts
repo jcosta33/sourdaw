@@ -156,6 +156,12 @@ const MEASURED_DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${DIRECTION_LIST}$
  * measurement reads ("don't make the drums punchier, harsher, or louder").
  */
 const DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${OPENING_MOVES}${DIRECTION_CLAUSE_END}`;
+/**
+ * The direction clause straight after a subject's own negation ("the vocal mustn't get louder"). No
+ * causing verb stands before it, so a bare "-er" word right after the negation is a verb or noun
+ * ("the drums don't matter"), never a move: an unmeasured move opens only through its lead verb.
+ */
+const SUBJECT_DIRECTION_CLAUSE = String.raw`(?=${MOVE_LEAD_VERB}\s|(?:${ANY}\s+)?(?!${UNMEASURED_COMPARATIVE}))${DIRECTION_CLAUSE}`;
 /** The direction clause a later object continues with: any mix of moves holding at least one measured move. */
 const CONTINUATION_DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${CONTINUATION_MOVES}${DIRECTION_CLAUSE_END}`;
 /**
@@ -172,12 +178,12 @@ const DIRECTION_CONTINUATION = new RegExp(
  * drums don't get punchier".
  */
 const RESTATED_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}\s+${ASSURED_NEGATION}\s+${DIRECTION_CLAUSE}`,
+    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}\s+${ASSURED_NEGATION}\s+${SUBJECT_DIRECTION_CLAUSE}`,
     'dyiu'
 );
 /** A later object that restates a modal negation: "the vocal mustn't get louder and the drums mustn't get punchier". */
 const MODAL_RESTATED_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}${STRESSED}\s+(?!${ABILITY_LIMIT_AHEAD})${MODAL_NEGATION}\s+${DIRECTION_CLAUSE}`,
+    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}${STRESSED}\s+(?!${ABILITY_LIMIT_AHEAD})${MODAL_NEGATION}\s+${SUBJECT_DIRECTION_CLAUSE}`,
     'dyiu'
 );
 /**
@@ -185,7 +191,7 @@ const MODAL_RESTATED_CONTINUATION = new RegExp(
  * don't get punchier". The purpose's own "doesn't" is no assured negation, so it is restated as either.
  */
 const PURPOSE_RESTATED_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}${STRESSED}\s+(?:${DOES_NOT}|${DO_NOT})${STRESSED}\s+${DIRECTION_CLAUSE}`,
+    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}${STRESSED}\s+(?:${DOES_NOT}|${DO_NOT})${STRESSED}\s+${SUBJECT_DIRECTION_CLAUSE}`,
     'dyiu'
 );
 /**
@@ -194,7 +200,7 @@ const PURPOSE_RESTATED_CONTINUATION = new RegExp(
  * or appearing verb describes the sound ("the drums don't sound louder") and states no bound.
  */
 const MODAL_PLAIN_RESTATED_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}${STRESSED}\s+(?:${DOES_NOT}|${DO_NOT})${STRESSED}\s+(?!(?:${LINKING_VERB}|${APPEARING_VERB})\b)${DIRECTION_CLAUSE}`,
+    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}${STRESSED}\s+(?:${DOES_NOT}|${DO_NOT})${STRESSED}\s+(?!(?:${LINKING_VERB}|${APPEARING_VERB})\b)${SUBJECT_DIRECTION_CLAUSE}`,
     'dyiu'
 );
 /** A later move under the same negation that names its own level verb: "don't raise the vocal and lower the bass". */
@@ -302,26 +308,26 @@ const HOLD_PATTERNS: readonly HoldPattern[] = [
     // It stands before the modal reading, which opens on the same span when no linking verb follows, so a
     // purpose's chain keeps its linking verbs, which a modal's does not
     holdPattern(
-        String.raw`${PURPOSE_HEAD}${OBJECT_LIST}\s+${DOES_NOT}${STRESSED}\s+${DIRECTION_CLAUSE}`,
+        String.raw`${PURPOSE_HEAD}${OBJECT_LIST}\s+${DOES_NOT}${STRESSED}\s+${SUBJECT_DIRECTION_CLAUSE}`,
         PURPOSE_LED_CONTINUATIONS
     ),
     // "the mix must not get louder", "the vocal shouldn't be louder", "the drums should never get wider"
     holdPattern(
-        String.raw`${CLAUSE_HEAD}${OBJECT_LIST}\s+(?!${ABILITY_LIMIT_AHEAD})${MODAL_NEGATION}\s+${DIRECTION_CLAUSE}`,
+        String.raw`${CLAUSE_HEAD}${OBJECT_LIST}\s+(?!${ABILITY_LIMIT_AHEAD})${MODAL_NEGATION}\s+${SUBJECT_DIRECTION_CLAUSE}`,
         MODAL_CONTINUATIONS
     ),
     // "the vocal can't get any punchier and the drums can't get louder": an ability's limit neither restates nor is restated
     holdPattern(
-        String.raw`${CLAUSE_HEAD}${OBJECT_LIST}\s+${ABILITY_LIMIT_AHEAD}${MODAL_NEGATION}\s+${DIRECTION_CLAUSE}`,
+        String.raw`${CLAUSE_HEAD}${OBJECT_LIST}\s+${ABILITY_LIMIT_AHEAD}${MODAL_NEGATION}\s+${SUBJECT_DIRECTION_CLAUSE}`,
         DIRECTION_CONTINUATIONS
     ),
     // "make sure the vocal isn't any louder": after "make sure" a copula negation asks for a bound
     holdPattern(
-        String.raw`\b${ASSURING_LEAD}\s+${OBJECT_LIST}\s+(?!${ABILITY_LIMIT_AHEAD})${ASSURED_NEGATION}\s+${DIRECTION_CLAUSE}`,
+        String.raw`\b${ASSURING_LEAD}\s+${OBJECT_LIST}\s+(?!${ABILITY_LIMIT_AHEAD})${ASSURED_NEGATION}\s+${SUBJECT_DIRECTION_CLAUSE}`,
         ASSURED_CONTINUATIONS
     ),
     holdPattern(
-        String.raw`\b${ASSURING_LEAD}\s+${OBJECT_LIST}\s+${ABILITY_LIMIT_AHEAD}${ASSURED_NEGATION}\s+${DIRECTION_CLAUSE}`,
+        String.raw`\b${ASSURING_LEAD}\s+${OBJECT_LIST}\s+${ABILITY_LIMIT_AHEAD}${ASSURED_NEGATION}\s+${SUBJECT_DIRECTION_CLAUSE}`,
         ASSURED_CONTINUATIONS
     ),
     // "without the mix getting louder", "without the drums really getting louder": "without" may name the
