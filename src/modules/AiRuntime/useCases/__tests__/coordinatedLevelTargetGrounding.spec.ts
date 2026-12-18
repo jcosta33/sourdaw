@@ -1845,6 +1845,32 @@ describe('an explicit protection naming a reference that binds to nothing refuse
             ]);
         });
 
+        it.each([
+            ['the first two tracks share a name', ['Bass', 'Bass', 'Keys'], 'Keys'],
+            ['every track name is shared', ['Bass', 'Bass', 'Keys', 'Keys'], '<track name>'],
+        ])('suggests a uniquely named track when %s', (_label, names, example) => {
+            const sharedContext: ProjectContext = {
+                ...projectContext,
+                tracks: names.map((name, index) => createTrack({ id: `track-shared-${index}`, name })),
+            };
+
+            // The protection names no track, so a shared name never makes the request itself ambiguous.
+            const result = bridge(
+                [gainCall('track-shared-2', { deltaDb: -3 })],
+                'turn track-shared-2 down 3 dB; keep the Overall Level locked',
+                sharedContext
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([
+                {
+                    index: 0,
+                    name: '<batch>',
+                    reason: `Could not tell which tracks the protection "keep the Overall Level locked" keeps unchanged, so the request is refused. Name each track to leave alone, for example "keep ${example} unchanged"`,
+                },
+            ]);
+        });
+
         it('refuses two unread held clauses in the plural, quoting both', () => {
             const result = bridge(
                 [gainCall(bass.id, { deltaDb: -3 })],

@@ -6851,7 +6851,7 @@ function readUnreadRefinementClarification(
         clarification: {
             reason: `${unreadHeldClauses.describeRefusal(unreadHeld)}, so the request needs clarifying`,
             questions: [
-                `Which tracks should stay unchanged? ${unreadHeldClauses.describeRemedy(context.tracks[0]?.name)}`,
+                `Which tracks should stay unchanged? ${unreadHeldClauses.describeRemedy(context.tracks.map((track) => track.name))}`,
             ],
         },
     };
@@ -7358,7 +7358,7 @@ function describeUnreadableProtection(
         return `Protection names ${references}, which resolves to no track, clip, device or group, so the request is refused`;
     }
     if (protections.unreadHeldClauses.length > 0) {
-        const remedy = unreadHeldClauses.describeRemedy(context.tracks[0]?.name);
+        const remedy = unreadHeldClauses.describeRemedy(context.tracks.map((track) => track.name));
         return `${unreadHeldClauses.describeRefusal(protections.unreadHeldClauses)}, so the request is refused. ${remedy}`;
     }
     return null;

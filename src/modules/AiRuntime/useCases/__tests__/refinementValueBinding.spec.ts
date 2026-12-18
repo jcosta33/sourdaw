@@ -1368,7 +1368,7 @@ describe('binding a terse refinement to the pending card it refines', () => {
             ['a pair of curly quotes', 'Lead \u201CA\u201D'],
             ['an empty name', ''],
             ['a blank name', '   '],
-        ])('names no track in the question when the first track name is %s', (_label, name) => {
+        ])('skips the first track in the question when its name is %s', (_label, name) => {
             const oddContext = projectContext([
                 projectTrack('track-lead', name),
                 ...BASE_TRACKS,
@@ -1380,6 +1380,46 @@ describe('binding a terse refinement to the pending card it refines', () => {
                 'turn Drums down 2 dB and keep the Drums locked to the grid',
                 [vocalsBy(-3), drumsBy(-2)],
                 oddContext
+            );
+
+            expect(result.status).toBe('clarify');
+            expect(result.status === 'clarify' ? result.planningOutcome.questions : []).toEqual([
+                'Which tracks should stay unchanged? Name each track to leave alone, for example "keep Vocals unchanged"',
+            ]);
+        });
+
+        it('names the first uniquely named track when the first two tracks share a name', () => {
+            const sharedContext = projectContext([
+                projectTrack('track-snare', 'Snare'),
+                projectTrack('track-snare-b', 'Snare'),
+                projectTrack('track-vocals', 'Vocals'),
+            ]);
+
+            const result = refine(
+                P0_CARD,
+                'turn Vocals down 2 dB and keep the Vocals locked to the grid',
+                [vocalsBy(-2)],
+                sharedContext
+            );
+
+            expect(result.status).toBe('clarify');
+            expect(result.status === 'clarify' ? result.planningOutcome.questions : []).toEqual([
+                'Which tracks should stay unchanged? Name each track to leave alone, for example "keep Vocals unchanged"',
+            ]);
+        });
+
+        it('names no track in the question when every track name is shared', () => {
+            const sharedContext = projectContext([
+                ...BASE_TRACKS,
+                ...BASE_TRACKS.map((track) => projectTrack(`${track.id}-b`, track.name)),
+            ]);
+
+            // The pending card grounds in the ordinary project; only the refinement meets the shared names.
+            const result = ground(
+                'turn Vocals down 2 dB and keep the Vocals locked to the grid',
+                [vocalsBy(-2)],
+                cardBasis(P0_CARD.prompt, P0_CARD.calls),
+                sharedContext
             );
 
             expect(result.status).toBe('clarify');
@@ -1408,7 +1448,7 @@ describe('binding a terse refinement to the pending card it refines', () => {
             ]);
         });
 
-        it('names no quoted track in the question when the first track name holds a double quote', () => {
+        it('skips a quoted first track in the question when its name holds a double quote', () => {
             const quotedContext = projectContext([
                 projectTrack('track-lead', 'Lead "A"'),
                 ...BASE_TRACKS,
@@ -1424,7 +1464,7 @@ describe('binding a terse refinement to the pending card it refines', () => {
 
             expect(result.status).toBe('clarify');
             expect(result.status === 'clarify' ? result.planningOutcome.questions : []).toEqual([
-                'Which tracks should stay unchanged? Name each track to leave alone, for example "keep <track name> unchanged"',
+                'Which tracks should stay unchanged? Name each track to leave alone, for example "keep Vocals unchanged"',
             ]);
         });
 

@@ -1,4 +1,5 @@
 import { namesObject } from './namesProtectionObject';
+import { normalizeAgentReferenceText } from './normalizeAgentReferenceText';
 import { protectionObjectForms } from './protectionObjectForms';
 import { CAUSATIVE_VERB, heldCloserConsumption } from './readHeldCloserConsumption';
 import { INSTRUCTION_VERB_WORDS, PROTECTION_VERB, protectionSlots, STAY_VERB, type Range } from './readProtectionSlots';
@@ -346,19 +347,28 @@ function describeUnreadHeldRefusal(clauses: readonly string[]): string {
 }
 
 /**
- * The name the restate example shows. A name holding a double quote (straight or curly) would end the quoted example
- * early ("keep Lead "A" unchanged"), and a missing or blank one names nothing, so each shows the placeholder.
+ * The name the restate example shows: the first track name that can be quoted and that binds uniquely. A name holding
+ * a double quote (straight or curly) would end the quoted example early ("keep Lead "A" unchanged"), a blank one names
+ * nothing, and a name another track shares (compared whole, as the protection reader compares names) would refuse the
+ * restatement again as ambiguous, so each is passed over. With no such name the example shows the placeholder.
  */
-function pickRemedyExampleName(trackName: string | undefined): string {
-    if (trackName === undefined || trackName.trim() === '' || /["\u201C\u201D]/.test(trackName)) {
-        return '<track name>';
-    }
-    return trackName;
+function pickRemedyExampleName(trackNames: readonly string[]): string {
+    const normalized = trackNames.map(normalizeAgentReferenceText);
+    const found = trackNames.find(
+        (name, index) =>
+            name.trim() !== '' &&
+            !/["\u201C\u201D]/.test(name) &&
+            normalized.filter((other) => other === normalized[index]).length === 1
+    );
+    return found ?? '<track name>';
 }
 
-/** How to restate a protection the app could not read: name each track to leave alone. */
-function describeUnreadHeldRemedy(trackName?: string): string {
-    return `Name each track to leave alone, for example "keep ${pickRemedyExampleName(trackName)} unchanged"`;
+/**
+ * How to restate a protection the app could not read: name each track to leave alone, with the first uniquely named
+ * track of the project (`trackNames`, in project order) as the example.
+ */
+function describeUnreadHeldRemedy(trackNames: readonly string[]): string {
+    return `Name each track to leave alone, for example "keep ${pickRemedyExampleName(trackNames)} unchanged"`;
 }
 
 export const unreadHeldClauses = {
