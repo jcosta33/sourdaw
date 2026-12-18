@@ -70,7 +70,8 @@ of its V8 samples idle, meaning native graph work. The worklet and wasm DSP was 
   Measured figures are in the pull request that introduced this record.
 - The creation grid sits half a second off the whole-second checkpoints of `renderInSegments`, so
   a creation suspend never takes a checkpoint's render quantum.
-- Built-in drum and synth noise buffers are seeded, so an export nulls against a repeat of itself
-  and a range against a cropped full render.
+- The null between a range and a cropped full render also needs every noise source to repeat.
+  Built-in drum and synth noise is still drawn from `Math.random()` per render; seeding it is
+  [#8653](https://github.com/jcosta33/sourdaw/issues/8653).
 - Audio clip sources are still created up front. A project with many audio clips may need the same
   treatment.
