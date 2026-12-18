@@ -1,3 +1,6 @@
+import { appendFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { writeRunRecord } from './runRecord';
 
 import type { RunProgress, RunRecord, StepRecord } from './runRecord';
@@ -15,15 +18,24 @@ export function formatStepLine(scenarioId: string, entry: StepRecord, phase: 'st
 }
 
 /**
+ * The resource guard holds a command's output until it exits, so each line also goes to
+ * `progress.log` in the run directory, where a guarded run can be followed while it runs.
+ */
+function printAndAppend(runDir: string): (line: string) => void {
+    return (line) => {
+        console.log(line);
+        appendFileSync(join(runDir, 'progress.log'), `${line}\n`);
+    };
+}
+
+/**
  * Prints each step's start and end and rewrites run.json at both, so a run the resource guard
  * kills still leaves a record naming the step it was in and when that step started.
  */
 export function createRunProgress(
     runDir: string,
     record: RunRecord,
-    print: (line: string) => void = (line) => {
-        console.log(line);
-    }
+    print: (line: string) => void = printAndAppend(runDir)
 ): RunProgress {
     const startedAt = Date.now();
     const stamp = (line: string) => `[+${((Date.now() - startedAt) / 1000).toFixed(1)} s] ${line}`;

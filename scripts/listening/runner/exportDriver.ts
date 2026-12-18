@@ -137,7 +137,8 @@ export async function stubSaveDialog(app: ElectronApplication, target: string): 
 async function describeExportProgress(dialog: Locator, text: string): Promise<string> {
     const bar = dialog.getByRole('progressbar');
     const value = (await bar.count()) > 0 ? await bar.first().getAttribute('aria-valuenow') : null;
-    const status = /(Rendering[^…]*…|Export[^.—]*[.—])/u.exec(text)?.[1] ?? 'no status line';
+    // Only the status slot's phrases: the dialog title also starts with "Export".
+    const status = /(Rendering [^…]{0,40}…|Export (?:complete|failed)\.)/u.exec(text)?.[1] ?? 'no status line';
     return `${value === null ? 'no progress bar' : `${value}%`}, "${status}"`;
 }
 

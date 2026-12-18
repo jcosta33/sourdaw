@@ -94,6 +94,20 @@ describe('run progress', () => {
         expect(readRunJson(runDir).steps[0]?.error).toBe('no transport');
     });
 
+    it('appends every line to progress.log by default, which a guarded run can be read from', async () => {
+        const record = freshRecord();
+        const progress = createRunProgress(runDir, record);
+
+        await recordStep(record, progress, 'loopOff', 'loopOff', () => Promise.resolve(null));
+        progress.note('analysis finished');
+
+        expect(readFileSync(join(runDir, 'progress.log'), 'utf8').trimEnd().split('\n')).toEqual([
+            expect.stringMatching(/step 0 start: loopOff$/u),
+            expect.stringMatching(/step 0 ok after \d+\.\d s: loopOff$/u),
+            expect.stringMatching(/progress-probe analysis finished$/u),
+        ]);
+    });
+
     it('prints notes with the elapsed run time and the scenario id', () => {
         const record = freshRecord();
         const progress = createRunProgress(runDir, record, (line) => printed.push(line));
