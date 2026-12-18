@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { scheduleDrumVoice } from '../drumSynthVoices';
 import { scheduleBuiltinSynthNote } from '../scheduleBuiltinSynthNote';
 
 type ParamEvent = { method: string; value: number; time: number; param?: string };
@@ -52,6 +53,9 @@ function makeFakeContext() {
         };
     }
 
+    /** Channel data of every buffer `createBuffer` handed out, in order. */
+    const createdBuffers: Float32Array[] = [];
+
     /** Every buffer a noise source was handed, in assignment order. */
     const playedBuffers: { getChannelData: (channel: number) => Float32Array }[] = [];
 
@@ -75,9 +79,14 @@ function makeFakeContext() {
         createOscillator: makeOscillator,
         createBiquadFilter: makeFilter,
         createBufferSource: makeBufferSource,
+        createBuffer: (_channels: number, length: number) => {
+            const data = new Float32Array(length);
+            createdBuffers.push(data);
+            return { getChannelData: () => data };
+        },
     } as unknown as BaseAudioContext;
 
-    return { ctx, events, playedBuffers };
+    return { ctx, events, playedBuffers, createdBuffers };
 }
 
 const destination = { connect: () => {}, disconnect: () => {} } as unknown as AudioNode;
@@ -606,7 +615,25 @@ describe('scheduleBuiltinSynthNote noise layer', () => {
         const second = await noiseFromFreshModule();
 
         expect(first).toHaveLength(4800);
-        expect(first.some((sample) => sample !== 0)).toBe(true);
+        // White noise, not a constant or a short cycle.
+        expect(new Set(first).size).toBeGreaterThan(1000);
+        expect(first.some((sample) => sample > 0)).toBe(true);
+        expect(first.some((sample) => sample < 0)).toBe(true);
         expect(second).toEqual(first);
+    });
+
+    it('does not duplicate the maracas noise at 48 kHz', async () => {
+        vi.stubGlobal('AudioBuffer', FakeAudioBuffer);
+
+        const synthNoise = await noiseFromFreshModule();
+        const { ctx, createdBuffers } = makeFakeContext();
+        scheduleDrumVoice(ctx, destination, 'maracas', 0, 100);
+        const maracas = createdBuffers[0];
+        if (!maracas) {
+            throw new Error('the maracas voice never created a noise buffer');
+        }
+
+        expect(maracas).toHaveLength(synthNoise.length);
+        expect(synthNoise).not.toEqual(Array.from(maracas));
     });
 });
