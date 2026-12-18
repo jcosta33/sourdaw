@@ -2225,6 +2225,29 @@ describe('readExplicitProtections', () => {
                 expect(read.unreadHeldClauses).toEqual([]);
             });
 
+            // A member that opens with a causative or states an action itself is no instruction's object, however many
+            // courtesy words the stripped text hides it behind, so the member the slot reader dropped is refused.
+            it.each([
+                'raise Guitar and please make sure Keys and Bass stay locked',
+                'raise Guitar and please make Keys and Bass stay locked',
+                'raise Guitar and please make sure Bass and Keys stay locked',
+                'raise Guitar and please make sure Vocals and Keys stay locked',
+            ])('refuses "%s", whose member after a causative is no instruction object', (prompt) => {
+                const read = readExplicitProtections(prompt, context);
+
+                expect(read.unreadHeldClauses).toEqual(['stay locked']);
+                expect(read.unresolved).toEqual([]);
+            });
+
+            it('leaves the non-held "raise Guitar and please make sure Keys and Bass stay unchanged" as it was read', () => {
+                const read = readExplicitProtections(
+                    'raise Guitar and please make sure Keys and Bass stay unchanged',
+                    context
+                );
+
+                expect(read.unreadHeldClauses).toEqual([]);
+            });
+
             it('leaves the non-held "Keys then Bass stay unchanged" as it was read', () => {
                 const read = readExplicitProtections('Keys then Bass stay unchanged', context);
 

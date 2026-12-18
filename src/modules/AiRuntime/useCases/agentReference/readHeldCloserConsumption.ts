@@ -55,15 +55,32 @@ const LAST_WORD = /(\p{L}+)\s*$/u;
 export const CAUSATIVE_VERB =
     /^(?:make|makes|made|making|set|sets|setting|let|lets|letting|have|has|had|having|get|gets|got|getting)$/iu;
 
+/** The courtesy and joiner words the action test strips from the start of a text before it reads the verb. */
+const LEADING_CONNECTIVES = /^\W*(?:(?:and|or|then|plus|but|so|please|ok|okay|also|now|just)\b\W*)*/iu;
+
+/**
+ * Whether the member's own text opens with a causative verb, past the connectives the action test strips, or states an
+ * action by itself ("please make sure Keys", "make Keys"). Such a member is a stay verb's subject or a clause of its own,
+ * never an instruction's object, whatever precedes it.
+ */
+function opensClauseOfItsOwn(member: string): boolean {
+    const firstWord = FIRST_WORD.exec(member.replace(LEADING_CONNECTIVES, ''))?.[1] ?? '';
+    return CAUSATIVE_VERB.test(firstWord) || protectionSlots.statesAction(member);
+}
+
 /**
  * Whether the member spanning `memberStart` to `memberEnd` is the object of an instruction verb right before it ("lower
  * Vocals 3 dB and Bass stays locked": the slot starts after `lower`, so its first member is the verb's object). That
  * member is an instruction clause, never a protection member, so reading nothing of it leaves no closer unread. The
- * slot reader's own action test reads the verb together with the member it takes, so the text it reads is real.
+ * slot reader's own action test reads the verb together with the member it takes, so the text it reads is real. A member
+ * that itself opens with a causative or states an action ("please make sure Keys") is no such object.
  */
 function followsInstructionVerb(masked: string, memberStart: number, memberEnd: number): boolean {
     const lastWord = LAST_WORD.exec(masked.slice(0, memberStart));
     if (lastWord === null || CAUSATIVE_VERB.test(lastWord[1])) {
+        return false;
+    }
+    if (opensClauseOfItsOwn(masked.slice(memberStart, memberEnd))) {
         return false;
     }
     return protectionSlots.statesAction(masked.slice(lastWord.index, memberEnd));
@@ -82,8 +99,14 @@ function leavesHeldCloserUnread(input: {
     readNothing: boolean;
 }): boolean {
     const { masked, range, namesBoundToken, references, readNothing } = input;
-    if (!readNothing || !namesBoundToken) {
+    if (!readNothing) {
         return false;
+    }
+    // A role family names no bound token, yet a member that opens a clause of its own around one ("please make sure the
+    // drums") is the stay verb's subject the slot reader dropped, so its held closer is unread all the same.
+    if (!namesBoundToken) {
+        const member = masked.slice(range.start, range.end);
+        return opensClauseOfItsOwn(member) && namesObject(masked, range.start, range.end);
     }
     const namedCount = references.filter((ref) => ref.start >= range.start && ref.end <= range.end).length;
     const isInstructionObject = namedCount === 1 && followsInstructionVerb(masked, range.start, range.end);
