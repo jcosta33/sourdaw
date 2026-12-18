@@ -463,7 +463,10 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
      * legacy rack opens attached to exactly one device — never shared, never
      * silently dropped.
      */
-    function resolveRackFor(deviceId: string | null, racks: ReadonlyMap<string, RackCrdtState> = decodedRacks) {
+    function resolveRackFor(
+        deviceId: string | null,
+        racks: ReadonlyMap<string, RackCrdtState> = decodedRacks
+    ): RackCrdtState | undefined {
         if (deviceId === null) {
             return undefined;
         }
@@ -544,6 +547,15 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
     }
 
     /**
+     * The racks a write into `doc[key]` would find: the reconciled slot when a conflict collapsed one,
+     * else the document's own slot, resolved to a device the way `mutateRackSlot` adopts a parked rack.
+     */
+    function hydratedProcessorsFromDoc(doc: MutableRecord, key: string, deviceId: string): YeastProcessorInfo[] {
+        const rack = resolveRackFor(deviceId, parseSlot(reconciledSlotState ?? doc[key]));
+        return rack ? decodeProcessors(rack) : [];
+    }
+
+    /**
      * Write one device's rack into the slot — the single slot writer, for a write
      * addressed to the device it was authored for (an `active` intent resolved at
      * authoring, or a `device` intent) and never to whatever device is projected
@@ -553,15 +565,6 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
      * writes; a legacy slot (v1 flat rack or pre-v1 array) is restructured to
      * v2 once, parking the shared rack for the first device to adopt.
      */
-    /**
-     * The racks a write into `doc[key]` would find: the reconciled slot when a conflict collapsed one,
-     * else the document's own slot, resolved to a device the way `mutateRackSlot` adopts a parked rack.
-     */
-    function hydratedProcessorsFromDoc(doc: MutableRecord, key: string, deviceId: string): YeastProcessorInfo[] {
-        const rack = resolveRackFor(deviceId, parseSlot(reconciledSlotState ?? doc[key]));
-        return rack ? decodeProcessors(rack) : [];
-    }
-
     function mutateRackSlot({
         doc,
         key,
