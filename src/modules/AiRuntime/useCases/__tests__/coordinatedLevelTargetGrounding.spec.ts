@@ -1215,8 +1215,6 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 'set the volume to 75% on Vocals, 60% on Drums, mute Keys, 50% on the guitars',
                 'set the volume to 75% on Vocals, 60% on Drums, mute Keys, 40% on Bass',
                 'set the volume to 75% on Vocals, 60% on Drums, mute Keys, the rest to 50%',
-                // A mute states no figure, so it ends what the pan clauses before it continue.
-                'set the volume to 75% on Vocals, 60% on Drums, pan Bass 30% left, Keys 20% right, mute Guitar, 50% on Bass',
             ])('grounds neither call beside the unread clause in "%s"', (prompt) => {
                 const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })], prompt);
 
@@ -1240,30 +1238,6 @@ describe('one level change stated for a coordinated list of named tracks', () =>
 
             // The clause after a clause that opens its own action does not continue the list, so the list is
             // not withdrawn before it: only a clause directly after the list is held to it.
-            // A figure clause after another action that itself states a figure may continue that action ("Keys 20%
-            // right" continues the pan), so the level list stays read.
-            it.each([
-                'set Vocals volume to 75%, Drums to 60%, pan Bass 30% left, Keys 20% right',
-                'set Vocals volume to 75%, Drums to 60% and pan Bass 30% left, Keys 20% right',
-            ])('keeps the list before a pan continuation in "%s"', (prompt) => {
-                const result = bridge(
-                    [
-                        gainCall(vocals.id, { gain: 0.75 }),
-                        gainCall(drums.id, { gain: 0.6 }),
-                        { name: 'setTrackPan', arguments: { trackId: bass.id, pan: -30 } },
-                        { name: 'setTrackPan', arguments: { trackId: keys.id, pan: 20 } },
-                    ],
-                    prompt
-                );
-
-                expect(result.rejections).toEqual([]);
-                expect(result.actions).toHaveLength(4);
-                expect(result.actions.slice(0, 2)).toEqual([
-                    gainAction(vocals.id, { gain: 0.75 }),
-                    gainAction(drums.id, { gain: 0.6 }),
-                ]);
-            });
-
             it('keeps the list when a clause after a mute clause is unread courtesy', () => {
                 const result = bridge(
                     [

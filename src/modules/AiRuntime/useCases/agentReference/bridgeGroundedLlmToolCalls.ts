@@ -1763,7 +1763,6 @@ function resolveActionPromptScope({
     const matchingScopes: PromptClauseScope[] = [];
     let takesContinuation = false;
     let skippedSincePreviousScope = false;
-    let latestOtherActionClause: PromptClause | undefined;
     for (const [clauseIndex, clause] of clauses.entries()) {
         const continuesScope = takesContinuation;
         takesContinuation = false;
@@ -1831,8 +1830,6 @@ function resolveActionPromptScope({
                     referencedKindNoun: intent.referenceKindNoun,
                 });
                 takesContinuation = decibelLevelForms.length > 0;
-            } else {
-                latestOtherActionClause = clause;
             }
             continue;
         }
@@ -1866,7 +1863,7 @@ function resolveActionPromptScope({
             continue;
         }
         popQualifiedLevelScope(matchingScopes, { actionName, catalog, clause, context, continuesScope, ranges });
-        popScopeBeforeUnreadClause(matchingScopes, { clause, continuesScope, latestOtherActionClause });
+        popScopeBeforeUnreadClause(matchingScopes, { clause, continuesScope });
         const directionalIntentPhrase =
             groundingRules.directionalIntent &&
             isExplicitDirectionalCommandClause(clause.text, groundingRules.directionalIntent, controlTargetReferences)
