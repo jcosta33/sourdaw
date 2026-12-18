@@ -14,6 +14,7 @@ import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores
 import {
     commandDeviceVersionsPort,
     executeAppAction,
+    executeAppActionBatch,
     isAppActionConflictError,
     redo,
     registerProductionCommandHandlers,
@@ -209,5 +210,90 @@ describe('a Yeast rack edit naming a device whose track was removed, with the pr
         expect(rateOf(DEVICE_B, PROCESSOR_B)).toBe(EDITED_RATE);
         expect(rateOf(DEVICE_A, PROCESSOR_A)).toBe(INITIAL_RATE);
         expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('Cannot redo'), 'warning');
+    });
+
+    describe('the type a rack action gives the device it names', () => {
+        const SYNTH_DEVICE = 'synth-device';
+
+        function captureRackActionNaming(deviceId: string): Readonly<Record<string, string>> {
+            return commandDeviceVersionsPort.capture({
+                argumentsValue: { processorId: PROCESSOR_A, paramId: 'rate_denom', value: 1, deviceId },
+                operation: 'setYeastProcessorParam',
+            });
+        }
+
+        it('keeps the type of a device a non-Yeast track holds over the type the operation implies', () => {
+            const current = trackStore.value;
+            if (!current) {
+                throw new Error('Expected a hydrated track store');
+            }
+            const synthTrack = createTrack({
+                id: 'synth-track',
+                initialAlternativeId: 'synth-track-alt',
+                initialDeviceId: SYNTH_DEVICE,
+                kind: 'midi',
+                name: 'Keys',
+            });
+            trackStore.set({ ...current, tracks: [...current.tracks, synthTrack] });
+            const synthVersion = getDeviceContractVersionForCommand('builtin-synth');
+
+            expect(synthVersion).toBeDefined();
+            expect(captureRackActionNaming(SYNTH_DEVICE)).toEqual({ 'builtin-synth': synthVersion });
+        });
+
+        it('resolves a device no track holds as a yeast device', () => {
+            removeTrackFromStore(TRACK_A);
+
+            expect(captureRackActionNaming(DEVICE_A)).toEqual({ yeast: getDeviceContractVersionForCommand('yeast') });
+        });
+    });
+
+    /** One grouped batch editing rack B and then rack A, as a prompt or macro would record it. */
+    async function dispatchGroupedEditOnBothRacks(): Promise<void> {
+        setActiveYeastDevice(DEVICE_A);
+        await addArpeggiatorOn(DEVICE_A, PROCESSOR_A);
+        await addArpeggiatorOn(DEVICE_B, PROCESSOR_B);
+        const result = await executeAppActionBatch(
+            [setRate(DEVICE_B, PROCESSOR_B, EDITED_RATE), setRate(DEVICE_A, PROCESSOR_A, EDITED_RATE)],
+            { source: 'prompt', groupId: 'grouped-rack-edit', groupLabel: 'Grouped rack edit' }
+        );
+        flushAutomergeStorageWrites();
+        expect(result.status).toBe('committed');
+    }
+
+    it('refuses the undo of a group naming the removed device, writes neither rack and keeps its entries', async () => {
+        await dispatchGroupedEditOnBothRacks();
+        const history = structuredClone(undoHistoryStore.value);
+        expect(history?.past.filter((entry) => entry.groupId === 'grouped-rack-edit')).toHaveLength(2);
+        removeTrackFromStore(TRACK_A);
+        vi.mocked(notifyUser).mockClear();
+
+        const result = await undo();
+        flushAutomergeStorageWrites();
+
+        expect(result.headConsumed).toBe(false);
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('Cannot undo'), 'warning');
+        expect(rateOf(DEVICE_B, PROCESSOR_B)).toBe(EDITED_RATE);
+        expect(rateOf(DEVICE_A, PROCESSOR_A)).toBe(EDITED_RATE);
+        expect(undoHistoryStore.value?.past).toEqual(history?.past);
+        expect(undoHistoryStore.value?.future).toEqual([]);
+    });
+
+    it('refuses the redo of a group naming the removed device, writes neither rack and keeps its entries', async () => {
+        await dispatchGroupedEditOnBothRacks();
+        await undo();
+        flushAutomergeStorageWrites();
+        const history = structuredClone(undoHistoryStore.value);
+        expect(history?.future.filter((entry) => entry.groupId === 'grouped-rack-edit')).toHaveLength(2);
+        removeTrackFromStore(TRACK_A);
+        vi.mocked(notifyUser).mockClear();
+
+        await redo();
+        flushAutomergeStorageWrites();
+
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('Cannot redo'), 'warning');
+        expect(rateOf(DEVICE_B, PROCESSOR_B)).toBe(INITIAL_RATE);
+        expect(rateOf(DEVICE_A, PROCESSOR_A)).toBe(INITIAL_RATE);
+        expect(undoHistoryStore.value?.future).toEqual(history?.future);
     });
 });

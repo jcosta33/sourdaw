@@ -2153,6 +2153,51 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(rateOnB()).toBe(EDITED_RATE);
     });
 
+    it('adopts the parked legacy rack for the first device when an edit names it while another device is active, and undoes and redoes only its stored value', async () => {
+        setActiveYeastDevice(DEVICE_A);
+        await addArpeggiator();
+        flushAutomergeStorageWrites();
+        // A project saved before racks were device-keyed: A, first in project order, holds the rack only as the parked one.
+        const parked = structuredClone(document.yeast?.racks[DEVICE_A]);
+        document = change(document, (draft) => {
+            const slot = draft.yeast;
+            if (slot === undefined) {
+                throw new Error('expected a stored Yeast slot inside the legacy rewrite');
+            }
+            delete slot.racks[DEVICE_A];
+            slot.racks[LEGACY_SHARED_RACK_DEVICE_ID] = parked;
+        });
+        yeastStore.hydrate();
+        setActiveYeastDevice(DEVICE_B);
+        expect(Object.keys(document.yeast?.racks ?? {})).toEqual([LEGACY_SHARED_RACK_DEVICE_ID]);
+        const storedRate = (): unknown => storedRackOf(DEVICE_A)?.processors[PROCESSOR_ID]?.value.params.rate_denom;
+
+        await executeAppAction(setParamOn(DEVICE_A, 'rate_denom', EDITED_RATE));
+        flushAutomergeStorageWrites();
+
+        expect(Object.keys(document.yeast?.racks ?? {})).toEqual([DEVICE_A]);
+        expect(storedRate()).toBe(EDITED_RATE);
+        expect(storedRackOf(DEVICE_B)).toBeNull();
+        expect(readYeastRack(DEVICE_B).processors).toEqual([]);
+        expect(getActiveYeastDeviceId()).toBe(DEVICE_B);
+
+        const undone = await undo();
+        flushAutomergeStorageWrites();
+
+        expect(undone.headConsumed).toBe(true);
+        expect(Object.keys(document.yeast?.racks ?? {})).toEqual([DEVICE_A]);
+        expect(storedRate()).toBe(INITIAL_RATE);
+        expect(readYeastRack(DEVICE_B).processors).toEqual([]);
+
+        await redo();
+        flushAutomergeStorageWrites();
+
+        expect(Object.keys(document.yeast?.racks ?? {})).toEqual([DEVICE_A]);
+        expect(storedRate()).toBe(EDITED_RATE);
+        expect(readYeastRack(DEVICE_B).processors).toEqual([]);
+        expect(getActiveYeastDeviceId()).toBe(DEVICE_B);
+    });
+
     /**
      * B is the project's only Yeast device and stays pinned; its rack is parked under the legacy key as a project saved
      * before racks were device-keyed stores it, and its track is then deleted. Returns the legacy param entry's id.
