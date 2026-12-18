@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 export type ChangedRecord = { path: string; status: string };
 
 /** Working-tree inputs the selection checkout must hold committed; an uncommitted change to them is refused. */
-export const SELECTION_INPUTS = [
+const SELECTION_INPUTS = [
     'src',
     'public',
     'tests',
