@@ -498,8 +498,45 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                     prompt
                 );
 
-                expect(drumsCall.actions).not.toContainEqual(gainAction(drums.id, { gain: 0.6 }));
-                expect(sendFigureCall.actions).not.toContainEqual(gainAction(vocals.id, { gain: 0.3 }));
+                expect(drumsCall.actions).toEqual([]);
+                expect(drumsCall.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+                expect(sendFigureCall.actions).toEqual([]);
+                expect(sendFigureCall.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+            });
+
+            it('clears the send skip when a new scope opens in the same sentence', () => {
+                const result = bridge(
+                    [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
+                    'lower the send to 30%, set the volume to 75% on Vocals and 60% on Drums'
+                );
+
+                expect(result.rejections).toEqual([]);
+                expect(result.actions).toEqual([
+                    gainAction(vocals.id, { gain: 0.75 }),
+                    gainAction(drums.id, { gain: 0.6 }),
+                ]);
+            });
+
+            it('does not ground a Drums level written without "on"', () => {
+                const result = bridge(
+                    [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
+                    'set the volume to 75% on Vocals and 60% Drums'
+                );
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+            });
+
+            it('grounds no 0.6 level on a name that is no track', () => {
+                const result = bridge(
+                    [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
+                    'set the volume to 75% on Vocals and 60% on Strings',
+                    projectWithStringsGroup
+                );
+
+                expect(result.actions).not.toContainEqual(gainAction(drums.id, { gain: 0.6 }));
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
             });
         });
 
@@ -511,7 +548,8 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 for (const gain of [0.75, 0.6, 0.5]) {
                     const result = bridge([gainCall(vocals.id, { gain })], prompt);
 
-                    expect(result.actions).not.toContainEqual(gainAction(vocals.id, { gain }));
+                    expect(result.actions).toEqual([]);
+                    expect(result.rejections).toEqual([ungrounded(0)]);
                 }
             });
         });
@@ -548,9 +586,10 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             const swapped = bridge([gainCall(vocals.id, { gainDb: -3 }), gainCall(drums.id, { gainDb: -6 })], prompt);
             const correct = bridge([gainCall(vocals.id, { gainDb: -6 }), gainCall(drums.id, { gainDb: -3 })], prompt);
 
-            expect(swapped.actions).not.toContainEqual(gainAction(vocals.id, { gainDb: -3 }));
-            expect(swapped.actions).not.toContainEqual(gainAction(drums.id, { gainDb: -6 }));
+            expect(swapped.actions).toEqual([]);
+            expect(swapped.rejections).toEqual([ungrounded(0), ungrounded(1)]);
             expect(correct.actions).toEqual([]);
+            expect(correct.rejections).toEqual([ungrounded(0), ungrounded(1)]);
         });
     });
 
