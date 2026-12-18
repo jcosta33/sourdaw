@@ -26,20 +26,17 @@ describe('export wait', () => {
         const verdict = judgeExportText(START.text, START, EXPORT_NO_PROGRESS_MS + 1);
         expect(verdict).toEqual({
             kind: 'stalled',
-            message: expect.stringContaining('180 s') as string,
+            message: 'The export made no progress for 180 s. Last dialog text: Rendering 0%',
         });
-        if (verdict.kind === 'stalled') {
-            expect(verdict.message).toContain('Rendering 0%');
-        }
     });
 
     it('bounds the excerpt of the stalled text', () => {
         const long = { text: 'x'.repeat(1000), changedAtMs: 0 };
         const verdict = judgeExportText(long.text, long, EXPORT_NO_PROGRESS_MS + 1);
-        expect(verdict.kind).toBe('stalled');
-        if (verdict.kind === 'stalled') {
-            expect(verdict.message.length).toBeLessThan(400);
-        }
+        expect(verdict).toEqual({
+            kind: 'stalled',
+            message: `The export made no progress for 180 s. Last dialog text: ${'x'.repeat(200)}`,
+        });
     });
 
     it('recognises a failed export', () => {
