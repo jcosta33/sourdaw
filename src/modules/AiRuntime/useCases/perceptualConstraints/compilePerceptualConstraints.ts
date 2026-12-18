@@ -41,7 +41,6 @@ import {
     ROLE_WORDS,
     SAME_CLAUSE_CHARACTER,
     STOP_VERB,
-    STRESSED,
     TERM_JOIN,
     THE,
     TO,
@@ -387,12 +386,12 @@ type KeepPart =
 const KEPT_MOVES = String.raw`(?<direction>(?:${LISTED_MOVE}${MOVE_JOIN})*${DIRECTION})`;
 /** "keep the mix from getting louder": a keep, stop or prevent naming the move it prevents. */
 const KEPT_MOVE = new RegExp(
-    String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}${STRESSED}\s+${DIRECTION_LEAD}${KEPT_MOVES}(?:${UNMEASURED_MEMBER_TAIL}|${JOINED_CLAUSE_END})`,
+    String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}\s+${DIRECTION_LEAD}${KEPT_MOVES}(?:${UNMEASURED_MEMBER_TAIL}|${JOINED_CLAUSE_END})`,
     'dgiu'
 );
 /** A later move under the same keep, its object its own or the one before: "and the drums from getting louder", ", from getting brighter". */
 const KEPT_MOVE_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?:${OBJECT_LIST}\s+)?${FROM}${STRESSED}\s+${DIRECTION_LEAD}${KEPT_MOVES}(?:${UNMEASURED_MEMBER_TAIL}|${JOINED_CLAUSE_END})`,
+    String.raw`${LIST_JOIN}(?:${OBJECT_LIST}\s+)?${FROM}\s+${DIRECTION_LEAD}${KEPT_MOVES}(?:${UNMEASURED_MEMBER_TAIL}|${JOINED_CLAUSE_END})`,
     'dyiu'
 );
 
@@ -401,13 +400,13 @@ const KEPT_MOVE_CONTINUATION = new RegExp(
  * nothing itself, but opens the chain a measured move may continue ("… and the drums from getting louder").
  */
 const KEPT_UNMEASURED_MOVE = new RegExp(
-    String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}${STRESSED}\s+(?=${MOVE_LEAD_VERB}\s)${DIRECTION_LEAD}(?<lead>${UNMEASURED_RUN}${UNMEASURED_COMPARATIVE})(?=${CLAUSE_STOP}|${LIST_JOIN})`,
+    String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}\s+(?=${MOVE_LEAD_VERB}\s)${DIRECTION_LEAD}(?<lead>${UNMEASURED_RUN}${UNMEASURED_COMPARATIVE})(?=${CLAUSE_STOP}|${LIST_JOIN})`,
     'dgiu'
 );
 
 /** A later move of unmeasured words alone under the same keep: "and the drums from getting dimmer". */
 const KEPT_UNMEASURED_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?:${OBJECT_LIST}\s+)?${FROM}${STRESSED}\s+(?=${MOVE_LEAD_VERB}\s)${DIRECTION_LEAD}(?<lead>${UNMEASURED_RUN}${UNMEASURED_COMPARATIVE})(?=${CLAUSE_STOP}|${LIST_JOIN})`,
+    String.raw`${LIST_JOIN}(?:${OBJECT_LIST}\s+)?${FROM}\s+(?=${MOVE_LEAD_VERB}\s)${DIRECTION_LEAD}(?<lead>${UNMEASURED_RUN}${UNMEASURED_COMPARATIVE})(?=${CLAUSE_STOP}|${LIST_JOIN})`,
     'dyiu'
 );
 

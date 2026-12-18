@@ -5485,6 +5485,31 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ],
     ])('reads "%s"', readsAs);
 
+    // main reads it so: a stressing adverb after "from" in a kept, stopped or prevented move
+    it.each<ReadingRow>([
+        [
+            'prevent the drums from really getting wider and boomier nor it from getting louder',
+            [],
+            [unread('prevent the drums from really getting wider', NET_REASON)],
+        ],
+        [
+            'stop it from ever getting wider and boomier plus the drums from really getting wider and boomier',
+            [],
+            [unread('stop it from ever getting wider', NET_REASON)],
+        ],
+        [
+            'prevent the vocal from ever getting louder, punchier or the Vocal from going any punchier',
+            [],
+            [unread('prevent the vocal from ever getting louder', NET_REASON)],
+        ],
+        [
+            'prevent the vocal from ever getting louder',
+            [],
+            [unread('prevent the vocal from ever getting louder', NET_REASON)],
+        ],
+        ['keep the vocal from really getting wider', [], []],
+    ])('reads "%s"', readsAs);
+
     // one lone unmeasured move restated on its own object is no list
     it.each<ReadingRow>([
         ["the drums mustn't get punchier and the drums mustn't get punchier", [], []],
@@ -5976,51 +6001,29 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ],
     ])('reads "%s"', readsAs);
 
-    // E4: a stressing adverb inside a kept move
+    // E4: a stressing adverb after "from" in a kept move; main reads it so: a keep drops it, a stop or prevent
+    // is recorded by the net, and a chain stops where the adverb stands
     it.each<ReadingRow>([
-        ['keep the drums from ever getting louder', louderOn('keep the drums from ever getting louder', 'drums'), []],
+        // main reads it so
+        ['keep the drums from ever getting louder', [], []],
+        // main reads it so
+        ['keep the drums from really getting louder', [], []],
+        // main reads it so
         [
-            'keep the drums from really getting louder',
-            louderOn('keep the drums from really getting louder', 'drums'),
+            'stop the drums from ever getting louder',
             [],
+            [unread('stop the drums from ever getting louder', NET_REASON)],
         ],
-        ['stop the drums from ever getting louder', louderOn('stop the drums from ever getting louder', 'drums'), []],
+        // main reads it so: only the opening move is bound
         [
             'keep the vocal from getting louder and the drums from ever getting wider',
-            [
-                measured(
-                    'loudness-not-raised-v1',
-                    'keep the vocal from getting louder and the drums from ever getting wider',
-                    onTracks('vocal')
-                ),
-                measured(
-                    'stereo-width-not-widened-v1',
-                    'keep the vocal from getting louder and the drums from ever getting wider',
-                    onTracks('drums')
-                ),
-            ],
+            [measured('loudness-not-raised-v1', 'keep the vocal from getting louder', onTracks('vocal'))],
             [],
         ],
-        [
-            'keep the vocal from ever getting harsher and the drums from getting louder',
-            louderOn('keep the vocal from ever getting harsher and the drums from getting louder', 'drums'),
-            [
-                unread(
-                    'keep the vocal from ever getting harsher and the drums from getting louder',
-                    unmeasured('harsher')
-                ),
-            ],
-        ],
-        [
-            'keep the vocal from getting harsher and the drums from ever getting louder',
-            louderOn('keep the vocal from getting harsher and the drums from ever getting louder', 'drums'),
-            [
-                unread(
-                    'keep the vocal from getting harsher and the drums from ever getting louder',
-                    unmeasured('harsher')
-                ),
-            ],
-        ],
+        // main reads it so
+        ['keep the vocal from ever getting harsher and the drums from getting louder', [], []],
+        // main reads it so
+        ['keep the vocal from getting harsher and the drums from ever getting louder', [], []],
     ])('reads "%s"', readsAs);
 
     // E5: a keep chain opening on a lone unmeasured move still bounds its measured members
@@ -6348,16 +6351,8 @@ describe('bounding measured members after unmeasured ones and reading restated p
                 ),
             ],
         ],
-        [
-            'keep the vocal from getting harsher and the drums from ever getting dimmer',
-            [],
-            [
-                unread(
-                    'keep the vocal from getting harsher and the drums from ever getting dimmer',
-                    'No measurement the application takes shows that “harsher” and “dimmer” holds.'
-                ),
-            ],
-        ],
+        // main reads it so: the adverb after "from" ends the chain, so the lone move records nothing
+        ['keep the vocal from getting harsher and the drums from ever getting dimmer', [], []],
         [
             'keep the drums from getting punchier, harsher or louder',
             louderOn('keep the drums from getting punchier, harsher or louder', 'drums'),
