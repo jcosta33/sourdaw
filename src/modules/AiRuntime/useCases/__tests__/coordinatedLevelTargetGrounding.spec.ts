@@ -875,6 +875,28 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
             });
 
+            // A figure that follows a level noun with no "to" or "at" is a level only after "set" or "make":
+            // "change the volume 5%" and "adjust the volume 5%" state an amount to move it by.
+            it.each(['change the volume 5% on Vocals, 60% on Drums', 'adjust the volume 5% on Vocals, 60% on Drums'])(
+                'refuses a continuation after the head "%s"',
+                (prompt) => {
+                    const faderProject: ProjectContext = {
+                        ...projectContext,
+                        tracks: projectContext.tracks.map((track) =>
+                            track.id === vocals.id || track.id === drums.id ? { ...track, gain: 0.5 } : track
+                        ),
+                    };
+                    const result = bridge(
+                        [gainCall(vocals.id, { gain: 0.05 }), gainCall(drums.id, { gain: 0.6 })],
+                        prompt,
+                        faderProject
+                    );
+
+                    expect(result.actions).toEqual([]);
+                    expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+                }
+            );
+
             // A head whose "on" names a group levels no track, so "60% on Drums" continues nothing.
             it('refuses a Drums level after the head "set the volume to 75% on Strings" that names a group', () => {
                 const result = bridge(

@@ -91,8 +91,7 @@ function statesAbsolutePercentLevel(scope: ActionPromptScope, percent: string, c
     if (figures.length !== 1 || figure === undefined) {
         return false;
     }
-    const wordBefore = /(\S+)\s*$/u.exec(head.masked.slice(0, figure.index))?.[1]?.toLowerCase();
-    if (wordBefore === undefined || (wordBefore !== 'to' && wordBefore !== 'at' && !LEVEL_NOUNS.has(wordBefore))) {
+    if (!followsLevelWord(head.masked, figure.index)) {
         return false;
     }
     const spans = getNamedReferenceSpans(head.text, context.tracks);
@@ -106,6 +105,23 @@ function statesAbsolutePercentLevel(scope: ActionPromptScope, percent: string, c
         return isWholeTrack(spans, end - reference.length, end);
     }
     return namesTrackBeforeFigure(head.masked, percent, figure.index, spans);
+}
+
+/**
+ * Whether the figure follows "to" or "at", or follows a level noun in a head that opens with "set" or
+ * "make" ("make Vocals volume 75%"). After any other verb a figure on a level noun states an amount
+ * to move it by ("change the volume 5%").
+ */
+function followsLevelWord(masked: string, figureIndex: number): boolean {
+    const wordBefore = /(\S+)\s*$/u.exec(masked.slice(0, figureIndex))?.[1]?.toLowerCase();
+    if (wordBefore === 'to' || wordBefore === 'at') {
+        return true;
+    }
+    if (wordBefore === undefined || !LEVEL_NOUNS.has(wordBefore)) {
+        return false;
+    }
+    const verb = /^\s*(?:(?:please|can\s+you|could\s+you)\s+)*(\S+)/iu.exec(masked)?.[1]?.toLowerCase();
+    return verb === 'set' || verb === 'make';
 }
 
 /**
