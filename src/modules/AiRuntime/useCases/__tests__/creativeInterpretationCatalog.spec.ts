@@ -185,11 +185,13 @@ describe('prepareCreativeInterpretationCatalog', () => {
     );
 
     it.each([
-        'Make Drums warmer; leave the Ghost track unchanged',
-        'Make Drums warmer; leave the Ghost clip unchanged',
-        'Make Drums warmer; leave "Ghost" unchanged',
-        'Make Drums warmer; leave Bass alone',
-    ])('keeps unresolved or ambiguous protection from selecting another object: %s', (prompt) => {
+        ['Make Drums warmer; leave the Ghost track unchanged', ['Ghost']],
+        ['Make Drums warmer; leave the Ghost clip unchanged', ['Ghost']],
+        ['Make Drums warmer; leave "Ghost" unchanged', ['Ghost']],
+        ['Make Drums warmer; leave Bass alone', ['leave Bass alone']],
+        // A held-state word the explicit reader cannot read is refused, never dropped.
+        ['Make Drums warmer; keep the Overall Level locked', ['keep the Overall Level locked']],
+    ])('keeps unresolved or ambiguous protection from selecting another object: %s', (prompt, references) => {
         const context = createContext({
             tracks: [track('drums', 'Drums'), track('bass-a', 'Bass'), track('bass-b', 'Bass')],
             selectedTrackId: 'drums',
@@ -197,22 +199,7 @@ describe('prepareCreativeInterpretationCatalog', () => {
         const catalog = prepareCreativeInterpretationCatalog({ prompt, context, projectRevision: REVISION });
         expect(catalog.modes).toEqual(['unresolved']);
         expect(catalog.targets).toEqual([]);
-        expect(catalog.unresolvedExplicitReferences.length).toBeGreaterThan(0);
-    });
-
-    it('keeps a held-state protection the reader cannot read from selecting another object', () => {
-        const project = createContext({
-            tracks: [track('drums', 'Drums'), track('bass', 'Bass')],
-            selectedTrackId: 'drums',
-        });
-        const catalog = prepareCreativeInterpretationCatalog({
-            prompt: 'Make Drums warmer; keep the Overall Level locked',
-            context: project,
-            projectRevision: REVISION,
-        });
-        expect(catalog.modes).toEqual(['unresolved']);
-        expect(catalog.targets).toEqual([]);
-        expect(catalog.unresolvedExplicitReferences).toEqual(['keep the Overall Level locked']);
+        expect(catalog.unresolvedExplicitReferences).toEqual(references);
     });
 
     it('retains positive named clips and UTF16 references outside resolved protection clauses', () => {
