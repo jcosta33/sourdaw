@@ -2301,10 +2301,11 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 prompt
             );
 
-            expect(result.rejections.filter((entry) => entry.name === 'setTrackGain')).toEqual([]);
-            expect(result.actions.filter((action) => action.type === 'setTrackGain')).toEqual(
-                levels.map(([track, gain]) => gainAction(track.id, { gain }))
-            );
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual([
+                ...levels.map(([track, gain]) => gainAction(track.id, { gain })),
+                ...otherCalls.map((call) => ({ type: call.name, payload: call.arguments })),
+            ]);
         });
 
         // A skipped clause (a send or master level that opens no scope) between a figure-first percent head and
