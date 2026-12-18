@@ -1,4 +1,18 @@
+import { valuesEqual } from '#/utils/structuralEquality';
+
+import { createDurableYeastProcessors } from '../models/YeastProcessorProjection';
 import { type YeastProcessorInfo, type YeastState } from '../models/YeastState';
+
+/**
+ * Whether the pending write left a processor as the base had it. Both sides are put in the form the document keeps
+ * (a decoded paramless processor has no `params` key, a durable write sets `params: {}`) and compared regardless of key order.
+ */
+function sameDurableProcessor(base: YeastProcessorInfo | undefined, pending: YeastProcessorInfo | undefined): boolean {
+    if (!base || !pending) {
+        return base === pending;
+    }
+    return valuesEqual(createDurableYeastProcessors([base])[0], createDurableYeastProcessors([pending])[0]);
+}
 
 function hasSameProcessorIdSequence(
     left: readonly YeastProcessorInfo[],
@@ -26,7 +40,7 @@ export function rebaseProcessors({
     for (const id of new Set([...baseById.keys(), ...pendingById.keys()])) {
         const baseProcessor = baseById.get(id);
         const pendingProcessor = pendingById.get(id);
-        if (JSON.stringify(baseProcessor) === JSON.stringify(pendingProcessor)) {
+        if (sameDurableProcessor(baseProcessor, pendingProcessor)) {
             continue;
         }
         if (pendingProcessor) {

@@ -1345,6 +1345,85 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(rateOn(DEVICE_A)).toBe(12);
     });
 
+    /**
+     * Holds a batch writing rack B's arpeggiator (and rack A's) at the runtime await, lets `peerEdit` change rack B's
+     * paramless Velocity processor in the stored document, hydrates, then releases the batch and flushes.
+     */
+    async function runBatchWhilePeerEditsParamlessProcessorOnB(
+        peerEdit: (entry: { deleted: boolean; value: { bypassed: boolean } }) => void,
+        peerDeviceId: string = DEVICE_B
+    ): Promise<void> {
+        await seedSharedIdRacksThenActivateA();
+        let releaseProjection: () => void = () => undefined;
+        const projectionGate = new Promise<void>((resolve) => {
+            releaseProjection = resolve;
+        });
+        vi.mocked(applyYeastRuntimeProjection).mockImplementationOnce(() => projectionGate);
+
+        // The gate holds the first action's runtime call, so the peer-edited rack's write is the pending one.
+        const editOnB = setParamOn(DEVICE_B, 'rate_denom', EDITED_RATE);
+        const editOnA = setParamOn(DEVICE_A, 'rate_denom', 12);
+        const actions = [editOnB, editOnA];
+        if (peerDeviceId === DEVICE_A) {
+            actions.reverse();
+        }
+        const batch = executeAppActionBatch(actions, {
+            source: 'prompt',
+            requireCompensation: true,
+            groupId: 'peer-merge-batch',
+            groupLabel: 'Peer merge batch',
+        });
+        await vi.waitFor(() => expect(applyYeastRuntimeProjection).toHaveBeenCalled());
+
+        const peerDocument = change(clone(document), (draft) => {
+            const peerRack = draft.yeast?.racks[peerDeviceId] as {
+                processors: Record<string, { deleted: boolean; value: { bypassed: boolean } }>;
+            };
+            const entry = peerRack.processors[SECOND_PROCESSOR_ID];
+            if (entry === undefined) {
+                throw new Error('expected the paramless processor on the peer-edited rack');
+            }
+            peerEdit(entry);
+        });
+        document = merge(document, peerDocument);
+        yeastStore.hydrate();
+
+        releaseProjection();
+        await batch;
+        flushAutomergeStorageWrites();
+    }
+
+    it('keeps a paramless processor a peer removes from rack B while a batch holds a pending write to rack B', async () => {
+        await runBatchWhilePeerEditsParamlessProcessorOnB((entry) => {
+            entry.deleted = true;
+        });
+
+        const storedB = readStoredProcessors(yeastSlotSnapshot() as StoredYeastSlot, DEVICE_B);
+        expect((storedB[SECOND_PROCESSOR_ID] as { deleted: boolean }).deleted).toBe(true);
+        expect(rateOnB()).toBe(EDITED_RATE);
+        expect(rateOn(DEVICE_A)).toBe(12);
+    });
+
+    it('keeps a bypass a peer sets on a paramless processor of rack B while a batch holds a pending write to rack B', async () => {
+        await runBatchWhilePeerEditsParamlessProcessorOnB((entry) => {
+            entry.value.bypassed = true;
+        });
+
+        const storedB = readStoredProcessors(yeastSlotSnapshot() as StoredYeastSlot, DEVICE_B);
+        expect((storedB[SECOND_PROCESSOR_ID] as { value: { bypassed: boolean } }).value.bypassed).toBe(true);
+        expect(rateOnB()).toBe(EDITED_RATE);
+    });
+
+    it('keeps a paramless processor a peer removes from the reflected rack while a pending edit to it awaits the runtime', async () => {
+        await runBatchWhilePeerEditsParamlessProcessorOnB((entry) => {
+            entry.deleted = true;
+        }, DEVICE_A);
+
+        const storedA = readStoredProcessors(yeastSlotSnapshot() as StoredYeastSlot, DEVICE_A);
+        expect((storedA[SECOND_PROCESSOR_ID] as { deleted: boolean }).deleted).toBe(true);
+        expect(rateOn(DEVICE_A)).toBe(12);
+    });
+
     it('lands a write naming device A in rack A when selection moves to A in the same batch the write runs in', async () => {
         await addArpeggiator();
         flushAutomergeStorageWrites();
