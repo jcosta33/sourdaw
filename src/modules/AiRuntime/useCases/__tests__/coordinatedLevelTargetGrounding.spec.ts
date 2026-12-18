@@ -1572,6 +1572,90 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             expect(result.rejections).toEqual([]);
         });
 
+        // An unread level clause before the percent list states a level no call answers, so the list is
+        // ambiguous and refuses, however the clause is led and separated from the list.
+        const levelBeforeList = [
+            'put Keys at 30%; set the volume to 45% on Bass and 60% on Drums',
+            'Keys to 30%, set the volume to 45% on Bass, 60% on Drums',
+            'set Keys to 30%. set the volume to 45% on Bass and 60% on Drums',
+            '30% on Keys then set the volume to 45% on Bass and 60% on Drums',
+            'turn Keys to 30% and then set the volume to 45% on Bass and 60% on Drums',
+            'bring Keys to 30%; set the volume to 45% on Bass and 60% on Drums',
+            'make Keys 30%, set the volume to 45% on Bass, 60% on Drums',
+            'change Keys to 30%. set the volume to 45% on Bass and 60% on Drums',
+            'Keys 30%; set the volume to 45% on Bass and 60% on Drums',
+            // A list that opens each of its levels with its own verb is a list as well.
+            'put Keys at 30%, set Bass volume to 45%, Drums to 60%',
+        ];
+        const bassDrumsValues: Record<string, number> = { [bass.id]: 0.45, [drums.id]: 0.6 };
+
+        it.each(levelBeforeList)('refuses the direct list that follows the level clause in "%s"', (prompt) => {
+            const result = bridge([gainCall(bass.id, { gain: 0.45 }), gainCall(drums.id, { gain: 0.6 })], prompt);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toHaveLength(2);
+        });
+
+        it.each(levelBeforeList)('refuses the compiled list that follows the level clause in "%s"', (prompt) => {
+            const result = bridgeCompiledGainList(prompt, [bass, drums], projectContext, (track) => ({
+                gain: bassDrumsValues[track.id] ?? 0,
+            }));
+
+            expect(result.actions).toEqual([]);
+        });
+
+        it('refuses the three-call list with a level clause and a "then" before it', () => {
+            const result = bridge(
+                [
+                    gainCall(vocals.id, { gain: 0.75 }),
+                    gainCall(bass.id, { gain: 0.45 }),
+                    gainCall(drums.id, { gain: 0.6 }),
+                ],
+                'put Vocals at 75 percent; Keys volume to 30%, set the volume to 45% on Bass and then 60% on the Drums'
+            );
+
+            expect(result.actions).toEqual([]);
+        });
+
+        it('keeps the gains beside a real pan clause before the list', () => {
+            const result = bridge(
+                [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
+                'pan Bass 30% left, Vocals volume to 75%, Drums volume to 60%'
+            );
+
+            expect(result.actions).toEqual([
+                gainAction(vocals.id, { gain: 0.75 }),
+                gainAction(drums.id, { gain: 0.6 }),
+            ]);
+        });
+
+        // A percent scope no call answers withdraws every gain call of the request, so a stray rejected call
+        // never hides an unanswered level and a wrong call is never kept beside it.
+        it.each([
+            [
+                'set the volume to 75% on Vocals, 60% on Drums, and then set the volume to 45% on Bass',
+                [vocals, drums, keys],
+            ],
+            ['set the volume to 75% on Vocals and set the volume to 60% on Drums, 45% on Bass', [vocals, drums, keys]],
+            ['set the volume to 75% on Vocals and set the volume to 60% on Drums, 45% on Bass', [drums, bass, keys]],
+        ])('refuses every gain call while a percent level is unanswered in "%s"', (prompt, tracks) => {
+            const values: Record<string, number> = {
+                [vocals.id]: 0.75,
+                [drums.id]: 0.6,
+                [bass.id]: 0.45,
+                [keys.id]: 0.3,
+            };
+            const calls = tracks.map((track) => gainCall(track.id, { gain: values[track.id] ?? 0 }));
+            const direct = bridge(calls, prompt);
+            const compiled = bridgeCompiledGainList(prompt, tracks, projectContext, (track) => ({
+                gain: values[track.id] ?? 0,
+            }));
+
+            expect(direct.actions).toEqual([]);
+            expect(direct.rejections).toHaveLength(tracks.length);
+            expect(compiled.actions).toEqual([]);
+        });
+
         // A figure "from" introduces is the level a change starts at, never one the request asks for, so a
         // from-to request states one level and grounds on every route, as it does on main.
         it.each(['lower Vocals from 80% to 60%', 'set Vocals volume from 80% to 60%'])(
