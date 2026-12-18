@@ -83,6 +83,12 @@ export const REACH_OBJECT_WORDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Direction words that may stand between a percent figure and the "to" of a range ("80% down to
+ * 60%"). Only the percent reader reads this table.
+ */
+export const RANGE_SOURCE_DIRECTION_WORDS: readonly string[] = ['down', 'up'];
+
+/**
  * Words that, right after "left" or "right" behind a percent figure, make an idiom of it ("5%
  * right now", "5% right away"), so the side word names no pan side. Only the percent reader reads
  * this table.

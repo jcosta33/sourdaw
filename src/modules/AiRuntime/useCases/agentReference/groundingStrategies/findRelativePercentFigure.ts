@@ -11,6 +11,7 @@ import {
     QUIETER_RANGE_VERBS,
     QUIETER_SCOPE_PHRASES,
     QUIETER_SUFFIXES,
+    RANGE_SOURCE_DIRECTION_WORDS,
     REACH_HEDGE_WORDS,
     REACH_OBJECT_WORDS,
     RELATIVE_CONNECTORS,
@@ -162,35 +163,66 @@ function readGapToken(tokens: readonly string[], index: number): 'hedge' | 'obje
 }
 
 /**
- * Whether a change word governs the figure: walking back from it, a change word is reached with
- * nothing between but words of the closed gap sets. Any other word or punctuation mark ends the
- * reach, and so does a landing phrase. A narrow change word is reached across hedge words only.
+ * The reach of the change word that governs the figure: walking back from it, a change word is
+ * reached with nothing between but words of the closed gap sets. Any other word or punctuation
+ * mark ends the reach, and so does a landing phrase. A narrow change word is reached across hedge
+ * words only. `null` when no change word governs the figure.
  */
-function isGovernedByChangeWord(maskedScope: string, number: PromptNumber): boolean {
+function readGoverningReach(maskedScope: string, number: PromptNumber): 'narrow' | 'wide' | null {
     const tokens = readTokensBefore(maskedScope, number);
     let crossedObject = false;
     for (let index = tokens.length - 1; index >= 0; index -= 1) {
         if (endsOnLandingPhrase(tokens, index)) {
-            return false;
+            return null;
         }
         const reach = readReachEndingAt(tokens, index);
         if (reach !== null) {
-            return reach === 'wide' || !crossedObject;
+            return reach === 'wide' || !crossedObject ? reach : null;
         }
         const gap = readGapToken(tokens, index);
         if (gap === 'stop') {
-            return false;
+            return null;
         }
         crossedObject ||= gap === 'object';
     }
-    return false;
+    return null;
+}
+
+/** Right after a unit: optional "down" or "up", "to", optional hedge words, then where a figure starts. */
+const RANGE_TAIL_PATTERN = new RegExp(
+    `^\\s*(?:(?:${RANGE_SOURCE_DIRECTION_WORDS.join('|')})\\s+)?to\\s+(?:(?:${[...REACH_HEDGE_WORDS].join('|')})\\s+)*`,
+    'iu'
+);
+
+/**
+ * Whether the figure is where a move starts: "lower Vocals 80% to 60%" and "80% down to about
+ * 60%" read another percent figure after "to", so the first one is the source and the second the
+ * landing.
+ */
+function isRangeSource(maskedScope: string, unitEnd: number): boolean {
+    const tail = RANGE_TAIL_PATTERN.exec(maskedScope.slice(unitEnd));
+    if (tail === null) {
+        return false;
+    }
+    const landing = maskedScope.slice(unitEnd + tail[0].length);
+    const landingFigure = findPromptNumbers(landing)[0];
+    return landingFigure?.index === 0 && getPercentUnitEnd(landing, landingFigure) !== null;
+}
+
+/**
+ * Whether a change word governs the figure as a change. A narrow word ("by", "down", "up") always
+ * does; a wide one does not when the figure is only where the move starts.
+ */
+function isGovernedByChangeWord(maskedScope: string, number: PromptNumber, unitEnd: number): boolean {
+    const reach = readGoverningReach(maskedScope, number);
+    return reach === 'narrow' || (reach === 'wide' && !isRangeSource(maskedScope, unitEnd));
 }
 
 function statesChange(maskedScope: string, number: PromptNumber, unitEnd: number): boolean {
     return (
         isFollowedByComparative(maskedScope, unitEnd) ||
         number.raw.startsWith('+') ||
-        isGovernedByChangeWord(maskedScope, number)
+        isGovernedByChangeWord(maskedScope, number, unitEnd)
     );
 }
 

@@ -188,6 +188,42 @@ describe('a relative percent level request', () => {
 });
 
 /**
+ * A figure a wide change word reaches but a "to N%" follows is where the move starts: the landing
+ * is the level. A narrow word ("by", "down") still states the figure as the change.
+ */
+describe('a percent range request', () => {
+    it.each([['lower Vocals 80% to 60%'], ['lower Vocals 80% down to 60%']])(
+        'grounds "%s" as the landing',
+        (prompt) => {
+            const result = bridge(setTrackGain('track-vocals', 0.6), prompt);
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: 'track-vocals', gain: 0.6 } }]);
+        }
+    );
+
+    it('rejects the source level as the landing, as main does', () => {
+        const result = bridge(setTrackGain('track-vocals', 0.8), 'lower Vocals 80% to 60%');
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([
+            { index: 0, name: 'setTrackGain', reason: 'Provider value gain does not match the user request' },
+        ]);
+    });
+
+    it.each([
+        ['lower Vocals down 20% to 60%', 0.6, '20%'],
+        ['lower Vocals by 20% to 60%', 0.6, '20%'],
+        ['lower Vocals 5% to make room', 0.05, '5%'],
+    ])('still refuses "%s" as a change', (prompt, gain, raw) => {
+        const result = bridge(setTrackGain('track-vocals', gain), prompt);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'setTrackGain', reason: refusalReason('gain', raw) }]);
+    });
+});
+
+/**
  * A pan figure names a side, never a level. These pin the outcomes the reader gave before the
  * "right now" idiom table: a pan call grounds where the request words a pan, and a linear-level
  * call is never grounded from a pan figure.
