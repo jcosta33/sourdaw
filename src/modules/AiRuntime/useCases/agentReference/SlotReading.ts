@@ -26,6 +26,8 @@ export type SlotReading = {
     lastMemberRead: boolean;
     /** Whether some member holds a bound project-name token yet read nothing, so a held closer may not count as read. */
     namedMemberUnread: boolean;
+    /** The members of the slot that read something and were no parked continuation: what the slot protects. */
+    readRanges: Range[];
     unresolved: string[];
     selection: SelectionMember[];
     bound: BoundMember[];

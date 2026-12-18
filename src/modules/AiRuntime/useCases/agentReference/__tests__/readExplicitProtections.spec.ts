@@ -2176,6 +2176,31 @@ describe('readExplicitProtections', () => {
                 expect(read.unresolved).toEqual([]);
             });
 
+            // The slot reader also starts a stay slot's subject list after the cut a `then` makes (in any case) and after
+            // `with` or `together with`; the stretch it skipped there names a track no slot read, so the closer refuses.
+            it.each([
+                ['Keys, THEN Bass stay locked', ['stay locked']],
+                ['Keys, Then Bass stay locked', ['stay locked']],
+                ['lower Guitar 2 dB and Keys, AND THEN Bass stay locked', ['stay locked']],
+                ['Keys together with Bass stay locked', ['stay locked']],
+                ['Keys and Pads with Bass stay locked', ['stay locked']],
+                ['lower Guitar 2 dB and Keys along with Bass stay locked', ['stay locked']],
+                ['raise Guitar and Keys along with Bass stay locked', ['stay locked']],
+                ['"Keys" then Bass stay locked', ['stay locked']],
+                ['Keys... then Bass stay locked', ['stay locked']],
+                ['Keys with Bass stay locked', ['stay locked']],
+                // Fail-safe: an instruction's own object is no exemption, so the ordinary request is refused.
+                ['lower Guitar 2 dB then Bass stays locked', ['stays locked']],
+            ])('refuses "%s" because its subject reading skipped a named track', (prompt, clauses) => {
+                const pads = createTrack('track-pads', 'Pads');
+                const project = { ...context, tracks: [...context.tracks, pads] };
+
+                const read = readExplicitProtections(prompt, project);
+
+                expect(read.unreadHeldClauses).toEqual(clauses);
+                expect(read.unresolved).toEqual([]);
+            });
+
             // Fail-safe: the causative word in the lead makes the whole list the stay verb's subject, so the clause is
             // refused though its only named track is read. An ordinary request refused is the accepted fail-safe.
             it('refuses "make the guitar quieter and Bass stays locked" as a documented over-refusal', () => {
@@ -2191,6 +2216,8 @@ describe('readExplicitProtections', () => {
                 ['keep Keys and Bass locked', [keys.id, bass.id]],
                 ['Keys and Bass stay locked', [keys.id, bass.id]],
                 ['turn Vocals down 2 dB and turn Drums down 2 dB, the Bass stays frozen', [bass.id]],
+                ['keep Drums locked then Bass stays locked', [drums.id, bass.id]],
+                ['lower Guitar 2 dB and Keys and Bass stay locked', [keys.id, bass.id]],
             ])('keeps protecting "%s" beside the mid-list rule', (prompt, protectedIds) => {
                 const read = readExplicitProtections(prompt, context);
 

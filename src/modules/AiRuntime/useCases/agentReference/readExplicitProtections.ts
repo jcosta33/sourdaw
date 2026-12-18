@@ -387,10 +387,12 @@ function recordMemberClosers(input: {
     });
     // A stay slot's list may start after a member it never read: the first member that reads something decides.
     // A member parked after `then` changes the signature but protects nothing.
-    if (readSomething && !parked && !state.readAnyMember) {
-        reading.namedMemberUnread ||= heldCloserConsumption.startsMidList(masked, slot, range.start);
+    if (readSomething && !parked) {
+        reading.readRanges.push({ start: range.start, end: range.end });
+        reading.namedMemberUnread ||=
+            !state.readAnyMember && heldCloserConsumption.startsMidList(masked, slot, range.start);
+        state.readAnyMember = true;
     }
-    state.readAnyMember ||= readSomething && !parked;
 }
 
 function readSlotMembers(input: {
@@ -413,6 +415,7 @@ function readSlotMembers(input: {
         strippedClosers: [],
         lastMemberRead: true,
         namedMemberUnread: false,
+        readRanges: [],
         unresolved: [],
         selection: [],
         bound: [],
@@ -563,21 +566,21 @@ export const inertProtectionClauses = {
     read: (prompt: string, context: ProjectContext): Range[] => readProtectionClauses(prompt, context, {}).inertClauses,
 } as const;
 
-function readProtectionClauses(
+/** The project references the request states, leaving out those an unquoted reserved selection phrase covers. */
+function readNonSelectionReferences(
     prompt: string,
-    context: ProjectContext,
-    options: { requireUniqueTrackOwners?: boolean }
-): { reading: ProtectionReading; inertClauses: Range[] } {
+    scanned: string,
+    context: ProjectContext
+): ReturnType<typeof refinementRequestReading.references> {
     const candidates = [
         ...refinementRequestReading.candidates(context),
         ...protectionCandidates.extraCandidates(context),
     ];
-    const scanned = scanPromptQuotedText(prompt).maskedText;
     const reservedSelections = Array.from(scanned.matchAll(RESERVED_SELECTION), (match) => ({
         start: match.index,
         end: match.index + match[0].length,
     }));
-    const references = refinementRequestReading
+    return refinementRequestReading
         .references(prompt, candidates)
         .filter(
             (reference) =>
@@ -585,6 +588,15 @@ function readProtectionClauses(
                     (selection) => reference.start < selection.end && reference.end > selection.start
                 )
         );
+}
+
+function readProtectionClauses(
+    prompt: string,
+    context: ProjectContext,
+    options: { requireUniqueTrackOwners?: boolean }
+): { reading: ProtectionReading; inertClauses: Range[] } {
+    const scanned = scanPromptQuotedText(prompt).maskedText;
+    const references = readNonSelectionReferences(prompt, scanned, context);
     const blanked = blankRanges(prompt, references);
     // Every scanner span and string slice uses UTF16 offsets, including the two units of an astral character.
     const masked = blanked
@@ -604,6 +616,7 @@ function readProtectionClauses(
     const targetTrackIds = readRequestTargetTrackIds(references, slots, context, scanned);
     let wholeBeforeCarveOut: string[] = [];
     const closerReads: { consumed: Range[]; withheld: Range[] }[] = [];
+    const skippedStretches = heldCloserConsumption.skippedStretches(prompt, scanned, masked);
     for (const slot of slots) {
         if (!slot.exempts) {
             found = createAccumulator();
@@ -619,6 +632,7 @@ function readProtectionClauses(
             objects,
             familyTrackIds,
         });
+        reading.namedMemberUnread ||= skippedStretches.unreadBy(slot, reading.readRanges);
         for (const reference of reading.unresolved) {
             found.unresolved.add(reference);
         }

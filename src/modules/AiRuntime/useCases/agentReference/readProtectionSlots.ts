@@ -1,5 +1,6 @@
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import { protectionObjectForms, SKIP_VERBS } from './protectionObjectForms';
+import { protectionSlotContext } from './readProtectionSlotContext';
 import { refinementProtectionForms } from './refinementProtectionForms';
 
 /** Where an explicit protection clause sits in a request: the references it protects and how it was closed. */
@@ -127,6 +128,8 @@ type Piece = {
     end: number;
     lead: { kind: StartKind; end: number; text: string } | null;
     memberSeparators: Range[];
+    /** The stretch before this piece that the `then` cut opening it ended, when one did. */
+    skipped: Range | null;
 };
 export type Slot = {
     /** What opened the clause: a protection verb, a prohibition ("without touching"), a carve-out, or nothing. */
@@ -149,6 +152,8 @@ export type Slot = {
     exempts: boolean;
     /** Whether `otherwise` closes or follows the protection: it keeps everything but the request's own targets. */
     otherwise: boolean;
+    /** For a slot with no opening words, the stretch its subject reading skipped (after `then`, `with`, `together with`). */
+    skipped: Range | null;
 };
 export type Range = { start: number; end: number };
 
@@ -328,6 +333,7 @@ function splitPieces(masked: string, names: readonly Range[]): Piece[] {
     let cursor = 0;
     let lead: Piece['lead'] = null;
     let memberSeparators: Range[] = [];
+    let skipped: Range | null = null;
     for (const event of collectEvents(masked, names)) {
         if (event.index < cursor) {
             continue;
@@ -344,7 +350,8 @@ function splitPieces(masked: string, names: readonly Range[]): Piece[] {
             memberSeparators.push({ start: event.index, end: event.end });
             continue;
         }
-        pieces.push({ start: cursor, end: Math.max(cursor, event.cutAt), lead, memberSeparators });
+        pieces.push({ start: cursor, end: Math.max(cursor, event.cutAt), lead, memberSeparators, skipped });
+        skipped = protectionSlotContext.afterThenCut(masked, pieces, event);
         memberSeparators = [];
         if (event.kind === 'cut' || event.kind === 'instruction') {
             cursor = event.end;
@@ -354,7 +361,7 @@ function splitPieces(masked: string, names: readonly Range[]): Piece[] {
             lead = { kind: event.kind, end: event.end, text: masked.slice(event.index, event.end) };
         }
     }
-    pieces.push({ start: cursor, end: masked.length, lead, memberSeparators });
+    pieces.push({ start: cursor, end: masked.length, lead, memberSeparators, skipped });
     return pieces;
 }
 
@@ -484,7 +491,10 @@ function readCloserRange(closer: Closer | null): Range | null {
 }
 
 /** The reference a piece protects, and whether a closing word shows it is read as a closed protection. */
-function readSlot(masked: string, piece: Piece): Omit<Slot, 'lead' | 'clause'> | null {
+function readSlot(
+    masked: string,
+    piece: Piece
+): (Omit<Slot, 'lead' | 'clause' | 'skipped'> & { skipped?: Range | null }) | null {
     const { lead } = piece;
     if (lead === null) {
         const closer = findCloser(masked, piece.start, piece.end, headlessCloserPattern, HEADLESS);
@@ -495,6 +505,7 @@ function readSlot(masked: string, piece: Piece): Omit<Slot, 'lead' | 'clause'> |
         const withEnd = LAST_WITH.exec(before);
         const start = piece.start + (withEnd === null ? 0 : withEnd.index + withEnd[0].length);
         const end = closer.start - (STATE_VERBS.exec(before)?.[0].length ?? 0);
+        const skippedByWith = withEnd === null ? null : { start: piece.start, end: start };
         return {
             start,
             end: Math.max(start, end),
@@ -505,6 +516,7 @@ function readSlot(masked: string, piece: Piece): Omit<Slot, 'lead' | 'clause'> |
             closerRange: { start: closer.start, end: closer.end },
             exempts: false,
             otherwise: false,
+            skipped: protectionSlotContext.unite(piece.skipped, skippedByWith),
         };
     }
     if (lead.kind === 'carve-out') {
@@ -548,27 +560,6 @@ function readSlot(masked: string, piece: Piece): Omit<Slot, 'lead' | 'clause'> |
     };
 }
 
-/** A carve-out of what the request itself does ("other than that", "besides that"), which reads as `otherwise`. */
-const CARVE_OUT_OF_REQUEST = /^[\s,]*(?:that|this)[\s,]*$/iu;
-
-/**
- * Whether `otherwise` qualifies a protection: inside it, alone in the piece right before it ("but otherwise
- * leave the Drums alone"), or as a carve-out of the request right before or after it ("other than that leave
- * the Drums alone", "leave the Drums alone besides that").
- */
-function readsOtherwise(masked: string, pieces: readonly Piece[], index: number): boolean {
-    const isCarveOutOfRequest = (piece: Piece | undefined) =>
-        piece?.lead?.kind === 'carve-out' && CARVE_OUT_OF_REQUEST.test(masked.slice(piece.lead.end, piece.end));
-    const before = pieces[index - 1];
-    const own = pieces[index];
-    return (
-        (own !== undefined && /\botherwise\b/iu.test(masked.slice(own.start, own.end))) ||
-        (before !== undefined && /^[\s,]*otherwise[\s,]*$/iu.test(masked.slice(before.start, before.end))) ||
-        isCarveOutOfRequest(before) ||
-        isCarveOutOfRequest(pieces[index + 1])
-    );
-}
-
 /** Every slot of the text, a carve-out right after a protection marked as only exempting from it. */
 function readSlots(masked: string, names: readonly Range[] = []): Slot[] {
     const slots: Slot[] = [];
@@ -581,9 +572,10 @@ function readSlots(masked: string, names: readonly Range[] = []): Slot[] {
             continue;
         }
         const isCarveOut = piece.lead?.kind === 'carve-out';
-        const otherwise = readsOtherwise(masked, pieces, index);
+        const otherwise = protectionSlotContext.readsOtherwise(masked, pieces, index);
         slots.push({
             ...slot,
+            skipped: slot.skipped ?? null,
             lead: piece.lead?.kind ?? null,
             clause: { start: piece.start, end: piece.end },
             exempts: isCarveOut && previousProtects,

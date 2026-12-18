@@ -1,3 +1,4 @@
+import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import { namesObject, ROLE_FAMILY_NAME } from './namesProtectionObject';
 import { protectionSlots, type Range } from './readProtectionSlots';
 import { refinementProtectionForms } from './refinementProtectionForms';
@@ -90,7 +91,7 @@ function leavesHeldCloserUnread(input: {
 }
 
 /** The marks that end a clause before a stay slot; a comma that goes on into a list joiner ("Keys, then") does not. */
-const CLAUSE_BOUNDARY = /[;:\n]|[.!?](?=\s|$)|,(?!\s*(?:and|or|then|plus|as\s+well\s+as|along\s+with)\b)/gu;
+const CLAUSE_BOUNDARY = /[;:\n]|[.!?](?=\s|$)|,(?!\s*(?:and|or|then|plus|as\s+well\s+as|along\s+with)\b)/giu;
 const ENDS_IN_LIST_JOINER = /(?:\b(?:and|or|then|plus|as\s+well\s+as|along\s+with)|[,&])\s*$/iu;
 const FIRST_WORD = /^\s*(\p{L}+)/u;
 
@@ -122,8 +123,14 @@ function isOrdinaryInstruction(lead: string): boolean {
  * instruction with a non-causative verb and no `then`, causative or role family word ("lower Vocals 3 dB and Bass
  * stays locked"), whose object is the instruction's own.
  */
-function startsMidList(masked: string, slot: { lead: unknown; start: number }, memberStart: number): boolean {
-    if (slot.lead !== null) {
+function startsMidList(
+    masked: string,
+    slot: { lead: unknown; start: number; skipped: Range | null },
+    memberStart: number
+): boolean {
+    // A slot that skipped a stretch is judged by what that stretch names (`skippedStretchUnread`), which exempts an
+    // object an earlier slot read ("keep Drums locked then Bass stays locked") where this reading cannot.
+    if (slot.lead !== null || slot.skipped !== null) {
         return false;
     }
     const boundary = Array.from(masked.slice(0, slot.start).matchAll(CLAUSE_BOUNDARY)).at(-1);
@@ -135,9 +142,78 @@ function startsMidList(masked: string, slot: { lead: unknown; start: number }, m
     return !isOrdinaryInstruction(lead);
 }
 
+const MASKED_NAME = new RegExp(`${PROJECT_REFERENCE_MASK_GLYPH}+`, 'gu');
+const ROLE_FAMILY_MATCH = new RegExp(ROLE_FAMILY_NAME.source, 'giu');
+
+/** The quoted text the quote scan blanked: every stretch of positions where the scanned text differs from the prompt. */
+function readQuotedRanges(prompt: string, scanned: string): Range[] {
+    const ranges: Range[] = [];
+    for (let index = 0; index < prompt.length; index += 1) {
+        if (scanned[index] === prompt[index]) {
+            continue;
+        }
+        const last = ranges.at(-1);
+        if (last?.end === index) {
+            last.end = index + 1;
+        } else {
+            ranges.push({ start: index, end: index + 1 });
+        }
+    }
+    return ranges;
+}
+
+/** Every protection object a stretch names: a project name the masking blanked, a role family member or a quotation. */
+function readNamedObjects(masked: string, stretch: Range, quoted: readonly Range[]): Range[] {
+    const text = masked.slice(stretch.start, stretch.end);
+    const lexical = [MASKED_NAME, ROLE_FAMILY_MATCH].flatMap((pattern) =>
+        Array.from(text.matchAll(pattern), (match) => ({
+            start: stretch.start + match.index,
+            end: stretch.start + match.index + match[0].length,
+        }))
+    );
+    return [...lexical, ...quoted.filter((range) => range.start < stretch.end && range.end > stretch.start)];
+}
+
+/**
+ * Whether the stretch a stay slot's subject reading skipped (before a `then` cut, or up to a `with` or `together with`)
+ * names an object that no member of an earlier slot read. The slot reader starts the subject list after it and the
+ * held closer would count as read, so the closer is withheld. An object is exempt only when it lies inside a member some
+ * other slot read ("keep Drums locked then Bass stays locked"); an instruction's own object is no exemption.
+ */
+function skippedStretchUnread(
+    input: { slot: { lead: unknown; skipped: Range | null }; masked: string },
+    quoted: readonly Range[],
+    readByEarlierSlots: readonly Range[]
+): boolean {
+    const { slot, masked } = input;
+    if (slot.lead !== null || slot.skipped === null) {
+        return false;
+    }
+    return readNamedObjects(masked, slot.skipped, quoted).some(
+        (object) => !readByEarlierSlots.some((range) => range.start <= object.start && object.end <= range.end)
+    );
+}
+
+/**
+ * Reads the slots in order. `unreadBy` answers `skippedStretchUnread` for a slot against the members the slots before
+ * it read, then records the members the slot read for the slots after it.
+ */
+function createSkippedStretchReader(prompt: string, scanned: string, masked: string) {
+    const quoted = readQuotedRanges(prompt, scanned);
+    const readByEarlierSlots: Range[] = [];
+    return {
+        unreadBy(slot: { lead: unknown; skipped: Range | null }, readRanges: readonly Range[]): boolean {
+            const unread = skippedStretchUnread({ slot, masked }, quoted, readByEarlierSlots);
+            readByEarlierSlots.push(...readRanges);
+            return unread;
+        },
+    };
+}
+
 export const heldCloserConsumption = {
     consume: consumeClosers,
     followsInstructionVerb,
     leavesHeldCloserUnread,
+    skippedStretches: createSkippedStretchReader,
     startsMidList,
 } as const;
