@@ -285,6 +285,26 @@ describe('transport handlers', () => {
         expect(handleSetTempo.isNoop?.({ type: 'setTempo', payload: { bpm: 90 } })).toBe(true);
     });
 
+    it('handleSetTempo names the ramp as the compensation refusal only while the playhead is inside one', () => {
+        const action: AppAction = { type: 'setTempo', payload: { bpm: 111 } };
+        const context = { actions: [action], actionIndex: 0 };
+        tempoMapRef.value = {
+            changes: [
+                { id: 'tc-a', beat: 0, tempo: 90, curve: 'linear' },
+                { id: 'tc-b', beat: 8, tempo: 130, curve: 'instant' },
+            ],
+        };
+
+        seekTo(4);
+        expect(handleSetTempo.compensationRefusalReason?.(action, context)).toEqual(
+            expect.stringContaining('the playhead is inside a tempo ramp')
+        );
+
+        // Past the ramp's target the same request is writable, so nothing refuses it.
+        seekTo(10);
+        expect(handleSetTempo.compensationRefusalReason?.(action, context)).toBeNull();
+    });
+
     it('handleSetTempo emits no inverse when transport state is missing', () => {
         transportRef.value = null;
 

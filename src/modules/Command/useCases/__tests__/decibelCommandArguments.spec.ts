@@ -831,6 +831,21 @@ describe('decibel arguments on level-bearing commands', () => {
             });
         });
 
+        it('setTempo with no inverse outside a tempo ramp keeps the generic compensation text', async () => {
+            tempoMapStore.set({ changes: [{ id: 'tc-a', beat: 0, tempo: 90, curve: 'instant' }] });
+            transportStore.set({ ...defaultTransportState, playheadPosition: 4 });
+
+            const result = await executeAppActionBatch(
+                [{ type: 'setTempo', payload: { bpm: 111, tempoChangeId: 'tc-missing' } }],
+                { requireCompensation: true }
+            );
+
+            expect(result).toMatchObject({
+                status: 'rejected',
+                reason: 'Action is not compensable inside an atomic batch: setTempo',
+            });
+        });
+
         // Each request is out of range for the level law AND refused by a guard in front of it
         // (a stale expectation, an existing send). The guard is the real cause, so the batch
         // must keep the generic text rather than blame the level.

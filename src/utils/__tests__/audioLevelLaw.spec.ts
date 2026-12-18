@@ -336,6 +336,18 @@ describe('refusal reason keeps the value and the bound distinct', () => {
             reason: "-60.004 dB is below this control's floor of -60.0 dB.",
         },
         {
+            name: 'a ceiling whose nearest rounding lies above it is shown rounded down',
+            argument: { absoluteDb: 6.03 },
+            law: { floorDb: SEND_MIN_DB, ceilingDb: 6.0249, unity: 1 },
+            reason: "6.03 dB is above this control's ceiling of 6.024 dB.",
+        },
+        {
+            name: 'a floor whose nearest rounding lies below it is shown rounded up',
+            argument: { absoluteDb: -60.01 },
+            law: { floorDb: -59.9949, ceilingDb: 6, unity: 1 },
+            reason: "-60.0 dB is below this control's floor of -59.994 dB.",
+        },
+        {
             name: 'a fader whose one-decimal text collides with the floor shows two decimals',
             argument: { absoluteDb: -60.04 },
             law: TRACK_FADER_LAW,
