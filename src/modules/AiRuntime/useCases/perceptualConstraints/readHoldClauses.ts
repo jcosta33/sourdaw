@@ -77,7 +77,8 @@ import {
     OPENING_MOVES,
     UNMEASURED_MEMBERS,
 } from './readSkippedTerms';
-import { readUnmeasuredTerms, readUnmeasuredWords } from './readUnmeasuredTerms';
+import { readUnmeasuredTerms } from './readUnmeasuredTerms';
+import { readUnmeasuredWords } from './readUnmeasuredWords';
 
 /**
  * One object's holds inside a clause: the holds it states, its object and where that object's words
@@ -230,11 +231,7 @@ const ASSURED_CONTINUATIONS = [RESTATED_CONTINUATION, ...DIRECTION_CONTINUATIONS
  * What may follow a modal negation: a later object restating it, in its own modal or as a plain "don't"
  * (a "doesn't" the modal pattern reads on the same span as the purpose's), or any direction continuation.
  */
-const MODAL_CONTINUATIONS = [
-    MODAL_RESTATED_CONTINUATION,
-    PURPOSE_RESTATED_CONTINUATION,
-    ...DIRECTION_CONTINUATIONS,
-];
+const MODAL_CONTINUATIONS = [MODAL_RESTATED_CONTINUATION, PURPOSE_RESTATED_CONTINUATION, ...DIRECTION_CONTINUATIONS];
 /** What may follow a purpose's negation: a later object restating it, or any direction continuation. */
 const PURPOSE_CONTINUATIONS = [PURPOSE_RESTATED_CONTINUATION, ...DIRECTION_CONTINUATIONS];
 /** What may follow a level verb: another verb, or an object that takes the move before it. */
@@ -540,7 +537,10 @@ function readUnmeasuredMembers(
     const terms: string[] = [];
     let end = 0;
     for (const [index, match] of matches.entries()) {
-        terms.push(...(parts[index]?.unmeasured ?? []));
+        const part = parts[index];
+        if (part !== undefined) {
+            terms.push(...part.unmeasured);
+        }
         end = match.index + match[0].length;
         const following = matches[index + 1]?.index ?? skipUnmeasuredMembers(masked, end);
         terms.push(...readUnmeasuredTerms(masked.slice(end, following)));

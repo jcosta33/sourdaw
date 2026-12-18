@@ -11,6 +11,8 @@ export const APOSTROPHE = `[${APOSTROPHES}]`;
 const WORD_CONTINUING = String.raw`\p{L}\p{N}`;
 /** The end of a whole word: no letter or digit follows. */
 export const WORD_END = `(?![${WORD_CONTINUING}])`;
+/** The start of a whole word: no letter or digit precedes. */
+export const WORD_START = `(?<![${WORD_CONTINUING}])`;
 /** Unlike WORD_END, an apostrophe also continues the word, so "don't" is never read as "don". */
 export const WHOLE_WORD_END = `(?![${WORD_CONTINUING}${APOSTROPHES}])`;
 
