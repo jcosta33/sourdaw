@@ -1236,6 +1236,52 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 ]);
             });
 
+            // After a read percent list, an unread clause that states a figure refuses the list even after an
+            // intervening action clause and even when another call in the batch targets a track the clause
+            // names: the clause may state a level of its own, and refusing is safer than guessing. The other
+            // calls in the batch are judged on their own, so only the gain calls are asserted here.
+            const panBass = { name: 'setTrackPan', arguments: { trackId: bass.id, pan: -30 } };
+            const panKeys = { name: 'setTrackPan', arguments: { trackId: keys.id, pan: 20 } };
+            const muteKeys = { name: 'muteTrack', arguments: { trackId: keys.id, muted: true } };
+            it.each([
+                [
+                    'set the volume to 75% on Vocals, 60% on Drums, pan Bass 30% left, 50% volume on the guitars',
+                    [panBass],
+                ],
+                ['set the volume to 75% on Vocals, 60% on Drums, pan Bass 30% left, -3 dB on Keys', [panBass]],
+                ['set the volume to 75% on Vocals, 60% on Drums, pan Bass 30% left, 50% on Keys', [panBass]],
+                [
+                    'set the volume to 75% on Vocals, 60% on Drums, mute Keys, pan Bass 30% left, 50% on the guitars',
+                    [muteKeys, panBass],
+                ],
+                [
+                    'set the volume to 75% on Vocals, 60% on Drums, pan Bass 30% left, looks good, 50% on the guitars',
+                    [panBass],
+                ],
+                [
+                    'set the volume to 75% on Vocals, 60% on Drums, set tempo to 120, 50% on Bass',
+                    [{ name: 'setTempo', arguments: { bpm: 120 } }],
+                ],
+                ['set the volume to 75% on Vocals, 60% on Drums, mute Keys, 50% on Keys', [muteKeys]],
+                [
+                    'set the volume to 75% on Vocals, 60% on Drums, mute Keys, pan Bass 30% left, 50% on Keys',
+                    [muteKeys, panBass],
+                ],
+                // A deliberate tightening: a volume list followed by a pan list no longer grounds its gains.
+                ['set Vocals volume to 75%, Drums to 60%, pan Bass 30% left, Keys 20% right', [panBass, panKeys]],
+                ['set Vocals volume to 75%, Drums to 60% and pan Bass 30% left, Keys 20% right', [panBass, panKeys]],
+            ])('refuses the gain calls beside a figure clause after another action in "%s"', (prompt, otherCalls) => {
+                const result = bridge(
+                    [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 }), ...otherCalls],
+                    prompt
+                );
+
+                expect(result.rejections.filter((entry) => entry.name === 'setTrackGain')).toEqual([
+                    ungrounded(0),
+                    ungrounded(1),
+                ]);
+            });
+
             // The clause after a clause that opens its own action does not continue the list, so the list is
             // not withdrawn before it: only a clause directly after the list is held to it.
             it('keeps the list when a clause after a mute clause is unread courtesy', () => {
