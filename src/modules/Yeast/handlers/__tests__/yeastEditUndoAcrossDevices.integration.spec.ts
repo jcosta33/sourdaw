@@ -1484,6 +1484,63 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(rateOnB()).toBe(EDITED_RATE);
     });
 
+    /** B is the project's only Yeast device holding a legacy edit, while the pin is a device the project lacks. */
+    async function seedLegacyEditOnOnlyDeviceWithStalePin(): Promise<string> {
+        trackStore.set({ tracks: [createYeastTrack(TRACK_B, DEVICE_B)], selectedTrackId: TRACK_B, ghostClips: [] });
+        setActiveYeastDevice(DEVICE_B);
+        await addArpeggiator();
+        await executeAppAction(setParamOnB('rate_denom', EDITED_RATE));
+        flushAutomergeStorageWrites();
+        const legacyEntryId = replaceHistoryWithLegacyEntry(
+            legacyParamAction(INITIAL_RATE, EDITED_RATE),
+            legacyParamAction(EDITED_RATE, INITIAL_RATE)
+        );
+        setActiveYeastDevice(DEVICE_A);
+        return legacyEntryId;
+    }
+
+    it('records a revert of a legacy edit with an inverse naming the rack it landed on while the pin is stale', async () => {
+        const legacyEntryId = await seedLegacyEditOnOnlyDeviceWithStalePin();
+
+        // The options revertAction dispatches a retained inverse with.
+        await executeAppAction(legacyParamAction(INITIAL_RATE, EDITED_RATE), {
+            undoEntryId: legacyEntryId,
+            replaysRecordedAction: true,
+        });
+        flushAutomergeStorageWrites();
+
+        expect(rateOnB()).toBe(INITIAL_RATE);
+        const revertEntry = undoHistoryStore.value?.past.at(-1);
+        expect(revertEntry?.kind === 'action' ? revertEntry.inverseAction : undefined).toEqual({
+            type: 'setYeastProcessorParam',
+            payload: {
+                processorId: PROCESSOR_ID,
+                paramId: 'rate_denom',
+                value: EDITED_RATE,
+                expectedValue: INITIAL_RATE,
+                deviceId: DEVICE_B,
+            },
+        });
+
+        await undo();
+        flushAutomergeStorageWrites();
+        expect(rateOnB()).toBe(EDITED_RATE);
+    });
+
+    it('describes the inverse of a legacy edit replayed through a batch while the pin is stale', async () => {
+        const legacyEntryId = await seedLegacyEditOnOnlyDeviceWithStalePin();
+
+        // Compensation is required, so a replay that describes no inverse is rejected at preflight.
+        const result = await executeAppActionBatch([legacyParamAction(INITIAL_RATE, EDITED_RATE)], {
+            undoEntryIds: [legacyEntryId],
+            requireCompensation: true,
+        });
+        flushAutomergeStorageWrites();
+
+        expect(result.status).not.toBe('rejected');
+        expect(rateOnB()).toBe(INITIAL_RATE);
+    });
+
     it('replays a legacy restore naming no device in a project with one Yeast device', async () => {
         trackStore.set({ tracks: [createYeastTrack(TRACK_B, DEVICE_B)], selectedTrackId: TRACK_B, ghostClips: [] });
         setActiveYeastDevice(DEVICE_B);

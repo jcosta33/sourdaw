@@ -316,7 +316,20 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
             } | null = null;
             if (handler.undoable) {
                 if (recordedRedo) {
-                    undoResult = handler.describe(action, { actions: [action], actionIndex: 0, recordedRedo });
+                    undoResult = handler.describe(action, {
+                        actions: [action],
+                        actionIndex: 0,
+                        recordedRedo,
+                        ...recordedHistoryExecutionContext(undoEntryId),
+                    });
+                } else if (undoEntryId !== undefined) {
+                    // A revert replays recorded history without a bound redo, and the handler
+                    // must describe against the rack that replay lands on.
+                    undoResult = handler.describe(action, {
+                        actions: [action],
+                        actionIndex: 0,
+                        ...recordedHistoryExecutionContext(undoEntryId),
+                    });
                 } else {
                     undoResult = handler.describe(action);
                 }
