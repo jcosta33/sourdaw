@@ -31,12 +31,17 @@ import { createDefaultPattern, defaultStep } from '../../models/ArpPattern';
 import {
     getActiveYeastDeviceId,
     LEGACY_SHARED_RACK_DEVICE_ID,
+    readAllYeastRackEntries,
     readYeastRack,
     setActiveYeastDevice,
     writeYeastRackForDevice,
     yeastStore,
 } from '../../stores/yeastStore';
 import { commitYeastDeviceRack } from '../../useCases/commitYeastDeviceRack';
+import { handleAddYeastProcessor } from '../addYeastProcessor';
+import { handleSetYeastArpPattern } from '../setYeastArpPattern';
+import { handleSetYeastProcessorBypass } from '../setYeastProcessorBypass';
+import { handleSetYeastProcessorParam } from '../setYeastProcessorParam';
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
@@ -1591,5 +1596,181 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
         flushAutomergeStorageWrites();
         expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
+    });
+
+    it('lists the rack of a device never decoded while a transaction holds its write, and drops it on rollback', () => {
+        const written: YeastProcessor = {
+            id: 'filter-on-b',
+            type: 'filter',
+            name: 'Filter',
+            bypassed: false,
+            params: { gate: 0.8 },
+        };
+        const listedDeviceIds = () => readAllYeastRackEntries().map((entry) => entry.deviceId);
+        expect(listedDeviceIds()).toEqual([]);
+
+        const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+            writeYeastRackForDevice(DEVICE_B, [written]);
+            return listedDeviceIds();
+        });
+        if (transaction.status !== 'returned') {
+            throw transaction.error;
+        }
+        expect(transaction.value).toEqual([DEVICE_B]);
+
+        transaction.abort();
+        expect(listedDeviceIds()).toEqual([]);
+        flushAutomergeStorageWrites();
+        expect(listedDeviceIds()).toEqual([]);
+        expect(document.yeast).toBeUndefined();
+    });
+
+    describe('whether an edit naming non-active rack B changes anything', () => {
+        /** Rack B holds the seeded rate, bypass flag and pattern; rack A, active, holds a different one of each. */
+        async function seedRackAWithOtherValues(): Promise<void> {
+            await seedSharedIdRacksThenActivateA();
+            await executeAppAction(setParamOn(DEVICE_A, 'rate_denom', EDITED_RATE));
+            await executeAppAction(bypassArpeggiatorOn(DEVICE_A));
+            flushAutomergeStorageWrites();
+            expect(rateOn(DEVICE_A)).toBe(EDITED_RATE);
+            expect(rateOnB()).toBe(INITIAL_RATE);
+        }
+
+        it('reports a parameter edit as a no-op only when rack B already holds the value', async () => {
+            await seedRackAWithOtherValues();
+
+            expect(
+                handleSetYeastProcessorParam.isNoop?.({
+                    type: 'setYeastProcessorParam',
+                    payload: {
+                        processorId: PROCESSOR_ID,
+                        paramId: 'rate_denom',
+                        value: INITIAL_RATE,
+                        deviceId: DEVICE_B,
+                    },
+                })
+            ).toBe(true);
+            expect(
+                handleSetYeastProcessorParam.isNoop?.({
+                    type: 'setYeastProcessorParam',
+                    payload: {
+                        processorId: PROCESSOR_ID,
+                        paramId: 'rate_denom',
+                        value: EDITED_RATE,
+                        deviceId: DEVICE_B,
+                    },
+                })
+            ).toBe(false);
+        });
+
+        it('reports a bypass edit as a no-op only when rack B already holds the flag', async () => {
+            await seedRackAWithOtherValues();
+
+            expect(
+                handleSetYeastProcessorBypass.isNoop?.({
+                    type: 'setYeastProcessorBypass',
+                    payload: { processorId: PROCESSOR_ID, bypassed: false, deviceId: DEVICE_B },
+                })
+            ).toBe(true);
+            expect(
+                handleSetYeastProcessorBypass.isNoop?.({
+                    type: 'setYeastProcessorBypass',
+                    payload: { processorId: PROCESSOR_ID, bypassed: true, deviceId: DEVICE_B },
+                })
+            ).toBe(false);
+        });
+
+        it('reports an arp pattern edit as a no-op only when rack B already holds the pattern', async () => {
+            await seedRackAWithOtherValues();
+
+            expect(
+                handleSetYeastArpPattern.isNoop?.({
+                    type: 'setYeastArpPattern',
+                    payload: { processorId: PROCESSOR_ID, steps: patternWithFirstVelocity(99), deviceId: DEVICE_B },
+                })
+            ).toBe(true);
+            expect(
+                handleSetYeastArpPattern.isNoop?.({
+                    type: 'setYeastArpPattern',
+                    payload: { processorId: PROCESSOR_ID, steps: patternWithFirstVelocity(77), deviceId: DEVICE_B },
+                })
+            ).toBe(false);
+        });
+
+        it('reports a restore as a no-op only when rack B already holds that processor', async () => {
+            await seedRackAWithOtherValues();
+            const live = processorOnB(PROCESSOR_ID);
+            const restoreOf = (processor: YeastProcessor) =>
+                ({
+                    type: 'addYeastProcessor',
+                    payload: {
+                        processorId: PROCESSOR_ID,
+                        type: 'arpeggiator',
+                        name: processor.name,
+                        restore: { processor, atIndex: 0, grooveAssignments: [] },
+                        deviceId: DEVICE_B,
+                    },
+                }) as const;
+
+            expect(handleAddYeastProcessor.isNoop?.(restoreOf(live))).toBe(true);
+            expect(handleAddYeastProcessor.isNoop?.(restoreOf({ ...live, bypassed: true }))).toBe(false);
+        });
+    });
+
+    describe('redoing an add whose recorded remove names another rack', () => {
+        type InverseRow = { name: string; retarget: (payload: RemovePayload) => RemovePayload };
+        type RemovePayload = Extract<AppAction, { type: 'removeYeastProcessor' }>['payload'];
+
+        const INVERSE_ROWS: InverseRow[] = [
+            { name: 'the other device', retarget: (payload) => ({ ...payload, deviceId: DEVICE_A }) },
+            {
+                name: 'no device',
+                retarget: (payload) => {
+                    const { deviceId: _omitted, ...unnamed } = payload;
+                    return unnamed;
+                },
+            },
+        ];
+
+        it.each(INVERSE_ROWS)(
+            'refuses the redo naming rack B, keeps its entry and writes neither rack when the remove names $name',
+            async ({ retarget }) => {
+                await seedRackBThenActivateA();
+                await executeAppAction({
+                    type: 'addYeastProcessor',
+                    payload: {
+                        processorId: ADDED_PROCESSOR_ID,
+                        type: 'transposer',
+                        name: 'Transposer',
+                        deviceId: DEVICE_B,
+                    },
+                });
+                await undo();
+                flushAutomergeStorageWrites();
+                const history = undoHistoryStore.value;
+                const entry = history?.future[0];
+                if (!history || entry?.kind !== 'action' || entry.inverseAction?.type !== 'removeYeastProcessor') {
+                    throw new Error('Expected the undone add on the redo stack with its remove inverse');
+                }
+                const retargeted = {
+                    ...entry,
+                    inverseAction: { ...entry.inverseAction, payload: retarget(entry.inverseAction.payload) },
+                };
+                undoHistoryStore.set({ ...history, future: [retargeted] });
+                const slotBefore = yeastSlotSnapshot();
+                const rackABefore = structuredClone(readYeastRack(DEVICE_A));
+                const rackBBefore = structuredClone(readYeastRack(DEVICE_B));
+                vi.mocked(notifyUser).mockClear();
+
+                await redo();
+                flushAutomergeStorageWrites();
+
+                expect(yeastSlotSnapshot()).toEqual(slotBefore);
+                expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
+                expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
+                expect(undoHistoryStore.value?.future).toEqual([retargeted]);
+                expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('Cannot redo'), 'warning');
+            }
+        );
     });
 });

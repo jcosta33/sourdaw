@@ -610,4 +610,189 @@ describe('Yeast processor edit admission and replay', () => {
             });
         });
     });
+
+    describe('a batch editing two Yeast devices whose racks share processor ids', () => {
+        const DEVICE_A = 'yeast-device-a';
+        const DEVICE_B = 'yeast-device-b';
+
+        function yeastTrack(trackId: string, deviceId: string): ReturnType<typeof createTrack> {
+            return {
+                ...createTrack({
+                    id: trackId,
+                    initialAlternativeId: `${trackId}-alt`,
+                    name: trackId,
+                    kind: 'midi',
+                    withoutDefaultDevice: true,
+                }),
+                devices: [{ id: deviceId, name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
+            };
+        }
+
+        /** What the rows below change on one rack: the order, and the gate and first step velocity of `arp-1`. */
+        function summary(deviceId: string) {
+            const rack = readYeastRack(deviceId);
+            const arp = rack.processors.find((entry) => entry.id === 'arp-1');
+            return {
+                ids: rack.processors.map((entry) => entry.id),
+                gate: arp?.params?.gate,
+                velocity: arp ? decodeArpPatternParams(arp.params)[0]?.velocity : undefined,
+            };
+        }
+
+        function rackProcessor(deviceId: string, processorId: string) {
+            const found = readYeastRack(deviceId).processors.find((entry) => entry.id === processorId);
+            if (!found) {
+                throw new Error(`Expected processor ${processorId} on ${deviceId}`);
+            }
+            return structuredClone(found);
+        }
+
+        function paramOn(deviceId: string, paramId: string, value: number): AppAction {
+            return { type: 'setYeastProcessorParam', payload: { processorId: 'arp-1', paramId, value, deviceId } };
+        }
+
+        function patternOn(deviceId: string, velocity: number): AppAction {
+            return {
+                type: 'setYeastArpPattern',
+                payload: { processorId: 'arp-1', steps: patternWithVelocity(velocity), deviceId },
+            };
+        }
+
+        function reorderOn(deviceId: string): AppAction {
+            return {
+                type: 'reorderYeastProcessor',
+                payload: {
+                    processorId: 'arp-1',
+                    toIndex: 1,
+                    expectedOrder: readYeastRack(deviceId).processors.map((entry) => entry.id),
+                    deviceId,
+                },
+            };
+        }
+
+        function removeOn(deviceId: string, processorId: string): AppAction {
+            return {
+                type: 'removeYeastProcessor',
+                payload: {
+                    processorId,
+                    expectedProcessor: rackProcessor(deviceId, processorId),
+                    expectedIndex: readYeastRack(deviceId).processors.findIndex((entry) => entry.id === processorId),
+                    deviceId,
+                },
+            };
+        }
+
+        function addOn(deviceId: string, processorId: string): AppAction {
+            return {
+                type: 'addYeastProcessor',
+                payload: { processorId, type: 'arpeggiator', name: 'Arpeggiator', deviceId },
+            };
+        }
+
+        /** An atomic batch refuses an addition or a removal, whose compensation is not guarded, so those rows run plain. */
+        const [, PLAIN_MODE] = MODES;
+
+        type CrossRackRow = {
+            name: string;
+            modes: readonly (typeof MODES)[number][];
+            batch: () => AppAction[];
+            /** What each rack ends up as, over what it held before the batch. */
+            expectedA: Partial<ReturnType<typeof summary>>;
+            expectedB: Partial<ReturnType<typeof summary>>;
+        };
+
+        const CROSS_RACK_ROWS: CrossRackRow[] = [
+            {
+                name: 'a parameter of rack A beside the removal of the same processor id from rack B',
+                modes: [PLAIN_MODE],
+                batch: () => [paramOn(DEVICE_A, 'gate', 0.5), removeOn(DEVICE_B, 'arp-1')],
+                expectedA: { gate: 0.5 },
+                expectedB: { ids: ['arp-2'], gate: undefined, velocity: undefined },
+            },
+            {
+                name: 'the order of rack A beside the addition of a processor to rack B',
+                modes: [PLAIN_MODE],
+                batch: () => [reorderOn(DEVICE_A), addOn(DEVICE_B, 'arp-3')],
+                expectedA: { ids: ['arp-2', 'arp-1'] },
+                expectedB: { ids: ['arp-1', 'arp-2', 'arp-3'] },
+            },
+            {
+                name: 'the order of rack A beside the removal of a processor from rack B',
+                modes: [PLAIN_MODE],
+                batch: () => [reorderOn(DEVICE_A), removeOn(DEVICE_B, 'arp-2')],
+                expectedA: { ids: ['arp-2', 'arp-1'] },
+                expectedB: { ids: ['arp-1'] },
+            },
+            {
+                name: 'the arp pattern of rack A beside an arp pattern key of rack B',
+                modes: MODES,
+                batch: () => [patternOn(DEVICE_A, 40), paramOn(DEVICE_B, 'pattern_0_velocity', 60)],
+                expectedA: { velocity: 40 },
+                expectedB: { velocity: 60 },
+            },
+            {
+                name: 'an arp pattern key of rack A beside the arp pattern of rack B',
+                modes: MODES,
+                batch: () => [paramOn(DEVICE_A, 'pattern_0_velocity', 60), patternOn(DEVICE_B, 40)],
+                expectedA: { velocity: 60 },
+                expectedB: { velocity: 40 },
+            },
+        ];
+
+        beforeEach(async () => {
+            trackStore.set({
+                tracks: [yeastTrack('track-a', DEVICE_A), yeastTrack('track-b', DEVICE_B)],
+                selectedTrackId: 'track-a',
+                ghostClips: [],
+            });
+            yeastStore.hydrate();
+            registerHandlers();
+            for (const deviceId of [DEVICE_B, DEVICE_A]) {
+                setActiveYeastDevice(deviceId);
+                for (const processorId of ['arp-1', 'arp-2']) {
+                    await executeAppAction({
+                        type: 'addYeastProcessor',
+                        payload: { processorId, type: 'arpeggiator', name: 'Arpeggiator', deviceId },
+                    });
+                }
+                await setYeastArpPattern(null, 'arp-1', patternWithVelocity(SEED_VELOCITY));
+            }
+            flushAutomergeStorageWrites();
+            clearUndoHistory();
+        });
+
+        describe.each(CROSS_RACK_ROWS)('$name', ({ modes, batch, expectedA, expectedB }) => {
+            it.each(modes)(
+                'commits the $mode batch, each rack takes only its own change, undo and redo are exact',
+                async (mode) => {
+                    const beforeA = summary(DEVICE_A);
+                    const beforeB = summary(DEVICE_B);
+                    const actions = batch();
+
+                    const result = await executeAppActionBatch(actions, mode.options);
+                    flushAutomergeStorageWrites();
+
+                    expect(result).toMatchObject({ status: 'committed' });
+                    expect(summary(DEVICE_A)).toEqual({ ...beforeA, ...expectedA });
+                    expect(summary(DEVICE_B)).toEqual({ ...beforeB, ...expectedB });
+                    const afterA = structuredClone(readYeastRack(DEVICE_A));
+                    const afterB = structuredClone(readYeastRack(DEVICE_B));
+
+                    for (let step = 0; step < mode.undoUnits(actions); step += 1) {
+                        await undo();
+                    }
+                    flushAutomergeStorageWrites();
+                    expect(summary(DEVICE_A)).toEqual(beforeA);
+                    expect(summary(DEVICE_B)).toEqual(beforeB);
+
+                    for (let step = 0; step < mode.undoUnits(actions); step += 1) {
+                        await redo();
+                    }
+                    flushAutomergeStorageWrites();
+                    expect(readYeastRack(DEVICE_A)).toEqual(afterA);
+                    expect(readYeastRack(DEVICE_B)).toEqual(afterB);
+                }
+            );
+        });
+    });
 });
