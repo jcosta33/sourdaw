@@ -8,7 +8,6 @@ export const prUnitTestDurationsMs: ReadonlyMap<string, number> = new Map([
     ['scripts/__tests__/laneAdoption.spec.ts', 50_000],
     ['scripts/__tests__/lintQualityIntegration.spec.ts', 33_000],
     ['scripts/__tests__/oxlintPluginMigration.spec.ts', 472_000],
-    ['scripts/__tests__/prValidationScope.spec.ts', 28_000],
     ['scripts/__tests__/publishLane.spec.ts', 49_000],
     ['scripts/__tests__/supersedePullRequest.spec.ts', 18_000],
     ['scripts/__tests__/trustedGithubWriteBootstrap.spec.ts', 18_000],
