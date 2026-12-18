@@ -155,6 +155,7 @@ import { hasTrailingIntentCancellation } from './groundingStrategies/hasTrailing
 import { isDirectGlueClipPairScope } from './groundingStrategies/isDirectGlueClipPairScope';
 import { isExplicitClipLoopLengthPrompt } from './groundingStrategies/isExplicitClipLoopLengthPrompt';
 import { isLevelContinuationClause } from './groundingStrategies/isLevelContinuationClause';
+import { isTrackLevelStatedInSeveralClauses } from './groundingStrategies/isTrackLevelStatedInSeveralClauses';
 import { maskActionPrompt } from './groundingStrategies/maskActionPrompt';
 import { maskGlueClipPairConjunction } from './groundingStrategies/maskGlueClipPairConjunction';
 import { maskGlueQuotedLabels } from './groundingStrategies/maskGlueQuotedLabels';
@@ -4046,9 +4047,19 @@ function validateGroundedValues(
         context
     );
     const valueScope = getAnchorValueScope(actionScope, groundingRules.targetRules, groundedArguments, context);
+    const statesTrackLevelTwice = isTrackLevelStatedInSeveralClauses(
+        actionScope,
+        groundingRules.targetRules,
+        groundedArguments,
+        context
+    );
     for (const valueRule of groundingRules.valueRules) {
         if (statesLevelInAnotherForm(valueRule, groundingRules, groundedArguments)) {
             continue;
+        }
+        // No one figure of a level the list states twice for this track is the track's own.
+        if (statesTrackLevelTwice && valueRule.kind === 'number-if-present') {
+            return getValueMismatchReason(valueRule.argument);
         }
         const assertedValue = groundedArguments[valueRule.argument];
         let valueRejection: string | null;

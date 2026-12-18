@@ -619,6 +619,81 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             });
         });
 
+        describe('a percent level list naming one track in two clauses', () => {
+            it.each([
+                ['set the volume to 75% on Vocals and 60% on Vocals', [0.75, 0.75]],
+                ['set the volume to 75% on Vocals and 60% on Vocals', [0.75, 0.6]],
+            ])('grounds neither Vocals call for "%s" with levels %j', (prompt, gains) => {
+                const result = bridge(
+                    gains.map((gain) => gainCall(vocals.id, { gain })),
+                    prompt
+                );
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([gainMismatch(0), gainMismatch(1)]);
+            });
+
+            // Drums is named once, so its own clause still binds its 60%; only the track named twice is refused.
+            it('grounds neither Vocals call of a three-clause list naming Vocals twice, and Drums its own level', () => {
+                const result = bridge(
+                    [
+                        gainCall(vocals.id, { gain: 0.75 }),
+                        gainCall(drums.id, { gain: 0.6 }),
+                        gainCall(vocals.id, { gain: 0.75 }),
+                    ],
+                    'set the volume to 75% on Vocals, 60% on Drums and 50% on Vocals'
+                );
+
+                expect(result.actions).toEqual([gainAction(drums.id, { gain: 0.6 })]);
+                expect(result.rejections).toEqual([gainMismatch(0), gainMismatch(2)]);
+            });
+
+            // A rejected call refuses the whole plan, so the Drums call that grounds alone through the bridge is
+            // never applied by itself: the batch carries a rejection and no commands.
+            it('refuses the whole compiled-batch plan naming Vocals twice, so Drums is not applied alone', () => {
+                const prompt = 'set the volume to 75% on Vocals, 60% on Drums and 50% on Vocals';
+                const result = groundCompiledCommandBatch({
+                    toolCalls: [
+                        gainCall(vocals.id, { gain: 0.75 }),
+                        gainCall(drums.id, { gain: 0.6 }),
+                        gainCall(vocals.id, { gain: 0.5 }),
+                    ],
+                    compilerEvidence: undefined,
+                    context: projectContext,
+                    prompt,
+                    projectRevision: 'revision-coordinated-level',
+                    workflowCapabilityId: undefined,
+                    selectedCompilations: [],
+                    transformCommands: [],
+                    transformTargetIds: [],
+                    creativeAuthority: undefined,
+                    providerProposal: null,
+                });
+
+                expect(result.status).toBe('rejected');
+                expect(result).not.toHaveProperty('actions');
+                expect(result).not.toHaveProperty('commands');
+                expect(result).toEqual({
+                    status: 'rejected',
+                    rejectionReason: expect.stringContaining('Provider action rejected: setTrackGain:'),
+                    rejectionEvidence: expect.objectContaining({
+                        kind: 'constraint',
+                        command: { index: 0, name: 'setTrackGain' },
+                    }),
+                });
+            });
+
+            it('grounds neither Vocals call of the track-first twin', () => {
+                const result = bridge(
+                    [gainCall(vocals.id, { gain: 0.75 }), gainCall(vocals.id, { gain: 0.75 })],
+                    'set Vocals volume to 75%, Vocals to 60%'
+                );
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([gainMismatch(0), gainMismatch(1)]);
+            });
+        });
+
         // The figure-first decibel head "-6 dB on Vocals" is not yet a level clause (#7462), so this
         // list grounds nothing, in either pairing: no level is bound to the wrong track.
         it.each([
