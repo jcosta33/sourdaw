@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest';
+
+import { findRelativePercentFigure } from '../findRelativePercentFigure';
+import { PROJECT_REFERENCE_MASK_GLYPH } from '../maskProjectReferences';
+
+/**
+ * The closed change grammar on its own, over scopes masked as the bridge masks them. The bridge
+ * reaches this reader only for verbs it grounds, so a verb it does not ground ("bring", "pull")
+ * is read here directly.
+ */
+
+const TRACK = PROJECT_REFERENCE_MASK_GLYPH.repeat(6);
+
+describe('findRelativePercentFigure', () => {
+    it.each([
+        [`bring down ${TRACK} 5%`],
+        [`pull down the ${TRACK} fader 5%`],
+        [`bring up ${TRACK} 5%`],
+        [`lower ${TRACK} 5%`],
+        [`turn down ${TRACK} 5%`],
+    ])('reads "%s" as a change of 5%%', (scope) => {
+        expect(findRelativePercentFigure(scope)?.raw).toBe('5%');
+    });
+
+    it.each([
+        [`bring ${TRACK} down to 60%`],
+        [`lower ${TRACK} to 60%`],
+        [`set ${TRACK} volume to 60%`],
+        [`${TRACK} volume 60% to cut through`],
+    ])('reads "%s" as no change', (scope) => {
+        expect(findRelativePercentFigure(scope)).toBeNull();
+    });
+});

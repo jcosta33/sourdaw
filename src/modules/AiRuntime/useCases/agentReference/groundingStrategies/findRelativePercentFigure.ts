@@ -151,7 +151,17 @@ function isActedOnByScopeVerb(maskedScope: string, number: PromptNumber): boolea
         words.length -= drop;
         drop = getObjectLength(words, referenceAllowed);
     }
-    return SCOPE_VERB_SEQUENCES.some((sequence) => endsWithWords(words, sequence));
+    return SCOPE_VERB_SEQUENCES.some((sequence) => endsWithWords(words, sequence)) || endsOnVerbParticle(words);
+}
+
+/**
+ * "bring down Vocals 5%", "pull up Pad 5%": a particle before the object moves the level just as
+ * one after it does, whichever verb carries it. "by" is a connector, not a particle, and is read
+ * only directly before the figure.
+ */
+function endsOnVerbParticle(words: readonly string[]): boolean {
+    const last = words[words.length - 1] ?? '';
+    return RELATIVE_CONNECTORS.has(last) && last !== 'by';
 }
 
 function statesChange(maskedScope: string, number: PromptNumber, unitEnd: number): boolean {
