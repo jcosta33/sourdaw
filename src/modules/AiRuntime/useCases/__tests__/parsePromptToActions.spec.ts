@@ -3356,7 +3356,8 @@ describe('parsePromptToActions', () => {
         });
 
         expect(result.actions).toEqual([]);
-        expect(result.rejectionReason).toContain("9.5 dB is above this control's ceiling of 6.0 dB.");
+        expect(result.rejectionReason).toContain("setTrackGain: 9.5 dB is above this control's ceiling of 6.0 dB");
+        expect(result.rejectionReason).not.toContain('6.0 dB.');
     });
 
     it('does not partially accept a provider batch containing a rejected call', async () => {

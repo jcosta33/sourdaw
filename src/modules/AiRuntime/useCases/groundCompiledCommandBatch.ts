@@ -34,6 +34,7 @@ import { readMidiToneProtectionPrompt } from './agentReference/readMidiToneProte
 import { checkMidiNoteEditAuthority } from './checkMidiNoteEditAuthority';
 import { type ArbitraryCommandListEvidence } from './compileArbitraryCommandList';
 import { deriveMatchSelectorPredicates } from './deriveMatchSelectorPredicates';
+import { describeGroundingRejections } from './describeGroundingRejections';
 import { describeRejectedActions } from './describeRejectedActions';
 import { type ProjectContext } from './getProjectContext';
 import { listRejectedActions } from './listRejectedActions';
@@ -185,7 +186,7 @@ function bridgeCompiledCalls(
     }
 
     if (bridged.rejections.length > 0) {
-        const reason = bridged.rejections.map((rejection) => `${rejection.name}: ${rejection.reason}`).join('; ');
+        const reason = describeGroundingRejections(bridged.rejections);
         // The correction gets one bounded, structured diagnostic for
         // the first failing item: which command, what the app
         // expects, and the provider's own rejected arguments.
