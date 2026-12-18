@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { applicableResults } from '../checkExpectations';
 import { assertOutsideCheckout } from '../runListen';
 import { parseScenario } from '../scenario';
 
@@ -20,6 +21,7 @@ import { createRunRecord, recordStep, writeRunRecord, type RunRecord } from './r
 import { executeSteps } from './stepRunner';
 import { renderSummary } from './summary';
 
+import type { ExpectationResult } from '../checkExpectations';
 import type { Scenario } from '../scenarioTypes';
 import type { RunContext } from './runContext';
 
@@ -158,7 +160,20 @@ export function finalExitCode(record: RunRecord): 0 | 1 | 2 {
     if (record.failure !== null || restoreFailed || registryChanged || analysisBroken) {
         return 2;
     }
-    return record.analyses.some((analysis) => analysis.exitCode === 1) ? 1 : 0;
+    const results = allResults(record);
+    if (hasNoApplicableExpectations(results)) {
+        return 1;
+    }
+    return results.some((result) => result.status === 'fail') ? 1 : 0;
+}
+
+function allResults(record: RunRecord): ExpectationResult[] {
+    return record.analyses.flatMap((analysis) => analysis.results);
+}
+
+/** Expectations exist, yet each was not applicable: nothing was proved either way. */
+function hasNoApplicableExpectations(results: readonly ExpectationResult[]): boolean {
+    return results.length > 0 && applicableResults(results).length === 0;
 }
 
 function describeProblems(record: RunRecord): string | null {
@@ -173,7 +188,10 @@ function describeProblems(record: RunRecord): string | null {
         return 'the default output was not restored';
     }
     const broken = record.analyses.find((analysis) => analysis.error !== null);
-    return broken === undefined ? null : `analysis of "${broken.captureId}" failed: ${String(broken.error)}`;
+    if (broken !== undefined) {
+        return `analysis of "${broken.captureId}" failed: ${String(broken.error)}`;
+    }
+    return hasNoApplicableExpectations(allResults(record)) ? 'no applicable expectations' : null;
 }
 
 function conclude(runDir: string, scenarioPath: string, scenario: Scenario, record: RunRecord): void {

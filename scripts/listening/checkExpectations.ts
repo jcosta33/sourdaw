@@ -4,9 +4,14 @@ import type { ListenReport } from './analyze';
 import type { PeriodicResult } from './periodic';
 import type { AbsentEvent, Scenario, ScenarioExpectation } from './scenarioTypes';
 
+export type ExpectationStatus = 'pass' | 'fail' | 'not-applicable';
+
 export type ExpectationResult = {
     id: string;
     kind: ScenarioExpectation['kind'];
+    /** A not-applicable expectation proved nothing either way and counts as neither pass nor fail. */
+    status: ExpectationStatus;
+    /** True only for status `pass`; kept for consumers that read a boolean. */
     passed: boolean;
     message: string;
     timestamps: number[];
@@ -17,9 +22,45 @@ export type CheckExtras = {
     referenceCaptureId?: string | undefined;
     /** Periodic analysis per expectation id, computed by the caller from the capture samples. */
     periodic?: Readonly<Record<string, PeriodicResult>>;
+    /** Seconds into the capture at which the runner pressed Play; `aroundSeam` windows count from it. */
+    playStartSeconds?: number | undefined;
+    /**
+     * Names the engine that was not native while the capture played. A `null` expectation
+     * compares the capture with a native export, so with this set it is not applicable.
+     */
+    nonNativeEngine?: string | undefined;
 };
 
-type Check = Pick<ExpectationResult, 'passed' | 'message' | 'timestamps'>;
+type Check = Pick<ExpectationResult, 'passed' | 'message' | 'timestamps'> & { notApplicable?: true };
+
+/** Results that count toward the verdict: everything except not-applicable. */
+export function applicableResults(results: readonly ExpectationResult[]): ExpectationResult[] {
+    return results.filter((result) => result.status !== 'not-applicable');
+}
+
+/** 0 when every applicable expectation passed; 1 when one failed or none was applicable. */
+export function verdictExitCode(results: readonly ExpectationResult[]): 0 | 1 {
+    const applicable = applicableResults(results);
+    if (results.length > 0 && applicable.length === 0) {
+        return 1;
+    }
+    return applicable.every((result) => result.status === 'pass') ? 0 : 1;
+}
+
+/** The line to print when the capture has expectations but none was applicable, else null. */
+export function noApplicableMessage(results: readonly ExpectationResult[]): string | null {
+    if (results.length > 0 && applicableResults(results).length === 0) {
+        return 'no applicable expectations: every expectation for this capture was not applicable';
+    }
+    return null;
+}
+
+export function statusLabel(status: ExpectationStatus): string {
+    if (status === 'pass') {
+        return 'PASS';
+    }
+    return status === 'fail' ? 'FAIL' : 'N/A';
+}
 
 const EVENT_LABELS: Record<AbsentEvent, string> = {
     clicks: 'clicks',
@@ -99,8 +140,30 @@ function totalCount(report: ListenReport, event: AbsentEvent): number {
  * Without a range the report's total count decides. With a range, a truncated list that
  * shows nothing in range cannot prove absence and fails.
  */
-function checkAbsent(expectation: Extract<ScenarioExpectation, { kind: 'absent' }>, report: ListenReport): Check {
-    const range = expectation.withinSeconds;
+function seamRange(
+    expectation: Extract<ScenarioExpectation, { kind: 'absent' }>,
+    extras: CheckExtras
+): [number, number] | string | undefined {
+    const seam = expectation.aroundSeam;
+    if (seam === undefined) {
+        return expectation.withinSeconds;
+    }
+    if (extras.playStartSeconds === undefined) {
+        return `${expectation.id}: the Play time of the capture is unknown, so the seam window cannot be placed`;
+    }
+    const centre = extras.playStartSeconds + (seam.index * seam.periodBeats * 60) / seam.bpm;
+    return [Math.max(0, centre - seam.halfWidthSeconds), centre + seam.halfWidthSeconds];
+}
+
+function checkAbsent(
+    expectation: Extract<ScenarioExpectation, { kind: 'absent' }>,
+    report: ListenReport,
+    extras: CheckExtras
+): Check {
+    const range = seamRange(expectation, extras);
+    if (typeof range === 'string') {
+        return { passed: false, message: range, timestamps: [] };
+    }
     const listed = eventTimes(report, expectation.event);
     const total = totalCount(report, expectation.event);
     const truncated = total > listed.length;
@@ -140,6 +203,14 @@ function checkNull(
     report: ListenReport,
     extras: CheckExtras
 ): Check {
+    if (extras.nonNativeEngine !== undefined) {
+        return {
+            passed: false,
+            notApplicable: true,
+            message: `${expectation.id}: not applicable: cross-engine comparison (${extras.nonNativeEngine} live vs native export)`,
+            timestamps: [],
+        };
+    }
     const comparison = report.comparison;
     if (comparison === null) {
         return {
@@ -212,7 +283,7 @@ function checkOne(expectation: ScenarioExpectation, report: ListenReport, extras
         return checkThreshold(expectation, report);
     }
     if (expectation.kind === 'absent') {
-        return checkAbsent(expectation, report);
+        return checkAbsent(expectation, report, extras);
     }
     if (expectation.kind === 'null') {
         return checkNull(expectation, report, extras);
@@ -229,9 +300,14 @@ export function checkExpectations(
 ): ExpectationResult[] {
     return scenario.expectations
         .filter((expectation) => expectation.capture === captureId)
-        .map((expectation) => ({
-            id: expectation.id,
-            kind: expectation.kind,
-            ...checkOne(expectation, report, extras),
-        }));
+        .map((expectation) => {
+            const { notApplicable, ...check } = checkOne(expectation, report, extras);
+            let status: ExpectationStatus = 'fail';
+            if (notApplicable === true) {
+                status = 'not-applicable';
+            } else if (check.passed) {
+                status = 'pass';
+            }
+            return { id: expectation.id, kind: expectation.kind, status, ...check };
+        });
 }

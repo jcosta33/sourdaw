@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { ExpectationResult } from '../checkExpectations';
 import type { DeviceSnapshot } from './audioDevices';
 import type { BuildInput } from './buildInputs';
+import type { EngineObservation } from './engineProbe';
 import type { LocationSnapshot, ScopeFile } from './registryVerification';
 
 export const RUN_SCHEMA = 'sourdaw.listening-run/v1';
@@ -59,6 +60,8 @@ export type RunRecord = {
     devices: { before: DeviceSnapshot | null; during: DeviceSnapshot | null; after: DeviceSnapshot | null };
     deviceRestore: { ok: boolean; readBack: string | null; error: string | null } | null;
     routingChecks: RoutingCheck[];
+    /** The engine the status bar named while each loopback capture played, by capture id. */
+    engines: Record<string, EngineObservation>;
     runtimeScope: string | null;
     droppedEnv: string[];
     registry: {
@@ -97,6 +100,7 @@ export function createRunRecord(initial: {
         devices: { before: null, during: null, after: null },
         deviceRestore: null,
         routingChecks: [],
+        engines: {},
         runtimeScope: null,
         droppedEnv: [],
         registry: null,

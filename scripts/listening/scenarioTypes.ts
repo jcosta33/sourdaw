@@ -49,6 +49,12 @@ export type ScenarioStep =
     | { kind: 'wait'; seconds: number }
     | { kind: 'capture'; id: string; capture: CaptureSpec };
 
+/**
+ * The seam `index` of a loop (1 is the first wrap) sits `index * periodBeats * 60 / bpm` seconds
+ * after Play; the window spans `halfWidthSeconds` either side of it.
+ */
+export type SeamWindow = { periodBeats: number; bpm: number; index: number; halfWidthSeconds: number };
+
 type ExpectationBase = { id: string; capture: string };
 
 export type ScenarioExpectation =
@@ -58,7 +64,14 @@ export type ScenarioExpectation =
           min?: number | undefined;
           max?: number | undefined;
       })
-    | (ExpectationBase & { kind: 'absent'; event: AbsentEvent; withinSeconds?: [number, number] | undefined })
+    | (ExpectationBase & {
+          kind: 'absent';
+          event: AbsentEvent;
+          /** Capture seconds. Mutually exclusive with `aroundSeam`. */
+          withinSeconds?: [number, number] | undefined;
+          /** The window around a loop seam, timed from the moment the runner pressed Play. */
+          aroundSeam?: SeamWindow | undefined;
+      })
     | (ExpectationBase & {
           kind: 'null';
           reference: string;

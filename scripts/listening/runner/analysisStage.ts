@@ -1,9 +1,11 @@
 import { join } from 'node:path';
 
+import { isRecord } from '../dsp';
 import { UsageError } from '../listenArgs';
 import { analyzeCaptureFile } from '../runListen';
 
 import type { Scenario } from '../scenarioTypes';
+import type { EngineObservation } from './engineProbe';
 import type { AnalysisRecord, CaptureRecord, RunRecord } from './runRecord';
 
 /** The one reference capture the `null` expectations on `captureId` compare against, if any. */
@@ -21,13 +23,29 @@ export function referenceFor(scenario: Scenario, captureId: string): string | nu
     return first ?? null;
 }
 
+function engineLabel(engine: EngineObservation | undefined): string | undefined {
+    if (engine === undefined || engine.kind === 'native') {
+        return undefined;
+    }
+    return engine.kind === 'web-audio' ? 'Web Audio' : 'unidentified engine';
+}
+
+function playStartSeconds(capture: CaptureRecord): number | undefined {
+    const { detail } = capture;
+    if (isRecord(detail) && typeof detail.playPressedAtSeconds === 'number') {
+        return detail.playPressedAtSeconds;
+    }
+    return undefined;
+}
+
 function analyzeOne(
     runDir: string,
     scenarioPath: string,
     scenario: Scenario,
     capture: CaptureRecord,
-    captures: readonly CaptureRecord[]
+    record: RunRecord
 ): AnalysisRecord {
+    const { captures } = record;
     const directory = join(runDir, 'analysis', capture.id);
     const referenceId = referenceFor(scenario, capture.id);
     const reference = referenceId === null ? undefined : captures.find((entry) => entry.id === referenceId);
@@ -41,15 +59,18 @@ function analyzeOne(
             reference: referenceId,
         };
     }
-    const analysis = analyzeCaptureFile({
-        input: capture.path,
-        out: directory,
-        reference: reference?.path ?? null,
-        referenceCapture: referenceId,
-        scenario: scenarioPath,
-        capture: capture.id,
-        title: `${scenario.id} / ${capture.id}`,
-    });
+    const analysis = analyzeCaptureFile(
+        {
+            input: capture.path,
+            out: directory,
+            reference: reference?.path ?? null,
+            referenceCapture: referenceId,
+            scenario: scenarioPath,
+            capture: capture.id,
+            title: `${scenario.id} / ${capture.id}`,
+        },
+        { playStartSeconds: playStartSeconds(capture), nonNativeEngine: engineLabel(record.engines[capture.id]) }
+    );
     return {
         captureId: capture.id,
         directory,
@@ -64,7 +85,7 @@ function analyzeOne(
 export function analyzeCaptures(runDir: string, scenarioPath: string, scenario: Scenario, record: RunRecord): void {
     for (const capture of record.captures) {
         try {
-            record.analyses.push(analyzeOne(runDir, scenarioPath, scenario, capture, record.captures));
+            record.analyses.push(analyzeOne(runDir, scenarioPath, scenario, capture, record));
         } catch (error) {
             record.analyses.push({
                 captureId: capture.id,

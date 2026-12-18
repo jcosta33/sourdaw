@@ -10,7 +10,7 @@ import {
     readRecord,
     type Errors,
 } from './scenarioFields';
-import { ABSENT_EVENTS, THRESHOLD_METRICS, type ScenarioExpectation } from './scenarioTypes';
+import { ABSENT_EVENTS, THRESHOLD_METRICS, type ScenarioExpectation, type SeamWindow } from './scenarioTypes';
 
 const EXPECTATION_KINDS = ['threshold', 'absent', 'null', 'periodic'] as const;
 
@@ -59,14 +59,40 @@ function parseOptionalWithin(value: unknown, path: string, errors: Errors): [num
     return parseWithin(value, path, errors);
 }
 
-function parseAbsent(source: Record<string, unknown>, path: string, errors: Errors, common: Common) {
-    readObject(source, path, ['kind', 'id', 'capture', 'event', 'withinSeconds'], errors);
-    const event = readEnum(source, 'event', path, errors, ABSENT_EVENTS);
-    const within = parseOptionalWithin(source.withinSeconds, `${path}/withinSeconds`, errors);
-    if (event === undefined || (source.withinSeconds !== undefined && within === undefined)) {
+function parseSeamWindow(value: unknown, path: string, errors: Errors): SeamWindow | undefined {
+    const source = readRecord(value, path, errors);
+    if (source === undefined) {
         return undefined;
     }
-    return { kind: 'absent' as const, ...common, event, withinSeconds: within };
+    readObject(source, path, ['periodBeats', 'bpm', 'index', 'halfWidthSeconds'], errors);
+    const periodBeats = readNumber(source, 'periodBeats', path, errors, 'positive');
+    const bpm = readNumber(source, 'bpm', path, errors, 'positive');
+    const index = readNumber(source, 'index', path, errors, 'positive');
+    const halfWidthSeconds = readNumber(source, 'halfWidthSeconds', path, errors, 'positive');
+    if (periodBeats === undefined || bpm === undefined || index === undefined || halfWidthSeconds === undefined) {
+        return undefined;
+    }
+    return { periodBeats, bpm, index, halfWidthSeconds };
+}
+
+function parseAbsent(source: Record<string, unknown>, path: string, errors: Errors, common: Common) {
+    readObject(source, path, ['kind', 'id', 'capture', 'event', 'withinSeconds', 'aroundSeam'], errors);
+    const event = readEnum(source, 'event', path, errors, ABSENT_EVENTS);
+    const within = parseOptionalWithin(source.withinSeconds, `${path}/withinSeconds`, errors);
+    let aroundSeam: SeamWindow | undefined;
+    if (source.aroundSeam !== undefined) {
+        aroundSeam = parseSeamWindow(source.aroundSeam, `${path}/aroundSeam`, errors);
+    }
+    if (source.withinSeconds !== undefined && source.aroundSeam !== undefined) {
+        fail(errors, path, 'withinSeconds and aroundSeam are mutually exclusive');
+        return undefined;
+    }
+    const withinBroken = source.withinSeconds !== undefined && within === undefined;
+    const seamBroken = source.aroundSeam !== undefined && aroundSeam === undefined;
+    if (event === undefined || withinBroken || seamBroken) {
+        return undefined;
+    }
+    return { kind: 'absent' as const, ...common, event, withinSeconds: within, aroundSeam };
 }
 
 function parseNull(source: Record<string, unknown>, path: string, errors: Errors, common: Common) {

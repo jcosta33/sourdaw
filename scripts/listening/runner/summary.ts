@@ -1,3 +1,5 @@
+import { applicableResults, statusLabel } from '../checkExpectations';
+
 import type { RunRecord } from './runRecord';
 
 function verdict(record: RunRecord): string {
@@ -18,12 +20,42 @@ function expectationLines(record: RunRecord): string[] {
         if (analysis.results.length === 0) {
             lines.push('No expectations target this capture.', '');
         }
-        for (const result of analysis.results) {
-            lines.push(`- ${result.passed ? 'PASS' : 'FAIL'} ${result.message}`);
+        for (const result of applicableResults(analysis.results)) {
+            lines.push(`- ${statusLabel(result.status)} ${result.message}`);
         }
         lines.push('', `Analysis: \`${analysis.directory}\``, '');
     }
     return lines;
+}
+
+function notApplicableLines(record: RunRecord): string[] {
+    const skipped = record.analyses.flatMap((analysis) =>
+        analysis.results
+            .filter((result) => result.status === 'not-applicable')
+            .map((result) => `- ${statusLabel(result.status)} (capture \`${analysis.captureId}\`) ${result.message}`)
+    );
+    const all = record.analyses.flatMap((analysis) => analysis.results);
+    const lines = ['## Not applicable', ''];
+    if (skipped.length === 0) {
+        lines.push('None.', '');
+        return lines;
+    }
+    lines.push(...skipped, '');
+    if (all.length > 0 && applicableResults(all).length === 0) {
+        lines.push('No applicable expectations: every expectation was not applicable, so the run proves nothing.', '');
+    }
+    return lines;
+}
+
+function engineLines(record: RunRecord): string[] {
+    const entries = Object.entries(record.engines);
+    if (entries.length === 0) {
+        return ['- No loopback capture was played.'];
+    }
+    return entries.map(
+        ([id, engine]) =>
+            `- \`${id}\`: ${engine.kind} (${engine.samples} samples) ${engine.titles.map((title) => `"${title}"`).join(' | ')}; full titles in run.json`
+    );
 }
 
 function stepLines(record: RunRecord): string[] {
@@ -84,6 +116,11 @@ export function renderSummary(record: RunRecord): string {
         '## Expectations',
         '',
         ...expectationLines(record),
+        ...notApplicableLines(record),
+        '## Engine while playing',
+        '',
+        ...engineLines(record),
+        '',
         '## Steps',
         '',
         ...stepLines(record),

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { writeWav } from '../readWav';
 
+import { startEngineSampler, summarizeEngineTitles } from './engineProbe';
 import { runExport } from './exportDriver';
 import { HarnessError, logIgnored } from './harnessError';
 import { recordLoopback } from './loopbackCapture';
@@ -13,6 +14,7 @@ import { verifyRouting } from './routingChecks';
 import { isPlaying, pressPlay, pressStop } from './transportDriver';
 
 import type { CaptureSpec } from '../scenarioTypes';
+import type { EngineObservation, EngineSampler } from './engineProbe';
 import type { RunContext } from './runContext';
 import type { CaptureRecord } from './runRecord';
 
@@ -70,15 +72,20 @@ export async function captureLoopback(
     }
     await verifyRouting(page, context.record, `before loopback capture "${id}"`);
     startOutputWatch(context);
+    const live: { sampler: EngineSampler | null } = { sampler: null };
     try {
         const watch = context.state.watch;
         const captured = await recordLoopback(page, spec.seconds, {
             startPlayback: async () => {
                 await verifyRouting(page, context.record, `before play for capture "${id}"`);
                 await pressPlay(page);
+                live.sampler = startEngineSampler(page);
             },
             assertOutputHeld: () => watch?.assertHeld(),
         });
+        // Read the engine while the transport still rolls; after Stop the title describes an idle engine.
+        const engine = await stopSampler(live);
+        context.record.engines[id] = engine;
         await pressStop(page);
         mkdirSync(join(context.runDir, 'captures'), { recursive: true });
         const target = capturePath(context.runDir, id);
@@ -93,15 +100,27 @@ export async function captureLoopback(
             frames: captured.samples.length,
             playPressedAtFrame: captured.playPressedAtFrame,
             playPressedAtSeconds: captured.playPressedAtFrame / captured.sampleRate,
+            engine,
             windows: captured.windows,
             channels: 'mono (receive worklet averages the input channels)',
         });
     } finally {
+        await stopSampler(live);
         stopOutputWatch(context);
         if (await isPlaying(page).catch(() => false)) {
             await pressStop(page).catch(logIgnored('Stop after the capture'));
         }
     }
+}
+
+/** Stops the sampler if one runs; an absent sampler reads as an observation with no samples. */
+async function stopSampler(live: { sampler: EngineSampler | null }): Promise<EngineObservation> {
+    const { sampler } = live;
+    live.sampler = null;
+    if (sampler === null) {
+        return summarizeEngineTitles([]);
+    }
+    return sampler.stop();
 }
 
 async function pressStopIfPlaying(context: RunContext): Promise<void> {

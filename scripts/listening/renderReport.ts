@@ -1,3 +1,4 @@
+import { applicableResults, noApplicableMessage, statusLabel } from './checkExpectations';
 import { formatTimestamp } from './dsp';
 
 import type { ListenReport } from './analyze';
@@ -101,12 +102,26 @@ function expectationLines(results: readonly ExpectationResult[]): string[] {
     if (results.length === 0) {
         return [];
     }
-    return [
+    const applicable = applicableResults(results);
+    const notApplicable = results.filter((result) => result.status === 'not-applicable');
+    const lines = [
         '## Expectations',
         '',
-        ...results.map((result) => `- ${result.passed ? 'PASS' : 'FAIL'} ${result.message}`),
-        '',
+        ...applicable.map((result) => `- ${statusLabel(result.status)} ${result.message}`),
     ];
+    if (applicable.length === 0) {
+        lines.push(`- FAIL ${noApplicableMessage(results) ?? 'no expectations'}`);
+    }
+    lines.push('');
+    if (notApplicable.length > 0) {
+        lines.push(
+            '## Not applicable',
+            '',
+            ...notApplicable.map((result) => `- ${statusLabel(result.status)} ${result.message}`),
+            ''
+        );
+    }
+    return lines;
 }
 
 export function renderMarkdown(report: ListenReport, results: readonly ExpectationResult[]): string {

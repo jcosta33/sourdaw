@@ -5,7 +5,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { analyzeSignal, type ListenReport } from './analyze';
-import { checkExpectations, type ExpectationResult } from './checkExpectations';
+import {
+    checkExpectations,
+    noApplicableMessage,
+    statusLabel,
+    verdictExitCode,
+    type ExpectationResult,
+} from './checkExpectations';
 import { compareSignals, type Comparison, type SignalData } from './compareSignals';
 import { parseListenArgs, UsageError, type ListenArgs } from './listenArgs';
 import { isPathInside, resolveRealPath } from './outputDirectory';
@@ -108,11 +114,18 @@ function writeOutputs(
     }
 }
 
+/** What the scenario runner knows about how a capture was made; the CLI has none of it. */
+export type CaptureContext = {
+    playStartSeconds?: number | undefined;
+    nonNativeEngine?: string | undefined;
+};
+
 function evaluate(
     args: ListenArgs,
     scenario: Scenario | null,
     report: ListenReport,
-    wav: SignalData
+    wav: SignalData,
+    context: CaptureContext
 ): ExpectationResult[] {
     if (scenario === null || args.capture === null) {
         return [];
@@ -120,6 +133,8 @@ function evaluate(
     return checkExpectations(scenario, args.capture, report, {
         referenceCaptureId: args.referenceCapture ?? undefined,
         periodic: periodicResults(scenario, args.capture, wav),
+        playStartSeconds: context.playStartSeconds,
+        nonNativeEngine: context.nonNativeEngine,
     });
 }
 
@@ -132,7 +147,7 @@ export type AnalyzeCaptureResult = {
 };
 
 /** The one analysis path behind both the CLI and the scenario runner. Throws `UsageError`. */
-export function analyzeCaptureFile(args: ListenArgs): AnalyzeCaptureResult {
+export function analyzeCaptureFile(args: ListenArgs, context: CaptureContext = {}): AnalyzeCaptureResult {
     const out = assertOutsideCheckout(args.out);
     const capture = loadWav(args.input);
     const scenario = args.scenario === null || args.capture === null ? null : loadScenario(args.scenario, args.capture);
@@ -151,12 +166,12 @@ export function analyzeCaptureFile(args: ListenArgs): AnalyzeCaptureResult {
         report.comparison = { ...comparison, referencePath: args.reference };
         images.set('difference-spectrogram.png', renderDifferencePng(capture, reference, comparison));
     }
-    const results = evaluate(args, scenario, report, capture);
+    const results = evaluate(args, scenario, report, capture, context);
     writeOutputs(out, report, results, images);
     return {
         report,
         results,
-        exitCode: results.every((result) => result.passed) ? 0 : 1,
+        exitCode: verdictExitCode(results),
         imageCount: images.size,
     };
 }
@@ -164,7 +179,11 @@ export function analyzeCaptureFile(args: ListenArgs): AnalyzeCaptureResult {
 function execute(args: ListenArgs): number {
     const analysis = analyzeCaptureFile(args);
     for (const result of analysis.results) {
-        console.log(`${result.passed ? 'PASS' : 'FAIL'} ${result.message}`);
+        console.log(`${statusLabel(result.status)} ${result.message}`);
+    }
+    const none = noApplicableMessage(analysis.results);
+    if (none !== null) {
+        console.log(`FAIL ${none}`);
     }
     console.log(`Wrote report.json, report.md and ${analysis.imageCount} image(s) to ${args.out}`);
     return analysis.exitCode;

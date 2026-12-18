@@ -1,7 +1,7 @@
 {
     "schema": "sourdaw.listening-scenario/v1",
     "id": "amber-crumb-loop-seam",
-    "description": "Amber Crumb: loop bars 25 to 29, where the end bar is exclusive, so beats 96 to 112 of the constant 4/4 fixture and sixteen beats long. Seek bar 25 and capture 40 s live (about 3.5 loops). Every loop iteration must repeat the next within -20 dB, and the seam must be free of discontinuities and dropouts. skipSeconds 1.0 is a conservative allowance for the capture pre-roll recorded in run.json. Thresholds are first-pilot bounds, not acceptance truth.",
+    "description": "Amber Crumb: loop bars 25 to 29, where the end bar is exclusive, so beats 96 to 112 of the constant 4/4 fixture and sixteen beats long (11.43 s at 84 BPM). Seek bar 25 and capture 40 s live, which crosses the seam three times. The whole capture and the half second either side of each seam must be free of discontinuities and silence gaps. Seams sit at the Play press recorded in run.json plus k times one loop period. The demo is not deterministic between passes, so no loop-to-loop repeat is asserted here. Thresholds are first-pilot bounds, not acceptance truth.",
     "fixture": { "kind": "template", "template": "demo-amber-crumb" },
     "steps": [
         { "kind": "setLoop", "startBar": 25, "endBar": 29 },
@@ -9,16 +9,49 @@
         { "kind": "capture", "id": "live", "capture": { "kind": "loopback", "seconds": 40 } }
     ],
     "expectations": [
+        { "kind": "absent", "id": "live-no-discontinuities", "capture": "live", "event": "discontinuities" },
+        { "kind": "absent", "id": "live-no-silence-gaps", "capture": "live", "event": "silenceGaps" },
         {
-            "kind": "periodic",
-            "id": "loop-repeats",
+            "kind": "absent",
+            "id": "seam-1-no-discontinuities",
             "capture": "live",
-            "periodBeats": 16,
-            "bpm": 84,
-            "maxResidualDb": -20,
-            "skipSeconds": 1
+            "event": "discontinuities",
+            "aroundSeam": { "periodBeats": 16, "bpm": 84, "index": 1, "halfWidthSeconds": 0.5 }
         },
-        { "kind": "absent", "id": "seam-no-discontinuities", "capture": "live", "event": "discontinuities" },
-        { "kind": "absent", "id": "seam-no-silence-gaps", "capture": "live", "event": "silenceGaps" }
+        {
+            "kind": "absent",
+            "id": "seam-1-no-silence-gaps",
+            "capture": "live",
+            "event": "silenceGaps",
+            "aroundSeam": { "periodBeats": 16, "bpm": 84, "index": 1, "halfWidthSeconds": 0.5 }
+        },
+        {
+            "kind": "absent",
+            "id": "seam-2-no-discontinuities",
+            "capture": "live",
+            "event": "discontinuities",
+            "aroundSeam": { "periodBeats": 16, "bpm": 84, "index": 2, "halfWidthSeconds": 0.5 }
+        },
+        {
+            "kind": "absent",
+            "id": "seam-2-no-silence-gaps",
+            "capture": "live",
+            "event": "silenceGaps",
+            "aroundSeam": { "periodBeats": 16, "bpm": 84, "index": 2, "halfWidthSeconds": 0.5 }
+        },
+        {
+            "kind": "absent",
+            "id": "seam-3-no-discontinuities",
+            "capture": "live",
+            "event": "discontinuities",
+            "aroundSeam": { "periodBeats": 16, "bpm": 84, "index": 3, "halfWidthSeconds": 0.5 }
+        },
+        {
+            "kind": "absent",
+            "id": "seam-3-no-silence-gaps",
+            "capture": "live",
+            "event": "silenceGaps",
+            "aroundSeam": { "periodBeats": 16, "bpm": 84, "index": 3, "halfWidthSeconds": 0.5 }
+        }
     ]
 }
