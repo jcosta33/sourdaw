@@ -145,6 +145,8 @@ describe('readRequestTimePhrases', () => {
         ['mute it a handful of times', [{ kind: 'repetition', text: 'a handful of times' }]],
         ['mute it 3 more times', [{ kind: 'repetition', text: '3 more times' }]],
         ['mute it two more times', [{ kind: 'repetition', text: 'two more times' }]],
+        ['mute it one more time', [{ kind: 'repetition', text: 'one more time' }]],
+        ['mute it one time', [{ kind: 'repetition', text: 'one time' }]],
         ['mute it at about "bar 9"', [{ kind: 'quoted-time', text: '"bar 9"' }]],
         ['mute it at roughly the "bar 9"', [{ kind: 'quoted-time', text: '"bar 9"' }]],
         ['mute it at exactly "13"', [{ kind: 'quoted-time', text: '"13"' }]],

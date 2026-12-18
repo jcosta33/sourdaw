@@ -591,6 +591,10 @@ describe('a hedge or number sign between a time preposition and its figure or qu
         [`${REMOVE} and mute the Drums at about 13`, '13'],
         [`${REMOVE} and mute the Drums at approximately 13`, '13'],
         [`${REMOVE} and mute the Drums at #13`, '13'],
+        [`${REMOVE} and mute the Drums at nearly 13`, '13'],
+        [`${REMOVE} and mute the Drums at almost 13`, '13'],
+        [`${REMOVE} and mute the Drums at approx. 13`, '13'],
+        [`${REMOVE} and mute the Drums at ~13`, '13'],
         [`${REMOVE} and mute the Drums between 13 and 15`, '13'],
     ])('refuses "%s", quoting "%s"', (prompt, phrase) => {
         expect(groundRemovalBeside(prompt, MUTE_DRUMS)).toEqual(removalRefusedQuoting(phrase, FIGURE));
@@ -599,6 +603,8 @@ describe('a hedge or number sign between a time preposition and its figure or qu
     it.each([
         [`${REMOVE} and mute the Drums at about "bar 13"`, '"bar 13"'],
         [`${REMOVE} and mute the Drums at exactly "13"`, '"13"'],
+        [`${REMOVE} and mute the Drums at the "first"`, '"first"'],
+        [`${REMOVE} and mute the Drums at "one"`, '"one"'],
     ])('refuses "%s", whose quoted time follows a hedge, quoting %s', (prompt, phrase) => {
         expect(groundRemovalBeside(prompt, MUTE_DRUMS)).toEqual(removalRefusedQuoting(phrase, 'a quoted time'));
     });
@@ -653,6 +659,9 @@ describe('a repetition beside another command', () => {
         [`${REMOVE} and mute the Drums a couple times`, 'a couple times'],
         [`${REMOVE} and mute the Drums 3 more times`, '3 more times'],
         [`${REMOVE} and mute the Drums a handful of times`, 'a handful of times'],
+        [`${REMOVE} and mute the Drums one more time`, 'one more time'],
+        [`${REMOVE} and mute the Drums 1 more time`, '1 more time'],
+        [`${REMOVE} and mute the Drums one time`, 'one time'],
     ])('refuses "%s", quoting "%s"', (prompt, phrase) => {
         expect(groundRemovalBeside(prompt, MUTE_DRUMS)).toEqual(removalRefusedQuoting(phrase, REPETITION));
     });
