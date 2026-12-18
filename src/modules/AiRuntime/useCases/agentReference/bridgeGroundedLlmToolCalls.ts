@@ -179,6 +179,7 @@ import { readStatedRangeBeats } from './groundingStrategies/readStatedRangeBeats
 import { readVcaLevelReferenceSlot } from './groundingStrategies/readVcaLevelReferenceSlot';
 import { REASON_OPENER_WORDS } from './groundingStrategies/reasonOpenerWords';
 import { refusesPurePercentList } from './groundingStrategies/refusesPurePercentList';
+import { refuseWholePurePercentList } from './groundingStrategies/refuseWholePurePercentList';
 import { resolveCallRange } from './groundingStrategies/resolveCallRange';
 import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseActionIntent';
 import { restoreGlueCommandIntents } from './groundingStrategies/restoreGlueCommandIntents';
@@ -8445,6 +8446,14 @@ function bridgeUnrefinedLlmToolCalls(
             }
         }
     }
+    refuseWholePurePercentList({
+        calls: effectiveCalls,
+        catalog,
+        context: prospectiveContext,
+        groundedCalls,
+        groundingRejections,
+        prompt,
+    });
     let bridged = bridgeLlmToolCalls({
         acceptsSidechainInput,
         calls: groundedCalls,
