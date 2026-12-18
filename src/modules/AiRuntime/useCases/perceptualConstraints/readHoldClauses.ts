@@ -614,24 +614,50 @@ const HOLD_WORD = new RegExp(
     'iu'
 );
 
+/** A clause's span, which the overlap filter compares, and the read that builds the clause only if it survives. */
+type ClauseCandidate = { start: number; end: number; read: () => HoldClause };
+
 /**
- * Every clause one pattern opens, each with its continuations. A match opening inside the span an
- * earlier match's clause covers is dropped by the overlap filter below, so it is never read: a request
- * repeating one restated move would otherwise read every repetition's chain to the end of the prompt.
+ * The end of the continuation chain that stands at `from`, remembered along the path walked: chains that
+ * open inside one another end together, so each position is walked once.
  */
-function readPatternClauses({ pattern, continuations }: HoldPattern, masked: string, prompt: string): HoldClause[] {
-    const nextAfter = rememberNextContinuation(continuations, masked);
-    const clauses: HoldClause[] = [];
-    let coveredUntil = 0;
-    for (const match of matchesOf(pattern, masked)) {
-        const matches = withContinuations(match, nextAfter);
-        const last = matches.at(-1) ?? match;
-        if (match.index >= coveredUntil) {
-            clauses.push(readHoldMatch(matches, masked, prompt));
+function rememberChainEnd(nextAfter: (end: number) => RegExpExecArray | null): (from: number) => number {
+    const chainEnds = new Map<number, number>();
+    return (from) => {
+        const path: number[] = [];
+        let end = from;
+        let known = chainEnds.get(end);
+        while (known === undefined) {
+            path.push(end);
+            const next = nextAfter(end);
+            if (next === null) {
+                known = end;
+            } else {
+                end = next.index + next[0].length;
+                known = chainEnds.get(end);
+            }
         }
-        coveredUntil = Math.max(coveredUntil, last.index + last[0].length);
-    }
-    return clauses;
+        for (const visited of path) {
+            chainEnds.set(visited, known);
+        }
+        return known;
+    };
+}
+
+/**
+ * Every clause one pattern opens, each with its continuations. A clause's span is its first match's start
+ * and its last continuation's end, exactly as `readHoldMatch` states them, so the overlap filter sees
+ * every clause, a covered one included, without reading any that it drops: a request repeating one
+ * restated move opens a clause at every repetition, each running to the end of the prompt.
+ */
+function patternCandidates({ pattern, continuations }: HoldPattern, masked: string, prompt: string): ClauseCandidate[] {
+    const nextAfter = rememberNextContinuation(continuations, masked);
+    const chainEnd = rememberChainEnd(nextAfter);
+    return matchesOf(pattern, masked).map((match) => ({
+        start: match.index,
+        end: chainEnd(match.index + match[0].length),
+        read: () => readHoldMatch(withContinuations(match, nextAfter), masked, prompt),
+    }));
 }
 
 /** Every measured-hold clause in the order it appears, never two over one span, a readable one first. */
@@ -639,15 +665,19 @@ export function readHoldClauses(masked: string, prompt: string): HoldClause[] {
     if (!HOLD_WORD.test(masked)) {
         return [];
     }
-    const readable = HOLD_PATTERNS.flatMap((holdPattern) => readPatternClauses(holdPattern, masked, prompt));
-    const unreadable = matchesOf(UNREADABLE_DIRECTION, masked).map((match) =>
-        readUnreadableDirection(match, masked, prompt)
-    );
+    const readable = HOLD_PATTERNS.flatMap((holdPattern) => patternCandidates(holdPattern, masked, prompt));
+    const unreadable = matchesOf(UNREADABLE_DIRECTION, masked).map((match) => ({
+        start: match.index,
+        end: match.index + match[0].length,
+        read: () => readUnreadableDirection(match, masked, prompt),
+    }));
     // No readable clause opens or ends inside a fallback object, so the two overlap only by sharing a
     // start, where the stable sort keeps the readable clause, which comes first.
-    const clauses = readable.concat(unreadable).toSorted((left, right) => left.start - right.start);
-    return clauses.filter(
-        (clause, index) =>
-            !clauses.slice(0, index).some((other) => other.start < clause.end && clause.start < other.end)
-    );
+    const candidates = readable.concat(unreadable).toSorted((left, right) => left.start - right.start);
+    return candidates
+        .filter(
+            (candidate, index) =>
+                !candidates.slice(0, index).some((other) => other.start < candidate.end && candidate.start < other.end)
+        )
+        .map((candidate) => candidate.read());
 }
