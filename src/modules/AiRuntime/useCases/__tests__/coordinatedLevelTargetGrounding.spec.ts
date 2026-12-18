@@ -1168,6 +1168,12 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 'set the volume to 75% on Vocals, 60% on Drums and Vocals',
                 'set the volume to 75% on Vocals, 60% on Drums, Vocals',
                 'set Vocals volume to 75%, Drums to 60% and Vocals',
+                // The same bare name with a lead or closing word around it is as ambiguous.
+                'set the volume to 75% on Vocals, 60% on Drums and the Bass track',
+                'set the volume to 75% on Vocals, 60% on Drums and Bass track',
+                'set the volume to 75% on Vocals, 60% on Drums and also Bass',
+                'set the volume to 75% on Vocals, 60% on Drums, Bass too',
+                'set the volume to 75% on Vocals, 60% on Drums, Bass as well',
             ])('grounds neither call for "%s"', (prompt) => {
                 const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })], prompt);
 
