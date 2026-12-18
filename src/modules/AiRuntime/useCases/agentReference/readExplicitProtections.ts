@@ -639,9 +639,13 @@ function readProtectionClauses(
         for (const reference of reading.unresolved) {
             found.unresolved.add(reference);
         }
-        // Only a slot a closing word closed consumes closers: an unclosed one protects nothing, so the closers it
-        // strips off its members read nothing.
-        consumedClosers.push(...readConsumedClosers(slot, reading.strippedClosers));
+        // Only a slot a closing word closed consumes closers, and only when it protects something: an unclosed one
+        // protects nothing, and one that states members but binds no object ("keep the Overall Level locked") is
+        // read by nothing else, so its held word stays unread for the backstop to refuse.
+        const slotProtectsNothing = protectsNothing(slot, masked, reading);
+        if (!slotProtectsNothing) {
+            consumedClosers.push(...readConsumedClosers(slot, reading.strippedClosers));
+        }
         readSelectionMembers(reading.selection, { context, targetTrackIds, protects: !slot.exempts }, found);
         const carvesOutTrack = slot.exempts && wholeBeforeCarveOut.length > 0 && reading.controls.length > 0;
         if (slot.exempts) {
@@ -667,7 +671,7 @@ function readProtectionClauses(
         ) {
             resolvedTrackClauses.push(slot.completeRange);
         }
-        if (protectsNothing(slot, masked, reading)) {
+        if (slotProtectsNothing) {
             inertClauses.push(slot.clause);
         }
     }

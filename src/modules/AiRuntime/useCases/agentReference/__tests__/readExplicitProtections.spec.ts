@@ -1495,6 +1495,34 @@ describe('readExplicitProtections', () => {
         });
 
         it.each([
+            ['keep the Overall Level locked', 'keep the Overall Level locked'],
+            ['keep the Overall Level frozen', 'keep the Overall Level frozen'],
+            ['keep the Overall Level fixed', 'keep the Overall Level fixed'],
+            ['keep the Overall Level as it was', 'keep the Overall Level as it was'],
+        ])('names a held word closing a protection that binds nothing unread in "%s"', (protection, clause) => {
+            const read = readExplicitProtections(`turn the Bass down 3 dB; ${protection}`, context);
+
+            expect(read.unreadHeldClauses).toEqual([clause]);
+        });
+
+        it('reads "keep the Kick level locked" as an unbound Kick reference, which already refuses', () => {
+            const read = readExplicitProtections('turn the Bass down 3 dB; keep the Kick level locked', context);
+
+            expect(read.unresolved).toEqual(['Kick']);
+            expect(read.unreadHeldClauses).toEqual([]);
+        });
+
+        it.each([
+            ['turn the Bass down 3 dB; keep the Overall Level unchanged', []],
+            ['turn the Vocals down 3 dB; keep Bass locked', [bass.id]],
+        ])('names no unread held clause in "%s"', (prompt, protectedTrackIds) => {
+            const read = readExplicitProtections(prompt, context);
+
+            expect(read.unreadHeldClauses).toEqual([]);
+            expect(read.protectedTrackIds).toEqual(protectedTrackIds);
+        });
+
+        it.each([
             'keep Bass locked, and mute Keys',
             'keep Bass locked, ok and mute Keys',
             'keep Bass locked but mute Keys',

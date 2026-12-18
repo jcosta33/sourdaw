@@ -1687,6 +1687,52 @@ describe('an explicit protection naming a reference that binds to nothing refuse
             ]);
         });
 
+        it.each([
+            ['turn the Bass down 3 dB; keep the Overall Level locked', bass],
+            ['turn the Bass down 3 dB; keep the Overall Level frozen', bass],
+        ])('refuses on every route a held word closing a protection that names nothing in "%s"', (prompt, target) => {
+            const outcome = readRouteOutcomes(prompt, target, bassSelected);
+
+            expect(compiledRouteReasons(prompt, target, bassSelected)).toEqual([
+                expect.stringMatching(UNREAD_HELD_REASON),
+                expect.stringMatching(UNREAD_HELD_REASON),
+            ]);
+            expect(outcome.directStatus).toBe('rejected');
+            expect(outcome.actions).toEqual([]);
+            expect(outcome.rejections.map((rejection) => rejection.reason)).toEqual([
+                expect.stringMatching(UNREAD_HELD_REASON),
+            ]);
+        });
+
+        it('still grounds the same cut when the Overall Level is kept unchanged', () => {
+            const prompt = 'turn the Bass down 3 dB; keep the Overall Level unchanged';
+            const outcome = readRouteOutcomes(prompt, bass, bassSelected);
+
+            expect(outcome.directStatus).toBe('grounded');
+            expect(outcome.rejections).toEqual([]);
+        });
+
+        it('protects the Kick level kept locked exactly as one kept unchanged, and grounds the Bass cut', () => {
+            const locked = 'turn the Bass down 3 dB; keep the Kick level locked';
+            const unchanged = 'turn the Bass down 3 dB; keep the Kick level unchanged';
+
+            expect(readRouteOutcomes(locked, bass, bassSelected)).toEqual(
+                readRouteOutcomes(unchanged, bass, bassSelected)
+            );
+            expect(readRouteOutcomes(locked, bass, bassSelected)).toMatchObject({
+                directStatus: 'grounded',
+                actions: [gainAction(bass.id, { deltaDb: -3 })],
+                rejections: [],
+            });
+            expect(readRouteOutcomes(locked, kick, bassSelected)).toEqual(
+                readRouteOutcomes(unchanged, kick, bassSelected)
+            );
+            expect(readRouteOutcomes(locked, kick, bassSelected)).toMatchObject({
+                directStatus: 'rejected',
+                actions: [],
+            });
+        });
+
         it('refuses a Bass cut named between a held word and an action with the unread held clause reason', () => {
             const prompt = 'turn the Bass down 3 dB and keep Drums locked and Bass and mute Keys';
             const result = bridge([gainCall(bass.id, { deltaDb: -3 })], prompt, bassSelected);
