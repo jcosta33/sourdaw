@@ -141,6 +141,45 @@ describe('Yeast device rack writes rebased with their pending metadata', () => {
         });
     });
 
+    describe('for owners that write the same device rack concurrently', () => {
+        it('keeps both processors when two open scoped owners commit in order', () => {
+            const first = runWithAutomergeStorageTransaction(undefined, () => {
+                writeYeastRackForDevice(TARGET_DEVICE, targetRackPlus('first'));
+            });
+            const second = runWithAutomergeStorageTransaction(undefined, () => {
+                writeYeastRackForDevice(TARGET_DEVICE, targetRackPlus('second'));
+            });
+
+            first.commit();
+            second.commit();
+            flushAutomergeStorageWrites();
+
+            expect(liveProcessorIds(TARGET_DEVICE)).toEqual(['base', 'first', 'second']);
+        });
+
+        it('keeps both processors of two successors written after a refused commit', () => {
+            const refusing = createRefusingStorage();
+            const refused = runWithAutomergeStorageTransaction(undefined, () => {
+                writeYeastRackForDevice(REFUSED_DEVICE, [processor('refused')]);
+                refusing.set({ marker: 'refused' });
+            });
+            const firstSuccessor = runWithAutomergeStorageTransaction(undefined, () => {
+                writeYeastRackForDevice(TARGET_DEVICE, targetRackPlus('first'));
+            });
+            const secondSuccessor = runWithAutomergeStorageTransaction(undefined, () => {
+                writeYeastRackForDevice(TARGET_DEVICE, targetRackPlus('second'));
+            });
+
+            expect(() => refused.commit()).toThrow(AutomergeStorageWriteConflictError);
+            refused.abort();
+            firstSuccessor.commit();
+            secondSuccessor.commit();
+            flushAutomergeStorageWrites();
+
+            expect(liveProcessorIds(TARGET_DEVICE)).toEqual(['base', 'first', 'second']);
+        });
+    });
+
     describe('after an unscoped predecessor is settled for a scoped write', () => {
         it('replays the scoped device write over the rack the predecessor committed', () => {
             // The unscoped write stays pending: it is the predecessor the scoped write settles.

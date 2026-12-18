@@ -463,16 +463,16 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
      * legacy rack opens attached to exactly one device — never shared, never
      * silently dropped.
      */
-    function resolveRackFor(deviceId: string | null): RackCrdtState | undefined {
+    function resolveRackFor(deviceId: string | null, racks: ReadonlyMap<string, RackCrdtState> = decodedRacks) {
         if (deviceId === null) {
             return undefined;
         }
-        const own = decodedRacks.get(deviceId);
+        const own = racks.get(deviceId);
         if (own) {
             return own;
         }
         if (deviceId === resolveFirstYeastDeviceId()) {
-            return decodedRacks.get(LEGACY_SHARED_RACK_DEVICE_ID);
+            return racks.get(LEGACY_SHARED_RACK_DEVICE_ID);
         }
         return undefined;
     }
@@ -553,6 +553,15 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
      * writes; a legacy slot (v1 flat rack or pre-v1 array) is restructured to
      * v2 once, parking the shared rack for the first device to adopt.
      */
+    /**
+     * The racks a write into `doc[key]` would find: the reconciled slot when a conflict collapsed one,
+     * else the document's own slot, resolved to a device the way `mutateRackSlot` adopts a parked rack.
+     */
+    function hydratedProcessorsFromDoc(doc: MutableRecord, key: string, deviceId: string): YeastProcessorInfo[] {
+        const rack = resolveRackFor(deviceId, parseSlot(reconciledSlotState ?? doc[key]));
+        return rack ? decodeProcessors(rack) : [];
+    }
+
     function mutateRackSlot({
         doc,
         key,
@@ -691,20 +700,17 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             }
             // A value with no recorded intent is a write nothing authored through `set` (no capture ran):
             // it keeps the previous behaviour of belonging to the device the view reflects.
-            const intents = metadata ?? [{ kind: 'active', deviceId: authoringDeviceId() } as const];
+            const authored = metadata ?? [{ kind: 'active', deviceId: authoringDeviceId() } as const];
+            // A device write is a delta over the rack the document holds now, so owners that wrote the
+            // same rack concurrently, or a peer's merged edit, survive the commit.
+            const intents = rebaseDeviceRackWriteIntents(authored, (deviceId) =>
+                hydratedProcessorsFromDoc(doc, key, deviceId)
+            );
             applyRackWriteIntents(intents, value.processors, (deviceId, processors) => {
                 mutateRackSlot({ doc, key, deviceId, processors });
             });
         },
         rebasePending: rebasePendingYeastState,
-        // A device write holds its own rack, authored against the document as it was. The decoded mirror
-        // is already the merged document by the time storage rebases, so the write's own edits replay
-        // over it and a peer's processors on that rack survive the commit.
-        rebaseMetadata: ({ metadata }) =>
-            rebaseDeviceRackWriteIntents(metadata, (deviceId) => {
-                const rack = resolveRackFor(deviceId);
-                return rack ? decodeProcessors(rack) : [];
-            }),
     });
 
     /**
