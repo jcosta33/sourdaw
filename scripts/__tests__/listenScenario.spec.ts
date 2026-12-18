@@ -185,6 +185,46 @@ describe('expectation checker', () => {
         expect(quiet).toMatchObject({ passed: true });
     });
 
+    it('fails an absent check on the total count when the event list was capped', () => {
+        const capped: ListenReport = { ...report, clicks: { count: 1500, events: report.clicks.events } };
+        const scenario = scenarioWith([{ kind: 'absent', id: 'no-clicks', capture: 'live', event: 'clicks' }]);
+
+        const [result] = checkExpectations(scenario, 'live', capped);
+
+        expect(result!.passed).toBe(false);
+        expect(result!.message).toContain('1500 clicks (2 listed)');
+    });
+
+    it('cannot prove absence in a range when the event list was truncated', () => {
+        const capped: ListenReport = { ...report, clicks: { count: 1500, events: report.clicks.events } };
+        const scenario = scenarioWith([
+            { kind: 'absent', id: 'quiet', capture: 'live', event: 'clicks', withinSeconds: [1, 1.4] },
+        ]);
+
+        const [result] = checkExpectations(scenario, 'live', capped);
+
+        expect(result).toMatchObject({
+            passed: false,
+            message: expect.stringContaining('event list truncated'),
+        });
+        expect(result!.message).toContain('cannot prove absence in range');
+    });
+
+    it('fails a null expectation when the reference capture id is unknown', () => {
+        const comparison = compareSignals(
+            { sampleRate: SAMPLE_RATE, channels: [noise(1, 0.5, 8)], length: SAMPLE_RATE },
+            { sampleRate: SAMPLE_RATE, channels: [noise(1, 0.5, 8)], length: SAMPLE_RATE }
+        );
+        const compared: ListenReport = { ...report, comparison: { ...comparison, referencePath: 'mix.wav' } };
+        const scenario = scenarioWith([
+            { kind: 'null', id: 'matches', capture: 'live', reference: 'mix', maxResidualDb: -40 },
+        ]);
+
+        const [result] = checkExpectations(scenario, 'live', compared);
+
+        expect(result).toMatchObject({ passed: false, message: expect.stringContaining('reference capture id') });
+    });
+
     it('checks threshold bounds and reports the observed value', () => {
         const scenario = scenarioWith([
             { kind: 'threshold', id: 'quiet', capture: 'live', metric: 'truePeakDbtp', max: -30 },

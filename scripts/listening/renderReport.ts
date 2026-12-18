@@ -87,6 +87,7 @@ function comparisonLines(report: ListenReport): string[] {
         '| Metric | Value |',
         '| --- | --- |',
         `| Reference | ${comparison.referencePath} |`,
+        `| Reference downmix | ${comparison.referenceDownmix ?? 'none'} |`,
         `| Lag | ${comparison.lagSamples} samples (${(comparison.lagSeconds * 1000).toFixed(3)} ms) |`,
         `| Correlation | ${comparison.correlation.toFixed(5)} |`,
         `| Null residual | ${comparison.nullResidualDb.toFixed(2)} dB |`,

@@ -29,6 +29,20 @@ describe('alignment', () => {
             compareSignals({ sampleRate: SAMPLE_RATE, channels: [signal, signal], length: signal.length }, mono(signal))
         ).toThrow(/Channel counts differ/);
     });
+
+    it('compares a mono capture against the channel mean of a stereo reference', () => {
+        const left = noise(1, 0.5, 3);
+        const right = noise(1, 0.5, 4);
+        const mean = Float32Array.from(left, (value, index) => (value + right[index]!) / 2);
+        const stereo: SignalData = { sampleRate: SAMPLE_RATE, channels: [left, right], length: left.length };
+
+        const comparison = compareSignals(mono(mean), stereo);
+
+        expect(comparison.referenceDownmix).toBe('mean');
+        expect(comparison.lagSamples).toBe(0);
+        expect(comparison.nullResidualDb).toBeLessThan(-100);
+        expect(compareSignals(mono(mean), mono(mean)).referenceDownmix).toBeNull();
+    });
 });
 
 describe('null residual', () => {

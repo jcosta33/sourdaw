@@ -24,7 +24,7 @@ function repositoryRoot(): string {
     }
 }
 
-function assertOutsideCheckout(out: string): string {
+export function assertOutsideCheckout(out: string): string {
     const resolved = resolveRealPath(out);
     const root = realpathSync(repositoryRoot());
     if (isPathInside(resolved, root)) {
@@ -123,7 +123,16 @@ function evaluate(
     });
 }
 
-function execute(args: ListenArgs): number {
+export type AnalyzeCaptureResult = {
+    report: ListenReport;
+    results: ExpectationResult[];
+    /** 0 when every expectation passed, 1 when any failed. Input and usage errors throw `UsageError`. */
+    exitCode: 0 | 1;
+    imageCount: number;
+};
+
+/** The one analysis path behind both the CLI and the scenario runner. Throws `UsageError`. */
+export function analyzeCaptureFile(args: ListenArgs): AnalyzeCaptureResult {
     const out = assertOutsideCheckout(args.out);
     const capture = loadWav(args.input);
     const scenario = args.scenario === null || args.capture === null ? null : loadScenario(args.scenario, args.capture);
@@ -144,11 +153,21 @@ function execute(args: ListenArgs): number {
     }
     const results = evaluate(args, scenario, report, capture);
     writeOutputs(out, report, results, images);
-    for (const result of results) {
+    return {
+        report,
+        results,
+        exitCode: results.every((result) => result.passed) ? 0 : 1,
+        imageCount: images.size,
+    };
+}
+
+function execute(args: ListenArgs): number {
+    const analysis = analyzeCaptureFile(args);
+    for (const result of analysis.results) {
         console.log(`${result.passed ? 'PASS' : 'FAIL'} ${result.message}`);
     }
-    console.log(`Wrote report.json, report.md and ${images.size} image(s) to ${out}`);
-    return results.every((result) => result.passed) ? 0 : 1;
+    console.log(`Wrote report.json, report.md and ${analysis.imageCount} image(s) to ${args.out}`);
+    return analysis.exitCode;
 }
 
 /** Runs the CLI; 0 success, 1 failed expectations, 2 usage or input error. */

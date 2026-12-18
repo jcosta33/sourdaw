@@ -80,14 +80,51 @@ function eventTimes(report: ListenReport, event: AbsentEvent): number[] {
     return report.clipping.events.map((entry) => entry.timeSeconds);
 }
 
-/** Only the listed events (capped per report) can be placed in time, so a range check uses those. */
+/** The report's total count for an event, which exceeds the listed events when the list was capped. */
+function totalCount(report: ListenReport, event: AbsentEvent): number {
+    if (event === 'clicks') {
+        return report.clicks.count;
+    }
+    if (event === 'discontinuities') {
+        return report.discontinuities.count;
+    }
+    if (event === 'silenceGaps') {
+        return report.silenceGaps.count;
+    }
+    return report.clipping.count;
+}
+
+/**
+ * Event lists in the report are capped, so only the listed events can be placed in time.
+ * Without a range the report's total count decides. With a range, a truncated list that
+ * shows nothing in range cannot prove absence and fails.
+ */
 function checkAbsent(expectation: Extract<ScenarioExpectation, { kind: 'absent' }>, report: ListenReport): Check {
     const range = expectation.withinSeconds;
-    const times = eventTimes(report, expectation.event).filter(
-        (time) => range === undefined || (time >= range[0] && time <= range[1])
-    );
+    const listed = eventTimes(report, expectation.event);
+    const total = totalCount(report, expectation.event);
+    const truncated = total > listed.length;
     const label = EVENT_LABELS[expectation.event];
-    const scope = range === undefined ? '' : ` within ${formatTimestamp(range[0])}-${formatTimestamp(range[1])}`;
+    if (range === undefined) {
+        if (total === 0) {
+            return { passed: true, message: `${expectation.id}: no ${label}`, timestamps: [] };
+        }
+        const note = truncated ? ` (${listed.length} listed)` : '';
+        return {
+            passed: false,
+            message: `${expectation.id}: ${total} ${label}${note} at ${describeTimes(listed)}`,
+            timestamps: listed,
+        };
+    }
+    const times = listed.filter((time) => time >= range[0] && time <= range[1]);
+    const scope = ` within ${formatTimestamp(range[0])}-${formatTimestamp(range[1])}`;
+    if (times.length === 0 && truncated) {
+        return {
+            passed: false,
+            message: `${expectation.id}: event list truncated (${listed.length} of ${total} ${label} listed); cannot prove absence in range${scope}`,
+            timestamps: [],
+        };
+    }
     if (times.length === 0) {
         return { passed: true, message: `${expectation.id}: no ${label}${scope}`, timestamps: [] };
     }
@@ -111,7 +148,14 @@ function checkNull(
             timestamps: [],
         };
     }
-    if (extras.referenceCaptureId !== undefined && extras.referenceCaptureId !== expectation.reference) {
+    if (extras.referenceCaptureId === undefined) {
+        return {
+            passed: false,
+            message: `${expectation.id}: the reference capture id is unknown (pass --reference-capture ${expectation.reference})`,
+            timestamps: [],
+        };
+    }
+    if (extras.referenceCaptureId !== expectation.reference) {
         return {
             passed: false,
             message: `${expectation.id}: reference is capture "${extras.referenceCaptureId}", expected "${expectation.reference}"`,

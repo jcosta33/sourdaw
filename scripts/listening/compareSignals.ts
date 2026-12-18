@@ -10,6 +10,8 @@ export type SignalData = { sampleRate: number; channels: Channels; length: numbe
 export type ResidualWindow = { startSeconds: number; residualDb: number; quiet: boolean };
 
 export type Comparison = {
+    /** `mean` when a multichannel reference was averaged to match a mono capture. */
+    referenceDownmix: 'mean' | null;
     lagSamples: number;
     lagSeconds: number;
     correlation: number;
@@ -95,19 +97,38 @@ function findWorst(windows: readonly ResidualWindow[]): Comparison['worstWindow'
     return worst === null ? null : { startSeconds: worst.startSeconds, residualDb: worst.residualDb };
 }
 
+/**
+ * Live loopback captures are mono: the receive worklet averages the channels. A mono
+ * capture is therefore compared against the channel mean of a multichannel reference,
+ * which is what the capture path computes. Any other channel mismatch is an error.
+ */
+export function matchReferenceChannels(
+    capture: SignalData,
+    reference: SignalData
+): { reference: SignalData; referenceDownmix: 'mean' | null } {
+    if (capture.channels.length === reference.channels.length) {
+        return { reference, referenceDownmix: null };
+    }
+    if (capture.channels.length === 1 && reference.channels.length > 1) {
+        const mean = mixToMono(reference.channels, reference.length);
+        return { reference: { ...reference, channels: [mean] }, referenceDownmix: 'mean' };
+    }
+    throw new Error(
+        `Channel counts differ: capture ${capture.channels.length}, reference ${reference.channels.length}.`
+    );
+}
+
 export function compareSignals(
     capture: SignalData,
-    reference: SignalData,
+    originalReference: SignalData,
     options: { alignMaxMs?: number | undefined } = {}
 ): Comparison {
-    if (capture.sampleRate !== reference.sampleRate) {
-        throw new Error(`Sample rates differ: capture ${capture.sampleRate} Hz, reference ${reference.sampleRate} Hz.`);
-    }
-    if (capture.channels.length !== reference.channels.length) {
+    if (capture.sampleRate !== originalReference.sampleRate) {
         throw new Error(
-            `Channel counts differ: capture ${capture.channels.length}, reference ${reference.channels.length}.`
+            `Sample rates differ: capture ${capture.sampleRate} Hz, reference ${originalReference.sampleRate} Hz.`
         );
     }
+    const { reference, referenceDownmix } = matchReferenceChannels(capture, originalReference);
     const alignment = alignSignals(
         mixToMono(capture.channels, capture.length),
         mixToMono(reference.channels, reference.length),
@@ -122,6 +143,7 @@ export function compareSignals(
     const gain = total.reference > 0 ? total.cross / total.reference : 0;
     const windows = measureWindows(capture.channels, reference.channels, range, capture.sampleRate);
     return {
+        referenceDownmix,
         lagSamples: alignment.lagSamples,
         lagSeconds: alignment.lagSamples / capture.sampleRate,
         correlation: alignment.correlation,
