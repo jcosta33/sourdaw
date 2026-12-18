@@ -341,6 +341,8 @@ export type YeastAutomergeStorageInput = {
     getLocalState: () => YeastState | null;
     /** Which device instance the adapter's `YeastState` view reflects. */
     getActiveDeviceId: () => string | null;
+    /** True while a change to the active device may not yet have reached `setActiveDevice`. */
+    isActiveDeviceChangeDeferred: () => boolean;
     /** First Yeast device id in the project — the owner a legacy shared rack migrates to. */
     resolveFirstYeastDeviceId: () => string | null;
 };
@@ -390,7 +392,7 @@ export type YeastAutomergeStorageView = {
 };
 
 export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): YeastAutomergeStorageView {
-    const { getLocalState, getActiveDeviceId, resolveFirstYeastDeviceId } = input;
+    const { getLocalState, getActiveDeviceId, isActiveDeviceChangeDeferred, resolveFirstYeastDeviceId } = input;
     /** The device the view reflects: the one a write authored now is for. */
     function authoringDeviceId(): string | null {
         return projectedDeviceId === undefined ? getActiveDeviceId() : projectedDeviceId;
@@ -450,12 +452,25 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
         return state;
     }
 
-    function decodeActiveRack(): YeastState {
-        return buildViewState(resolveRackFor(getActiveDeviceId()));
+    /**
+     * Device whose rack the view last projected; `undefined` = never projected. A decode keeps it while a
+     * change to the active device is deferred: inside a store batch the track-store notification will
+     * call `setActiveDevice` later, and moving the view early would lay the pending value of the old
+     * device over the new device's rack. Outside a batch the active device and the view agree in live
+     * use, and a command preview, whose store writes never notify, must follow its own selection there.
+     */
+    let projectedDeviceId: string | null | undefined;
+
+    function projectionForDecode(): string | null {
+        if (projectedDeviceId === undefined || !isActiveDeviceChangeDeferred()) {
+            projectedDeviceId = getActiveDeviceId();
+        }
+        return projectedDeviceId;
     }
 
-    /** Device whose rack the view last projected; `undefined` = never projected. */
-    let projectedDeviceId: string | null | undefined;
+    function decodeProjectedRack(): YeastState {
+        return buildViewState(resolveRackFor(projectionForDecode()));
+    }
 
     /** Parse a slot value into per-device rack states, parking any legacy single rack. */
     function parseSlot(value: unknown): Map<string, RackCrdtState> {
@@ -621,23 +636,21 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
         fromCrdt: (value) => {
             decodedRacks = parseSlot(value);
             reconciledSlotState = null;
-            projectedDeviceId = getActiveDeviceId();
-            return decodeActiveRack();
+            return decodeProjectedRack();
         },
         // Audit CC-2 — projection default for a document without this slot, so
         // hydrate never writes the previous project's cache back into truth.
         hydrateMissing: () => {
             decodedRacks = new Map();
             reconciledSlotState = null;
-            projectedDeviceId = getActiveDeviceId();
+            projectionForDecode();
             return buildViewState(undefined);
         },
         resolveCrdtConflicts: (values) => {
             const merged = reconcileSlotConflicts(values);
             decodedRacks = new Map(Object.entries(merged.racks));
             reconciledSlotState = merged;
-            projectedDeviceId = getActiveDeviceId();
-            return decodeActiveRack();
+            return decodeProjectedRack();
         },
         // Every write records the device it is for AND its own rack when it is authored, so the commit
         // reads neither which device is projected by then nor the pending value: a device switch inside
