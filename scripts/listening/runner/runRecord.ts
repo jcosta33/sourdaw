@@ -1,0 +1,143 @@
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import type { ExpectationResult } from '../checkExpectations';
+import type { DeviceSnapshot } from './audioDevices';
+import type { BuildInput } from './buildInputs';
+import type { LocationSnapshot, ScopeFile } from './registryVerification';
+
+export const RUN_SCHEMA = 'sourdaw.listening-run/v1';
+
+export type StepRecord = {
+    index: number;
+    kind: string;
+    description: string;
+    startedAt: string;
+    durationMs: number;
+    detail: unknown;
+    error: string | null;
+};
+
+export type CaptureRecord = {
+    id: string;
+    kind: 'export' | 'loopback';
+    path: string;
+    sha256: string;
+    bytes: number;
+    detail: unknown;
+};
+
+export type AnalysisRecord = {
+    captureId: string;
+    directory: string;
+    exitCode: number | null;
+    results: ExpectationResult[];
+    error: string | null;
+    reference: string | null;
+};
+
+export type RoutingCheck = {
+    label: string;
+    at: string;
+    defaultOutput: string;
+    engineTitle: string | null;
+    appDefaultOutputLabel: string | null;
+};
+
+export type RunRecord = {
+    schema: typeof RUN_SCHEMA;
+    scenarioId: string;
+    scenarioPath: string;
+    scenarioSha256: string;
+    laneHead: string;
+    startedAt: string;
+    finishedAt: string | null;
+    exitCode: 0 | 1 | 2 | null;
+    failure: string | null;
+    buildInputs: BuildInput[];
+    lock: { path: string; tookOverStale: unknown };
+    devices: { before: DeviceSnapshot | null; during: DeviceSnapshot | null; after: DeviceSnapshot | null };
+    deviceRestore: { ok: boolean; readBack: string | null; error: string | null } | null;
+    routingChecks: RoutingCheck[];
+    runtimeScope: string | null;
+    droppedEnv: string[];
+    registry: {
+        before: LocationSnapshot[];
+        after: LocationSnapshot[];
+        problems: string[];
+        scopeFiles: ScopeFile[];
+    } | null;
+    appQuit: unknown;
+    calibration: unknown;
+    steps: StepRecord[];
+    captures: CaptureRecord[];
+    analyses: AnalysisRecord[];
+};
+
+export function createRunRecord(initial: {
+    scenarioId: string;
+    scenarioPath: string;
+    scenarioSha256: string;
+    laneHead: string;
+    buildInputs: BuildInput[];
+    lockPath: string;
+}): RunRecord {
+    return {
+        schema: RUN_SCHEMA,
+        scenarioId: initial.scenarioId,
+        scenarioPath: initial.scenarioPath,
+        scenarioSha256: initial.scenarioSha256,
+        laneHead: initial.laneHead,
+        startedAt: new Date().toISOString(),
+        finishedAt: null,
+        exitCode: null,
+        failure: null,
+        buildInputs: initial.buildInputs,
+        lock: { path: initial.lockPath, tookOverStale: null },
+        devices: { before: null, during: null, after: null },
+        deviceRestore: null,
+        routingChecks: [],
+        runtimeScope: null,
+        droppedEnv: [],
+        registry: null,
+        appQuit: null,
+        calibration: null,
+        steps: [],
+        captures: [],
+        analyses: [],
+    };
+}
+
+export function writeRunRecord(runDir: string, record: RunRecord): void {
+    writeFileSync(join(runDir, 'run.json'), `${JSON.stringify(record, null, 2)}\n`);
+}
+
+/** Times one step, records it (including a failure) and rethrows. */
+export async function recordStep<Result>(
+    record: RunRecord,
+    kind: string,
+    description: string,
+    run: () => Promise<Result>
+): Promise<Result> {
+    const startedAt = new Date();
+    const entry: StepRecord = {
+        index: record.steps.length,
+        kind,
+        description,
+        startedAt: startedAt.toISOString(),
+        durationMs: 0,
+        detail: null,
+        error: null,
+    };
+    record.steps.push(entry);
+    try {
+        const result = await run();
+        entry.detail = result;
+        return result;
+    } catch (error) {
+        entry.error = error instanceof Error ? error.message : String(error);
+        throw error;
+    } finally {
+        entry.durationMs = Date.now() - startedAt.getTime();
+    }
+}

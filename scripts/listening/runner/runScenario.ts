@@ -1,0 +1,215 @@
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { assertOutsideCheckout } from '../runListen';
+import { parseScenario } from '../scenario';
+
+import { analyzeCaptures } from './analysisStage';
+import { openTemplateFixture } from './appStartup';
+import { BLACKHOLE_DEVICE, setDefaultOutput, snapshotDevices, type DeviceSnapshot } from './audioDevices';
+import { collectBuildInputs, laneRoot, type BuildInput } from './buildInputs';
+import { installEmergencyHandlers, restoreOutput, type EmergencyState } from './deviceSession';
+import { describeError, HarnessError } from './harnessError';
+import { createRuntimeScope, launchApp, quitApp, type AppSession } from './launchApp';
+import { acquireLock, LIVE_CAPTURE_LOCK } from './lockFile';
+import { diffSnapshots, listScopeFiles, realLocations, snapshotLocations } from './registryVerification';
+import { runDirectoryPath } from './runDirectory';
+import { createRunRecord, recordStep, writeRunRecord, type RunRecord } from './runRecord';
+import { executeSteps } from './stepRunner';
+import { renderSummary } from './summary';
+
+import type { Scenario } from '../scenarioTypes';
+import type { RunContext } from './runContext';
+
+/** Scratch for Chromium and the app's TMPDIR: on the SSD volume, never the internal disk. */
+export const SCRATCH_TMP = '/Volumes/Development/.agents/artifacts/sourdaw/listening/8545/tmp';
+
+export type ScenarioOutcome = {
+    scenarioId: string;
+    runDir: string | null;
+    exitCode: 0 | 1 | 2;
+    failure: string | null;
+};
+
+type LoadedScenario = { scenario: Scenario; sha256: string };
+
+function loadScenarioFile(path: string): LoadedScenario {
+    let text: string;
+    try {
+        text = readFileSync(path, 'utf8');
+    } catch (error) {
+        throw new HarnessError(`Cannot read scenario ${path}: ${describeError(error)}`);
+    }
+    let json: unknown;
+    try {
+        json = JSON.parse(text);
+    } catch (error) {
+        throw new HarnessError(`Scenario ${path} is not JSON: ${describeError(error)}`);
+    }
+    const parsed = parseScenario(json);
+    if (!parsed.ok) {
+        throw new HarnessError(`Invalid scenario ${path}:\n${parsed.errors.map((line) => `  ${line}`).join('\n')}`);
+    }
+    return { scenario: parsed.scenario, sha256: createHash('sha256').update(text).digest('hex') };
+}
+
+/** Refuses what the runner cannot honour, before anything is launched. */
+export function assertSupported(scenario: Scenario): void {
+    if (scenario.engine !== undefined) {
+        throw new HarnessError('engine settings are declared but not yet supported by the runner');
+    }
+}
+
+function laneHead(lane: string): string {
+    return execFileSync('git', ['-C', lane, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+}
+
+type Session = {
+    emergency: EmergencyState;
+    removeHandlers: () => void;
+    /** Set as soon as the app exists, so a failing step can still quit it. */
+    app: AppSession | null;
+};
+
+async function driveApp(
+    lane: string,
+    runDir: string,
+    scenario: Scenario,
+    record: RunRecord,
+    session: Session
+): Promise<void> {
+    const switched = setDefaultOutput(BLACKHOLE_DEVICE);
+    if (switched !== BLACKHOLE_DEVICE) {
+        throw new HarnessError(`Could not switch the default output to ${BLACKHOLE_DEVICE}; it reads "${switched}".`);
+    }
+    record.devices.during = snapshotDevices();
+    const scope = createRuntimeScope(join(runDir, 'app'));
+    record.runtimeScope = scope;
+    const app = await launchApp(lane, scope, SCRATCH_TMP);
+    session.app = app;
+    session.emergency.appPid = app.pid;
+    record.droppedEnv = app.droppedEnv;
+    const context: RunContext = {
+        lane,
+        runDir,
+        scenario,
+        page: app.page,
+        app: app.app,
+        record,
+        state: { calibration: null, watch: null, loopBeats: null },
+    };
+    try {
+        await recordStep(record, 'fixture', `open ${scenario.fixture.template}`, () =>
+            openTemplateFixture(app.page, scenario.fixture.template)
+        );
+        await executeSteps(context);
+    } finally {
+        context.state.watch?.stop();
+    }
+}
+
+async function finishApp(record: RunRecord, session: Session): Promise<void> {
+    if (session.app === null) {
+        return;
+    }
+    record.appQuit = await quitApp(session.app);
+    session.emergency.appPid = null;
+}
+
+async function liveSession(
+    lane: string,
+    runDir: string,
+    scenario: Scenario,
+    record: RunRecord,
+    snapshot: DeviceSnapshot
+): Promise<void> {
+    const lock = acquireLock(LIVE_CAPTURE_LOCK, scenario.id);
+    record.lock.tookOverStale = lock.tookOverStale;
+    const emergency: EmergencyState = { snapshot, appPid: null, lock };
+    const session: Session = { emergency, removeHandlers: installEmergencyHandlers(emergency), app: null };
+    const locations = realLocations();
+    record.registry = { before: snapshotLocations(locations), after: [], problems: [], scopeFiles: [] };
+    try {
+        await driveApp(lane, runDir, scenario, record, session);
+    } catch (error) {
+        record.failure = describeError(error);
+    } finally {
+        await finishApp(record, session).catch((error: unknown) => {
+            record.failure ??= `Quitting the app failed: ${describeError(error)}`;
+        });
+        record.deviceRestore = restoreOutput(snapshot);
+        record.devices.after = snapshotDevices();
+        record.registry.after = snapshotLocations(locations);
+        record.registry.problems = diffSnapshots(record.registry.before, record.registry.after);
+        record.registry.scopeFiles =
+            record.runtimeScope === null ? [] : listScopeFiles(realpathSync(record.runtimeScope));
+        lock.release();
+        session.removeHandlers();
+    }
+}
+
+/** 2 harness failure, 1 failed expectation, 0 everything passed. */
+export function finalExitCode(record: RunRecord): 0 | 1 | 2 {
+    const restoreFailed = record.deviceRestore !== null && !record.deviceRestore.ok;
+    const registryChanged = (record.registry?.problems.length ?? 0) > 0;
+    const analysisBroken = record.analyses.some((analysis) => analysis.error !== null);
+    if (record.failure !== null || restoreFailed || registryChanged || analysisBroken) {
+        return 2;
+    }
+    return record.analyses.some((analysis) => analysis.exitCode === 1) ? 1 : 0;
+}
+
+function describeProblems(record: RunRecord): string | null {
+    if (record.failure !== null) {
+        return record.failure;
+    }
+    const registryProblems = record.registry?.problems ?? [];
+    if (registryProblems.length > 0) {
+        return `real application-data locations changed: ${registryProblems.join('; ')}`;
+    }
+    if (record.deviceRestore !== null && !record.deviceRestore.ok) {
+        return 'the default output was not restored';
+    }
+    const broken = record.analyses.find((analysis) => analysis.error !== null);
+    return broken === undefined ? null : `analysis of "${broken.captureId}" failed: ${String(broken.error)}`;
+}
+
+function conclude(runDir: string, scenarioPath: string, scenario: Scenario, record: RunRecord): void {
+    if (record.failure === null) {
+        analyzeCaptures(runDir, scenarioPath, scenario, record);
+    }
+    record.exitCode = finalExitCode(record);
+    record.failure = describeProblems(record);
+    record.finishedAt = new Date().toISOString();
+    writeRunRecord(runDir, record);
+    writeFileSync(join(runDir, 'summary.md'), renderSummary(record));
+}
+
+export async function runScenarioFile(scenarioPath: string, out: string): Promise<ScenarioOutcome> {
+    const lane = laneRoot();
+    const { scenario, sha256 } = loadScenarioFile(scenarioPath);
+    assertSupported(scenario);
+    const root = assertOutsideCheckout(out);
+    const inputs: BuildInput[] = collectBuildInputs(lane);
+    const runDir = runDirectoryPath(root, scenario.id, new Date());
+    mkdirSync(runDir, { recursive: true });
+    const record = createRunRecord({
+        scenarioId: scenario.id,
+        scenarioPath,
+        scenarioSha256: sha256,
+        laneHead: laneHead(lane),
+        buildInputs: inputs,
+        lockPath: LIVE_CAPTURE_LOCK,
+    });
+    const snapshot = snapshotDevices();
+    record.devices.before = snapshot;
+    try {
+        await liveSession(lane, runDir, scenario, record, snapshot);
+    } catch (error) {
+        record.failure = describeError(error);
+    }
+    conclude(runDir, scenarioPath, scenario, record);
+    return { scenarioId: scenario.id, runDir, exitCode: record.exitCode ?? 2, failure: record.failure };
+}

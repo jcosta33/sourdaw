@@ -1,0 +1,36 @@
+{
+    "schema": "sourdaw.listening-scenario/v1",
+    "id": "amber-crumb-transport",
+    "description": "Amber Crumb: export the whole song, then play the first 30 s live through BlackHole (loop off) and require the live path to stay free of dropouts and discontinuities and to null against the export after gain matching. Thresholds are first-pilot bounds, not acceptance truth.",
+    "fixture": { "kind": "template", "template": "demo-amber-crumb" },
+    "steps": [
+        { "kind": "loopOff" },
+        { "kind": "capture", "id": "mix", "capture": { "kind": "export", "range": "song" } },
+        { "kind": "capture", "id": "live", "capture": { "kind": "loopback", "seconds": 30, "fromBar": 1 } }
+    ],
+    "expectations": [
+        { "kind": "absent", "id": "mix-no-clipping", "capture": "mix", "event": "clipping" },
+        { "kind": "absent", "id": "mix-no-silence-gaps", "capture": "mix", "event": "silenceGaps" },
+        { "kind": "absent", "id": "mix-no-discontinuities", "capture": "mix", "event": "discontinuities" },
+        { "kind": "threshold", "id": "mix-true-peak", "capture": "mix", "metric": "truePeakDbtp", "max": 0 },
+        {
+            "kind": "threshold",
+            "id": "mix-integrated-loudness",
+            "capture": "mix",
+            "metric": "integratedLufs",
+            "min": -30,
+            "max": -8
+        },
+        { "kind": "absent", "id": "live-no-dropouts", "capture": "live", "event": "silenceGaps" },
+        { "kind": "absent", "id": "live-no-discontinuities", "capture": "live", "event": "discontinuities" },
+        {
+            "kind": "null",
+            "id": "live-matches-mix",
+            "capture": "live",
+            "reference": "mix",
+            "gainMatched": true,
+            "maxResidualDb": -20,
+            "alignMaxMs": 2000
+        }
+    ]
+}

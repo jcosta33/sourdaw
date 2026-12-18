@@ -1,0 +1,24 @@
+{
+    "schema": "sourdaw.listening-scenario/v1",
+    "id": "amber-crumb-loop-seam",
+    "description": "Amber Crumb: loop bars 25 to 29, where the end bar is exclusive, so beats 96 to 112 of the constant 4/4 fixture and sixteen beats long. Seek bar 25 and capture 40 s live (about 3.5 loops). Every loop iteration must repeat the next within -20 dB, and the seam must be free of discontinuities and dropouts. skipSeconds 1.0 is a conservative allowance for the capture pre-roll recorded in run.json. Thresholds are first-pilot bounds, not acceptance truth.",
+    "fixture": { "kind": "template", "template": "demo-amber-crumb" },
+    "steps": [
+        { "kind": "setLoop", "startBar": 25, "endBar": 29 },
+        { "kind": "seek", "bar": 25 },
+        { "kind": "capture", "id": "live", "capture": { "kind": "loopback", "seconds": 40 } }
+    ],
+    "expectations": [
+        {
+            "kind": "periodic",
+            "id": "loop-repeats",
+            "capture": "live",
+            "periodBeats": 16,
+            "bpm": 84,
+            "maxResidualDb": -20,
+            "skipSeconds": 1
+        },
+        { "kind": "absent", "id": "seam-no-discontinuities", "capture": "live", "event": "discontinuities" },
+        { "kind": "absent", "id": "seam-no-silence-gaps", "capture": "live", "event": "silenceGaps" }
+    ]
+}
