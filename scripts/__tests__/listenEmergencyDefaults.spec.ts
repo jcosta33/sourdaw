@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
     EMERGENCY_PS_TIMEOUT_MS,
+    EMERGENCY_TREE_STOP_MS,
     EMERGENCY_SWITCH_TIMEOUT_MS,
     emergencyDefaults,
 } from '../listening/runner/deviceSession.ts';
@@ -40,6 +41,34 @@ describe('the real emergency defaults (#8651)', () => {
         expect(psTimeouts.length).toBeGreaterThan(0);
         expect(psTimeouts.every((timeout) => timeout === EMERGENCY_PS_TIMEOUT_MS)).toBe(true);
         expect(EMERGENCY_PS_TIMEOUT_MS).toBe(500);
+    });
+
+    it('gives up on a perpetual survivor at exactly the emergency tree-stop budget', () => {
+        const clock = { time: 0, signals: 0 };
+        const defaults = emergencyDefaults({
+            // The app (pid 4242) never leaves the listing, whatever is signalled.
+            spawn: () => ({
+                status: 0,
+                stdout: `${String(process.pid)} 1 ${String(process.pid)} S\n4242 ${String(process.pid)} 4242 S\n`,
+            }),
+            tree: {
+                now: () => clock.time,
+                sleep: (ms) => {
+                    clock.time += ms;
+                },
+                signal: () => {
+                    clock.signals += 1;
+                },
+            },
+        });
+
+        const stop = defaults.stopTree(4242, EMERGENCY_TREE_STOP_MS);
+
+        expect(stop.confirmed).toBe(false);
+        expect(stop.survivors).toContain(4242);
+        expect(clock.time).toBe(EMERGENCY_TREE_STOP_MS);
+        expect(clock.signals).toBeGreaterThan(0);
+        expect(EMERGENCY_TREE_STOP_MS).toBe(1500);
     });
 
     it('caps the switch of a restore at the emergency timeout', () => {

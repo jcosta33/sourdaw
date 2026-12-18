@@ -165,13 +165,18 @@ export function writeStderrSync(line: string, write: (fd: number, text: string) 
 export const EMERGENCY_PS_TIMEOUT_MS = 500;
 
 /** The real tree dependencies with the process listing capped for the emergency path. */
-export function emergencyTreeDependencies(spawn?: ListSpawn): TreeDependencies {
-    return treeDependencies(EMERGENCY_PS_TIMEOUT_MS, spawn);
+export function emergencyTreeDependencies(
+    spawn?: ListSpawn,
+    overrides: Partial<Pick<TreeDependencies, 'now' | 'signal' | 'sleep'>> = {}
+): TreeDependencies {
+    return { ...treeDependencies(EMERGENCY_PS_TIMEOUT_MS, spawn), ...overrides };
 }
 
 /** The host calls the emergency defaults make; specs replace them so nothing real runs under Vitest. */
 export type EmergencySeams = {
     spawn?: ListSpawn;
+    /** The tree stop's clock and signal, so a spec observes the time cap without waiting or killing. */
+    tree?: Partial<Pick<TreeDependencies, 'now' | 'signal' | 'sleep'>>;
     setOutput?: (name: string, timeoutMs?: number) => string;
     write?: (fd: number, text: string) => unknown;
 };
@@ -183,7 +188,7 @@ export type EmergencySeams = {
 export function emergencyDefaults(seams: EmergencySeams = {}): EmergencyDependencies {
     const set = seams.setOutput;
     return {
-        stopTree: (root, timeoutMs) => stopAppTree(root, emergencyTreeDependencies(seams.spawn), timeoutMs),
+        stopTree: (root, timeoutMs) => stopAppTree(root, emergencyTreeDependencies(seams.spawn, seams.tree), timeoutMs),
         restore: (snapshot, log) => restoreOutput(snapshot, { log, timeoutMs: EMERGENCY_SWITCH_TIMEOUT_MS, set }),
         hold: () => holdOnBlackHole({ timeoutMs: EMERGENCY_SWITCH_TIMEOUT_MS, set }),
         exit: (code) => process.exit(code),
