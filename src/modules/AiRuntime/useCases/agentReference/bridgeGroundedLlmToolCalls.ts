@@ -135,6 +135,7 @@ import {
 import { resolveCommandScopeOverride } from './groundingStrategies/commandScopeOverrideStrategy';
 import { continuesLevelChange } from './groundingStrategies/continuesLevelChange';
 import { continuesOntoNonTrackObject } from './groundingStrategies/continuesOntoNonTrackObject';
+import { continuesPurePercentList } from './groundingStrategies/continuesPurePercentList';
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
 import { findPromptNumbers } from './groundingStrategies/findPromptNumbers';
 import { findTrailingRangePhrase } from './groundingStrategies/findTrailingRangePhrase';
@@ -173,6 +174,7 @@ import { groundPreScopeAdmission } from './groundingStrategies/preScopeAdmission
 import { type ActionPromptScope, type PromptClause } from './groundingStrategies/promptScope';
 import { readsAsLevelClause } from './groundingStrategies/readsAsLevelClause';
 import { readSourceSetLiftShape } from './groundingStrategies/readSourceSetLiftShape';
+import { readsPurePercentList } from './groundingStrategies/readsPurePercentList';
 import { readStatedRangeBeats } from './groundingStrategies/readStatedRangeBeats';
 import { readVcaLevelReferenceSlot } from './groundingStrategies/readVcaLevelReferenceSlot';
 import { REASON_OPENER_WORDS } from './groundingStrategies/reasonOpenerWords';
@@ -1194,12 +1196,14 @@ function continuesActionFaderLevel(input: {
     context: ProjectContext;
     decibelLevelForms: readonly ('absolute-decibel' | 'relative-decibel')[];
     groundingRules: GroundingRules;
+    inPurePercentList: boolean;
     previousScope: ActionPromptScope | undefined;
 }): boolean {
     const { actionName, clause, context } = input;
     return (
         input.previousScope?.coordinatedTargets === undefined &&
-        continuesLevelChange(clause, input.decibelLevelForms, input.previousScope, context) &&
+        (continuesLevelChange(clause, input.decibelLevelForms, input.previousScope, context) ||
+            (input.inPurePercentList && continuesPurePercentList(clause, input.previousScope, context))) &&
         !namesLevelOutsideActionFader(actionName, clause, context) &&
         !continuesOntoNonTrackObject(input.groundingRules.targetRules[0]?.capability, clause, context)
     );
@@ -1740,6 +1744,7 @@ function resolveActionPromptScope({
     const proposedNames = getProposedCreationNames(actionName, sameActionAssertedArguments);
     const decibelLevelForms = catalog.find((entry) => entry.actionType === actionName)?.decibelLevelForms ?? [];
     const clauses = splitAttachedSourceClauses(getPromptClauses(prompt, maskedPrompt), catalog);
+    const inPurePercentList = actionName === 'setTrackGain' && readsPurePercentList(clauses, context);
     const coordinatedLevelLists = getCoordinatedLevelLists({
         actionName,
         catalog,
@@ -1824,7 +1829,15 @@ function resolveActionPromptScope({
         const previousScope = matchingScopes.at(-1);
         if (
             continuesScope &&
-            continuesActionFaderLevel({ actionName, clause, context, decibelLevelForms, groundingRules, previousScope })
+            continuesActionFaderLevel({
+                actionName,
+                clause,
+                context,
+                decibelLevelForms,
+                groundingRules,
+                inPurePercentList,
+                previousScope,
+            })
         ) {
             if (previousScope) {
                 matchingScopes[matchingScopes.length - 1] = mergeLevelContinuation(
@@ -1853,8 +1866,12 @@ function resolveActionPromptScope({
         }
         takesContinuation = retainsCourtesyLevelContinuation(continuesScope, clause.masked, decibelLevelForms);
     }
-    const appliesOneExplicitScopeToCompilerExpansion = compilerExpandedTargets && matchingScopes.length === 1;
     const referenceSlotCount = matchingScopes.reduce((count, scope) => count + (scope.referenceSlots ?? 1), 0);
+    // A pure percent list names each track once, so a call for every named track is owed whatever the route.
+    const appliesOneExplicitScopeToCompilerExpansion =
+        compilerExpandedTargets &&
+        matchingScopes.length === 1 &&
+        !(inPurePercentList && referenceSlotCount !== sameActionCallCount);
     const compiledGroup =
         compilerExpandedTargets &&
         compilerSameActionCalls &&
