@@ -1704,6 +1704,23 @@ describe('an explicit protection naming a reference that binds to nothing refuse
             ]);
         });
 
+        it.each([
+            ['lower Bass 3 dB, with Bass locked', bass],
+            ['lower Bass 3 dB, Bass locked', bass],
+        ])('refuses on every route a clause-final held word with no verb before it in "%s"', (prompt, target) => {
+            const outcome = readRouteOutcomes(prompt, target, bassSelected);
+
+            expect(compiledRouteReasons(prompt, target, bassSelected)).toEqual([
+                expect.stringMatching(UNREAD_HELD_REASON),
+                expect.stringMatching(UNREAD_HELD_REASON),
+            ]);
+            expect(outcome.directStatus).toBe('rejected');
+            expect(outcome.actions).toEqual([]);
+            expect(outcome.rejections.map((rejection) => rejection.reason)).toEqual([
+                expect.stringMatching(UNREAD_HELD_REASON),
+            ]);
+        });
+
         it('still grounds the same cut when the Overall Level is kept unchanged', () => {
             const prompt = 'turn the Bass down 3 dB; keep the Overall Level unchanged';
             const outcome = readRouteOutcomes(prompt, bass, bassSelected);

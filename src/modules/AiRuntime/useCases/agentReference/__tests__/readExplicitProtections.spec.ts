@@ -1543,6 +1543,41 @@ describe('readExplicitProtections', () => {
             });
         });
 
+        it.each([
+            ['make Vocals louder, Bass locked', ['Bass locked']],
+            ['make Vocals louder, with Bass locked', ['with Bass locked']],
+            ['lower Vocals 3 dB and keep the Overall Level locked and Bass locked', ['keep the Overall Level locked']],
+            ['lower Vocals 3 dB and keep Bass and the mix level locked', ['keep Bass and the mix level locked']],
+        ])('names a clause-final or member-unread held word in "%s"', (prompt, clauses) => {
+            const read = readExplicitProtections(prompt, context);
+
+            expect(read.unreadHeldClauses).toEqual(clauses);
+        });
+
+        it('still protects Bass beside an unread Overall Level clause', () => {
+            const read = readExplicitProtections(
+                'lower Vocals 3 dB and keep the Overall Level locked and Bass locked',
+                context
+            );
+
+            expect(read.protectedTrackIds).toEqual([bass.id]);
+        });
+
+        it.each([
+            'keep Drums unchanged and Bass locked',
+            'keep Bass locked and Drums unchanged',
+            'keep Drums, Bass, and Keys locked',
+            'Bass stays locked',
+            "turn the Bass down so it's safe",
+            'turn the Bass down so it\u2019s safe',
+            "they're locked",
+            'add a fixed delay to Keys',
+        ])('names no unread held clause in the clause-final form "%s"', (protection) => {
+            expect(readExplicitProtections(`lower Vocals 3 dB and ${protection}`, context).unreadHeldClauses).toEqual(
+                []
+            );
+        });
+
         it('keeps a track whose name ends in a stay word whole', () => {
             const bassStays = createTrack('track-bass-stays', 'Bass Stays');
             const project = { ...context, tracks: [...context.tracks, bassStays] };
@@ -1565,6 +1600,19 @@ describe('readExplicitProtections', () => {
                 [drums.id]
             );
             expect(unresolvedIn(request('keep this track frozen'))).toEqual(['this track']);
+        });
+
+        it.each([
+            'put the Drums back as it was',
+            'restore the Drums as they were',
+            'set Bass back as it was',
+            'put Bass back as it was',
+        ])('reads a restore as no protection and no unread held clause in "%s"', (restore) => {
+            const read = readExplicitProtections(request(restore), context);
+
+            expect(read.unreadHeldClauses).toEqual([]);
+            expect(read.protectedTrackIds).toEqual([]);
+            expect(read.protectedControls).toEqual([]);
         });
 
         it.each(['keep Bass locked to the grid', 'Bass is locked', 'the Bass is frozen', 'put Bass back as it was'])(

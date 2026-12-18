@@ -61,7 +61,7 @@ const TRAILING_FILLER = new RegExp(String.raw`^[\s,]*(?:(?:${FILLER_WORDS})[\s,]
  * may negate or qualify is none of them.
  */
 const CLOSING_MARKS = String.raw`[)\]}"'\u201D\u2019\u00BB.\u2026]`;
-const HELD_STATE_TAIL = new RegExp(String.raw`^[\s,]*(?:(?:${FILLER_WORDS}|${CLOSING_MARKS})[\s,]*)*$`, 'iu');
+export const HELD_STATE_TAIL = new RegExp(String.raw`^[\s,]*(?:(?:${FILLER_WORDS}|${CLOSING_MARKS})[\s,]*)*$`, 'iu');
 const STATE_VERBS = /\s+(?:stays?|remains?|should\s+(?:stay|remain)|must\s+(?:stay|remain)|is|are)\s*$/iu;
 const HELD_STATE_WORD = new RegExp(String.raw`^${refinementProtectionForms.heldStatePhrase}$`, 'u');
 /** A stay verb directly before a word: `is` and `are` describe a state and never state a protection. */

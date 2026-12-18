@@ -22,6 +22,8 @@ export type SlotReading = {
     unreadContinuations: Range[];
     /** The closing words `readMemberEnd` stripped off the ends of the slot's members: closers the reader consumed. */
     strippedClosers: Range[];
+    /** Whether the slot's last member read something, so the slot's own closing word closes a member that was read. */
+    lastMemberRead: boolean;
     unresolved: string[];
     selection: SelectionMember[];
     bound: BoundMember[];
