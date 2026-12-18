@@ -34,9 +34,13 @@ function blank(text: string, spans: readonly Span[]): string {
 /**
  * Whether a quotation of the prompt reaches into a chord span, whatever the quote holds: a project name, an id
  * or free text. Only paired quote marks count; an apostrophe inside or at the end of a word is no quotation.
+ * Both the project-masked text and the raw prompt are paired, because the clause reader blanks the quotes it
+ * pairs on the raw prompt, while a project name holding a quote character hides that character from the masked
+ * text, so the two pairings can differ. A quotation either one finds counts. The texts have equal length, so
+ * their offsets match.
  */
-function quotesInto(masked: string, spans: readonly Span[]): boolean {
-    const quotes = findQuotedLabelSpans(masked);
+function quotesInto(masked: string, raw: string, spans: readonly Span[]): boolean {
+    const quotes = [...findQuotedLabelSpans(masked), ...findQuotedLabelSpans(raw)];
     return spans.some((span) => quotes.some((quote) => quote.start < span.end && quote.end > span.start));
 }
 
@@ -111,10 +115,12 @@ const NEUTRAL_SEPARATOR = /^[\s.;!?。；,，:()[\]{}\-–—&]*(?:(?:and then|t
  * withdrawal. With chord spans read, every segment outside them (quotations and project names masked)
  * must be politeness or the words of a command the batch holds a call for; anything else may correct,
  * move or add a chord and refuses. With no chord span the prompt is only refused when it still talks of
- * chords. `masked` is the prompt after `maskChordPrompt`; the spans index into it.
+ * chords. `masked` is the prompt after `maskChordPrompt`; the spans index into it. `raw` is the prompt as
+ * written, of the same length.
  */
 export function readChordTalkOutside(
     masked: string,
+    raw: string,
     spans: readonly Span[],
     plannedActionNames: readonly string[]
 ): string | null {
@@ -122,7 +128,7 @@ export function readChordTalkOutside(
     if (getRetractionCues(rest.toLowerCase()).length > 0) {
         return CHORD_WITHDRAWN_REASON;
     }
-    if (quotesInto(masked, spans)) {
+    if (quotesInto(masked, raw, spans)) {
         return CHORD_OUTSIDE_REASON;
     }
     if (spans.length === 0) {

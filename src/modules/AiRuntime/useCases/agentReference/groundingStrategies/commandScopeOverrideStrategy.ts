@@ -346,7 +346,7 @@ function resolveChordClauseScope({
     }
     const clauses = splitChordClauses(prompt, context);
     const clause = clauses[actionOrdinal];
-    const outside = readChordTalkOutside(maskChordPrompt(prompt, context), clauses, plannedActionNames);
+    const outside = readChordTalkOutside(maskChordPrompt(prompt, context), prompt, clauses, plannedActionNames);
     if (clause === undefined) {
         return clauses.length === 0 && outside !== null ? refusedChordScope(prompt, outside) : { status: 'none' };
     }

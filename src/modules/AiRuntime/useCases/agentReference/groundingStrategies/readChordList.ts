@@ -92,7 +92,12 @@ function readListRefusal(
     if (hasUnreadWords(own) || STRAY_QUANTITY.test(own)) {
         return CHORD_LIST_REASON;
     }
-    const outside = readChordTalkOutside(projectMasked, [{ start: index, end: index + length }], plannedActionNames);
+    const outside = readChordTalkOutside(
+        projectMasked,
+        prompt,
+        [{ start: index, end: index + length }],
+        plannedActionNames
+    );
     if (outside !== null) {
         return outside;
     }

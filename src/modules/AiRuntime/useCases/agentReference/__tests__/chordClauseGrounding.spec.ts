@@ -2472,3 +2472,31 @@ describe('round 22: another command beside a chord holds no quotation and no nam
         ).toMatchObject(refusedAsOutside);
     });
 });
+
+describe('round 24: a quote inside a project name pairs differently once the name is masked', () => {
+    const named = (id: string, name: string) => ({ ...lead, id: `track-${id}`, name });
+    const cAtFour = { beat: 4, root: 0, quality: 'major' };
+
+    function observeChord(prompt: string, name: string) {
+        const result = ground([call(cAtFour)], prompt, { ...fourFour, tracks: [named('named', name)] });
+
+        return {
+            chordAdded: result.actions.some((action) => action.type === 'addChordEvent'),
+            reasons: result.rejections.map((rejection) => rejection.reason),
+        };
+    }
+
+    const refusedAsOutside = { chordAdded: false, reasons: expect.arrayContaining([OUTSIDE]) };
+
+    it('R24-1 refuses a chord whose quotation opens inside a project name', () => {
+        expect(observeChord('Add a C major chord at beat 4 ‘80s Pads F major at beat 8’', '‘80s Pads')).toMatchObject(
+            refusedAsOutside
+        );
+    });
+
+    it('R24-2 refuses a chord whose quotation opens beside a project name holding an apostrophe', () => {
+        expect(
+            observeChord("Add a C major chord at beat 4 'Guns N' Roses F major at beat 8'", "Guns N' Roses")
+        ).toMatchObject(refusedAsOutside);
+    });
+});
