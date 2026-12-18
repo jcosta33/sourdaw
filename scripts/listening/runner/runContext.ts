@@ -6,7 +6,8 @@ import type { ElectronApplication, Page } from 'playwright';
 
 export type RunState = {
     calibration: CalibrationRecord | null;
-    watch: OutputWatch | null;
+    /** Armed before launch; only `runLive` disarms it, after the app tree is confirmed stopped. */
+    watch: OutputWatch;
     /** The loop the runner set on the ruler, in beats, once verified. */
     loopBeats: { startBeat: number; endBeat: number } | null;
 };
@@ -19,6 +20,4 @@ export type RunContext = {
     app: ElectronApplication;
     record: RunRecord;
     state: RunState;
-    /** Called by the output watchdog; kills the app, restores the output and records the trip. */
-    tripOutput: (observed: string) => void;
 };

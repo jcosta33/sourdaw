@@ -1,4 +1,4 @@
-import { captureExport, captureLoopback, startOutputWatch, stopOutputWatch } from './captureSteps';
+import { captureExport, captureLoopback } from './captureSteps';
 import { assertNever } from './harnessError';
 import { seekToBar, setLoopBars } from './loopSteps';
 import { verifyRouting } from './routingChecks';
@@ -33,7 +33,7 @@ export function describeStep(step: ScenarioStep): string {
 async function waitSeconds(context: RunContext, seconds: number): Promise<{ seconds: number }> {
     const deadline = Date.now() + seconds * 1000;
     while (Date.now() < deadline) {
-        context.state.watch?.assertHeld();
+        context.state.watch.assertHeld();
         await new Promise((resolve) => setTimeout(resolve, Math.min(WAIT_SLICE_MS, deadline - Date.now())));
     }
     return { seconds };
@@ -41,14 +41,13 @@ async function waitSeconds(context: RunContext, seconds: number): Promise<{ seco
 
 async function playStep(context: RunContext): Promise<{ playing: boolean }> {
     await verifyRouting(context.page, context.record, 'before play step');
-    startOutputWatch(context);
     await pressPlay(context.page);
     return { playing: await isPlaying(context.page) };
 }
 
+/** Stops the transport only; the output watch stays armed, because tails, previews and UI sounds can still play. */
 async function stopStep(context: RunContext): Promise<{ playing: boolean }> {
     await pressStop(context.page);
-    stopOutputWatch(context);
     return { playing: await isPlaying(context.page) };
 }
 

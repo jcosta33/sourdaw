@@ -9,7 +9,6 @@ import { runExport } from './exportDriver';
 import { HarnessError, logIgnored } from './harnessError';
 import { recordLoopback } from './loopbackCapture';
 import { seekToBar } from './loopSteps';
-import { watchOutput } from './outputGuard';
 import { verifyRouting } from './routingChecks';
 import { isPlaying, pressPlay, pressStop } from './transportDriver';
 
@@ -25,49 +24,6 @@ export function capturePath(runDir: string, id: string): string {
 function describeFile(id: string, kind: CaptureRecord['kind'], path: string, detail: unknown): CaptureRecord {
     const bytes = readFileSync(path);
     return { id, kind, path, sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length, detail };
-}
-
-/**
- * Starts watching the default output. A change is detected within one 250 ms poll, then
- * `tripOutput` kills the app process and restores the output before anything else runs.
- */
-export function startOutputWatch(context: RunContext): void {
-    context.state.watch?.stop();
-    context.state.watch = watchOutput(context.tripOutput);
-}
-
-export function stopOutputWatch(context: Pick<RunContext, 'state'>): void {
-    context.state.watch?.stop();
-    context.state.watch = null;
-}
-
-export type TransportControl = {
-    isPlaying: () => Promise<boolean>;
-    pressStop: () => Promise<void>;
-};
-
-/**
- * After a loopback capture, stops the transport if it still rolls and disarms the output
- * watch only once the transport reads as stopped. When that cannot be confirmed (a wedged
- * page, a failed Stop, a transport that keeps rolling) the watch stays armed, and
- * teardownLive disarms it only after the app's tree is stopped.
- */
-export async function disarmWhenStopped(
-    context: Pick<RunContext, 'state'>,
-    transport: TransportControl
-): Promise<void> {
-    try {
-        if (await transport.isPlaying()) {
-            await transport.pressStop();
-        }
-        if (await transport.isPlaying()) {
-            return;
-        }
-    } catch (error) {
-        logIgnored('Stop after the capture; the output watch stays armed')(error);
-        return;
-    }
-    stopOutputWatch(context);
 }
 
 export async function captureExport(
@@ -98,17 +54,18 @@ export async function captureLoopback(
         await seekToBar(context, spec.fromBar);
     }
     await verifyRouting(page, context.record, `before loopback capture "${id}"`);
-    startOutputWatch(context);
     const live: { sampler: EngineSampler | null } = { sampler: null };
     try {
-        const watch = context.state.watch;
+        const { watch } = context.state;
         const captured = await recordLoopback(page, spec.seconds, {
             startPlayback: async () => {
                 await verifyRouting(page, context.record, `before play for capture "${id}"`);
                 await pressPlay(page);
                 live.sampler = startEngineSampler(page);
             },
-            assertOutputHeld: () => watch?.assertHeld(),
+            assertOutputHeld: () => {
+                watch.assertHeld();
+            },
         });
         // Read the engine while the transport still rolls; after Stop the title describes an idle engine.
         const engine = await stopSampler(live);
@@ -132,8 +89,11 @@ export async function captureLoopback(
             channels: 'mono (receive worklet averages the input channels)',
         });
     } finally {
+        // Best effort only: the output watch stays armed regardless, until runLive confirms the app tree stopped.
         await stopSampler(live);
-        await disarmWhenStopped(context, { isPlaying: () => isPlaying(page), pressStop: () => pressStop(page) });
+        if (await isPlaying(page).catch(() => false)) {
+            await pressStop(page).catch(logIgnored('Stop after the capture'));
+        }
     }
 }
 

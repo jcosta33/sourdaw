@@ -13,6 +13,11 @@ export async function runListenRun(argv: readonly string[]): Promise<0 | 1 | 2> 
                 `${outcome.scenarioId}: exit ${outcome.exitCode}${outcome.failure === null ? '' : ` - ${outcome.failure}`}${outcome.runDir === null ? '' : `\n  ${outcome.runDir}`}`
             );
             codes.push(outcome.exitCode);
+            if (outcome.outputHeld) {
+                // An unconfirmed app tree may still be alive, with its output watch still armed.
+                console.error('The default output is held on BlackHole; the remaining scenarios were not run.');
+                break;
+            }
         }
         return worstExitCode(codes);
     } catch (error) {

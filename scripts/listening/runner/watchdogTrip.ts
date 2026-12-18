@@ -1,4 +1,4 @@
-import { stopAppTree, type TreeStop } from './appProcessTree';
+import { stopAppTree, stopLaunchedApp, type TreeStop } from './appProcessTree';
 import { BLACKHOLE_DEVICE, readDefaultDevice, type DeviceSnapshot } from './audioDevices';
 import { holdOnBlackHole, restoreOutput, settleOutput, type DeviceRestore } from './deviceSession';
 import { describeError } from './harnessError';
@@ -26,6 +26,8 @@ export type TripOptions = Partial<TripDependencies> & {
     snapshot: DeviceSnapshot;
     /** The pid of the launched app, read at trip time; null before launch and after quit. */
     appPid: () => number | null;
+    /** Whether a launch has started, read at trip time; with no pid yet, the tree cannot be proved gone. */
+    launchStarted?: () => boolean;
 };
 
 export function describeTreeStop(tree: TreeStop | null): string {
@@ -59,8 +61,11 @@ export function createTripHandler(options: TripOptions): (observed: string) => v
         readInput: options.readInput ?? DEFAULT_DEPENDENCIES.readInput,
     };
     return (observed) => {
-        const pid = options.appPid();
-        const tree = pid === null ? null : dependencies.stopTree(pid);
+        // The same stop as teardown: a started launch whose pid is unknown is unconfirmed, so the output is held.
+        const tree = stopLaunchedApp(
+            { appPid: options.appPid(), launchStarted: options.launchStarted?.() ?? false },
+            dependencies.stopTree
+        );
         const settled = settleOutput(options.snapshot, tree, dependencies.restore, dependencies.hold);
         let inputReadBack: string | null = null;
         let inputError: string | null = null;
@@ -79,7 +84,7 @@ export function createTripHandler(options: TripOptions): (observed: string) => v
             restore: settled.restore,
             inputReadBack,
             inputError,
-            message: `The default output changed to "${observed}" during playback; expected "${BLACKHOLE_DEVICE}". Detected within one 250 ms poll; ${describeTreeStop(tree)}, then the output was ${target} (${settled.restore.ok ? 'read back ok' : 'switch FAILED'}).`,
+            message: `The default output changed to "${observed}" during the run; expected "${BLACKHOLE_DEVICE}". Detected within one 250 ms poll; ${describeTreeStop(tree)}, then the output was ${target} (${settled.restore.ok ? 'read back ok' : 'switch FAILED'}).`,
         };
     };
 }

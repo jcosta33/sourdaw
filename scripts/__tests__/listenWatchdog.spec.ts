@@ -129,6 +129,21 @@ describe('watchdog trip', () => {
         expect(record.watchdog?.tree).toBeNull();
     });
 
+    it('holds the output when it trips during a launch whose pid is not yet known', () => {
+        const order: string[] = [];
+        const record = newRecord();
+        createTripHandler({
+            record,
+            snapshot: SNAPSHOT,
+            appPid: () => null,
+            launchStarted: () => true,
+            ...dependencies(order),
+        })('Mac mini Speakers');
+
+        expect(order).toEqual(['hold BlackHole 2ch', 'read input']);
+        expect(record.watchdog).toMatchObject({ outputHeld: true, tree: { root: null, confirmed: false } });
+    });
+
     it('makes the run a harness failure that names the device, in run.json terms and in summary.md', () => {
         const record = newRecord();
         createTripHandler({ record, snapshot: SNAPSHOT, appPid: () => 7, ...dependencies([]) })('Mac mini Speakers');

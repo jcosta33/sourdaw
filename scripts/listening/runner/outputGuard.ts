@@ -10,7 +10,8 @@ export type OutputWatch = {
 };
 
 /**
- * Polls the default output every 250 ms while audio is playing or captured. A change
+ * Polls the default output every 250 ms, from before the app is launched until its tree is
+ * confirmed stopped (`runLive` is the only caller of `stop`). A change
  * calls `onTrip` once with the observed device, at the next poll (so within 250 ms), and
  * every later `assertHeld` throws. What `onTrip` does is the caller's: the runner kills the app.
  */
@@ -36,12 +37,14 @@ export function watchOutput(
         }
     };
     const timer = setInterval(check, POLL_INTERVAL_MS);
+    // A watch left armed after an unconfirmed stop keeps polling, but must not keep the process alive.
+    timer.unref();
     return {
         assertHeld: () => {
             check();
             if (tripped !== null) {
                 throw new HarnessError(
-                    `The default output changed to "${tripped}" during playback; expected "${expected}". Transport stopped.`
+                    `The default output changed to "${tripped}" during the run; expected "${expected}". The app was killed.`
                 );
             }
         },

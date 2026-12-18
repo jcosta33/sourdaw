@@ -8,7 +8,7 @@ import { assertOutsideCheckout } from '../runListen';
 import { parseScenario } from '../scenario';
 
 import { analyzeCaptures } from './analysisStage';
-import { stopLaunchedApp } from './appProcessTree';
+import { stopLaunchedApp, type TreeStop } from './appProcessTree';
 import { openTemplateFixture } from './appStartup';
 import { BLACKHOLE_DEVICE, setDefaultOutput, snapshotDevices, type DeviceSnapshot } from './audioDevices';
 import { collectBuildInputs, laneRoot, type BuildInput } from './buildInputs';
@@ -16,6 +16,7 @@ import { installEmergencyHandlers, settleOutput, type EmergencyState } from './d
 import { describeError, HarnessError } from './harnessError';
 import { createRuntimeScope, launchApp, quitApp, type AppSession } from './launchApp';
 import { acquireLock, LIVE_CAPTURE_LOCK } from './lockFile';
+import { watchOutput, type OutputWatch } from './outputGuard';
 import {
     diffSnapshots,
     listScopeFiles,
@@ -42,6 +43,8 @@ export type ScenarioOutcome = {
     runDir: string | null;
     exitCode: 0 | 1 | 2;
     failure: string | null;
+    /** The output was left on BlackHole because the app tree was not confirmed gone; later scenarios must not run. */
+    outputHeld: boolean;
 };
 
 type LoadedScenario = { scenario: Scenario; sha256: string };
@@ -82,31 +85,58 @@ type Session = {
     removeHandlers: () => void;
     /** Set as soon as the app exists, so a failing step can still quit it. */
     app: AppSession | null;
-    /** Disarms the output watch; set once the run context exists, called only after the app tree is stopped. */
-    stopWatch: () => void;
 };
 
-export type TeardownSteps = {
-    /** Quits the app and stops its whole process tree. */
-    stopApp: () => Promise<void>;
-    stopWatch: () => void;
+export type LiveRun = {
+    /** Puts the default output on BlackHole and starts the output watch; runs before the app is launched. */
+    armWatch: () => OutputWatch;
+    /** Launches the app and runs the scenario with the watch armed. */
+    drive: (watch: OutputWatch) => Promise<void>;
+    /** Quits the app and stops its whole process tree; null when no launch was started. */
+    stopApp: () => Promise<TreeStop | null>;
     /** Restores the default output, or holds it on BlackHole when the tree was not confirmed gone. */
-    settle: () => void;
+    settle: (tree: TreeStop | null) => void;
 };
 
 /**
- * Tears a live session down in the only safe order. The app is quit with the output watch
- * still armed, because a step that failed mid-play leaves the transport rolling for the whole
- * quit; the watch is disarmed before the output is settled, so restoring the snapshot cannot
- * trip it. When stopping the app throws, the output is not settled and stays on BlackHole.
+ * The one lifecycle of a live run, and the only place the output watch is disarmed. The watch
+ * is armed before launch and stays armed through every step, Stop included (effect tails,
+ * previews and UI sounds can play after Stop), through a failed launch, step or capture, and
+ * through the quit. It is disarmed once, after the app tree is confirmed stopped (or when no
+ * launch was started), and before the output is settled, so restoring the snapshot cannot
+ * trip it. When the tree is not confirmed gone the watch stays armed and the output is held.
+ * Returns the failure of the arm, launch or steps, if any.
  */
-export async function teardownLive(steps: TeardownSteps): Promise<void> {
+export async function runLive(run: LiveRun): Promise<string | null> {
+    const armed: { watch: OutputWatch | null; failure: string | null } = { watch: null, failure: null };
     try {
-        await steps.stopApp();
-    } finally {
-        steps.stopWatch();
+        armed.watch = run.armWatch();
+        await run.drive(armed.watch);
+    } catch (error) {
+        armed.failure = describeError(error);
     }
-    steps.settle();
+    const tree = await run.stopApp();
+    if (tree === null || tree.confirmed) {
+        armed.watch?.stop();
+    }
+    run.settle(tree);
+    return armed.failure;
+}
+
+function armOutputWatch(record: RunRecord, session: Session): OutputWatch {
+    const switched = setDefaultOutput(BLACKHOLE_DEVICE);
+    if (switched !== BLACKHOLE_DEVICE) {
+        throw new HarnessError(`Could not switch the default output to ${BLACKHOLE_DEVICE}; it reads "${switched}".`);
+    }
+    record.devices.during = snapshotDevices();
+    return watchOutput(
+        createTripHandler({
+            record,
+            snapshot: session.emergency.snapshot,
+            appPid: () => session.emergency.appPid,
+            launchStarted: () => session.emergency.launchStarted,
+        })
+    );
 }
 
 async function driveApp(
@@ -114,13 +144,9 @@ async function driveApp(
     runDir: string,
     scenario: Scenario,
     record: RunRecord,
-    session: Session
+    session: Session,
+    watch: OutputWatch
 ): Promise<void> {
-    const switched = setDefaultOutput(BLACKHOLE_DEVICE);
-    if (switched !== BLACKHOLE_DEVICE) {
-        throw new HarnessError(`Could not switch the default output to ${BLACKHOLE_DEVICE}; it reads "${switched}".`);
-    }
-    record.devices.during = snapshotDevices();
     const scope = createRuntimeScope(join(runDir, 'app'));
     record.runtimeScope = scope;
     session.emergency.launchStarted = true;
@@ -136,17 +162,7 @@ async function driveApp(
         page: app.page,
         app: app.app,
         record,
-        state: { calibration: null, watch: null, loopBeats: null },
-        tripOutput: createTripHandler({
-            record,
-            snapshot: session.emergency.snapshot,
-            appPid: () => session.emergency.appPid,
-        }),
-    };
-    // The watch is left armed when a step throws; teardownLive disarms it after the app tree is stopped.
-    session.stopWatch = () => {
-        context.state.watch?.stop();
-        context.state.watch = null;
+        state: { calibration: null, watch, loopBeats: null },
     };
     await recordStep(record, 'fixture', `open ${scenario.fixture.template}`, () =>
         openTemplateFixture(app.page, scenario.fixture.template)
@@ -206,12 +222,7 @@ async function liveSession(
     const lock = acquireLock(LIVE_CAPTURE_LOCK, scenario.id);
     record.lock.tookOverStale = lock.tookOverStale;
     const emergency: EmergencyState = { snapshot, appPid: null, launchStarted: false, lock };
-    const session: Session = {
-        emergency,
-        removeHandlers: installEmergencyHandlers(emergency),
-        app: null,
-        stopWatch: () => undefined,
-    };
+    const session: Session = { emergency, removeHandlers: installEmergencyHandlers(emergency), app: null };
     const locations = realLocations();
     const registry: NonNullable<RunRecord['registry']> = {
         before: [],
@@ -228,24 +239,30 @@ async function liveSession(
         // restores the output; the app is never launched when the real locations cannot be proved.
         listed.before = snapshotLocations(locations);
         registry.before = listed.before.map(summarizeLocation);
-        await driveApp(lane, runDir, scenario, record, session);
+        // Held until the settle proves otherwise: a throw while stopping the app leaves the output on BlackHole.
+        record.outputHeld = true;
+        const failure = await runLive({
+            armWatch: () => armOutputWatch(record, session),
+            drive: (watch) => driveApp(lane, runDir, scenario, record, session, watch),
+            stopApp: async () => {
+                await finishApp(record, session);
+                return record.appTree;
+            },
+            settle: (tree) => {
+                const settled = settleOutput(snapshot, tree);
+                record.deviceRestore = settled.restore;
+                record.outputHeld = settled.held;
+            },
+        });
+        if (failure !== null) {
+            record.failure = failure;
+        }
     } catch (error) {
         record.failure = describeError(error);
     } finally {
         // The lock and the signal handlers go in their own inner finally, so a throw while
         // cleaning up cannot leave the lock held or the handlers installed.
         try {
-            await teardownLive({
-                stopApp: () => finishApp(record, session),
-                stopWatch: () => {
-                    session.stopWatch();
-                },
-                settle: () => {
-                    const settled = settleOutput(snapshot, record.appTree);
-                    record.deviceRestore = settled.restore;
-                    record.outputHeld = settled.held;
-                },
-            });
             record.devices.after = snapshotDevices();
             verifyRealLocations(registry, locations, listed.before);
             if (record.runtimeScope !== null) {
@@ -359,5 +376,11 @@ export async function runScenarioFile(scenarioPath: string, out: string): Promis
         record.failure = describeError(error);
     }
     conclude(runDir, scenarioPath, scenario, record);
-    return { scenarioId: scenario.id, runDir, exitCode: record.exitCode ?? 2, failure: record.failure };
+    return {
+        scenarioId: scenario.id,
+        runDir,
+        exitCode: record.exitCode ?? 2,
+        failure: record.failure,
+        outputHeld: record.outputHeld,
+    };
 }
