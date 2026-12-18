@@ -15,7 +15,6 @@ import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores
 import {
     executeAppAction,
     executeAppActionBatch,
-    isAppActionConflictError,
     redo,
     registerProductionCommandHandlers,
     undo,
@@ -37,10 +36,16 @@ import {
 } from '#/utils/Notification/notificationEventBus';
 
 import { createDefaultPattern, defaultStep } from '../../models/ArpPattern';
-import { setActiveYeastDevice, type YeastProcessorInfo, yeastStore } from '../../stores/yeastStore';
+import {
+    readAllYeastRackEntries,
+    setActiveYeastDevice,
+    type YeastProcessorInfo,
+    yeastStore,
+} from '../../stores/yeastStore';
 import { applyYeastControlProjection } from '../../useCases/applyYeastControlProjection';
 import { YEAST_GROOVE_OWNER_ID } from '../../useCases/getYeastGrooveAssignment';
 import { hydrateYeastState } from '../../useCases/hydrateYeastState';
+import { reconcileYeastGrooveAssignments } from '../../useCases/reconcileYeastGrooveAssignments';
 import { setYeastProcessorParam } from '../../useCases/setYeastProcessorParam';
 
 const runtime = vi.hoisted(() => ({ apply: vi.fn<() => Promise<void>>() }));
@@ -412,20 +417,49 @@ describe('Yeast processor removal undo restores groove assignments (#4124)', () 
         },
     ] satisfies AppAction[];
 
-    it("refuses an edit naming no device while another device's rack is stored, leaving every rack untouched", async () => {
+    it("lands an edit naming no device on the active rack while another device's rack is stored, leaving that rack untouched", async () => {
         seedRacks();
         flushAutomergeStorageWrites();
-        const racksBefore = structuredClone(toJS(document).yeast);
+        const otherProcessors = (): YeastProcessorInfo[] | undefined =>
+            readAllYeastRackEntries().find((entry) => entry.deviceId === 'other-device')?.state.processors;
+        const otherProcessorsBefore = structuredClone(otherProcessors());
+        expect(otherProcessorsBefore).toHaveLength(1);
 
-        await expect(
-            executeAppAction({
-                type: 'setYeastProcessorParam',
-                payload: { processorId: 'arp-1', paramId: 'mode', value: 1, expectedValue: 0 },
-            })
-        ).rejects.toSatisfy(isAppActionConflictError);
+        await executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { processorId: 'arp-1', paramId: 'mode', value: 1, expectedValue: 0 },
+        });
         flushAutomergeStorageWrites();
 
-        expect(toJS(document).yeast).toEqual(racksBefore);
+        expect(yeastStore.value?.processors.find((entry) => entry.id === 'arp-1')?.params?.mode).toBe(1);
+        expect(otherProcessors()).toEqual(otherProcessorsBefore);
+    });
+
+    it("lists the viewed device's first write while a transaction holds it, so the reconcile keeps the groove assignment, and drops it on rollback", () => {
+        const unstoredDeviceId = 'device-never-stored';
+        setActiveYeastDevice(unstoredDeviceId);
+        flushAutomergeStorageWrites();
+        const listedDeviceIds = (): string[] => readAllYeastRackEntries().map((entry) => entry.deviceId);
+        expect(listedDeviceIds()).not.toContain(unstoredDeviceId);
+        seedAssignment(scopedConsumerId('groove-new'));
+
+        const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+            yeastStore.set({
+                processors: [{ ...grooveProcessor(), id: 'groove-new' }],
+                uiLevel: 3,
+            });
+            return { listed: listedDeviceIds(), changed: reconcileYeastGrooveAssignments() };
+        });
+        if (transaction.status !== 'returned') {
+            throw transaction.error;
+        }
+
+        expect(transaction.value.listed).toContain(unstoredDeviceId);
+        expect(transaction.value.changed).toBe(false);
+        expect(liveAssignment('groove-new')).toBeDefined();
+
+        transaction.abort();
+        expect(listedDeviceIds()).not.toContain(unstoredDeviceId);
     });
 
     function seedRacks(): void {

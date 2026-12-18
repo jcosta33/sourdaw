@@ -5,7 +5,14 @@ import { type AppAction, type HandlerValidationContext } from '#/utils/handlerCo
 import { reorderYeastProcessor } from '../useCases/reorderYeastProcessor';
 
 import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
-import { editsSameRack, moveProcessorId, processorOrder, resolveProcessorRack, withRackDevice } from './rackState';
+import {
+    editsSameRack,
+    moveProcessorId,
+    processorOrder,
+    resolveProcessorRack,
+    resolveRecordedProcessorRack,
+    withRackDevice,
+} from './rackState';
 
 function isSameOrder(left: readonly string[], right: readonly string[]): boolean {
     return left.length === right.length && left.every((id, index) => id === right[index]);
@@ -38,7 +45,7 @@ export const handleReorderYeastProcessor = createHandler<'reorderYeastProcessor'
     // relies on it.
     canReportConflict: true,
     validate: (action, context) => {
-        const rack = resolveProcessorRack(action.payload);
+        const rack = resolveProcessorRack(action.payload, context);
         if (!rack) {
             return false;
         }
@@ -52,8 +59,8 @@ export const handleReorderYeastProcessor = createHandler<'reorderYeastProcessor'
             action.payload.toIndex < planned.length
         );
     },
-    execute: (action) => {
-        const rack = resolveProcessorRack(action.payload);
+    execute: (action, context) => {
+        const rack = resolveProcessorRack(action.payload, context);
         if (!rack) {
             return { status: 'conflict' };
         }
@@ -79,7 +86,7 @@ export const handleReorderYeastProcessor = createHandler<'reorderYeastProcessor'
         };
     },
     isNoop: (action) => {
-        const rack = resolveProcessorRack(action.payload);
+        const rack = resolveRecordedProcessorRack(action.payload);
         if (!rack) {
             return false;
         }
@@ -88,7 +95,7 @@ export const handleReorderYeastProcessor = createHandler<'reorderYeastProcessor'
     },
     canReapplyAfterDivergence: (action) => Object.hasOwn(action.payload, 'expectedOrder'),
     describe: (action, context) => {
-        const rack = resolveProcessorRack(action.payload);
+        const rack = resolveProcessorRack(action.payload, context);
         const liveOrder = rack ? processorOrder(rack.state) : [];
         const currentOrder = context ? plannedOrder(liveOrder, context, action) : liveOrder;
         const fromIndex = currentOrder.indexOf(action.payload.processorId);

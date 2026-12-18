@@ -6,7 +6,14 @@ import { type ArpStep, decodeArpPatternParams } from '../models/ArpPattern';
 import { setYeastArpPattern } from '../useCases/setYeastArpPattern';
 
 import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
-import { editsSameRack, findRackProcessor, isSameSnapshot, resolveProcessorRack, withRackDevice } from './rackState';
+import {
+    editsSameRack,
+    findRackProcessor,
+    isSameSnapshot,
+    resolveProcessorRack,
+    resolveRecordedProcessorRack,
+    withRackDevice,
+} from './rackState';
 
 type ArpPatternAction = Extract<AppAction, { type: 'setYeastArpPattern' }>;
 
@@ -40,7 +47,7 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
     // on it.
     canReportConflict: true,
     validate: (action, context) => {
-        const processor = findRackProcessor(resolveProcessorRack(action.payload), action.payload.processorId);
+        const processor = findRackProcessor(resolveProcessorRack(action.payload, context), action.payload.processorId);
         if (processor?.type !== 'arpeggiator') {
             return false;
         }
@@ -53,8 +60,8 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
         }
         return isSameSnapshot(plannedSteps(decodeArpPatternParams(processor.params), context, action), expectedSteps);
     },
-    execute: async (action) => {
-        const rack = resolveProcessorRack(action.payload);
+    execute: async (action, context) => {
+        const rack = resolveProcessorRack(action.payload, context);
         const processor = findRackProcessor(rack, action.payload.processorId);
         if (!rack || processor?.type !== 'arpeggiator') {
             return { status: 'conflict' };
@@ -77,7 +84,7 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
         };
     },
     isNoop: (action) => {
-        const processor = findRackProcessor(resolveProcessorRack(action.payload), action.payload.processorId);
+        const processor = findRackProcessor(resolveRecordedProcessorRack(action.payload), action.payload.processorId);
         if (processor?.type !== 'arpeggiator') {
             return false;
         }
@@ -85,7 +92,7 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
     },
     canReapplyAfterDivergence: (action) => action.payload.expectedSteps !== undefined,
     describe: (action, context) => {
-        const rack = resolveProcessorRack(action.payload);
+        const rack = resolveProcessorRack(action.payload, context);
         const processor = findRackProcessor(rack, action.payload.processorId);
         const liveSteps = processor ? decodeArpPatternParams(processor.params) : [];
         const previousSteps = context ? plannedSteps(liveSteps, context, action) : liveSteps;

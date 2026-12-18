@@ -4,7 +4,13 @@ import { createHandler } from '#/utils/createHandler';
 import { readYeastGrooveAssignments } from '../useCases/readYeastGrooveAssignments';
 import { removeYeastProcessor } from '../useCases/removeYeastProcessor';
 
-import { findRackProcessor, isSameProcessorSnapshot, resolveProcessorRack, withRackDevice } from './rackState';
+import {
+    findRackProcessor,
+    isSameProcessorSnapshot,
+    resolveProcessorRack,
+    resolveRecordedProcessorRack,
+    withRackDevice,
+} from './rackState';
 
 export const handleRemoveYeastProcessor = createHandler<'removeYeastProcessor'>({
     // Conflicts when the live processor no longer matches `expectedProcessor`
@@ -14,12 +20,12 @@ export const handleRemoveYeastProcessor = createHandler<'removeYeastProcessor'>(
     // `canReportConflict` registry honesty spec; undo step-over (#2881) relies
     // on it.
     canReportConflict: true,
-    validate: (action) => {
-        const processor = findRackProcessor(resolveProcessorRack(action.payload), action.payload.processorId);
+    validate: (action, context) => {
+        const processor = findRackProcessor(resolveProcessorRack(action.payload, context), action.payload.processorId);
         return processor !== undefined && isSameProcessorSnapshot(processor, action.payload.expectedProcessor);
     },
-    execute: (action) => {
-        const rack = resolveProcessorRack(action.payload);
+    execute: (action, context) => {
+        const rack = resolveProcessorRack(action.payload, context);
         const processor = findRackProcessor(rack, action.payload.processorId);
         if (!rack || !processor) {
             return { status: 'conflict' };
@@ -40,11 +46,11 @@ export const handleRemoveYeastProcessor = createHandler<'removeYeastProcessor'>(
         };
     },
     isNoop: (action) => {
-        const rack = resolveProcessorRack(action.payload);
+        const rack = resolveRecordedProcessorRack(action.payload);
         return rack ? findRackProcessor(rack, action.payload.processorId) === undefined : false;
     },
-    describe: (action) => {
-        const rack = resolveProcessorRack(action.payload);
+    describe: (action, context) => {
+        const rack = resolveProcessorRack(action.payload, context);
         const processor = findRackProcessor(rack, action.payload.processorId);
         // describe() runs before the write, so these snapshots are the
         // processor and its groove assignments exactly as the restore leg

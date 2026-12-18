@@ -7,10 +7,10 @@ import { type YeastProcessorInfo, type YeastState } from '../models/YeastState';
 import { rebasePendingYeastState } from './rebasePendingYeastState';
 import {
     applyRackWriteIntents,
-    deviceRackWriteIntents,
     lastDeviceRackWrite,
     rebaseDeviceRackWriteIntents,
     type RackWriteIntent,
+    writtenRackDeviceIds,
 } from './yeastRackWriteIntents';
 
 // ── Wire format ───────────────────────────────────────────────────────────────
@@ -767,10 +767,18 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             }
         },
         listRackDeviceIds: () => {
-            const pendingIds = deviceRackWriteIntents(storage.readOwnPendingWriteMetadata()).map(
-                ({ deviceId }) => deviceId
-            );
-            return [...new Set([...decodedRacks.keys(), ...pendingIds])];
+            const writtenIds = writtenRackDeviceIds(storage.readOwnPendingWriteMetadata());
+            const firstDeviceId = resolveFirstYeastDeviceId();
+            // A write to the first device, which holds no rack of its own, adopts the parked legacy rack
+            // when it commits, so that rack is the device's and is not listed beside it.
+            const writeAdoptsParkedRack =
+                firstDeviceId !== null && writtenIds.includes(firstDeviceId) && !decodedRacks.has(firstDeviceId);
+            const adoptedParkedRackId = writeAdoptsParkedRack ? LEGACY_SHARED_RACK_DEVICE_ID : null;
+            const storedIds = new Set(decodedRacks.keys());
+            if (adoptedParkedRackId !== null) {
+                storedIds.delete(adoptedParkedRackId);
+            }
+            return [...new Set([...storedIds, ...writtenIds])];
         },
     };
 }

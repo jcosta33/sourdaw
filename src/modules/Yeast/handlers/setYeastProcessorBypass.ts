@@ -5,7 +5,13 @@ import { type AppAction, type HandlerValidationContext } from '#/utils/handlerCo
 import { setYeastProcessorBypass } from '../useCases/setYeastProcessorBypass';
 
 import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
-import { editsSameRack, findRackProcessor, resolveProcessorRack, withRackDevice } from './rackState';
+import {
+    editsSameRack,
+    findRackProcessor,
+    resolveProcessorRack,
+    resolveRecordedProcessorRack,
+    withRackDevice,
+} from './rackState';
 
 type BypassAction = Extract<AppAction, { type: 'setYeastProcessorBypass' }>;
 
@@ -26,7 +32,7 @@ function plannedBypassed(liveBypassed: boolean, context: HandlerValidationContex
 
 /** The flag the action replaces: as the batch leaves it, else live, else the one the action expects. */
 function previousBypassedOf(action: BypassAction, context: HandlerValidationContext | undefined): boolean {
-    const processor = findRackProcessor(resolveProcessorRack(action.payload), action.payload.processorId);
+    const processor = findRackProcessor(resolveProcessorRack(action.payload, context), action.payload.processorId);
     if (!processor) {
         return action.payload.expectedBypassed;
     }
@@ -40,7 +46,7 @@ export const handleSetYeastProcessorBypass = createHandler<'setYeastProcessorByp
     // registry honesty spec; undo step-over (#2881) relies on it.
     canReportConflict: true,
     validate: (action, context) => {
-        const processor = findRackProcessor(resolveProcessorRack(action.payload), action.payload.processorId);
+        const processor = findRackProcessor(resolveProcessorRack(action.payload, context), action.payload.processorId);
         if (!processor) {
             return false;
         }
@@ -49,8 +55,8 @@ export const handleSetYeastProcessorBypass = createHandler<'setYeastProcessorByp
             plannedBypassed(processor.bypassed, context, action) === action.payload.expectedBypassed
         );
     },
-    execute: (action) => {
-        const rack = resolveProcessorRack(action.payload);
+    execute: (action, context) => {
+        const rack = resolveProcessorRack(action.payload, context);
         const processor = findRackProcessor(rack, action.payload.processorId);
         if (!rack || !processor) {
             return { status: 'conflict' };
@@ -73,12 +79,12 @@ export const handleSetYeastProcessorBypass = createHandler<'setYeastProcessorByp
         };
     },
     isNoop: (action) => {
-        const processor = findRackProcessor(resolveProcessorRack(action.payload), action.payload.processorId);
+        const processor = findRackProcessor(resolveRecordedProcessorRack(action.payload), action.payload.processorId);
         return processor !== undefined && processor.bypassed === action.payload.bypassed;
     },
     canReapplyAfterDivergence: (action) => Object.hasOwn(action.payload, 'expectedBypassed'),
     describe: (action, context) => {
-        const rack = resolveProcessorRack(action.payload);
+        const rack = resolveProcessorRack(action.payload, context);
         const previousBypassed = previousBypassedOf(action, context);
         return {
             label: 'Set Yeast bypass',

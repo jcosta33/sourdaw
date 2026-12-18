@@ -59,36 +59,64 @@ function holdsOtherDeviceLeftover(): boolean {
     return leftoverRacks().some((entry) => entry.deviceId !== LEGACY_SHARED_RACK_DEVICE_ID);
 }
 
+function holdsProcessor(rack: AddressedRack | null, processorId: string): rack is AddressedRack {
+    return rack !== null && findProcessor(rack.state, processorId) !== undefined;
+}
+
+/** Whether the command replays recorded history (undo, redo, revert) rather than running a fresh request. */
+function replaysRecordedHistory(context: HandlerValidationContext | undefined): boolean {
+    return context?.replaysRecordedHistory === true || context?.recordedRedo !== undefined;
+}
+
 /**
- * The rack a processor-addressed action edits: the device it names, else the project's single
- * rack, provided it holds the processor; with no Yeast device in the project there is no such rack, so it
- * resolves to none rather than to the store's device-less rack. An action naming no device was recorded before edits
- * named their device, so such history cannot prove which device it came from once the project
+ * The rack recorded history naming no device edits: the project's single rack, provided it holds the
+ * processor, and no deleted device's rack is still stored. An action naming no device was recorded before
+ * edits named their device, so such history cannot prove which device it came from once the project
  * holds several racks. Racks duplicated before #7982 share processor ids, a deleted device's
  * leftover rack may be the one that edit was made on, and the rack that edit was made on may have
  * lost the processor since. With several project racks, any stored leftover rack of another
  * device (whether or not it holds the processor), or a rack without the processor, such history
  * resolves to no rack, which the handlers refuse as a conflict, rather than to the active rack or
- * to another project rack.
+ * to another project rack. With no Yeast device in the project there is no such rack, so it
+ * resolves to none rather than to the store's device-less rack.
+ *
+ * `isNoop` reads this rule too, whatever the action, so a legacy undo is never consumed as already done.
  */
-export function resolveProcessorRack(payload: ProcessorAddress): AddressedRack | null {
+export function resolveRecordedProcessorRack(payload: ProcessorAddress): AddressedRack | null {
     if (payload.deviceId !== undefined) {
         return readRackOf(payload.deviceId);
     }
     if (holdsOtherDeviceLeftover()) {
         return null;
     }
-    const holdsProcessor = (rack: { state: YeastState }): boolean =>
-        findProcessor(rack.state, payload.processorId) !== undefined;
     const rack = onlyRack(projectRacks());
-    return rack !== null && holdsProcessor(rack) ? rack : null;
+    return holdsProcessor(rack, payload.processorId) ? rack : null;
+}
+
+/**
+ * The rack a processor-addressed action edits: the device it names. An action naming none follows one of two rules:
+ * - Replaying recorded history (`context.replaysRecordedHistory` or `recordedRedo`) follows
+ *   {@link resolveRecordedProcessorRack}'s strict rule.
+ * - Any other action is a fresh request, and edits the active project rack, as a fresh add does,
+ *   provided that rack holds the processor. A pinned device whose track was deleted is not a project
+ *   rack, and a stored leftover rack of a deleted device does not matter.
+ *
+ * Validation and execution read the same context, so they resolve the same rack.
+ */
+export function resolveProcessorRack(
+    payload: ProcessorAddress,
+    context: HandlerValidationContext | undefined
+): AddressedRack | null {
+    if (payload.deviceId !== undefined || replaysRecordedHistory(context)) {
+        return resolveRecordedProcessorRack(payload);
+    }
+    const rack = readActiveProjectRack();
+    return holdsProcessor(rack, payload.processorId) ? rack : null;
 }
 
 /** A remove's restore leg, or an add replayed by undo or redo, rather than a fresh add. */
 function replaysRecordedAdd(payload: AddAddress, context: HandlerValidationContext | undefined): boolean {
-    return (
-        payload.restore !== undefined || context?.replaysRecordedHistory === true || context?.recordedRedo !== undefined
-    );
+    return payload.restore !== undefined || replaysRecordedHistory(context);
 }
 
 /** The active device's rack, only while that device is in the project: a pinned device whose track was deleted is not. */
@@ -146,7 +174,7 @@ function resolveActionRack(action: YeastRackAction, context: HandlerValidationCo
     if (action.type === 'addYeastProcessor') {
         return resolveAddRack(action.payload, context);
     }
-    return resolveProcessorRack(action.payload);
+    return resolveProcessorRack(action.payload, context);
 }
 
 /**

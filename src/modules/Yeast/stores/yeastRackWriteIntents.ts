@@ -49,6 +49,16 @@ export function deviceRackWriteIntents(intents: readonly RackWriteIntent[] | nul
     return (intents ?? []).filter((intent): intent is DeviceRackWriteIntent => intent.kind === 'device');
 }
 
+/**
+ * The devices whose rack `intents` write: every device-addressed write, and the viewed device the last
+ * `active` intent writes the pending value for (see {@link applyRackWriteIntents}).
+ */
+export function writtenRackDeviceIds(intents: readonly RackWriteIntent[] | null): string[] {
+    const activeDeviceId = (intents ?? []).findLast((intent) => intent.kind === 'active')?.deviceId ?? null;
+    const deviceIds = deviceRackWriteIntents(intents).map(({ deviceId }) => deviceId);
+    return activeDeviceId === null ? deviceIds : [...deviceIds, activeDeviceId];
+}
+
 /** The processors the last of `intents` addressed to `deviceId` writes, if any. */
 export function lastDeviceRackWrite(
     intents: readonly RackWriteIntent[] | null,

@@ -6,7 +6,13 @@ import { type YeastProcessorInfo } from '../stores/yeastStore';
 import { GROOVE_AMOUNT_PARAM, setYeastProcessorParam } from '../useCases/setYeastProcessorParam';
 
 import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
-import { editsSameRack, findRackProcessor, resolveProcessorRack, withRackDevice } from './rackState';
+import {
+    editsSameRack,
+    findRackProcessor,
+    resolveProcessorRack,
+    resolveRecordedProcessorRack,
+    withRackDevice,
+} from './rackState';
 
 type ParamAction = Extract<AppAction, { type: 'setYeastProcessorParam' }>;
 
@@ -60,7 +66,7 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
     // step-over (#2881) relies on it.
     canReportConflict: true,
     validate: (action, context) => {
-        const processor = findRackProcessor(resolveProcessorRack(action.payload), action.payload.processorId);
+        const processor = findRackProcessor(resolveProcessorRack(action.payload, context), action.payload.processorId);
         if (!processor) {
             return false;
         }
@@ -79,8 +85,8 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
         }
         return valueMatchesExpected(action.payload.expectedValue, plannedValue);
     },
-    execute: async (action) => {
-        const rack = resolveProcessorRack(action.payload);
+    execute: async (action, context) => {
+        const rack = resolveProcessorRack(action.payload, context);
         const processor = findRackProcessor(rack, action.payload.processorId);
         if (!rack || !processor) {
             return { status: 'conflict' };
@@ -111,7 +117,7 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
         };
     },
     isNoop: (action) => {
-        const processor = findRackProcessor(resolveProcessorRack(action.payload), action.payload.processorId);
+        const processor = findRackProcessor(resolveRecordedProcessorRack(action.payload), action.payload.processorId);
         if (!processor) {
             return false;
         }
@@ -122,7 +128,7 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
     },
     canReapplyAfterDivergence: (action) => action.payload.expectedValue !== undefined,
     describe: (action, context) => {
-        const rack = resolveProcessorRack(action.payload);
+        const rack = resolveProcessorRack(action.payload, context);
         const processor = findRackProcessor(rack, action.payload.processorId);
         const liveValue = processor ? liveParamValue(processor, action.payload.paramId) : undefined;
         const previousValue = context ? plannedParamValue(liveValue, context, action) : liveValue;
