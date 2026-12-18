@@ -13,12 +13,17 @@ import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores
 import { executeAppAction, redo, registerProductionCommandHandlers, undo } from '#/modules/Command/useCases';
 
 import { readYeastRack, setActiveYeastDevice, yeastStore } from '../../stores/yeastStore';
+import { publishYeastRuntimeStatus } from '../../useCases/publishYeastRuntimeStatus';
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
 // The runtime port is the one seam mocked: `applyYeastControlProjection` awaits it, so a gate the
 // test holds keeps the edit's storage transaction open while the selection moves.
-const runtimeGate: { hold: boolean; release: (() => void) | null } = { hold: false, release: null };
+const runtimeGate: { hold: boolean; release: (() => void) | null; status: 'ready' | 'unavailable' } = {
+    hold: false,
+    release: null,
+    status: 'ready',
+};
 const enteredResolvers: { resolve: (() => void) | null } = { resolve: null };
 
 vi.mock('../../engine/yeastRuntime', async (importOriginal) => ({
@@ -33,7 +38,7 @@ vi.mock('../../engine/yeastRuntime', async (importOriginal) => ({
             runtimeGate.release = resolve;
         });
     }),
-    getYeastRuntimeStatus: () => 'ready',
+    getYeastRuntimeStatus: () => runtimeGate.status,
     getYeastRuntimeError: () => undefined,
 }));
 
@@ -93,6 +98,7 @@ describe('a Yeast parameter edit committed while the selection moves to another 
         setArrangementEventBus({ emit: async () => {} });
         runtimeGate.hold = false;
         runtimeGate.release = null;
+        runtimeGate.status = 'ready';
         trackStore.set({
             tracks: [midiTrack(TRACK_A, DEVICE_A), midiTrack(TRACK_B, DEVICE_B)],
             selectedTrackId: TRACK_A,
@@ -227,6 +233,37 @@ describe('a Yeast parameter edit committed while the selection moves to another 
         flushAutomergeStorageWrites();
 
         expect(persistedRack(document, DEVICE_B).map((processor) => processor.id)).toEqual([ARP_B, 'velocity-b']);
+        expect(persistedRate(document, DEVICE_B, ARP_B)).toBe(EDITED_RATE);
+        expect(persistedRack(document, DEVICE_A)).toEqual(rackABefore);
+    });
+
+    it('still shows the pending edit after a runtime-status publish for another device lands in the window', async () => {
+        runtimeGate.hold = true;
+        const entered = new Promise<void>((resolve) => {
+            enteredResolvers.resolve = resolve;
+        });
+        const edit = executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { processorId: ARP_B, paramId: 'rate_denom', value: EDITED_RATE, deviceId: DEVICE_B },
+        });
+        await entered;
+
+        selectTrack(TRACK_A);
+        // A changed status is a set that leaves the rack as it was: it journals no write, but it is now
+        // the newest pending write.
+        runtimeGate.status = 'unavailable';
+        publishYeastRuntimeStatus(DEVICE_A);
+        expect(readYeastRack(DEVICE_B).processors[0]?.params?.rate_denom).toBe(EDITED_RATE);
+        selectTrack(TRACK_B);
+
+        expect(yeastStore.value?.processors[0]?.params?.rate_denom).toBe(EDITED_RATE);
+        expect(readYeastRack(DEVICE_B).processors[0]?.params?.rate_denom).toBe(EDITED_RATE);
+
+        runtimeGate.hold = false;
+        runtimeGate.release?.();
+        await edit;
+        flushAutomergeStorageWrites();
+
         expect(persistedRate(document, DEVICE_B, ARP_B)).toBe(EDITED_RATE);
         expect(persistedRack(document, DEVICE_A)).toEqual(rackABefore);
     });

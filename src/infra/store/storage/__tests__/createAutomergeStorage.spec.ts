@@ -500,7 +500,7 @@ describe('createAutomergeStorage', () => {
         expect(storage.readOwnPendingWriteMetadata()).toBeNull();
     });
 
-    describe('reading the journal of the visible pending write', () => {
+    describe('reading the journals of every pending write', () => {
         function createJournaledStorage() {
             const { port } = createTestPort({ initialDoc: { state: { count: 0 } } });
             configureAutomergeStoragePort(port);
@@ -516,9 +516,9 @@ describe('createAutomergeStorage', () => {
             return storage;
         }
 
-        it('returns the journal of the pending write the view reflects, from outside its owner scope', () => {
+        it('returns the journal of a pending write, from outside its owner scope', () => {
             const storage = createJournaledStorage();
-            expect(storage.readVisiblePendingWriteMetadata()).toBeNull();
+            expect(storage.readPendingWriteMetadata()).toEqual([]);
 
             const transaction = runWithAutomergeStorageTransaction(undefined, () => {
                 storage.set({ count: 1 });
@@ -526,28 +526,43 @@ describe('createAutomergeStorage', () => {
             });
 
             expect(storage.readOwnPendingWriteMetadata()).toBeNull();
-            expect(storage.readVisiblePendingWriteMetadata()).toEqual([1, 2]);
+            expect(storage.readPendingWriteMetadata()).toEqual([[1, 2]]);
             transaction.abort();
         });
 
-        it('returns null once the visible write has committed', () => {
+        it('returns every owner journal in revision order, whichever owner wrote last', () => {
             const storage = createJournaledStorage();
-            const transaction = runWithAutomergeStorageTransaction(undefined, () => storage.set({ count: 1 }));
-            expect(storage.readVisiblePendingWriteMetadata()).toEqual([1]);
+            const first = runWithAutomergeStorageTransaction(undefined, () => storage.set({ count: 1 }));
+            const second = runWithAutomergeStorageTransaction(undefined, () => storage.set({ count: 2 }));
+            first.scope(() => storage.set({ count: 3 }));
 
-            transaction.commit();
-
-            expect(storage.readVisiblePendingWriteMetadata()).toBeNull();
+            expect(storage.readPendingWriteMetadata()).toEqual([[2], [1, 3]]);
+            first.abort();
+            second.abort();
         });
 
-        it('returns null once the visible write has rolled back', () => {
+        it('drops the journal of a write once it has committed', () => {
             const storage = createJournaledStorage();
-            const transaction = runWithAutomergeStorageTransaction(undefined, () => storage.set({ count: 1 }));
-            expect(storage.readVisiblePendingWriteMetadata()).toEqual([1]);
+            const first = runWithAutomergeStorageTransaction(undefined, () => storage.set({ count: 1 }));
+            const second = runWithAutomergeStorageTransaction(undefined, () => storage.set({ count: 2 }));
+            expect(storage.readPendingWriteMetadata()).toEqual([[1], [2]]);
 
-            transaction.abort();
+            first.commit();
 
-            expect(storage.readVisiblePendingWriteMetadata()).toBeNull();
+            expect(storage.readPendingWriteMetadata()).toEqual([[2]]);
+            second.abort();
+        });
+
+        it('drops the journal of a write once it has rolled back', () => {
+            const storage = createJournaledStorage();
+            const first = runWithAutomergeStorageTransaction(undefined, () => storage.set({ count: 1 }));
+            const second = runWithAutomergeStorageTransaction(undefined, () => storage.set({ count: 2 }));
+
+            first.abort();
+
+            expect(storage.readPendingWriteMetadata()).toEqual([[2]]);
+            second.abort();
+            expect(storage.readPendingWriteMetadata()).toEqual([]);
         });
 
         it('keeps returning the write journal after setProjected replaces the visible value', () => {
@@ -557,7 +572,7 @@ describe('createAutomergeStorage', () => {
             storage.setProjected?.({ count: 9 });
 
             expect(storage.get()).toEqual({ count: 9 });
-            expect(storage.readVisiblePendingWriteMetadata()).toEqual([1]);
+            expect(storage.readPendingWriteMetadata()).toEqual([[1]]);
             transaction.abort();
         });
     });
