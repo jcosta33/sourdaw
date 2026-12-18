@@ -1249,6 +1249,61 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(rateOnB()).toBe(EDITED_RATE);
     });
 
+    /**
+     * B is the project's only Yeast device and stays pinned; its rack is parked under the legacy key as a project saved
+     * before racks were device-keyed stores it, and its track is then deleted. Returns the legacy param entry's id.
+     */
+    async function parkRackThenDeleteOnlyPinnedDevice(): Promise<string> {
+        trackStore.set({ tracks: [createYeastTrack(TRACK_B, DEVICE_B)], selectedTrackId: TRACK_B, ghostClips: [] });
+        setActiveYeastDevice(DEVICE_B);
+        await addArpeggiator();
+        await executeAppAction(setParamOnB('rate_denom', EDITED_RATE));
+        flushAutomergeStorageWrites();
+        const legacyEntryId = replaceHistoryWithLegacyEntry(
+            legacyParamAction(INITIAL_RATE, EDITED_RATE),
+            legacyParamAction(EDITED_RATE, INITIAL_RATE)
+        );
+        const storedSlot = document.yeast;
+        if (storedSlot === undefined) {
+            throw new Error('expected a stored Yeast slot before the legacy rewrite');
+        }
+        const parked = structuredClone(storedSlot.racks[DEVICE_B]);
+        document = change(document, (draft) => {
+            const slot = draft.yeast;
+            if (slot === undefined) {
+                throw new Error('expected a stored Yeast slot inside the legacy rewrite');
+            }
+            delete slot.racks[DEVICE_B];
+            slot.racks[LEGACY_SHARED_RACK_DEVICE_ID] = parked;
+        });
+        yeastStore.hydrate();
+        deleteYeastDeviceOnTrack(TRACK_B);
+        expect(Object.keys(document.yeast?.racks ?? {})).toEqual([LEGACY_SHARED_RACK_DEVICE_ID]);
+        return legacyEntryId;
+    }
+
+    it('refuses a legacy edit naming no device while the only Yeast device is deleted and still pinned over a parked rack', async () => {
+        const legacyEntryId = await parkRackThenDeleteOnlyPinnedDevice();
+
+        await expectLegacyUndoRefused(legacyEntryId);
+
+        expect(Object.keys(document.yeast?.racks ?? {})).toEqual([LEGACY_SHARED_RACK_DEVICE_ID]);
+    });
+
+    it('rejects a fresh edit naming no device while the only Yeast device is deleted and still pinned over a parked rack', async () => {
+        await parkRackThenDeleteOnlyPinnedDevice();
+        const slotBefore = yeastSlotSnapshot();
+        const pastBefore = structuredClone(undoHistoryStore.value?.past);
+
+        await expect(executeAppAction(unnamedParamAction(EDITED_RATE))).rejects.toThrow(
+            'Action conflicts with current project state: setYeastProcessorParam'
+        );
+        flushAutomergeStorageWrites();
+
+        expect(yeastSlotSnapshot()).toEqual(slotBefore);
+        expect(undoHistoryStore.value?.past).toEqual(pastBefore);
+    });
+
     describe('inside a command preview', () => {
         function previewRackB(
             preview: ReturnType<typeof createAutomergeStoragePreview>

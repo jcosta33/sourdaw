@@ -17,10 +17,10 @@ vi.mock('../../stores/yeastStore', () => ({
         }),
     },
     setActiveYeastDevice: vi.fn(),
-    // No Yeast device in the project: every action edits the store's rack, unbound.
-    getActiveYeastDeviceId: () => null,
+    // One Yeast device in the project: every action edits its rack, which the store holds as the active one.
+    getActiveYeastDeviceId: () => 'yeast-1',
     nonActiveYeastDeviceId: () => null,
-    yeastDeviceIdsInProjectOrder: () => [],
+    yeastDeviceIdsInProjectOrder: () => ['yeast-1'],
     // No device racks are stored, so no deleted device left a rack behind.
     readAllYeastRackEntries: () => [],
     LEGACY_SHARED_RACK_DEVICE_ID: '__legacy_shared_rack__',
@@ -51,7 +51,7 @@ describe('handleSetYeastProcessorBypass', () => {
         });
 
         expect(result).toEqual({ status: 'written' });
-        expect(mocks.bypassUseCase).toHaveBeenCalledWith(null, 'filter-1', true);
+        expect(mocks.bypassUseCase).toHaveBeenCalledWith('yeast-1', 'filter-1', true);
     });
 
     it('refuses with nothing written when the live flag diverged', () => {
@@ -99,11 +99,11 @@ describe('handleSetYeastProcessorBypass', () => {
 
         expect(described.inverseAction).toEqual({
             type: 'setYeastProcessorBypass',
-            payload: { processorId: 'filter-1', bypassed: false, expectedBypassed: true },
+            payload: { processorId: 'filter-1', bypassed: false, expectedBypassed: true, deviceId: 'yeast-1' },
         });
         expect(described.redoAction).toEqual({
             type: 'setYeastProcessorBypass',
-            payload: { processorId: 'filter-1', bypassed: true, expectedBypassed: false },
+            payload: { processorId: 'filter-1', bypassed: true, expectedBypassed: false, deviceId: 'yeast-1' },
         });
     });
 

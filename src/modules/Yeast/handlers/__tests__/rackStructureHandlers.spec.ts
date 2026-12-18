@@ -342,6 +342,7 @@ describe('handleRemoveYeastProcessor', () => {
     });
 
     it('removes through the use case when the snapshot still matches', () => {
+        useOneYeastDevice();
         seedRack(rack());
 
         const result = handleRemoveYeastProcessor.execute({
@@ -350,7 +351,7 @@ describe('handleRemoveYeastProcessor', () => {
         });
 
         expect(result).toEqual({ status: 'written' });
-        expect(mocks.removeUseCase).toHaveBeenCalledWith(null, 'filter-1');
+        expect(mocks.removeUseCase).toHaveBeenCalledWith('yeast-1', 'filter-1');
     });
 
     it('refuses when the processor was edited since the snapshot', () => {
@@ -370,6 +371,7 @@ describe('handleRemoveYeastProcessor', () => {
     });
 
     it('describes an addYeastProcessor restore inverse captured pre-write', () => {
+        useOneYeastDevice();
         seedRack(rack());
 
         const described = handleRemoveYeastProcessor.describe({
@@ -384,15 +386,17 @@ describe('handleRemoveYeastProcessor', () => {
                 type: 'filter',
                 name: 'Filter',
                 restore: { processor: rack()[1]!, atIndex: 1, grooveAssignments: [] },
+                deviceId: 'yeast-1',
             },
         });
         expect(described.redoAction).toEqual({
             type: 'removeYeastProcessor',
-            payload: { processorId: 'filter-1', expectedProcessor: rack()[1]!, expectedIndex: 1 },
+            payload: { processorId: 'filter-1', expectedProcessor: rack()[1]!, expectedIndex: 1, deviceId: 'yeast-1' },
         });
     });
 
     it('carries the processor groove assignments in the restore inverse (#4124)', () => {
+        useOneYeastDevice();
         seedRack(rack());
         const assignment = {
             consumerType: 'yeast-processor' as const,
@@ -500,6 +504,7 @@ describe('handleReorderYeastProcessor', () => {
     });
 
     it('moves through the use case when the id sequence matches', () => {
+        useOneYeastDevice();
         seedRack(rack());
 
         const result = handleReorderYeastProcessor.execute({
@@ -508,7 +513,7 @@ describe('handleReorderYeastProcessor', () => {
         });
 
         expect(result).toEqual({ status: 'written' });
-        expect(mocks.reorderUseCase).toHaveBeenCalledWith(null, 0, 1);
+        expect(mocks.reorderUseCase).toHaveBeenCalledWith('yeast-1', 0, 1);
     });
 
     it('refuses when the rack sequence diverged', () => {
@@ -524,6 +529,7 @@ describe('handleReorderYeastProcessor', () => {
     });
 
     it('describes a self-inverse guarded on the post-move sequence', () => {
+        useOneYeastDevice();
         seedRack(rack());
 
         const described = handleReorderYeastProcessor.describe({
@@ -533,15 +539,16 @@ describe('handleReorderYeastProcessor', () => {
 
         expect(described.inverseAction).toEqual({
             type: 'reorderYeastProcessor',
-            payload: { processorId: 'arp-1', toIndex: 0, expectedOrder: ['filter-1', 'arp-1'] },
+            payload: { processorId: 'arp-1', toIndex: 0, expectedOrder: ['filter-1', 'arp-1'], deviceId: 'yeast-1' },
         });
         expect(described.redoAction).toEqual({
             type: 'reorderYeastProcessor',
-            payload: { processorId: 'arp-1', toIndex: 1, expectedOrder: ['arp-1', 'filter-1'] },
+            payload: { processorId: 'arp-1', toIndex: 1, expectedOrder: ['arp-1', 'filter-1'], deviceId: 'yeast-1' },
         });
     });
 
     it('validates against prior reorder siblings in the batch', () => {
+        useOneYeastDevice();
         seedRack(rack());
         const context = {
             actions: [
@@ -576,6 +583,7 @@ describe('handleReorderYeastProcessor', () => {
     });
 
     it('refuses at validate a destination outside the rack or a processor it lacks, and admits a valid move', () => {
+        useOneYeastDevice();
         seedRack(rack());
         const context = { actions: [], actionIndex: 0 };
         const validateMove = (processorId: string, toIndex: number): boolean | undefined =>

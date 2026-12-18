@@ -32,11 +32,11 @@ function readRackOf(deviceId: string | null): AddressedRack | null {
     return state ? { deviceId, state } : null;
 }
 
-/** Every Yeast device's rack in project order; with no Yeast device in the project, the store's rack. */
+/** Every Yeast device's rack in project order; none while the project holds no Yeast device. */
 function projectRacks(): AddressedRack[] {
-    const deviceIds = yeastDeviceIdsInProjectOrder();
-    const candidates = deviceIds.length > 0 ? deviceIds : [null];
-    return candidates.map(readRackOf).filter((rack): rack is AddressedRack => rack !== null);
+    return yeastDeviceIdsInProjectOrder()
+        .map(readRackOf)
+        .filter((rack): rack is AddressedRack => rack !== null);
 }
 
 function onlyRack(racks: readonly AddressedRack[]): AddressedRack | null {
@@ -61,7 +61,8 @@ function holdsOtherDeviceLeftover(): boolean {
 
 /**
  * The rack a processor-addressed action edits: the device it names, else the project's single
- * rack, provided it holds the processor. An action naming no device was recorded before edits
+ * rack, provided it holds the processor; with no Yeast device in the project there is no such rack, so it
+ * resolves to none rather than to the store's device-less rack. An action naming no device was recorded before edits
  * named their device, so such history cannot prove which device it came from once the project
  * holds several racks. Racks duplicated before #7982 share processor ids, a deleted device's
  * leftover rack may be the one that edit was made on, and the rack that edit was made on may have
@@ -117,10 +118,6 @@ export function resolveAddRack(payload: AddAddress, context?: HandlerValidationC
         return null;
     }
     if (holdsOtherDeviceLeftover()) {
-        return null;
-    }
-    // With no Yeast device the store's rack is device-less and not stored, so a replay onto it would be lost.
-    if (yeastDeviceIdsInProjectOrder().length === 0) {
         return null;
     }
     return onlyRack(projectRacks());

@@ -18,10 +18,10 @@ vi.mock('../../stores/yeastStore', () => ({
         }),
     },
     setActiveYeastDevice: vi.fn(),
-    // No Yeast device in the project: every action edits the store's rack, unbound.
-    getActiveYeastDeviceId: () => null,
+    // One Yeast device in the project: every action edits its rack, which the store holds as the active one.
+    getActiveYeastDeviceId: () => 'yeast-1',
     nonActiveYeastDeviceId: () => null,
-    yeastDeviceIdsInProjectOrder: () => [],
+    yeastDeviceIdsInProjectOrder: () => ['yeast-1'],
     // No device racks are stored, so no deleted device left a rack behind.
     readAllYeastRackEntries: () => [],
     LEGACY_SHARED_RACK_DEVICE_ID: '__legacy_shared_rack__',
@@ -60,7 +60,7 @@ describe('handleSetYeastArpPattern', () => {
         });
 
         expect(result).toEqual({ status: 'written' });
-        expect(mocks.setPatternUseCase).toHaveBeenCalledWith(null, 'arp-1', steps);
+        expect(mocks.setPatternUseCase).toHaveBeenCalledWith('yeast-1', 'arp-1', steps);
     });
 
     it('refuses with nothing written when the decoded pattern diverged', async () => {
@@ -140,11 +140,16 @@ describe('handleSetYeastArpPattern', () => {
         expect(described.label).toBe('Set arp pattern');
         expect(described.inverseAction).toEqual({
             type: 'setYeastArpPattern',
-            payload: { processorId: 'arp-1', steps: createDefaultPattern(8), expectedSteps: steps },
+            payload: {
+                processorId: 'arp-1',
+                steps: createDefaultPattern(8),
+                expectedSteps: steps,
+                deviceId: 'yeast-1',
+            },
         });
         expect(described.redoAction).toEqual({
             type: 'setYeastArpPattern',
-            payload: { processorId: 'arp-1', steps, expectedSteps: createDefaultPattern(8) },
+            payload: { processorId: 'arp-1', steps, expectedSteps: createDefaultPattern(8), deviceId: 'yeast-1' },
         });
     });
 
