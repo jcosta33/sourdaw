@@ -43,6 +43,27 @@ export const UNMEASURED_MEMBERS = String.raw`(?:${UNMEASURED_MEMBER}${UNMEASURED
 /** The same members, captured as `skipped` where a keep's move list ends on them: "from getting louder or harsher". */
 export const UNMEASURED_MEMBER_TAIL = String.raw`(?<skipped>${UNMEASURED_MEMBERS})`;
 
+/*
+ * Main's readings of the same words, kept for the modal and purpose openings ("the vocal mustn't get
+ * louder", "so the vocal doesn't get louder"), which read exactly as at the merge base whatever moves
+ * follow. The patterns that keep the lane's reading use the definitions above. The Lead files the debt of
+ * keeping both.
+ */
+
+/**
+ * Main's `NEXT_DIRECTION_AHEAD`: a later object whose own move names a measured direction first, so an
+ * unmeasured move before it does not end the clause.
+ */
+export const MAIN_NEXT_DIRECTION_AHEAD = String.raw`(?=${LIST_JOIN}(?!${ANY}\b)${OBJECT_MEMBERS}(?:\s+${TO})?\s+${DIRECTION_LEAD}${DIRECTION})`;
+/** Main's `UNMEASURED_MEMBERS`: members naming no measured quality that end a direction list at a clause end only. */
+export const MAIN_UNMEASURED_MEMBERS = String.raw`(?:${UNMEASURED_MEMBER}${UNMEASURED_COMPARATIVE})+(?=${CLAUSE_STOP})`;
+/**
+ * Main's opening move: the move a clause opens on when no measurement reads it, and the measured moves
+ * its list goes on to name for the same object ("punchier" and "louder" of "punchier or louder"). Its
+ * `unmeasured` and `trailing` groups are read by the part reader.
+ */
+export const MAIN_UNMEASURED_OPENING_MOVE = String.raw`(?<unmeasured>${UNMEASURED_COMPARATIVE})(?:${LIST_JOIN}(?<trailing>${DIRECTION}(?:${LIST_JOIN}${DIRECTION})*))?`;
+
 /** Why the unmeasured terms hold nothing, whichever members of a list named them: "harsher" is one nothing measures. */
 export function describeUnmeasuredTerms(terms: readonly string[]): string {
     return `No measurement the application takes shows that ${terms.map((term) => `“${term}”`).join(' and ')} holds.`;

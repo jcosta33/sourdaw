@@ -1259,6 +1259,10 @@ function unmeasuredBoth(first: string, second: string): string {
     return `No measurement the application takes shows that “${first}” and “${second}” holds.`;
 }
 
+function unmeasuredAll(first: string, second: string, third: string): string {
+    return `No measurement the application takes shows that “${first}” and “${second}” and “${third}” holds.`;
+}
+
 const COMPARATIVE_REASON =
     'It compares against another track or the mix, and a measured bound holds one scope only to its own figures.';
 const NET_REASON =
@@ -5322,8 +5326,12 @@ describe('bounding measured members after unmeasured ones and reading restated p
             ],
             [],
         ],
-        // an unmeasured move in the list still reaches the "any", so the limit reads as before
-        ["the vocal can't get louder, punchier or any wider", [], [unread("the vocal can't get louder", NET_REASON)]],
+        // main reads it so: the comma ends the three words an "any" may follow, so the bound stands
+        [
+            "the vocal can't get louder, punchier or any wider",
+            [measured('loudness-not-raised-v1', "the vocal can't get louder", onTracks('vocal'))],
+            [],
+        ],
         // main reads it so
         [
             "the vocal can't get louder or any wider",
@@ -5537,6 +5545,52 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ],
     ])('reads "%s"', readsAs);
 
+    // main reads it so: a modal or purpose opening on unmeasured words only records the clause with each term
+    it.each<ReadingRow>([
+        // main reads it so
+        [
+            "the vocal mustn't matter or harsher",
+            [],
+            [unread("the vocal mustn't matter or harsher", unmeasuredBoth('matter', 'harsher'))],
+        ],
+        // main reads it so
+        [
+            "the vocal mustn't suffer, harsher or punchier",
+            [],
+            [unread("the vocal mustn't suffer, harsher or punchier", unmeasuredAll('suffer', 'harsher', 'punchier'))],
+        ],
+        // main reads it so
+        [
+            "add warmth so the vocal doesn't matter, harsher, or punchier",
+            [],
+            [unread("the vocal doesn't matter, harsher, or punchier", unmeasuredAll('matter', 'harsher', 'punchier'))],
+        ],
+        // main reads it so
+        [
+            "the vocal mustn't matter, harsher or the drums punchier",
+            [],
+            [
+                unread(
+                    "the vocal mustn't matter, harsher or the drums punchier",
+                    unmeasuredAll('matter', 'harsher', 'punchier')
+                ),
+            ],
+        ],
+        // main reads it so
+        [
+            "the vocal mustn't harsher or punchier",
+            [],
+            [unread("the vocal mustn't harsher or punchier", unmeasuredBoth('harsher', 'punchier'))],
+        ],
+        // main reads it so: "bother" is a bare "-er" word after a subject's "never", which opens a lone
+        // unmeasured move that records nothing, so the keep after it holds as it reads alone
+        [
+            'so that we never bother keeping the vocal bright',
+            [measured('brightness-held-v1', 'keeping the vocal bright', onTracks('vocal'))],
+            [],
+        ],
+    ])('reads "%s"', readsAs);
+
     // main reads it so: a stressing adverb after "from" in a kept, stopped or prevented move
     it.each<ReadingRow>([
         [
@@ -5576,8 +5630,6 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ["so the that pad doesn't get punchier and that pad doesn't get punchier", [], []],
         // main reads nothing here too; a bare "or" before a causing verb opens no continuation
         ["the vocal mustn't suffer or make the drums louder", [], []],
-        // a negation through "bother" permits the keep, as "don't bother keeping" does
-        ['so that we never bother keeping the vocal bright', [], []],
         ['keep the drums from getting harsher and the drums from getting harsher', [], []],
         ["the drums mustn't get harsher and the Drums mustn't get harsher", [], []],
         ["the drums mustn't get harsher and the  drums mustn't get harsher", [], []],
@@ -6148,11 +6200,8 @@ describe('bounding measured members after unmeasured ones and reading restated p
             [unread("the drums can't get any harsher or the vocal any louder", unmeasured('harsher'))],
         ],
         // G2: a stressing adverb inside the exempt run
-        [
-            "the drums can't get any punchier or ever louder",
-            louderOn("the drums can't get any punchier or ever louder", 'drums'),
-            [unread("the drums can't get any punchier or ever louder", unmeasured('punchier'))],
-        ],
+        // main reads it so: the clause opens nothing, and the net records no bound in it either
+        ["the drums can't get any punchier or ever louder", [], []],
     ])('reads "%s"', readsAs);
 
     // H: an ability's negation reads as main reads it, so a later object's measured move is never dropped
@@ -6220,10 +6269,11 @@ describe('bounding measured members after unmeasured ones and reading restated p
             [measured('loudness-held-v1', "don't make the drums louder or quieter", onTracks('drums'))],
             [],
         ],
+        // main reads it so: the clause opens nothing, and the net records the words unsupported
         [
             "the drums can't get any punchier or any louder",
-            louderOn("the drums can't get any punchier or any louder", 'drums'),
-            [unread("the drums can't get any punchier or any louder", unmeasured('punchier'))],
+            [],
+            [unread("the drums can't get any punchier or any louder", NET_REASON)],
         ],
         [
             "the drums can't get punchier on any speaker or louder",

@@ -24,9 +24,8 @@ import {
     LEFT_STATE,
     LIST_JOIN,
     LIST_JOINER,
-    LISTED_MOVE,
+    MAIN_MODAL_NEGATION,
     MASK_GLYPH,
-    MODAL_NEGATION,
     MOVE_JOIN,
     MOVE_LEAD_VERB,
     NEGATION,
@@ -76,6 +75,9 @@ import { nounConstraintId } from './nounConstraintId';
 import {
     CONTINUATION_MOVES,
     describeUnmeasuredTerms,
+    MAIN_NEXT_DIRECTION_AHEAD,
+    MAIN_UNMEASURED_MEMBERS,
+    MAIN_UNMEASURED_OPENING_MOVE,
     NEXT_DIRECTION_AHEAD,
     OPENING_MOVES,
     UNMEASURED_MEMBERS,
@@ -145,6 +147,8 @@ const NEXT_MOVE_AHEAD = String.raw`(?=${LIST_JOIN}(?!${ANY}\b)(?:${OBJECT_MEMBER
 /** Where a move ends: at a clause end, where the next clause opens, or before another member of its list. */
 const MOVE_CLAUSE_END = String.raw`(?:${CLAUSE_STOP}|${NEXT_MOVE_AHEAD})`;
 const SKIPPED_MEMBERS = new RegExp(UNMEASURED_MEMBERS, 'dyiu');
+/** `SKIPPED_MEMBERS` as main reads it, for the modal and purpose openings. */
+const MAIN_SKIPPED_MEMBERS = new RegExp(MAIN_UNMEASURED_MEMBERS, 'dyiu');
 /**
  * Where a direction clause ends: at a clause end, where a later object with its own direction joins it,
  * so the "or" in "don't make the vocal brighter or the mix wider" lists the next member rather than
@@ -159,21 +163,22 @@ const MEASURED_DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${DIRECTION_LIST}$
  * measurement reads ("don't make the drums punchier, harsher, or louder").
  */
 const DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${OPENING_MOVES}${DIRECTION_CLAUSE_END}`;
-/**
- * The direction clause straight after the negation a modal or a purpose opens a clause with ("the vocal
- * mustn't get louder"). No causing verb stands before it, so a bare "-er" word right after the negation is a verb or noun
- * ("the drums don't matter"), never a move: an unmeasured move opens only through its lead verb. After
- * "make sure" a copula is the move's own verb ("isn't punchier"), so those patterns keep the plain
- * direction clause. A bare "-er" word still opens a list that goes on to a measured move ("the vocal
- * mustn't matter or louder" bounds the vocal and records the clause once, as main reads it). A bare
- * "-er" word that a join and a later object with its own measured move follow is a move of its own list
- * ("the vocal mustn't suffer or the drums get louder"), the later object's shape `NEXT_DIRECTION_AHEAD` reads.
- * So is one a join and a causing verb follow ("the vocal mustn't suffer, or make the drums louder"). Further
- * unmeasured members may stand between the bare word and either ending ("the vocal mustn't matter,
- * harsher, or the bass louder"); the unmeasured comparative excludes every direction, so each member has one
- * reading and the run never backtracks over a word twice.
+/*
+ * Main's reading of a direction clause, kept for the clauses a subject's modal negation or a purpose's
+ * "doesn't" opens ("the vocal mustn't get louder", "so the vocal doesn't get louder"). Those two openings
+ * read exactly as at the merge base whatever moves follow, so each part of their reading has a twin here
+ * beside the lane's: the clause end, the opening, the continuation and, below, the order continuations are
+ * read in and the flat count of unmeasured members. The Lead files the debt of keeping both.
  */
-const SUBJECT_DIRECTION_CLAUSE = String.raw`(?=${MOVE_LEAD_VERB}\s|(?:${ANY}\s+)?(?:(?!${UNMEASURED_COMPARATIVE})|(?:${LISTED_MOVE}${MOVE_JOIN})+${DIRECTION}|${UNMEASURED_COMPARATIVE}(?:${LIST_JOIN}${UNMEASURED_COMPARATIVE})*(?:${NEXT_DIRECTION_AHEAD}|(?=${LIST_JOIN}(?!${ANY}\b)${CAUSING_VERB}\s))))${DIRECTION_CLAUSE}`;
+/** `DIRECTION_CLAUSE_END` as main reads it: unmeasured members end the clause only at a clause end. */
+const MAIN_DIRECTION_CLAUSE_END = String.raw`(?:${DIRECTION_CLAUSE_STOP}|${MAIN_NEXT_DIRECTION_AHEAD}|(?=${MAIN_UNMEASURED_MEMBERS}))`;
+/** `MEASURED_DIRECTION_CLAUSE` as main reads it: a later object continues with measured moves only. */
+const MAIN_MEASURED_DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${DIRECTION_LIST}${MAIN_DIRECTION_CLAUSE_END}`;
+/**
+ * The direction clause a modal or purpose opening reads, as main reads it: measured directions, or one
+ * unmeasured move and the measured moves its list goes on to name.
+ */
+const MAIN_DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}(?:${DIRECTION_LIST}|${MAIN_UNMEASURED_OPENING_MOVE})${MAIN_DIRECTION_CLAUSE_END}`;
 /** The direction clause a later object continues with: any mix of moves holding at least one measured move. */
 const CONTINUATION_DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${CONTINUATION_MOVES}${DIRECTION_CLAUSE_END}`;
 /**
@@ -183,6 +188,14 @@ const CONTINUATION_DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${CONTINUATION
  */
 const DIRECTION_CONTINUATION = new RegExp(
     String.raw`${LIST_JOIN}(?!${ANY}\b)(?:${AFTER_NON_AND_JOINER}${CAUSING_VERB}\s+)?${OBJECT_LIST}(?:\s+${TO})?\s+${CONTINUATION_DIRECTION_CLAUSE}`,
+    'dyiu'
+);
+/**
+ * `DIRECTION_CONTINUATION` as main reads it, kept for the modal and purpose openings: the later object's
+ * moves are measured directions only, and its unmeasured members end the clause as a tail.
+ */
+const MAIN_DIRECTION_CONTINUATION = new RegExp(
+    String.raw`${LIST_JOIN}(?!${ANY}\b)(?:${AFTER_NON_AND_JOINER}${CAUSING_VERB}\s+)?${OBJECT_LIST}(?:\s+${TO})?\s+${MAIN_MEASURED_DIRECTION_CLAUSE}`,
     'dyiu'
 );
 /**
@@ -231,14 +244,20 @@ const NOUN_CONTINUATION = new RegExp(
     'dyiu'
 );
 
-type HoldPattern = { pattern: RegExp; continuations: readonly RegExp[] };
+/**
+ * `mainForm` marks the modal and purpose openings, which read exactly as at the merge base: continuations
+ * are tried at the clause end before the members after it, and the unmeasured members are counted flat.
+ */
+type HoldPattern = { pattern: RegExp; continuations: readonly RegExp[]; mainForm: boolean };
 
-function holdPattern(source: string, continuations: readonly RegExp[]): HoldPattern {
-    return { pattern: new RegExp(source, 'dgiu'), continuations };
+function holdPattern(source: string, continuations: readonly RegExp[], mainForm = false): HoldPattern {
+    return { pattern: new RegExp(source, 'dgiu'), continuations, mainForm };
 }
 
 /** What may follow a move named through a comparative or a causing verb: an object with its own move, or one that takes this move. */
 const DIRECTION_CONTINUATIONS = [DIRECTION_CONTINUATION, SHARED_CONTINUATION];
+/** What may follow a modal or purpose opening, as main reads it. */
+const MAIN_DIRECTION_CONTINUATIONS = [MAIN_DIRECTION_CONTINUATION, SHARED_CONTINUATION];
 /** What may follow a request asked for through "make sure": a later object restating the negation, or any direction continuation. */
 const ASSURED_CONTINUATIONS = [RESTATED_CONTINUATION, ...DIRECTION_CONTINUATIONS];
 /** What may follow a level verb: another verb, or an object that takes the move before it. */
@@ -283,17 +302,12 @@ const HOLD_PATTERNS: readonly HoldPattern[] = [
         String.raw`\b${WANT_NEGATION}\s+${WANTING_VERB}\s+(?!${ANY}\b)${OBJECT_LIST}\s+${PASSIVE_MOVE}${MOVE_CLAUSE_END}`,
         DIRECTION_CONTINUATIONS
     ),
-    // "add some warmth so it doesn't sound louder": a purpose's "doesn't" bounds, even through a linking verb.
-    // It stands before the modal reading, which opens on the same span when no linking verb follows. The
-    // opening takes no stressing adverb after "doesn't" ("so the vocal doesn't ever get louder"), as main reads it
+    // "the mix must not get louder", "the vocal shouldn't be louder", "the drums should never get wider".
+    // Read exactly as at the merge base, whatever moves follow
     holdPattern(
-        String.raw`${PURPOSE_HEAD}${OBJECT_LIST}\s+${DOES_NOT}\s+${SUBJECT_DIRECTION_CLAUSE}`,
-        DIRECTION_CONTINUATIONS
-    ),
-    // "the mix must not get louder", "the vocal shouldn't be louder", "the drums should never get wider"
-    holdPattern(
-        String.raw`${CLAUSE_HEAD}${OBJECT_LIST}\s+${MODAL_NEGATION}\s+${SUBJECT_DIRECTION_CLAUSE}`,
-        DIRECTION_CONTINUATIONS
+        String.raw`${CLAUSE_HEAD}${OBJECT_LIST}\s+${MAIN_MODAL_NEGATION}\s+${MAIN_DIRECTION_CLAUSE}`,
+        MAIN_DIRECTION_CONTINUATIONS,
+        true
     ),
     // "make sure the vocal isn't any louder": after "make sure" a copula negation asks for a bound
     holdPattern(
@@ -305,6 +319,13 @@ const HOLD_PATTERNS: readonly HoldPattern[] = [
     holdPattern(
         String.raw`\b${WITHOUT_WORD}\s+(?!${ANY}\b)${OBJECT_LIST}${STRESSED}\s+(?=${MOVE_LEAD_VERB}\s)${DIRECTION_CLAUSE}`,
         DIRECTION_CONTINUATIONS
+    ),
+    // "add some warmth so it doesn't sound louder": a purpose's "doesn't" bounds, even through a linking verb.
+    // Read exactly as at the merge base, whatever moves follow
+    holdPattern(
+        String.raw`${PURPOSE_HEAD}${OBJECT_LIST}\s+${DOES_NOT}\s+${MAIN_DIRECTION_CLAUSE}`,
+        MAIN_DIRECTION_CONTINUATIONS,
+        true
     ),
     // "don't raise the level of the drums", "don't change the drums volume", "don't widen the stereo image"
     holdPattern(String.raw`\b${NEGATION}\s+${NOUN_VERB}\s+${nounList(HOLD_NOUN_WORD)}${LIST_TAIL}${CLAUSE_END}`, [
@@ -431,6 +452,11 @@ function readNounPart(match: RegExpExecArray, verb: string | undefined, prompt: 
  * ("turn … up"), or else the level it keeps ("keep the Keys at the same level").
  */
 function directionPartIds(match: RegExpExecArray, head: string | undefined): MeasuredConstraintId[] {
+    // A modal or purpose opening on one unmeasured move, as main reads it: only its trailing measured moves hold.
+    if (match.groups?.unmeasured !== undefined) {
+        const trailing = match.groups.trailing;
+        return trailing === undefined ? [] : directionConstraintIds(trailing);
+    }
     const moves = match.groups?.moves;
     if (moves !== undefined) {
         return directionConstraintIds(moves, true);
@@ -472,8 +498,14 @@ function readDirectionPart(match: RegExpExecArray, lead: PartLead, previous: Hol
         constraintIds: directionPartIds(match, lead.head),
         object,
         unreadable: null,
-        unmeasured: readUnmeasuredWords(match.groups?.moves ?? ''),
+        unmeasured: unmeasuredWordsOf(match),
     };
+}
+
+/** The unmeasured words a part names: a move list's own, or the one move a modal or purpose opening starts on. */
+function unmeasuredWordsOf(match: RegExpExecArray): readonly string[] {
+    const opening = match.groups?.unmeasured;
+    return opening === undefined ? readUnmeasuredWords(match.groups?.moves ?? '') : [opening];
 }
 
 function readPart(match: RegExpExecArray, lead: PartLead, previous: HoldPart | undefined): HoldPart {
@@ -502,20 +534,21 @@ function withContinuations(match: RegExpExecArray, nextAfter: NextContinuation):
 }
 
 /** The continuation reading after `end`, remembered per position: chains opened inside one another share their tails. */
-function rememberNextContinuation(continuations: readonly RegExp[], masked: string): NextContinuation {
+function rememberNextContinuation({ continuations, mainForm }: HoldPattern, masked: string): NextContinuation {
     const known = new Map<number, RegExpExecArray | null>();
+    const next = mainForm ? mainNextContinuation : nextContinuation;
     return (end) => {
         if (!known.has(end)) {
-            known.set(end, nextContinuation(continuations, end, masked));
+            known.set(end, next(continuations, end, masked));
         }
         return known.get(end) ?? null;
     };
 }
 
 /** Where the unmeasured members the list ends on at `end` stop, or `end` when it names none. */
-function skipUnmeasuredMembers(masked: string, end: number): number {
-    SKIPPED_MEMBERS.lastIndex = end;
-    const tail = SKIPPED_MEMBERS.exec(masked);
+function skipUnmeasuredMembers(masked: string, end: number, members: RegExp = SKIPPED_MEMBERS): number {
+    members.lastIndex = end;
+    const tail = members.exec(masked);
     return tail === null ? end : end + tail[0].length;
 }
 
@@ -540,6 +573,19 @@ function nextContinuation(continuations: readonly RegExp[], end: number, masked:
     const afterTail = skipUnmeasuredMembers(masked, end);
     const afterMembers = afterTail === end ? null : continuationAt(continuations, afterTail, masked);
     return afterMembers ?? continuationAt(continuations, end, masked);
+}
+
+/**
+ * `nextContinuation` as main reads it, kept for the modal and purpose openings: the first continuation
+ * that reads right at `end`, else right after the unmeasured members standing there.
+ */
+function mainNextContinuation(continuations: readonly RegExp[], end: number, masked: string): RegExpExecArray | null {
+    const direct = continuationAt(continuations, end, masked);
+    if (direct !== null) {
+        return direct;
+    }
+    const afterTail = skipUnmeasuredMembers(masked, end, MAIN_SKIPPED_MEMBERS);
+    return afterTail === end ? null : continuationAt(continuations, afterTail, masked);
 }
 
 /**
@@ -640,10 +686,47 @@ function readUnmeasuredMembers(
 }
 
 /**
+ * `readUnmeasuredMembers` as main reads it, kept for the modal and purpose openings: every term of every
+ * part and member is counted flat, so a clause listing more than one term records once, and one stating a
+ * single term records nothing unless a measured move stands beside it.
+ */
+function readFlatUnmeasuredMembers(
+    matches: readonly RegExpExecArray[],
+    parts: readonly HoldPart[],
+    masked: string
+): SkippedMembers | null {
+    const terms: string[] = [];
+    let end = 0;
+    for (const [index, match] of matches.entries()) {
+        const own = parts[index];
+        if (own !== undefined) {
+            terms.push(...own.unmeasured);
+        }
+        end = match.index + match[0].length;
+        const following = matches[index + 1]?.index ?? skipUnmeasuredMembers(masked, end, MAIN_SKIPPED_MEMBERS);
+        terms.push(...readUnmeasuredTerms(masked.slice(end, following)));
+    }
+    const statesMeasuredMove = parts.some((part) => part.unmeasured.length === 0 || part.constraintIds.length > 0);
+    if (terms.length === 0 || !(terms.length > 1 || statesMeasuredMove)) {
+        return null;
+    }
+    // A later object that takes the move before it repeats that move's term.
+    return {
+        reason: describeUnmeasuredTerms([...new Set(terms)]),
+        end: skipUnmeasuredMembers(masked, end, MAIN_SKIPPED_MEMBERS),
+    };
+}
+
+/**
  * Every part reads under the opening match's verb, which a continuation never restates. A
  * continuation with no object of its own shares the object before it ("the level and, the width").
  */
-function readHoldMatch(matches: readonly RegExpExecArray[], masked: string, prompt: string): HoldClause {
+function readHoldMatch(
+    matches: readonly RegExpExecArray[],
+    masked: string,
+    prompt: string,
+    mainForm = false
+): HoldClause {
     const [first] = matches;
     const last = matches.at(-1);
     const start = first?.index ?? 0;
@@ -660,6 +743,9 @@ function readHoldMatch(matches: readonly RegExpExecArray[], masked: string, prom
         const inherited = parts.at(-1);
         const part = readPart(match, lead, inherited);
         parts.push(part.object === null && inherited !== undefined ? { ...part, object: inherited.object } : part);
+    }
+    if (mainForm) {
+        return { clause, start, end, parts, skipped: readFlatUnmeasuredMembers(matches, parts, masked) };
     }
     return { clause, start, end, parts, skipped: readUnmeasuredMembers(matches, parts, masked) };
 }
@@ -722,13 +808,13 @@ function rememberChainEnd(nextAfter: NextContinuation): (from: number) => number
  * every clause, a covered one included, without reading any that it drops: a request repeating one
  * restated move opens a clause at every repetition, each running to the end of the prompt.
  */
-function patternCandidates({ pattern, continuations }: HoldPattern, masked: string, prompt: string): ClauseCandidate[] {
-    const nextAfter = rememberNextContinuation(continuations, masked);
+function patternCandidates(holdPattern: HoldPattern, masked: string, prompt: string): ClauseCandidate[] {
+    const nextAfter = rememberNextContinuation(holdPattern, masked);
     const chainEnd = rememberChainEnd(nextAfter);
-    return matchesOf(pattern, masked).map((match) => ({
+    return matchesOf(holdPattern.pattern, masked).map((match) => ({
         start: match.index,
         end: chainEnd(match.index + match[0].length),
-        read: () => readHoldMatch(withContinuations(match, nextAfter), masked, prompt),
+        read: () => readHoldMatch(withContinuations(match, nextAfter), masked, prompt, holdPattern.mainForm),
     }));
 }
 
