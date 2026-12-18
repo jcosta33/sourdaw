@@ -8,6 +8,7 @@ import type { ElectronApplication, Locator, Page } from 'playwright';
 const UI_TIMEOUT_MS = 15_000;
 const EXPORT_TIMEOUT_MS = 10 * 60_000;
 const POLL_MS = 500;
+const HEARTBEAT_MS = 30_000;
 const ORIGINAL_SAVE_KEY = '__listeningOriginalShowSaveDialog';
 
 export type ExportChoices = {
@@ -132,10 +133,24 @@ export async function stubSaveDialog(app: ElectronApplication, target: string): 
     };
 }
 
-async function waitForExportOutcome(dialog: Locator): Promise<void> {
-    const deadline = Date.now() + EXPORT_TIMEOUT_MS;
+/** The dialog's progress bar value and status line, for the heartbeat; never used to decide the outcome. */
+async function describeExportProgress(dialog: Locator, text: string): Promise<string> {
+    const bar = dialog.getByRole('progressbar');
+    const value = (await bar.count()) > 0 ? await bar.first().getAttribute('aria-valuenow') : null;
+    const status = /(Rendering[^…]*…|Export[^.—]*[.—])/u.exec(text)?.[1] ?? 'no status line';
+    return `${value === null ? 'no progress bar' : `${value}%`}, "${status}"`;
+}
+
+async function waitForExportOutcome(dialog: Locator, note: (line: string) => void): Promise<void> {
+    const startedAt = Date.now();
+    const deadline = startedAt + EXPORT_TIMEOUT_MS;
+    let nextHeartbeat = startedAt + HEARTBEAT_MS;
     while (Date.now() < deadline) {
         const text = (await dialog.textContent({ timeout: UI_TIMEOUT_MS })) ?? '';
+        if (Date.now() >= nextHeartbeat) {
+            nextHeartbeat += HEARTBEAT_MS;
+            note(`${((Date.now() - startedAt) / 1000).toFixed(0)} s: ${await describeExportProgress(dialog, text)}`);
+        }
         const failure = /Export failed\.(.{0,300})/u.exec(text);
         if (failure !== null) {
             throw new HarnessError(`The export failed: ${failure[1] ?? ''}`);
@@ -155,14 +170,15 @@ export async function runExport(
     page: Page,
     app: ElectronApplication,
     target: string,
-    range: ExportChoices['range']
+    range: ExportChoices['range'],
+    note: (line: string) => void
 ): Promise<ExportRecord> {
     const dialog = await openExportDialog(page);
     const choices = await configureExport(dialog, range);
     const restore = await stubSaveDialog(app, target);
     try {
         await page.getByTestId('export-start').click({ timeout: UI_TIMEOUT_MS });
-        await waitForExportOutcome(dialog);
+        await waitForExportOutcome(dialog, note);
     } finally {
         await restore();
     }

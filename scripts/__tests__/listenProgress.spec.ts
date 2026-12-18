@@ -1,0 +1,130 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { createRunProgress, formatStepLine } from '../listening/runner/runProgress.ts';
+import { createRunRecord, recordStep, type RunRecord, type StepRecord } from '../listening/runner/runRecord.ts';
+
+function freshRecord(): RunRecord {
+    return createRunRecord({
+        scenarioId: 'progress-probe',
+        scenarioPath: '/scenarios/progress-probe.json',
+        scenarioSha256: 'abc',
+        laneHead: 'deadbeef',
+        buildInputs: [],
+        lockPath: '/locks/live.lock',
+    });
+}
+
+function readRunJson(runDir: string): RunRecord {
+    return JSON.parse(readFileSync(join(runDir, 'run.json'), 'utf8')) as RunRecord;
+}
+
+describe('run progress', () => {
+    let runDir = '';
+    const printed: string[] = [];
+
+    beforeEach(() => {
+        runDir = mkdtempSync(join(tmpdir(), 'listen-progress-'));
+        printed.length = 0;
+    });
+
+    afterEach(() => {
+        rmSync(runDir, { recursive: true, force: true });
+    });
+
+    it('prints the start and writes run.json while a step is still running', async () => {
+        const record = freshRecord();
+        const progress = createRunProgress(runDir, record, (line) => printed.push(line));
+        const observed: { printed: string[]; onDisk: RunRecord | null } = { printed: [], onDisk: null };
+
+        await recordStep(record, progress, 'capture', 'capture "mix-a" (export)', () => {
+            observed.printed = [...printed];
+            observed.onDisk = readRunJson(runDir);
+            return Promise.resolve({ ok: true });
+        });
+
+        expect(observed.printed).toEqual([expect.stringMatching(/progress-probe step 0 start: capture "mix-a"/u)]);
+        expect(observed.onDisk?.steps).toEqual([
+            expect.objectContaining({ index: 0, kind: 'capture', finishedAt: null, error: null }),
+        ]);
+    });
+
+    it('prints the end and rewrites run.json with the finished step', async () => {
+        const record = freshRecord();
+        const progress = createRunProgress(runDir, record, (line) => printed.push(line));
+
+        await recordStep(record, progress, 'loopOff', 'loopOff', () => Promise.resolve({ loopEnabled: false }));
+
+        expect(printed).toEqual([
+            expect.stringMatching(/step 0 start: loopOff$/u),
+            expect.stringMatching(/step 0 ok after \d+\.\d s: loopOff$/u),
+        ]);
+        const [step] = readRunJson(runDir).steps;
+        expect(step?.finishedAt).toEqual(expect.any(String));
+        expect(step?.detail).toEqual({ loopEnabled: false });
+    });
+
+    it('records and prints a failing step, then rethrows its error', async () => {
+        const record = freshRecord();
+        const progress = createRunProgress(runDir, record, (line) => printed.push(line));
+
+        await expect(
+            recordStep(record, progress, 'seek', 'seek bar 73', () => Promise.reject(new Error('ruler missing')))
+        ).rejects.toThrow('ruler missing');
+
+        expect(printed[1]).toMatch(/step 0 FAILED after \d+\.\d s: seek bar 73: ruler missing$/u);
+        expect(readRunJson(runDir).steps[0]).toEqual(
+            expect.objectContaining({ error: 'ruler missing', finishedAt: expect.any(String) })
+        );
+    });
+
+    it('records a step whose body throws before returning a promise', async () => {
+        const record = freshRecord();
+        const progress = createRunProgress(runDir, record, (line) => printed.push(line));
+
+        await expect(
+            recordStep(record, progress, 'play', 'play', () => {
+                throw new Error('no transport');
+            })
+        ).rejects.toThrow('no transport');
+
+        expect(readRunJson(runDir).steps[0]?.error).toBe('no transport');
+    });
+
+    it('prints notes with the elapsed run time and the scenario id', () => {
+        const record = freshRecord();
+        const progress = createRunProgress(runDir, record, (line) => printed.push(line));
+
+        progress.note('export "mix-a": 42% after 30 s');
+
+        expect(printed).toEqual([
+            expect.stringMatching(/^\[\+\d+\.\d s\] progress-probe export "mix-a": 42% after 30 s$/u),
+        ]);
+    });
+});
+
+describe('step lines', () => {
+    const base: StepRecord = {
+        index: 3,
+        kind: 'capture',
+        description: 'capture "live" (loopback)',
+        startedAt: '2026-12-18T10:00:00.000Z',
+        finishedAt: null,
+        durationMs: 0,
+        detail: null,
+        error: null,
+    };
+
+    it('names a running step as started', () => {
+        expect(formatStepLine('w1', base, 'start')).toBe('w1 step 3 start: capture "live" (loopback)');
+    });
+
+    it('gives the duration of a finished step in seconds', () => {
+        expect(formatStepLine('w1', { ...base, durationMs: 203_600 }, 'end')).toBe(
+            'w1 step 3 ok after 203.6 s: capture "live" (loopback)'
+        );
+    });
+});

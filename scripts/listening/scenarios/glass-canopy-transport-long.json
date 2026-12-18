@@ -1,0 +1,56 @@
+{
+    "schema": "sourdaw.listening-scenario/v1",
+    "id": "glass-canopy-transport-long",
+    "description": "Glass Canopy (74 BPM, constant 4/4, 272.4 s): export the whole song, then play the first 90 s (111 beats, from First Light into Open Sky; pads, the piano arpeggio and the forest air sound throughout) live through BlackHole from bar 1 with the loop off. The export must be free of clipping and silence gaps, peak at or below 0 dBTP and land within the loudness bounds. The live take must be free of dropouts, start within 2 s, still sound in its last 0.25 s and land within the loudness bounds. The gain-matched live-vs-export null is meaningful only when the live strips play natively; the runner reports it as not applicable otherwise, so read the engine title in run.json. There is no seam in this run, so discontinuities are not checked. Thresholds are first-pilot bounds, not acceptance truth.",
+    "fixture": { "kind": "template", "template": "demo-glass-canopy" },
+    "steps": [
+        { "kind": "loopOff" },
+        { "kind": "capture", "id": "mix", "capture": { "kind": "export", "range": "song" } },
+        { "kind": "capture", "id": "live", "capture": { "kind": "loopback", "seconds": 90, "fromBar": 1 } }
+    ],
+    "expectations": [
+        { "kind": "absent", "id": "mix-no-clipping", "capture": "mix", "event": "clipping" },
+        { "kind": "absent", "id": "mix-no-silence-gaps", "capture": "mix", "event": "silenceGaps" },
+        { "kind": "threshold", "id": "mix-true-peak", "capture": "mix", "metric": "truePeakDbtp", "max": 0 },
+        {
+            "kind": "threshold",
+            "id": "mix-integrated-loudness",
+            "capture": "mix",
+            "metric": "integratedLufs",
+            "min": -30,
+            "max": -8
+        },
+        { "kind": "absent", "id": "live-no-dropouts", "capture": "live", "event": "silenceGaps" },
+        {
+            "kind": "threshold",
+            "id": "live-integrated-loudness",
+            "capture": "live",
+            "metric": "integratedLufs",
+            "min": -30,
+            "max": -8
+        },
+        {
+            "kind": "threshold",
+            "id": "live-starts-promptly",
+            "capture": "live",
+            "metric": "silenceGaps.leadingSilenceSeconds",
+            "max": 2
+        },
+        {
+            "kind": "threshold",
+            "id": "live-plays-to-end",
+            "capture": "live",
+            "metric": "silenceGaps.trailingSilenceSeconds",
+            "max": 0.25
+        },
+        {
+            "kind": "null",
+            "id": "live-matches-mix",
+            "capture": "live",
+            "reference": "mix",
+            "gainMatched": true,
+            "maxResidualDb": -20,
+            "alignMaxMs": 2000
+        }
+    ]
+}
