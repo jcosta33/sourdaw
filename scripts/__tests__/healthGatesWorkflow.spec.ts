@@ -6542,6 +6542,35 @@ describe('health gates workflow contract', () => {
             delete missingJob[job];
             expect(run(missingJob)).not.toBe(0);
         }
+        // Lint, boundaries and static are selected on every code-bearing head, so the result must refuse a
+        // failed, cancelled, skipped or missing run of each, in the tooling fixture and the broad one.
+        for (const fixture of [results, full]) {
+            for (const job of ['lint', 'boundaries', 'static']) {
+                expect(fixture[job]?.result, `${job} must be selected in the fixture`).toBe('success');
+                for (const outcome of ['failure', 'cancelled', 'skipped']) {
+                    expect(run({ ...fixture, [job]: { result: outcome } }), `${job} ${outcome}`).not.toBe(0);
+                }
+                const withoutJob = Object.fromEntries(Object.entries(fixture).filter(([name]) => name !== job));
+                expect(run(withoutJob), `${job} missing`).not.toBe(0);
+            }
+        }
+        // A head that carries only prose selects neither lint nor boundaries; running them is refused.
+        const docsScope = runScopeScript(assertScopeContract(validationWorkflow), 'pull_request', {
+            PROFILE: 'docs',
+        });
+        expect(docsScope.code).toBe('false');
+        const docsSelected = new Set(selectedPrValidationJobs(docsScope));
+        const docs: Record<string, { result: string; outputs?: UnknownRecord }> = Object.fromEntries(
+            VALIDATION_JOBS.filter((job) => job !== 'validation-gate').map((job) => [
+                job,
+                { result: docsSelected.has(job) ? 'success' : 'skipped' },
+            ])
+        );
+        docs.decide = { result: 'success', outputs: docsScope };
+        expect(run(docs)).toBe(0);
+        for (const job of ['lint', 'boundaries']) {
+            expect(run({ ...docs, [job]: { result: 'success' } }), `${job} ran on a docs head`).not.toBe(0);
+        }
         const wrongRequiredMode = cloneWorkflows('preliminary required validation');
         recordAt(jobAt(wrongRequiredMode.health, 'validation'), 'with').mode = 'preliminary';
         expect(() => assertJobGraph(wrongRequiredMode)).toThrow(
