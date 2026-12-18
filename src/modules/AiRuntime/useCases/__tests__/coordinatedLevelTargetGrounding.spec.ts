@@ -416,6 +416,23 @@ describe('one level change stated for a coordinated list of named tracks', () =>
         }
     );
 
+    it.each([
+        'set the volume on the Vocals track to 75% and Drums to 60%',
+        'set the volume of the Vocals track to 75% and Drums to 60%',
+        'set volume on Vocals to 75% and Drums to 60%',
+        "set Vocals' volume to 75%, Drums to 60%",
+        "set Vocals's volume to 75%, Drums to 60%",
+        'set Vocals’ volume to 75%, Drums to 60%',
+        'set Vocals’s volume to 75%, Drums to 60%',
+    ])('refuses a Drums call carrying the figure "%s" gives Vocals', (prompt) => {
+        const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.75 })], prompt);
+
+        expect(result.actions).toEqual([gainAction(vocals.id, { gain: 0.75 })]);
+        expect(result.rejections).toEqual([
+            { index: 1, name: 'setTrackGain', reason: 'Provider value gain does not match the user request' },
+        ]);
+    });
+
     it('grounds Vocals and refuses a Drums call carrying the Vocals figure for "60% on Drums"', () => {
         const result = bridge(
             [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.75 })],
@@ -926,6 +943,12 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 'set the makeup gain to 75% on Vocals, 60% on Drums',
                 'set the monitor volume to 75% on Vocals, 60% on Drums',
                 'set the volume knob on Vocals to 75%, Drums to 60%',
+                'set input volume on Vocals to 75%, Drums to 60%',
+                'set fx volume on Vocals to 75%, Drums to 60%',
+                // A track kind noun with no level noun before it names the track, not its fader.
+                'set the Vocals track to 75%, Drums to 60%',
+                // Two figures: the head states a range, not one level.
+                'change Vocals volume from 50% to 75%, Drums to 60%',
             ])('refuses a continuation after the head "%s"', (prompt) => {
                 const faderProject: ProjectContext = {
                     ...projectContext,
@@ -1022,6 +1045,13 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 'adjust Vocals volume to 75%, Drums to 60%',
                 'Vocals volume to 75%, Drums to 60%',
                 'can you set Vocals volume to 75%, Drums to 60%',
+                'set the volume on the Vocals track to 75% and Drums to 60%',
+                'set the volume of the Vocals track to 75% and Drums to 60%',
+                'set volume on Vocals to 75% and Drums to 60%',
+                "set Vocals' volume to 75%, Drums to 60%",
+                "set Vocals's volume to 75%, Drums to 60%",
+                'set Vocals’ volume to 75%, Drums to 60%',
+                'set Vocals’s volume to 75%, Drums to 60%',
             ])('reads "%s" as an absolute head', (prompt) => {
                 const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })], prompt);
 

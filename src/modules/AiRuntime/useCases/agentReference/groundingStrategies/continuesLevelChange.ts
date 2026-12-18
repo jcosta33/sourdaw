@@ -4,8 +4,9 @@ import { LEVEL_CONTROL_WORDS } from '../protectionObjectForms';
 import { LEVEL_DIRECTION_WORDS, LOUDER_SCOPE_PHRASES, QUIETER_SCOPE_PHRASES } from './classifyPromptDecibelFigures';
 import { escapeRegExp } from './escapeRegExp';
 import { getNamedReferenceSpans } from './getNamedReferenceSpans';
+import { isGenericDeviceIntent } from './isGenericDeviceIntent';
 import { isLevelContinuationClause } from './isLevelContinuationClause';
-import { EFFECT_LEVEL_QUALIFIER_WORDS } from './levelClauseWords';
+import { EFFECT_LEVEL_QUALIFIER_WORDS, LEVEL_CARRIER_VERBS } from './levelClauseWords';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { type ActionPromptScope, type PromptClause } from './promptScope';
 
@@ -62,8 +63,11 @@ const TO_OR_AT_TAIL = /\s+(?:to|at)\s*$/iu;
 const LEVEL_NOUN_TAIL = new RegExp(`${WORD_START}(?:${LEVEL_CONTROL_WORDS.map(escapeRegExp).join('|')})$`, 'iu');
 const THE_TAIL = new RegExp(`${WORD_START}the\\s+$`, 'iu');
 const TRACK_RUN_TAIL = new RegExp(`(${PROJECT_REFERENCE_MASK_GLYPH}+)$`, 'u');
+/** A track run that owns the level noun after it: "Vocals volume", "Vocals' volume", "Vocals’s volume". */
+const TRACK_OWNER_TAIL = new RegExp(`(${PROJECT_REFERENCE_MASK_GLYPH}+)(?:['’]s?)?$`, 'u');
 const TRACK_KIND_TAIL = new RegExp(`(${PROJECT_REFERENCE_MASK_GLYPH}+)\\s+track$`, 'iu');
 const OWNER_PREPOSITION_TAIL = /^(.*\S)\s+(?:of|on)$/iu;
+const TRAILING_ARTICLE = /\s+(?:the|a|an)$/iu;
 
 type ReferenceSpan = { start: number; end: number };
 
@@ -76,8 +80,9 @@ function endsWithWholeTrack(text: string, spans: readonly ReferenceSpan[], tail:
 
 /**
  * Whether the text ends with a level noun that is the track fader's own: "the volume", "Vocals volume" or
- * "the Vocals track volume". Any other word before the noun ("input gain", "trim gain", "monitor volume")
- * names a different control.
+ * "the Vocals track volume", "set volume". A verb that opens the head alone may stand before it ("set volume
+ * on Vocals"). Any other word before the noun ("input gain", "trim gain", "monitor volume") names a
+ * different control.
  */
 function endsWithTrackLevelNoun(text: string, spans: readonly ReferenceSpan[]): boolean {
     const noun = LEVEL_NOUN_TAIL.exec(text);
@@ -88,9 +93,16 @@ function endsWithTrackLevelNoun(text: string, spans: readonly ReferenceSpan[]): 
     const leadWithoutSpace = lead.trimEnd();
     return (
         THE_TAIL.test(lead) ||
-        endsWithWholeTrack(leadWithoutSpace, spans, TRACK_RUN_TAIL) ||
+        isHeadVerbOrNothing(leadWithoutSpace) ||
+        endsWithWholeTrack(leadWithoutSpace, spans, TRACK_OWNER_TAIL) ||
         endsWithWholeTrack(leadWithoutSpace, spans, TRACK_KIND_TAIL)
     );
+}
+
+/** Whether the text is empty or one verb that sets a value, as the head's opening word ("set", "change", "make"). */
+function isHeadVerbOrNothing(text: string): boolean {
+    const word = text.trim();
+    return word === '' || (!/\s/u.test(word) && (isGenericDeviceIntent(word) || LEVEL_CARRIER_VERBS.includes(word)));
 }
 
 /**
@@ -114,13 +126,19 @@ function followsLevelNounOrTrackBeforeToOrAt(
     if (endsWithTrackLevelNoun(lead, spans)) {
         return true;
     }
-    const run = TRACK_RUN_TAIL.exec(lead);
-    if (run === null || !endsWithWholeTrack(lead, spans, TRACK_RUN_TAIL)) {
+    const isRun = endsWithWholeTrack(lead, spans, TRACK_RUN_TAIL);
+    const isKindRun = !isRun && endsWithWholeTrack(lead, spans, TRACK_KIND_TAIL);
+    const run = (isRun ? TRACK_RUN_TAIL : TRACK_KIND_TAIL).exec(lead);
+    if (run === null || (!isRun && !isKindRun)) {
         return false;
     }
-    const owner = lead.slice(0, run.index).trimEnd();
+    const owner = lead.slice(0, run.index).trimEnd().replace(TRAILING_ARTICLE, '');
     const [, holder] = OWNER_PREPOSITION_TAIL.exec(owner) ?? [];
-    return holder === undefined || endsWithTrackLevelNoun(holder, spans);
+    if (holder === undefined) {
+        // "set the Vocals track to 75%" names the track, not its fader: a track kind noun needs a level noun's holder.
+        return isRun;
+    }
+    return endsWithTrackLevelNoun(holder, spans);
 }
 
 /**
