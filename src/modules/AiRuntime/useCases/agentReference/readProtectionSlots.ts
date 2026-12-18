@@ -37,6 +37,14 @@ export const INSTRUCTION_VERB_WORDS: readonly string[] = [
     'export',
     'bounce',
     'render',
+    'change',
+    'undo',
+    'swap',
+    'return',
+    'restore',
+    'revert',
+    'reset',
+    'put',
 ];
 const INSTRUCTION_VERBS = String.raw`(?:${INSTRUCTION_VERB_WORDS.join('|')})`;
 
@@ -565,5 +573,6 @@ function readSlots(masked: string, names: readonly Range[] = []): Slot[] {
 export const protectionSlots = {
     read: readSlots,
     startRanges: readProtectionStartRanges,
+    opensInstruction,
     startsInstruction: (text: string) => instructionStartPattern.test(` ${text.trimStart()}`),
 } as const;

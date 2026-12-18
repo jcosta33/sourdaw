@@ -1,5 +1,5 @@
 import { protectionObjectForms } from './protectionObjectForms';
-import { INSTRUCTION_VERB_WORDS, PROTECTION_VERB, STAY_VERB, type Range } from './readProtectionSlots';
+import { INSTRUCTION_VERB_WORDS, PROTECTION_VERB, protectionSlots, STAY_VERB, type Range } from './readProtectionSlots';
 import { refinementProtectionForms } from './refinementProtectionForms';
 
 /**
@@ -19,6 +19,13 @@ const COPULA_BEFORE =
 /** A determiner right before the word makes it attributive ("a fixed limiter"), not a state. */
 const DETERMINER_BEFORE = /\b(?:a|an|the|this|that|these|those|some|its|their|every|each|any|no)\s+$/iu;
 
+/**
+ * A letter word right after a held word, whitespace only between, that modifies a noun: any word but a conjunction,
+ * a preposition or a closing courtesy ("a fixed limiter", never "keep these locked to the grid").
+ */
+const NOUN_AFTER =
+    /^\s+(?!(?:and|or|but|then|so|to|at|in|on|for|with|from|until|while|by|please|thanks|now|too|again)\b)\p{L}/iu;
+
 /** One action verb word in its plain, -s, -ed and -ing forms, a doubled final consonant included ("cutting"). */
 function verbForms(word: string): string {
     const stem = word.endsWith('e') ? word.slice(0, -1) : word;
@@ -26,17 +33,22 @@ function verbForms(word: string): string {
     return `${word}s?|${word}d|${stem}ed|${stem}ing|${word}${last}ed|${word}${last}ing`;
 }
 const ACTION_VERB = new RegExp(
-    String.raw`\b(?:${INSTRUCTION_VERB_WORDS.concat(['put', 'restore', 'revert', 'reset', 'play', 'save', 'use', 'print', 'loop', 'record', 'freeze']).map(verbForms).join('|')})\b`,
+    String.raw`\b(?:${INSTRUCTION_VERB_WORDS.concat(['have', 'play', 'save', 'use', 'print', 'loop', 'record', 'freeze']).map(verbForms).join('|')})\b`,
     'giu'
 );
 
 /**
- * Whether the text holds an action verb whose form is no control noun. A control noun ("setting", "pan", "send")
- * names what a protection keeps, and `trim` names a track's trim control as readily as it opens an instruction.
+ * Whether the text from `offset` on in `masked` holds an action verb that opens an instruction (a clause start, after
+ * a conjunction or after a comma), judged by the reader's own `opensInstruction`. A verb form that is a control noun
+ * ("setting", "pan", "send") names what a protection keeps, `trim` names a track's trim control as readily as it opens
+ * an instruction, and a verb inside a noun phrase ("the vocals I recorded", "the drum set") opens nothing.
  */
-function holdsActionVerb(text: string): boolean {
-    return Array.from(text.matchAll(ACTION_VERB)).some(
-        (match) => !protectionObjectForms.isControl(match[0].toLowerCase()) && !/^trim/iu.test(match[0])
+function holdsOpeningActionVerb(masked: string, offset: number, end: number): boolean {
+    return Array.from(masked.slice(offset, end).matchAll(ACTION_VERB)).some(
+        (match) =>
+            !protectionObjectForms.isControl(match[0].toLowerCase()) &&
+            !/^trim/iu.test(match[0]) &&
+            protectionSlots.opensInstruction(masked, offset + match.index)
     );
 }
 
@@ -55,17 +67,19 @@ function sentenceStart(masked: string, index: number): number {
 
 /**
  * Where the clause of a held word starts: its nearest protection or stay verb in the sentence. No such verb, an
- * action verb between that verb and the word (it belongs to that later instruction: "set the delay to fixed") or a
- * determiner right before the word (it is attributive: "a fixed limiter") leaves no clause.
+ * action verb between that verb and the word that opens an instruction (the word belongs to that later instruction:
+ * "set the delay to fixed") or a determiner right before a word that modifies a noun after it (it is attributive:
+ * "a fixed limiter", never "keep these locked") leaves no clause.
  */
-function findClauseStart(masked: string, wordStart: number): number | undefined {
+function findClauseStart(masked: string, wordStart: number, wordEnd: number): number | undefined {
     const from = sentenceStart(masked, wordStart);
     const verb = Array.from(masked.slice(from, wordStart).matchAll(VERB_OR_STAY)).at(-1);
-    if (verb === undefined || DETERMINER_BEFORE.test(masked.slice(0, wordStart))) {
+    if (verb === undefined) {
         return undefined;
     }
+    const attributive = DETERMINER_BEFORE.test(masked.slice(0, wordStart)) && NOUN_AFTER.test(masked.slice(wordEnd));
     const verbEnd = from + verb.index + verb[0].length;
-    return holdsActionVerb(masked.slice(verbEnd, wordStart)) ? undefined : from + verb.index;
+    return attributive || holdsOpeningActionVerb(masked, verbEnd, wordStart) ? undefined : from + verb.index;
 }
 
 /**
@@ -81,7 +95,7 @@ function readUnreadHeldClauses(prompt: string, masked: string, consumed: readonl
         if (consumed.some((range) => overlaps(range, word)) || COPULA_BEFORE.test(masked.slice(0, word.start))) {
             continue;
         }
-        const clauseStart = findClauseStart(masked, word.start);
+        const clauseStart = findClauseStart(masked, word.start, word.end);
         if (clauseStart !== undefined) {
             clauses.push(prompt.slice(clauseStart, word.end).trim());
         }

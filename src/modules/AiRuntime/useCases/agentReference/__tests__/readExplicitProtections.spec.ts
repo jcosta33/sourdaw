@@ -1704,6 +1704,66 @@ describe('readExplicitProtections', () => {
                 expect(read.unresolved).toEqual([]);
             }
         );
+
+        it.each([
+            'keep the vocals I just recorded as they were',
+            'keep the Vocals I recorded locked',
+            'keep the vocals I loaded frozen',
+            'keep the drum set locked',
+            'keep the guitar loop frozen',
+            'keep the loop locked',
+            'keep the final cut as it was',
+            'keep the new render safe',
+            'keep the Vocals record safe',
+            'keep vocals and the set of drums frozen',
+            'keep the drums and the track set locked',
+            'keep these locked',
+            'keep those frozen',
+            'keep that as it was',
+            'keep all of these locked',
+        ])('never drops the held word of "%s" silently', (prompt) => {
+            const read = readExplicitProtections(prompt, context);
+
+            expect(
+                read.unreadHeldClauses.length + read.protectedTrackIds.length + read.unresolved.length
+            ).toBeGreaterThan(0);
+        });
+
+        it.each([
+            'keep the vocals I just recorded as they were',
+            'keep the Vocals I recorded locked',
+            'keep the vocals I loaded frozen',
+            'keep the drum set locked',
+            'keep the guitar loop frozen',
+            'keep the loop locked',
+            'keep the final cut as it was',
+            'keep the new render safe',
+            'keep the Vocals record safe',
+            'keep these locked',
+            'keep those frozen',
+            'keep that as it was',
+            'keep all of these locked',
+        ])('refuses the held word of "%s" through unreadHeldClauses', (prompt) => {
+            const read = readExplicitProtections(prompt, context);
+
+            expect(read.unreadHeldClauses).toEqual([prompt]);
+        });
+
+        it.each([
+            'keep the energy and return the drums as they were',
+            'keep the energy and change the drums back to as it was',
+            'keep the vibe and undo the vocals edit, as they were',
+            'keep the vibe and swap the drums back as they were',
+            'keep the vocals clean and have the drums fixed',
+            'keep the energy and restore the drums as they were',
+            'keep the energy and put the drums back as they were',
+        ])('refuses nothing and protects nothing in the instruction "%s"', (prompt) => {
+            const read = readExplicitProtections(prompt, context);
+
+            expect(read.unreadHeldClauses).toEqual([]);
+            expect(read.unresolved).toEqual([]);
+            expect(read.protectedTrackIds).toEqual([]);
+        });
     });
 });
 
