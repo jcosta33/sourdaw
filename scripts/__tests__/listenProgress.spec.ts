@@ -18,8 +18,13 @@ function freshRecord(): RunRecord {
     });
 }
 
-function readRunJson(runDir: string): RunRecord {
-    return JSON.parse(readFileSync(join(runDir, 'run.json'), 'utf8')) as RunRecord;
+/** The steps array of the run.json on disk, checked to be an array and left untyped for the assertions. */
+function readRunSteps(runDir: string): unknown[] {
+    const parsed: unknown = JSON.parse(readFileSync(join(runDir, 'run.json'), 'utf8'));
+    if (typeof parsed !== 'object' || parsed === null || !('steps' in parsed) || !Array.isArray(parsed.steps)) {
+        throw new Error('run.json has no steps array');
+    }
+    return parsed.steps;
 }
 
 describe('run progress', () => {
@@ -38,16 +43,16 @@ describe('run progress', () => {
     it('prints the start and writes run.json while a step is still running', async () => {
         const record = freshRecord();
         const progress = createRunProgress(runDir, record, (line) => printed.push(line));
-        const observed: { printed: string[]; onDisk: RunRecord | null } = { printed: [], onDisk: null };
+        const observed: { printed: string[]; steps: unknown[] } = { printed: [], steps: [] };
 
         await recordStep(record, progress, 'capture', 'capture "mix-a" (export)', () => {
             observed.printed = [...printed];
-            observed.onDisk = readRunJson(runDir);
+            observed.steps = readRunSteps(runDir);
             return Promise.resolve({ ok: true });
         });
 
         expect(observed.printed).toEqual([expect.stringMatching(/progress-probe step 0 start: capture "mix-a"/u)]);
-        expect(observed.onDisk?.steps).toEqual([
+        expect(observed.steps).toEqual([
             expect.objectContaining({ index: 0, kind: 'capture', finishedAt: null, error: null }),
         ]);
     });
@@ -62,9 +67,9 @@ describe('run progress', () => {
             expect.stringMatching(/step 0 start: loopOff$/u),
             expect.stringMatching(/step 0 ok after \d+\.\d s: loopOff$/u),
         ]);
-        const [step] = readRunJson(runDir).steps;
-        expect(step?.finishedAt).toEqual(expect.any(String));
-        expect(step?.detail).toEqual({ loopEnabled: false });
+        expect(readRunSteps(runDir)).toEqual([
+            expect.objectContaining({ finishedAt: expect.any(String), detail: { loopEnabled: false } }),
+        ]);
     });
 
     it('records and prints a failing step, then rethrows its error', async () => {
@@ -76,9 +81,9 @@ describe('run progress', () => {
         ).rejects.toThrow('ruler missing');
 
         expect(printed[1]).toMatch(/step 0 FAILED after \d+\.\d s: seek bar 73: ruler missing$/u);
-        expect(readRunJson(runDir).steps[0]).toEqual(
-            expect.objectContaining({ error: 'ruler missing', finishedAt: expect.any(String) })
-        );
+        expect(readRunSteps(runDir)).toEqual([
+            expect.objectContaining({ error: 'ruler missing', finishedAt: expect.any(String) }),
+        ]);
     });
 
     it('records a step whose body throws before returning a promise', async () => {
@@ -91,7 +96,7 @@ describe('run progress', () => {
             })
         ).rejects.toThrow('no transport');
 
-        expect(readRunJson(runDir).steps[0]?.error).toBe('no transport');
+        expect(readRunSteps(runDir)).toEqual([expect.objectContaining({ error: 'no transport' })]);
     });
 
     it('appends every line to progress.log by default, which a guarded run can be read from', async () => {
