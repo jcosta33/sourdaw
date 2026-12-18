@@ -318,6 +318,21 @@ function describeDb(db: number): string {
 const MAX_REFUSAL_FRACTION_DIGITS = 3;
 
 /**
+ * A bound at the fewest decimals (1 to 3) that still read as its value at three decimals, so a
+ * whole-tenth bound reads "6.0" and a bound such as 6.0206 reads "6.021" rather than a figure
+ * the control admits.
+ */
+function describeBoundDb(bound: number): string {
+    const target = Number(bound.toFixed(MAX_REFUSAL_FRACTION_DIGITS));
+    for (let digits = 1; digits < MAX_REFUSAL_FRACTION_DIGITS; digits++) {
+        if (Number(bound.toFixed(digits)) === target) {
+            return `${bound.toFixed(digits)} dB`;
+        }
+    }
+    return `${bound.toFixed(MAX_REFUSAL_FRACTION_DIGITS)} dB`;
+}
+
+/**
  * A refused value and the bound it crossed, at the fewest decimals (1 to 3)
  * that keep their text different, so a level just past a bound never reads as
  * equal to it. `null` when even three decimals cannot tell them apart.
@@ -336,7 +351,7 @@ function describeDistinctDb(db: number, bound: number): { value: string; bound: 
 function describeFloorRefusal(db: number, floorDb: number): string {
     const distinct = describeDistinctDb(db, floorDb);
     if (distinct === null) {
-        return `A level just below this control's floor of ${describeDb(floorDb)}.`;
+        return `A level just below this control's floor of ${describeBoundDb(floorDb)}.`;
     }
     return `${distinct.value} is below this control's floor of ${distinct.bound}.`;
 }
@@ -344,7 +359,7 @@ function describeFloorRefusal(db: number, floorDb: number): string {
 function describeCeilingRefusal(db: number, ceilingDb: number): string {
     const distinct = describeDistinctDb(db, ceilingDb);
     if (distinct === null) {
-        return `A level just above this control's ceiling of ${describeDb(ceilingDb)}.`;
+        return `A level just above this control's ceiling of ${describeBoundDb(ceilingDb)}.`;
     }
     return `${distinct.value} is above this control's ceiling of ${distinct.bound}.`;
 }

@@ -8,6 +8,7 @@ import {
     FADER_MAX_GAIN,
     clampFaderGain,
     CLIP_GAIN_LAW,
+    CLIP_MAX_GAIN,
     dbToGain,
     describeLinearCeilingRefusal,
     faderPositionToValue,
@@ -25,6 +26,8 @@ import {
     TRACK_FADER_LAW,
     sendPositionToLevel,
     toStereoPan,
+    VCA_LEVEL_LAW,
+    VCA_MAX_GAIN,
 } from '../audioLevelLaw';
 
 describe('dbToGain', () => {
@@ -309,6 +312,12 @@ describe('refusal reason keeps the value and the bound distinct', () => {
             reason: "A level just above this control's ceiling of 0.0 dB.",
         },
         {
+            name: 'a clip gain indistinguishable from its ceiling names the ceiling at the precision that represents it',
+            argument: { absoluteDb: 6.0207 },
+            law: CLIP_GAIN_LAW,
+            reason: "A level just above this control's ceiling of 6.021 dB.",
+        },
+        {
             name: 'a fader indistinguishable from the floor names it as just below',
             argument: { absoluteDb: -60.0003 },
             law: TRACK_FADER_LAW,
@@ -357,6 +366,29 @@ describe('describeLinearCeilingRefusal', () => {
         expect(linear).toBeGreaterThan(FADER_MAX_GAIN);
         expect(describeLinearCeilingRefusal(linear, TRACK_FADER_LAW)).toBe(reason);
     });
+
+    it.each([
+        {
+            name: 'one ulp above the clip maximum',
+            linear: nextUp(CLIP_MAX_GAIN),
+            law: CLIP_GAIN_LAW,
+            maxGain: CLIP_MAX_GAIN,
+        },
+        {
+            name: 'one ulp above the VCA maximum',
+            linear: nextUp(VCA_MAX_GAIN),
+            law: VCA_LEVEL_LAW,
+            maxGain: VCA_MAX_GAIN,
+        },
+    ])(
+        'names a ceiling that is not a whole tenth at the precision that represents it for $name',
+        ({ linear, law, maxGain }) => {
+            expect(linear).toBeGreaterThan(maxGain);
+            expect(describeLinearCeilingRefusal(linear, law)).toBe(
+                "A level just above this control's ceiling of 6.021 dB."
+            );
+        }
+    );
 });
 
 describe('relative level identity', () => {
