@@ -377,8 +377,6 @@ const MODAL_CONTRACTION = words([...FORBIDDING_WORDS.map((modal) => `${modal}n t
 /** "doesn't get louder" asks for a bound; "doesn't sound brighter" describes the sound as it is. */
 export const DOES_NOT = String.raw`(?:${words([`does ${NOT}`])}|${words(['doesn t'], CONTRACTION)})`;
 const DOES_NEGATION = String.raw`${DOES_NOT}(?!\s+${LINKING_VERB}\b)`;
-/** A plural subject's "don't" asks for a bound as "doesn't" does, through no linking or appearing verb. */
-const DO_NEGATION = String.raw`${DO_NOT}${STRESSED}(?!\s+(?:${LINKING_VERB}|${APPEARING_VERB})\b)`;
 /**
  * The head of a purpose clause, after "so" or "so that": there "doesn't sound louder" asks for a bound
  * ("add some warmth so it doesn't sound louder") rather than describing the sound as it is.
@@ -425,11 +423,10 @@ export const FORBIDDING_NEGATION = String.raw`(?:${FORBIDDING_NOT}${STRESSED}|${
  */
 export const MODAL_VERB_NEGATION = String.raw`(?:${FORBIDDING_NEGATION}|${ABILITY_NEGATION}${STRESSED})`;
 /**
- * A modal negation states a clause, and so do "doesn't get", a plural subject's "don't get" and a
- * subject's "never"; a plain copula negation ("isn't", "aren't", "wasn't") describes the sound as it is,
- * so it is none.
+ * A modal negation states a clause, and so do "doesn't get" and a subject's "never"; a plain copula
+ * negation ("isn't", "aren't", "wasn't") describes the sound as it is, so it is none.
  */
-export const MODAL_NEGATION = String.raw`(?:${MODAL_VERB_NEGATION}|${DOES_NEGATION}|${DO_NEGATION}|${SUBJECT_NEVER})`;
+export const MODAL_NEGATION = String.raw`(?:${MODAL_VERB_NEGATION}|${DOES_NEGATION}|${SUBJECT_NEVER})`;
 /** A copula's own negation, which describes the sound as it is: "the vocal isn't louder". */
 const COPULA_NEGATION = String.raw`(?:${words([`${IS} ${NOT}`, `are ${NOT}`])}|${words(['isn t', 'aren t'], CONTRACTION)})${STRESSED}`;
 /**

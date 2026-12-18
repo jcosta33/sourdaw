@@ -5302,73 +5302,46 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ],
     ])('reads "%s"', readsAs);
 
-    // a plural subject's "don't" bounds its subject, never the mix
+    // one lone unmeasured move restated on its own object is no list
     it.each<ReadingRow>([
+        ["the drums mustn't get punchier and the drums mustn't get punchier", [], []],
+        ["the drums mustn't get punchier, the drums mustn't get punchier, the drums mustn't get punchier", [], []],
         [
-            "so the drums don't get louder or even wider",
+            "the vocal mustn't get punchier and the drums mustn't get punchier",
+            [],
+            [unread("the vocal mustn't get punchier and the drums mustn't get punchier", unmeasured('punchier'))],
+        ],
+        [
+            "don't make the vocal punchier, nor the drums",
+            [],
+            [unread("don't make the vocal punchier, nor the drums", unmeasured('punchier'))],
+        ],
+        [
+            "the drums mustn't get punchier and the drums mustn't get harsher",
+            [],
+            [unread("the drums mustn't get punchier and the drums mustn't get harsher", punchierHarsher)],
+        ],
+        [
+            "don't make the drums punchier, the bass punchier",
+            [],
+            [unread("don't make the drums punchier, the bass punchier", unmeasured('punchier'))],
+        ],
+        [
+            'keep the vocal from getting harsher and the drums from getting punchier',
+            [],
             [
-                measured('loudness-not-raised-v1', "the drums don't get louder or even wider", onTracks('drums')),
-                measured('stereo-width-not-widened-v1', "the drums don't get louder or even wider", onTracks('drums')),
+                unread(
+                    'keep the vocal from getting harsher and the drums from getting punchier',
+                    'No measurement the application takes shows that “harsher” and “punchier” holds.'
+                ),
             ],
-            [],
         ],
-        [
-            "the drums don't get louder or even brighter",
-            [
-                measured('loudness-not-raised-v1', "the drums don't get louder or even brighter", onTracks('drums')),
-                measured('brightness-not-raised-v1', "the drums don't get louder or even brighter", onTracks('drums')),
-            ],
-            [],
-        ],
-        [
-            "so the drums don't get punchier, harsher or louder",
-            [measured('loudness-not-raised-v1', "the drums don't get punchier, harsher or louder", onTracks('drums'))],
-            [unread("the drums don't get punchier, harsher or louder", punchierHarsher)],
-        ],
-        [
-            "the drums don't get wider",
-            [measured('stereo-width-not-widened-v1', "the drums don't get wider", onTracks('drums'))],
-            [],
-        ],
-        [
-            "the vocal mustn't get louder but the drums don't get wider",
-            [
-                measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal')),
-                measured('stereo-width-not-widened-v1', "the drums don't get wider", onTracks('drums')),
-            ],
-            [],
-        ],
-        [
-            "the vocal mustn't get louder. the drums don't get louder",
-            [
-                measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal')),
-                measured('loudness-not-raised-v1', "the drums don't get louder", onTracks('drums')),
-            ],
-            [],
-        ],
-        [
-            "make the vocal punchier so the drums don't get louder",
-            [measured('loudness-not-raised-v1', "the drums don't get louder", onTracks('drums'))],
-            [],
-        ],
-        [
-            "add warmth so the drums don't get louder or the vocal louder",
-            [
-                measured('loudness-not-raised-v1', "the drums don't get louder or the vocal louder", onTracks('drums')),
-                measured('loudness-not-raised-v1', "the drums don't get louder or the vocal louder", onTracks('vocal')),
-            ],
-            [],
-        ],
-        [
-            "the drums don't really get louder",
-            [measured('loudness-not-raised-v1', "the drums don't really get louder", onTracks('drums'))],
-            [],
-        ],
-        // "they" is no object member, so it names no single track: the clause stays main's mix bound
-        ["they don't get louder", [measured('loudness-not-raised-v1', "don't get louder", MIX)], []],
+    ])('reads "%s"', readsAs);
+
+    // a plain "don't" through a linking or appearing verb describes the sound
+    it.each<ReadingRow>([
         ["the drums don't matter", [], []],
         ["you don't have to keep the mix from getting wider", [], []],
-        // a plain plural "don't" through a linking or appearing verb describes the sound
         ["the drums don't sound louder", [], [unread("the drums don't sound louder", NET_REASON)]],
         ["the drums don't seem louder", [], [unread("the drums don't seem louder", NET_REASON)]],
         [
@@ -5992,7 +5965,7 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ],
         [
             "add warmth so the vocal can't get any punchier and the drums don't get louder",
-            [measured('loudness-not-raised-v1', "the drums don't get louder", onTracks('drums'))],
+            [measured('loudness-not-raised-v1', "don't get louder", MIX)],
             [],
         ],
     ])('reads "%s"', readsAs);

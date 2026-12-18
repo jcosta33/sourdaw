@@ -311,12 +311,11 @@ const HOLD_PATTERNS: readonly HoldPattern[] = [
         String.raw`\b${WANT_NEGATION}\s+${WANTING_VERB}\s+(?!${ANY}\b)${OBJECT_LIST}\s+${PASSIVE_MOVE}${MOVE_CLAUSE_END}`,
         DIRECTION_CONTINUATIONS
     ),
-    // "add some warmth so it doesn't sound louder": a purpose's "doesn't", or a plural subject's "don't"
-    // ("so the drums don't get louder"), bounds, even through a linking verb.
+    // "add some warmth so it doesn't sound louder": a purpose's "doesn't" bounds, even through a linking verb.
     // It stands before the modal reading, which opens on the same span when no linking verb follows, so a
     // purpose's chain keeps its linking verbs, which a modal's does not
     holdPattern(
-        String.raw`${PURPOSE_HEAD}${OBJECT_LIST}\s+(?:${DOES_NOT}|${DO_NOT})${STRESSED}\s+${SUBJECT_DIRECTION_CLAUSE}`,
+        String.raw`${PURPOSE_HEAD}${OBJECT_LIST}\s+${DOES_NOT}${STRESSED}\s+${SUBJECT_DIRECTION_CLAUSE}`,
         PURPOSE_LED_CONTINUATIONS
     ),
     // "the mix must not get louder", "the vocal shouldn't be louder", "the drums should never get wider"
@@ -594,7 +593,8 @@ function nextContinuation(continuations: readonly RegExp[], end: number, masked:
  * vocal harsher"): any "-er" word counts as unmeasured, and an unsupported goal blocks Confirm, so
  * recording a lone one would block ordinary edits. A clause that lists them records once, quoting the
  * clause through its end: more than one unmeasured term, a later part or object ("punchier, nor the
- * vocal"), or a measured move beside the unmeasured one ("punchier or louder").
+ * vocal"), or a measured move beside the unmeasured one ("punchier or louder"). One term restated on the
+ * same object ("the drums mustn't get punchier and the drums mustn't get punchier") is still one lone move.
  */
 function readUnmeasuredMembers(
     matches: readonly RegExpExecArray[],
@@ -602,17 +602,26 @@ function readUnmeasuredMembers(
     masked: string
 ): SkippedMembers | null {
     const terms: string[] = [];
+    // A part's term is keyed by its object, so one term restated on one object is one member; a trailing
+    // member names an object of its own that no part carries, so each is a member of its own.
+    const members = new Set<string>();
     let end = 0;
     for (const [index, match] of matches.entries()) {
         const part = parts[index];
         if (part !== undefined) {
             terms.push(...part.unmeasured);
+            for (const term of part.unmeasured) {
+                members.add(`${part.object ?? ''}\u0000${term}`);
+            }
         }
         end = match.index + match[0].length;
         const following = matches[index + 1]?.index ?? skipUnmeasuredMembers(masked, end);
-        terms.push(...readUnmeasuredTerms(masked.slice(end, following)));
+        for (const term of readUnmeasuredTerms(masked.slice(end, following))) {
+            terms.push(term);
+            members.add(`trailing\u0000${members.size}\u0000${term}`);
+        }
     }
-    const listsMoreThanOne = terms.length > 1;
+    const listsMoreThanOne = members.size > 1;
     const statesMeasuredMove = parts.some((part) => part.unmeasured.length === 0 || part.constraintIds.length > 0);
     if (terms.length === 0 || !(listsMoreThanOne || statesMeasuredMove)) {
         return null;
