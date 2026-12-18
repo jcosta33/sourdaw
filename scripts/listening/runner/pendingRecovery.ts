@@ -122,7 +122,7 @@ export function recoverPendingRestore(
     }
     if (state.kind === 'unreadable') {
         throw new HarnessError(
-            `${path} exists but is not a valid pending-restore record; inspect and remove it by hand.`
+            `${path} exists but is not a valid pending-restore record. Reset the default output to the real device by hand, then remove the record.`
         );
     }
     const { pending } = state;

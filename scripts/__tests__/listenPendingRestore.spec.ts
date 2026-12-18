@@ -8,6 +8,7 @@ import { switchToCapture } from '../listening/runner/deviceSession.ts';
 import { HarnessError } from '../listening/runner/harnessError.ts';
 import { recoverPendingRestore, survivingMembers } from '../listening/runner/pendingRecovery.ts';
 import {
+    clearAfterRestore,
     LIVE_CAPTURE_RESTORE,
     readPendingRestore,
     writePendingRestore,
@@ -80,6 +81,25 @@ describe('the pending-restore record and the next run recovering from it (#8651)
 
             writeFileSync(recordPath(), 'not json');
             expect(readPendingRestore(recordPath()).kind).toBe('unreadable');
+        });
+
+        it('reads a record that restores to BlackHole as unreadable', () => {
+            writeFileSync(recordPath(), JSON.stringify({ ...PENDING, restoreTo: 'BlackHole 2ch' }));
+
+            expect(readPendingRestore(recordPath()).kind).toBe('unreadable');
+        });
+
+        it('keeps the record unless a restore read back ok, and clears it then', () => {
+            const settle = (held: boolean, ok: boolean): boolean => {
+                writePendingRestore(recordPath(), PENDING);
+                clearAfterRestore(recordPath(), { held, restore: { ok } }, () => undefined);
+                return existsSync(recordPath());
+            };
+
+            expect(settle(true, true)).toBe(true);
+            expect(settle(false, false)).toBe(true);
+            expect(settle(true, false)).toBe(true);
+            expect(settle(false, true)).toBe(false);
         });
 
         it('refuses the real record path under Vitest', () => {
@@ -233,7 +253,9 @@ describe('the pending-restore record and the next run recovering from it (#8651)
             writeFileSync(recordPath(), 'garbage');
             const { deps, restores } = host();
 
-            expect(() => recoverPendingRestore(recordPath(), deps)).toThrow(/not a valid pending-restore record/u);
+            expect(() => recoverPendingRestore(recordPath(), deps)).toThrow(
+                /not a valid pending-restore record. Reset the default output to the real device by hand, then remove the record/u
+            );
             expect(restores).toEqual([]);
         });
     });

@@ -22,7 +22,7 @@ type Runner = {
     stderr: () => string;
 };
 
-function startRunner(directory: string, mode: 'slow' | 'fast'): Promise<Runner> {
+function startRunner(directory: string, mode: 'slow' | 'fast' | 'unconfirmed'): Promise<Runner> {
     const child = spawn(
         process.execPath,
         ['--no-warnings', '--import', import.meta.resolve('tsx'), FIXTURE, directory, mode],
@@ -129,5 +129,22 @@ describe('a live run killed the way the resource guard kills it (#8651)', () => 
             deviceRestore: { ok: true, readBack: 'Built-in Speakers' },
             appTree: { confirmed: true },
         });
+    });
+
+    it('keeps the output on BlackHole and the record when the app tree is not confirmed gone', async () => {
+        const runner = await startRunner(state.directory, 'unconfirmed');
+        state.running = runner.child;
+
+        runner.child.kill('SIGTERM');
+        const exit = await runner.exited;
+
+        expect(exit).toEqual({ code: 2, signal: null });
+        expect(readOutput()).toBe('BlackHole 2ch');
+        expect(readPendingRestore(recordFile())).toMatchObject({
+            kind: 'pending',
+            pending: { runnerPid: runner.pid, restoreTo: 'Built-in Speakers' },
+        });
+        const written: unknown = JSON.parse(readFileSync(join(state.directory, 'run.json'), 'utf8'));
+        expect(written).toMatchObject({ exitCode: 2, outputHeld: true, appTree: { confirmed: false } });
     });
 });

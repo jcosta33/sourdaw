@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 
 import { isRecord } from '../dsp';
 
+import { BLACKHOLE_DEVICE } from './audioDevices';
 import { describeError } from './harnessError';
 import { refuseUnderTest } from './hostInterlock';
 import { LIVE_CAPTURE_LOCK } from './lockFile';
@@ -44,6 +45,8 @@ function isPendingRestore(value: unknown): value is PendingRestore {
         typeof value.runDir === 'string' &&
         typeof value.restoreTo === 'string' &&
         value.restoreTo !== '' &&
+        // BlackHole is never a restore target: restoring to it would keep the host silent for good.
+        value.restoreTo !== BLACKHOLE_DEVICE &&
         typeof value.appMarker === 'string' &&
         value.appMarker !== '' &&
         (value.appPid === null || positive(value.appPid))

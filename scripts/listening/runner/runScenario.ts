@@ -10,7 +10,7 @@ import { parseScenario } from '../scenario';
 import { analyzeCaptures } from './analysisStage';
 import { stopLaunchedApp, type TreeStop } from './appProcessTree';
 import { openTemplateFixture } from './appStartup';
-import { BLACKHOLE_DEVICE, snapshotDevices, type DeviceSnapshot } from './audioDevices';
+import { BLACKHOLE_DEVICE, snapshotDevices } from './audioDevices';
 import { collectBuildInputs, laneRoot, type BuildInput } from './buildInputs';
 import {
     installEmergencyHandlers,
@@ -21,10 +21,10 @@ import {
 } from './deviceSession';
 import { recordEmergency } from './emergencyRecord';
 import { describeError, HarnessError } from './harnessError';
+import { prepareHost } from './hostPreparation';
 import { appMainScript, createRuntimeScope, launchApp, quitApp, type AppSession } from './launchApp';
 import { acquireLock, LIVE_CAPTURE_LOCK, type HeldLock } from './lockFile';
 import { watchOutput, type OutputWatch } from './outputGuard';
-import { recoverPendingRestore } from './pendingRecovery';
 import { clearAfterRestore, LIVE_CAPTURE_RESTORE, writePendingRestore, type PendingRestore } from './pendingRestore';
 import {
     diffSnapshots,
@@ -233,21 +233,6 @@ function verifyRealLocations(
     } catch (error) {
         registry.error = describeError(error);
     }
-}
-
-/**
- * Runs with the lock held. Recovery comes first and the snapshot after it: a killed run
- * leaves the output on BlackHole, and a snapshot taken before the recovery would take
- * BlackHole as this run's restore target. A refusal throws, so the output stays untouched.
- */
-function prepareHost(record: RunRecord): DeviceSnapshot {
-    record.recoveredRestore = recoverPendingRestore(LIVE_CAPTURE_RESTORE);
-    if (record.recoveredRestore !== null) {
-        console.error(`Previous run's pending restore: ${record.recoveredRestore.message}.`);
-    }
-    const snapshot = snapshotDevices();
-    record.devices.before = snapshot;
-    return snapshot;
 }
 
 function startSession(lane: string, runDir: string, scenario: Scenario, record: RunRecord, lock: HeldLock): Session {

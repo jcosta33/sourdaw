@@ -15,15 +15,15 @@ import type { PendingRestore } from '../../listening/runner/pendingRestore.ts';
  * while, and the pending-restore record lives beside them. Nothing touches a real device,
  * the real lock or the real record path.
  *
- * argv: <directory> <slow|fast>
+ * argv: <directory> <slow|fast|unconfirmed> (unconfirmed: the tree stop reports a survivor)
  */
 const SNAPSHOT_OUTPUT = 'Built-in Speakers';
 const BLACKHOLE = 'BlackHole 2ch';
 const SLOW_TREE_STOP_MS = 2000;
 
 const [directory, mode] = process.argv.slice(2);
-if (directory === undefined || (mode !== 'slow' && mode !== 'fast')) {
-    throw new Error('usage: listeningEmergencyRunner.ts <directory> <slow|fast>');
+if (directory === undefined || (mode !== 'slow' && mode !== 'fast' && mode !== 'unconfirmed')) {
+    throw new Error('usage: listeningEmergencyRunner.ts <directory> <slow|fast|unconfirmed>');
 }
 const outputFile = join(directory, 'output.txt');
 const recordPath = join(directory, 'restore.json');
@@ -70,6 +70,9 @@ installEmergencyHandlers(
         stopTree: (root): TreeStop => {
             if (mode === 'slow') {
                 blockFor(SLOW_TREE_STOP_MS);
+            }
+            if (mode === 'unconfirmed') {
+                return { root, members: [root], survivors: [4243], confirmed: false, error: null };
             }
             return { root, members: [root], survivors: [], confirmed: true, error: null };
         },
