@@ -5569,6 +5569,8 @@ describe('bounding measured members after unmeasured ones and reading restated p
 
     // one lone unmeasured move restated on its own object is no list
     it.each<ReadingRow>([
+        // a lone unmeasured move records nothing (#7950)
+        ["don't make the drums punchier", [], []],
         ["the drums mustn't get punchier and the drums mustn't get punchier", [], []],
         ["the drums mustn't get punchier, the drums mustn't get punchier, the drums mustn't get punchier", [], []],
         ["so that the drums mustn't get punchier and the drums mustn't get punchier", [], []],
