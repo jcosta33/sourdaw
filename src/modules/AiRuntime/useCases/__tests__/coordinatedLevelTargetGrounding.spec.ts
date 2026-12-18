@@ -762,6 +762,71 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             });
         });
 
+        describe('a percent continuation after a closed absolute head', () => {
+            const band = createTrack({ id: 'track-band', name: 'Band' });
+            const projectWithBand: ProjectContext = { ...projectContext, tracks: [...projectContext.tracks, band] };
+
+            it('keeps the whole name of a head track that ends in "and"', () => {
+                const result = bridge(
+                    [gainCall(band.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
+                    'set the volume to 75% on Band, 60% on Drums',
+                    projectWithBand
+                );
+
+                expect(result.rejections).toEqual([]);
+                expect(result.actions).toEqual([
+                    gainAction(band.id, { gain: 0.75 }),
+                    gainAction(drums.id, { gain: 0.6 }),
+                ]);
+            });
+
+            it.each([
+                'please set Vocals volume to 75%, Drums to 60%',
+                'please set the volume to 75% on Vocals, 60% on Drums',
+                'set Vocals volume at 75%, Drums at 60%',
+                'set the volume at 75% on Vocals, 60% on Drums',
+            ])('grounds each track its own figure for the absolute head "%s"', (prompt) => {
+                const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })], prompt);
+
+                expect(result.rejections).toEqual([]);
+                expect(result.actions).toEqual([
+                    gainAction(vocals.id, { gain: 0.75 }),
+                    gainAction(drums.id, { gain: 0.6 }),
+                ]);
+            });
+
+            it('refuses a continuation after the relative head "turn Vocals up to 75%"', () => {
+                const result = bridge(
+                    [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
+                    'turn Vocals up to 75%, Drums to 60%'
+                );
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+            });
+
+            // The head vocabulary is the words a level request's intent resolves for a track fader today;
+            // each entry is pinned, in both shapes, so deleting one fails here.
+            it.each([
+                'set Vocals volume to 75%, Drums to 60%',
+                'set Vocals gain to 75%, Drums to 60%',
+                'make Vocals volume to 75%, Drums to 60%',
+                'make Vocals gain to 75%, Drums to 60%',
+                'set the volume to 75% on Vocals, 60% on Drums',
+                'set the gain to 75% on Vocals, 60% on Drums',
+                'make the volume to 75% on Vocals, 60% on Drums',
+                'make the gain to 75% on Vocals, 60% on Drums',
+            ])('reads "%s" as an absolute head', (prompt) => {
+                const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })], prompt);
+
+                expect(result.rejections).toEqual([]);
+                expect(result.actions).toEqual([
+                    gainAction(vocals.id, { gain: 0.75 }),
+                    gainAction(drums.id, { gain: 0.6 }),
+                ]);
+            });
+        });
+
         // The figure-first decibel head "-6 dB on Vocals" is not yet a level clause (#7462), so this
         // list grounds nothing, in either pairing: no level is bound to the wrong track.
         it.each([

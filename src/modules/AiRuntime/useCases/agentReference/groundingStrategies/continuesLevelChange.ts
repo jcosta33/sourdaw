@@ -46,7 +46,7 @@ function isPercentLevelContinuationClause(
 /** The head clause of a scope: its text before the first continuation clause, less the separator before it. */
 function readHeadClause(scope: ActionPromptScope): { masked: string; text: string } {
     const headEnd = scope.continuationStarts?.[0] ?? scope.masked.length;
-    const trailingSeparator = /[\s,;]*(?:and\s*)?$/iu;
+    const trailingSeparator = /[\s,;]*(?:\band\s*)?$/iu;
     return {
         masked: scope.masked.slice(0, headEnd).replace(trailingSeparator, ''),
         text: scope.text.slice(0, headEnd).replace(trailingSeparator, ''),
@@ -61,7 +61,7 @@ function readHeadClause(scope: ActionPromptScope): { masked: string; text: strin
  */
 function statesAbsolutePercentLevel(scope: ActionPromptScope, percent: string, context: ProjectContext): boolean {
     const head = readHeadClause(scope);
-    const verb = `(?:${ABSOLUTE_LEVEL_HEAD_VERBS.join('|')})`;
+    const verb = `(?:please\\s+)?(?:${ABSOLUTE_LEVEL_HEAD_VERBS.join('|')})`;
     const noun = `(?:${ABSOLUTE_LEVEL_HEAD_NOUNS.join('|')})`;
     const article = String.raw`(?:the\s+)?`;
     const reference = `(${PROJECT_REFERENCE_MASK_GLYPH}+)`;
