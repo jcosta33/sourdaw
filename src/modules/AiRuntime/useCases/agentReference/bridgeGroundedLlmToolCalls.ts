@@ -1206,7 +1206,10 @@ function continuesActionFaderLevel(input: {
         continuesLevelChange(
             clause,
             input.decibelLevelForms,
-            input.skippedSincePreviousScope ? undefined : input.previousScope,
+            {
+                percentScope: input.skippedSincePreviousScope ? undefined : input.previousScope,
+                previousScope: input.previousScope,
+            },
             context
         ) &&
         !namesLevelOutsideActionFader(actionName, clause, context) &&
@@ -1867,7 +1870,7 @@ function resolveActionPromptScope({
             continue;
         }
         popQualifiedLevelScope(matchingScopes, { actionName, catalog, clause, context, continuesScope, ranges });
-        popScopeBeforeUnreadClause(matchingScopes, { clause, continuesScope });
+        popScopeBeforeUnreadClause(matchingScopes, { clause, continuesScope, opensOtherAction: false });
         const directionalIntentPhrase =
             groundingRules.directionalIntent &&
             isExplicitDirectionalCommandClause(clause.text, groundingRules.directionalIntent, controlTargetReferences)

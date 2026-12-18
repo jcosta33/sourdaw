@@ -241,16 +241,18 @@ function headStatesFigureFirstPercent(scope: ActionPromptScope): boolean {
  * Whether the clause continues the level change before it in decibels or in percent onto another track.
  * A percent continuation reads only the scope directly before it, so the caller passes no
  * `percentScope` when a skipped clause between them levelled another fader. A decibel continuation does
- * not merge into a figure-first percent head, which leaves the clause unread so the list is withdrawn.
+ * not merge into a figure-first percent head, which leaves the clause unread so the list is withdrawn;
+ * that check reads `previousScope`, the scope the clause would merge into, skipped clause or not.
  */
 export function continuesLevelChange(
     clause: PromptClause,
     decibelLevelForms: readonly ('absolute-decibel' | 'relative-decibel')[],
-    percentScope: ActionPromptScope | undefined,
+    scopes: { percentScope: ActionPromptScope | undefined; previousScope: ActionPromptScope | undefined },
     context: ProjectContext
 ): boolean {
+    const { percentScope, previousScope } = scopes;
     const continuesInDecibels =
         isLevelContinuationClause(clause.masked, decibelLevelForms) &&
-        (percentScope === undefined || !headStatesFigureFirstPercent(percentScope));
+        (previousScope === undefined || !headStatesFigureFirstPercent(previousScope));
     return continuesInDecibels || isPercentLevelContinuationClause(clause, percentScope, context);
 }
