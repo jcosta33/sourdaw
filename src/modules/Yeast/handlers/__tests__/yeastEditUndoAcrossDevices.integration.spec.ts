@@ -2,6 +2,7 @@ import { change, from, type Doc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import {
     configureAutomergeStoragePort,
@@ -10,11 +11,12 @@ import {
     runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { createTrack } from '#/modules/Arrangement/useCases';
-import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores';
+import { createTrack, setArrangementEventBus } from '#/modules/Arrangement/useCases';
+import { clearHandlerRegistry, macroStore, undoHistoryStore } from '#/modules/Command/stores';
 import {
     executeAppAction,
     executeAppActionBatch,
+    executeUserAppAction,
     redo,
     registerProductionCommandHandlers,
     undo,
@@ -34,6 +36,12 @@ import {
 } from '../../stores/yeastStore';
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
+
+// Restoring a track re-arms its input monitoring through a project-access port this fixture does not register.
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    rearmCommittedTrackInputMonitoring: vi.fn(async () => undefined),
+}));
 
 vi.mock('../../engine/yeastRuntime', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../engine/yeastRuntime')>()),
@@ -161,6 +169,11 @@ function setParamOn(deviceId: string, paramId: string, value: number): AppAction
 
 function setParamOnB(paramId: string, value: number): AppAction {
     return setParamOn(DEVICE_B, paramId, value);
+}
+
+/** An edit naming no device, as a macro recorded before edits named their device replays it. */
+function unnamedParamAction(value: number): AppAction {
+    return { type: 'setYeastProcessorParam', payload: { processorId: PROCESSOR_ID, paramId: 'rate_denom', value } };
 }
 
 function removeArpeggiatorOnB(removed: YeastProcessor): AppAction {
@@ -557,6 +570,116 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
 
         expect(undone.headConsumed).toBe(true);
         expect(rateOnB()).toBe(INITIAL_RATE);
+        expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
+    });
+
+    it('refuses an undo of a rack edit while its track is removed through removeTrack, then undoes it on the restored device only', async () => {
+        await seedSharedIdRacksThenActivateA();
+        await executeAppAction(setParamOnB('rate_denom', EDITED_RATE));
+        flushAutomergeStorageWrites();
+        const tracksBefore = structuredClone(trackStore.value?.tracks);
+        // Removing a track tears down its engine strip and announces it; neither is the subject here.
+        fillAudioEngineToken();
+        setArrangementEventBus({ emit: async () => {} });
+        await executeAppAction({ type: 'removeTrack', payload: { trackId: TRACK_B } });
+        flushAutomergeStorageWrites();
+        expect(trackStore.value?.tracks.map((track) => track.id)).toEqual([TRACK_A]);
+        const fullPast = undoHistoryStore.value?.past ?? [];
+        const editEntry = fullPast.at(-2);
+        if (fullPast.length < 2 || editEntry?.kind !== 'action' || editEntry.action.type !== 'setYeastProcessorParam') {
+            throw new Error('Expected the rack edit under the track removal on the undo stack');
+        }
+        // The removal is the newer entry, so a real undo reaches it first. Setting it aside makes the rack
+        // edit the head, as it is after a peer removes the track.
+        undoHistoryStore.set({ past: [editEntry], future: [] });
+        const rackABefore = structuredClone(readYeastRack(DEVICE_A));
+        vi.mocked(notifyUser).mockClear();
+
+        const refused = await undo();
+        flushAutomergeStorageWrites();
+
+        // Rack A holds the same processor id, so a fallback to the active rack would pass the inverse's guard.
+        expect(refused.headConsumed).toBe(false);
+        expect(undoHistoryStore.value?.past.at(-1)?.id).toBe(editEntry.id);
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('Cannot undo'), 'warning');
+        expect(rateOnB()).toBe(EDITED_RATE);
+        expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
+
+        undoHistoryStore.set({ past: fullPast, future: [] });
+        await undo();
+        flushAutomergeStorageWrites();
+        expect(trackStore.value?.tracks).toEqual(tracksBefore);
+
+        const undone = await undo();
+        flushAutomergeStorageWrites();
+
+        expect(undone.headConsumed).toBe(true);
+        expect(rateOnB()).toBe(INITIAL_RATE);
+        expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
+    });
+
+    it('refuses a fresh processor edit naming no device in a project with two Yeast devices', async () => {
+        await seedRackBThenActivateA();
+        // Rack A is active and holds the processor, so a fallback to the active rack would apply the edit there.
+        await addArpeggiator();
+        flushAutomergeStorageWrites();
+        const rackABefore = structuredClone(readYeastRack(DEVICE_A));
+        const rackBBefore = structuredClone(readYeastRack(DEVICE_B));
+        const history = structuredClone(undoHistoryStore.value);
+
+        await expect(executeAppAction(unnamedParamAction(EDITED_RATE))).rejects.toThrow(
+            'Action conflicts with current project state: setYeastProcessorParam'
+        );
+        flushAutomergeStorageWrites();
+
+        expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
+        expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
+        expect(undoHistoryStore.value).toEqual(history);
+    });
+
+    it('plays a macro holding an unnamed Yeast edit in a project with two Yeast devices', async () => {
+        await seedRackBThenActivateA();
+        await addArpeggiator();
+        flushAutomergeStorageWrites();
+        macroStore.set({
+            macros: [
+                {
+                    id: 'unnamed-yeast-macro',
+                    name: 'Unnamed Yeast edit',
+                    createdAt: 0,
+                    actions: [setParamOn(DEVICE_A, 'rate_denom', 12), unnamedParamAction(EDITED_RATE)],
+                },
+            ],
+            recording: false,
+            currentRecording: [],
+        });
+        const rackBBefore = structuredClone(readYeastRack(DEVICE_B));
+        vi.mocked(notifyUser).mockClear();
+
+        await executeUserAppAction({ type: 'playMacro', payload: { macroId: 'unnamed-yeast-macro' } });
+        flushAutomergeStorageWrites();
+
+        // Playback stops at the refused step: the named step before it has landed, the unnamed one writes no rack,
+        // and the person is told through the generic refusal notice.
+        expect(rateOn(DEVICE_A)).toBe(12);
+        expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('Play macro was refused'), 'warning');
+    });
+
+    it('refuses a legacy inverse naming no device while rack B is the active device', async () => {
+        await seedRackBThenActivateA();
+        await executeAppAction(setParamOnB('rate_denom', EDITED_RATE));
+        flushAutomergeStorageWrites();
+        const legacyEntryId = replaceHistoryWithLegacyEntry(
+            legacyParamAction(INITIAL_RATE, EDITED_RATE),
+            legacyParamAction(EDITED_RATE, INITIAL_RATE)
+        );
+        setActiveYeastDevice(DEVICE_B);
+        const rackABefore = structuredClone(readYeastRack(DEVICE_A));
+
+        await expectLegacyUndoRefused(legacyEntryId);
+
+        expect(rateOnB()).toBe(EDITED_RATE);
         expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
     });
 
