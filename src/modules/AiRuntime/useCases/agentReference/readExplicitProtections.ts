@@ -358,6 +358,28 @@ function statesNonTrackReference(reading: SlotReading, range: Range): boolean {
     return reading.nonTrackReferences.some((reference) => reference.start >= range.start && reference.end <= range.end);
 }
 
+/**
+ * Whether a named member that protected nothing leaves its held closer unread, even beside a marker. The one name an
+ * instruction verb right before the member takes ("lower Vocals 3 dB") is that instruction's object, not a protection
+ * member; a member naming several tracks ("Drums while Vocals") is no such object.
+ */
+function leavesHeldCloserUnread(input: {
+    masked: string;
+    range: Range;
+    parsed: ReturnType<typeof parseSlotMember>;
+    references: readonly NamedRange[];
+    readNothing: boolean;
+}): boolean {
+    const { masked, range, parsed, references, readNothing } = input;
+    if (!readNothing || !parsed.tokens.some(isBoundToken)) {
+        return false;
+    }
+    const namedCount = references.filter((ref) => ref.start >= range.start && ref.end <= range.end).length;
+    const isInstructionObject =
+        namedCount === 1 && heldCloserConsumption.followsInstructionVerb(masked, range.start, range.end);
+    return !isInstructionObject;
+}
+
 function readSlotMembers(input: {
     prompt: string;
     blanked: string;
@@ -405,14 +427,13 @@ function readSlotMembers(input: {
         if (reading.lastMemberRead) {
             reading.strippedClosers.push(range.stripped);
         }
-        // A named member that changed nothing ("the loud Vocals") leaves a held closer unread, even beside a marker.
-        // The one name an instruction verb right before the member takes ("lower Vocals 3 dB") is that instruction's
-        // object, not a protection member. A member naming several tracks ("Drums while Vocals") is no such object.
-        const namedCount = references.filter((ref) => ref.start >= range.start && ref.end <= range.end).length;
-        const isInstructionObject =
-            namedCount === 1 && heldCloserConsumption.followsInstructionVerb(masked, range.start, range.end);
-        reading.namedMemberUnread ||=
-            (!readSomething || parked) && parsed.tokens.some(isBoundToken) && !isInstructionObject;
+        reading.namedMemberUnread ||= leavesHeldCloserUnread({
+            masked,
+            range,
+            parsed,
+            references,
+            readNothing: !readSomething || parked,
+        });
     }
     if (slot.memberSeparators.length > 0 && state.pendingControls.length > 0) {
         reading.complete = false;
