@@ -2175,6 +2175,40 @@ describe('readExplicitProtections', () => {
                 expect(read.unresolved).toEqual([]);
             });
 
+            // An article keeps the held word attributive only where it opens the first noun phrase after the verb, or
+            // `with`, `using` or `without` stands right before it. Any other stretch before the article holds a member
+            // (a pronoun, a selection phrase, an unresolved word, a name) that reads nothing, so the word refuses.
+            it.each([
+                ['keep this track at the fixed level', keysSelected, ['keep this track at the fixed']],
+                ['keep it in a locked state', keysSelected, ['keep it in a locked']],
+                ['keep the selected track the locked way', keysSelected, ['keep the selected track the locked']],
+                ['keep it at the fixed level and raise Bass', keysSelected, ['keep it at the fixed']],
+                ['keep Keys and Ghost at the fixed level', context, ['keep Keys and Ghost at the fixed']],
+                ['keep Keys and Ghost the safe way tonight', context, ['keep Keys and Ghost the safe']],
+                [
+                    'keep Keys and the overall level the locked way',
+                    context,
+                    ['keep Keys and the overall level the locked'],
+                ],
+                ['keep Keys and these at the fixed level', context, ['keep Keys and these at the fixed']],
+                ['keep Keys and it at the fixed level', context, ['keep Keys and it at the fixed']],
+                [
+                    'keep Keys and the first track at the fixed level',
+                    context,
+                    ['keep Keys and the first track at the fixed'],
+                ],
+                ['keep Keys at the fixed level', context, ['keep Keys at the fixed']],
+                ['keep Keys the locked way', context, ['keep Keys the locked']],
+            ])(
+                'refuses the held word after a stretch that opens no noun phrase in "%s"',
+                (prompt, project, clauses) => {
+                    const read = readExplicitProtections(prompt, project);
+
+                    expect(read.protectedTrackIds).toEqual([]);
+                    expect(read.unreadHeldClauses).toEqual(clauses);
+                }
+            );
+
             // A member that reads nothing but holds a content word (a quantifier, pronoun, category or description,
             // not only a name) beside a member that reads leaves the held closer unread, as it does in last position.
             it.each([

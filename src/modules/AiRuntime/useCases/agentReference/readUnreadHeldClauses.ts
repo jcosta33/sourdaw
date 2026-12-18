@@ -211,8 +211,8 @@ function sentenceStart(masked: string, index: number): number {
  * word is attributive the same way when `with`, `using` or `without` stands right before it and a noun follows
  * ("keep the kick punchy with fixed attack"); a word right after an object ("keep the drums locked during the chorus")
  * has neither and still reads as a state. `word` is the held word widened over a hyphen compound, which follows the
- * same rule. Where the stretch from the verb names a project object, only an article or possessive (or a bare lead)
- * right before the word keeps it attributive (`leavesNamedObjectUnread`). The noun after it is read from the original prompt, since masking blanks a project name ("a phase-locked
+ * same rule. An article or possessive right before the word keeps it attributive only where it opens the first noun
+ * phrase after the verb or follows a lead (`leavesNamedObjectUnread`). The noun after it is read from the original prompt, since masking blanks a project name ("a phase-locked
  * Chorus") and a name is as much a noun as any other word.
  */
 function findClauseStart(prompt: string, masked: string, word: Range): number | undefined {
@@ -236,16 +236,24 @@ function findClauseStart(prompt: string, masked: string, word: Range): number | 
 }
 
 /**
- * Whether an attributive-looking held word would silence a protection that names an object. When the stretch from the
- * protection verb to the word names a project object, only an article or possessive right before the word ("a fixed
- * limiter", "its locked state") or a bare `with`, `using` or `without` ("keep the kick punchy with fixed attack") keeps
- * it attributive; a quantifier or demonstrative ("each", "these", "any") or any other determiner leaves it unread, so
- * the held word refuses instead of being exempted by a trailing word such as "tonight". A stretch naming no object
- * leaves the exemption as it was.
+ * Whether an attributive-looking held word would silence a protection. An article or possessive right before the word
+ * keeps it attributive only where it opens the first noun phrase after the verb (only whitespace between them: "keep
+ * a locked state") or where `with`, `using` or `without` stands right before it ("keep the vocals loud with a fixed
+ * limiter"). Any other stretch before that article holds a member (a pronoun, a selection phrase, an unresolved
+ * word or a name) that reads nothing, so the word refuses ("keep it at the fixed level", "keep Keys at the fixed
+ * level"); that stretch is judged by its text, never by whether it names an object. With no article, a bare `with`,
+ * `using` or `without` keeps the word attributive, and a quantifier or demonstrative ("each", "these", "any") or
+ * any other determiner leaves it unread once the stretch names a project object, so the held word refuses instead
+ * of being exempted by a trailing word such as "tonight".
  */
 function leavesNamedObjectUnread(masked: string, verbEnd: number, wordStart: number): boolean {
     const before = masked.slice(0, wordStart);
-    return namesObject(masked, verbEnd, wordStart) && !ARTICLE_BEFORE.test(before) && !LEAD_BEFORE.test(before);
+    const article = ARTICLE_BEFORE.exec(before);
+    if (article === null) {
+        return namesObject(masked, verbEnd, wordStart) && !LEAD_BEFORE.test(before);
+    }
+    const opensFirstNounPhrase = article.index >= verbEnd && before.slice(verbEnd, article.index).trim() === '';
+    return !opensFirstNounPhrase && !LEAD_BEFORE.test(before.slice(0, article.index));
 }
 
 /** The nearest protection or stay verb before a held word in its sentence. */
