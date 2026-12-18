@@ -2308,6 +2308,36 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             ]);
         });
 
+        // A level written without a unit beside a track after a percent head is still a stated level, so a
+        // clause with no action of its own that states one withdraws the list. Reading only a percent or a
+        // decibel figure there let "set Vocals volume to 75%, Bass 60" ground Vocals alone and drop Bass.
+        it.each([
+            ['set Vocals volume to 75%, Bass 60', [vocals, bass]],
+            ['set Vocals volume to 75%, Bass to 60', [vocals, bass]],
+            ['set the volume to 75% on Vocals, 60% on Drums, Bass 50', [vocals, drums, bass]],
+            ['set the volume to 75% on Vocals, 60 on Bass', [vocals, bass]],
+            ['set Vocals volume to 75% and Drums to 60%, Bass at 50', [vocals, drums, bass]],
+            ['set Vocals volume to 75%, Drums 60%, Bass 50', [vocals, drums, bass]],
+        ])('refuses every call set, complete or partial, for "%s"', (prompt, tracks) => {
+            const values: Record<string, number> = { [vocals.id]: 0.75, [drums.id]: 0.6, [bass.id]: 0.5 };
+            const callsFor = (subset: ProjectTrack[]) =>
+                subset.map((track) => gainCall(track.id, { gain: values[track.id] ?? 0 }));
+            const callSets = [
+                tracks,
+                ...tracks.map((omitted) => tracks.filter((track) => track !== omitted)),
+                tracks.slice(0, 1),
+            ];
+
+            for (const callSet of callSets) {
+                expect(bridge(callsFor(callSet), prompt).actions).toEqual([]);
+            }
+            const compiled = bridgeCompiledGainList(prompt, tracks, projectContext, (track) => ({
+                gain: values[track.id] ?? 0,
+            }));
+
+            expect(compiled.actions).toEqual([]);
+        });
+
         // A skipped clause (a send or master level that opens no scope) between a figure-first percent head and
         // a decibel continuation does not let the continuation merge into that head either.
         it('refuses every pairing when a skipped master level separates the head from the continuation', () => {

@@ -107,7 +107,7 @@ function namesTrack(clause: PromptClause, tracks: readonly { id: string; name: s
  */
 function statesOwnerlessOrTrackFigure(clause: PromptClause, tracks: readonly { id: string; name: string }[]): boolean {
     return (
-        statesLevelFigure(clause.masked) &&
+        statesFigure(clause.masked) &&
         (namesTrack(clause, tracks) || !clause.masked.includes(PROJECT_REFERENCE_MASK_GLYPH))
     );
 }
@@ -274,5 +274,5 @@ function withdrawsList(input: {
     if (input.continuesScope) {
         return !isStrictCourtesyClause(input.clause.masked);
     }
-    return statesLevelFigure(input.clause.masked);
+    return statesFigure(input.clause.masked);
 }
