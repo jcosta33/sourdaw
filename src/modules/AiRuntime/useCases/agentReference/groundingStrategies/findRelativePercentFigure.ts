@@ -4,6 +4,8 @@ import {
     ARTICLES,
     LANDING_COPULAS,
     LANDING_HEDGE_PHRASES,
+    LOUDER_SUFFIXES,
+    QUIETER_SUFFIXES,
     type PromptNumber,
 } from './levelFigureWords';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
@@ -37,6 +39,34 @@ function isPanFigure(maskedScope: string, number: PromptNumber, unitEnd: number)
 /** Only punctuation and spacing may separate a masked reference from the figure. */
 const PROJECT_REFERENCE_BOUNDARY_PATTERN = new RegExp(`${PROJECT_REFERENCE_MASK_GLYPH}[\\p{P}\\s]*$`, 'u');
 
+const MASK_RUN_PATTERN = new RegExp(`${PROJECT_REFERENCE_MASK_GLYPH}+`, 'gu');
+
+/** Stands in for a masked reference: never a connector, hedge or copula. */
+const REFERENCE_WORD = 'zzreference';
+
+/** The first word right after the unit, with whitespace before it and no punctuation between. */
+const FOLLOWING_WORD_PATTERN = /^\s+([\p{L}]+)/u;
+
+/** "60% more or less" is an idiom for "about 60%", not a comparative. */
+const MORE_OR_LESS_PATTERN = /^\s+or\s+(?:less|more)\b/iu;
+
+const COMPARATIVE_SUFFIXES: ReadonlySet<string> = new Set([...QUIETER_SUFFIXES, ...LOUDER_SUFFIXES]);
+
+/**
+ * Whether a quieter or louder word follows the unit directly ("5% quieter"). That states a
+ * change whatever precedes the figure, so it wins over any landing.
+ */
+function isFollowedByComparative(maskedScope: string, unitEnd: number): boolean {
+    const rest = maskedScope.slice(unitEnd);
+    const match = FOLLOWING_WORD_PATTERN.exec(rest);
+    const word = match?.[1]?.toLowerCase() ?? '';
+    if (!COMPARATIVE_SUFFIXES.has(word)) {
+        return false;
+    }
+    const afterWord = rest.slice((match?.[0] ?? '').length);
+    return !((word === 'more' || word === 'less') && MORE_OR_LESS_PATTERN.test(afterWord));
+}
+
 const HEDGE_WORD_SEQUENCES: readonly (readonly string[])[] = LANDING_HEDGE_PHRASES.map((phrase) =>
     phrase.split(' ')
 ).toSorted((left, right) => right.length - left.length);
@@ -59,7 +89,8 @@ function landsAfterHedge(maskedScope: string, number: PromptNumber): boolean {
     if (PROJECT_REFERENCE_BOUNDARY_PATTERN.test(precedingText)) {
         return false;
     }
-    const words = normalizePromptText(precedingText).split(' ');
+    // A masked reference ends the walk: its own "to" is not the figure's landing.
+    const words = normalizePromptText(precedingText.replaceAll(MASK_RUN_PATTERN, ` ${REFERENCE_WORD} `)).split(' ');
     let dropped = true;
     while (dropped) {
         dropped = false;
@@ -83,14 +114,19 @@ function landsAfterHedge(maskedScope: string, number: PromptNumber): boolean {
  * The first percent figure the scope states as a change ("by 5%", "down 5%", "5% quieter"),
  * or `null` when it states none. A pan figure sharing the scope is not a level and never
  * counts, and a landing reached across hedge words or a copula ("to about 60%", "so it is
- * 60%") is a level, not a change.
+ * 60%") is a level, not a change. A quieter or louder word right after the unit ("5% quieter")
+ * states a change whatever precedes the figure, so it wins over any landing.
  */
 export function findRelativePercentFigure(maskedScope: string): PromptNumber | null {
     for (const number of findPromptNumbers(maskedScope)) {
         const unitEnd = getPercentUnitEnd(maskedScope, number);
+        if (unitEnd === null || isPanFigure(maskedScope, number, unitEnd)) {
+            continue;
+        }
+        if (isFollowedByComparative(maskedScope, unitEnd)) {
+            return number;
+        }
         if (
-            unitEnd !== null &&
-            !isPanFigure(maskedScope, number, unitEnd) &&
             !landsAfterHedge(maskedScope, number) &&
             readFigureChange(maskedScope, number, unitEnd).reading === 'change'
         ) {

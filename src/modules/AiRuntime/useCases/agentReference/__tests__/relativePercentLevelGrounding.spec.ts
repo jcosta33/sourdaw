@@ -105,6 +105,10 @@ describe('a relative percent level request', () => {
         ['lower Vocals by about 5%', 'track-vocals', 0.05, '5%'],
         ['turn Vocals down about 5%', 'track-vocals', 0.05, '5%'],
         ['lower Vocals about 5%', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals so it is 5% quieter', 'track-vocals', 0.05, '5%'],
+        ["lower Vocals so it's 5% quieter", 'track-vocals', 0.05, '5%'],
+        ['lower Vocals to about 5% quieter', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals to 5% quieter', 'track-vocals', 0.05, '5%'],
     ])('refuses "%s" grounded as the absolute level the figure names', (prompt, trackId, gain, raw) => {
         const result = bridge(setTrackGain(trackId, gain), prompt);
 
@@ -199,6 +203,8 @@ describe('an absolute percent level request', () => {
         ['lower Vocals so it is 60%', 'track-vocals', 0.6],
         ['lower Vocals to no more than 60%', 'track-vocals', 0.6],
         ['raise Pad to a full 100%', 'track-pad', 1],
+        ['set Vocals volume to 60% more or less', 'track-vocals', 0.6],
+        ['set Vocals volume to 60%, more or less', 'track-vocals', 0.6],
     ])('grounds "%s" as the level it lands at across a hedge (%s)', (prompt, trackId, gain) => {
         const result = bridge(setTrackGain(trackId, gain), prompt);
 
