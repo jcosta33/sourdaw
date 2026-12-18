@@ -1880,6 +1880,14 @@
             "run": "pnpm test:run src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts"
           },
           {
+            "name": "Edit and undo property walks",
+            "timeout-minutes": 10,
+            "env": {
+              "SOURDAW_PROPERTY_WALKS": "1"
+            },
+            "run": "pnpm test:run src/app/__tests__/editUndoPropertyWalk.integration.spec.ts"
+          },
+          {
             "name": "Release proof",
             "run": "pnpm test:run scripts/__tests__/releaseProof.spec.ts"
           },
