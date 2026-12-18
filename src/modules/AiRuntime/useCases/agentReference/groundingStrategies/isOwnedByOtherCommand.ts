@@ -161,13 +161,15 @@ function withoutFigureMarks(segment: string): string {
 
 /**
  * Whether another command owns the whole segment: it resolves to a command other than a chord add, the
- * batch holds a call of that command, the segment holds no quotation, and every word after the opening words
- * belongs to the closed argument vocabulary. Any other word may carry a chord, so it leaves the segment
- * unowned. Beside a chord, another command's segment holds no quotation and no naming phrase ("named",
- * "called", "titled" are not in the vocabulary): quoted or named words are free text that may carry a chord
- * request, and refusing a command that names what it creates is a kept over-refusal. A percent sign is the unit of a figure ("50%") and a slash directly between two digits joins the
- * figures of a time signature ("3/4"); the token reader judges each figure, so both are taken out before the
- * mark check here and nowhere else.
+ * batch holds a call of that command, the segment holds no masked quotation (quote marks around blanks, which
+ * is free text the masking hid), and every word after the opening words belongs to the closed argument
+ * vocabulary. Any other word may carry a chord, so it leaves the segment unowned. A quotation that holds only
+ * project names stays unblanked and is admitted, since each name sits in a name slot (`mute "Drums"`). Beside
+ * a chord, another command's segment also holds no naming phrase ("named", "called", "titled" are not in the
+ * vocabulary): named words are free text that may carry a chord request, and refusing a command that names
+ * what it creates is a kept over-refusal. A percent sign is the unit of a figure ("50%") and a slash directly
+ * between two digits joins the figures of a time signature ("3/4"); the token reader judges each figure, so
+ * both are taken out before the mark check here and nowhere else.
  */
 export function isOwnedByOtherCommand(segment: string, plannedActionNames: readonly string[]): boolean {
     const opening = readPlannedCommandOpening(segment, plannedActionNames);

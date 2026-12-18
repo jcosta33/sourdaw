@@ -2431,8 +2431,21 @@ describe('round 21: a quotation after a naming word is a label only for a comman
     });
 });
 
-describe('round 22: another command beside a chord holds no quotation and no naming phrase', () => {
+describe('round 22: another command beside a chord holds no free-text quotation and no naming phrase', () => {
     const cAtZero = { beat: 0, root: 0, quality: 'major' };
+
+    it('R22-4 control: a quotation of a project name alone in a name slot stays owned', () => {
+        const result = ground(
+            [call(cAtZero), { name: 'muteTrack', arguments: { trackId: 'track-drums', muted: true } }],
+            'Add a C major chord at beat 0 and mute track "Drums"',
+            { ...fourFour, tracks: [{ ...lead, id: 'track-drums', name: 'Drums' }] }
+        );
+
+        expect({
+            added: result.actions.map((action) => action.type),
+            reasons: result.rejections.map((rejection) => rejection.reason),
+        }).toEqual({ added: expect.arrayContaining(['addChordEvent', 'muteTrack']), reasons: [] });
+    });
 
     function observeChord(calls: readonly PlannedCall[], prompt: string) {
         const result = ground([call(cAtZero), ...calls], prompt, fourFour);
@@ -2490,6 +2503,13 @@ describe('round 24: a quote inside a project name pairs differently once the nam
 
     it('R24-1 refuses a chord whose quotation opens inside a project name', () => {
         expect(observeChord('Add a C major chord at beat 4 ‘80s Pads F major at beat 8’', '‘80s Pads')).toMatchObject(
+            refusedAsOutside
+        );
+    });
+
+    it('R24-3 refuses a chord whose quotation only pairs once the name holding an apostrophe is masked', () => {
+        // Raw pairing closes the quote at the name's apostrophe, before the chord; masked pairing runs to the end.
+        expect(observeChord("please 'please it's add a C major chord at beat 4 please'", "it's")).toMatchObject(
             refusedAsOutside
         );
     });
