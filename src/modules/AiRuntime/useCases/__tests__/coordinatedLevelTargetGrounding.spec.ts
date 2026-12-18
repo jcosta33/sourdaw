@@ -1732,6 +1732,85 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             expect(result.rejections.map(({ index }) => index)).toEqual([0, 1]);
         });
 
+        // A joiner that splits no clause ("-", "/", "plus", "&", "as well as", brackets) leaves one scope with
+        // two figures. A compiled list is then held to the slots of those figures, so a swapped value or an
+        // omitted track refuses instead of either figure satisfying either track.
+        const compiledGains = (values: Record<string, number>) => (track: ProjectTrack) => ({
+            gain: values[track.id] ?? 0,
+        });
+        const unsplitJoiners = ['-', '/', 'plus', '+', '&', 'as well as', 'with', 'while'];
+
+        it.each(unsplitJoiners)('refuses the compiled swap beside the joiner "%s"', (joiner) => {
+            const result = bridgeCompiledGainList(
+                `set the volume to 75% on Vocals ${joiner} 60% on Drums`,
+                [vocals, drums],
+                projectContext,
+                compiledGains({ [vocals.id]: 0.6, [drums.id]: 0.75 })
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections.map(({ index }) => index)).toEqual([0, 1]);
+        });
+
+        it('refuses the compiled swap beside a bracketed second level', () => {
+            const result = bridgeCompiledGainList(
+                'set the volume to 75% on Vocals (60% on Drums)',
+                [vocals, drums],
+                projectContext,
+                compiledGains({ [vocals.id]: 0.6, [drums.id]: 0.75 })
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections.map(({ index }) => index)).toEqual([0, 1]);
+        });
+
+        it.each([
+            ...unsplitJoiners.map((joiner) => `set Vocals volume to 75% ${joiner} Drums to 60%`),
+            'set Vocals volume to 75% (Drums 60%)',
+            'set Vocals volume to 75% (and Drums to 60%)',
+            'set Vocals volume 75% Drums volume 60%',
+        ])('refuses the compiled list that omits Drums in "%s"', (prompt) => {
+            const result = bridgeCompiledGainList(
+                prompt,
+                [vocals],
+                projectContext,
+                compiledGains({ [vocals.id]: 0.75 })
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections.map(({ index }) => index)).toEqual([0]);
+        });
+
+        it.each(unsplitJoiners)('records the correct compiled pair beside the joiner "%s"', (joiner) => {
+            const result = bridgeCompiledGainList(
+                `set the volume to 75% on Vocals ${joiner} 60% on Drums`,
+                [vocals, drums],
+                projectContext,
+                compiledGains({ [vocals.id]: 0.75, [drums.id]: 0.6 })
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections.map(({ reason }) => reason)).toEqual([
+                'Provider value gain does not match the user request',
+                'Provider value gain does not match the user request',
+            ]);
+        });
+
+        // The no-merge cases of issue #8599 are observed here, not fixed: each states two levels, so the
+        // compiled list is held to its slots.
+        it.each([
+            ['set Vocals volume to 75%, Drums 60% louder', { [vocals.id]: 0.75, [drums.id]: 0.75 }, 2],
+            ['set the volume to 75% on Vocals, 60% more on Drums', { [drums.id]: 0.75 }, 1],
+            ['set the volume to 75% on Vocals and Drums, 60% on Bass', { [bass.id]: 0.75 }, 1],
+            ['lower the volume 5% on Vocals, 60% on Drums', { [drums.id]: 0.05 }, 1],
+        ])('refuses the #8599 prompt "%s"', (prompt, values, refused) => {
+            const tracks = [vocals, drums, bass].filter((track) => track.id in values);
+            const result = bridgeCompiledGainList(prompt, tracks, projectContext, compiledGains(values));
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toHaveLength(refused);
+        });
+
         it('refuses the list beside a qualified gain clause', () => {
             const result = bridge(
                 [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
