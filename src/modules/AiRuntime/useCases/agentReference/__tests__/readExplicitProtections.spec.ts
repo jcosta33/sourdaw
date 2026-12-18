@@ -2300,6 +2300,86 @@ describe('readExplicitProtections', () => {
 
                 expect(read.protectedTrackIds.toSorted()).toEqual([drums.id, keys.id, vocals.id].toSorted());
             });
+
+            // The skipped stretch withholds the held closer when it holds any content word outside a clause an earlier
+            // slot read, and it reaches back across every blank piece a cut left before the `then`. Refusing an
+            // instruction word in a skipped stretch is the accepted fail-safe.
+            it.each([
+                ['this track then Bass stay locked', drumsSelected, 'stay locked'],
+                ['the selected track then Bass stays locked', drumsSelected, 'stays locked'],
+                ['this track together with Bass stay locked', drumsSelected, 'stay locked'],
+                ['the first track then Bass stay locked', context, 'stay locked'],
+                ['track 2 then Bass stay locked', context, 'stay locked'],
+                ['the first track together with Bass stay locked', context, 'stay locked'],
+                ['Keys but then Bass stay locked', context, 'stay locked'],
+                ['Keys, so then Bass stay locked', context, 'stay locked'],
+                ['Keys because then Bass stay locked', context, 'stay locked'],
+                ['Keys then then Bass stay locked', context, 'stay locked'],
+                ['Keys then, then Bass stay locked', context, 'stay locked'],
+                ['Drums then Keys but then Bass stay locked', context, 'stay locked'],
+                ['Keys and Drums, but then Bass stay locked', context, 'stay locked'],
+                ['Drums, but then Keys, Bass stay locked', context, 'stay locked'],
+            ])('refuses "%s" whose skipped stretch holds an unread word', (prompt, project, clause) => {
+                const read = readExplicitProtections(prompt, project);
+
+                expect(read.unreadHeldClauses).toEqual([clause]);
+                expect(read.unresolved).toEqual([]);
+            });
+
+            it.each([
+                ['keep Drums locked then Bass stays locked', [drums.id, bass.id]],
+                ['keep Drums alone then make Keys and Bass stay locked', [drums.id, keys.id, bass.id]],
+                ['lower Vocals 3 dB and Bass stays locked', [bass.id]],
+            ])('keeps protecting "%s" beside the skipped-stretch rule', (prompt, protectedIds) => {
+                const read = readExplicitProtections(prompt, context);
+
+                expect(read.protectedTrackIds.toSorted()).toEqual(protectedIds.toSorted());
+                expect(read.unreadHeldClauses).toEqual([]);
+            });
+
+            it.each([
+                ['raise it with Bass staying locked', drumsSelected, 'staying locked', []],
+                ['add reverb then Bass stays locked', context, 'stays locked', [bass.id]],
+            ])('refuses "%s", whose instruction text is a skipped stretch', (prompt, project, clause, protectedIds) => {
+                const read = readExplicitProtections(prompt, project);
+
+                expect(read.unreadHeldClauses).toEqual([clause]);
+                expect(read.protectedTrackIds).toEqual(protectedIds);
+                expect(read.unresolved).toEqual([]);
+            });
+
+            // Known hole: the unclosed "keep Keys" read a member, so its clause is exempt from the stretch, yet no closer
+            // protects it. The Keys protection is dropped silently, as before the skipped-stretch reading.
+            it('leaves "keep Keys, so then Bass stay locked" protecting Bass alone', () => {
+                const read = readExplicitProtections('keep Keys, so then Bass stay locked', context);
+
+                expect(read.protectedTrackIds).toEqual([bass.id]);
+                expect(read.unreadHeldClauses).toEqual([]);
+            });
+
+            it('protects Keys and Bass in "turn Drums down. Keep Keys then Bass stay locked"', () => {
+                const read = readExplicitProtections('turn Drums down. Keep Keys then Bass stay locked', context);
+
+                expect(read.protectedTrackIds.toSorted()).toEqual([bass.id, keys.id].toSorted());
+                expect(read.unreadHeldClauses).toEqual([]);
+            });
+
+            it('keeps protecting both families of "keep the drums locked then the vocals stay locked"', () => {
+                const read = readExplicitProtections('keep the drums locked then the vocals stay locked', context);
+
+                expect(read.protectedTrackIds).toEqual([drums.id, vocals.id]);
+                expect(read.unreadHeldClauses).toEqual([]);
+            });
+
+            it.each([
+                ['Keys then Bass stay unchanged', [bass.id]],
+                ['Keys with Bass stay unchanged', [bass.id]],
+            ])('leaves the non-held "%s" as it was read', (prompt, protectedIds) => {
+                const read = readExplicitProtections(prompt, context);
+
+                expect(read.protectedTrackIds).toEqual(protectedIds);
+                expect(read.unreadHeldClauses).toEqual([]);
+            });
         });
     });
 });

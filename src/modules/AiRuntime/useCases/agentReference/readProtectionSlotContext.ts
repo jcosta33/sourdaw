@@ -31,13 +31,26 @@ function readsOtherwise(masked: string, pieces: readonly PieceLike[], index: num
     );
 }
 
-/** Whether the piece at `index` holds nothing, and an ellipsis ends the text right before it. */
-function isBlankAfterEllipsis(masked: string, pieces: readonly Span[], index: number): boolean {
+/** A piece that holds nothing but spaces and commas: another cut ("but", "so", a second `then`) left it behind. */
+const BLANK_PIECE = /^[\s,]*$/u;
+/** The marks that end a sentence; a full stop counts too unless it is the last dot of an ellipsis. */
+const HARD_MARK = /[;:\n!?]/u;
+
+/** Whether the cut text between two pieces ends a sentence: a hard mark, or a full stop that is no ellipsis. */
+function endsSentenceBetween(masked: string, from: number, to: number): boolean {
+    const gap = masked.slice(from, to);
+    return HARD_MARK.test(gap) || (gap.includes('.') && !ELLIPSIS_END.test(masked.slice(0, to)));
+}
+
+/** Whether the piece at `index` holds nothing and no hard boundary separates it from the piece before it. */
+function isBlankJoinedToPrevious(masked: string, pieces: readonly Span[], index: number): boolean {
     const piece = pieces[index];
+    const before = pieces[index - 1];
     return (
         piece !== undefined &&
-        masked.slice(piece.start, piece.end).trim() === '' &&
-        ELLIPSIS_END.test(masked.slice(0, piece.start))
+        before !== undefined &&
+        BLANK_PIECE.test(masked.slice(piece.start, piece.end)) &&
+        !endsSentenceBetween(masked, before.end, piece.start)
     );
 }
 
@@ -45,8 +58,9 @@ function isBlankAfterEllipsis(masked: string, pieces: readonly Span[], index: nu
  * The stretch a `then` cut ends, when `event` is that cut: from the start of the piece before it to that piece's end.
  * The slot reader starts the piece after the cut at the text behind it, so a name in this stretch is left out of the
  * subject list. Only the word itself (with an optional `and` or comma) may stand between the two, so a hard boundary
- * (`;`, a full stop) that separates them leaves no stretch. An ellipsis cuts a blank piece before the `then` and
- * ends no sentence for this reading, so the stretch reaches back past it.
+ * (`;`, a full stop) that separates them leaves no stretch. Another cut right before the `then` ("but then", "so
+ * then", "then, then", an ellipsis) leaves a blank piece, so the stretch reaches back across every such blank piece,
+ * whatever cut produced it, but never past a hard boundary. An ellipsis ends no sentence for this reading.
  */
 function afterThenCut(
     masked: string,
@@ -59,7 +73,7 @@ function afterThenCut(
         return null;
     }
     let start = previous.start;
-    for (let index = pieces.length - 1; index > 0 && isBlankAfterEllipsis(masked, pieces, index); index -= 1) {
+    for (let index = pieces.length - 1; index > 0 && isBlankJoinedToPrevious(masked, pieces, index); index -= 1) {
         start = pieces[index - 1]?.start ?? start;
     }
     return { start, end: previous.end };

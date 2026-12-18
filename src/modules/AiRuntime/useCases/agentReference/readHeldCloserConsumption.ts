@@ -142,8 +142,14 @@ function startsMidList(
     return !isOrdinaryInstruction(lead);
 }
 
-const MASKED_NAME = new RegExp(`${PROJECT_REFERENCE_MASK_GLYPH}+`, 'gu');
-const ROLE_FAMILY_MATCH = new RegExp(ROLE_FAMILY_NAME.source, 'giu');
+/**
+ * The words a skipped stretch may hold without naming anything: articles and determiners, list joiners and
+ * conjunctions, and the courtesy openers. The list is closed (any other word is content), and the longer phrases come
+ * before the words they hold. `refinementCourtesy` lists whole clauses, not words, so no shared list fits.
+ */
+const NO_CONTENT_WORDS = String.raw`as\s+well\s+as|along\s+with|together\s+with|the|an?|and|or|then|plus|but|so|because|with|please|ok|okay|also|now|just`;
+const NO_CONTENT = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${NO_CONTENT_WORDS})(?![\p{L}\p{N}])|&`, 'giu');
+const CONTENT_CHARACTER = new RegExp(String.raw`[\p{L}\p{N}${PROJECT_REFERENCE_MASK_GLYPH}]`, 'u');
 
 /** The quoted text the quote scan blanked: every stretch of positions where the scanned text differs from the prompt. */
 function readQuotedRanges(prompt: string, scanned: string): Range[] {
@@ -162,23 +168,42 @@ function readQuotedRanges(prompt: string, scanned: string): Range[] {
     return ranges;
 }
 
-/** Every protection object a stretch names: a project name the masking blanked, a role family member or a quotation. */
-function readNamedObjects(masked: string, stretch: Range, quoted: readonly Range[]): Range[] {
-    const text = masked.slice(stretch.start, stretch.end);
-    const lexical = [MASKED_NAME, ROLE_FAMILY_MATCH].flatMap((pattern) =>
-        Array.from(text.matchAll(pattern), (match) => ({
-            start: stretch.start + match.index,
-            end: stretch.start + match.index + match[0].length,
-        }))
+/** Whether `inner` lies wholly inside one of `outer`. */
+function isCoveredBy(inner: Range, outer: readonly Range[]): boolean {
+    return outer.some((range) => range.start <= inner.start && inner.end <= range.end);
+}
+
+/**
+ * Whether the stretch holds a content word: any word outside the closed list, a masked project name, a quotation
+ * (its text is blanked in `masked`) or a number. What an earlier slot read is blanked first, so it holds none.
+ */
+function holdsContent(
+    masked: string,
+    stretch: Range,
+    quoted: readonly Range[],
+    readByEarlierSlots: readonly Range[]
+): boolean {
+    const hasUnreadQuotation = quoted.some(
+        (range) => range.start < stretch.end && range.end > stretch.start && !isCoveredBy(range, readByEarlierSlots)
     );
-    return [...lexical, ...quoted.filter((range) => range.start < stretch.end && range.end > stretch.start)];
+    if (hasUnreadQuotation) {
+        return true;
+    }
+    // Split by UTF16 unit, as every offset here is one.
+    const characters = masked.slice(stretch.start, stretch.end).split('');
+    for (const range of readByEarlierSlots) {
+        for (let index = Math.max(range.start, stretch.start); index < Math.min(range.end, stretch.end); index += 1) {
+            characters[index - stretch.start] = ' ';
+        }
+    }
+    return CONTENT_CHARACTER.test(characters.join('').replaceAll(NO_CONTENT, ' '));
 }
 
 /**
  * Whether the stretch a stay slot's subject reading skipped (before a `then` cut, or up to a `with` or `together with`)
- * names an object that no member of an earlier slot read. The slot reader starts the subject list after it and the
- * held closer would count as read, so the closer is withheld. An object is exempt only when it lies inside a member some
- * other slot read ("keep Drums locked then Bass stays locked"); an instruction's own object is no exemption.
+ * holds any content word outside every clause an earlier slot read. The slot reader starts the subject list after it
+ * and the held closer would count as read, so the closer is withheld. Only a clause an earlier slot read is exempt
+ * ("keep Drums locked then Bass stays locked"); an instruction's own words are no exemption, an accepted fail-safe.
  */
 function skippedStretchUnread(
     input: { slot: { lead: unknown; skipped: Range | null }; masked: string },
@@ -189,25 +214,27 @@ function skippedStretchUnread(
     if (slot.lead !== null || slot.skipped === null) {
         return false;
     }
-    return readNamedObjects(masked, slot.skipped, quoted).some(
-        (object) => !readByEarlierSlots.some((range) => range.start <= object.start && object.end <= range.end)
-    );
+    return holdsContent(masked, slot.skipped, quoted, readByEarlierSlots);
 }
 
 /**
- * Reads the slots in order. `record` withholds a slot's held closers when its skipped stretch names an object the
- * members of the slots before it did not read, then keeps the members the slot read for the slots after it.
+ * Reads the slots in order. `record` withholds a slot's held closers when its skipped stretch holds a content word
+ * outside the clauses of the slots before it, then keeps the clause of the slot when it read something. The whole
+ * clause is kept, not only its member ranges: its protection verb and held word ("keep Drums locked") are no content
+ * either, and `clause` covers verb, members and closer whether or not unread text follows (`completeRange` does not).
  */
 function createSkippedStretchReader(prompt: string, scanned: string, masked: string) {
     const quoted = readQuotedRanges(prompt, scanned);
     const readByEarlierSlots: Range[] = [];
     return {
         record(
-            slot: { lead: unknown; skipped: Range | null },
+            slot: { lead: unknown; skipped: Range | null; clause: Range },
             reading: { namedMemberUnread: boolean; readRanges: readonly Range[] }
         ): void {
             reading.namedMemberUnread ||= skippedStretchUnread({ slot, masked }, quoted, readByEarlierSlots);
-            readByEarlierSlots.push(...reading.readRanges);
+            if (reading.readRanges.length > 0) {
+                readByEarlierSlots.push(slot.clause);
+            }
         },
     };
 }
