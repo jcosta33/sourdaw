@@ -188,7 +188,11 @@ describe('Yeast device rack writes rebased with their pending metadata', () => {
         }
 
         function viewedProcessors(): YeastProcessorInfo[] {
-            return [...(yeastStore.value?.processors ?? [])];
+            const current = yeastStore.value;
+            if (!current) {
+                throw new Error('Expected a hydrated Yeast store');
+            }
+            return [...current.processors];
         }
 
         it('commits a write to the device it was authored for, not to the device viewed at commit', () => {

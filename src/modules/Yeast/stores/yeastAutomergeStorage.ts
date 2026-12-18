@@ -691,6 +691,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
         // the view's racks — the view reflects the authoring device — so they are this write's base and
         // its processors.
         writeMetadata: {
+            captureMode: 'values',
             capture: ({ beforeValue, nextValue, operation }) => {
                 if (operation === 'clear') {
                     return null;
