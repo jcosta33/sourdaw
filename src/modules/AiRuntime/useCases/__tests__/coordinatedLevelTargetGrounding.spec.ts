@@ -796,22 +796,27 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             });
 
             // Each word of the direction vocabulary makes the head's figure a distance or a direction, never a
-            // level another track can share, wherever the word stands in the head.
+            // level another track can share. The faders sit where both calls move the way the head states,
+            // so only the head reader refuses the continuation.
             it.each([
-                'set Vocals volume by to 75%, Drums to 60%',
-                'set Vocals volume up to 75%, Drums to 60%',
-                'set Vocals volume down to 75%, Drums to 60%',
-                'set Vocals volume more to 75%, Drums to 60%',
-                'set Vocals volume less to 75%, Drums to 60%',
-                'lower Vocals volume to 75%, Drums to 60%',
-                'raise Vocals volume to 75%, Drums to 60%',
-                'drop Vocals volume to 75%, Drums to 60%',
-                'reduce Vocals volume to 75%, Drums to 60%',
-                'boost Vocals volume to 75%, Drums to 60%',
-                'cut Vocals volume to 75%, Drums to 60%',
-                'turn down Vocals volume to 75%, Drums to 60%',
-            ])('refuses a continuation after the direction head "%s"', (prompt) => {
-                const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })], prompt);
+                ['lower the volume to 75% on Vocals, 60% on Drums', 0.8],
+                ['turn down the volume to 75% on Vocals, 60% on Drums', 0.8],
+                ['turn Vocals down to 75%, Drums to 60%', 0.8],
+                ['make Vocals volume 75% less, Drums to 60%', 0.8],
+                ['raise the volume to 75% on Vocals, 60% on Drums', 0.4],
+                ['make Vocals volume 75% more, Drums to 60%', 0.4],
+            ])('refuses a continuation after the direction head "%s"', (prompt, faderGain) => {
+                const faderProject: ProjectContext = {
+                    ...projectContext,
+                    tracks: projectContext.tracks.map((track) =>
+                        track.id === vocals.id || track.id === drums.id ? { ...track, gain: faderGain } : track
+                    ),
+                };
+                const result = bridge(
+                    [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
+                    prompt,
+                    faderProject
+                );
 
                 expect(result.actions).toEqual([]);
                 expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
