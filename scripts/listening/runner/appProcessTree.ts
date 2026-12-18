@@ -14,7 +14,8 @@ export type ProcessRow = { pid: number; ppid: number; pgid: number; zombie: bool
  * renderer, the audio service, a native host) follows the default output and could play.
  */
 export type TreeStop = {
-    root: number;
+    /** Null when a launch began but the app's pid was never learned. */
+    root: number | null;
     members: number[];
     survivors: number[];
     confirmed: boolean;
@@ -115,6 +116,79 @@ function trySignal(dependencies: TreeDependencies, pid: number, group: boolean):
             ? null
             : `SIGKILL ${group ? 'group ' : ''}${String(pid)}: ${describeError(error)}`;
     }
+}
+
+export type LaunchState = { appPid: number | null; launchStarted: boolean };
+
+/**
+ * The stop every end-of-run and emergency path settles the output on: the stop of the known
+ * tree; an unconfirmed stop when a launch began but its pid was never learned (the spawned
+ * group cannot be found, so it cannot be proved gone); or null when nothing was launched.
+ */
+export function stopLaunchedApp(
+    state: LaunchState,
+    stop: (root: number) => TreeStop = (root) => stopAppTree(root)
+): TreeStop | null {
+    if (state.appPid !== null) {
+        return stop(state.appPid);
+    }
+    if (!state.launchStarted) {
+        return null;
+    }
+    return {
+        root: null,
+        members: [],
+        survivors: [],
+        confirmed: false,
+        error: 'a launch was started but the app pid was never learned, so its processes cannot be proved gone',
+    };
+}
+
+function escapeRegExp(text: string): string {
+    return text.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}
+
+/**
+ * The pid of a child of this process whose command line contains `marker` (the lane's
+ * `electron/out/main.js`), or null. Lets the runner learn Electron's pid as soon as it is
+ * spawned, before Playwright's launch resolves. Restricted to direct children, so another
+ * lane's Electron is never matched.
+ */
+export function findSpawnedChild(marker: string, parent: number = process.pid): number | null {
+    const result = spawnSync('pgrep', ['-P', String(parent), '-f', escapeRegExp(marker)], {
+        encoding: 'utf8',
+        timeout: 2000,
+    });
+    if (result.error !== undefined || result.status !== 0) {
+        return null;
+    }
+    const pid = Number.parseInt(result.stdout.trim().split('\n')[0] ?? '', 10);
+    return Number.isInteger(pid) && pid > 0 ? pid : null;
+}
+
+export const SPAWN_POLL_MS = 100;
+
+/**
+ * Polls for the spawned child while a launch is pending and reports its pid once. Returns
+ * the function that stops polling. A stop before the first poll finds it leaves the pid
+ * unknown, which `stopLaunchedApp` treats as unconfirmed.
+ */
+export function watchForSpawn(
+    marker: string,
+    onFound: (pid: number) => void,
+    find: (marker: string) => number | null = findSpawnedChild,
+    intervalMs: number = SPAWN_POLL_MS
+): () => void {
+    const timer = setInterval(() => {
+        const pid = find(marker);
+        if (pid !== null) {
+            clearInterval(timer);
+            onFound(pid);
+        }
+    }, intervalMs);
+    return () => {
+        clearInterval(timer);
+    };
 }
 
 /**

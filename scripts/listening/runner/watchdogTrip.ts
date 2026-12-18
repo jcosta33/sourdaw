@@ -32,6 +32,9 @@ export function describeTreeStop(tree: TreeStop | null): string {
     if (tree === null) {
         return 'no app process was killed';
     }
+    if (tree.root === null) {
+        return `the app's processes were not confirmed gone (${tree.error ?? 'pid unknown'})`;
+    }
     if (tree.confirmed) {
         return `the app tree (pid ${String(tree.root)}, ${String(tree.members.length)} process(es)) was killed and confirmed gone`;
     }

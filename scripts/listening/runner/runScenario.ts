@@ -8,7 +8,7 @@ import { assertOutsideCheckout } from '../runListen';
 import { parseScenario } from '../scenario';
 
 import { analyzeCaptures } from './analysisStage';
-import { stopAppTree } from './appProcessTree';
+import { stopLaunchedApp } from './appProcessTree';
 import { openTemplateFixture } from './appStartup';
 import { BLACKHOLE_DEVICE, setDefaultOutput, snapshotDevices, type DeviceSnapshot } from './audioDevices';
 import { collectBuildInputs, laneRoot, type BuildInput } from './buildInputs';
@@ -98,6 +98,7 @@ async function driveApp(
     record.devices.during = snapshotDevices();
     const scope = createRuntimeScope(join(runDir, 'app'));
     record.runtimeScope = scope;
+    session.emergency.launchStarted = true;
     const app = await launchApp(lane, scope, SCRATCH_TMP, (pid) => {
         session.emergency.appPid = pid;
     });
@@ -129,8 +130,9 @@ async function driveApp(
 
 /**
  * Quits the app when it got as far as a window, then stops its whole process tree, which
- * also covers a launch that failed after the process was spawned. The pid is kept in the
- * emergency state until the tree is confirmed gone.
+ * also covers a launch that failed after the process was spawned. A started launch whose
+ * pid was never learned yields an unconfirmed stop, so the output is held on BlackHole.
+ * The pid is kept in the emergency state until the tree is confirmed gone.
  */
 async function finishApp(record: RunRecord, session: Session): Promise<void> {
     if (session.app !== null) {
@@ -140,13 +142,10 @@ async function finishApp(record: RunRecord, session: Session): Promise<void> {
             record.failure ??= `Quitting the app failed: ${describeError(error)}`;
         }
     }
-    const root = session.emergency.appPid;
-    if (root === null) {
-        return;
-    }
-    record.appTree = stopAppTree(root);
-    if (record.appTree.confirmed) {
+    record.appTree = stopLaunchedApp(session.emergency);
+    if (record.appTree?.confirmed === true) {
         session.emergency.appPid = null;
+        session.emergency.launchStarted = false;
     }
 }
 
@@ -180,7 +179,7 @@ async function liveSession(
 ): Promise<void> {
     const lock = acquireLock(LIVE_CAPTURE_LOCK, scenario.id);
     record.lock.tookOverStale = lock.tookOverStale;
-    const emergency: EmergencyState = { snapshot, appPid: null, lock };
+    const emergency: EmergencyState = { snapshot, appPid: null, launchStarted: false, lock };
     const session: Session = { emergency, removeHandlers: installEmergencyHandlers(emergency), app: null };
     const locations = realLocations();
     const registry: NonNullable<RunRecord['registry']> = {

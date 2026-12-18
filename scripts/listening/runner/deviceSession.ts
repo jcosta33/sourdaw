@@ -1,4 +1,4 @@
-import { stopAppTree, type TreeStop } from './appProcessTree';
+import { stopLaunchedApp, type TreeStop } from './appProcessTree';
 import { BLACKHOLE_DEVICE, setDefaultOutput, type DeviceSnapshot } from './audioDevices';
 import { describeError } from './harnessError';
 
@@ -38,8 +38,9 @@ export function holdOnBlackHole(): DeviceRestore {
 export type OutputSettlement = { restore: DeviceRestore; held: boolean };
 
 /**
- * Puts the snapshot output back only when the app's whole tree was confirmed gone (or never
- * launched). Otherwise silence beats sound: the output stays on BlackHole and the run fails.
+ * Puts the snapshot output back only when the app's whole tree was confirmed gone, or when
+ * no launch was ever started (`stop` is null only then; see `stopLaunchedApp`). Otherwise
+ * silence beats sound: the output stays on BlackHole and the run fails.
  */
 export function settleOutput(
     snapshot: DeviceSnapshot,
@@ -60,6 +61,8 @@ export function settleOutput(
 export type EmergencyState = {
     snapshot: DeviceSnapshot;
     appPid: number | null;
+    /** Set just before the launch starts, so a pid that was never learned counts as unconfirmed. */
+    launchStarted: boolean;
     lock: HeldLock | null;
 };
 
@@ -70,7 +73,7 @@ export type EmergencyState = {
 export function installEmergencyHandlers(state: EmergencyState): () => void {
     const cleanup = (reason: string): void => {
         console.error(`Emergency cleanup (${reason}).`);
-        settleOutput(state.snapshot, state.appPid === null ? null : stopAppTree(state.appPid));
+        settleOutput(state.snapshot, stopLaunchedApp(state));
         state.lock?.release();
         process.exit(2);
     };

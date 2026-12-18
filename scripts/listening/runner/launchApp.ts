@@ -7,6 +7,7 @@ import { _electron, type ElectronApplication, type Page } from 'playwright';
 
 import { stripPayloadOverrides } from '../../packagedAppSession';
 
+import { findSpawnedChild, watchForSpawn } from './appProcessTree';
 import { HarnessError, logIgnored } from './harnessError';
 
 const LAUNCH_TIMEOUT_MS = 60_000;
@@ -67,8 +68,10 @@ async function provideKeepNamesHelper(page: Page): Promise<void> {
 
 /**
  * Launches the lane's unpackaged build (never the shipped app) against an isolated scope.
- * `onSpawned` receives the pid as soon as the process exists, so a launch that fails
- * afterwards (no window, a failing init script) still leaves the caller able to stop it.
+ * `onSpawned` receives the pid as soon as the process exists: a poll finds the spawned
+ * child before Playwright's launch resolves, so a launch that times out, throws or is
+ * interrupted still leaves the caller able to stop the tree. The caller marks the launch
+ * as started before calling, so a pid that was never learned counts as unconfirmed.
  */
 export async function launchApp(
     lane: string,
@@ -82,15 +85,29 @@ export async function launchApp(
         throw new HarnessError('The electron package did not resolve to an executable path.');
     }
     const { env, dropped } = childEnvironment(scopeRoot, tmpdir);
-    const app = await _electron.launch({
-        executablePath,
-        args: [join(lane, 'electron', 'out', 'main.js')],
-        cwd: lane,
-        env: Object.fromEntries(
-            Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined)
-        ),
-        timeout: LAUNCH_TIMEOUT_MS,
-    });
+    const mainScript = join(lane, 'electron', 'out', 'main.js');
+    const stopWatching = watchForSpawn(mainScript, onSpawned);
+    let app: ElectronApplication;
+    try {
+        app = await _electron.launch({
+            executablePath,
+            args: [mainScript],
+            cwd: lane,
+            env: Object.fromEntries(
+                Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined)
+            ),
+            timeout: LAUNCH_TIMEOUT_MS,
+        });
+    } catch (error) {
+        // One last look in case the launch failed between two polls.
+        const spawned = findSpawnedChild(mainScript);
+        if (spawned !== null) {
+            onSpawned(spawned);
+        }
+        throw error;
+    } finally {
+        stopWatching();
+    }
     const pid = app.process().pid;
     if (pid === undefined) {
         await app.close();
