@@ -1368,6 +1368,26 @@ describe('binding a terse refinement to the pending card it refines', () => {
             ]);
         });
 
+        it('names no quoted track in the question when the first track name holds a double quote', () => {
+            const quotedContext = projectContext([
+                projectTrack('track-lead', 'Lead "A"'),
+                ...BASE_TRACKS,
+                projectTrack('track-drums', 'Drums'),
+            ]);
+
+            const result = refine(
+                P0_CARD,
+                'turn Drums down 2 dB and keep the Drums locked to the grid',
+                [vocalsBy(-3), drumsBy(-2)],
+                quotedContext
+            );
+
+            expect(result.status).toBe('clarify');
+            expect(result.status === 'clarify' ? result.planningOutcome.questions : []).toEqual([
+                'Which tracks should stay unchanged? Name each track to leave alone, for example "keep <track name> unchanged"',
+            ]);
+        });
+
         it('still grounds a held state the explicit reader reads', () => {
             const result = refine(
                 P0_CARD,

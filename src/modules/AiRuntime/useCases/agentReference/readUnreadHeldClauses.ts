@@ -341,9 +341,20 @@ function describeUnreadHeldRefusal(clauses: readonly string[]): string {
         : `Could not tell which tracks the protections ${quoted} keep unchanged`;
 }
 
-/** How to restate a protection this reader could not read: name each track to leave alone. */
+/**
+ * The name the restate example shows. A name holding a double quote (straight or curly) would end the quoted example
+ * early ("keep Lead "A" unchanged"), and a missing or blank one names nothing, so each shows the placeholder.
+ */
+function pickRemedyExampleName(trackName: string | undefined): string {
+    if (trackName === undefined || trackName.trim() === '' || /["\u201C\u201D]/.test(trackName)) {
+        return '<track name>';
+    }
+    return trackName;
+}
+
+/** How to restate a protection the app could not read: name each track to leave alone. */
 function describeUnreadHeldRemedy(trackName?: string): string {
-    return `Name each track to leave alone, for example "keep ${trackName ?? '<track name>'} unchanged"`;
+    return `Name each track to leave alone, for example "keep ${pickRemedyExampleName(trackName)} unchanged"`;
 }
 
 export const unreadHeldClauses = {
