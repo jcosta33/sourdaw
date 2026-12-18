@@ -752,7 +752,14 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             }
         },
         listRackDeviceIds: () => {
-            const writtenIds = writtenRackDeviceIds(storage.readOwnPendingWriteMetadata());
+            // The same journals `lastPendingRackWrite` reads, so a device whose only rack is a pending
+            // write is listed from outside its owner's scope too.
+            const writtenIds = [
+                ...new Set([
+                    ...writtenRackDeviceIds(storage.readOwnPendingWriteMetadata()),
+                    ...writtenRackDeviceIds(storage.readVisiblePendingWriteMetadata()),
+                ]),
+            ];
             const firstDeviceId = resolveFirstYeastDeviceId();
             // A write to the first device, which holds no rack of its own, adopts the parked legacy rack
             // when it commits, so that rack is the device's and is not listed beside it.
