@@ -12,6 +12,7 @@ import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 
 import {
+    LEGACY_SHARED_RACK_DEVICE_ID,
     readYeastRack,
     setActiveYeastDevice,
     writeYeastRackForDevice,
@@ -223,6 +224,47 @@ describe('Yeast device rack writes rebased with their pending metadata', () => {
             });
 
             expect(liveProcessorIds(TARGET_DEVICE)).toEqual(['added', 'base']);
+        });
+
+        function rackKeysInSlot(): string[] {
+            return Object.keys(document.yeast?.racks ?? {}).sort();
+        }
+
+        it('creates no rack for a newly viewed device whose view value is set unchanged', () => {
+            expect(rackKeysInSlot()).toEqual([TARGET_DEVICE]);
+
+            commitInOneTransaction(() => {
+                setActiveYeastDevice(TARGET_DEVICE);
+                yeastStore.set({ processors: [...viewedProcessors(), processor('edit')], uiLevel: 1 });
+                setActiveYeastDevice(REFUSED_DEVICE);
+                yeastStore.set({ processors: viewedProcessors(), uiLevel: 1 });
+            });
+
+            expect(liveProcessorIds(TARGET_DEVICE)).toEqual(['base', 'edit']);
+            expect(rackKeysInSlot()).toEqual([TARGET_DEVICE]);
+        });
+
+        it('leaves a parked legacy rack parked when the first device is viewed and set unchanged', () => {
+            document = change(document, (draft) => {
+                // A v1 slot holds one flat rack, which the type of the v2 slot cannot express.
+                Reflect.set(draft, 'yeast', {
+                    schemaVersion: 1,
+                    processors: { legacy: { deleted: false, value: processor('legacy') } },
+                });
+            });
+            setActiveYeastDevice(TARGET_DEVICE);
+            yeastStore.hydrate();
+            expect(viewedProcessors()).toEqual([]);
+
+            commitInOneTransaction(() => {
+                yeastStore.set({ processors: [processor('edit')], uiLevel: 1 });
+                setActiveYeastDevice(ACTIVE_DEVICE);
+                expect(viewedProcessors().map((entry) => entry.id)).toEqual(['legacy']);
+                yeastStore.set({ processors: viewedProcessors(), uiLevel: 1 });
+            });
+
+            expect(liveProcessorIds(TARGET_DEVICE)).toEqual(['edit']);
+            expect(rackKeysInSlot()).toEqual([LEGACY_SHARED_RACK_DEVICE_ID, TARGET_DEVICE].sort());
         });
 
         it('still serves the pending edit of the device the view left', () => {
