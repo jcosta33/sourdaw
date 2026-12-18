@@ -10,9 +10,15 @@ import {
     readRecord,
     type Errors,
 } from './scenarioFields';
-import { ABSENT_EVENTS, THRESHOLD_METRICS, type ScenarioExpectation, type SeamWindow } from './scenarioTypes';
+import {
+    ABSENT_EVENTS,
+    REPORT_EVENTS,
+    THRESHOLD_METRICS,
+    type ScenarioExpectation,
+    type SeamWindow,
+} from './scenarioTypes';
 
-const EXPECTATION_KINDS = ['threshold', 'absent', 'null', 'periodic'] as const;
+const EXPECTATION_KINDS = ['threshold', 'absent', 'report', 'null', 'periodic'] as const;
 
 type Common = { id: string; capture: string };
 
@@ -95,6 +101,21 @@ function parseAbsent(source: Record<string, unknown>, path: string, errors: Erro
     return { kind: 'absent' as const, ...common, event, withinSeconds: within, aroundSeam };
 }
 
+function parseReport(source: Record<string, unknown>, path: string, errors: Errors, common: Common) {
+    readObject(source, path, ['kind', 'id', 'capture', 'event', 'aroundSeam', 'reference'], errors);
+    const event = readEnum(source, 'event', path, errors, REPORT_EVENTS);
+    const aroundSeam = parseSeamWindow(source.aroundSeam, `${path}/aroundSeam`, errors);
+    const reference = source.reference === undefined ? undefined : readKebab(source, 'reference', path, errors);
+    if (
+        event === undefined ||
+        aroundSeam === undefined ||
+        (source.reference !== undefined && reference === undefined)
+    ) {
+        return undefined;
+    }
+    return { kind: 'report' as const, ...common, event, aroundSeam, reference };
+}
+
 function parseNull(source: Record<string, unknown>, path: string, errors: Errors, common: Common) {
     readObject(
         source,
@@ -146,6 +167,9 @@ function parseExpectation(value: unknown, path: string, errors: Errors): Scenari
     if (kind === 'absent') {
         return parseAbsent(source, path, errors, common);
     }
+    if (kind === 'report') {
+        return parseReport(source, path, errors, common);
+    }
     if (kind === 'null') {
         return parseNull(source, path, errors, common);
     }
@@ -171,14 +195,48 @@ function checkReferences(
         if (!captureIds.has(expectation.capture)) {
             fail(errors, `${path}/capture`, `names undeclared capture ${JSON.stringify(expectation.capture)}`);
         }
-        if (expectation.kind !== 'null') {
+        const reference = referenceOf(expectation);
+        if (reference === undefined) {
             continue;
         }
-        if (!captureIds.has(expectation.reference)) {
-            fail(errors, `${path}/reference`, `names undeclared capture ${JSON.stringify(expectation.reference)}`);
+        if (!captureIds.has(reference)) {
+            fail(errors, `${path}/reference`, `names undeclared capture ${JSON.stringify(reference)}`);
         }
-        if (expectation.reference === expectation.capture) {
+        if (reference === expectation.capture) {
             fail(errors, `${path}/reference`, 'must differ from the capture it checks');
+        }
+    }
+}
+
+/** The capture a `null` expectation compares with, or the export a `report` searches. */
+export function referenceOf(expectation: ScenarioExpectation): string | undefined {
+    if (expectation.kind === 'null' || expectation.kind === 'report') {
+        return expectation.reference;
+    }
+    return undefined;
+}
+
+/**
+ * Demo fixtures are dense and differ between passes, and the discontinuity detector has no measured
+ * margin on such material: a real splice and plain musical content both clear its threshold by under
+ * 1 dB. A pass or fail from it there would be close to a coin flip, so demo scenarios may only
+ * `report` discontinuities. Pass/fail returns with a deterministic fixture whose margin is measured.
+ */
+export function checkDemoDiscontinuities(
+    template: string,
+    expectations: readonly ScenarioExpectation[],
+    errors: Errors
+): void {
+    if (!template.startsWith('demo-')) {
+        return;
+    }
+    for (const [index, expectation] of expectations.entries()) {
+        if (expectation.kind === 'absent' && expectation.event === 'discontinuities') {
+            fail(
+                errors,
+                `/expectations/${index}/event`,
+                `discontinuities cannot pass or fail on the demo fixture ${template}; use kind "report" around the seam`
+            );
         }
     }
 }

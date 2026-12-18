@@ -35,6 +35,10 @@ export type ThresholdMetric = (typeof THRESHOLD_METRICS)[number];
 export const ABSENT_EVENTS = ['clicks', 'discontinuities', 'silenceGaps', 'clipping', 'nonFinite'] as const;
 export type AbsentEvent = (typeof ABSENT_EVENTS)[number];
 
+/** Instant events with a level, which a `report` expectation lists. */
+export const REPORT_EVENTS = ['clicks', 'discontinuities'] as const;
+export type ReportEvent = (typeof REPORT_EVENTS)[number];
+
 export type ScenarioFixture = { kind: 'template'; template: string };
 
 // Optional fields admit `undefined` so parsers can pass an absent value straight through.
@@ -74,6 +78,18 @@ export type ScenarioExpectation =
           withinSeconds?: [number, number] | undefined;
           /** The window around a loop seam, timed from the moment the runner pressed Play. */
           aroundSeam?: SeamWindow | undefined;
+      })
+    | (ExpectationBase & {
+          /**
+           * Lists the events in a seam window without deciding pass or fail. Demo fixtures are dense
+           * and differ between passes, and the discontinuity detector has no measured margin on such
+           * material, so their seam discontinuities are reported for a person to cross-check.
+           */
+          kind: 'report';
+          event: ReportEvent;
+          aroundSeam: SeamWindow;
+          /** An export capture that starts at the loop start, searched for hits at the same approximate position. */
+          reference?: string | undefined;
       })
     | (ExpectationBase & {
           kind: 'null';

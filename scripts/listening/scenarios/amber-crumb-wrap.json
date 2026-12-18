@@ -1,9 +1,10 @@
 {
     "schema": "sourdaw.listening-scenario/v1",
     "id": "amber-crumb-wrap",
-    "description": "Amber Crumb: the seeded whole-song loop stays as is. Seek bar 62 and capture 15 s live across the end-to-start wrap at beat 256 (bar 65 start, about 8.6 s into the capture). The wrap must be free of discontinuities and dropouts. The wrap sits 12 beats (about 8.57 s at 84 BPM) after the Play press recorded in run.json, and both checks cover 0.5 s either side of it. Discontinuities are checked only there, because the detector also fires on musical attacks. Thresholds are first-pilot bounds, not acceptance truth.",
+    "description": "Amber Crumb: the seeded whole-song loop stays as is. Export the song, which starts at the loop start, then seek bar 62 and capture 15 s live across the end-to-start wrap at beat 256 (bar 65 start, about 8.6 s into the capture). The wrap must be free of dropouts. The wrap is predicted 12 beats (about 8.57 s at 84 BPM) after the Play press recorded in run.json, which ignores output latency and seek error, and the window covers 0.5 s either side of it. Discontinuities in that window are reported, not failed: the demo is dense and differs between passes, and the detector has no measured margin on it. Each reported hit names export hits near the same approximate song position. Thresholds are first-pilot bounds, not acceptance truth.",
     "fixture": { "kind": "template", "template": "demo-amber-crumb" },
     "steps": [
+        { "kind": "capture", "id": "mix", "capture": { "kind": "export", "range": "song" } },
         { "kind": "seek", "bar": 62 },
         { "kind": "capture", "id": "live", "capture": { "kind": "loopback", "seconds": 15 } }
     ],
@@ -32,10 +33,11 @@
             "max": 0.25
         },
         {
-            "kind": "absent",
-            "id": "wrap-no-discontinuities",
+            "kind": "report",
+            "id": "wrap-discontinuities",
             "capture": "live",
             "event": "discontinuities",
+            "reference": "mix",
             "aroundSeam": { "periodBeats": 12, "bpm": 84, "index": 1, "halfWidthSeconds": 0.5 }
         },
         {

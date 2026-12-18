@@ -1,5 +1,5 @@
 import { isRecord } from './dsp';
-import { parseExpectations } from './scenarioExpectations';
+import { checkDemoDiscontinuities, parseExpectations } from './scenarioExpectations';
 import { fail, readKebab, readObject, readOptionalNumber, readString, type Errors } from './scenarioFields';
 import { parseSteps } from './scenarioSteps';
 import { SCENARIO_SCHEMA, type ParseScenarioResult, type ScenarioEngine, type ScenarioFixture } from './scenarioTypes';
@@ -65,6 +65,9 @@ export function parseScenario(json: unknown): ParseScenarioResult {
     const captureIds = declaredCaptureIds(source.steps, errors);
     const steps = parseSteps(source.steps, errors);
     const expectations = parseExpectations(source.expectations, captureIds, errors);
+    if (fixture !== undefined && expectations !== undefined) {
+        checkDemoDiscontinuities(fixture.template, expectations, errors);
+    }
     if (
         errors.length > 0 ||
         id === undefined ||

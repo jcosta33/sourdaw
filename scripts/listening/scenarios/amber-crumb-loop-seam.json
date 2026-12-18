@@ -1,10 +1,11 @@
 {
     "schema": "sourdaw.listening-scenario/v1",
     "id": "amber-crumb-loop-seam",
-    "description": "Amber Crumb: loop bars 25 to 29, where the end bar is exclusive, so beats 96 to 112 of the constant 4/4 fixture and sixteen beats long (11.43 s at 84 BPM). Seek bar 25 and capture 40 s live, which crosses the seam three times. The whole capture must be free of silence gaps, and the half second either side of each seam must be free of discontinuities and silence gaps. Discontinuities are checked only around seams, because the detector also fires on musical attacks. Seams sit at the Play press recorded in run.json plus k times one loop period. The demo is not deterministic between passes, so no loop-to-loop repeat is asserted here. Thresholds are first-pilot bounds, not acceptance truth.",
+    "description": "Amber Crumb: loop bars 25 to 29, where the end bar is exclusive, so beats 96 to 112 of the constant 4/4 fixture and sixteen beats long (11.43 s at 84 BPM). Export the loop region, which starts at the loop start, then seek bar 25 and capture 40 s live, which crosses the seam three times. The whole capture must be free of silence gaps, and the half second either side of each seam must be free of silence gaps. Discontinuities in each seam window are reported, not failed: the demo is dense and differs between passes, and the detector has no measured margin on it. Each reported hit names export hits near the same approximate loop position. Seams are predicted at the Play press recorded in run.json plus k times one loop period, which ignores output latency and seek error. The demo is not deterministic between passes, so no loop-to-loop repeat is asserted here. Thresholds are first-pilot bounds, not acceptance truth.",
     "fixture": { "kind": "template", "template": "demo-amber-crumb" },
     "steps": [
         { "kind": "setLoop", "startBar": 25, "endBar": 29 },
+        { "kind": "capture", "id": "mix", "capture": { "kind": "export", "range": "loop" } },
         { "kind": "seek", "bar": 25 },
         { "kind": "capture", "id": "live", "capture": { "kind": "loopback", "seconds": 40 } }
     ],
@@ -33,10 +34,11 @@
             "max": 0.25
         },
         {
-            "kind": "absent",
-            "id": "seam-1-no-discontinuities",
+            "kind": "report",
+            "id": "seam-1-discontinuities",
             "capture": "live",
             "event": "discontinuities",
+            "reference": "mix",
             "aroundSeam": { "periodBeats": 16, "bpm": 84, "index": 1, "halfWidthSeconds": 0.5 }
         },
         {
@@ -47,10 +49,11 @@
             "aroundSeam": { "periodBeats": 16, "bpm": 84, "index": 1, "halfWidthSeconds": 0.5 }
         },
         {
-            "kind": "absent",
-            "id": "seam-2-no-discontinuities",
+            "kind": "report",
+            "id": "seam-2-discontinuities",
             "capture": "live",
             "event": "discontinuities",
+            "reference": "mix",
             "aroundSeam": { "periodBeats": 16, "bpm": 84, "index": 2, "halfWidthSeconds": 0.5 }
         },
         {
@@ -61,10 +64,11 @@
             "aroundSeam": { "periodBeats": 16, "bpm": 84, "index": 2, "halfWidthSeconds": 0.5 }
         },
         {
-            "kind": "absent",
-            "id": "seam-3-no-discontinuities",
+            "kind": "report",
+            "id": "seam-3-discontinuities",
             "capture": "live",
             "event": "discontinuities",
+            "reference": "mix",
             "aroundSeam": { "periodBeats": 16, "bpm": 84, "index": 3, "halfWidthSeconds": 0.5 }
         },
         {

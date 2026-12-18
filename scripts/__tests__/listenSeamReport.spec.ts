@@ -36,7 +36,14 @@ const SCENARIO = {
         { kind: 'capture', id: 'live', capture: { kind: 'loopback', seconds: 8 } },
     ],
     expectations: [
-        { kind: 'report', id: 'seam-1-hits', capture: 'live', event: 'discontinuities', reference: 'mix', aroundSeam: SEAM },
+        {
+            kind: 'report',
+            id: 'seam-1-hits',
+            capture: 'live',
+            event: 'discontinuities',
+            reference: 'mix',
+            aroundSeam: SEAM,
+        },
         { kind: 'absent', id: 'seam-1-no-silence-gaps', capture: 'live', event: 'silenceGaps', aroundSeam: SEAM },
     ],
 };
@@ -138,7 +145,9 @@ describe('demo scenario validation', () => {
     it('refuses a pass/fail discontinuity expectation on a demo fixture', () => {
         const scoped = parseScenario({
             ...SCENARIO,
-            expectations: [{ kind: 'absent', id: 'seam-1-clean', capture: 'live', event: 'discontinuities', aroundSeam: SEAM }],
+            expectations: [
+                { kind: 'absent', id: 'seam-1-clean', capture: 'live', event: 'discontinuities', aroundSeam: SEAM },
+            ],
         });
         const whole = parseScenario({
             ...SCENARIO,
@@ -174,9 +183,7 @@ describe('demo scenario validation', () => {
             );
 
             expect(reported.length).toBeGreaterThan(0);
-            expect(reported.map((entry) => entry.kind === 'report' && entry.reference)).toEqual(
-                reported.map(() => 'mix')
-            );
+            expect(reported.map((entry) => entry.reference)).toEqual(reported.map(() => 'mix'));
             expect(gapSeams).toHaveLength(reported.length);
         }
     });

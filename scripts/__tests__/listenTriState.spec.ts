@@ -90,7 +90,7 @@ describe('tri-state expectation results', () => {
         const results = checkExpectations(
             scenarioWith([
                 ABSENT_EXPECTATION,
-                { kind: 'absent', id: 'no-clicks', capture: 'live', event: 'discontinuities', withinSeconds: [0, 2] },
+                { kind: 'absent', id: 'no-clicks', capture: 'live', event: 'clicks', withinSeconds: [0, 2] },
             ]),
             'live',
             compared()

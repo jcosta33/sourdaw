@@ -69,7 +69,7 @@ describe('scenario validator', () => {
         });
 
         expectError(stepErrors, '/steps/1/kind', 'setLoop, loopOff, seek, play, stop, wait, capture');
-        expectError(expectationErrors, '/expectations/0/kind', 'threshold, absent, null, periodic');
+        expectError(expectationErrors, '/expectations/0/kind', 'threshold, absent, report, null, periodic');
     });
 
     it('rejects references to undeclared captures, duplicate ids and self-reference', () => {

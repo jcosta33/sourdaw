@@ -131,7 +131,24 @@ function expectationLines(results: readonly ExpectationResult[]): string[] {
             ''
         );
     }
+    lines.push(...informationalLines(results));
     return lines;
+}
+
+/** Listed events that never decide the verdict; each needs an export cross-check before anyone calls it a defect. */
+export function informationalLines(results: readonly ExpectationResult[]): string[] {
+    const listed = results.filter((result) => result.status === 'informational');
+    if (listed.length === 0) {
+        return [];
+    }
+    return [
+        '## Informational',
+        '',
+        'Not pass or fail. Cross-check each hit against the export before calling it a defect.',
+        '',
+        ...listed.map((result) => `- ${statusLabel(result.status)} ${result.message}`),
+        '',
+    ];
 }
 
 export function renderMarkdown(report: ListenReport, results: readonly ExpectationResult[]): string {

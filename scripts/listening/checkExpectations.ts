@@ -1,15 +1,20 @@
 import { formatTimestamp, isRecord } from './dsp';
+import { describeReport } from './reportExpectation';
 
 import type { ListenReport } from './analyze';
 import type { PeriodicResult } from './periodic';
+import type { ReferenceEvents } from './reportExpectation';
 import type { AbsentEvent, Scenario, ScenarioExpectation } from './scenarioTypes';
 
-export type ExpectationStatus = 'pass' | 'fail' | 'not-applicable';
+export type ExpectationStatus = 'pass' | 'fail' | 'not-applicable' | 'informational';
 
 export type ExpectationResult = {
     id: string;
     kind: ScenarioExpectation['kind'];
-    /** A not-applicable expectation proved nothing either way and counts as neither pass nor fail. */
+    /**
+     * A not-applicable expectation proved nothing either way; an informational one (`report`)
+     * only lists events. Neither counts as pass or fail.
+     */
     status: ExpectationStatus;
     /** True only for status `pass`; kept for consumers that read a boolean. */
     passed: boolean;
@@ -29,13 +34,18 @@ export type CheckExtras = {
      * compares the capture with a native export, so with this set it is not applicable.
      */
     nonNativeEngine?: string | undefined;
+    /** Events of the reference export, which `report` expectations search at the same approximate position. */
+    referenceEvents?: ReferenceEvents | undefined;
 };
 
-type Check = Pick<ExpectationResult, 'passed' | 'message' | 'timestamps'> & { notApplicable?: true };
+type Check = Pick<ExpectationResult, 'passed' | 'message' | 'timestamps'> & {
+    notApplicable?: true;
+    informational?: true;
+};
 
-/** Results that count toward the verdict: everything except not-applicable. */
+/** Results that count toward the verdict: everything except not-applicable and informational. */
 export function applicableResults(results: readonly ExpectationResult[]): ExpectationResult[] {
-    return results.filter((result) => result.status !== 'not-applicable');
+    return results.filter((result) => result.status === 'pass' || result.status === 'fail');
 }
 
 /** 0 when every applicable expectation passed; 1 when one failed or none was applicable. */
@@ -50,16 +60,20 @@ export function verdictExitCode(results: readonly ExpectationResult[]): 0 | 1 {
 /** The line to print when the capture has expectations but none was applicable, else null. */
 export function noApplicableMessage(results: readonly ExpectationResult[]): string | null {
     if (results.length > 0 && applicableResults(results).length === 0) {
-        return 'no applicable expectations: every expectation for this capture was not applicable';
+        return 'no applicable expectations: every expectation for this capture was not applicable or informational';
     }
     return null;
 }
 
+const STATUS_LABELS: Record<ExpectationStatus, string> = {
+    pass: 'PASS',
+    fail: 'FAIL',
+    'not-applicable': 'N/A',
+    informational: 'INFO',
+};
+
 export function statusLabel(status: ExpectationStatus): string {
-    if (status === 'pass') {
-        return 'PASS';
-    }
-    return status === 'fail' ? 'FAIL' : 'N/A';
+    return STATUS_LABELS[status];
 }
 
 const EVENT_LABELS: Record<AbsentEvent, string> = {
@@ -346,10 +360,24 @@ function checkOne(expectation: ScenarioExpectation, report: ListenReport, extras
     if (expectation.kind === 'absent') {
         return checkAbsent(expectation, report, extras);
     }
+    if (expectation.kind === 'report') {
+        const listed = describeReport(expectation, report, extras.playStartSeconds, extras.referenceEvents);
+        return { passed: false, informational: true, ...listed };
+    }
     if (expectation.kind === 'null') {
         return checkNull(expectation, report, extras);
     }
     return checkPeriodic(expectation, extras);
+}
+
+function statusOf(check: Check): ExpectationStatus {
+    if (check.informational === true) {
+        return 'informational';
+    }
+    if (check.notApplicable === true) {
+        return 'not-applicable';
+    }
+    return check.passed ? 'pass' : 'fail';
 }
 
 /** Evaluates every expectation that targets `captureId`. */
@@ -362,13 +390,15 @@ export function checkExpectations(
     return scenario.expectations
         .filter((expectation) => expectation.capture === captureId)
         .map((expectation) => {
-            const { notApplicable, ...check } = checkOne(expectation, report, extras);
-            let status: ExpectationStatus = 'fail';
-            if (notApplicable === true) {
-                status = 'not-applicable';
-            } else if (check.passed) {
-                status = 'pass';
-            }
-            return { id: expectation.id, kind: expectation.kind, status, ...check };
+            const checked = checkOne(expectation, report, extras);
+            const { passed, message, timestamps } = checked;
+            return {
+                id: expectation.id,
+                kind: expectation.kind,
+                status: statusOf(checked),
+                passed,
+                message,
+                timestamps,
+            };
         });
 }

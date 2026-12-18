@@ -1,4 +1,5 @@
 import { applicableResults, statusLabel } from '../checkExpectations';
+import { informationalLines } from '../renderReport';
 
 import { describeTreeStop } from './watchdogTrip';
 
@@ -25,6 +26,11 @@ function expectationLines(record: RunRecord): string[] {
         }
         for (const result of applicableResults(analysis.results)) {
             lines.push(`- ${statusLabel(result.status)} ${result.message}`);
+        }
+        const informational = informationalLines(analysis.results);
+        if (informational.length > 0) {
+            // One level below the capture heading.
+            lines.push('', ...informational.map((line) => (line.startsWith('## ') ? `#### ${line.slice(3)}` : line)));
         }
         lines.push('', `Analysis: \`${analysis.directory}\``, '');
     }

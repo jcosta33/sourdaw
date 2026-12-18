@@ -13,6 +13,7 @@ import {
     verdictExitCode,
     type ExpectationResult,
 } from './checkExpectations';
+import { measureClicks, measureDiscontinuities } from './clickMetrics';
 import { compareSignals, type Comparison, type SignalData } from './compareSignals';
 import { parseListenArgs, UsageError, type ListenArgs } from './listenArgs';
 import { isPathInside, resolveRealPath } from './outputDirectory';
@@ -21,6 +22,8 @@ import { readWav } from './readWav';
 import { renderDifferencePng, renderSpectrogramPng } from './renderImages';
 import { renderMarkdown } from './renderReport';
 import { parseScenario, type Scenario } from './scenario';
+
+import type { ReferenceEvents } from './reportExpectation';
 
 function repositoryRoot(): string {
     const here = dirname(fileURLToPath(import.meta.url));
@@ -126,7 +129,7 @@ function evaluate(
     scenario: Scenario | null,
     report: ListenReport,
     wav: SignalData,
-    context: CaptureContext
+    context: CaptureContext & { referenceEvents: ReferenceEvents | undefined }
 ): ExpectationResult[] {
     if (scenario === null || args.capture === null) {
         return [];
@@ -136,7 +139,39 @@ function evaluate(
         periodic: periodicResults(scenario, args.capture, wav),
         playStartSeconds: context.playStartSeconds,
         nonNativeEngine: context.nonNativeEngine,
+        referenceEvents: context.referenceEvents,
     });
+}
+
+function reportsOn(scenario: Scenario | null, captureId: string | null) {
+    return (scenario?.expectations ?? []).filter(
+        (entry) => entry.kind === 'report' && entry.capture === captureId && entry.reference !== undefined
+    );
+}
+
+/**
+ * A supplied reference is compared with the capture unless it only serves `report` expectations:
+ * a short live excerpt against a whole export nulls to nothing.
+ */
+function wantsComparison(scenario: Scenario | null, captureId: string | null): boolean {
+    const own = scenario?.expectations.filter((entry) => entry.capture === captureId) ?? [];
+    return own.some((entry) => entry.kind === 'null') || reportsOn(scenario, captureId).length === 0;
+}
+
+/** The export's clicks and discontinuities, measured only when a `report` expectation searches them. */
+function referenceEventsFor(
+    scenario: Scenario | null,
+    captureId: string | null,
+    reference: SignalData | null
+): ReferenceEvents | undefined {
+    if (reference === null || reportsOn(scenario, captureId).length === 0) {
+        return undefined;
+    }
+    const { channels, length, sampleRate } = reference;
+    return {
+        clicks: measureClicks(channels, length, sampleRate),
+        discontinuities: measureDiscontinuities(channels, length, sampleRate),
+    };
 }
 
 export type AnalyzeCaptureResult = {
@@ -161,14 +196,15 @@ export function analyzeCaptureFile(args: ListenArgs, context: CaptureContext = {
         title: args.title,
     });
     const images = new Map([['spectrogram.png', renderSpectrogramPng(capture)]]);
-    if (args.reference !== null) {
-        const reference = loadWav(args.reference);
+    const reference = args.reference === null ? null : loadWav(args.reference);
+    if (reference !== null && args.reference !== null && wantsComparison(scenario, args.capture)) {
         const comparison = compareOrThrow(capture, reference, alignMaxMsFor(scenario, args.capture));
         report.comparison = { ...comparison, referencePath: args.reference };
         images.set('difference-spectrogram.png', renderDifferencePng(capture, reference, comparison));
     }
     const broken = nonFiniteResult(report);
-    const results = evaluate(args, scenario, report, capture, context);
+    const referenceEvents = referenceEventsFor(scenario, args.capture, reference);
+    const results = evaluate(args, scenario, report, capture, { ...context, referenceEvents });
     if (broken !== null) {
         results.push(broken);
     }

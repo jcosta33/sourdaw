@@ -3,22 +3,24 @@ import { join } from 'node:path';
 import { isRecord } from '../dsp';
 import { UsageError } from '../listenArgs';
 import { analyzeCaptureFile } from '../runListen';
+import { referenceOf } from '../scenarioExpectations';
 
 import type { Scenario } from '../scenarioTypes';
 import type { EngineObservation } from './engineProbe';
 import type { AnalysisRecord, CaptureRecord, RunRecord } from './runRecord';
 
-/** The one reference capture the `null` expectations on `captureId` compare against, if any. */
+/** The one reference capture the `null` and `report` expectations on `captureId` use, if any. */
 export function referenceFor(scenario: Scenario, captureId: string): string | null {
     const references = new Set<string>();
     for (const expectation of scenario.expectations) {
-        if (expectation.kind === 'null' && expectation.capture === captureId) {
-            references.add(expectation.reference);
+        const reference = referenceOf(expectation);
+        if (reference !== undefined && expectation.capture === captureId) {
+            references.add(reference);
         }
     }
     const [first, ...others] = references;
     if (others.length > 0) {
-        throw new UsageError(`Capture "${captureId}" has null expectations against more than one reference.`);
+        throw new UsageError(`Capture "${captureId}" has expectations against more than one reference.`);
     }
     return first ?? null;
 }
