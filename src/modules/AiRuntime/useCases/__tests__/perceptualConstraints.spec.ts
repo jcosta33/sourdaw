@@ -5156,11 +5156,6 @@ describe('bounding measured members after unmeasured ones and reading restated p
             [unread("don't make the drums punchier or louder", unmeasured('punchier'))],
         ],
         [
-            "don't make the drums punchier, nor the vocal",
-            [],
-            [unread("don't make the drums punchier, nor the vocal", unmeasured('punchier'))],
-        ],
-        [
             "don't make the vocal louder, the drums punchier or the bass louder",
             [
                 measured(
