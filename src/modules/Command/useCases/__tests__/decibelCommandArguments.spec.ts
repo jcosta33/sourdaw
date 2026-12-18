@@ -517,7 +517,7 @@ describe('decibel arguments on level-bearing commands', () => {
     it('setClipGain refuses a request above the clip ceiling', async () => {
         const refusal = await refusalOf({ type: 'setClipGain', payload: { clipId: CLIP_ID, gainDb: 12 } });
 
-        expect(refusal).toContain("above this control's ceiling of 6.021 dB");
+        expect(refusal).toContain("above this control's ceiling of 6.02 dB");
         expect(clipGain()).toBe(0.5);
     });
 
@@ -760,7 +760,7 @@ describe('decibel arguments on level-bearing commands', () => {
             {
                 label: 'setClipGain',
                 action: { type: 'setClipGain', payload: { clipId: CLIP_ID, gainDb: 12 } } satisfies AppAction,
-                reason: `${CEILING} 6.021 dB`,
+                reason: `${CEILING} 6.02 dB`,
             },
             {
                 label: 'setSend',

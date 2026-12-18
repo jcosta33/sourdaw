@@ -542,12 +542,12 @@ describe('clipStrategy', () => {
         expect(reject({ clipId: 'clip-midi-a', gainDb: 9.5 })).toEqual({
             index: 17,
             name: 'setClipGain',
-            reason: "9.5 dB is above this control's ceiling of 6.021 dB",
+            reason: "9.5 dB is above this control's ceiling of 6.02 dB",
         });
         expect(reject({ clipId: 'clip-midi-a', gain: 2.01 })).toEqual({
             index: 17,
             name: 'setClipGain',
-            reason: "6.1 dB is above this control's ceiling of 6.021 dB",
+            reason: "6.1 dB is above this control's ceiling of 6.02 dB",
         });
         expect(reject({ clipId: 'missing', gainDb: -6 })).toEqual({
             index: 17,

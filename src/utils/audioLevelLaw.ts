@@ -317,32 +317,41 @@ function describeDb(db: number): string {
 
 const MAX_REFUSAL_FRACTION_DIGITS = 3;
 
+/** Which way a bound limits a level: a ceiling (1) refuses above it, a floor (-1) refuses below. */
+type BoundSide = 1 | -1;
+
+/** The bound moved toward the side the control admits, at `digits` decimals. */
+function roundTowardAdmitted(bound: number, digits: number, side: BoundSide): number {
+    const nearest = Number(bound.toFixed(digits));
+    if ((nearest - bound) * side <= 0) {
+        return nearest;
+    }
+    const scale = 10 ** digits;
+    return (side === 1 ? Math.floor(bound * scale) : Math.ceil(bound * scale)) / scale;
+}
+
 /**
- * The fewest decimals (1 to 3) at which a bound still reads as its value at three decimals, so a
- * whole-tenth bound needs one ("6.0") and a bound such as 6.0206 needs three ("6.021"), never a
- * figure the control admits.
+ * A bound as it is shown: rounded toward what the control admits, at the fewest decimals (1 to 3)
+ * that move it by less than a thousandth of a decibel. A refused value is beyond the true bound,
+ * which is at or beyond the shown one, so it can always read beyond the shown bound too.
  */
-function boundFractionDigits(bound: number): number {
-    const target = Number(bound.toFixed(MAX_REFUSAL_FRACTION_DIGITS));
+function showBound(bound: number, side: BoundSide): { value: number; text: string } {
     for (let digits = 1; digits < MAX_REFUSAL_FRACTION_DIGITS; digits++) {
-        if (Number(bound.toFixed(digits)) === target) {
-            return digits;
+        const value = roundTowardAdmitted(bound, digits, side);
+        if (Math.abs(bound - value) < 0.001) {
+            return { value, text: `${value.toFixed(digits)} dB` };
         }
     }
-    return MAX_REFUSAL_FRACTION_DIGITS;
-}
-
-function describeBoundDb(bound: number): string {
-    return `${bound.toFixed(boundFractionDigits(bound))} dB`;
+    const value = roundTowardAdmitted(bound, MAX_REFUSAL_FRACTION_DIGITS, side);
+    return { value, text: `${value.toFixed(MAX_REFUSAL_FRACTION_DIGITS)} dB` };
 }
 
 /**
- * A refused value at the fewest decimals (1 to 3) at which it reads strictly beyond the bound as
- * `describeBoundDb` shows it, so a level just past a bound never reads as equal to it. `side` is 1
- * for a ceiling and -1 for a floor. `null` when even three decimals cannot put it beyond.
+ * A refused value at the fewest decimals (1 to 3) at which it reads strictly beyond the shown
+ * bound, so a level just past a bound never reads as equal to it. `null` when even three decimals
+ * cannot put it beyond.
  */
-function describeValueBeyondBoundDb(db: number, bound: number, side: 1 | -1): string | null {
-    const shownBound = Number(bound.toFixed(boundFractionDigits(bound)));
+function describeValueBeyondDb(db: number, shownBound: number, side: BoundSide): string | null {
     for (let digits = 1; digits <= MAX_REFUSAL_FRACTION_DIGITS; digits++) {
         const value = db.toFixed(digits);
         if ((Number(value) - shownBound) * side > 0) {
@@ -353,19 +362,21 @@ function describeValueBeyondBoundDb(db: number, bound: number, side: 1 | -1): st
 }
 
 function describeFloorRefusal(db: number, floorDb: number): string {
-    const value = describeValueBeyondBoundDb(db, floorDb, -1);
+    const bound = showBound(floorDb, -1);
+    const value = describeValueBeyondDb(db, bound.value, -1);
     if (value === null) {
-        return `A level just below this control's floor of ${describeBoundDb(floorDb)}.`;
+        return `A level just below this control's floor of ${bound.text}.`;
     }
-    return `${value} is below this control's floor of ${describeBoundDb(floorDb)}.`;
+    return `${value} is below this control's floor of ${bound.text}.`;
 }
 
 function describeCeilingRefusal(db: number, ceilingDb: number): string {
-    const value = describeValueBeyondBoundDb(db, ceilingDb, 1);
+    const bound = showBound(ceilingDb, 1);
+    const value = describeValueBeyondDb(db, bound.value, 1);
     if (value === null) {
-        return `A level just above this control's ceiling of ${describeBoundDb(ceilingDb)}.`;
+        return `A level just above this control's ceiling of ${bound.text}.`;
     }
-    return `${value} is above this control's ceiling of ${describeBoundDb(ceilingDb)}.`;
+    return `${value} is above this control's ceiling of ${bound.text}.`;
 }
 
 /** Why a linear level above its control's maximum is refused: it is above the ceiling, named at the decimals that keep the two apart. */

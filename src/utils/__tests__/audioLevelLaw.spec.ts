@@ -297,7 +297,7 @@ describe('refusal reason keeps the value and the bound distinct', () => {
             name: 'a clip gain just past 2 shows three decimals',
             argument: { absoluteDb: gainToDb(2.001) },
             law: CLIP_GAIN_LAW,
-            reason: "6.025 dB is above this control's ceiling of 6.021 dB.",
+            reason: "6.025 dB is above this control's ceiling of 6.02 dB.",
         },
         {
             name: 'a send just past unity shows three decimals',
@@ -312,16 +312,16 @@ describe('refusal reason keeps the value and the bound distinct', () => {
             reason: "A level just above this control's ceiling of 0.0 dB.",
         },
         {
-            name: 'a clip gain that differs from its ceiling at one decimal still states the ceiling at three',
+            name: 'a clip gain that differs from its ceiling at one decimal still states the ceiling at two',
             argument: { absoluteDb: gainToDb(2.01) },
             law: CLIP_GAIN_LAW,
-            reason: "6.1 dB is above this control's ceiling of 6.021 dB.",
+            reason: "6.1 dB is above this control's ceiling of 6.02 dB.",
         },
         {
-            name: 'a clip gain indistinguishable from its ceiling names the ceiling at the precision that represents it',
+            name: 'a clip gain just past its ceiling reads beyond the ceiling shown rounded down',
             argument: { absoluteDb: 6.0207 },
             law: CLIP_GAIN_LAW,
-            reason: "A level just above this control's ceiling of 6.021 dB.",
+            reason: "6.021 dB is above this control's ceiling of 6.02 dB.",
         },
         {
             name: 'a fader indistinguishable from the floor names it as just below',
@@ -354,7 +354,7 @@ describe('refusal reason keeps the value and the bound distinct', () => {
 describe('describeLinearCeilingRefusal', () => {
     it.each([
         {
-            name: 'one ulp above the fader maximum, which reads as the ceiling at three decimals',
+            name: 'one ulp above the fader maximum, which reads as the ceiling at every precision',
             linear: nextUp(FADER_MAX_GAIN),
             reason: "A level just above this control's ceiling of 6.0 dB.",
         },
@@ -387,11 +387,11 @@ describe('describeLinearCeilingRefusal', () => {
             maxGain: VCA_MAX_GAIN,
         },
     ])(
-        'names a ceiling that is not a whole tenth at the precision that represents it for $name',
+        'names a ceiling that is not a whole tenth rounded toward the admitted side for $name',
         ({ linear, law, maxGain }) => {
             expect(linear).toBeGreaterThan(maxGain);
             expect(describeLinearCeilingRefusal(linear, law)).toBe(
-                "A level just above this control's ceiling of 6.021 dB."
+                "6.021 dB is above this control's ceiling of 6.02 dB."
             );
         }
     );
