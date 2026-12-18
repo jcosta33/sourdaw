@@ -983,9 +983,7 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 );
 
                 expect(result.actions).toEqual([]);
-                expect(result.rejections).toEqual([
-                    { index: 0, name: 'setTrackGain', reason: 'Target trackId is not grounded in the user request' },
-                ]);
+                expect(result.rejections).toEqual([ungrounded(0)]);
             });
 
             it.each([

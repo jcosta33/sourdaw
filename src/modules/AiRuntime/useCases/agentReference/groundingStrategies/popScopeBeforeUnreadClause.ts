@@ -1,13 +1,11 @@
 import { isStrictCourtesyClause } from '../isStrictCourtesyClause';
 
-import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
+import { getNamedReferenceSpans } from './getNamedReferenceSpans';
 import { type ActionPromptScope, type PromptClause } from './promptScope';
 
-/**
- * Whether the scope took in a percent continuation, so its list states a level for more than one track.
- */
-function followsPercentList(previousScope: ActionPromptScope | undefined): boolean {
-    return previousScope?.continuationStarts !== undefined && /\d\s*%/u.test(previousScope.masked);
+/** Whether the scope states a percent figure. */
+function statesPercent(scope: ActionPromptScope): boolean {
+    return /\d\s*%/u.test(scope.masked);
 }
 
 /** Whether the clause states a figure: a digit anywhere in its masked text. */
@@ -15,9 +13,12 @@ function statesFigure(maskedClause: string): boolean {
     return /\d/u.test(maskedClause);
 }
 
-/** Whether the clause names a project reference and states a figure, in any unit. */
-function namesTrackBesideFigure(maskedClause: string): boolean {
-    return maskedClause.includes(PROJECT_REFERENCE_MASK_GLYPH) && statesFigure(maskedClause);
+/**
+ * Whether the clause names a track whole and states a figure, in any unit. A device or other object it
+ * names ("Reverb to 30%") is no track, so its figure states no track's level.
+ */
+function namesTrackBesideFigure(clause: PromptClause, tracks: readonly { id: string; name: string }[]): boolean {
+    return statesFigure(clause.masked) && getNamedReferenceSpans(clause.text, tracks).length > 0;
 }
 
 /**
@@ -26,6 +27,12 @@ function namesTrackBesideFigure(maskedClause: string): boolean {
  * for a clause that opens no action of this kind and continues nothing, so no reader owns it ("and Bass
  * please", "50% on the guitars", "everything else to 50%").
  *
+ * - A percent head that took in no continuation grounds alone, so any clause after it, on any of the paths
+ *   below, withdraws it only when it names a project reference beside a figure: that clause may state
+ *   another track's level no call answers. Clauses that name no such track leave the head
+ *   ("thanks a lot", "and mute Drums", "set tempo to 120", "solo Bass").
+ *
+ * The rules below hold for a scope that took in a continuation, a list.
  * - A clause directly after the list (`continuesScope`) withdraws it unless it is strict courtesy
  *   ("please", "thanks"), which states no level.
  * - A clause after an intervening action clause ("mute Keys, 50% on the guitars") no longer continues the
@@ -37,13 +44,25 @@ function namesTrackBesideFigure(maskedClause: string): boolean {
  */
 export function popScopeBeforeUnreadClause(
     scopes: ActionPromptScope[],
-    input: { clause: PromptClause; continuesScope: boolean; opensOtherAction: boolean }
+    input: {
+        clause: PromptClause;
+        continuesScope: boolean;
+        opensOtherAction: boolean;
+        tracks: readonly { id: string; name: string }[];
+    }
 ): void {
-    if (!followsPercentList(scopes.at(-1))) {
+    const last = scopes.at(-1);
+    if (last === undefined || !statesPercent(last)) {
+        return;
+    }
+    if (last.continuationStarts === undefined) {
+        if (namesTrackBesideFigure(input.clause, input.tracks)) {
+            scopes.pop();
+        }
         return;
     }
     if (input.opensOtherAction) {
-        if (namesTrackBesideFigure(input.clause.masked)) {
+        if (namesTrackBesideFigure(input.clause, input.tracks)) {
             scopes.pop();
         }
         return;
