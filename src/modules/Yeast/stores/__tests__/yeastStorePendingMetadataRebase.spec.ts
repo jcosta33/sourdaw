@@ -14,6 +14,7 @@ import { createTrack } from '#/modules/Arrangement/useCases';
 import {
     LEGACY_SHARED_RACK_DEVICE_ID,
     readAllYeastRackEntries,
+    readAllYeastRacks,
     readYeastRack,
     setActiveYeastDevice,
     writeYeastRackForDevice,
@@ -353,6 +354,51 @@ describe('Yeast device rack writes rebased with their pending metadata', () => {
             second.abort();
 
             expect(read).toEqual(['base', 'a1', 'b']);
+        });
+
+        it('does not let an owner author over the uncommitted rack edit of another open owner', () => {
+            const first = runWithAutomergeStorageTransaction(undefined, () => {
+                writeYeastRackForDevice(TARGET_DEVICE, [{ ...processor('base'), params: { gain: 9 } }]);
+            });
+            const second = runWithAutomergeStorageTransaction(undefined, () => {
+                const rack = readYeastRack(TARGET_DEVICE).processors;
+                writeYeastRackForDevice(
+                    TARGET_DEVICE,
+                    rack.map((entry) => ({ ...entry, name: 'renamed' }))
+                );
+            });
+
+            first.abort();
+            second.commit();
+            flushAutomergeStorageWrites();
+
+            const committed = document.yeast?.racks[TARGET_DEVICE]?.processors.base?.value;
+            expect(committed?.name).toBe('renamed');
+            expect(committed?.params ?? {}).toEqual({});
+        });
+
+        it('keeps the processors of every rack in a whole-project read made inside an owner, whatever another owner removed', () => {
+            // `reconcileYeastGrooveAssignments` builds its live-consumer set from `readAllYeastRacks`; a
+            // groove processor another open owner removed must still count as live inside this owner.
+            const remover = runWithAutomergeStorageTransaction(undefined, () => {
+                writeYeastRackForDevice(TARGET_DEVICE, []);
+            });
+            let liveInsideOtherOwner: string[] = [];
+            const reader = runWithAutomergeStorageTransaction(undefined, () => {
+                liveInsideOtherOwner = readAllYeastRacks().flatMap((rack) => rack.processors.map((entry) => entry.id));
+            });
+            const liveOutsideEveryOwner = readAllYeastRacks().flatMap((rack) =>
+                rack.processors.map((entry) => entry.id)
+            );
+
+            remover.abort();
+            reader.abort();
+            flushAutomergeStorageWrites();
+
+            expect(liveInsideOtherOwner).toContain('base');
+            // Outside every owner the pending removal is what is showing.
+            expect(liveOutsideEveryOwner).not.toContain('base');
+            expect(liveProcessorIds(TARGET_DEVICE)).toEqual(['base']);
         });
 
         it('lists a device whose only rack is a pending write, from outside the owner that wrote it', () => {
