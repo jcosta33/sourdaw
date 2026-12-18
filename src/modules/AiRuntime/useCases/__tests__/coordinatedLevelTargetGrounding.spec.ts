@@ -1528,16 +1528,20 @@ describe('one level change stated for a coordinated list of named tracks', () =>
         });
 
         // The withdrawal belongs to a fader-level scope: a mute scope stating a track position is no level.
-        it('leaves a mute scope that states a track position alone beside a later figure clause', () => {
+        it('keeps the mute of track 1 beside a later figure clause, and refuses the verbless Drums gain', () => {
+            // Track 1 is Drums in the fixture. "Drums to 60%" states no gain verb, so its call is not grounded.
             const result = bridge(
-                [{ name: 'muteTrack', arguments: { trackId: vocals.id, muted: true } }],
+                [
+                    { name: 'muteTrack', arguments: { trackId: drums.id, muted: true } },
+                    gainCall(drums.id, { gain: 0.6 }),
+                ],
                 'mute track 1, Drums to 60%'
             );
 
-            // The scope stays: the call is refused only for its target, never as ungrounded by the figure clause.
-            expect(result.rejections.map((entry) => entry.reason)).not.toContain(
-                'Provider action is not grounded in the user request'
-            );
+            expect(result.actions).toEqual([{ type: 'muteTrack', payload: { trackId: drums.id, muted: true } }]);
+            expect(result.rejections).toEqual([
+                { index: 1, name: 'setTrackGain', reason: 'Provider action is not grounded in the user request' },
+            ]);
         });
 
         // The same holds for a list: a clause that opens another action and carries a level through "it".
