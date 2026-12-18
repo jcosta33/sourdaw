@@ -61,8 +61,9 @@ import { readAcrossBrackets } from './readAcrossBrackets';
 import { type QualifiedText, readClauseQualifier } from './readClauseQualifier';
 import { type HoldClause, type HoldPart, readHoldClauses } from './readHoldClauses';
 import { readInnerAsides } from './readInnerAsides';
-import { describeUnmeasuredTerms, UNMEASURED_MEMBER_TAIL } from './readSkippedTerms';
+import { describeUnmeasuredTerms, UNMEASURED_MEMBER_TAIL, UNMEASURED_RUN } from './readSkippedTerms';
 import { readUnmeasuredTerms } from './readUnmeasuredTerms';
+import { readUnmeasuredWords } from './readUnmeasuredWords';
 import { type ConsumedSpan, readUnreadConstraintClauses, type UnreadClause } from './readUnreadConstraintClauses';
 import { type ObjectResolution, resolveConstraintObject } from './resolveConstraintObject';
 import { HYPHEN_OR_SPACE, words } from './words';
@@ -371,14 +372,19 @@ type KeepPart =
     | { kind: 'prevented-quality'; part: QualityPart }
     | { kind: 'move'; part: MovePart };
 
+/**
+ * The unmeasured moves a kept move's list opens on, which must end on a measured one: the "punchier or" of
+ * "keep the drums from getting punchier or louder". A lone unmeasured move is a prevented quality instead.
+ */
+const LEADING_UNMEASURED = String.raw`(?<lead>${UNMEASURED_RUN})`;
 /** "keep the mix from getting louder": a keep, stop or prevent naming the move it prevents. */
 const KEPT_MOVE = new RegExp(
-    String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}\s+${DIRECTION_LEAD}${DIRECTION_LIST}(?:${UNMEASURED_MEMBER_TAIL}|${JOINED_CLAUSE_END})`,
+    String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}\s+${DIRECTION_LEAD}${LEADING_UNMEASURED}${DIRECTION_LIST}(?:${UNMEASURED_MEMBER_TAIL}|${JOINED_CLAUSE_END})`,
     'dgiu'
 );
 /** A later move under the same keep, its object its own or the one before: "and the drums from getting louder", ", from getting brighter". */
 const KEPT_MOVE_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?:${OBJECT_LIST}\s+)?${FROM}\s+${DIRECTION_LEAD}${DIRECTION_LIST}(?:${UNMEASURED_MEMBER_TAIL}|${JOINED_CLAUSE_END})`,
+    String.raw`${LIST_JOIN}(?:${OBJECT_LIST}\s+)?${FROM}\s+${DIRECTION_LEAD}${LEADING_UNMEASURED}${DIRECTION_LIST}(?:${UNMEASURED_MEMBER_TAIL}|${JOINED_CLAUSE_END})`,
     'dyiu'
 );
 
@@ -394,8 +400,13 @@ function moveObjectOf(match: RegExpExecArray, prompt: string, before: KeepPart |
 function readMovePart(match: RegExpExecArray, prompt: string, before: KeepPart | undefined): KeepPart {
     const object = moveObjectOf(match, prompt, before);
     const constraintIds = directionConstraintIds(match.groups?.direction ?? '');
-    const tail = match.groups?.skipped;
-    const skipped = tail === undefined ? null : describeUnmeasuredTerms(readUnmeasuredTerms(tail));
+    const terms = [
+        ...new Set([
+            ...readUnmeasuredWords(match.groups?.lead ?? ''),
+            ...readUnmeasuredTerms(match.groups?.skipped ?? ''),
+        ]),
+    ];
+    const skipped = terms.length === 0 ? null : describeUnmeasuredTerms(terms);
     return { kind: 'move', part: { start: match.index, object, constraintIds, skipped } };
 }
 
@@ -478,7 +489,9 @@ function readKeepOpenings(
         part: readMovePart(match, prompt, undefined),
         end: match.index + match[0].length,
     }));
-    return [...qualities, ...preventedQualities, ...moves].toSorted(
+    // The sort is stable: at one keep a kept move, which ends on a measured direction, outranks the
+    // prevented quality its leading unmeasured move also reads as ("from getting punchier or louder").
+    return [...qualities, ...moves, ...preventedQualities].toSorted(
         (left, right) => left.part.part.start - right.part.part.start
     );
 }

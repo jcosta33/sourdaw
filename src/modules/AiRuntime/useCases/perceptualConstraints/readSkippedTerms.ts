@@ -14,7 +14,7 @@ export const UNMEASURED_MEMBER = String.raw`${LIST_JOIN}(?:${OBJECT_MEMBERS}\s+)
 const LISTED_MOVE = String.raw`(?:${DIRECTION}|${UNMEASURED_COMPARATIVE})`;
 const MOVE_JOIN = String.raw`${LIST_JOIN}(?:${ANY}\s+)?(?:${STRESSING_ADVERB}\s+)*`;
 /** Moves no measurement reads, each with the join after it, standing before a measured one: "punchier or" in "punchier or louder". */
-const UNMEASURED_RUN = String.raw`(?:${UNMEASURED_COMPARATIVE}${MOVE_JOIN})*`;
+export const UNMEASURED_RUN = String.raw`(?:${UNMEASURED_COMPARATIVE}${MOVE_JOIN})*`;
 /**
  * The moves a clause opens on, bound to one object: a list in any mix of measured and unmeasured moves
  * that ends on a measured one ("don't make the drums punchier, harsher or louder", "don't make it

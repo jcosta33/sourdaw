@@ -5285,6 +5285,57 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ],
     ])('reads "%s"', readsAs);
 
+    // A measured move after unmeasured ones in a keep or stop list is still bounded.
+    it.each<ReadingRow>([
+        [
+            'keep the drums from getting punchier or louder',
+            louderOn('keep the drums from getting punchier or louder', 'drums'),
+            [unread('keep the drums from getting punchier or louder', unmeasured('punchier'))],
+        ],
+        [
+            'keep the vocal from getting louder and the drums from getting punchier or louder',
+            louderOn(
+                'keep the vocal from getting louder and the drums from getting punchier or louder',
+                'vocal',
+                'drums'
+            ),
+            [
+                unread(
+                    'keep the vocal from getting louder and the drums from getting punchier or louder',
+                    unmeasured('punchier')
+                ),
+            ],
+        ],
+        [
+            'stop the drums from getting punchier or louder',
+            louderOn('stop the drums from getting punchier or louder', 'drums'),
+            [unread('stop the drums from getting punchier or louder', unmeasured('punchier'))],
+        ],
+        [
+            'keep the drums from getting punchier, harsher or louder',
+            louderOn('keep the drums from getting punchier, harsher or louder', 'drums'),
+            [unread('keep the drums from getting punchier, harsher or louder', punchierHarsher)],
+        ],
+    ])('reads "%s"', readsAs);
+
+    // Readings the lead keeps as they are, whether they are right or a known gap.
+    it.each<ReadingRow>([
+        [
+            'keep the drums from getting punchier',
+            [],
+            [unread('keep the drums from getting punchier', unmeasured('punchier'))],
+        ],
+        ['keep the bass from getting muddy', [], [unread('keep the bass from getting muddy', unmeasured('muddy'))]],
+        [
+            'keep the mix from getting louder or harsher',
+            [measured('loudness-not-raised-v1', 'keep the mix from getting louder or harsher', MIX)],
+            [unread('keep the mix from getting louder or harsher', unmeasured('harsher'))],
+        ],
+        // #8565: "avoid" does not read the measured move after the unmeasured ones.
+        ['avoid making the drums louder', [], [unread('avoid making the drums louder', NET_REASON)]],
+        ['avoid making the drums punchier, harsher or louder', [], []],
+    ])('keeps reading "%s" as before', readsAs);
+
     // The reader must stay linear in the prompt: a request may be 65,536 characters long.
     it('reads a restated modal continuation repeated to the longest request in linear time', () => {
         const first = "the vocal mustn't get louder";
