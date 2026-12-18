@@ -54,6 +54,7 @@ import { builtinSynthVoice } from '../scheduling/builtinSynthVoice';
 
 import { type captureOfflineSchedulingInput } from './captureOfflineSchedulingInput';
 import { YIELD_EVERY_N_NOTES } from './constants';
+import { deferOfflineVoiceCreation } from './deferOfflineVoiceCreation';
 import { drivesTrackMixer } from './drivesTrackMixer';
 import { getSourceOccurrenceOffset } from './getSourceOccurrenceOffset';
 import { type OfflineRenderSessionSource } from './OfflineRenderSource';
@@ -718,6 +719,11 @@ export async function scheduleTrackClips({
 
     const channelBend = projectTrackChannelBend();
 
+    // Built-in voices are whole Web Audio graphs, and the context processes every connected one on every
+    // render quantum, started or not. They are built just ahead of their start, at their original absolute
+    // times, rather than all at once before the render.
+    const createVoiceNear = deferOfflineVoiceCreation(scheduleFrame, offlineCtx.sampleRate);
+
     async function scheduleMidiNoteBatch(notes: readonly ScheduledMidiNote[]): Promise<void> {
         // A bypassed receiver plays nothing, as it does live; no note is handed
         // to an instrument, so none is counted either.
@@ -802,40 +808,46 @@ export async function scheduleTrackClips({
                     });
                 }
             } else if (kitDef) {
-                voice.scheduleDrumKitNote(
-                    offlineCtx,
-                    trackInputNode,
-                    kitDef,
-                    note.pitch,
-                    startTime,
-                    note.velocity,
-                    note.clipGain,
-                    drumKitGain
+                createVoiceNear(startTime, () =>
+                    voice.scheduleDrumKitNote(
+                        offlineCtx,
+                        trackInputNode,
+                        kitDef,
+                        note.pitch,
+                        startTime,
+                        note.velocity,
+                        note.clipGain,
+                        drumKitGain
+                    )
                 );
             } else if (drumKit) {
-                voice.scheduleKitNote(
-                    offlineCtx,
-                    trackInputNode,
-                    drumKit,
-                    note.pitch,
-                    startTime,
-                    duration,
-                    note.velocity,
-                    note.clipGain,
-                    drumKitGain
+                createVoiceNear(startTime, () =>
+                    voice.scheduleKitNote(
+                        offlineCtx,
+                        trackInputNode,
+                        drumKit,
+                        note.pitch,
+                        startTime,
+                        duration,
+                        note.velocity,
+                        note.clipGain,
+                        drumKitGain
+                    )
                 );
             } else {
                 const mpe = resolveScheduledMpe(note);
-                voice.scheduleNoteOffline(
-                    offlineCtx,
-                    trackInputNode,
-                    note.pitch,
-                    startTime,
-                    duration,
-                    note.velocity,
-                    synthParams!,
-                    mpe,
-                    note.clipGain
+                createVoiceNear(startTime, () =>
+                    voice.scheduleNoteOffline(
+                        offlineCtx,
+                        trackInputNode,
+                        note.pitch,
+                        startTime,
+                        duration,
+                        note.velocity,
+                        synthParams!,
+                        mpe,
+                        note.clipGain
+                    )
                 );
             }
 
