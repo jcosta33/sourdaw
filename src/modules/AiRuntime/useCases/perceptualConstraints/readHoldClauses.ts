@@ -600,6 +600,27 @@ function memberObjectKey(object: string): string {
 }
 
 /**
+ * Adds a part's terms to the clause's terms and its members to `partMembers`. A part sharing the previous
+ * part's list ("nor the drums") adds no term. A member is a term on one object, compared by its name as
+ * tracks are matched, so one term restated on one object is one member. Only more than one member is
+ * read, so counting stops there, which keeps a long shared list linear.
+ */
+function addPartMembers(part: HoldPart, previous: HoldPart | undefined, terms: Set<string>, partMembers: Set<string>) {
+    if (part.unmeasured !== previous?.unmeasured) {
+        for (const term of part.unmeasured) {
+            terms.add(term);
+        }
+    }
+    const objectKey = memberObjectKey(part.object ?? '');
+    for (const term of part.unmeasured) {
+        if (partMembers.size > 1) {
+            return;
+        }
+        partMembers.add(`${objectKey}\u0000${term}`);
+    }
+}
+
+/**
  * The comparatives no measurement reads in a clause, in the order it states them: each part's own, then
  * the members between and after its parts, read on the masked text so a member naming a track with no
  * determiner ("or Verb Bus punchier") is a member.
@@ -616,36 +637,33 @@ function readUnmeasuredMembers(
     parts: readonly HoldPart[],
     masked: string
 ): SkippedMembers | null {
-    const terms: string[] = [];
-    // A part's term counts once per object, compared by its name as tracks are matched, so one term
-    // restated on one object is one member. A trailing member names an object that no part carries, so with
-    // any part beside it the clause lists more than one. The list only decides when no part states a
-    // measured move, and then every part carries a term.
+    // Terms in first-appearance order.
+    const terms = new Set<string>();
+    // A trailing member names an object that no part carries, so with any part beside it the clause lists
+    // more than one. The list only decides when no part states a measured move, and then every part
+    // carries a term.
     const partMembers = new Set<string>();
     let hasTrailingMember = false;
     let end = 0;
     for (const [index, match] of matches.entries()) {
         const part = parts[index];
         if (part !== undefined) {
-            terms.push(...part.unmeasured);
-            for (const term of part.unmeasured) {
-                partMembers.add(`${memberObjectKey(part.object ?? '')}\u0000${term}`);
-            }
+            addPartMembers(part, parts[index - 1], terms, partMembers);
         }
         end = match.index + match[0].length;
         const following = matches[index + 1]?.index ?? skipUnmeasuredMembers(masked, end);
         for (const term of readUnmeasuredTerms(masked.slice(end, following))) {
-            terms.push(term);
+            terms.add(term);
             hasTrailingMember = true;
         }
     }
     const listsMoreThanOne = partMembers.size > 1 || hasTrailingMember;
     const statesMeasuredMove = parts.some((part) => part.unmeasured.length === 0 || part.constraintIds.length > 0);
-    if (terms.length === 0 || !(listsMoreThanOne || statesMeasuredMove)) {
+    if (terms.size === 0 || !(listsMoreThanOne || statesMeasuredMove)) {
         return null;
     }
     // A later object that takes the move before it repeats that move's term.
-    return { reason: describeUnmeasuredTerms([...new Set(terms)]), end: skipUnmeasuredMembers(masked, end) };
+    return { reason: describeUnmeasuredTerms([...terms]), end: skipUnmeasuredMembers(masked, end) };
 }
 
 /**

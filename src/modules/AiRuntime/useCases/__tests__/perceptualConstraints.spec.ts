@@ -6205,6 +6205,35 @@ describe('bounding measured members after unmeasured ones and reading restated p
         });
         expect(elapsed).toBeLessThan(6000);
     }, 60_000);
+
+    // A restated object shares the list before it, so counting its terms again per restatement is quadratic.
+    it('reads a long unmeasured list restated on a later object in linear time', () => {
+        const first = "the vocal mustn't get ";
+        const last = ' louder';
+        const repeat = ', nor the drums';
+        const words: string[] = [];
+        let listLength = 0;
+        for (let index = 0; listLength < 32_000; index += 1) {
+            // Letters only, so each token reads as a distinct "-er" comparative.
+            const stem = Array.from(index.toString(26), (digit) =>
+                String.fromCharCode(97 + Number.parseInt(digit, 26))
+            );
+            const word = `${stem.join('')}er`;
+            words.push(word);
+            listLength += word.length + 2;
+        }
+        const list = words.join(', ') + last;
+        const head = first + list;
+        const prompt = head + repeat.repeat(Math.floor((65_536 - head.length) / repeat.length));
+        expect(prompt.length).toBeLessThanOrEqual(65_536);
+
+        const startedAt = performance.now();
+        const reading = readOnFixture(prompt);
+        const elapsed = performance.now() - startedAt;
+
+        expect(reading.unsupported).toHaveLength(1);
+        expect(elapsed).toBeLessThan(6000);
+    }, 60_000);
 });
 
 describe('reading exemptions, time limits and releases after a protection', () => {

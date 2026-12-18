@@ -573,19 +573,26 @@ function pushKeepChain(
     for (const part of parts) {
         pushKeepPart(reader, clause, part, descriptorOf);
     }
-    const unmeasuredTerms = [...new Set(parts.flatMap((part) => (part.kind === 'move' ? part.part.unmeasured : [])))];
     const moveParts = parts.flatMap((part) => (part.kind === 'move' ? [part.part] : []));
+    const unmeasuredTerms = new Set<string>();
     // One term restated on one object (compared by its name, as tracks are matched) is one member, as the
-    // hold readers count it, so it makes no list. A kept quality beside one lone unmeasured move makes no
-    // list either: that move records nothing, as alone.
-    const distinctMembers = new Set(
-        moveParts.flatMap((move) =>
-            move.unmeasured.map((term) => `${normalizeObjectName(move.object ?? '')}\u0000${term}`)
-        )
-    );
+    // hold readers count it, so it makes no list; nor does a kept quality beside one lone unmeasured move.
+    // A shared list is skipped once two members are counted, keeping this linear.
+    const distinctMembers = new Set<string>();
+    for (const [index, move] of moveParts.entries()) {
+        const isShared = move.unmeasured === moveParts[index - 1]?.unmeasured;
+        if (isShared && distinctMembers.size >= 2) {
+            continue;
+        }
+        const objectKey = normalizeObjectName(move.object ?? '');
+        for (const term of move.unmeasured) {
+            unmeasuredTerms.add(term);
+            distinctMembers.add(`${objectKey}\u0000${term}`);
+        }
+    }
     const makesList = distinctMembers.size >= 2 || moveParts.some((move) => move.constraintIds.length > 0);
-    if (makesList && unmeasuredTerms.length > 0 && reader.unsupported.length === before) {
-        pushUnsupported(reader, clause, describeUnmeasuredTerms(unmeasuredTerms));
+    if (makesList && unmeasuredTerms.size > 0 && reader.unsupported.length === before) {
+        pushUnsupported(reader, clause, describeUnmeasuredTerms([...unmeasuredTerms]));
     }
 }
 
