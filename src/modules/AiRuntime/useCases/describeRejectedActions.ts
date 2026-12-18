@@ -1,5 +1,6 @@
+import { withoutTrailingPeriod } from '../transformers/withoutTrailingPeriod';
+
 import { type RejectedAction } from './listRejectedActions';
-import { withoutTrailingPeriod } from './withoutTrailingPeriod';
 
 /** `<type>: <reason>` where the level law names one, else the bare `<type>`, comma-joined. */
 export function describeRejectedActions(rejected: readonly RejectedAction[]): string {

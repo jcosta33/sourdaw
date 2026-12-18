@@ -4619,7 +4619,7 @@ describe('level arguments in decibels', () => {
 
         expect(result.actions).toEqual([]);
         expect(result.rejections[0]?.reason).toBe(
-            "A change of 40.0 dB from 0.0 dB lands out of range: 40.0 dB is above this control's ceiling of 0.0 dB."
+            "A change of 40.0 dB from 0.0 dB lands out of range: 40.0 dB is above this control's ceiling of 0.0 dB"
         );
     });
 

@@ -8,6 +8,7 @@ import {
 
 import { type ProjectContext } from '../../models/ProjectContext';
 import { type LlmActionRejection } from '../llmActionBridgeContracts';
+import { withoutTrailingPeriod } from '../withoutTrailingPeriod';
 
 export type ExecutableTrackKind = 'audio' | 'midi' | 'folder';
 
@@ -129,7 +130,7 @@ export function describeLevelArgumentRefusal(
 }
 
 function refusalReason(resolution: LevelResolution): string | null {
-    return resolution.ok ? null : resolution.reason;
+    return resolution.ok ? null : withoutTrailingPeriod(resolution.reason);
 }
 
 /** One control's level: the form the request stated, and where it lands. */

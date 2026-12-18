@@ -369,7 +369,7 @@ describe('track, routing, and device strategy guards (issue #4110)', () => {
     });
 
     it('setTrackGain names the level law reason for a level outside the fader range', () => {
-        const ceilingReason = "9.5 dB is above this control's ceiling of 6.0 dB.";
+        const ceilingReason = "9.5 dB is above this control's ceiling of 6.0 dB";
         const name = 'setTrackGain';
         expect(bridgeCall(name, { trackId: 'track-vox', gainDb: 9.5 })).toEqual({
             index: 0,
@@ -380,7 +380,7 @@ describe('track, routing, and device strategy guards (issue #4110)', () => {
         expect(bridgeCall(name, { trackId: 'track-vox', gainDb: -70 })).toEqual({
             index: 0,
             name,
-            reason: "-70.0 dB is below this control's floor of -60.0 dB.",
+            reason: "-70.0 dB is below this control's floor of -60.0 dB",
         });
         expect(bridgeCall(name, { trackId: 'missing', gainDb: 9.5 })).toEqual({
             index: 0,
@@ -473,7 +473,7 @@ describe('track, routing, and device strategy guards (issue #4110)', () => {
         expectRejected(
             'setSend',
             { trackId: 'track-vox', busId: 'bus-drums', level: 1.01 },
-            "0.1 dB is above this control's ceiling of 0.0 dB."
+            "0.1 dB is above this control's ceiling of 0.0 dB"
         );
     });
 
@@ -482,17 +482,17 @@ describe('track, routing, and device strategy guards (issue #4110)', () => {
             [
                 'setSend',
                 { trackId: 'track-vox', busId: 'bus-drums', levelDb: 3 },
-                "3.0 dB is above this control's ceiling of 0.0 dB.",
+                "3.0 dB is above this control's ceiling of 0.0 dB",
             ],
             [
                 'addSend',
                 { trackId: 'track-vox', busId: 'bus-empty', levelDb: 3 },
-                "3.0 dB is above this control's ceiling of 0.0 dB.",
+                "3.0 dB is above this control's ceiling of 0.0 dB",
             ],
             [
                 'setSend',
                 { trackId: 'track-vox', busId: 'bus-drums', levelDb: -70 },
-                "-70.0 dB is below this control's floor of -60.0 dB.",
+                "-70.0 dB is below this control's floor of -60.0 dB",
             ],
         ] as const;
         const results = rows.map(([name, args]) => bridgeCall(name, args));

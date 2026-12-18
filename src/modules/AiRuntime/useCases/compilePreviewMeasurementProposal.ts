@@ -17,7 +17,6 @@ import { bridgeGroundedLlmToolCalls } from './agentReference/bridgeGroundedLlmTo
 import { materializeBatchLocalActionIdentities } from './agentReference/materializeBatchLocalActionIdentities';
 import { compileArbitraryCommandList } from './compileArbitraryCommandList';
 import { compilePlannedActionCommandBatch } from './compilePlannedActionCommandBatch';
-import { describeGroundingRejections } from './describeGroundingRejections';
 import { describeProposalValidationRefusal } from './describeProposalValidationRefusal';
 import { listRejectedActions } from './listRejectedActions';
 import { materializeActionStateGuards } from './materializeActionStateGuards';
@@ -145,7 +144,7 @@ function rekeyedCommands(compilation: RetainedCommandSet): RetainedCommand[] {
 function admitRetainedCommands(input: CompilePreviewMeasurementProposalInput, retained: RetainedCommandSet) {
     const bridged = groundRetainedCommands(input, retained);
     if (bridged.rejections.length > 0) {
-        const reason = describeGroundingRejections(bridged.rejections);
+        const reason = bridged.rejections.map((rejection) => `${rejection.name}: ${rejection.reason}`).join('; ');
         return { status: 'rejected' as const, reason: `The proposal list failed grounding: ${reason}` };
     }
     const validated = validateActions(bridged.actions, bridged.batchLocalActionIdentities);

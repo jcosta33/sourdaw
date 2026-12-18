@@ -5,7 +5,6 @@ import {
     RUNTIME_ACTION_OVERRIDE_REQUIRED_PAYLOAD_KEYS,
     type RuntimeAction,
 } from '../../models/RuntimeAction';
-import { describeGroundingRejections } from '../describeGroundingRejections';
 import { describeLevelRefusal } from '../describeLevelRefusal';
 import { describeProposalValidationRefusal } from '../describeProposalValidationRefusal';
 import { describeRejectedActions } from '../describeRejectedActions';
@@ -507,36 +506,6 @@ describe('naming why a level request was refused', () => {
     it('keeps the base sentence when no rejection carries a reason', () => {
         expect(describeProposalValidationRefusal([{ type: 'setTrackPan', reason: null }])).toBe(
             'The proposal list failed runtime validation.'
-        );
-    });
-});
-
-describe('joining grounding refusals', () => {
-    it('drops the closing period of each level reason before the semicolon', () => {
-        expect(
-            describeGroundingRejections([
-                { name: 'setTrackGain', reason: "9.5 dB is above this control's ceiling of 6.0 dB." },
-                { name: 'setSend', reason: "3.0 dB is above this control's ceiling of 0.0 dB." },
-            ])
-        ).toBe(
-            "setTrackGain: 9.5 dB is above this control's ceiling of 6.0 dB; setSend: 3.0 dB is above this control's ceiling of 0.0 dB"
-        );
-    });
-
-    it('keeps a generic reason as written beside a level reason', () => {
-        expect(
-            describeGroundingRejections([
-                { name: 'setTrackGain', reason: "9.5 dB is above this control's ceiling of 6.0 dB." },
-                { name: 'setClipGain', reason: 'Expected an unlocked clipId' },
-            ])
-        ).toBe(
-            "setTrackGain: 9.5 dB is above this control's ceiling of 6.0 dB; setClipGain: Expected an unlocked clipId"
-        );
-    });
-
-    it('leaves a single generic reason unchanged', () => {
-        expect(describeGroundingRejections([{ name: 'setClipGain', reason: 'Expected an unlocked clipId' }])).toBe(
-            'setClipGain: Expected an unlocked clipId'
         );
     });
 });

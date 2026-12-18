@@ -197,26 +197,28 @@ describe('masterVcaStrategy', () => {
             {
                 name: 'setMasterGain',
                 arguments: { gainDb: 9.5 },
-                reason: "9.5 dB is above this control's ceiling of 6.0 dB.",
+                reason: "9.5 dB is above this control's ceiling of 6.0 dB",
             },
             {
                 name: 'setMasterGain',
                 arguments: { gain: FADER_MAX_GAIN + 0.01 },
-                reason: "6.04 dB is above this control's ceiling of 6.00 dB.",
+                reason: "6.04 dB is above this control's ceiling of 6.00 dB",
             },
             {
                 name: 'setVcaGain',
                 arguments: { vcaGroupId: 'vca-drums', gainDb: 9.5 },
-                reason: "9.5 dB is above this control's ceiling of 6.0 dB.",
+                reason: "9.5 dB is above this control's ceiling of 6.0 dB",
             },
             {
                 name: 'setVcaGain',
                 arguments: { vcaGroupId: 'vca-drums', gain: VCA_MAX_GAIN + 0.01 },
-                reason: "6.1 dB is above this control's ceiling of 6.0 dB.",
+                reason: "6.1 dB is above this control's ceiling of 6.0 dB",
             },
         ];
         for (const { name, arguments: argumentsPayload, reason } of refusals) {
             expect(bridge({ name, arguments: argumentsPayload })).toEqual({ index: 7, name, reason });
+            // A list joins reasons with a separator, so the level reason carries no closing period of its own.
+            expect(reason.endsWith('.')).toBe(false);
         }
     });
 

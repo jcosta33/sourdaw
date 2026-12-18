@@ -572,7 +572,7 @@ const valuePredicateCases = [
         expected: {
             index: 0,
             name: 'setMetronomeVolume',
-            reason: "0.8 dB is above this control's ceiling of 0.0 dB.",
+            reason: "0.8 dB is above this control's ceiling of 0.0 dB",
         },
         label: 'metronome volume names the level law reason above one',
     },
@@ -582,7 +582,7 @@ const valuePredicateCases = [
         expected: {
             index: 0,
             name: 'setMetronomeVolume',
-            reason: "3.0 dB is above this control's ceiling of 0.0 dB.",
+            reason: "3.0 dB is above this control's ceiling of 0.0 dB",
         },
         label: 'metronome volume names the level law reason for a decibel level above the ceiling',
     },
