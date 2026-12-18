@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
+import { batchStoreUpdates } from '#/infra/store/createStore';
 import {
     configureAutomergeStoragePort,
     createAutomergeStoragePreview,
@@ -1303,6 +1304,33 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(yeastSlotSnapshot()).toEqual(slotBefore);
         expect(undoHistoryStore.value?.past).toEqual(pastBefore);
     });
+
+    it('lands a write naming device A in rack A when selection moves to A in the same batch the write runs in', async () => {
+        await addArpeggiator();
+        flushAutomergeStorageWrites();
+        const written: YeastProcessor = { ...processorOnB(PROCESSOR_ID), id: ADDED_PROCESSOR_ID };
+        const slotBefore = yeastSlotSnapshot();
+        expect(getActiveYeastDeviceId()).toBe(DEVICE_B);
+
+        batchStoreUpdates(() => {
+            selectTrack(TRACK_A);
+            commitYeastDeviceRack(DEVICE_A, [written]);
+        });
+        flushAutomergeStorageWrites();
+
+        const slotAfter = yeastSlotSnapshot();
+        expect(Object.keys(slotAfter?.racks[DEVICE_A] ? readStoredProcessors(slotAfter, DEVICE_A) : {})).toEqual([
+            ADDED_PROCESSOR_ID,
+        ]);
+        expect(slotAfter?.racks[DEVICE_B]).toEqual(slotBefore?.racks[DEVICE_B]);
+        expect(getActiveYeastDeviceId()).toBe(DEVICE_A);
+        expect(yeastStore.value?.processors.map((entry) => entry.id)).toEqual([ADDED_PROCESSOR_ID]);
+    });
+
+    function readStoredProcessors(slot: StoredYeastSlot, deviceId: string): Record<string, unknown> {
+        const rack = slot.racks[deviceId] as { processors?: Record<string, unknown> };
+        return rack.processors ?? {};
+    }
 
     describe('inside a command preview', () => {
         function previewRackB(

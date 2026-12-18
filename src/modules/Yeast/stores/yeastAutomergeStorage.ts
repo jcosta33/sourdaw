@@ -416,6 +416,12 @@ export type YeastAutomergeStorageView = {
      * writes the (identical) rack back under the new device's key.
      */
     setActiveDevice(deviceId: string | null): void;
+    /**
+     * The device the view currently reflects. It trails the active device until the device-switch
+     * projection runs (store notifications are deferred inside a batch), and it is the device an
+     * unnamed write is authored for.
+     */
+    viewedDeviceId(): string | null;
     /** One device's rack, independent of which device is active, with the current owner's pending write. */
     readRack(deviceId: string): YeastState;
     /**
@@ -712,12 +718,13 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             // write and notifies the store's subscribers when it changed.
             storage.setProjected?.(buildViewState(resolveRackFor(deviceId)));
         },
+        viewedDeviceId: authoringDeviceId,
         readRack: (deviceId) => {
-            // The active device's live view — including any write still
+            // The viewed device's live view — including any write still
             // pending in the store — IS that device's rack; the decoded
             // mirror alone would lag every edit since the last hydrate
             // (audit CC-1 skips this slot's projection on local writes).
-            if (deviceId === getActiveDeviceId()) {
+            if (deviceId === authoringDeviceId()) {
                 return getLocalState() ?? buildViewState(resolveRackFor(deviceId));
             }
             // A device write reaches `decodedRacks` only at commit; until then, and never after a

@@ -86,11 +86,14 @@ export function getActiveYeastDeviceId(): string | null {
 }
 
 /**
- * The device a rack edit addressed to `deviceId` writes when that is not the active device;
- * `null` when the edit addresses the active rack — it names no device, or names the active one.
+ * The device a rack edit addressed to `deviceId` writes when that is not the rack the store
+ * reflects; `null` when the edit addresses the reflected rack — it names no device, or names the
+ * viewed one. The viewed device, not the freshly resolved active one, decides: the two differ
+ * between a selection change and its deferred projection, and `yeastStore.value` is only
+ * the rack of the viewed device.
  */
 export function nonActiveYeastDeviceId(deviceId: string | null): string | null {
-    return deviceId === activeYeastDeviceId() ? null : deviceId;
+    return deviceId === yeastStorageView.viewedDeviceId() ? null : deviceId;
 }
 
 /**
