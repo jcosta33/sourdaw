@@ -83,9 +83,6 @@ function hasOnlyOwnedWords({ text, phrase, index }: PlannedCommandOpening): bool
 export function isOwnedByOtherCommand(segment: string, plannedActionNames: readonly string[]): boolean {
     const opening = readPlannedCommandOpening(segment, plannedActionNames);
     return (
-        opening !== null &&
-        !hasUnlabelledQuotation(segment) &&
-        !hasUnreadSymbol(segment) &&
-        hasOnlyOwnedWords(opening)
+        opening !== null && !hasUnlabelledQuotation(segment) && !hasUnreadSymbol(segment) && hasOnlyOwnedWords(opening)
     );
 }

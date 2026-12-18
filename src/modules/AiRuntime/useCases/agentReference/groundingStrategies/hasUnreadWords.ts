@@ -35,5 +35,8 @@ const FILLER_WORDS = new Set([
  * already judges.
  */
 export function hasUnreadWords(text: string): boolean {
-    return hasUnreadSymbol(text) || (text.match(WORD) ?? []).some((word) => !FILLER_WORDS.has(word.toLowerCase()) && !STRAY_QUANTITY.test(word));
+    return (
+        hasUnreadSymbol(text) ||
+        (text.match(WORD) ?? []).some((word) => !FILLER_WORDS.has(word.toLowerCase()) && !STRAY_QUANTITY.test(word))
+    );
 }
