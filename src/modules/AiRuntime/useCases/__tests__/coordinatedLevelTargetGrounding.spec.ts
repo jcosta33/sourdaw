@@ -1458,6 +1458,55 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             expect(rotated.actions).toEqual([]);
         });
 
+        // A percent head that took in no continuation grounds alone only while no later unread clause names a
+        // track beside a figure, since that clause may state another track's level no call answers.
+        it.each([
+            'set the volume to 75% on Vocals, Drums to -3 dB',
+            'set the volume to 75% on Vocals, -3 dB on Drums',
+            'set the volume to 75% on Vocals, mute Keys, 60% on Drums',
+            'set Vocals volume to 75%, mute Keys, Drums to 60%',
+            'set Vocals volume to 75%, Drums down to 60%',
+            'set Vocals volume to 75%, Drums fader to 60%',
+            'set the volume to 75% on Vocals, 60% in Drums',
+            'set Vocals volume to 75%\nset Bass to 50%\nset Drums to 60%',
+            // A track-first percent head and a pan on another track: a deliberate over-refusal, since the
+            // pan's figure beside a named track may state a level.
+            'set Vocals volume to 75%, pan Bass 30% left',
+        ])('refuses a lone percent head beside the later track figure in "%s"', (prompt) => {
+            const result = bridge([gainCall(vocals.id, { gain: 0.75 })], prompt);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([ungrounded(0)]);
+        });
+
+        it('refuses the list beside a bare figure on a third track', () => {
+            const result = bridge(
+                [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
+                'set Vocals volume to 75%, Drums 60%, Bass to 50%'
+            );
+
+            expect(result.actions).toEqual([]);
+        });
+
+        it.each([
+            ['set Vocals volume to 75%, thanks a lot', []],
+            ['set Vocals volume to 75%, if possible', []],
+            [
+                'set Vocals volume to 75%, and mute Drums',
+                [{ name: 'muteTrack', arguments: { trackId: drums.id, muted: true } }],
+            ],
+            ['set Vocals volume to 75%, set tempo to 120', [{ name: 'setTempo', arguments: { bpm: 120 } }]],
+            [
+                'set Vocals volume to 75%, solo Bass',
+                [{ name: 'soloTrack', arguments: { trackId: bass.id, soloed: true } }],
+            ],
+        ])('still grounds a lone percent head beside the clause in "%s"', (prompt, otherCalls) => {
+            const result = bridge([gainCall(vocals.id, { gain: 0.75 }), ...otherCalls], prompt);
+
+            expect(result.rejections.filter((entry) => entry.name === 'setTrackGain')).toEqual([]);
+            expect(result.actions[0]).toEqual(gainAction(vocals.id, { gain: 0.75 }));
+        });
+
         // A skipped clause (a send or master level that opens no scope) between a figure-first percent head and
         // a decibel continuation does not let the continuation merge into that head either.
         it('refuses every pairing when a skipped master level separates the head from the continuation', () => {
