@@ -627,12 +627,14 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         const rackABefore = structuredClone(readYeastRack(DEVICE_A));
         const rackBBefore = structuredClone(readYeastRack(DEVICE_B));
         const history = structuredClone(undoHistoryStore.value);
+        const slotBefore = yeastSlotSnapshot();
 
         await expect(executeAppAction(unnamedParamAction(EDITED_RATE))).rejects.toThrow(
             'Action conflicts with current project state: setYeastProcessorParam'
         );
         flushAutomergeStorageWrites();
 
+        expect(yeastSlotSnapshot()).toEqual(slotBefore);
         expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
         expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
         expect(undoHistoryStore.value).toEqual(history);
@@ -674,10 +676,12 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         const rackABefore = structuredClone(readYeastRack(DEVICE_A));
         const rackBBefore = structuredClone(readYeastRack(DEVICE_B));
         const history = structuredClone(undoHistoryStore.value);
+        const slotBefore = yeastSlotSnapshot();
 
         await expect(addArpeggiator()).rejects.toSatisfy(isAppActionConflictError);
         flushAutomergeStorageWrites();
 
+        expect(yeastSlotSnapshot()).toEqual(slotBefore);
         expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
         expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
         expect(undoHistoryStore.value).toEqual(history);
@@ -723,11 +727,14 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
             currentRecording: [],
         });
         const rackBBefore = structuredClone(readYeastRack(DEVICE_B));
+        const slotBefore = yeastSlotSnapshot();
         vi.mocked(notifyUser).mockClear();
 
         await executeUserAppAction({ type: 'playMacro', payload: { macroId: 'unnamed-yeast-macro' } });
         flushAutomergeStorageWrites();
 
+        // The named step legitimately rewrites rack A; the refused step must write nowhere else.
+        expect(yeastSlotExcept(yeastSlotSnapshot(), DEVICE_A)).toEqual(yeastSlotExcept(slotBefore, DEVICE_A));
         // Playback stops at the refused step: the named step before it has landed, the unnamed one writes no rack,
         // and the person is told through the generic refusal notice.
         expect(rateOn(DEVICE_A)).toBe(12);
@@ -769,11 +776,13 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         setActiveYeastDevice(DEVICE_A);
         const rackABefore = structuredClone(readYeastRack(DEVICE_A));
         const rackBBefore = structuredClone(readYeastRack(DEVICE_B));
+        const slotBefore = yeastSlotSnapshot();
         vi.mocked(notifyUser).mockClear();
 
         const result = await undo();
         flushAutomergeStorageWrites();
 
+        expect(yeastSlotSnapshot()).toEqual(slotBefore);
         expect(result.headConsumed).toBe(false);
         expect(undoHistoryStore.value?.past.map((entry) => entry.id)).toEqual([legacyEntryId]);
         expect(undoHistoryStore.value?.future).toEqual([]);
@@ -806,10 +815,12 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         const legacyEntryId = replaceHistoryWithLegacyEntry(legacyRestoreAction(removed), legacyRemoveAction(removed));
         const rackABefore = structuredClone(readYeastRack(DEVICE_A));
         const rackBBefore = structuredClone(readYeastRack(DEVICE_B));
+        const slotBefore = yeastSlotSnapshot();
 
         const result = await undo();
         flushAutomergeStorageWrites();
 
+        expect(yeastSlotSnapshot()).toEqual(slotBefore);
         expect(result.headConsumed).toBe(false);
         expect(undoHistoryStore.value?.past.map((entry) => entry.id)).toEqual([legacyEntryId]);
         expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
@@ -901,14 +912,28 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         trackStore.set({ ...current, tracks: current.tracks.filter((track) => track.id !== trackId) });
     }
 
+    /** The stored CRDT slot, which refusals must leave untouched even where the visible racks would hide a write. */
+    function yeastSlotSnapshot(): unknown {
+        return structuredClone(document.yeast ?? null);
+    }
+
+    /** Every stored rack and slot field except one device's rack, for rows where that rack is the only legitimate write. */
+    function yeastSlotExcept(slot: unknown, deviceId: string): unknown {
+        const { racks, ...rest } = slot as { racks: Record<string, unknown> };
+        const { [deviceId]: _omitted, ...otherRacks } = racks;
+        return { ...rest, racks: otherRacks };
+    }
+
     /** Undo of a legacy entry that must be refused: the entry stays the head, nothing is written, and redo has nothing to replay. */
     async function expectLegacyUndoRefused(legacyEntryId: string): Promise<void> {
         const rackBBefore = structuredClone(readYeastRack(DEVICE_B));
+        const slotBefore = yeastSlotSnapshot();
         vi.mocked(notifyUser).mockClear();
 
         const result = await undo();
         flushAutomergeStorageWrites();
 
+        expect(yeastSlotSnapshot()).toEqual(slotBefore);
         expect(result.headConsumed).toBe(false);
         expect(undoHistoryStore.value?.past.map((entry) => entry.id)).toEqual([legacyEntryId]);
         expect(undoHistoryStore.value?.future).toEqual([]);
@@ -921,6 +946,7 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(undoHistoryStore.value?.future).toEqual([]);
         expect(undoHistoryStore.value?.past.map((entry) => entry.id)).toEqual([legacyEntryId]);
         expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
+        expect(yeastSlotSnapshot()).toEqual(slotBefore);
     }
 
     it("refuses a legacy restore naming no device while a deleted Yeast device's rack is still stored", async () => {
@@ -1004,11 +1030,14 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         // Rack A shares the processor id and stays stored after its device is deleted.
         deleteYeastDeviceOnTrack(TRACK_A);
         const label = (entry: typeof stamped): string => entry.groupLabel || entry.label || entry.action.type;
+        const slotBefore = yeastSlotSnapshot();
         vi.mocked(notifyUser).mockClear();
 
         const result = await undo();
         flushAutomergeStorageWrites();
 
+        // Only B's stamped rate edit is reverted: the stored rack of the deleted device is untouched.
+        expect(yeastSlotExcept(yeastSlotSnapshot(), DEVICE_B)).toEqual(yeastSlotExcept(slotBefore, DEVICE_B));
         expect(result.headConsumed).toBe(false);
         expect(undoHistoryStore.value?.past.map((entry) => entry.id)).toEqual([legacy.id]);
         expect(undoHistoryStore.value?.future.map((entry) => entry.id)).toEqual([stamped.id]);
@@ -1063,10 +1092,6 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
 
         expect(readYeastRack(DEVICE_B).processors.some((entry) => entry.id === PROCESSOR_ID)).toBe(false);
     });
-
-    function yeastSlotSnapshot(): unknown {
-        return structuredClone(document.yeast ?? null);
-    }
 
     it('refuses a legacy restore naming no device in a project with no Yeast device and no stored rack', async () => {
         trackStore.set({ tracks: [createYeastTrack(TRACK_B, DEVICE_B)], selectedTrackId: TRACK_B, ghostClips: [] });
