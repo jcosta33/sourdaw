@@ -1838,6 +1838,7 @@ function resolveActionPromptScope({
                     continuesScope,
                     opensOtherAction: true,
                     tracks: context.tracks,
+                    vcaGroups: context.vcaGroups,
                 });
             }
             continue;
@@ -1877,6 +1878,7 @@ function resolveActionPromptScope({
             continuesScope,
             opensOtherAction: false,
             tracks: context.tracks,
+            vcaGroups: context.vcaGroups,
         });
         const directionalIntentPhrase =
             groundingRules.directionalIntent &&
