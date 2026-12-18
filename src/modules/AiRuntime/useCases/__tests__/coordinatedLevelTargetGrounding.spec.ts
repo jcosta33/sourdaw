@@ -1639,6 +1639,36 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             expect(result.rejections.map(({ index }) => index)).toEqual(refusedIndexes);
         });
 
+        // A withdrawal latches: once an unread clause states a level no call answers, every gain call of the
+        // request is refused, however many scopes a later clause opens, so a later scope never grounds alone.
+        it.each([
+            ['set Vocals volume to 75%, Drums 60 percent, set Bass volume to 50%', projectContext],
+            ['set Vocals volume to 75%, Drums 60% at bar 5, set Bass volume to 50%', projectContext],
+            ['set Vocals volume to 75%, Drums to 60% in the chorus, set Bass volume to 50%', projectContext],
+            ['set Vocals volume to 75%, Drums to 60% only if loud, set Bass volume to 50%', projectContext],
+            ['set Vocals volume to 75%, Strings to 60%, set Bass volume to 50%', projectWithStringsGroup],
+            ['set Vocals volume to 75%, set Master volume to 60%, set Bass volume to 50%', projectContext],
+        ])('refuses the later scope after a withdrawal in "%s"', (prompt, context) => {
+            const result = bridge([gainCall(bass.id, { gain: 0.5 })], prompt, context);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections.map(({ index, name }) => ({ index, name }))).toEqual([
+                { index: 0, name: 'setTrackGain' },
+            ]);
+        });
+
+        it('refuses the later scope after a withdrawal and still grounds the mute between them', () => {
+            const result = bridge(
+                [gainCall(bass.id, { gain: 0.5 }), { name: 'muteTrack', arguments: { trackId: keys.id, muted: true } }],
+                'set Vocals volume to 75%, mute Keys, Drums at 60%, set Bass volume to 50%'
+            );
+
+            expect(result.actions).toEqual([{ type: 'muteTrack', payload: { trackId: keys.id, muted: true } }]);
+            expect(result.rejections.map(({ index, name }) => ({ index, name }))).toEqual([
+                { index: 0, name: 'setTrackGain' },
+            ]);
+        });
+
         it('refuses the list beside a qualified gain clause', () => {
             const result = bridge(
                 [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
