@@ -1339,7 +1339,6 @@ describe('binding a terse refinement to the pending card it refines', () => {
             expect(result.status).toBe('clarify');
             expect(result.status === 'clarify' ? result.planningOutcome.reason : null).toContain(clause);
             expect(result.status === 'clarify' ? result.planningOutcome.questions.length : 0).toBeGreaterThan(0);
-            expect(result.status === 'grounded' ? result.actions : []).toEqual([]);
         });
 
         it('still grounds a held state the explicit reader reads', () => {
