@@ -2203,6 +2203,10 @@
           {
             "name": "Test the native crate",
             "run": "cargo test --package sourdaw-native --features napi-addon"
+          },
+          {
+            "name": "Native render invariance",
+            "run": "cargo test --package sourdaw-native --features napi-addon render_invariance -- --ignored"
           }
         ]
       },

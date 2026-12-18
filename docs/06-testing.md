@@ -1128,3 +1128,15 @@ as well as the changed-line minimum.
 The nightly keeps the full E2E matrix, Browser AI hardware admission, platform and desktop proofs,
 full-history secret scan and security analysis. Production deployment remains downstream of that
 full successful train. Scoped PR coverage supplements rather than replaces this full-load gate.
+
+The native render-invariance suite is nightly-only. Its cases live in
+`crates/sourdaw-native/src/commands/graph/tests/render_invariance.rs`, are `#[ignore]`d and are
+named `render_invariance_*`, so pull-request CI reports them ignored and spends nothing on them.
+The nightly `native-macos` leg runs them in its `Native render invariance` step:
+`cargo test --package sourdaw-native --features napi-addon render_invariance -- --ignored`.
+They prove that a rich graph prints bit-identically twice and at a spread of block sizes up to
+the live callback ceiling, that a latent built-in's real delay is the latency it declares (plus
+any smear its source documents as deliberately undeclared), and that tone
+level, pitch and musical time agree across sample rates. Stamped built-in device-parameter writes
+are not yet in the block-size case: they land at the head of the block that reaches them, so they
+join it once they land on their own frame.
