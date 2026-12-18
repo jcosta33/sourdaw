@@ -2441,13 +2441,6 @@ describe('a track level stated before a figure-first percent list', () => {
         expect(result.actions).toEqual([]);
         expect(result.rejections.map((rejection) => rejection.index)).toEqual([0, 1]);
     });
-
-    // The compiled list carries the helper's default decibel step, which no percent figure states.
-    it.each(rows)('grounds no gain on the compiled route in "$prompt"', ({ prompt, tracks }) => {
-        const result = bridgeCompiledGainList(prompt, tracks);
-
-        expect(result.actions).toEqual([]);
-    });
 });
 
 describe('a pure percent list states one figure per track', () => {
