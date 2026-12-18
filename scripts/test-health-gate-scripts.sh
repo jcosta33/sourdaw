@@ -653,8 +653,14 @@ expect(
     'pull_request must consume the selected browser scope and preserve other path-filter outputs'
 );
 expect(
-    runResolveScope('pull_request', allFalseScopes) === 'heavy=false\nrust=false\nserver=false\ne2e=false\nweb=false\ncode=false\ntooling=false\n',
-    'a head that claims no scope must report no code-bearing change'
+    runResolveScope('pull_request', { ...allFalseScopes, profile: 'docs' }) === 'heavy=false\nrust=false\nserver=false\ne2e=false\nweb=false\ncode=false\ntooling=false\n',
+    'a documentation head that claims no scope must report no code-bearing change'
+);
+// A broad profile whose paths no filter claims (docs/manual/coverage-exceptions.json) is still code:
+// without this, lint and boundaries skip a head the planner judged broad.
+expect(
+    runResolveScope('pull_request', { ...allFalseScopes, profile: 'broad' }) === 'heavy=false\nrust=false\nserver=false\ne2e=false\nweb=false\ncode=true\ntooling=false\n',
+    'a broad pull-request head with every path verdict false must still be code-bearing'
 );
 expect(
     runResolveScope('pull_request', unclassifiedScopes) === 'heavy=false\nrust=true\nserver=true\ne2e=true\nweb=true\ncode=true\ntooling=false\n',

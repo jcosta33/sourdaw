@@ -4297,15 +4297,18 @@ describe('health gates workflow contract', () => {
 
     it('keeps the required scope and full nightly train separate', () => {
         const scopeScript = assertScopeContract(validationWorkflow);
+        // A broad profile no path filter claims (a non-Markdown file under docs/) is still code, so
+        // lint and boundaries run; only the documentation profile answers no.
         expect(runScopeScript(scopeScript, 'pull_request')).toEqual({
             heavy: 'false',
             rust: 'false',
             server: 'false',
             e2e: 'false',
             web: 'false',
-            code: 'false',
+            code: 'true',
             tooling: 'false',
         });
+        expect(runScopeScript(scopeScript, 'pull_request', { PROFILE: 'docs' })).toMatchObject({ code: 'false' });
         const nightlyScope = assertNightlyScopeContract(nightly);
         expect(runScopeScript(nightlyScope, 'schedule')).toEqual(FORCED_SCOPE_OUTPUTS);
         expect(runScopeScript(nightlyScope, 'workflow_dispatch')).toEqual(FORCED_SCOPE_OUTPUTS);
@@ -4523,7 +4526,7 @@ describe('health gates workflow contract', () => {
             server: 'false',
             e2e: 'false',
             web: 'false',
-            code: 'false',
+            code: 'true',
             tooling: 'false',
         });
         for (const [name] of PATHS_FILTER_VERDICT_ENV) {
@@ -6392,6 +6395,33 @@ describe('health gates workflow contract', () => {
             }).stdout
         ).toMatch(/^::error title=Gate refused::pull request is a draft\n/u);
         expect(gateStatus(requiredResults('false', { codeql: 'success' }))).not.toBe(0);
+        // A successful scope that publishes no CodeQL verdict, or one that is not exactly
+        // true or false, must refuse: the planner's answer decides whether CodeQL may skip.
+        const withCodeqlOutput = (output: unknown): string =>
+            JSON.stringify({
+                scope: { result: 'success', outputs: output === undefined ? {} : { codeql: output } },
+                validation: { result: 'success' },
+                codeql: { result: 'skipped' },
+            });
+        const unpublishedVerdicts = [undefined, '', 'TRUE', 'yes'];
+        for (const verdict of unpublishedVerdicts) {
+            expect(gateStatus(withCodeqlOutput(verdict)), JSON.stringify(verdict)).not.toBe(0);
+        }
+        expect(
+            gateStatus(
+                JSON.stringify({
+                    scope: { result: 'success' },
+                    validation: { result: 'success' },
+                    codeql: { result: 'skipped' },
+                })
+            )
+        ).not.toBe(0);
+        // The cases bite: a Gate that read an unknown verdict as "may skip" would pass them.
+        expect(gateScript).toContain('else false end');
+        const permissiveGate = gateScript.replace('else false end', 'else true end');
+        expect(permissiveGate).not.toBe(gateScript);
+        expect(runResultsGuard(permissiveGate, withCodeqlOutput(''), { DRAFT: 'false' })).toBe(0);
+        expect(runResultsGuard(permissiveGate, withCodeqlOutput(undefined), { DRAFT: 'false' })).toBe(0);
         // An end-to-end job smuggled back into the needs is refused: the key set is exact.
         expect(
             gateStatus(requiredResults('true').replace('"validation"', '"affected":{"result":"success"},"validation"'))

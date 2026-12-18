@@ -283,12 +283,16 @@ jobs:
           fi
           # `code` is the one question the scope-independent jobs ask: does this
           # head carry anything but prose? Only a change that claims no scope at
-          # all — documentation — answers no.
+          # all — documentation — answers no. A broad pull-request profile is the
+          # planner's own verdict that the head is not prose, so it answers yes
+          # even when no path filter claims the change (a non-Markdown file under
+          # docs/, say); lint and boundaries must never skip it.
           code=false
           if [ "$rust" = "true" ] || [ "$server" = "true" ] || [ "$e2e" = "true" ] || [ "$web" = "true" ]; then
             code=true
           fi
           if [ "$tooling" = "true" ]; then code=true; fi
+          if [ "$EVENT" = "pull_request" ] && [ "$PROFILE" = "broad" ]; then code=true; fi
           {
             printf 'heavy=%s\n' "$heavy"
             printf 'rust=%s\n' "$rust"
