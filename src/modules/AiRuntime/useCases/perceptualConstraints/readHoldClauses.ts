@@ -98,7 +98,10 @@ export type HoldPart = {
     unreadable: string | null;
     unmeasured: readonly string[];
 };
-/** The members a direction list ends on that name no measured quality: why they hold nothing, and where they end. */
+/**
+ * The members a clause's direction list holds, between its parts or after them, that name no measured
+ * quality: why they hold nothing, and where they end.
+ */
 export type SkippedMembers = { reason: string; end: number };
 /**
  * A clause a measured-hold reader consumed: its own words, the span it covers and its parts, and the
@@ -602,10 +605,11 @@ function readUnmeasuredMembers(
     masked: string
 ): SkippedMembers | null {
     const terms: string[] = [];
-    // A part's term counts once per object, so one term restated on one object is one member; each trailing
-    // member names an object of its own that no part carries, so each counts on its own.
+    // A part's term counts once per object, so one term restated on one object is one member. A trailing
+    // member names an object that no part carries, so with any part beside it the clause lists more than
+    // one. The list only decides when no part states a measured move, and then every part carries a term.
     const partMembers = new Set<string>();
-    let trailingMembers = 0;
+    let hasTrailingMember = false;
     let end = 0;
     for (const [index, match] of matches.entries()) {
         const part = parts[index];
@@ -619,10 +623,10 @@ function readUnmeasuredMembers(
         const following = matches[index + 1]?.index ?? skipUnmeasuredMembers(masked, end);
         for (const term of readUnmeasuredTerms(masked.slice(end, following))) {
             terms.push(term);
-            trailingMembers += 1;
+            hasTrailingMember = true;
         }
     }
-    const listsMoreThanOne = partMembers.size + trailingMembers > 1;
+    const listsMoreThanOne = partMembers.size > 1 || hasTrailingMember;
     const statesMeasuredMove = parts.some((part) => part.unmeasured.length === 0 || part.constraintIds.length > 0);
     if (terms.length === 0 || !(listsMoreThanOne || statesMeasuredMove)) {
         return null;

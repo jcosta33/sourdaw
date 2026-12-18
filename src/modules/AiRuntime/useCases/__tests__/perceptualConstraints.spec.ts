@@ -5363,6 +5363,7 @@ describe('bounding measured members after unmeasured ones and reading restated p
             [measured('loudness-not-lowered-v1', "the drums doesn't get quieter", onTracks('drums'))],
             [],
         ],
+        // #8619: "so that" is read into the object, as main reads it; the row guards the bass bound.
         [
             "so that the vocal doesn't get louder and the drums doesn't sound punchier and the bass doesn't get quieter",
             [measured('loudness-not-lowered-v1', "the bass doesn't get quieter", onTracks('bass'))],
@@ -5647,28 +5648,37 @@ describe('bounding measured members after unmeasured ones and reading restated p
 
     // A modal's later "don't" restates a bound only through a verb that moves its object: after a linking
     // or appearing verb it describes the sound, which states no bound without a purpose or "make sure".
-    const vocalBoundOnly = (prompt: string, unsupported: UnsupportedPerceptualConstraint[]): ReadingRow => [
-        prompt,
-        [measured('loudness-not-raised-v1', prompt.slice(0, prompt.indexOf(' and ')), onTracks('vocal'))],
-        unsupported,
-    ];
     it.each<ReadingRow>([
-        vocalBoundOnly("the vocal mustn't get louder and the drums don't sound louder", [
-            unread("the vocal mustn't get louder and the drums don't sound louder", NET_REASON),
-        ]),
-        vocalBoundOnly("the vocal mustn't get louder and the drums don't sound punchier", []),
-        vocalBoundOnly("the vocal mustn't get louder and the drums don't seem louder", [
-            unread("the vocal mustn't get louder and the drums don't seem louder", NET_REASON),
-        ]),
-        vocalBoundOnly("the vocal mustn't get louder and the drums don't look wider", [
-            unread("the vocal mustn't get louder and the drums don't look wider", NET_REASON),
-        ]),
-        vocalBoundOnly("the vocal mustn't get louder and the drums don't come across louder", [
-            unread("the vocal mustn't get louder and the drums don't come across louder", NET_REASON),
-        ]),
-        vocalBoundOnly("the vocal shouldn't get louder and the drums don't feel wider", [
-            unread("the vocal shouldn't get louder and the drums don't feel wider", NET_REASON),
-        ]),
+        [
+            "the vocal mustn't get louder and the drums don't sound louder",
+            [measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal'))],
+            [unread("the vocal mustn't get louder and the drums don't sound louder", NET_REASON)],
+        ],
+        [
+            "the vocal mustn't get louder and the drums don't sound punchier",
+            [measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal'))],
+            [],
+        ],
+        [
+            "the vocal mustn't get louder and the drums don't seem louder",
+            [measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal'))],
+            [unread("the vocal mustn't get louder and the drums don't seem louder", NET_REASON)],
+        ],
+        [
+            "the vocal mustn't get louder and the drums don't look wider",
+            [measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal'))],
+            [unread("the vocal mustn't get louder and the drums don't look wider", NET_REASON)],
+        ],
+        [
+            "the vocal mustn't get louder and the drums don't come across louder",
+            [measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal'))],
+            [unread("the vocal mustn't get louder and the drums don't come across louder", NET_REASON)],
+        ],
+        [
+            "the vocal shouldn't get louder and the drums don't feel wider",
+            [measured('loudness-not-raised-v1', "the vocal shouldn't get louder", onTracks('vocal'))],
+            [unread("the vocal shouldn't get louder and the drums don't feel wider", NET_REASON)],
+        ],
         // a plain "don't" through a verb that moves its object restates the bound; a purpose's chain keeps
         // its linking verbs
         [
@@ -5963,6 +5973,7 @@ describe('bounding measured members after unmeasured ones and reading restated p
                 ),
             ],
         ],
+        // #8610: a plural "don't" bounds the mix, as main reads it; the row guards that the ability limit is not continued.
         [
             "add warmth so the vocal can't get any punchier and the drums don't get louder",
             [measured('loudness-not-raised-v1', "don't get louder", MIX)],

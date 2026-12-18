@@ -367,9 +367,7 @@ type MovePart = {
     start: number;
     object: string | null;
     constraintIds: MeasuredConstraintId[];
-    /** Why the unmeasured members its direction list ended on hold nothing, or null when it ended on none. */
-    skipped: string | null;
-    /** The unmeasured words `skipped` names. */
+    /** The words its move list names that no measurement reads, each once, in the order stated. */
     unmeasured: string[];
 };
 
@@ -431,8 +429,7 @@ function readMovePart(match: RegExpExecArray, prompt: string, before: KeepPart |
             ...readUnmeasuredTerms(match.groups?.skipped ?? ''),
         ]),
     ];
-    const skipped = terms.length === 0 ? null : describeUnmeasuredTerms(terms);
-    return { kind: 'move', part: { start: match.index, object, constraintIds, skipped, unmeasured: terms } };
+    return { kind: 'move', part: { start: match.index, object, constraintIds, unmeasured: terms } };
 }
 
 /** A keep part and where it ends in the text. */
