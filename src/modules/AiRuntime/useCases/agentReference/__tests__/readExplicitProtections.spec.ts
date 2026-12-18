@@ -1560,6 +1560,30 @@ describe('readExplicitProtections', () => {
             expect(readExplicitProtections(prompt, context).unreadHeldClauses).toEqual(clauses);
         });
 
+        it.each([
+            'keep the kick punchy with fixed attack and release',
+            'keep the vocal natural with safe headroom',
+            'keep it warm with safe saturation',
+            'keep it natural with fixed ratio',
+            'keep it loud and use fixed release times',
+            'keep the kick punchy and set fixed attack and release times',
+            'keep the vocal natural and apply safe limiting',
+            'keep the vocal clean and add safe headroom',
+        ])('reads a bare held adjective before a noun as attributive in "%s"', (prompt) => {
+            const read = readExplicitProtections(prompt, context);
+
+            expect(read.unreadHeldClauses).toEqual([]);
+            expect(read.unresolved).toEqual([]);
+            expect(read.protectedTrackIds).toEqual([]);
+        });
+
+        it.each([
+            ['keep the drums locked during the chorus', ['keep the drums locked']],
+            ['keep this locked since I like it', ['keep this locked']],
+        ])('still names a held word after an object or a pronoun object in "%s"', (prompt, clauses) => {
+            expect(readExplicitProtections(prompt, context).unreadHeldClauses).toEqual(clauses);
+        });
+
         it('protects the pan a locked control names as it does an unchanged one', () => {
             const locked = readExplicitProtections('keep the Bass pan locked', context);
             const unchanged = readExplicitProtections('keep the Bass pan unchanged', context);

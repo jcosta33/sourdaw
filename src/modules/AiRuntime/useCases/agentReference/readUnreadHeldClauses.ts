@@ -71,6 +71,9 @@ const ACTION_VERB = new RegExp(
     'giu'
 );
 
+/** A preposition or action verb right before a bare word (whitespace only between) that leads the noun phrase it opens. */
+const LEAD_BEFORE = new RegExp(String.raw`(?:\b(?:with|using|without)|${ACTION_VERB.source})\s+$`, 'iu');
+
 /**
  * Whether the text from `offset` on in `masked` holds an action verb that opens an instruction (a clause start, after
  * a conjunction or after a comma) and takes an object, judged by the reader's own `opensInstructionWithObject`. A verb form that is a control noun
@@ -108,7 +111,10 @@ function sentenceStart(masked: string, index: number): number {
  * Where the clause of a held word starts: its nearest protection or stay verb in the sentence. No such verb, an
  * action verb between that verb and the word that opens an instruction (the word belongs to that later instruction:
  * "set the delay to fixed") or a determiner right before a word that modifies a noun after it (it is attributive:
- * "a fixed limiter", never "keep these locked", where the determiner is the verb's own object) leaves no clause.
+ * "a fixed limiter", never "keep these locked", where the determiner is the verb's own object) leaves no clause. A bare
+ * word is attributive the same way when `with`, `using`, `without` or an action verb stands right before it and a noun
+ * follows ("keep the kick punchy with fixed attack", "keep it loud and use fixed release times"); a word right after
+ * an object ("keep the drums locked during the chorus") has neither and still reads as a state.
  */
 function findClauseStart(masked: string, wordStart: number, wordEnd: number): number | undefined {
     const from = sentenceStart(masked, wordStart);
@@ -124,7 +130,8 @@ function findClauseStart(masked: string, wordStart: number, wordEnd: number): nu
         determiner !== null &&
         PRONOUN_DETERMINER.test(determiner[0]) &&
         masked.slice(verbEnd, determiner.index).trim() === '';
-    const attributive = determiner !== null && !isVerbObject && NOUN_AFTER.test(masked.slice(wordEnd));
+    const leadsNoun = determiner !== null || LEAD_BEFORE.test(masked.slice(0, wordStart));
+    const attributive = leadsNoun && !isVerbObject && NOUN_AFTER.test(masked.slice(wordEnd));
     return attributive || holdsOpeningActionVerb(masked, verbEnd, wordStart) ? undefined : from + verb.index;
 }
 
