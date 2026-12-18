@@ -684,6 +684,36 @@ describe('scheduleTrackClips — frozen tracks', () => {
         expect(mocks.buildDeviceChain).not.toHaveBeenCalled();
     });
 
+    it('stops a frozen buffer that runs past the region end at the region end, whatever tail the render carries', async () => {
+        const frozenBuffer = makeBuffer(3);
+        mocks.audioBufferCache.get.mockImplementation((id) => (id === 'frozen-buf' ? frozenBuffer : undefined));
+        const { ctx, sources } = makeRecordingOfflineCtx();
+        const track = TrackDummy.create({
+            freezeState: { status: 'frozen', frozenBufferId: 'frozen-buf' },
+            clips: [makeAudioClip({ audioBufferId: 'other-buf' })],
+        });
+
+        // The buffer starts at 1 s (the clip at beat 2); the region ends at 2.5 s inside a 60 s render.
+        await run({ track, ctx, regionEndSeconds: 2.5 });
+
+        expect(sources).toHaveLength(1);
+        expect(sources[0]!.start).toHaveBeenCalledWith(1, 0, 1.5);
+    });
+
+    it('starts no frozen buffer whose material begins at or after the region end', async () => {
+        const frozenBuffer = makeBuffer(3);
+        mocks.audioBufferCache.get.mockImplementation((id) => (id === 'frozen-buf' ? frozenBuffer : undefined));
+        const { ctx, sources } = makeRecordingOfflineCtx();
+        const track = TrackDummy.create({
+            freezeState: { status: 'frozen', frozenBufferId: 'frozen-buf' },
+            clips: [makeAudioClip({ audioBufferId: 'other-buf' })],
+        });
+
+        await run({ track, ctx, regionEndSeconds: 1 });
+
+        expect(sources).toHaveLength(0);
+    });
+
     /// Regression (M-036): a frozen buffer is rendered from timeline 0, so
     /// a region export must start regionStartSec INTO the buffer — starting
     /// at 0 shifted the frozen content early by the region offset.

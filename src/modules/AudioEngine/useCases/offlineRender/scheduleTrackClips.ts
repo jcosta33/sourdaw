@@ -339,6 +339,7 @@ export async function scheduleTrackClips({
                 frozenBuffer: frozenBuf,
                 destinationNode: trackPreFaderTap ?? trackGainNode,
                 regionStartSec,
+                regionEndSeconds,
                 defaultTempo,
                 changes,
                 projectPpqEndpoints,
