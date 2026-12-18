@@ -1458,6 +1458,57 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             expect(rotated.actions).toEqual([]);
         });
 
+        // A skipped clause (a send or master level that opens no scope) between a figure-first percent head and
+        // a decibel continuation does not let the continuation merge into that head either.
+        it('refuses every pairing when a skipped master level separates the head from the continuation', () => {
+            const prompt = 'set the volume to 75% on Vocals, set the master volume to -3 dB, Drums to -6 dB';
+            const stated = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gainDb: -6 })], prompt);
+            const swapped = bridge([gainCall(vocals.id, { gainDb: -6 }), gainCall(drums.id, { gain: 0.75 })], prompt);
+
+            expect(stated.actions).toEqual([]);
+            expect(swapped.actions).toEqual([]);
+        });
+
+        it('refuses a rotated set when a skipped send level separates the list from the continuation', () => {
+            const rotated = bridge(
+                [
+                    gainCall(vocals.id, { gain: 0.6 }),
+                    gainCall(drums.id, { gainDb: -6 }),
+                    gainCall(keys.id, { gain: 0.75 }),
+                ],
+                'set the volume to 75% on Vocals, 60% on Drums, set the Bass send volume to 30%, Keys to -6 dB'
+            );
+
+            expect(rotated.actions).toEqual([]);
+        });
+
+        // A clause that names a track but states no figure, or opens another action with no track, leaves the list.
+        it.each([
+            [
+                'set the volume to 75% on Vocals, 60% on Drums, solo Bass',
+                { name: 'soloTrack', arguments: { trackId: bass.id, soloed: true } },
+            ],
+            [
+                'set the volume to 75% on Vocals, 60% on Drums, mute Keys',
+                { name: 'muteTrack', arguments: { trackId: keys.id, muted: true } },
+            ],
+            [
+                'set the volume to 75% on Vocals, 60% on Drums, set tempo to 120',
+                { name: 'setTempo', arguments: { bpm: 120 } },
+            ],
+        ])('keeps the gain calls beside the figureless or trackless clause in "%s"', (prompt, otherCall) => {
+            const result = bridge(
+                [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 }), otherCall],
+                prompt
+            );
+
+            expect(result.rejections.filter((entry) => entry.name === 'setTrackGain')).toEqual([]);
+            expect(result.actions.slice(0, 2)).toEqual([
+                gainAction(vocals.id, { gain: 0.75 }),
+                gainAction(drums.id, { gain: 0.6 }),
+            ]);
+        });
+
         // A track-first percent head binds each figure to its own track, so a decibel continuation still
         // grounds the stated pairing and refuses a wrong one, as on main.
         it.each([
@@ -1515,6 +1566,10 @@ describe('one level change stated for a coordinated list of named tracks', () =>
         it.each([
             ['set the volume to 75% on Vocals, 60% on Drums, set Bass to 50%', []],
             ['set the volume to 75% on Vocals, 60% on Drums, and set Bass to 50%', []],
+            // Any figure beside a named track may state its level, whatever its unit.
+            ['set the volume to 75% on Vocals, 60% on Drums, set Bass to 50 percent', []],
+            ['set the volume to 75% on Vocals, 60% on Drums, set Bass to -6 dB', []],
+            ['set the volume to 75% on Vocals, 60% on Drums, set Bass to 0.5', []],
             [
                 'set the volume to 75% on Vocals, 60% on Drums, mute Keys, set Bass to 50%',
                 [{ name: 'muteTrack', arguments: { trackId: keys.id, muted: true } }],
