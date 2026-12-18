@@ -13,6 +13,12 @@ const POSITION_RIGHT_AFTER = /^\s+(?:at|on)\s+(?:beats?|bars?)\s+\d/iu;
 const POSITION_LATER = /\s(?:at|on)\s+(?:beats?|bars?)\s+\d/iu;
 const CHORD_WORD_RIGHT_AFTER = /^\s+chords?\b/iu;
 
+/** The letter "a" alone: no article before it, no accidental and no suffix after it. */
+function isBareA(groups: Readonly<Record<string, string | undefined>>): boolean {
+    const { article, letter, accidental, suffix } = groups;
+    return letter?.toLowerCase() === 'a' && article === undefined && accidental === undefined && suffix === undefined;
+}
+
 /**
  * Whether the segment opens with add, insert or place and then names a chord by its root letter, in either
  * case: the letter is the first word of the object (past one article), and a quality word, a chord suffix or
@@ -31,12 +37,11 @@ export function opensAChordAdd(segment: string): boolean {
     if (root?.groups === undefined) {
         return false;
     }
-    const { article, letter, accidental, suffix } = root.groups;
     const after = object.slice(root[0].length);
     const hasQuality = getChordVocabularyPatterns().afterRoot.test(after) && !CHORD_WORD_RIGHT_AFTER.test(after);
-    const isBareA = letter?.toLowerCase() === 'a' && article === undefined && accidental === undefined && suffix === undefined;
-    if (isBareA) {
+    if (isBareA(root.groups)) {
         return hasQuality && POSITION_LATER.test(after);
     }
+    const { suffix } = root.groups;
     return suffix !== undefined || hasQuality || POSITION_RIGHT_AFTER.test(after);
 }

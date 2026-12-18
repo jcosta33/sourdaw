@@ -68,4 +68,15 @@ export const OWNED_OPENER_WORDS: ReadonlySet<string> = new Set([
 ]);
 
 /** Words an article may not stand directly before: "a" there is a chord root ("a at beat 8"), not an article. */
-export const WORDS_AFTER_ROOT: ReadonlySet<string> = new Set(['on', 'off', 'to', 'by', 'at', 'from', 'in', 'into', 'of', 'for']);
+export const WORDS_AFTER_ROOT: ReadonlySet<string> = new Set([
+    'on',
+    'off',
+    'to',
+    'by',
+    'at',
+    'from',
+    'in',
+    'into',
+    'of',
+    'for',
+]);

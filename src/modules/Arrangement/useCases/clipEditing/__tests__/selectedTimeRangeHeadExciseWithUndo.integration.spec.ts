@@ -40,7 +40,6 @@ import { midiStore } from '#/modules/MIDI/stores';
 import {
     getChordTrackHandlers,
     getMidiGrooveHandlers,
-    getChordTrackHandlers,
     getMidiNoteTransformHandlers,
     isValidMidiTimeStateRestorePlan,
     prepareMidiGlobalTimeTransaction,

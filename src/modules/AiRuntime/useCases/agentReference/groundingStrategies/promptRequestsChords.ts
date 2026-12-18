@@ -50,8 +50,6 @@ export function promptRequestsChords(
         (segment) =>
             !isWithdrawn(segment) &&
             !isOwnedByOtherCommand(segment, plannedActionNames) &&
-            (namesChordOutright(segment) ||
-                hasBareRootPosition(segment) ||
-                (!plansAChord && opensAChordAdd(segment)))
+            (namesChordOutright(segment) || hasBareRootPosition(segment) || (!plansAChord && opensAChordAdd(segment)))
     );
 }

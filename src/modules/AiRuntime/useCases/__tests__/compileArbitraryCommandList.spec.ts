@@ -1196,12 +1196,22 @@ describe('compileArbitraryCommandList', () => {
                             plan: plan([]),
                             list: {
                                 schemaVersion: 1,
-                                items: beats.map((beat, index) => ({
-                                    id: `chord-${index}`,
-                                    name: 'addChordEvent',
-                                    arguments: { beat, root: 0, quality: 'major' },
-                                    ...(index > 0 ? { dependsOn: [`chord-${index - 1}`] } : {}),
-                                })),
+                                items: beats.map((beat, index) => {
+                                    const item: {
+                                        id: string;
+                                        name: string;
+                                        arguments: Record<string, unknown>;
+                                        dependsOn?: string[];
+                                    } = {
+                                        id: `chord-${index}`,
+                                        name: 'addChordEvent',
+                                        arguments: { beat, root: 0, quality: 'major' },
+                                    };
+                                    if (index > 0) {
+                                        item.dependsOn = [`chord-${index - 1}`];
+                                    }
+                                    return item;
+                                }),
                             },
                         },
                     },

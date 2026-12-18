@@ -551,7 +551,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/compileArbitraryCommandList.spec.ts",
-                    "digest": "c765f5daaffcb1eb4cefe351ee420ffada7304609a860b3f2f6fc8cb740102f8"
+                    "digest": "1e5109cbea01851a334f0a329a558acfdc8427c319b65d31c06cb88d6c281132"
                 }
             ]
         },

@@ -1,5 +1,10 @@
 import { hasUnlabelledQuotation } from './hasUnlabelledQuotation';
-import { NAMED_KIND_NOUNS, OWNED_ARGUMENT_WORDS, OWNED_OPENER_WORDS, WORDS_AFTER_ROOT } from './ownedArgumentVocabulary';
+import {
+    NAMED_KIND_NOUNS,
+    OWNED_ARGUMENT_WORDS,
+    OWNED_OPENER_WORDS,
+    WORDS_AFTER_ROOT,
+} from './ownedArgumentVocabulary';
 import { type PlannedCommandOpening, readPlannedCommandOpening } from './readPlannedCommandOpening';
 
 /** The name a command gives what it creates ("named Chords") is a label, never a chord request. */

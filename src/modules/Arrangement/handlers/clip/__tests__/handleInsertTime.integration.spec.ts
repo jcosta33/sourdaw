@@ -36,7 +36,6 @@ import {
 import {
     getChordTrackHandlers,
     getMidiGrooveHandlers,
-    getChordTrackHandlers,
     getMidiNoteTransformHandlers,
     isValidMidiTimeStateRestorePlan,
     prepareMidiGlobalTimeTransaction,
