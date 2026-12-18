@@ -102,6 +102,9 @@ describe('a relative percent level request', () => {
         ['raise Pad by 5%', 'track-pad', 0.05, '5%'],
         ['turn Pad up 5%', 'track-pad', 0.05, '5%'],
         ['make Pad 5% louder', 'track-pad', 0.05, '5%'],
+        ['lower Vocals by about 5%', 'track-vocals', 0.05, '5%'],
+        ['turn Vocals down about 5%', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals about 5%', 'track-vocals', 0.05, '5%'],
     ])('refuses "%s" grounded as the absolute level the figure names', (prompt, trackId, gain, raw) => {
         const result = bridge(setTrackGain(trackId, gain), prompt);
 
@@ -187,5 +190,19 @@ describe('an absolute percent level request', () => {
 
         expect(result.rejections).toEqual([]);
         expect(result.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: 'track-vocals', gain } }]);
+    });
+
+    it.each([
+        ['lower Vocals to about 60%', 'track-vocals', 0.6],
+        ['lower Vocals to roughly 60%', 'track-vocals', 0.6],
+        ['turn Vocals down to approximately 60%', 'track-vocals', 0.6],
+        ['lower Vocals so it is 60%', 'track-vocals', 0.6],
+        ['lower Vocals to no more than 60%', 'track-vocals', 0.6],
+        ['raise Pad to a full 100%', 'track-pad', 1],
+    ])('grounds "%s" as the level it lands at across a hedge (%s)', (prompt, trackId, gain) => {
+        const result = bridge(setTrackGain(trackId, gain), prompt);
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([{ type: 'setTrackGain', payload: { trackId, gain } }]);
     });
 });

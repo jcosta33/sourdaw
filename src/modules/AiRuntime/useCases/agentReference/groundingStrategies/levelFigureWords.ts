@@ -49,3 +49,34 @@ export const LOUDER_SCOPE_PHRASES: readonly string[] = ['boost', 'higher', 'hott
 export const QUIETER_RANGE_VERBS: readonly string[] = ['dip', 'duck'];
 
 export const LOUDER_RANGE_VERBS: readonly string[] = ['lift'];
+
+/**
+ * Words that soften where a level lands without turning it into a change: "to about 60%" still
+ * lands at 60%. Normalized lowercase, space-joined.
+ */
+export const LANDING_HEDGE_PHRASES: readonly string[] = [
+    'about',
+    'around',
+    'roughly',
+    'approximately',
+    'approx',
+    'exactly',
+    'precisely',
+    'just',
+    'only',
+    'like',
+    'nearly',
+    'almost',
+    'full',
+    'max of',
+    'maximum of',
+    'minimum of',
+    'no more than',
+    'no less than',
+    'not more than',
+    'something like',
+    'somewhere around',
+];
+
+/** "so it is 60%" names where the level lands. */
+export const LANDING_COPULAS: readonly string[] = ['it is', 'it s', 'it will be', 'it ll be'];
