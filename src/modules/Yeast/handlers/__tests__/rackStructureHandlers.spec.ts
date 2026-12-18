@@ -492,6 +492,22 @@ describe('handleRemoveYeastProcessor', () => {
         expect(handleRemoveYeastProcessor.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(false);
     });
 
+    it('validates a removal on a named device only while the live processor matches the expected one', () => {
+        seedRack(rack());
+        useOneYeastDevice();
+        const removalExpecting = (
+            expectedProcessor: YeastProcessorInfo
+        ): Extract<AppAction, { type: 'removeYeastProcessor' }> => ({
+            type: 'removeYeastProcessor',
+            payload: { processorId: 'filter-1', expectedProcessor, expectedIndex: 1, deviceId: 'yeast-1' },
+        });
+        const matching = removalExpecting(rack()[1]!);
+        const stale = removalExpecting({ ...rack()[1]!, params: { gate: 0.2 } });
+
+        expect(handleRemoveYeastProcessor.validate?.(matching, { actions: [matching], actionIndex: 0 })).toBe(true);
+        expect(handleRemoveYeastProcessor.validate?.(stale, { actions: [stale], actionIndex: 0 })).toBe(false);
+    });
+
     it('is undoable and declares conflict capability', () => {
         expect(handleRemoveYeastProcessor.undoable).toBe(true);
         expect(handleRemoveYeastProcessor.canReportConflict).toBe(true);
@@ -522,6 +538,22 @@ describe('handleReorderYeastProcessor', () => {
         const result = handleReorderYeastProcessor.execute({
             type: 'reorderYeastProcessor',
             payload: { processorId: 'arp-1', toIndex: 1, expectedOrder: ['filter-1', 'arp-1'] },
+        });
+
+        expect(result).toEqual({ status: 'conflict' });
+        expect(mocks.reorderUseCase).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['one past the last slot', 2],
+        ['before the first slot', -1],
+    ])('refuses a move to %s although the id sequence matches', (_name, toIndex) => {
+        useOneYeastDevice();
+        seedRack(rack());
+
+        const result = handleReorderYeastProcessor.execute({
+            type: 'reorderYeastProcessor',
+            payload: { processorId: 'arp-1', toIndex, expectedOrder: ['arp-1', 'filter-1'] },
         });
 
         expect(result).toEqual({ status: 'conflict' });

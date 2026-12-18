@@ -107,6 +107,24 @@ describe('handleSetYeastProcessorBypass', () => {
         });
     });
 
+    it.each([true, false])(
+        'describes an inverse restoring the expected flag %s when the processor is missing',
+        (expectedBypassed) => {
+            seedRack(false);
+            mocks.storeValue.value!.processors = [];
+
+            const described = handleSetYeastProcessorBypass.describe({
+                type: 'setYeastProcessorBypass',
+                payload: { processorId: 'filter-1', bypassed: !expectedBypassed, expectedBypassed },
+            });
+
+            expect(described.inverseAction).toMatchObject({
+                type: 'setYeastProcessorBypass',
+                payload: { bypassed: expectedBypassed, expectedBypassed: !expectedBypassed },
+            });
+        }
+    );
+
     it('validates against a prior same-processor sibling in the batch', () => {
         seedRack(false);
         const context = {

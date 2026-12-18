@@ -2124,6 +2124,90 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(rateOnB()).toBe(EDITED_RATE);
     });
 
+    it('describes the restore of a processor on a non-active device with a removal inverse naming that device and slot', async () => {
+        await seedRackBThenActivateA();
+        const removed = processorOnB(PROCESSOR_ID);
+        const restore: Extract<AppAction, { type: 'addYeastProcessor' }> = {
+            type: 'addYeastProcessor',
+            payload: {
+                processorId: PROCESSOR_ID,
+                type: 'arpeggiator',
+                name: removed.name,
+                restore: { processor: removed, atIndex: 0, grooveAssignments: [] },
+                deviceId: DEVICE_B,
+            },
+        };
+
+        const described = handleAddYeastProcessor.describe(restore);
+
+        expect(described.inverseAction).toEqual({
+            type: 'removeYeastProcessor',
+            payload: {
+                processorId: PROCESSOR_ID,
+                expectedProcessor: removed,
+                expectedIndex: 0,
+                deviceId: DEVICE_B,
+            },
+        });
+    });
+
+    type LegacyReplayRow = { name: string; action: () => AppAction };
+
+    /** Legacy actions naming no device, as recorded before edits named theirs, on rack B holding the arpeggiator then the velocity processor. */
+    const LEGACY_REPLAY_ROWS: LegacyReplayRow[] = [
+        {
+            name: 'bypass',
+            action: () => ({
+                type: 'setYeastProcessorBypass',
+                payload: { processorId: PROCESSOR_ID, bypassed: true, expectedBypassed: false },
+            }),
+        },
+        {
+            name: 'arp pattern',
+            action: () => ({
+                type: 'setYeastArpPattern',
+                payload: { processorId: PROCESSOR_ID, steps: patternWithFirstVelocity(55) },
+            }),
+        },
+        {
+            name: 'reorder',
+            action: () => ({
+                type: 'reorderYeastProcessor',
+                payload: { processorId: PROCESSOR_ID, toIndex: 1, expectedOrder: [PROCESSOR_ID, SECOND_PROCESSOR_ID] },
+            }),
+        },
+        {
+            name: 'removal',
+            action: () => ({
+                type: 'removeYeastProcessor',
+                payload: {
+                    processorId: SECOND_PROCESSOR_ID,
+                    expectedProcessor: processorOnB(SECOND_PROCESSOR_ID),
+                    expectedIndex: 1,
+                },
+            }),
+        },
+    ];
+
+    it.each(LEGACY_REPLAY_ROWS)(
+        'records a revert of a legacy $name with an inverse naming the rack it landed on while the pin is stale',
+        async ({ action }) => {
+            const legacyEntryId = await seedLegacyEditOnOnlyDeviceWithStalePin();
+            await executeAppAction({
+                type: 'addYeastProcessor',
+                payload: { processorId: SECOND_PROCESSOR_ID, type: 'velocity', name: 'Velocity', deviceId: DEVICE_B },
+            });
+            flushAutomergeStorageWrites();
+            const rackBBefore = structuredClone(readYeastRack(DEVICE_B));
+
+            await executeAppAction(action(), { undoEntryId: legacyEntryId, replaysRecordedAction: true });
+            flushAutomergeStorageWrites();
+
+            expect(readYeastRack(DEVICE_B)).not.toEqual(rackBBefore);
+            expect(boundDevice(lastRecordedEntry().inverseAction)).toBe(DEVICE_B);
+        }
+    );
+
     it('describes the inverse of a legacy edit replayed through a batch while the pin is stale', async () => {
         const legacyEntryId = await seedLegacyEditOnOnlyDeviceWithStalePin();
 
