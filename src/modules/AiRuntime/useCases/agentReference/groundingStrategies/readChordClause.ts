@@ -5,6 +5,7 @@ import { CHORD_WITHDRAWN_REASON } from './chordResidue';
 import { escapeRegExp } from './escapeRegExp';
 import { hasUnreadWords } from './hasUnreadWords';
 import { isNegatedBefore } from './isNegatedBefore';
+import { isTimePositionFigure } from './isTimePositionFigure';
 import { readBarPositionBeat } from './readBarPositionBeat';
 import { readChordMeter } from './readChordMeter';
 
@@ -142,6 +143,10 @@ function readBeat(text: string, context: ProjectContext): number | null {
     }
     const [, positionUnit, figure] = only;
     if (positionUnit === undefined) {
+        return null;
+    }
+    const stated = { kind: 'unread-figure', start: only.index, end: only.index + only[0].length, text: only[0] } as const;
+    if (!isTimePositionFigure(text, stated)) {
         return null;
     }
     const value = Number(figure);

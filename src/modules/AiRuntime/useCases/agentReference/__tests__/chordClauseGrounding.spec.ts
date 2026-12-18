@@ -1508,3 +1508,91 @@ describe('round 7: a segment outside the chord is owned only by a call the batch
         });
     });
 });
+
+describe('round 10: a time word in the chord clause the reader does not read makes the clause unreadable', () => {
+    const cAtBar3 = { beat: 8, root: 0, quality: 'major' };
+
+    it.each([
+        'add a C major chord at bar 3 in the chorus',
+        'add a C major chord at bar 3 twice',
+        "add a C major chord at bar 3 once it's saved",
+        'add a C major chord at bar 3 for two bars',
+    ])('refuses the chord with no stated length, never dropping the extra time words: %s', (prompt) => {
+        const seen = observe([cAtBar3], prompt);
+
+        expect(seen.actions).toEqual([]);
+        expect(seen.reasons).toHaveLength(1);
+        expect(seen.reasons[0]).toEqual(expect.any(String));
+    });
+
+    it.each([
+        'add a C major chord at bar 3 in the chorus',
+        'add a C major chord at bar 3 twice',
+        "add a C major chord at bar 3 once it's saved",
+    ])('refuses the chord even with a length the unread words might suggest: %s', (prompt) => {
+        expect(observe([{ ...cAtBar3, duration: 4 }], prompt).actions).toEqual([]);
+    });
+
+    describe('the chord readers take their position prepositions from the shared time-position table', () => {
+        const members = [
+            { beat: 0, root: 0, quality: 'major' },
+            { beat: 4, root: 5, quality: 'major' },
+            { beat: 8, root: 7, quality: 'major' },
+        ];
+
+        it.each(['at', 'on', 'in'])('reads a chord %s bar 3 exactly', (preposition) => {
+            expect(observe([cAtBar3], `add a C major chord ${preposition} bar 3`)).toMatchObject(admittedAs(cAtBar3));
+        });
+
+        it.each(['at', 'on', 'in'])('reads a chord list %s bars 1, 2 and 3 exactly', (preposition) => {
+            expect(observe(members, `Add C, F and G chords ${preposition} bars 1, 2 and 3`)).toMatchObject({
+                actions: members.map((payload) => ({ type: 'addChordEvent', payload })),
+                rejected: 0,
+            });
+        });
+
+        it.each(['after', 'before', 'from', 'until'])('refuses a chord placed %s a bar, which is no point', (word) => {
+            expect(observe([cAtBar3], `add a C major chord ${word} bar 3`).actions).toEqual([]);
+        });
+    });
+
+    describe('"for two bars" is the span of two bars in the meter at the chord', () => {
+        const prompt = 'add a C major chord at bar 3 for two bars';
+
+        it('grounds the chord in 4/4 only with the eight beats two bars span', () => {
+            expect(observe([{ ...cAtBar3, duration: 8 }], prompt)).toMatchObject(
+                admittedAs({ ...cAtBar3, duration: 8 })
+            );
+        });
+
+        it.each([4, 6, 16])('refuses a 4/4 chord of %s beats', (duration) => {
+            expect(observe([{ ...cAtBar3, duration }], prompt)).toMatchObject(refusedAt('duration'));
+        });
+
+        describe('in 3/4', () => {
+            const cAtBar3InThree = { beat: 6, root: 0, quality: 'major' };
+
+            it('grounds the chord with the six beats two bars span', () => {
+                setMeter(threeFour, []);
+
+                expect(observe([{ ...cAtBar3InThree, duration: 6 }], prompt, threeFour)).toMatchObject(
+                    admittedAs({ ...cAtBar3InThree, duration: 6 })
+                );
+            });
+
+            it.each([4, 8])('refuses a 3/4 chord of %s beats', (duration) => {
+                setMeter(threeFour, []);
+
+                expect(observe([{ ...cAtBar3InThree, duration }], prompt, threeFour)).toMatchObject(
+                    refusedAt('duration')
+                );
+            });
+
+            it('refuses a 3/4 chord that leaves the stated length out', () => {
+                setMeter(threeFour, []);
+
+                expect(observe([cAtBar3InThree], prompt, threeFour)).toMatchObject(refusedAt('duration'));
+            });
+        });
+    });
+});

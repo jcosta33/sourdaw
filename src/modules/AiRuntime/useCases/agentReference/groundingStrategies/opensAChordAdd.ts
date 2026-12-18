@@ -1,3 +1,4 @@
+import { CHORD_POSITION_PREPOSITION } from './chordPositionPreposition';
 import { getChordVocabularyPatterns } from './getChordVocabularyPatterns';
 
 const LEADING_WORDS = /^(?:(?:and then|then|and|also|now|next|ok|okay|please|can you|could you|would you)\s+)*/iu;
@@ -9,8 +10,8 @@ const ADD_VERB = /^(?:add|insert|place)\s+/iu;
  */
 const ROOT_WORD =
     /^(?<article>an?\s+)?(?<letter>[a-g])(?<accidental>[#♯♭])?(?<suffix>(?:maj|min|dim|aug|sus|add|m)\d*)?(?![\p{L}\p{N}#♯♭])/iu;
-const POSITION_RIGHT_AFTER = /^\s+(?:at|on)\s+(?:beats?|bars?)\s+\d/iu;
-const POSITION_LATER = /\s(?:at|on)\s+(?:beats?|bars?)\s+\d/iu;
+const POSITION_RIGHT_AFTER = new RegExp(`^\\s+${CHORD_POSITION_PREPOSITION}\\s+(?:beats?|bars?)\\s+\\d`, 'iu');
+const POSITION_LATER = new RegExp(`\\s${CHORD_POSITION_PREPOSITION}\\s+(?:beats?|bars?)\\s+\\d`, 'iu');
 const CHORD_WORD_RIGHT_AFTER = /^\s+chords?\b/iu;
 
 /** The letter "a" alone: no article before it, no accidental and no suffix after it. */

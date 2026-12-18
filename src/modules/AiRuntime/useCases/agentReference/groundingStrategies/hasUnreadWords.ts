@@ -15,6 +15,7 @@ const FILLER_WORDS = new Set([
     'the',
     'at',
     'on',
+    'in',
     'chord',
     'chords',
     'and',

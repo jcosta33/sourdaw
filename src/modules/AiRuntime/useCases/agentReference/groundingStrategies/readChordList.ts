@@ -1,6 +1,7 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
 
 import { getChordVocabulary, SENTENCE_END, STRAY_QUANTITY } from './chordReaderParts';
+import { CHORD_POSITION_PREPOSITION } from './chordPositionPreposition';
 import { CHORD_LIST_REASON, CHORD_OUTSIDE_REASON, CHORD_WITHDRAWN_REASON, readChordTalkOutside } from './chordResidue';
 import { escapeRegExp } from './escapeRegExp';
 import { findCommandBoundary } from './findCommandBoundary';
@@ -131,7 +132,7 @@ function readRootsThenPositions(
     const { names } = getChordVocabulary();
     const root = getRootPattern(names);
     const pattern = new RegExp(
-        String.raw`\b${VERB}\s+(${root}(?:${JOINER}${root})+)\s+chords\s+(?:at|on)\s+(bars?|beats?)\s+(${NUMBER}(?:${JOINER}${NUMBER})*)`,
+        String.raw`\b${VERB}\s+(${root}(?:${JOINER}${root})+)\s+chords\s+${CHORD_POSITION_PREPOSITION}\s+(bars?|beats?)\s+(${NUMBER}(?:${JOINER}${NUMBER})*)`,
         'u'
     );
     const masked = maskQuotedLabels(prompt);
@@ -175,7 +176,7 @@ function readNamedMembers(
     const { names, phrases } = getChordVocabulary();
     const root = getRootPattern(names);
     const quality = getQualityPattern(phrases);
-    const item = String.raw`(${root})\s+(${quality})\s+(?:at|on)\s+(beat|bar)\s+(${NUMBER})`;
+    const item = String.raw`(${root})\s+(${quality})\s+${CHORD_POSITION_PREPOSITION}\s+(beat|bar)\s+(${NUMBER})`;
     const pattern = new RegExp(String.raw`\b${VERB}\s+chords\s+${item}(?:${JOINER}${item})+`, 'u');
     const masked = maskQuotedLabels(prompt);
     const match = pattern.exec(masked);

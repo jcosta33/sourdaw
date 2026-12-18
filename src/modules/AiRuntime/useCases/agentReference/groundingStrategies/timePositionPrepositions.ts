@@ -29,7 +29,7 @@ export const TIME_POSITION_PREPOSITIONS = [
  * The words that put a bare figure or ordinal in a time position without putting a quoted label there: "on the
  * 13th", "in 13". A figure has no name to take, so these join the time prepositions for figures alone.
  */
-const FIGURE_ONLY_PREPOSITIONS = ['on', 'in'] as const;
+export const FIGURE_ONLY_PREPOSITIONS = ['on', 'in'] as const;
 
 /**
  * The words that introduce a name or target, after which a quoted label is a stated time only when no called

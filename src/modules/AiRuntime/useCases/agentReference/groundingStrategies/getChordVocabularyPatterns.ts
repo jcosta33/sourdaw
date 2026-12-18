@@ -1,3 +1,4 @@
+import { CHORD_POSITION_PREPOSITION } from './chordPositionPreposition';
 import { getChordVocabulary } from './chordReaderParts';
 import { escapeRegExp } from './escapeRegExp';
 import { longestFirst } from './longestFirst';
@@ -29,6 +30,6 @@ export function getChordVocabularyPatterns() {
         shorthandRoot: new RegExp(`(?<![${NOTE_BOUNDARY}])(?:${roots})${CHORD_WORD_SUFFIX}(?![\\p{L}\\p{N}])`, 'u'),
         quality: new RegExp(`(?<![\\p{L}\\p{N}])(?:${qualities})(?![\\p{L}\\p{N}])`, 'iu'),
         afterRoot: new RegExp(`^\\s+(?:(?:${qualities})(?![\\p{L}\\p{N}])|chords?\\b)`, 'iu'),
-        afterRootPosition: /^\s+(?:at|on)\s+(?:beats?|bars?)\s+\d/iu,
+        afterRootPosition: new RegExp(`^\\s+${CHORD_POSITION_PREPOSITION}\\s+(?:beats?|bars?)\\s+\\d`, 'iu'),
     };
 }
