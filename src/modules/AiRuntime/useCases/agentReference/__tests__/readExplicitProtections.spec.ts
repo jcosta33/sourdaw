@@ -1758,6 +1758,32 @@ describe('readExplicitProtections', () => {
             }
         );
 
+        it.each([
+            ['keep this locked since I like it', 'keep this locked'],
+            ['keep these safe during the mixdown', 'keep these safe'],
+            ['keep that fixed if possible', 'keep that fixed'],
+            ['keep those frozen when I bounce', 'keep those frozen'],
+            ['lower the Guitar and keep these locked during the chorus', 'keep these locked'],
+            ['keep this locked unless I say otherwise', 'keep this locked'],
+        ])('refuses the pronoun object of "%s" through its own clause', (prompt, clause) => {
+            const read = readExplicitProtections(prompt, context);
+
+            expect(read.unreadHeldClauses).toEqual([clause]);
+        });
+
+        it.each([
+            'keep the vocals bright with a fixed-gain limiter',
+            'keep the pad wide with fixed-frequency chorus',
+            'keep the vocals loud with a phase-locked chorus',
+        ])('reads nothing in the hyphen compound of "%s"', (prompt) => {
+            const read = readExplicitProtections(prompt, context);
+
+            expect(read.unreadHeldClauses).toEqual([]);
+            expect(read.unresolved).toEqual([]);
+            expect(read.protectedTrackIds).toEqual([]);
+            expect(read.protectedControls).toEqual([]);
+        });
+
         it('protects exactly Bass and refuses nothing in "keep Bass locked and set the Keys to -3 dB"', () => {
             const read = readExplicitProtections('keep Bass locked and set the Keys to -3 dB', context);
 

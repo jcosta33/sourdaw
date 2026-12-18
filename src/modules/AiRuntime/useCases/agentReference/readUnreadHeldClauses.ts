@@ -9,7 +9,14 @@ import { refinementProtectionForms } from './refinementProtectionForms';
  * verb right before the word makes it a description and exempts it.
  */
 
-const HELD_WORD = new RegExp(String.raw`\b${refinementProtectionForms.heldStatePhrase}\b`, 'giu');
+/**
+ * A hyphen right before or after the whole phrase joins it into a compound ("a fixed-gain limiter", "a phase-locked
+ * chorus"), which names a thing and never states a held state, so such a phrase is not a held word at all.
+ */
+const HELD_WORD = new RegExp(
+    String.raw`(?<![-\u2010\u2011])\b(?:${refinementProtectionForms.heldStatePhrase})\b(?![-\u2010\u2011])`,
+    'giu'
+);
 const VERB_OR_STAY = new RegExp(String.raw`\b(?:${PROTECTION_VERB}|${STAY_VERB})\b`, 'giu');
 const SENTENCE_END = /;|[.!?](?=\s|$)/gu;
 /** A copula (a contracted `'s`/`'re` included), becoming or linking verb right before a word makes it a description ("it sounds as it was"), which no closer closes after. */
@@ -18,6 +25,9 @@ const COPULA_BEFORE =
 
 /** A determiner right before the word makes it attributive ("a fixed limiter"), not a state. */
 const DETERMINER_BEFORE = /\b(?:a|an|the|this|that|these|those|some|its|their|every|each|any|no)\s+$/iu;
+
+/** A determiner that stands as a pronoun when it is the verb's own object ("keep these locked during the mixdown"). */
+const PRONOUN_DETERMINER = /^(?:this|that|these|those)\s+$/iu;
 
 /**
  * A letter word right after a held word, whitespace only between, that modifies a noun: any word but a conjunction,
@@ -98,7 +108,7 @@ function sentenceStart(masked: string, index: number): number {
  * Where the clause of a held word starts: its nearest protection or stay verb in the sentence. No such verb, an
  * action verb between that verb and the word that opens an instruction (the word belongs to that later instruction:
  * "set the delay to fixed") or a determiner right before a word that modifies a noun after it (it is attributive:
- * "a fixed limiter", never "keep these locked") leaves no clause.
+ * "a fixed limiter", never "keep these locked", where the determiner is the verb's own object) leaves no clause.
  */
 function findClauseStart(masked: string, wordStart: number, wordEnd: number): number | undefined {
     const from = sentenceStart(masked, wordStart);
@@ -106,8 +116,15 @@ function findClauseStart(masked: string, wordStart: number, wordEnd: number): nu
     if (verb === undefined) {
         return undefined;
     }
-    const attributive = DETERMINER_BEFORE.test(masked.slice(0, wordStart)) && NOUN_AFTER.test(masked.slice(wordEnd));
     const verbEnd = from + verb.index + verb[0].length;
+    const determiner = DETERMINER_BEFORE.exec(masked.slice(0, wordStart));
+    // A demonstrative right after the verb is its pronoun object, so the word after it is the held state, whatever
+    // follows ("since", "during"); the word after any other determiner modifies the noun that follows.
+    const isVerbObject =
+        determiner !== null &&
+        PRONOUN_DETERMINER.test(determiner[0]) &&
+        masked.slice(verbEnd, determiner.index).trim() === '';
+    const attributive = determiner !== null && !isVerbObject && NOUN_AFTER.test(masked.slice(wordEnd));
     return attributive || holdsOpeningActionVerb(masked, verbEnd, wordStart) ? undefined : from + verb.index;
 }
 
