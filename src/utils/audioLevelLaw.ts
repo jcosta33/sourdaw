@@ -318,27 +318,31 @@ function describeDb(db: number): string {
 const MAX_REFUSAL_FRACTION_DIGITS = 3;
 
 /**
- * A bound at the fewest decimals (1 to 3) that still read as its value at three decimals, so a
- * whole-tenth bound reads "6.0" and a bound such as 6.0206 reads "6.021" rather than a figure
- * the control admits.
+ * The fewest decimals (1 to 3) at which a bound still reads as its value at three decimals, so a
+ * whole-tenth bound needs one ("6.0") and a bound such as 6.0206 needs three ("6.021"), never a
+ * figure the control admits.
  */
-function describeBoundDb(bound: number): string {
+function boundFractionDigits(bound: number): number {
     const target = Number(bound.toFixed(MAX_REFUSAL_FRACTION_DIGITS));
     for (let digits = 1; digits < MAX_REFUSAL_FRACTION_DIGITS; digits++) {
         if (Number(bound.toFixed(digits)) === target) {
-            return `${bound.toFixed(digits)} dB`;
+            return digits;
         }
     }
-    return `${bound.toFixed(MAX_REFUSAL_FRACTION_DIGITS)} dB`;
+    return MAX_REFUSAL_FRACTION_DIGITS;
+}
+
+function describeBoundDb(bound: number): string {
+    return `${bound.toFixed(boundFractionDigits(bound))} dB`;
 }
 
 /**
- * A refused value and the bound it crossed, at the fewest decimals (1 to 3)
- * that keep their text different, so a level just past a bound never reads as
- * equal to it. `null` when even three decimals cannot tell them apart.
+ * A refused value and the bound it crossed, at the fewest decimals that represent the bound and
+ * keep their text different, so a level just past a bound never reads as equal to it. `null` when
+ * even three decimals cannot tell them apart.
  */
 function describeDistinctDb(db: number, bound: number): { value: string; bound: string } | null {
-    for (let digits = 1; digits <= MAX_REFUSAL_FRACTION_DIGITS; digits++) {
+    for (let digits = boundFractionDigits(bound); digits <= MAX_REFUSAL_FRACTION_DIGITS; digits++) {
         const value = db.toFixed(digits);
         const boundText = bound.toFixed(digits);
         if (value !== boundText) {

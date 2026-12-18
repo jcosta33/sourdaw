@@ -312,6 +312,12 @@ describe('refusal reason keeps the value and the bound distinct', () => {
             reason: "A level just above this control's ceiling of 0.0 dB.",
         },
         {
+            name: 'a clip gain that differs from its ceiling at one decimal still states the ceiling at three',
+            argument: { absoluteDb: gainToDb(2.01) },
+            law: CLIP_GAIN_LAW,
+            reason: "6.064 dB is above this control's ceiling of 6.021 dB.",
+        },
+        {
             name: 'a clip gain indistinguishable from its ceiling names the ceiling at the precision that represents it',
             argument: { absoluteDb: 6.0207 },
             law: CLIP_GAIN_LAW,

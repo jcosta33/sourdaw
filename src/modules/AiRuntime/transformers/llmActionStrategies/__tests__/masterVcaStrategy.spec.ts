@@ -207,12 +207,12 @@ describe('masterVcaStrategy', () => {
             {
                 name: 'setVcaGain',
                 arguments: { vcaGroupId: 'vca-drums', gainDb: 9.5 },
-                reason: "9.5 dB is above this control's ceiling of 6.0 dB",
+                reason: "9.500 dB is above this control's ceiling of 6.021 dB",
             },
             {
                 name: 'setVcaGain',
                 arguments: { vcaGroupId: 'vca-drums', gain: VCA_MAX_GAIN + 0.01 },
-                reason: "6.1 dB is above this control's ceiling of 6.0 dB",
+                reason: "6.064 dB is above this control's ceiling of 6.021 dB",
             },
         ];
         for (const { name, arguments: argumentsPayload, reason } of refusals) {
