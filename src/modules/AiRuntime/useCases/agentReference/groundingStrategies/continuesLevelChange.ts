@@ -1,8 +1,10 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
+import { LEVEL_CONTROL_WORDS } from '../protectionObjectForms';
 
+import { LEVEL_DIRECTION_WORDS, LOUDER_SCOPE_PHRASES, QUIETER_SCOPE_PHRASES } from './classifyPromptDecibelFigures';
+import { escapeRegExp } from './escapeRegExp';
 import { getNamedReferenceSpans } from './getNamedReferenceSpans';
 import { isLevelContinuationClause } from './isLevelContinuationClause';
-import { ABSOLUTE_LEVEL_HEAD_NOUNS, ABSOLUTE_LEVEL_HEAD_VERBS } from './levelClauseWords';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { type ActionPromptScope, type PromptClause } from './promptScope';
 
@@ -53,34 +55,57 @@ function readHeadClause(scope: ActionPromptScope): { masked: string; text: strin
     };
 }
 
+const LEVEL_NOUNS: ReadonlySet<string> = new Set(LEVEL_CONTROL_WORDS);
+const WORD_START = String.raw`(?<![\p{L}\p{N}])`;
+const WORD_END = String.raw`(?![\p{L}\p{N}])`;
+
+/** Every word and phrase that makes a head's figure a distance or a direction rather than a level. */
+const RELATIVE_MARKER_PATTERN = new RegExp(
+    `${WORD_START}(?:${[...LEVEL_DIRECTION_WORDS, ...QUIETER_SCOPE_PHRASES, ...LOUDER_SCOPE_PHRASES]
+        .map((phrase) => escapeRegExp(phrase).replaceAll(' ', String.raw`\s+`))
+        .join('|')})${WORD_END}`,
+    'iu'
+);
+
 /**
- * Whether the scope's head clause sets a level outright, in one of two closed shapes, and nothing else:
- * figure-first "set the volume to 75% on Vocals" or track-first "set Vocals volume to 75%". Any other
- * word ("by", "up to", "down", "more") makes the figure no level another track can share, so a head such
- * as "lower the volume by 5% on Vocals" is refused. The head's reference must be a track's whole name.
+ * Whether the scope's head clause sets a level outright: one percent figure that follows "to", "at" or a
+ * level noun ("set Vocals volume to 75%", "make Vocals volume 75%", "set the volume to 75% on Vocals"),
+ * with no direction word or phrase anywhere ("by", "up", "down", "more", "lower", "turn down"). A head
+ * such as "lower the volume by 5% on Vocals" states a distance or a direction, so no other track can
+ * continue it. A figure-first head's reference after "on" must be one track's whole name; a track-first
+ * head must name at least one track whole.
  */
 function statesAbsolutePercentLevel(scope: ActionPromptScope, percent: string, context: ProjectContext): boolean {
     const head = readHeadClause(scope);
-    const verb = `(?:please\\s+)?(?:${ABSOLUTE_LEVEL_HEAD_VERBS.join('|')})`;
-    const noun = `(?:${ABSOLUTE_LEVEL_HEAD_NOUNS.join('|')})`;
-    const article = String.raw`(?:the\s+)?`;
-    const reference = `(${PROJECT_REFERENCE_MASK_GLYPH}+)`;
-    const figureFirst = new RegExp(
-        String.raw`^(\s*${verb}\s+${article}${noun}\s+(?:to|at)\s+${percent}\s+on\s+${article})${reference}\s*$`,
-        'iu'
-    ).exec(head.masked);
-    const trackFirst = new RegExp(
-        String.raw`^(\s*${verb}\s+${article})${reference}(?:\s+${noun})?\s+(?:to|at)\s+${percent}\s*$`,
-        'iu'
-    ).exec(head.masked);
-    const shape = figureFirst ?? trackFirst;
-    const [, lead, headReference] = shape ?? [];
-    if (shape === null || lead === undefined || headReference === undefined) {
+    if (RELATIVE_MARKER_PATTERN.test(head.masked)) {
         return false;
     }
-    const start = shape.index + lead.length;
-    const end = start + headReference.length;
-    return getNamedReferenceSpans(head.text, context.tracks).some((span) => span.start === start && span.end === end);
+    const figures = [...head.masked.matchAll(new RegExp(percent, 'gu'))];
+    const [figure] = figures;
+    if (figures.length !== 1 || figure === undefined) {
+        return false;
+    }
+    const wordBefore = /(\S+)\s*$/u.exec(head.masked.slice(0, figure.index))?.[1]?.toLowerCase();
+    if (wordBefore === undefined || (wordBefore !== 'to' && wordBefore !== 'at' && !LEVEL_NOUNS.has(wordBefore))) {
+        return false;
+    }
+    const spans = getNamedReferenceSpans(head.text, context.tracks);
+    const figureFirst = new RegExp(
+        String.raw`${percent}\s+on\s+(?:(?:the|a|an)\s+)?(${PROJECT_REFERENCE_MASK_GLYPH}+)\s*$`,
+        'iu'
+    ).exec(head.masked);
+    const [, reference] = figureFirst ?? [];
+    if (reference !== undefined) {
+        const end = head.masked.trimEnd().length;
+        return isWholeTrack(spans, end - reference.length, end);
+    }
+    return [...head.masked.matchAll(new RegExp(`${PROJECT_REFERENCE_MASK_GLYPH}+`, 'gu'))].some((run) =>
+        isWholeTrack(spans, run.index, run.index + run[0].length)
+    );
+}
+
+function isWholeTrack(spans: readonly { start: number; end: number }[], start: number, end: number): boolean {
+    return spans.some((span) => span.start === start && span.end === end);
 }
 
 /**

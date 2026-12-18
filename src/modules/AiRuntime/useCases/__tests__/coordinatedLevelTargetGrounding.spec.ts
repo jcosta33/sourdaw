@@ -795,6 +795,28 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 ]);
             });
 
+            // Each word of the direction vocabulary makes the head's figure a distance or a direction, never a
+            // level another track can share, wherever the word stands in the head.
+            it.each([
+                'set Vocals volume by to 75%, Drums to 60%',
+                'set Vocals volume up to 75%, Drums to 60%',
+                'set Vocals volume down to 75%, Drums to 60%',
+                'set Vocals volume more to 75%, Drums to 60%',
+                'set Vocals volume less to 75%, Drums to 60%',
+                'lower Vocals volume to 75%, Drums to 60%',
+                'raise Vocals volume to 75%, Drums to 60%',
+                'drop Vocals volume to 75%, Drums to 60%',
+                'reduce Vocals volume to 75%, Drums to 60%',
+                'boost Vocals volume to 75%, Drums to 60%',
+                'cut Vocals volume to 75%, Drums to 60%',
+                'turn down Vocals volume to 75%, Drums to 60%',
+            ])('refuses a continuation after the direction head "%s"', (prompt) => {
+                const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })], prompt);
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+            });
+
             it('refuses a continuation after the relative head "turn Vocals up to 75%"', () => {
                 const result = bridge(
                     [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
@@ -805,8 +827,8 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
             });
 
-            // The head vocabulary is the words a level request's intent resolves for a track fader today;
-            // each entry is pinned, in both shapes, so deleting one fails here.
+            // A head is absolute unless it holds a relative marker, so every verb and level noun a request
+            // words a stated level with reads, in both shapes.
             it.each([
                 'set Vocals volume to 75%, Drums to 60%',
                 'set Vocals gain to 75%, Drums to 60%',
@@ -816,6 +838,15 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 'set the gain to 75% on Vocals, 60% on Drums',
                 'make the volume to 75% on Vocals, 60% on Drums',
                 'make the gain to 75% on Vocals, 60% on Drums',
+                'set the volume of Vocals to 75%, Drums to 60%',
+                'set the volume of Vocals to 75% and Drums to 60%',
+                'set the Vocals track volume to 75%, Drums to 60%',
+                'set the volume on Vocals to 75%, Drums to 60%',
+                'change Vocals volume to 75%, Drums to 60%',
+                'adjust Vocals volume to 75%, Drums to 60%',
+                'make Vocals volume 75%, Drums to 60%',
+                'Vocals volume to 75%, Drums to 60%',
+                'can you set Vocals volume to 75%, Drums to 60%',
             ])('reads "%s" as an absolute head', (prompt) => {
                 const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })], prompt);
 
