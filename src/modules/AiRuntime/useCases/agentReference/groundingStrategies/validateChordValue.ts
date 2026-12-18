@@ -23,10 +23,6 @@ function holdsValue(rule: ChordValueRule, assertedValue: unknown, reading: Chord
             }
             return isSameBeat(reading.length.beats, assertedValue);
         }
-        default: {
-            const _unhandledKind: never = rule.kind;
-            return false;
-        }
     }
 }
 
