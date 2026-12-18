@@ -19,7 +19,7 @@ import { trackStore } from '#/modules/Arrangement/stores';
 
 import { type YeastProcessorInfo, type YeastState } from '../models/YeastState';
 
-import { createYeastAutomergeStorage, defaultYeastState } from './yeastAutomergeStorage';
+import { createYeastAutomergeStorage, defaultYeastState, LEGACY_SHARED_RACK_DEVICE_ID } from './yeastAutomergeStorage';
 
 export type { YeastProcessorInfo, YeastProcessorType, YeastState } from '../models/YeastState';
 export { LEGACY_SHARED_RACK_DEVICE_ID } from './yeastAutomergeStorage';
@@ -74,6 +74,26 @@ let explicitActiveDeviceId: string | null = null;
 
 function activeYeastDeviceId(): string | null {
     return explicitActiveDeviceId ?? firstYeastDeviceId();
+}
+
+/**
+ * The device whose rack the store reflects: the pinned device, else the
+ * selected track's first Yeast device, else project order; `null` when the
+ * project holds no Yeast device and nothing is pinned.
+ */
+export function getActiveYeastDeviceId(): string | null {
+    return activeYeastDeviceId();
+}
+
+/**
+ * The device a rack edit addressed to `deviceId` writes when that is not the rack the store
+ * reflects; `null` when the edit addresses the reflected rack — it names no device, or names the
+ * viewed one. The viewed device, not the freshly resolved active one, decides: the two differ
+ * between a selection change and its deferred projection, and `yeastStore.value` is only
+ * the rack of the viewed device.
+ */
+export function nonActiveYeastDeviceId(deviceId: string | null): string | null {
+    return deviceId === yeastStorageView.viewedDeviceId() ? null : deviceId;
 }
 
 /**
@@ -156,6 +176,8 @@ export function setActiveYeastDevice(deviceId: string | null): void {
 /**
  * One device's rack, independent of the active device — the per-instance read
  * the audio scheduling paths use so each rack processes its own processors.
+ * Inside an action transaction it includes the racks that transaction has
+ * already written through {@link writeYeastRackForDevice}.
  */
 export function readYeastRack(deviceId: string): YeastState {
     return yeastStorageView.readRack(deviceId);
@@ -163,7 +185,8 @@ export function readYeastRack(deviceId: string): YeastState {
 
 /**
  * Put `processors` under another device's rack key as part of the open action's write, leaving the
- * active device and the visible rack where they are. The copy of a device under a new id uses it.
+ * active device and the visible rack where they are. The copy of a device under a new id and an
+ * edit addressed to a device that is not the active one use it.
  */
 export function writeYeastRackForDevice(deviceId: string, processors: readonly YeastProcessorInfo[]): void {
     const state = yeastStore.value;
@@ -182,7 +205,25 @@ export function writeYeastRackForDevice(deviceId: string, processors: readonly Y
  * arrangement. The active device's entry is its live view.
  */
 export function readAllYeastRacks(): YeastState[] {
-    return yeastStorageView.listRackDeviceIds().map((deviceId) => yeastStorageView.readRack(deviceId));
+    return readAllYeastRackEntries().map((entry) => entry.state);
+}
+
+/**
+ * {@link readAllYeastRacks} with each rack's device id, so a caller can tell the racks of the
+ * project's devices from the leftover rack of a deleted device. A parked legacy rack that the
+ * project's first device adopts is the same rack as that device's, so it is listed once, under
+ * the device.
+ */
+export function readAllYeastRackEntries(): { deviceId: string; state: YeastState }[] {
+    const firstDeviceId = yeastDeviceIdsInProjectOrder()[0];
+    const storedIds = yeastStorageView.listRackDeviceIds();
+    const adoptsLegacyRack = firstDeviceId !== undefined && !storedIds.includes(firstDeviceId);
+    return storedIds.map((storedId) => {
+        // The adopting device's read resolves to the parked rack's state, so the entry carries the
+        // device's id: the rack neither disappears from the listing nor appears twice.
+        const deviceId = adoptsLegacyRack && storedId === LEGACY_SHARED_RACK_DEVICE_ID ? firstDeviceId : storedId;
+        return { deviceId, state: yeastStorageView.readRack(deviceId) };
+    });
 }
 
 /**

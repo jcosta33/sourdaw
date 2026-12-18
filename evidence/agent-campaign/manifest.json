@@ -867,7 +867,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/commandExecutionOutcome.spec.ts",
-                    "digest": "b5f4af2a504b54ea4185c87b6f0d223b565336cde57ade07b30a63e3aa9eac82"
+                    "digest": "ac9904128dfb4a5282721c56049001669d4411571544e71257f3f01413324838"
                 }
             ]
         },

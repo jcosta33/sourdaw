@@ -4,7 +4,14 @@ import { type StorageAdapter } from '#/infra/store/storage/types';
 import { PROCESSOR_TYPES } from '../models/ProcessorCatalog';
 import { type YeastProcessorInfo, type YeastState } from '../models/YeastState';
 
-import { applyRackWriteIntents, type RackWriteIntent } from './yeastRackWriteIntents';
+import { rebasePendingYeastState } from './rebasePendingYeastState';
+import {
+    applyRackWriteIntents,
+    lastDeviceRackWrite,
+    rebaseDeviceRackWriteIntents,
+    type RackWriteIntent,
+    writtenRackDeviceIds,
+} from './yeastRackWriteIntents';
 
 // ── Wire format ───────────────────────────────────────────────────────────────
 //
@@ -383,90 +390,6 @@ function syncProcessorEntities(current: MutableRecord, desiredProcessors: readon
     }
 }
 
-function hasSameProcessorIdSequence(
-    left: readonly YeastProcessorInfo[],
-    right: readonly YeastProcessorInfo[]
-): boolean {
-    if (left.length !== right.length) {
-        return false;
-    }
-    return left.every((processor, index) => processor.id === right[index]?.id);
-}
-
-function rebaseProcessors({
-    base,
-    pending,
-    hydrated,
-}: {
-    base: readonly YeastProcessorInfo[];
-    pending: readonly YeastProcessorInfo[];
-    hydrated: readonly YeastProcessorInfo[];
-}): YeastProcessorInfo[] {
-    const baseById = new Map(base.map((processor) => [processor.id, processor]));
-    const pendingById = new Map(pending.map((processor) => [processor.id, processor]));
-    const rebasedById = new Map(hydrated.map((processor) => [processor.id, processor]));
-    for (const id of new Set([...baseById.keys(), ...pendingById.keys()])) {
-        const baseProcessor = baseById.get(id);
-        const pendingProcessor = pendingById.get(id);
-        if (JSON.stringify(baseProcessor) === JSON.stringify(pendingProcessor)) {
-            continue;
-        }
-        if (pendingProcessor) {
-            rebasedById.set(id, pendingProcessor);
-        } else {
-            rebasedById.delete(id);
-        }
-    }
-    if (hasSameProcessorIdSequence(pending, base)) {
-        // Same id sequence as the last hydrated base: keep Map insertion
-        // order so in-place field edits stay at their hydrated positions
-        // and only a newly pending-added entry lands at the end.
-        return [...rebasedById.values()];
-    }
-    // Pending reordered (or changed membership). Rebuild in pending order
-    // for ids that still exist, then append hydrated-only ids (remote adds)
-    // in their hydrated relative order. Do not sort by id.
-    const ordered: YeastProcessorInfo[] = [];
-    const placedIds = new Set<string>();
-    for (const processor of pending) {
-        const rebased = rebasedById.get(processor.id);
-        if (!rebased) {
-            continue;
-        }
-        ordered.push(rebased);
-        placedIds.add(processor.id);
-    }
-    for (const [id, processor] of rebasedById) {
-        if (placedIds.has(id)) {
-            continue;
-        }
-        ordered.push(processor);
-    }
-    return ordered;
-}
-
-function rebasePendingYeastState({
-    baseValue,
-    pendingValue,
-    hydratedValue,
-}: {
-    baseValue: YeastState | null;
-    pendingValue: YeastState | null;
-    hydratedValue: YeastState;
-}): YeastState | null {
-    if (!pendingValue) {
-        return null;
-    }
-    return {
-        ...pendingValue,
-        processors: rebaseProcessors({
-            base: baseValue?.processors ?? [],
-            pending: pendingValue.processors,
-            hydrated: hydratedValue.processors,
-        }),
-    };
-}
-
 /** The adapter's closure state a command-preview scope must swap out, never share with the live document. */
 type YeastDecoderState = {
     readonly decodedRacks: Map<string, RackCrdtState>;
@@ -494,7 +417,13 @@ export type YeastAutomergeStorageView = {
      * writes the (identical) rack back under the new device's key.
      */
     setActiveDevice(deviceId: string | null): void;
-    /** One device's decoded rack, independent of which device is active. */
+    /**
+     * The device the view currently reflects. It trails the active device until the device-switch
+     * projection runs (store notifications are deferred inside a batch), and it is the device an
+     * unnamed write is authored for.
+     */
+    viewedDeviceId(): string | null;
+    /** One device's rack, independent of which device is active, with the current owner's pending write. */
     readRack(deviceId: string): YeastState;
     /**
      * Run `write` (a store `set`) so the write it authors also puts `processors` under `deviceId`'s
@@ -534,16 +463,19 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
      * legacy rack opens attached to exactly one device — never shared, never
      * silently dropped.
      */
-    function resolveRackFor(deviceId: string | null): RackCrdtState | undefined {
+    function resolveRackFor(
+        deviceId: string | null,
+        racks: ReadonlyMap<string, RackCrdtState> = decodedRacks
+    ): RackCrdtState | undefined {
         if (deviceId === null) {
             return undefined;
         }
-        const own = decodedRacks.get(deviceId);
+        const own = racks.get(deviceId);
         if (own) {
             return own;
         }
         if (deviceId === resolveFirstYeastDeviceId()) {
-            return decodedRacks.get(LEGACY_SHARED_RACK_DEVICE_ID);
+            return racks.get(LEGACY_SHARED_RACK_DEVICE_ID);
         }
         return undefined;
     }
@@ -612,6 +544,15 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             }
         }
         return { schemaVersion: YEAST_SLOT_SCHEMA_VERSION, racks: Object.fromEntries(merged) };
+    }
+
+    /**
+     * The racks a write into `doc[key]` would find: the reconciled slot when a conflict collapsed one,
+     * else the document's own slot, resolved to a device the way `mutateRackSlot` adopts a parked rack.
+     */
+    function hydratedProcessorsFromDoc(doc: MutableRecord, key: string, deviceId: string): YeastProcessorInfo[] {
+        const rack = resolveRackFor(deviceId, parseSlot(reconciledSlotState ?? doc[key]));
+        return rack ? decodeProcessors(rack) : [];
     }
 
     /**
@@ -762,13 +703,33 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             }
             // A value with no recorded intent is a write nothing authored through `set` (no capture ran):
             // it keeps the previous behaviour of belonging to the device the view reflects.
-            const intents = metadata ?? [{ kind: 'active', deviceId: authoringDeviceId() } as const];
+            const authored = metadata ?? [{ kind: 'active', deviceId: authoringDeviceId() } as const];
+            // A device write is a delta over the rack the document holds now, so owners that wrote the
+            // same rack concurrently, or a peer's merged edit, survive the commit.
+            const intents = rebaseDeviceRackWriteIntents(authored, (deviceId) =>
+                hydratedProcessorsFromDoc(doc, key, deviceId)
+            );
             applyRackWriteIntents(intents, value.processors, (deviceId, processors) => {
                 mutateRackSlot({ doc, key, deviceId, processors });
             });
         },
         rebasePending: rebasePendingYeastState,
     });
+
+    /**
+     * A device's rack as the view reads it now. The viewed device's live view — including any write still
+     * pending in the store — IS that device's rack; the decoded mirror alone would lag every edit since
+     * the last hydrate (audit CC-1 skips this slot's projection on local writes).
+     */
+    function readCurrentRack(deviceId: string): YeastState {
+        if (deviceId === authoringDeviceId()) {
+            return getLocalState() ?? buildViewState(resolveRackFor(deviceId));
+        }
+        // A device write reaches `decodedRacks` only at commit; until then, and never after a
+        // rollback drops it, the current owner's pending journal holds it.
+        const pending = lastDeviceRackWrite(storage.readOwnPendingWriteMetadata(), deviceId);
+        return buildViewState(pending ? encodeRack(pending) : resolveRackFor(deviceId));
+    }
 
     return {
         storage,
@@ -790,24 +751,34 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             // write and notifies the store's subscribers when it changed.
             storage.setProjected?.(buildViewState(resolveRackFor(deviceId)));
         },
-        readRack: (deviceId) => {
-            // The active device's live view — including any write still
-            // pending in the store — IS that device's rack; the decoded
-            // mirror alone would lag every edit since the last hydrate
-            // (audit CC-1 skips this slot's projection on local writes).
-            if (deviceId === getActiveDeviceId()) {
-                return getLocalState() ?? buildViewState(resolveRackFor(deviceId));
-            }
-            return buildViewState(resolveRackFor(deviceId));
-        },
+        viewedDeviceId: authoringDeviceId,
+        readRack: readCurrentRack,
         withRackWrittenForDevice: (deviceId, processors, write) => {
-            deviceRackWriteInProgress = { kind: 'device', deviceId, processors };
+            deviceRackWriteInProgress = {
+                kind: 'device',
+                deviceId,
+                processors,
+                baseProcessors: readCurrentRack(deviceId).processors,
+            };
             try {
                 write();
             } finally {
                 deviceRackWriteInProgress = null;
             }
         },
-        listRackDeviceIds: () => [...decodedRacks.keys()],
+        listRackDeviceIds: () => {
+            const writtenIds = writtenRackDeviceIds(storage.readOwnPendingWriteMetadata());
+            const firstDeviceId = resolveFirstYeastDeviceId();
+            // A write to the first device, which holds no rack of its own, adopts the parked legacy rack
+            // when it commits, so that rack is the device's and is not listed beside it.
+            const writeAdoptsParkedRack =
+                firstDeviceId !== null && writtenIds.includes(firstDeviceId) && !decodedRacks.has(firstDeviceId);
+            const adoptedParkedRackId = writeAdoptsParkedRack ? LEGACY_SHARED_RACK_DEVICE_ID : null;
+            const storedIds = new Set(decodedRacks.keys());
+            if (adoptedParkedRackId !== null) {
+                storedIds.delete(adoptedParkedRackId);
+            }
+            return [...new Set([...storedIds, ...writtenIds])];
+        },
     };
 }

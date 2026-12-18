@@ -793,6 +793,7 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
+            deviceId: 1,
             name: 1,
             processorId: 1,
             restore: 121,
@@ -4288,6 +4289,7 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
+            deviceId: 1,
             expectedIndex: 0,
             expectedProcessor: 120,
             processorId: 1,
@@ -4414,6 +4416,7 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
+            deviceId: 1,
             expectedOrder: 2,
             processorId: 1,
             toIndex: 0,
@@ -7408,6 +7411,7 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
+            deviceId: 1,
             expectedSteps: 911,
             processorId: 1,
             steps: 911,
@@ -7419,6 +7423,7 @@ const schemaDefinitions = [
         type: 'object',
         properties: {
             bypassed: 13,
+            deviceId: 1,
             expectedBypassed: 13,
             processorId: 1,
         },
@@ -7428,6 +7433,7 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
+            deviceId: 1,
             expectedValue: 0,
             paramId: 1,
             processorId: 1,
