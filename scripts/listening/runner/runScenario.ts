@@ -13,7 +13,7 @@ import { BLACKHOLE_DEVICE, snapshotDevices } from './audioDevices';
 import { collectBuildInputs, laneRoot, type BuildInput } from './buildInputs';
 import { describeError, HarnessError } from './harnessError';
 import { appMainScript, createRuntimeScope, launchApp, quitApp, type AppSession } from './launchApp';
-import { assembleLiveRun, type LaunchHooks, type LiveRun } from './liveRunAssembly';
+import { assembleLiveRun, launchInOrder, type LaunchHooks, type LiveRun } from './liveRunAssembly';
 import { createLiveWiring, type LiveWiring } from './liveSessionWiring';
 import { acquireLock, LIVE_CAPTURE_LOCK, type HeldLock } from './lockFile';
 import { watchOutput, type OutputWatch } from './outputGuard';
@@ -140,8 +140,7 @@ async function driveApp(
 ): Promise<void> {
     const scope = createRuntimeScope(join(runDir, 'app'));
     record.runtimeScope = scope;
-    hooks.beforeLaunch();
-    const app = await launchApp(lane, scope, SCRATCH_TMP, hooks.onAppPid);
+    const app = await launchInOrder(hooks, (onAppPid) => launchApp(lane, scope, SCRATCH_TMP, onAppPid));
     session.app = app;
     record.droppedEnv = app.droppedEnv;
     const context: RunContext = {
@@ -294,9 +293,13 @@ function hasNoApplicableExpectations(results: readonly ExpectationResult[]): boo
     return results.length > 0 && applicableResults(results).length === 0;
 }
 
-function describeProblems(record: RunRecord): string | null {
+export function describeProblems(record: RunRecord): string | null {
     if (record.watchdog !== null) {
         return record.watchdog.message;
+    }
+    if (record.refusedAtStart && record.failure !== null) {
+        // No app was launched; the refusal already says what was left behind and what to do.
+        return record.failure;
     }
     if (record.outputHeld || (record.appTree !== null && !record.appTree.confirmed)) {
         return `app processes were not confirmed gone, so the default output was left on ${BLACKHOLE_DEVICE}: ${describeTreeStop(record.appTree)}. Once they are gone, run \`${RESTORE_COMMAND}\`; if that refuses, reset the output by hand.`;

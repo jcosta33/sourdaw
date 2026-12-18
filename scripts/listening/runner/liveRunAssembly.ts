@@ -13,6 +13,18 @@ export type LaunchHooks = {
     onAppPid: (pid: number) => void;
 };
 
+/**
+ * The order the launch must follow: the wiring hears that a launch started before the app can
+ * spawn, and the launcher reports the learned pid through the wiring's callback.
+ */
+export function launchInOrder<App>(
+    hooks: LaunchHooks,
+    launch: (onAppPid: (pid: number) => void) => Promise<App>
+): Promise<App> {
+    hooks.beforeLaunch();
+    return launch(hooks.onAppPid);
+}
+
 /** The Playwright-bound parts of a live run; doubles in specs. */
 export type LiveRunParts = {
     wiring: LiveWiring;

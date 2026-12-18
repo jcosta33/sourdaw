@@ -10,7 +10,7 @@ import {
     type EmergencyState,
 } from './deviceSession';
 import { recordEmergency } from './emergencyRecord';
-import { describeError, HarnessError } from './harnessError';
+import { describeError, HarnessError, RecoveryRefusal } from './harnessError';
 import { prepareHost } from './hostPreparation';
 import { clearAfterRestore, writePendingRestore, type PendingRestore } from './pendingRestore';
 
@@ -59,6 +59,19 @@ export type LiveWiring = {
     settle: (tree: TreeStop | null) => void;
 };
 
+/** A refusal at recovery or preparation says whether the output is held, so the run reports it and the batch stops. */
+function prepareOrRecordRefusal(deps: WiringDependencies, record: RunRecord): DeviceSnapshot {
+    try {
+        return deps.prepare(record);
+    } catch (error) {
+        if (error instanceof RecoveryRefusal) {
+            record.outputHeld = error.outputHeld;
+            record.refusedAtStart = true;
+        }
+        throw error;
+    }
+}
+
 /**
  * The bookkeeping that keeps a killed or interrupted run recoverable (#8651): the pending-restore
  * record, the emergency handlers and what each settlement does to them. `runScenario` only calls
@@ -66,7 +79,7 @@ export type LiveWiring = {
  */
 export function createLiveWiring(init: WiringInit, overrides: Partial<WiringDependencies> = {}): LiveWiring {
     const deps: WiringDependencies = { ...DEFAULT_WIRING, ...overrides };
-    const snapshot = deps.prepare(init.record);
+    const snapshot = prepareOrRecordRefusal(deps, init.record);
     const emergency: EmergencyState = { snapshot, appPid: null, launchStarted: false, lock: init.lock };
     const current: { pending: PendingRestore } = {
         pending: {

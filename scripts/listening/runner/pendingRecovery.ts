@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { assertListsThisProcess, escapeRegExp, listProcesses, type ListSpawn, type ProcessRow } from './appProcessTree';
 import { BLACKHOLE_DEVICE, readDefaultDevice, type DeviceSnapshot } from './audioDevices';
 import { holdOnBlackHole, restoreOutput, type DeviceRestore } from './deviceSession';
-import { describeError, HarnessError } from './harnessError';
+import { describeError, RecoveryRefusal } from './harnessError';
 import { isProcessAlive } from './lockFile';
 import { clearPendingRestore, readPendingRestore, RESTORE_COMMAND, type PendingRestore } from './pendingRestore';
 
@@ -94,35 +94,52 @@ export function survivingMembers(
 const PID_REUSE_NOTE =
     'A listed pid may be an unrelated process that reused it: check each with `ps -p <pid> -o command` before killing anything.';
 
-function refuse(pending: PendingRestore, reason: string): never {
-    throw new HarnessError(
-        `A previous live run (pid ${String(pending.runnerPid)}, scenario "${pending.scenario}", ${pending.runDir}) left the default output on ${BLACKHOLE_DEVICE}; ${reason} The output stays held on ${BLACKHOLE_DEVICE} and the record stays. Once that is fixed run \`${RESTORE_COMMAND}\`, or reset the output to "${pending.restoreTo}" by hand and delete the pending-restore record.`
+function refuse(pending: PendingRestore, reason: string, outputHeld: boolean): never {
+    throw new RecoveryRefusal(
+        `A previous live run (pid ${String(pending.runnerPid)}, scenario "${pending.scenario}", ${pending.runDir}) left the default output on ${BLACKHOLE_DEVICE}; ${reason} The output stays held on ${BLACKHOLE_DEVICE} and the record stays. Once that is fixed run \`${RESTORE_COMMAND}\`, or reset the output to "${pending.restoreTo}" by hand and delete the pending-restore record.`,
+        outputHeld
     );
 }
 
+/** The two host calls a refusal needs to keep the output silent. */
+export type HoldDependencies = Pick<RecoveryDependencies, 'readOutput' | 'hold'>;
+
+function describeHold(held: DeviceRestore): string {
+    return held.ok
+        ? `it reads back ${BLACKHOLE_DEVICE}, so nothing can play out loud`
+        : `it failed (read back "${String(held.readBack)}", ${held.error ?? 'mismatch'}): mute or move it by hand`;
+}
+
 /**
- * What a refusal does about the output when the old runner or its app may still be alive: sound
- * could follow the output, so one found on a real device goes to BlackHole. Says what happened.
+ * What a refusal does about the output when the old runner or its app may still be alive, or the
+ * record cannot be trusted: sound could follow the output, so one on a real device, or one that
+ * cannot be read, goes to BlackHole. A read that fails still attempts the switch and reports both
+ * results. `held` is true when the output reads BlackHole afterwards.
  */
-function holdOutputNote(deps: RecoveryDependencies): string {
+export function holdOutputOnRefusal(deps: HoldDependencies): { note: string; held: boolean } {
     let found: string;
     try {
         found = deps.readOutput();
     } catch (error) {
-        return ` The default output could not be read (${describeError(error)}), so it was left as it is.`;
+        const held = deps.hold();
+        return {
+            held: held.ok,
+            note: ` The default output could not be read (${describeError(error)}); switching it to ${BLACKHOLE_DEVICE} was attempted: ${describeHold(held)}.`,
+        };
     }
     if (found === BLACKHOLE_DEVICE) {
-        return '';
+        return { held: true, note: '' };
     }
     const held = deps.hold();
-    if (held.ok) {
-        return ` The default output read "${found}"; it was switched to ${BLACKHOLE_DEVICE} so nothing can play out loud.`;
-    }
-    return ` The default output reads "${found}" and switching it to ${BLACKHOLE_DEVICE} failed (read back "${String(held.readBack)}", ${held.error ?? 'mismatch'}): mute or move it by hand.`;
+    return {
+        held: held.ok,
+        note: ` The default output read "${found}"; switching it to ${BLACKHOLE_DEVICE} was attempted: ${describeHold(held)}.`,
+    };
 }
 
 function refuseWhileAlive(pending: PendingRestore, reason: string, deps: RecoveryDependencies): never {
-    return refuse(pending, `${reason}${holdOutputNote(deps)}`);
+    const hold = holdOutputOnRefusal(deps);
+    return refuse(pending, `${reason}${hold.note}`, hold.held);
 }
 
 function confirmAppGone(pending: PendingRestore, deps: RecoveryDependencies): void {
@@ -164,8 +181,10 @@ export function recoverPendingRestore(
         return null;
     }
     if (state.kind === 'unreadable') {
-        throw new HarnessError(
-            `${path} exists but is not a valid pending-restore record. Reset the default output to the real device by hand, then remove the record.`
+        const hold = holdOutputOnRefusal(deps);
+        throw new RecoveryRefusal(
+            `${path} exists but is not a valid pending-restore record.${hold.note} Reset the default output to the real device by hand, then remove the record.`,
+            hold.held
         );
     }
     const { pending } = state;
@@ -182,7 +201,7 @@ export function recoverPendingRestore(
     try {
         found = deps.readOutput();
     } catch (error) {
-        return refuse(pending, `the current default output cannot be read (${describeError(error)}).`);
+        return refuse(pending, `the current default output cannot be read (${describeError(error)}).`, false);
     }
     const input = readInputReport(pending, deps);
     const base = {
@@ -206,7 +225,8 @@ export function recoverPendingRestore(
     if (!restored.ok) {
         refuse(
             pending,
-            `restoring it failed (read back "${String(restored.readBack)}", ${restored.error ?? 'mismatch'}); the recorded device may no longer exist.`
+            `restoring it failed (read back "${String(restored.readBack)}", ${restored.error ?? 'mismatch'}); the recorded device may no longer exist.`,
+            true
         );
     }
     clearPendingRestore(path);

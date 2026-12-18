@@ -129,4 +129,16 @@ describe('the recovery defaults reach the real seams', () => {
         expect(() => recoverPendingRestore(path)).toThrow(/70099/u);
         expect(setDefaultOutput).not.toHaveBeenCalled();
     });
+
+    it('holds a real-device output on BlackHole through the real setter when the old app is alive', () => {
+        const path = join(state.directory, 'restore.json');
+        writePendingRestore(path, PENDING);
+        answerSpawns({ status: 0, stdout: SELF_LISTING }, { status: 0, stdout: '70099\n' });
+        vi.mocked(readDefaultDevice).mockImplementation((kind) =>
+            kind === 'output' ? 'AirPods' : 'Built-in Microphone'
+        );
+
+        expect(() => recoverPendingRestore(path)).toThrow(/switching it to BlackHole 2ch was attempted/u);
+        expect(vi.mocked(setDefaultOutput).mock.calls.map((call) => call[0])).toEqual(['BlackHole 2ch']);
+    });
 });

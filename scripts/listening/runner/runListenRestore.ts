@@ -1,13 +1,16 @@
 import { BLACKHOLE_DEVICE, readDefaultDevice } from './audioDevices';
+import { holdOnBlackHole, type DeviceRestore } from './deviceSession';
 import { describeError } from './harnessError';
 import { acquireLock, LIVE_CAPTURE_LOCK, type HeldLock } from './lockFile';
-import { recoverPendingRestore, type RecoveredRestore } from './pendingRecovery';
+import { holdOutputOnRefusal, recoverPendingRestore, type RecoveredRestore } from './pendingRecovery';
 import { LIVE_CAPTURE_RESTORE } from './pendingRestore';
 
 export type RestoreDependencies = {
     acquire: () => HeldLock;
     recover: () => RecoveredRestore | null;
     readOutput: () => string;
+    /** Moves the output onto BlackHole when the lock is refused, so nothing can play while the holder runs. */
+    hold: () => DeviceRestore;
     log: (line: string) => void;
 };
 
@@ -15,6 +18,7 @@ const DEFAULT_RESTORE: RestoreDependencies = {
     acquire: () => acquireLock(LIVE_CAPTURE_LOCK, 'listen:restore'),
     recover: () => recoverPendingRestore(LIVE_CAPTURE_RESTORE),
     readOutput: () => readDefaultDevice('output'),
+    hold: () => holdOnBlackHole(),
     log: (line) => {
         console.error(line);
     },
@@ -57,7 +61,8 @@ export function runListenRestore(overrides: Partial<RestoreDependencies> = {}): 
     try {
         lock = deps.acquire();
     } catch (error) {
-        deps.log(describeError(error));
+        // A live holder may be mid-run: an output on a real device is moved to BlackHole, silent.
+        deps.log(`${describeError(error)}${holdOutputOnRefusal(deps).note}`);
         return 2;
     }
     try {

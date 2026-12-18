@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { assembleLiveRun, type LaunchHooks } from '../listening/runner/liveRunAssembly.ts';
+import { assembleLiveRun, launchInOrder, type LaunchHooks } from '../listening/runner/liveRunAssembly.ts';
 import { createLiveWiring, type LiveWiring } from '../listening/runner/liveSessionWiring.ts';
 import { readPendingRestore } from '../listening/runner/pendingRestore.ts';
 import { createRunRecord } from '../listening/runner/runRecord.ts';
@@ -202,5 +202,54 @@ describe('the live run assembled from its wiring (#8651)', () => {
         await run.stopApp();
 
         expect(wiring.emergency).toMatchObject({ appPid: 4242, launchStarted: true });
+    });
+});
+
+describe('the launch order (#8651)', () => {
+    it('tells the wiring the launch started before the launcher runs, then passes the pid callback through', async () => {
+        const events: string[] = [];
+        const pids: number[] = [];
+        const hooks: LaunchHooks = {
+            beforeLaunch: () => {
+                events.push('beforeLaunch');
+            },
+            onAppPid: (pid) => {
+                events.push('onAppPid');
+                pids.push(pid);
+            },
+        };
+
+        const app = await launchInOrder(hooks, (onAppPid) => {
+            events.push('launch');
+            onAppPid(4242);
+            return Promise.resolve({ page: 'window' });
+        });
+
+        expect(events).toEqual(['beforeLaunch', 'launch', 'onAppPid']);
+        expect(pids).toEqual([4242]);
+        expect(app).toEqual({ page: 'window' });
+    });
+
+    it('does not call the launcher when the wiring cannot be told, and lets a launcher failure through', async () => {
+        const launched: string[] = [];
+        const refusing: LaunchHooks = {
+            beforeLaunch: () => {
+                throw new Error('not recorded');
+            },
+            onAppPid: () => undefined,
+        };
+
+        expect(() =>
+            launchInOrder(refusing, () => {
+                launched.push('launch');
+                return Promise.resolve(null);
+            })
+        ).toThrow('not recorded');
+        expect(launched).toEqual([]);
+        await expect(
+            launchInOrder({ beforeLaunch: () => undefined, onAppPid: () => undefined }, () =>
+                Promise.reject(new Error('spawn failed'))
+            )
+        ).rejects.toThrow('spawn failed');
     });
 });

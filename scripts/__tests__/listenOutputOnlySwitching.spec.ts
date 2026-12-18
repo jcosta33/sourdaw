@@ -5,10 +5,16 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setDefaultOutput } from '../listening/runner/audioDevices.ts';
-import { emergencyDefaults, holdOnBlackHole, restoreOutput } from '../listening/runner/deviceSession.ts';
+import {
+    emergencyDefaults,
+    holdOnBlackHole,
+    restoreOutput,
+    settleOutput,
+    switchToCapture,
+} from '../listening/runner/deviceSession.ts';
 import { isProcessAlive } from '../listening/runner/lockFile.ts';
 import { recoverPendingRestore } from '../listening/runner/pendingRecovery.ts';
-import { writePendingRestore } from '../listening/runner/pendingRestore.ts';
+import { readPendingRestore, writePendingRestore } from '../listening/runner/pendingRestore.ts';
 
 // The host seams are the defining modules: `execFileSync` is SwitchAudioSource, `spawnSync` is
 // ps and pgrep. Nothing real runs, and the Vitest host interlock stays in force for every other
@@ -115,6 +121,52 @@ describe('every switch of the default device targets the output only (#8651)', (
             ['-s', 'Built-in Speakers', '-t', 'output'],
             ['-s', 'BlackHole 2ch', '-t', 'output'],
         ]);
+    });
+
+    describe("the settle's and the capture switch's defaults", () => {
+        const state = { directory: '' };
+        const GONE = { root: 1, members: [1], survivors: [], confirmed: true, error: null };
+
+        beforeEach(() => {
+            state.directory = mkdtempSync(join(tmpdir(), 'listen-output-only-settle-'));
+        });
+
+        afterEach(() => {
+            rmSync(state.directory, { recursive: true, force: true });
+        });
+
+        it('settleOutput restores through the default restore when the tree is gone', () => {
+            const settled = settleOutput(SNAPSHOT, GONE, undefined, undefined, () => undefined);
+
+            expect(settled).toMatchObject({ held: false, restore: { ok: true } });
+            expect(switches()).toEqual([['-s', 'Built-in Speakers', '-t', 'output']]);
+        });
+
+        it('settleOutput holds through the default hold when the tree is not confirmed gone', () => {
+            fakeSwitchAudioSource('Built-in Speakers');
+
+            const settled = settleOutput(
+                SNAPSHOT,
+                { ...GONE, survivors: [2], confirmed: false },
+                undefined,
+                undefined,
+                () => undefined
+            );
+
+            expect(settled).toMatchObject({ held: true, restore: { ok: true } });
+            expect(switches()).toEqual([['-s', 'BlackHole 2ch', '-t', 'output']]);
+        });
+
+        it('switchToCapture switches the output only, after the record is written', () => {
+            fakeSwitchAudioSource('Built-in Speakers');
+            const path = join(state.directory, 'restore.json');
+
+            const readBack = switchToCapture(PENDING, path);
+
+            expect(readBack).toBe('BlackHole 2ch');
+            expect(readPendingRestore(path).kind).toBe('pending');
+            expect(switches()).toEqual([['-s', 'BlackHole 2ch', '-t', 'output']]);
+        });
     });
 
     describe("recovery's default restore", () => {

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { switchToCapture } from '../listening/runner/deviceSession.ts';
-import { HarnessError } from '../listening/runner/harnessError.ts';
+import { HarnessError, RecoveryRefusal } from '../listening/runner/harnessError.ts';
 import { recoverPendingRestore, survivingMembers } from '../listening/runner/pendingRecovery.ts';
 import {
     clearAfterRestore,
@@ -268,6 +268,19 @@ describe('the pending-restore record and the next run recovering from it (#8651)
             expect(readPendingRestore(recordPath())).toEqual({ kind: 'none' });
         });
 
+        /** The refusal recovery throws; fails when recovery does not refuse. */
+        const refusalOf = (deps: Partial<RecoveryDependencies>): RecoveryRefusal => {
+            try {
+                recoverPendingRestore(recordPath(), deps);
+            } catch (error) {
+                if (error instanceof RecoveryRefusal) {
+                    return error;
+                }
+                throw error;
+            }
+            throw new Error('recovery did not refuse');
+        };
+
         describe('a refusal while the old runner or app may be alive', () => {
             const aliveRunner = (): Partial<RecoveryDependencies> => ({ isAlive: (pid) => pid === PENDING.runnerPid });
             const aliveApp = (): Partial<RecoveryDependencies> => ({
@@ -287,9 +300,12 @@ describe('the pending-restore record and the next run recovering from it (#8651)
                 writePendingRestore(recordPath(), PENDING);
                 const { deps, holds, restores, current } = host({ output: 'AirPods', ...overrides() });
 
-                expect(() => recoverPendingRestore(recordPath(), deps)).toThrow(
-                    /The default output read "AirPods"; it was switched to BlackHole 2ch/u
+                const error = refusalOf(deps);
+
+                expect(error.message).toMatch(
+                    /The default output read "AirPods"; switching it to BlackHole 2ch was attempted: it reads back BlackHole 2ch/u
                 );
+                expect(error.outputHeld).toBe(true);
                 expect(holds).toEqual(['AirPods']);
                 expect(restores).toEqual([]);
                 expect(current.output).toBe('BlackHole 2ch');
@@ -303,11 +319,11 @@ describe('the pending-restore record and the next run recovering from it (#8651)
                 writePendingRestore(recordPath(), PENDING);
                 const { deps, holds } = host(overrides());
 
-                expect(() => recoverPendingRestore(recordPath(), deps)).toThrow(HarnessError);
+                expect(refusalOf(deps).outputHeld).toBe(true);
                 expect(holds).toEqual([]);
             });
 
-            it('says so when the move onto BlackHole fails, and keeps the record', () => {
+            it('says so when the move onto BlackHole fails, keeps the record and does not report it held', () => {
                 writePendingRestore(recordPath(), PENDING);
                 const { deps } = host({
                     output: 'AirPods',
@@ -315,13 +331,16 @@ describe('the pending-restore record and the next run recovering from it (#8651)
                     hold: () => ({ ok: false, readBack: 'AirPods', error: null }),
                 });
 
-                expect(() => recoverPendingRestore(recordPath(), deps)).toThrow(
-                    /switching it to BlackHole 2ch failed.*mute or move it by hand/su
+                const error = refusalOf(deps);
+
+                expect(error.message).toMatch(
+                    /switching it to BlackHole 2ch was attempted: it failed.*mute or move it by hand/su
                 );
+                expect(error.outputHeld).toBe(false);
                 expect(readPendingRestore(recordPath()).kind).toBe('pending');
             });
 
-            it('does not switch when the output cannot be read, and says so', () => {
+            it('still attempts the hold when the output cannot be read, and reports both results', () => {
                 writePendingRestore(recordPath(), PENDING);
                 const { deps, holds } = host({
                     ...aliveRunner(),
@@ -330,10 +349,31 @@ describe('the pending-restore record and the next run recovering from it (#8651)
                     },
                 });
 
-                expect(() => recoverPendingRestore(recordPath(), deps)).toThrow(
-                    /could not be read \(SwitchAudioSource missing\), so it was left as it is/u
+                const error = refusalOf(deps);
+
+                expect(error.message).toMatch(
+                    /could not be read \(SwitchAudioSource missing\); switching it to BlackHole 2ch was attempted: it reads back BlackHole 2ch/u
                 );
-                expect(holds).toEqual([]);
+                expect(error.outputHeld).toBe(true);
+                expect(holds).toHaveLength(1);
+            });
+
+            it('reports an unreadable output and a failed hold together, and is not held', () => {
+                writePendingRestore(recordPath(), PENDING);
+                const { deps } = host({
+                    ...aliveRunner(),
+                    readOutput: () => {
+                        throw new Error('SwitchAudioSource missing');
+                    },
+                    hold: () => ({ ok: false, readBack: null, error: 'no such device' }),
+                });
+
+                const error = refusalOf(deps);
+
+                expect(error.message).toMatch(
+                    /could not be read \(SwitchAudioSource missing\).*failed \(read back "null", no such device\)/su
+                );
+                expect(error.outputHeld).toBe(false);
             });
 
             it('never switches on the already-moved path', () => {
@@ -398,9 +438,71 @@ describe('the pending-restore record and the next run recovering from it (#8651)
             const { deps, restores } = host();
 
             expect(() => recoverPendingRestore(recordPath(), deps)).toThrow(
-                /not a valid pending-restore record. Reset the default output to the real device by hand, then remove the record/u
+                /not a valid pending-restore record\. Reset the default output to the real device by hand, then remove the record/u
             );
             expect(restores).toEqual([]);
+        });
+
+        it('moves the output onto BlackHole when the record is unreadable and the output is on a real device', () => {
+            mkdirSync(state.directory, { recursive: true });
+            writeFileSync(recordPath(), 'garbage');
+            const { deps, holds, current } = host({ output: 'AirPods' });
+
+            const error = refusalOf(deps);
+
+            expect(error.message).toMatch(
+                /not a valid pending-restore record\. The default output read "AirPods"; switching it/u
+            );
+            expect(error.outputHeld).toBe(true);
+            expect(holds).toEqual(['AirPods']);
+            expect(current.output).toBe('BlackHole 2ch');
+        });
+
+        it('attempts the hold when the record is unreadable and the output cannot be read', () => {
+            mkdirSync(state.directory, { recursive: true });
+            writeFileSync(recordPath(), 'garbage');
+            const { deps, holds } = host({
+                readOutput: () => {
+                    throw new Error('SwitchAudioSource missing');
+                },
+            });
+
+            const error = refusalOf(deps);
+
+            expect(error.message).toMatch(
+                /could not be read \(SwitchAudioSource missing\); switching it to BlackHole 2ch was attempted/u
+            );
+            expect(error.outputHeld).toBe(true);
+            expect(holds).toHaveLength(1);
+        });
+
+        it('leaves an unreadable record with the output already on BlackHole held and untouched', () => {
+            mkdirSync(state.directory, { recursive: true });
+            writeFileSync(recordPath(), 'garbage');
+            const { deps, holds } = host();
+
+            const error = refusalOf(deps);
+
+            expect(error.outputHeld).toBe(true);
+            expect(holds).toEqual([]);
+        });
+
+        it('says the output stays held when the restore itself fails to read back', () => {
+            writePendingRestore(recordPath(), PENDING);
+            const { deps } = host({ restore: () => ({ ok: false, readBack: 'BlackHole 2ch', error: null }) });
+
+            expect(refusalOf(deps).outputHeld).toBe(true);
+        });
+
+        it('does not claim the output is held when it cannot be read after the app is gone', () => {
+            writePendingRestore(recordPath(), PENDING);
+            const { deps } = host({
+                readOutput: () => {
+                    throw new Error('SwitchAudioSource missing');
+                },
+            });
+
+            expect(refusalOf(deps).outputHeld).toBe(false);
         });
     });
 

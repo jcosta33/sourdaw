@@ -40,6 +40,10 @@ function harness(overrides: Partial<RestoreDependencies> = {}) {
             return RESTORED;
         },
         readOutput: () => 'Built-in Speakers',
+        hold: () => {
+            events.push('hold');
+            return { ok: true, readBack: 'BlackHole 2ch', error: null };
+        },
         log: (line) => lines.push(line),
         ...overrides,
     };
@@ -128,7 +132,40 @@ describe('pnpm listen:restore (#8651)', () => {
         };
 
         expect(runListenRestore(held)).toBe(2);
-        expect(events).toEqual(['acquire']);
-        expect(lines).toEqual(['Another live capture holds lock: pid 1']);
+        // The output reads a real device, so it is moved onto BlackHole while the holder runs.
+        expect(events).toEqual(['acquire', 'hold']);
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toMatch(
+            /^Another live capture holds lock: pid 1 The default output read "Built-in Speakers"; switching it to BlackHole 2ch was attempted: it reads back BlackHole 2ch/u
+        );
+    });
+
+    it('leaves an output already on BlackHole alone when a live run holds the lock', () => {
+        const { events, deps } = harness({
+            readOutput: () => 'BlackHole 2ch',
+            acquire: () => {
+                throw new HarnessError('Another live capture holds lock: pid 1');
+            },
+        });
+
+        expect(runListenRestore(deps)).toBe(2);
+        expect(events).toEqual([]);
+    });
+
+    it('still attempts the hold when the output cannot be read and a live run holds the lock', () => {
+        const { events, lines, deps } = harness({
+            readOutput: () => {
+                throw new Error('SwitchAudioSource missing');
+            },
+            acquire: () => {
+                throw new HarnessError('Another live capture holds lock: pid 1');
+            },
+        });
+
+        expect(runListenRestore(deps)).toBe(2);
+        expect(events).toEqual(['hold']);
+        expect(lines[0]).toContain(
+            'could not be read (SwitchAudioSource missing); switching it to BlackHole 2ch was attempted'
+        );
     });
 });

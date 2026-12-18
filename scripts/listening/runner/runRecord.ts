@@ -68,6 +68,8 @@ export type RunRecord = {
     deviceRestore: { ok: boolean; readBack: string | null; error: string | null } | null;
     /** True when the end-of-run settle left the output on BlackHole because app processes were not confirmed gone. */
     outputHeld: boolean;
+    /** Recovery or preparation refused the run before anything was launched; `failure` holds the refusal. */
+    refusedAtStart: boolean;
     /** The end-of-run stop of the launched app's whole process tree; null when no app was launched. */
     appTree: TreeStop | null;
     routingChecks: RoutingCheck[];
@@ -133,6 +135,7 @@ export function createRunRecord(initial: {
         devices: { before: null, during: null, after: null },
         deviceRestore: null,
         outputHeld: false,
+        refusedAtStart: false,
         appTree: null,
         routingChecks: [],
         engines: {},
