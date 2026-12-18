@@ -16,6 +16,7 @@ describe('findRelativePercentFigure', () => {
         [`bring down ${TRACK} 5%`],
         [`pull down the ${TRACK} fader 5%`],
         [`bring up ${TRACK} 5%`],
+        [`knock ${TRACK} down 5%`],
         [`lower ${TRACK} 5%`],
         [`turn down ${TRACK} 5%`],
     ])('reads "%s" as a change of 5%%', (scope) => {
