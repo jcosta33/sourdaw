@@ -8,6 +8,8 @@ import { midiNoteToFrequency, SEMITONES_PER_OCTAVE, STANDARD_A4_HZ } from '#/uti
 
 import { type BuiltinSynthMpeParams, type BuiltinSynthParams } from '../models/BuiltinSynthTypes';
 
+import { fillSeededNoise, NOISE_STREAM_SEEDS } from './fillSeededNoise';
+
 // Pre-generated noise buffer (§54.1 — avoid per-note AudioBuffer allocation).
 // Cached by AudioContext sample rate — reused across every note until the
 // context sample rate changes. Not observable externally, so a plain
@@ -19,10 +21,7 @@ function getNoiseBuffer(ctx: BaseAudioContext): AudioBuffer {
     }
     const len = Math.ceil(ctx.sampleRate * 0.1); // 100ms of noise
     const buf = new AudioBuffer({ numberOfChannels: 1, length: len, sampleRate: ctx.sampleRate });
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) {
-        data[i] = Math.random() * 2 - 1;
-    }
+    fillSeededNoise(buf.getChannelData(0), NOISE_STREAM_SEEDS.synth);
     cachedNoiseBuffer = buf;
     return buf;
 }

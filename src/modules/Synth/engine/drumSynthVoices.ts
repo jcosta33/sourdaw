@@ -16,6 +16,8 @@ import { MAX_MIDI_DATA_7BIT } from '#/utils/midiData';
 
 import { type DrumVoiceType } from '../models/DrumSynthTypes';
 
+import { fillSeededNoise, NOISE_STREAM_SEEDS } from './fillSeededNoise';
+
 // Disconnect every node in a voice's graph once its longest-running source
 // ends, mirroring the built-in synth scheduler's `onended` teardown discipline. Without
 // this, stopped 808 nodes stay connected to `dest` until GC collects them; on a
@@ -33,30 +35,28 @@ function disconnectOnEnded(lastSource: AudioScheduledSourceNode, nodes: AudioNod
     };
 }
 
-// §157.1 — Cache noise buffers per (ctx, durationSec) so we don't allocate
-// and re-seed a Float32Array on every drum note. The buffer content is
-// white noise; reusing the same buffer for multiple voices is perceptually
-// indistinguishable from a fresh one because each BufferSource starts at
-// a different point in time.
-const noiseBufferCache = new WeakMap<BaseAudioContext, Map<number, AudioBuffer>>();
+// §157.1 — Cache noise buffers per (ctx, seed, durationSec) so we don't
+// allocate and refill a Float32Array on every drum note. The content is seeded
+// white noise (see `fillSeededNoise`), so every context holds the same
+// samples. Each voice owns its seed, so voices stay uncorrelated; notes of one
+// voice reuse its buffer by design, as every source plays from offset 0.
+const noiseBufferCache = new WeakMap<BaseAudioContext, Map<string, AudioBuffer>>();
 
-function createNoiseBuffer(ctx: BaseAudioContext, durationSec: number): AudioBuffer {
+function createNoiseBuffer(ctx: BaseAudioContext, durationSec: number, seed: number): AudioBuffer {
     let ctxMap = noiseBufferCache.get(ctx);
     if (!ctxMap) {
         ctxMap = new Map();
         noiseBufferCache.set(ctx, ctxMap);
     }
-    const existing = ctxMap.get(durationSec);
+    const key = `${seed}:${durationSec}`;
+    const existing = ctxMap.get(key);
     if (existing) {
         return existing;
     }
     const length = Math.ceil(ctx.sampleRate * durationSec);
     const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < length; i++) {
-        data[i] = Math.random() * 2 - 1;
-    }
-    ctxMap.set(durationSec, buffer);
+    fillSeededNoise(buffer.getChannelData(0), seed);
+    ctxMap.set(key, buffer);
     return buffer;
 }
 
@@ -121,7 +121,7 @@ function schedule808Snare(
     bodyOsc.stop(startTime + 0.2);
     disconnectOnEnded(bodyOsc, [bodyOsc, bodyGain]);
 
-    const noiseBuffer = createNoiseBuffer(ctx, 0.3);
+    const noiseBuffer = createNoiseBuffer(ctx, 0.3, NOISE_STREAM_SEEDS.snare);
     const noise = ctx.createBufferSource();
     noise.buffer = noiseBuffer;
 
@@ -149,7 +149,7 @@ function schedule808Clap(
     outputGain: number
 ): void {
     const vel = velocity / MAX_MIDI_DATA_7BIT;
-    const noiseBuffer = createNoiseBuffer(ctx, 0.4);
+    const noiseBuffer = createNoiseBuffer(ctx, 0.4, NOISE_STREAM_SEEDS.clap);
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
@@ -320,7 +320,7 @@ function schedule808Rimshot(
     osc.stop(startTime + 0.04);
     disconnectOnEnded(osc, [osc, bodyGain]);
 
-    const noiseBuffer = createNoiseBuffer(ctx, 0.05);
+    const noiseBuffer = createNoiseBuffer(ctx, 0.05, NOISE_STREAM_SEEDS.rimshot);
     const noise = ctx.createBufferSource();
     noise.buffer = noiseBuffer;
     const hpf = ctx.createBiquadFilter();
@@ -373,7 +373,7 @@ function schedule808Maracas(
     outputGain: number
 ): void {
     const vel = velocity / MAX_MIDI_DATA_7BIT;
-    const noiseBuffer = createNoiseBuffer(ctx, 0.1);
+    const noiseBuffer = createNoiseBuffer(ctx, 0.1, NOISE_STREAM_SEEDS.maracas);
     const noise = ctx.createBufferSource();
     noise.buffer = noiseBuffer;
 
