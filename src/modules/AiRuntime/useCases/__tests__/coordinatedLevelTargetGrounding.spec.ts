@@ -484,6 +484,25 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             }
         );
 
+        describe('a percent continuation after a relative percent head', () => {
+            it.each([
+                ['raise Vocals by 5%, 60% on Drums', 0.05, 0.6, 'mismatch'],
+                ['turn the Vocals up by 10%, 20% on Drums', 0.1, 0.2, 'ungrounded'],
+                ['raise Vocals by 5%, Drums to 60%', 0.05, 0.6, 'mismatch'],
+            ])('grounds no absolute Drums level for "%s"', (prompt, headFigure, drumsFigure, kind) => {
+                const result = bridge(
+                    [gainCall(vocals.id, { gain: headFigure }), gainCall(drums.id, { gain: drumsFigure })],
+                    prompt
+                );
+
+                expect(result.actions).not.toContainEqual(gainAction(drums.id, { gain: drumsFigure }));
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual(
+                    kind === 'mismatch' ? [gainMismatch(0), gainMismatch(1)] : [ungrounded(0), ungrounded(1)]
+                );
+            });
+        });
+
         describe('a percent continuation after a clause that levels another fader', () => {
             it.each([
                 'set Vocals volume to 75%, lower the send to 30% and 60% on Drums',
