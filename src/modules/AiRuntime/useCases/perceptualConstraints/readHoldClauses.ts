@@ -22,6 +22,7 @@ import {
     IN_CLAUSE_CHARACTER,
     KEEP,
     KEEP_VERBS,
+    LEADING_THAT,
     LEAVE_VERB,
     LEFT_STATE,
     LINKING_VERB,
@@ -170,8 +171,9 @@ const DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${OPENING_MOVES}${DIRECTION
  * mustn't matter or louder" bounds the vocal and records the clause once, as main reads it). A bare
  * "-er" word that a join and a later object with its own measured move follow is a move of its own list
  * ("the vocal mustn't suffer or the drums get louder"), the later object's shape `NEXT_DIRECTION_AHEAD` reads.
+ * So is one a join and a causing verb follow ("the vocal mustn't suffer, or make the drums louder").
  */
-const SUBJECT_DIRECTION_CLAUSE = String.raw`(?=${MOVE_LEAD_VERB}\s|(?:${ANY}\s+)?(?:(?!${UNMEASURED_COMPARATIVE})|(?:${LISTED_MOVE}${MOVE_JOIN})+${DIRECTION}|${UNMEASURED_COMPARATIVE}${NEXT_DIRECTION_AHEAD}))${DIRECTION_CLAUSE}`;
+const SUBJECT_DIRECTION_CLAUSE = String.raw`(?=${MOVE_LEAD_VERB}\s|(?:${ANY}\s+)?(?:(?!${UNMEASURED_COMPARATIVE})|(?:${LISTED_MOVE}${MOVE_JOIN})+${DIRECTION}|${UNMEASURED_COMPARATIVE}(?:${NEXT_DIRECTION_AHEAD}|(?=${LIST_JOIN}(?!${ANY}\b)${CAUSING_VERB}\s))))${DIRECTION_CLAUSE}`;
 /** The direction clause a later object continues with: any mix of moves holding at least one measured move. */
 const CONTINUATION_DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${CONTINUATION_MOVES}${DIRECTION_CLAUSE_END}`;
 /**
@@ -588,6 +590,15 @@ function nextContinuation(continuations: readonly RegExp[], end: number, masked:
 }
 
 /**
+ * A member's object as members are compared: its name as tracks are matched, with the "that" a "so that"
+ * opening leaves on the first part's object read off as well (#8619), so "so that the drums mustn't ..."
+ * and its restatement on "the drums" name one object.
+ */
+function memberObjectKey(object: string): string {
+    return normalizeObjectName(object.replace(LEADING_THAT, ''));
+}
+
+/**
  * The comparatives no measurement reads in a clause, in the order it states them: each part's own, then
  * the members between and after its parts, read on the masked text so a member naming a track with no
  * determiner ("or Verb Bus punchier") is a member.
@@ -617,7 +628,7 @@ function readUnmeasuredMembers(
         if (part !== undefined) {
             terms.push(...part.unmeasured);
             for (const term of part.unmeasured) {
-                partMembers.add(`${normalizeObjectName(part.object ?? '')}\u0000${term}`);
+                partMembers.add(`${memberObjectKey(part.object ?? '')}\u0000${term}`);
             }
         }
         end = match.index + match[0].length;

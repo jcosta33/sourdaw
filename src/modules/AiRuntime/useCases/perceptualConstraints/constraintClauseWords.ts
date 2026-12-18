@@ -101,6 +101,8 @@ export const THE = words([THE_WORD]);
 export const POSSESSIVE_DETERMINER = words(['its', 'their']);
 /** The determiner an object's name is read without: "the vocal" names the vocal. */
 export const LEADING_DETERMINER = new RegExp(String.raw`^${DETERMINER}\s+`, 'u');
+/** The "that" a "so that" opening leaves at the head of an object's text: "that the drums" (#8619). */
+export const LEADING_THAT = new RegExp(String.raw`^${words([THAT])}\s+`, 'iu');
 /** A quotation mark or an apostrophe, which an object's name is read without. */
 export const QUOTE_MARK = new RegExp(`["“”‘]|${APOSTROPHE}`, 'gu');
 

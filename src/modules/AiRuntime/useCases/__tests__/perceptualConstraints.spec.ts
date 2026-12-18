@@ -5290,6 +5290,39 @@ describe('bounding measured members after unmeasured ones and reading restated p
             [unread("the vocal mustn't suffer, the drums get louder", unmeasured('suffer'))],
         ],
         [
+            "the vocal mustn't suffer, or make the drums louder",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "the vocal mustn't suffer, or make the drums louder",
+                    onTracks('drums')
+                ),
+            ],
+            [unread("the vocal mustn't suffer, or make the drums louder", unmeasured('suffer'))],
+        ],
+        [
+            "the vocal can't suffer, nor make the drums louder",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "the vocal can't suffer, nor make the drums louder",
+                    onTracks('drums')
+                ),
+            ],
+            [unread("the vocal can't suffer, nor make the drums louder", unmeasured('suffer'))],
+        ],
+        [
+            "so the vocal doesn't power, or make the drums louder",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "the vocal doesn't power, or make the drums louder",
+                    onTracks('drums')
+                ),
+            ],
+            [unread("the vocal doesn't power, or make the drums louder", unmeasured('power'))],
+        ],
+        [
             "so the vocal doesn't suffer and the drums get louder",
             [
                 measured(
@@ -5306,6 +5339,13 @@ describe('bounding measured members after unmeasured ones and reading restated p
     it.each<ReadingRow>([
         ["the drums mustn't get punchier and the drums mustn't get punchier", [], []],
         ["the drums mustn't get punchier, the drums mustn't get punchier, the drums mustn't get punchier", [], []],
+        ["so that the drums mustn't get punchier and the drums mustn't get punchier", [], []],
+        ["so that the drums doesn't get harsher, and the drums don't get harsher", [], []],
+        ["so that the drums won't get punchier and the drums won't get punchier", [], []],
+        // main reads nothing here too; a bare "or" before a causing verb opens no continuation
+        ["the vocal mustn't suffer or make the drums louder", [], []],
+        // a negation through "bother" permits the keep, as "don't bother keeping" does
+        ['so that we never bother keeping the vocal bright', [], []],
         ['keep the drums from getting harsher and the drums from getting harsher', [], []],
         ["the drums mustn't get harsher and the Drums mustn't get harsher", [], []],
         ["the drums mustn't get harsher and the  drums mustn't get harsher", [], []],
