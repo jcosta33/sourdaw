@@ -1795,6 +1795,15 @@ function resolveActionPromptScope({
                         text: clause.text,
                     })
                 ) {
+                    // A conditional level ("only if it is loud") is left unread, so it withdraws a read head.
+                    popScopeBeforeUnreadClause(matchingScopes, {
+                        actionName,
+                        clause,
+                        continuesScope,
+                        otherActionName: undefined,
+                        tracks: context.tracks,
+                        vcaGroups: context.vcaGroups,
+                    });
                     continue;
                 }
                 if (namesLevelOutsideActionFader(actionName, clause, context)) {
@@ -1805,6 +1814,15 @@ function resolveActionPromptScope({
                     continue;
                 }
                 if (!readsAsTrackLevelClause(actionName, clause, catalog, context)) {
+                    // A level no call answers ("set Drums volume to 60% at bar 5") still withdraws a read head.
+                    popScopeBeforeUnreadClause(matchingScopes, {
+                        actionName,
+                        clause,
+                        continuesScope,
+                        otherActionName: undefined,
+                        tracks: context.tracks,
+                        vcaGroups: context.vcaGroups,
+                    });
                     recordLevelRanges.inline(ranges, { actionName, catalog, clause, context });
                     continue;
                 }

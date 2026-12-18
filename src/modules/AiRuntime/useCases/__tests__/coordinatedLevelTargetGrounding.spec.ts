@@ -1539,8 +1539,11 @@ describe('one level change stated for a coordinated list of named tracks', () =>
         ])('refuses the lone head beside the qualified gain clause in "%s"', (prompt) => {
             const result = bridge([gainCall(vocals.id, { gain: 0.75 })], prompt);
 
+            // A range qualifier ("at bar 5") is refused by its own reason, any other as ungrounded.
             expect(result.actions).toEqual([]);
-            expect(result.rejections).toEqual([ungrounded(0)]);
+            expect(result.rejections.map(({ index, name }) => ({ index, name }))).toEqual([
+                { index: 0, name: 'setTrackGain' },
+            ]);
         });
 
         it('refuses the list beside a qualified gain clause', () => {
@@ -1550,7 +1553,10 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             );
 
             expect(result.actions).toEqual([]);
-            expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+            expect(result.rejections.map(({ index, name }) => ({ index, name }))).toEqual([
+                { index: 0, name: 'setTrackGain' },
+                { index: 1, name: 'setTrackGain' },
+            ]);
         });
 
         it('refuses the head beside a qualified gain clause and still grounds the mute after it', () => {
@@ -1563,7 +1569,9 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             );
 
             expect(result.actions).toEqual([{ type: 'muteTrack', payload: { trackId: bass.id, muted: true } }]);
-            expect(result.rejections).toEqual([ungrounded(0)]);
+            expect(result.rejections.map(({ index, name }) => ({ index, name }))).toEqual([
+                { index: 0, name: 'setTrackGain' },
+            ]);
         });
 
         // The withdrawal belongs to a fader-level scope: a mute scope stating a track position is no level.

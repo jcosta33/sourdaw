@@ -2,7 +2,8 @@ import { type getExecutableAppActionGroundingCatalog } from '#/modules/Command/u
 
 import { type ProjectContext } from '../../models/ProjectContext';
 
-import { type PromptClause } from './groundingStrategies/promptScope';
+import { popScopeBeforeUnreadClause } from './groundingStrategies/popScopeBeforeUnreadClause';
+import { type ActionPromptScope, type PromptClause } from './groundingStrategies/promptScope';
 import { statesLevelQualifier } from './groundingStrategies/statesLevelQualifier';
 import { statesLevelRange } from './groundingStrategies/statesLevelRange';
 
@@ -14,7 +15,7 @@ import { statesLevelRange } from './groundingStrategies/statesLevelRange';
  * ("in the chorus", "over 4 bars") is also recorded in `ranges`, so the refusal can name it.
  */
 export function popQualifiedLevelScope(
-    scopes: object[],
+    scopes: ActionPromptScope[],
     input: {
         actionName: string;
         catalog: ReturnType<typeof getExecutableAppActionGroundingCatalog>;
@@ -30,7 +31,18 @@ export function popQualifiedLevelScope(
     if (!isLevelScope || entry === undefined || !statesLevelQualifier({ clause, context, entry })) {
         return;
     }
-    scopes.pop();
+    const qualified = scopes.pop();
+    if (qualified !== undefined) {
+        // The qualified level is left unread, so a read head beside it no longer stands alone.
+        popScopeBeforeUnreadClause(scopes, {
+            actionName,
+            clause: qualified,
+            continuesScope: true,
+            otherActionName: undefined,
+            tracks: context.tracks,
+            vcaGroups: context.vcaGroups,
+        });
+    }
     if (statesLevelRange({ clause, context, entry })) {
         input.ranges.push(clause.text.trim());
     }
