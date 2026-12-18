@@ -1,5 +1,6 @@
 import { applicableResults, statusLabel } from '../checkExpectations';
 
+import type { LocationSummary } from './registryVerification';
 import type { RunRecord } from './runRecord';
 
 function verdict(record: RunRecord): string {
@@ -90,17 +91,37 @@ function describeRestore(restore: RunRecord['deviceRestore']): string {
     return `FAILED (${restore.error ?? String(restore.readBack)})`;
 }
 
+function describeLocation(location: LocationSummary | undefined): string {
+    if (location === undefined) {
+        return 'not read';
+    }
+    if (!location.exists) {
+        return 'absent';
+    }
+    return `${location.entryCount} entries`;
+}
+
 function registryLines(record: RunRecord): string[] {
     if (record.registry === null) {
         return ['- Registry verification did not complete.'];
     }
-    const { problems, scopeFiles } = record.registry;
-    return [
-        problems.length === 0
-            ? '- Real application-data locations unchanged.'
-            : `- REAL LOCATIONS CHANGED:\n${problems.map((problem) => `  - ${problem}`).join('\n')}`,
-        `- Files written under the runtime scope: ${scopeFiles.length}`,
-    ];
+    const { problems, problemCount, error, scopeFiles, before, after } = record.registry;
+    const lines: string[] = [];
+    if (error !== null) {
+        lines.push(`- REAL LOCATIONS NOT PROVED UNCHANGED: ${error}`);
+    } else if (problemCount === 0) {
+        lines.push('- Real application locations unchanged (recursive, stat-only, read-only).');
+    } else {
+        lines.push(
+            `- REAL LOCATIONS CHANGED (${problemCount}, first ${problems.length} listed):`,
+            ...problems.map((problem) => `  - ${problem}`)
+        );
+    }
+    for (const [index, location] of before.entries()) {
+        lines.push(`  - ${location.path}: ${describeLocation(location)}, after ${describeLocation(after[index])}`);
+    }
+    lines.push(`- Files written under the runtime scope: ${scopeFiles.length}`);
+    return lines;
 }
 
 export function renderSummary(record: RunRecord): string {

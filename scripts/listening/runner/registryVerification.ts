@@ -1,97 +1,244 @@
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, type Stats } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+import { HarnessError } from './harnessError';
+
 /**
- * An earlier live check overwrote a real project, so a run proves it left every
- * real application-data location untouched: the isolated runtime scope must have
- * absorbed everything the app wrote.
+ * An earlier live check overwrote a real project, so a run proves it left every real
+ * application location untouched: the isolated runtime scope must have absorbed everything
+ * the app wrote.
+ *
+ * The proof is stat-only and read-only. It lists each location recursively with `lstat`
+ * (a symlink is recorded, never followed), opens no real file except
+ * `plugin-registry.json`, which it reads to hash, and writes nothing. It fails closed:
+ * more than {@link ENTRY_CAP} entries in total means the locations cannot be proved
+ * unchanged.
  */
-export function realLocations(home = homedir()): string[] {
-    const support = join(home, 'Library', 'Application Support');
-    return ['com.sourdaw.app', 'com.sourdaw.daw', 'Sourdaw', 'sourdaw', 'Electron'].map((name) => join(support, name));
-}
 
-export type EntrySnapshot = { name: string; size: number; mtimeMs: number; directory: boolean };
+/** Total entries across every location; past this the check refuses rather than pass partially. */
+export const ENTRY_CAP = 20_000;
 
-export type LocationSnapshot = {
-    path: string;
-    exists: boolean;
-    /** Non-recursive. */
-    entries: EntrySnapshot[];
-    registrySha256: string | null;
-};
+/** The most changed paths a difference reports; the total is always reported. */
+export const MAX_REPORTED_CHANGES = 20;
 
 const REGISTRY_FILE = 'plugin-registry.json';
 
-export function snapshotLocation(path: string): LocationSnapshot {
-    if (!existsSync(path)) {
-        return { path, exists: false, entries: [], registrySha256: null };
+/**
+ * Where the app keeps what it must not touch during a run, by role:
+ * - app data: `Application Support/{com.sourdaw.app, com.sourdaw.daw, Sourdaw, sourdaw, Electron}`
+ *   (`APP_DIR_NAME` in crates/sourdaw-native/src/commands/filesystem/mod.rs:25, plus the legacy and
+ *   Electron default names);
+ * - caches: `Library/Caches/com.sourdaw.app` (filesystem/mod.rs:638) and `Library/Caches/Sourdaw`;
+ * - logs: `Library/Logs/Sourdaw`, where Electron's default log directory is; the runtime scope
+ *   redirects `userData`, `sessionData` and `logs` away from the real ones (electron/runtimeScope.ts:69-71);
+ * - the default projects folder: `Documents/Sourdaw Projects` (filesystem/mod.rs:34, :761).
+ */
+export function realLocations(home = homedir()): string[] {
+    const support = join(home, 'Library', 'Application Support');
+    return [
+        ...['com.sourdaw.app', 'com.sourdaw.daw', 'Sourdaw', 'sourdaw', 'Electron'].map((name) => join(support, name)),
+        join(home, 'Library', 'Caches', 'com.sourdaw.app'),
+        join(home, 'Library', 'Caches', 'Sourdaw'),
+        join(home, 'Library', 'Logs', 'Sourdaw'),
+        join(home, 'Documents', 'Sourdaw Projects'),
+    ];
+}
+
+export type EntryKind = 'file' | 'directory' | 'symlink' | 'other';
+
+export type EntryStat = { kind: EntryKind; size: number; mtimeMs: number; ino: number };
+
+/** The only filesystem reads the check makes; a spec supplies an in-memory one. */
+export type ReadOnlyFs = {
+    /** `lstat`: null when the path is missing. */
+    lstat: (path: string) => EntryStat | null;
+    readdir: (path: string) => string[];
+    /** Called only for files named `plugin-registry.json`. */
+    readFile: (path: string) => Uint8Array;
+};
+
+function kindOf(stats: Stats): EntryKind {
+    if (stats.isSymbolicLink()) {
+        return 'symlink';
     }
-    const entries = readdirSync(path)
-        .sort()
-        .map((name): EntrySnapshot => {
-            const stats = lstatSync(join(path, name));
-            return { name, size: stats.size, mtimeMs: stats.mtimeMs, directory: stats.isDirectory() };
-        });
-    return { path, exists: true, entries, registrySha256: hashIfPresent(join(path, REGISTRY_FILE)) };
-}
-
-function hashIfPresent(file: string): string | null {
-    if (!existsSync(file)) {
-        return null;
+    if (stats.isDirectory()) {
+        return 'directory';
     }
-    return createHash('sha256').update(readFileSync(file)).digest('hex');
+    return stats.isFile() ? 'file' : 'other';
 }
 
-export function snapshotLocations(paths: readonly string[]): LocationSnapshot[] {
-    return paths.map(snapshotLocation);
+export const realFs: ReadOnlyFs = {
+    lstat: (path) => {
+        const stats = lstatSafe(path);
+        if (stats === null) {
+            return null;
+        }
+        return { kind: kindOf(stats), size: stats.size, mtimeMs: stats.mtimeMs, ino: stats.ino };
+    },
+    readdir: (path) => readdirSync(path),
+    readFile: (path) => readFileSync(path),
+};
+
+function lstatSafe(path: string): Stats | null {
+    try {
+        return lstatSync(path, { bigint: false });
+    } catch (error) {
+        if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+            return null;
+        }
+        throw error;
+    }
 }
 
-function describeEntry(entry: EntrySnapshot): string {
-    return `${entry.name} (${entry.size} bytes, mtime ${entry.mtimeMs})`;
+export type ListedEntry = EntryStat & {
+    /** Set only for a file named `plugin-registry.json`. */
+    sha256?: string;
+};
+
+/** The full listing of one location. It stays in memory; only a summary reaches `run.json`. */
+export type LocationListing = {
+    path: string;
+    exists: boolean;
+    /** Relative path to entry. */
+    entries: Map<string, ListedEntry>;
+};
+
+/** What `run.json` records per location: no names and no listing. */
+export type LocationSummary = {
+    path: string;
+    exists: boolean;
+    entryCount: number;
+    /** sha256 of the canonical sorted listing. */
+    listingSha256: string;
+    registryFiles: number;
+};
+
+type Budget = { remaining: number };
+
+function overCap(cap: number): HarnessError {
+    return new HarnessError(`cannot prove the real locations unchanged: more than ${cap} entries`);
 }
 
-/** Pure: every difference between two snapshots of the same locations; empty means unchanged. */
-export function diffSnapshots(before: readonly LocationSnapshot[], after: readonly LocationSnapshot[]): string[] {
-    const problems: string[] = [];
+function walk(
+    fs: ReadOnlyFs,
+    root: string,
+    relative: string,
+    entries: Map<string, ListedEntry>,
+    budget: Budget,
+    cap: number
+): void {
+    const directory = relative === '' ? root : join(root, relative);
+    for (const name of fs.readdir(directory).sort()) {
+        if (budget.remaining <= 0) {
+            throw overCap(cap);
+        }
+        budget.remaining -= 1;
+        const child = relative === '' ? name : `${relative}/${name}`;
+        const stat = fs.lstat(join(root, child));
+        if (stat === null) {
+            // Removed between listing and stat: record nothing; the next snapshot shows the removal.
+            continue;
+        }
+        let entry: ListedEntry = stat;
+        if (stat.kind === 'file' && name === REGISTRY_FILE) {
+            const sha256 = createHash('sha256')
+                .update(fs.readFile(join(root, child)))
+                .digest('hex');
+            entry = { ...stat, sha256 };
+        }
+        entries.set(child, entry);
+        // A symlink is never followed: it is one entry, whatever it points at.
+        if (stat.kind === 'directory') {
+            walk(fs, root, child, entries, budget, cap);
+        }
+    }
+}
+
+export function listLocation(path: string, fs: ReadOnlyFs, budget: Budget, cap: number): LocationListing {
+    const entries = new Map<string, ListedEntry>();
+    const root = fs.lstat(path);
+    if (root === null) {
+        return { path, exists: false, entries };
+    }
+    if (root.kind === 'directory') {
+        walk(fs, path, '', entries, budget, cap);
+    }
+    return { path, exists: true, entries };
+}
+
+/** Lists every location against one shared entry cap; throws `HarnessError` past the cap. */
+export function snapshotLocations(
+    paths: readonly string[],
+    fs: ReadOnlyFs = realFs,
+    cap = ENTRY_CAP
+): LocationListing[] {
+    const budget: Budget = { remaining: cap };
+    return paths.map((path) => listLocation(path, fs, budget, cap));
+}
+
+function canonicalLine(path: string, entry: ListedEntry): string {
+    return [path, entry.kind, entry.size, entry.mtimeMs, entry.ino, entry.sha256 ?? ''].join('\t');
+}
+
+export function summarizeLocation(listing: LocationListing): LocationSummary {
+    const lines = [...listing.entries.entries()]
+        .sort(([left], [right]) => (left < right ? -1 : Number(left > right)))
+        .map(([path, entry]) => canonicalLine(path, entry));
+    return {
+        path: listing.path,
+        exists: listing.exists,
+        entryCount: listing.entries.size,
+        listingSha256: createHash('sha256').update(lines.join('\n')).digest('hex'),
+        registryFiles: Array.from(listing.entries.values()).filter((entry) => entry.sha256 !== undefined).length,
+    };
+}
+
+export type RegistryDiff = {
+    /** Every difference found. */
+    total: number;
+    /** At most {@link MAX_REPORTED_CHANGES} of them, as `<location>: <relative path> <what happened>`. */
+    changed: string[];
+};
+
+function sameEntry(left: ListedEntry, right: ListedEntry): boolean {
+    return canonicalLine('', left) === canonicalLine('', right);
+}
+
+function diffLocation(earlier: LocationListing, later: LocationListing, found: string[]): void {
+    if (earlier.exists !== later.exists) {
+        const what = earlier.exists ? 'removed' : 'created';
+        found.push(`${earlier.path}: location was ${what}`);
+        return;
+    }
+    for (const [path, entry] of earlier.entries) {
+        const current = later.entries.get(path);
+        if (current === undefined) {
+            found.push(`${earlier.path}: ${path} was removed`);
+        } else if (!sameEntry(entry, current)) {
+            found.push(`${earlier.path}: ${path} changed`);
+        }
+    }
+    for (const path of later.entries.keys()) {
+        if (!earlier.entries.has(path)) {
+            found.push(`${earlier.path}: ${path} was added`);
+        }
+    }
+}
+
+/** Pure: every difference between two snapshots of the same locations; `total` 0 means unchanged. */
+export function diffSnapshots(before: readonly LocationListing[], after: readonly LocationListing[]): RegistryDiff {
+    const found: string[] = [];
     for (const [index, earlier] of before.entries()) {
         const later = after[index];
         if (later === undefined || later.path !== earlier.path) {
-            problems.push(`${earlier.path}: snapshots do not line up`);
+            found.push(`${earlier.path}: snapshots do not line up`);
             continue;
         }
-        if (earlier.exists !== later.exists) {
-            problems.push(`${earlier.path}: ${earlier.exists ? 'was removed' : 'was created'}`);
-            continue;
-        }
-        if (earlier.registrySha256 !== later.registrySha256) {
-            problems.push(`${earlier.path}/${REGISTRY_FILE}: sha256 changed`);
-        }
-        problems.push(...diffEntries(earlier, later));
+        diffLocation(earlier, later, found);
     }
-    return problems;
-}
-
-function diffEntries(earlier: LocationSnapshot, later: LocationSnapshot): string[] {
-    const problems: string[] = [];
-    const before = new Map(earlier.entries.map((entry) => [entry.name, entry]));
-    const after = new Map(later.entries.map((entry) => [entry.name, entry]));
-    for (const [name, entry] of before) {
-        const current = after.get(name);
-        if (current === undefined) {
-            problems.push(`${earlier.path}: ${describeEntry(entry)} was removed`);
-        } else if (current.size !== entry.size || current.mtimeMs !== entry.mtimeMs) {
-            problems.push(`${earlier.path}: ${describeEntry(entry)} became ${describeEntry(current)}`);
-        }
-    }
-    for (const [name, entry] of after) {
-        if (!before.has(name)) {
-            problems.push(`${earlier.path}: ${describeEntry(entry)} was added`);
-        }
-    }
-    return problems;
+    return { total: found.length, changed: found.slice(0, MAX_REPORTED_CHANGES) };
 }
 
 export type ScopeFile = { path: string; size: number };
@@ -99,7 +246,7 @@ export type ScopeFile = { path: string; size: number };
 /** Everything the app wrote under its runtime scope, relative to it, capped. */
 export function listScopeFiles(root: string, limit = 400): ScopeFile[] {
     const files: ScopeFile[] = [];
-    const walk = (directory: string): void => {
+    const walkScope = (directory: string): void => {
         for (const name of readdirSync(directory).sort()) {
             if (files.length >= limit) {
                 return;
@@ -107,14 +254,14 @@ export function listScopeFiles(root: string, limit = 400): ScopeFile[] {
             const full = join(directory, name);
             const stats = lstatSync(full);
             if (stats.isDirectory()) {
-                walk(full);
+                walkScope(full);
             } else {
                 files.push({ path: full.slice(root.length + 1), size: stats.size });
             }
         }
     };
     if (existsSync(root)) {
-        walk(root);
+        walkScope(root);
     }
     return files;
 }

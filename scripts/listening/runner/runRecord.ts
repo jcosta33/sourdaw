@@ -5,7 +5,7 @@ import type { ExpectationResult } from '../checkExpectations';
 import type { DeviceSnapshot } from './audioDevices';
 import type { BuildInput } from './buildInputs';
 import type { EngineObservation } from './engineProbe';
-import type { LocationSnapshot, ScopeFile } from './registryVerification';
+import type { LocationSummary, ScopeFile } from './registryVerification';
 
 export const RUN_SCHEMA = 'sourdaw.listening-run/v1';
 
@@ -65,9 +65,13 @@ export type RunRecord = {
     runtimeScope: string | null;
     droppedEnv: string[];
     registry: {
-        before: LocationSnapshot[];
-        after: LocationSnapshot[];
+        before: LocationSummary[];
+        after: LocationSummary[];
+        /** At most 20 changed relative paths; `problemCount` is the total. */
         problems: string[];
+        problemCount: number;
+        /** Set when the proof could not be made (for example past the entry cap). */
+        error: string | null;
         scopeFiles: ScopeFile[];
     } | null;
     appQuit: unknown;

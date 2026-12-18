@@ -15,7 +15,14 @@ import { installEmergencyHandlers, restoreOutput, type EmergencyState } from './
 import { describeError, HarnessError } from './harnessError';
 import { createRuntimeScope, launchApp, quitApp, type AppSession } from './launchApp';
 import { acquireLock, LIVE_CAPTURE_LOCK } from './lockFile';
-import { diffSnapshots, listScopeFiles, realLocations, snapshotLocations } from './registryVerification';
+import {
+    diffSnapshots,
+    listScopeFiles,
+    realLocations,
+    snapshotLocations,
+    summarizeLocation,
+    type LocationListing,
+} from './registryVerification';
 import { runDirectoryPath } from './runDirectory';
 import { createRunRecord, recordStep, writeRunRecord, type RunRecord } from './runRecord';
 import { executeSteps } from './stepRunner';
@@ -120,6 +127,27 @@ async function finishApp(record: RunRecord, session: Session): Promise<void> {
     session.emergency.appPid = null;
 }
 
+/** Lists the real locations again and records every difference; a listing that cannot be made is an error. */
+function verifyRealLocations(
+    registry: NonNullable<RunRecord['registry']>,
+    locations: readonly string[],
+    before: readonly LocationListing[] | null
+): void {
+    if (before === null) {
+        registry.error = 'the real locations were not listed before the run';
+        return;
+    }
+    try {
+        const after = snapshotLocations(locations);
+        registry.after = after.map(summarizeLocation);
+        const diff = diffSnapshots(before, after);
+        registry.problems = diff.changed;
+        registry.problemCount = diff.total;
+    } catch (error) {
+        registry.error = describeError(error);
+    }
+}
+
 async function liveSession(
     lane: string,
     runDir: string,
@@ -132,8 +160,21 @@ async function liveSession(
     const emergency: EmergencyState = { snapshot, appPid: null, lock };
     const session: Session = { emergency, removeHandlers: installEmergencyHandlers(emergency), app: null };
     const locations = realLocations();
-    record.registry = { before: snapshotLocations(locations), after: [], problems: [], scopeFiles: [] };
+    const registry: NonNullable<RunRecord['registry']> = {
+        before: [],
+        after: [],
+        problems: [],
+        problemCount: 0,
+        error: null,
+        scopeFiles: [],
+    };
+    record.registry = registry;
+    const listed: { before: LocationListing[] | null } = { before: null };
     try {
+        // Listed inside the try so that a refusal (past the entry cap) still releases the lock and
+        // restores the output; the app is never launched when the real locations cannot be proved.
+        listed.before = snapshotLocations(locations);
+        registry.before = listed.before.map(summarizeLocation);
         await driveApp(lane, runDir, scenario, record, session);
     } catch (error) {
         record.failure = describeError(error);
@@ -143,10 +184,10 @@ async function liveSession(
         });
         record.deviceRestore = restoreOutput(snapshot);
         record.devices.after = snapshotDevices();
-        record.registry.after = snapshotLocations(locations);
-        record.registry.problems = diffSnapshots(record.registry.before, record.registry.after);
-        record.registry.scopeFiles =
-            record.runtimeScope === null ? [] : listScopeFiles(realpathSync(record.runtimeScope));
+        verifyRealLocations(registry, locations, listed.before);
+        if (record.runtimeScope !== null) {
+            registry.scopeFiles = listScopeFiles(realpathSync(record.runtimeScope));
+        }
         lock.release();
         session.removeHandlers();
     }
@@ -155,7 +196,8 @@ async function liveSession(
 /** 2 harness failure, 1 failed expectation, 0 everything passed. */
 export function finalExitCode(record: RunRecord): 0 | 1 | 2 {
     const restoreFailed = record.deviceRestore !== null && !record.deviceRestore.ok;
-    const registryChanged = (record.registry?.problems.length ?? 0) > 0;
+    const registryChanged =
+        record.registry !== null && (record.registry.problemCount > 0 || record.registry.error !== null);
     const analysisBroken = record.analyses.some((analysis) => analysis.error !== null);
     if (record.failure !== null || restoreFailed || registryChanged || analysisBroken) {
         return 2;
@@ -180,9 +222,12 @@ function describeProblems(record: RunRecord): string | null {
     if (record.failure !== null) {
         return record.failure;
     }
-    const registryProblems = record.registry?.problems ?? [];
-    if (registryProblems.length > 0) {
-        return `real application-data locations changed: ${registryProblems.join('; ')}`;
+    const { registry } = record;
+    if (registry !== null && registry.error !== null) {
+        return registry.error;
+    }
+    if (registry !== null && registry.problemCount > 0) {
+        return `real application locations changed (${registry.problemCount}): ${registry.problems.join('; ')}`;
     }
     if (record.deviceRestore !== null && !record.deviceRestore.ok) {
         return 'the default output was not restored';

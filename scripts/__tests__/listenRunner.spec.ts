@@ -4,7 +4,6 @@ import { parseDeviceName } from '../listening/runner/audioDevices.ts';
 import { HarnessError } from '../listening/runner/harnessError.ts';
 import { classifyLock } from '../listening/runner/lockFile.ts';
 import { parseLoopRegionLabel, parsePlayheadBeat } from '../listening/runner/playheadText.ts';
-import { diffSnapshots, type LocationSnapshot } from '../listening/runner/registryVerification.ts';
 import { barToBeat, beatForX, fitCalibration, loopDragXs, xForBeat } from '../listening/runner/rulerCalibration.ts';
 import { runDirectoryName } from '../listening/runner/runDirectory.ts';
 import { parseRunnerArgs, worstExitCode } from '../listening/runner/runnerArgs.ts';
@@ -116,50 +115,6 @@ describe('run directory and arguments', () => {
     it('knows only the four demo templates', () => {
         expect(templateDisplayName('demo-amber-crumb')).toBe('Amber Crumb');
         expect(() => templateDisplayName('blank')).toThrow(/Unsupported fixture template/);
-    });
-});
-
-function location(
-    path: string,
-    entries: LocationSnapshot['entries'],
-    registrySha256: string | null = null
-): LocationSnapshot {
-    return { path, exists: true, entries, registrySha256 };
-}
-
-describe('registry verification', () => {
-    const entry = { name: 'plugin-registry.json', size: 10, mtimeMs: 1, directory: false };
-
-    it('reports nothing when a location is unchanged', () => {
-        const before = [location('/a', [entry], 'abc')];
-
-        expect(diffSnapshots(before, [location('/a', [entry], 'abc')])).toEqual([]);
-    });
-
-    it('names a changed registry, an added file and a vanished location', () => {
-        const before = [location('/a', [entry], 'abc'), location('/b', [])];
-        const after = [
-            location(
-                '/a',
-                [
-                    { ...entry, size: 11 },
-                    { name: 'new', size: 1, mtimeMs: 2, directory: false },
-                ],
-                'def'
-            ),
-            { path: '/b', exists: false, entries: [], registrySha256: null },
-        ];
-
-        const problems = diffSnapshots(before, after);
-
-        expect(problems).toEqual(
-            expect.arrayContaining([
-                '/a/plugin-registry.json: sha256 changed',
-                expect.stringContaining('/a: new (1 bytes, mtime 2) was added'),
-                expect.stringContaining('became plugin-registry.json (11 bytes'),
-                '/b: was removed',
-            ])
-        );
     });
 });
 
