@@ -1,0 +1,191 @@
+import { describe, expect, it } from 'vitest';
+
+import { type ProjectContext } from '../../../models/ProjectContext';
+import { bridgeGroundedLlmToolCalls } from '../bridgeGroundedLlmToolCalls';
+
+/**
+ * A percent figure a request states as a change is never grounded as a level.
+ *
+ * "lower Vocals by 5%" asks for a small cut. A linear level argument holds where the control
+ * lands, so a provider answering it with `gain: 0.05` would drop the fader to near silence, and
+ * one answering with its own arithmetic (0.76, or 0.75) has picked one of two readings the
+ * request does not choose between. Either way the call is refused, naming the relative figure.
+ * Every absolute form ("to 75%", "at 75%", "75% on Vocals", "from 80% to 60%") grounds as before.
+ */
+
+type ProjectTrack = ProjectContext['tracks'][number];
+type ProviderCalls = Parameters<typeof bridgeGroundedLlmToolCalls>[0]['calls'];
+
+function createTrack({
+    id,
+    name,
+    gain,
+    kind = 'audio',
+}: {
+    id: string;
+    name: string;
+    gain: number;
+    kind?: ProjectTrack['kind'];
+}): ProjectTrack {
+    return {
+        id,
+        name,
+        kind,
+        muted: false,
+        soloed: false,
+        soloSafe: false,
+        armed: false,
+        gain,
+        pan: 0,
+        automationMode: 'read',
+        outputId: 'master',
+        clipCount: 0,
+        deviceCount: 0,
+        clips: [],
+        devices: [],
+        sends: [],
+    };
+}
+
+const projectContext: ProjectContext = {
+    tempo: 120,
+    timeSignature: [4, 4],
+    isPlaying: false,
+    isRecording: false,
+    isLooping: false,
+    loopStart: 0,
+    loopEnd: 16,
+    punchInEnabled: false,
+    punchInBeat: 0,
+    punchOutBeat: 16,
+    metronomeEnabled: false,
+    metronomeVolume: 0.5,
+    masterGain: 0.8,
+    tracks: [
+        createTrack({ id: 'track-vocals', name: 'Vocals', gain: 0.8 }),
+        createTrack({ id: 'track-pad', name: 'Pad', gain: 0.03 }),
+        createTrack({ id: 'track-drums', name: 'Drums', gain: 0.8 }),
+        createTrack({ id: 'bus-reverb', name: 'Reverb', gain: 0.8, kind: 'bus' }),
+    ],
+    selectedTrackId: null,
+    selectedClipId: null,
+    selectedClipIds: [],
+    activeView: 'mix',
+    playheadPosition: 0,
+};
+
+function bridge(calls: ProviderCalls, prompt: string) {
+    return bridgeGroundedLlmToolCalls({
+        calls,
+        prompt,
+        context: projectContext,
+        markerSignatures: [],
+        sectionSignatures: [],
+    });
+}
+
+function setTrackGain(trackId: string, gain: number): ProviderCalls {
+    return [{ name: 'setTrackGain', arguments: { trackId, gain } }];
+}
+
+function refusalReason(argument: string, raw: string): string {
+    return `Provider value ${argument} cannot read "${raw}" as a level, because the request states it as a change and a percent change names no single level: ask for a target such as "to 60%" or a change in decibels such as "down 1 dB"`;
+}
+
+describe('a relative percent level request', () => {
+    it.each([
+        ['lower Vocals by 5%', 'track-vocals', 0.05, '5%'],
+        ['turn Vocals down 5%', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals 5%', 'track-vocals', 0.05, '5%'],
+        ['make Vocals 5% quieter', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals by 5 percent', 'track-vocals', 0.05, '5'],
+        ['raise Pad by 5%', 'track-pad', 0.05, '5%'],
+        ['turn Pad up 5%', 'track-pad', 0.05, '5%'],
+        ['make Pad 5% louder', 'track-pad', 0.05, '5%'],
+    ])('refuses "%s" grounded as the absolute level the figure names', (prompt, trackId, gain, raw) => {
+        const result = bridge(setTrackGain(trackId, gain), prompt);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'setTrackGain', reason: refusalReason('gain', raw) }]);
+    });
+
+    it.each([
+        ['lower Vocals by 5%', 0.76],
+        ['lower Vocals by 5%', 0.75],
+        ['turn Vocals down 5%', 0.76],
+    ])('refuses "%s" answered with the provider\'s own arithmetic (%s)', (prompt, gain) => {
+        const result = bridge(setTrackGain('track-vocals', gain), prompt);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'setTrackGain', reason: refusalReason('gain', '5%') }]);
+    });
+
+    it('refuses both calls of a request that states a relative figure and an absolute one', () => {
+        const result = bridge(
+            [
+                { name: 'setTrackGain', arguments: { trackId: 'track-vocals', gain: 0.05 } },
+                { name: 'setTrackGain', arguments: { trackId: 'track-drums', gain: 0.6 } },
+            ],
+            'lower the volume by 5% on Vocals and 60% on Drums'
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([
+            { index: 0, name: 'setTrackGain', reason: 'Provider action is not grounded in the user request' },
+            { index: 1, name: 'setTrackGain', reason: 'Provider action is not grounded in the user request' },
+        ]);
+    });
+
+    it('refuses a send level stated as a percent change', () => {
+        const result = bridge(
+            [{ name: 'addSend', arguments: { trackId: 'track-vocals', busId: 'bus-reverb', level: 0.1 } }],
+            'send Vocals to Reverb by 10%'
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'addSend', reason: refusalReason('level', '10%') }]);
+    });
+});
+
+describe('level requests the relative percent refusal leaves alone', () => {
+    it('still grounds a relative decibel change', () => {
+        const result = bridge(
+            [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -3 } }],
+            'turn Vocals down 3 dB'
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: 'track-vocals', deltaDb: -3 } }]);
+    });
+
+    it('still grounds an absolute level beside a percent pan', () => {
+        const result = bridge(
+            [
+                { name: 'setTrackGain', arguments: { trackId: 'track-vocals', gain: 0.5 } },
+                { name: 'setTrackPan', arguments: { trackId: 'track-drums', pan: -20 } },
+            ],
+            'set Vocals volume to 50% and pan Drums 20% left'
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([
+            { type: 'setTrackGain', payload: { trackId: 'track-vocals', gain: 0.5 } },
+            { type: 'setTrackPan', payload: { trackId: 'track-drums', pan: -20 } },
+        ]);
+    });
+});
+
+describe('an absolute percent level request', () => {
+    it.each([
+        ['set Vocals volume to 75%', 0.75],
+        ['lower Vocals to 60%', 0.6],
+        ['turn Vocals down to 60%', 0.6],
+        ['lower Vocals from 80% to 60%', 0.6],
+        ['set the gain at 60% on Vocals', 0.6],
+    ])('grounds "%s" as the level it names (%s)', (prompt, gain) => {
+        const result = bridge(setTrackGain('track-vocals', gain), prompt);
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: 'track-vocals', gain } }]);
+    });
+});
