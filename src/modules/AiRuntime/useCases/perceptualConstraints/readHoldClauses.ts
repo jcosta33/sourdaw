@@ -214,7 +214,7 @@ const RESTATED_DIRECTION_CLAUSE = String.raw`(?=${MOVE_LEAD_VERB}\s)${DIRECTION_
  * mustn't get louder and the drums mustn't get punchier".
  */
 const MODAL_RESTATED_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?!${ANY}\b)${RESTATED_OBJECT}${STRESSED}\s+(?!${ABILITY_LIMIT_AHEAD})${MODAL_NEGATION}\s+${RESTATED_DIRECTION_CLAUSE}`,
+    String.raw`${LIST_JOIN}(?!${ANY}\b)${RESTATED_OBJECT}${STRESSED}\s+(?!${ABILITY_LIMIT_AHEAD})${MODAL_NEGATION}\s+${RESTATED_DIRECTION_CLAUSE}(?<restated>)`,
     'dyiu'
 );
 /**
@@ -223,7 +223,7 @@ const MODAL_RESTATED_CONTINUATION = new RegExp(
  * negation, so it is restated as either.
  */
 const PURPOSE_RESTATED_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?!${ANY}\b)${RESTATED_OBJECT}${STRESSED}\s+(?:${DOES_NOT}|${DO_NOT})${STRESSED}\s+${RESTATED_DIRECTION_CLAUSE}`,
+    String.raw`${LIST_JOIN}(?!${ANY}\b)${RESTATED_OBJECT}${STRESSED}\s+(?:${DOES_NOT}|${DO_NOT})${STRESSED}\s+${RESTATED_DIRECTION_CLAUSE}(?<restated>)`,
     'dyiu'
 );
 /**
@@ -233,9 +233,20 @@ const PURPOSE_RESTATED_CONTINUATION = new RegExp(
  * louder") and states no bound.
  */
 const MODAL_PLAIN_RESTATED_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?!${ANY}\b)${RESTATED_OBJECT}${STRESSED}\s+(?:${DOES_NOT}|${DO_NOT})${STRESSED}\s+(?!(?:${LINKING_VERB}|${APPEARING_VERB})\b)${RESTATED_DIRECTION_CLAUSE}`,
+    String.raw`${LIST_JOIN}(?!${ANY}\b)${RESTATED_OBJECT}${STRESSED}\s+(?:${DOES_NOT}|${DO_NOT})${STRESSED}\s+(?!(?:${LINKING_VERB}|${APPEARING_VERB})\b)${RESTATED_DIRECTION_CLAUSE}(?<restated>)`,
     'dyiu'
 );
+/**
+ * The restated continuations, which carry an empty `restated` group. A restatement follows only the
+ * opening part or another restated part: once a chain has taken any other continuation ("nor the bass"),
+ * the restated ones are no longer tried, so "mustn't get louder, and the drums and the bass mustn't appear
+ * brighter" ends at "the drums" and the text after it reads as main reads it.
+ */
+const RESTATED_CONTINUATIONS: ReadonlySet<RegExp> = new Set([
+    MODAL_RESTATED_CONTINUATION,
+    PURPOSE_RESTATED_CONTINUATION,
+    MODAL_PLAIN_RESTATED_CONTINUATION,
+]);
 /** A later move under the same negation that names its own level verb: "don't raise the vocal and lower the bass". */
 const VERB_CONTINUATION = new RegExp(
     String.raw`${LIST_JOIN}${QUALITY_VERB}(?:\s+(?!${ANY}\b)${OBJECT_LIST})?${MOVE_CLAUSE_END}`,
@@ -344,9 +355,10 @@ const HOLD_PATTERNS: readonly HoldPattern[] = [
     ),
     // "add some warmth so it doesn't sound louder": a purpose's "doesn't" bounds, even through a linking verb.
     // It stands before the modal reading, which opens on the same span when no linking verb follows, so a
-    // purpose's chain keeps its linking verbs, which a modal's does not
+    // purpose's chain keeps its linking verbs, which a modal's does not. The opening takes no stressing
+    // adverb after "doesn't" ("so the vocal doesn't ever get louder"), as main reads it
     holdPattern(
-        String.raw`${PURPOSE_HEAD}${OBJECT_LIST}\s+${DOES_NOT}${STRESSED}\s+${SUBJECT_DIRECTION_CLAUSE}`,
+        String.raw`${PURPOSE_HEAD}${OBJECT_LIST}\s+${DOES_NOT}\s+${SUBJECT_DIRECTION_CLAUSE}`,
         PURPOSE_LED_CONTINUATIONS
     ),
     // "the mix must not get louder", "the vocal shouldn't be louder", "the drums should never get wider"
@@ -555,33 +567,43 @@ function readPart(match: RegExpExecArray, lead: PartLead, previous: HoldPart | u
     return readDirectionPart(match, lead, previous);
 }
 
+/** The continuation reading after `end`; `restatedOnly` holds while the chain has taken no continuation but restated ones. */
+type NextContinuation = (end: number, restatedOnly: boolean) => RegExpExecArray | null;
+
+/** Whether a chain that has taken only restated continuations still has, after `next`. */
+function staysRestatedOnly(restatedOnly: boolean, next: RegExpExecArray): boolean {
+    return restatedOnly && next.groups?.restated !== undefined;
+}
+
 /** The match and every continuation that follows it under the same verb or negation. */
-function withContinuations(
-    match: RegExpExecArray,
-    nextAfter: (end: number) => RegExpExecArray | null
-): RegExpExecArray[] {
+function withContinuations(match: RegExpExecArray, nextAfter: NextContinuation): RegExpExecArray[] {
     const matches = [match];
     let end = match.index + match[0].length;
-    let next = nextAfter(end);
+    let restatedOnly = true;
+    let next = nextAfter(end, restatedOnly);
     while (next !== null) {
         matches.push(next);
+        restatedOnly = staysRestatedOnly(restatedOnly, next);
         end = next.index + next[0].length;
-        next = nextAfter(end);
+        next = nextAfter(end, restatedOnly);
     }
     return matches;
 }
 
-/** The continuation reading after `end`, remembered per position: chains opened inside one another share their tails. */
-function rememberNextContinuation(
-    continuations: readonly RegExp[],
-    masked: string
-): (end: number) => RegExpExecArray | null {
+/** A position and whether the chain at it is restated-only, as one memo key. */
+function chainKey(end: number, restatedOnly: boolean): number {
+    return end * 2 + (restatedOnly ? 1 : 0);
+}
+
+/** The continuation reading after `end`, remembered per position and chain state: chains opened inside one another share their tails. */
+function rememberNextContinuation(continuations: readonly RegExp[], masked: string): NextContinuation {
     const known = new Map<number, RegExpExecArray | null>();
-    return (end) => {
-        if (!known.has(end)) {
-            known.set(end, nextContinuation(continuations, end, masked));
+    return (end, restatedOnly) => {
+        const key = chainKey(end, restatedOnly);
+        if (!known.has(key)) {
+            known.set(key, nextContinuation(continuations, end, masked, restatedOnly));
         }
-        return known.get(end) ?? null;
+        return known.get(key) ?? null;
     };
 }
 
@@ -592,8 +614,16 @@ function skipUnmeasuredMembers(masked: string, end: number): number {
     return tail === null ? end : end + tail[0].length;
 }
 
-function continuationAt(continuations: readonly RegExp[], at: number, masked: string): RegExpExecArray | null {
+function continuationAt(
+    continuations: readonly RegExp[],
+    at: number,
+    masked: string,
+    restatedOnly: boolean
+): RegExpExecArray | null {
     for (const continuation of continuations) {
+        if (!restatedOnly && RESTATED_CONTINUATIONS.has(continuation)) {
+            continue;
+        }
         continuation.lastIndex = at;
         const next = continuation.exec(masked);
         if (next !== null) {
@@ -607,12 +637,18 @@ function continuationAt(continuations: readonly RegExp[], at: number, masked: st
  * The first continuation, in the order they are listed, that reads right after the unmeasured members
  * standing at `end` ("or harsher and the drums don't get punchier"), else right at `end`. The members
  * come first because an object member holds words no measurement reads, so read at `end` the object of
- * "the drums punchier or the bass louder" would run on through "punchier or the bass".
+ * "the drums punchier or the bass louder" would run on through "punchier or the bass". Restated
+ * continuations are tried only while `restatedOnly` holds.
  */
-function nextContinuation(continuations: readonly RegExp[], end: number, masked: string): RegExpExecArray | null {
+function nextContinuation(
+    continuations: readonly RegExp[],
+    end: number,
+    masked: string,
+    restatedOnly: boolean
+): RegExpExecArray | null {
     const afterTail = skipUnmeasuredMembers(masked, end);
-    const afterMembers = afterTail === end ? null : continuationAt(continuations, afterTail, masked);
-    return afterMembers ?? continuationAt(continuations, end, masked);
+    const afterMembers = afterTail === end ? null : continuationAt(continuations, afterTail, masked, restatedOnly);
+    return afterMembers ?? continuationAt(continuations, end, masked, restatedOnly);
 }
 
 /**
@@ -754,23 +790,25 @@ const HOLD_WORD = new RegExp(
 type ClauseCandidate = { start: number; end: number; read: () => HoldClause };
 
 /**
- * The end of the continuation chain that stands at `from`, remembered along the path walked: chains that
- * open inside one another end together, so each position is walked once.
+ * The end of the continuation chain that opens at `from`, remembered along the path walked: chains that
+ * open inside one another end together, so each position and chain state is walked once.
  */
-function rememberChainEnd(nextAfter: (end: number) => RegExpExecArray | null): (from: number) => number {
+function rememberChainEnd(nextAfter: NextContinuation): (from: number) => number {
     const chainEnds = new Map<number, number>();
     return (from) => {
         const path: number[] = [];
         let end = from;
-        let known = chainEnds.get(end);
+        let restatedOnly = true;
+        let known = chainEnds.get(chainKey(end, restatedOnly));
         while (known === undefined) {
-            path.push(end);
-            const next = nextAfter(end);
+            path.push(chainKey(end, restatedOnly));
+            const next = nextAfter(end, restatedOnly);
             if (next === null) {
                 known = end;
             } else {
+                restatedOnly = staysRestatedOnly(restatedOnly, next);
                 end = next.index + next[0].length;
-                known = chainEnds.get(end);
+                known = chainEnds.get(chainKey(end, restatedOnly));
             }
         }
         for (const visited of path) {
