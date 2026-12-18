@@ -6,6 +6,7 @@ import { reorderYeastProcessor } from '../useCases/reorderYeastProcessor';
 
 import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
 import {
+    bindFreshRackDevice,
     editsSameRack,
     moveProcessorId,
     processorOrder,
@@ -132,5 +133,9 @@ export const handleReorderYeastProcessor = createHandler<'reorderYeastProcessor'
             },
         };
     },
+    materializeCommandArguments: (action, context) => {
+        bindFreshRackDevice(action.payload, context);
+    },
+    materializeCommandArgumentsAt: 'admission',
     undoable: true,
 });

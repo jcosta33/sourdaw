@@ -5,6 +5,7 @@ import { readYeastGrooveAssignments } from '../useCases/readYeastGrooveAssignmen
 import { removeYeastProcessor } from '../useCases/removeYeastProcessor';
 
 import {
+    bindFreshRackDevice,
     findRackProcessor,
     isSameProcessorSnapshot,
     resolveDescribedProcessorRack,
@@ -91,5 +92,9 @@ export const handleRemoveYeastProcessor = createHandler<'removeYeastProcessor'>(
             },
         };
     },
+    materializeCommandArguments: (action, context) => {
+        bindFreshRackDevice(action.payload, context);
+    },
+    materializeCommandArgumentsAt: 'admission',
     undoable: true,
 });

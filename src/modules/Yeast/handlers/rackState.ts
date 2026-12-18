@@ -1,4 +1,9 @@
-import { type AppAction, type HandlerNoopContext, type HandlerValidationContext } from '#/utils/handlerContract';
+import {
+    type AppAction,
+    type HandlerMaterializationContext,
+    type HandlerNoopContext,
+    type HandlerValidationContext,
+} from '#/utils/handlerContract';
 import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
 
 import { type YeastProcessorSnapshot } from '../events/yeastAppActions';
@@ -117,6 +122,27 @@ export function resolveProcessorRack(
     }
     const rack = readActiveProjectRack();
     return holdsProcessor(rack, payload.processorId) ? rack : null;
+}
+
+/**
+ * Names the active project device on a fresh rack action that names none, once, when it is dispatched. Every
+ * later read (describe, isNoop, execute) then takes the named path, so the edit, its inverse and its redo
+ * cannot land on different racks when the active device moves in between. Undo, redo, revert and grouped
+ * replay always carry a history identity or a bound redo, and keep the strict recorded rule. With no active
+ * project device the payload stays device-less, so the existing refusals still apply.
+ */
+export function bindFreshRackDevice(
+    payload: { deviceId?: string; restore?: unknown },
+    context: HandlerMaterializationContext | undefined
+): void {
+    const replaysHistory = context?.undoEntryId !== undefined || context?.recordedRedo !== undefined;
+    if (payload.deviceId !== undefined || payload.restore !== undefined || replaysHistory) {
+        return;
+    }
+    const activeDeviceId = readActiveProjectRack()?.deviceId;
+    if (activeDeviceId !== null && activeDeviceId !== undefined) {
+        payload.deviceId = activeDeviceId;
+    }
 }
 
 /**

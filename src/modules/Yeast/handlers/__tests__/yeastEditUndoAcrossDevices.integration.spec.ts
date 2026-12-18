@@ -539,10 +539,10 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(undoHistoryStore.value).toEqual(history);
     });
 
-    it('refuses an edit batched with a removal whose rack cannot be resolved, and names the edit', async () => {
+    it('binds a batched removal naming no device to the active rack, so it cannot touch rack B and is the step refused', async () => {
         await seedRackBThenActivateA();
         const rackBBefore = structuredClone(readYeastRack(DEVICE_B));
-        // The removal names no device and two racks exist, so it might be editing rack B's processor.
+        // The removal names no device, so the batch binds it to the active rack A, which does not hold the processor.
         const unnamedRemoval: AppAction = {
             type: 'removeYeastProcessor',
             payload: { processorId: PROCESSOR_ID, expectedProcessor: processorOnB(PROCESSOR_ID), expectedIndex: 0 },
@@ -556,8 +556,7 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         if (result.status !== 'conflicted') {
             throw new Error(`Expected the batch to be conflicted, got ${result.status}`);
         }
-        // The edit is the one refused, as the unresolved removal could change its rack's processors.
-        expect(result.reason).toContain('setYeastProcessorParam');
+        expect(result.reason).toContain('removeYeastProcessor');
         expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
     });
 
@@ -723,6 +722,47 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         }
         return entry.inverseAction.payload.deviceId;
     }
+
+    it('lands a batched edit naming no device on the device active at dispatch although selection moves before it runs, and undoes it there', async () => {
+        await seedSharedIdRacksThenActivateA();
+        flushAutomergeStorageWrites();
+        expect(rateOn(DEVICE_A)).toBe(INITIAL_RATE);
+        expect(rateOnB()).toBe(INITIAL_RATE);
+
+        const result = await executeAppActionBatch([unnamedParamAction(EDITED_RATE)], {
+            source: 'prompt',
+            requireCompensation: true,
+            groupId: 'selection-moves',
+            groupLabel: 'Selection moves',
+            // Runs after the batch is described and before its first handler executes.
+            authorizeFirstHandler: () => {
+                setActiveYeastDevice(DEVICE_B);
+                return null;
+            },
+        });
+        flushAutomergeStorageWrites();
+
+        expect(result.status).toBe('committed');
+        expect(rateOn(DEVICE_A)).toBe(EDITED_RATE);
+        expect(rateOnB()).toBe(INITIAL_RATE);
+
+        await undo();
+        flushAutomergeStorageWrites();
+        expect(rateOn(DEVICE_A)).toBe(INITIAL_RATE);
+        expect(rateOnB()).toBe(INITIAL_RATE);
+    });
+
+    it('records the device a fresh single edit naming none was bound to in its undo entry action', async () => {
+        await seedSharedIdRacksThenActivateA();
+        flushAutomergeStorageWrites();
+
+        await executeAppAction(unnamedParamAction(EDITED_RATE));
+        flushAutomergeStorageWrites();
+
+        const entry = undoHistoryStore.value?.past.at(-1);
+        const recorded = entry?.kind === 'action' ? entry.action : undefined;
+        expect(recorded?.type === 'setYeastProcessorParam' ? recorded.payload.deviceId : undefined).toBe(DEVICE_A);
+    });
 
     it('lands a fresh processor edit naming no device on the active rack only in a project with two Yeast devices, and its undo entry names that device', async () => {
         await seedRackBThenActivateA();

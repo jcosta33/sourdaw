@@ -7,6 +7,7 @@ import { GROOVE_AMOUNT_PARAM, setYeastProcessorParam } from '../useCases/setYeas
 
 import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
 import {
+    bindFreshRackDevice,
     editsSameRack,
     findRackProcessor,
     resolveDescribedProcessorRack,
@@ -175,5 +176,9 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
                       },
         };
     },
+    materializeCommandArguments: (action, context) => {
+        bindFreshRackDevice(action.payload, context);
+    },
+    materializeCommandArgumentsAt: 'admission',
     undoable: true,
 });

@@ -7,6 +7,7 @@ import { setYeastArpPattern } from '../useCases/setYeastArpPattern';
 
 import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
 import {
+    bindFreshRackDevice,
     editsSameRack,
     findRackProcessor,
     isSameSnapshot,
@@ -130,5 +131,9 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
             },
         };
     },
+    materializeCommandArguments: (action, context) => {
+        bindFreshRackDevice(action.payload, context);
+    },
+    materializeCommandArgumentsAt: 'admission',
     undoable: true,
 });

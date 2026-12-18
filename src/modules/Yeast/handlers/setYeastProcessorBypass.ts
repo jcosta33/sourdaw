@@ -6,6 +6,7 @@ import { setYeastProcessorBypass } from '../useCases/setYeastProcessorBypass';
 
 import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
 import {
+    bindFreshRackDevice,
     editsSameRack,
     findRackProcessor,
     resolveDescribedProcessorRack,
@@ -121,5 +122,9 @@ export const handleSetYeastProcessorBypass = createHandler<'setYeastProcessorByp
             },
         };
     },
+    materializeCommandArguments: (action, context) => {
+        bindFreshRackDevice(action.payload, context);
+    },
+    materializeCommandArgumentsAt: 'admission',
     undoable: true,
 });
