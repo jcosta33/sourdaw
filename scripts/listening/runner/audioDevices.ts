@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 
 import { HarnessError } from './harnessError';
+import { refuseUnderTest } from './hostInterlock';
 
 export type AudioKind = 'output' | 'input';
 export type DeviceSnapshot = { output: string; input: string };
@@ -20,6 +21,7 @@ export function parseDeviceName(stdout: string): string {
 }
 
 function switchAudioSource(args: readonly string[]): string {
+    refuseUnderTest(`SwitchAudioSource ${args.join(' ')}`);
     try {
         return execFileSync('SwitchAudioSource', [...args], { encoding: 'utf8', timeout: SWITCH_TIMEOUT_MS });
     } catch (error) {

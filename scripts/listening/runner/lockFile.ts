@@ -4,6 +4,7 @@ import { dirname } from 'node:path';
 import { isRecord } from '../dsp';
 
 import { describeError, HarnessError } from './harnessError';
+import { refuseUnderTest } from './hostInterlock';
 
 /**
  * A live capture records everything the system plays, so two sessions must never
@@ -100,6 +101,9 @@ function releaseLock(path: string, isAlive: (pid: number) => boolean): void {
 }
 
 export function acquireLock(path: string, scenario: string, isAlive = isProcessAlive): HeldLock {
+    if (path === LIVE_CAPTURE_LOCK) {
+        refuseUnderTest('Taking the host-wide live-capture lock');
+    }
     mkdirSync(dirname(path), { recursive: true });
     const content: LockContent = { pid: process.pid, startedAt: new Date().toISOString(), scenario };
     let tookOverStale: LockContent | null = null;

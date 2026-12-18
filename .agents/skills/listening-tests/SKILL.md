@@ -123,5 +123,6 @@ Judging the spectrogram is part of the job: Read `spectrogram.png` (and the diff
 
 - The runner drives the unpackaged lane build through Playwright's Electron API, not the packaged app. That leaves unverified the packaged app's fused runtime, packaged asset paths, code signing and entitlements, microphone permission as a packaged app, and the packaged native addon.
 - Live capture timing is relative: capture starts slightly before Play, and `playPressedAtSeconds` is an upper bound.
-- Live runs cannot be collected by CI. PR CI runs only the small pure specs for the analyzer and runner helpers.
+- Live runs cannot be collected by CI. PR CI runs only the small specs for the analyzer and runner helpers.
+- Under Vitest the runner's host-touching defaults refuse (`scripts/listening/runner/hostInterlock.ts`): the default audio device switch, the live-capture lock, the real-location walk, launching the app, and signals to any process the test did not start. A spec that forgets to inject a double fails loudly instead of touching the host.
 - Thresholds in committed scenarios are pilot bounds, not acceptance truth. Tighten them from measurements, and say so in the scenario description.

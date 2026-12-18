@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { HarnessError } from './harnessError';
+import { refuseUnderTest } from './hostInterlock';
 
 /**
  * An earlier live check overwrote a real project, so a run proves it left every real
@@ -213,6 +214,9 @@ export function snapshotLocations(
     fs: ReadOnlyFs = realFs,
     cap = ENTRY_CAP
 ): LocationListing[] {
+    if (fs === realFs) {
+        refuseUnderTest('Listing real locations through the real filesystem');
+    }
     const budget: Budget = { remaining: cap };
     return paths.map((path) => listLocation(path, fs, budget, cap));
 }

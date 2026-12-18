@@ -9,6 +9,7 @@ import { stripPayloadOverrides } from '../../packagedAppSession';
 
 import { findSpawnedChild, watchForSpawn } from './appProcessTree';
 import { HarnessError, logIgnored } from './harnessError';
+import { refuseUnderTest } from './hostInterlock';
 
 const LAUNCH_TIMEOUT_MS = 60_000;
 const QUIT_GRACE_MS = 15_000;
@@ -79,6 +80,7 @@ export async function launchApp(
     tmpdir: string,
     onSpawned: (pid: number) => void
 ): Promise<AppSession> {
+    refuseUnderTest('Launching the app');
     mkdirSync(tmpdir, { recursive: true });
     const executablePath: unknown = createRequire(import.meta.url)('electron');
     if (typeof executablePath !== 'string') {

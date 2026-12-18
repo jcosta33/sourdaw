@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 
-import { describeError } from './harnessError';
+import { describeError, HarnessError } from './harnessError';
+import { descendsFrom, underTest } from './hostInterlock';
 
 /** How long a stop waits for every member of the app's tree to exit before it gives up. */
 export const TREE_STOP_TIMEOUT_MS = 3000;
@@ -57,9 +58,29 @@ function listProcesses(): ProcessRow[] {
 
 const SLEEP_CELL = new Int32Array(new SharedArrayBuffer(4));
 
+/**
+ * Under Vitest the real signal only reaches a process the test itself started (its parent
+ * chain reaches the test process). A pid that is not listed is reported as already gone.
+ */
+export function assertSignalAllowed(pid: number, list: () => ProcessRow[] = listProcesses): void {
+    if (!underTest()) {
+        return;
+    }
+    const rows = list();
+    if (!rows.some((row) => row.pid === pid)) {
+        throw Object.assign(new Error(`pid ${String(pid)} is not listed`), { code: 'ESRCH' });
+    }
+    if (!descendsFrom(rows, pid, process.pid)) {
+        throw new HarnessError(
+            `Signalling pid ${String(pid)}, which this test did not start, is refused under Vitest; inject a test double.`
+        );
+    }
+}
+
 const DEFAULT_DEPENDENCIES: TreeDependencies = {
     list: listProcesses,
     signal: (pid, group) => {
+        assertSignalAllowed(pid);
         process.kill(group ? -pid : pid, 'SIGKILL');
     },
     // The trip and emergency paths are synchronous, so the wait blocks instead of yielding.
