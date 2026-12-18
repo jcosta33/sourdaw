@@ -109,6 +109,10 @@ describe('a relative percent level request', () => {
         ["lower Vocals so it's 5% quieter", 'track-vocals', 0.05, '5%'],
         ['lower Vocals to about 5% quieter', 'track-vocals', 0.05, '5%'],
         ['lower Vocals to 5% quieter', 'track-vocals', 0.05, '5%'],
+        ['lower the Vocals fader 5%', 'track-vocals', 0.05, '5%'],
+        ['turn down Vocals 5%', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals another 5%', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals by a good 5%', 'track-vocals', 0.05, '5%'],
     ])('refuses "%s" grounded as the absolute level the figure names', (prompt, trackId, gain, raw) => {
         const result = bridge(setTrackGain(trackId, gain), prompt);
 
@@ -205,6 +209,13 @@ describe('an absolute percent level request', () => {
         ['raise Pad to a full 100%', 'track-pad', 1],
         ['set Vocals volume to 60% more or less', 'track-vocals', 0.6],
         ['set Vocals volume to 60%, more or less', 'track-vocals', 0.6],
+        ['lower Vocals to a solid 60%', 'track-vocals', 0.6],
+        ['lower Vocals to somewhere near 60%', 'track-vocals', 0.6],
+        ['lower Vocals until it reads 60%', 'track-vocals', 0.6],
+        ['lower Vocals so it would be 60%', 'track-vocals', 0.6],
+        ['lower Vocals making it 60%', 'track-vocals', 0.6],
+        ['lower Vocals to 60% (currently 80%)', 'track-vocals', 0.6],
+        ['lower Vocals to 60% for the last 50% of the song', 'track-vocals', 0.6],
     ])('grounds "%s" as the level it lands at across a hedge (%s)', (prompt, trackId, gain) => {
         const result = bridge(setTrackGain(trackId, gain), prompt);
 
