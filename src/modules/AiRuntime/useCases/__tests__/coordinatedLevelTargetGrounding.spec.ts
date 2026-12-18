@@ -1264,6 +1264,41 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 ]);
             });
 
+            // A figure clause after another action is accounted for only when a call of that action in the batch
+            // targets a track the clause names whole ("Keys 20% right" beside a pan on Keys). A figure clause that
+            // no such call owns states a level of its own, so it withdraws the list even beside a figure-bearing pan.
+            it.each([
+                'set the volume to 75% on Vocals, 60% on Drums, pan Bass 30% left, 50% volume on the guitars',
+                'set the volume to 75% on Vocals, 60% on Drums, pan Bass 30% left, -3 dB on Keys',
+                'set the volume to 75% on Vocals, 60% on Drums, pan Bass 30% left, 50% on Keys',
+                'set the volume to 75% on Vocals, 60% on Drums, mute Keys, pan Bass 30% left, 50% on the guitars',
+                'set the volume to 75% on Vocals, 60% on Drums, pan Bass 30% left, looks good, 50% on the guitars',
+            ])('refuses the list beside a figure clause no other call owns in "%s"', (prompt) => {
+                const result = bridge(
+                    [
+                        gainCall(vocals.id, { gain: 0.75 }),
+                        gainCall(drums.id, { gain: 0.6 }),
+                        { name: 'setTrackPan', arguments: { trackId: bass.id, pan: -30 } },
+                    ],
+                    prompt
+                );
+
+                expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+            });
+
+            it('refuses the list beside a figure clause after a tempo call, which targets no track', () => {
+                const result = bridge(
+                    [
+                        gainCall(vocals.id, { gain: 0.75 }),
+                        gainCall(drums.id, { gain: 0.6 }),
+                        { name: 'setTempo', arguments: { bpm: 120 } },
+                    ],
+                    'set the volume to 75% on Vocals, 60% on Drums, set tempo to 120, 50% on Bass'
+                );
+
+                expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+            });
+
             it('keeps the list when a clause after a mute clause is unread courtesy', () => {
                 const result = bridge(
                     [

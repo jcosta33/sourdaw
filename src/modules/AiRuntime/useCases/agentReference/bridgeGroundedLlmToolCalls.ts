@@ -89,6 +89,7 @@ import { bridgeSharedVocalFxBusesPlan } from './bridgeSharedVocalFxBusesPlan';
 import { buildCompiledNumericPromptScope } from './buildCompiledNumericPromptScope';
 import { clipProtectionReading } from './clipProtectionReading';
 import { collectBatchWrittenValueTargets } from './collectBatchWrittenValueTargets';
+import { collectOtherActionTrackIds } from './collectOtherActionTrackIds';
 import {
     getSpentCreationBudgetReason,
     SPENT_CREATION_BUDGET_INFIX,
@@ -261,6 +262,8 @@ type GroundToolCallInput = {
     declaredBatchLocalCreationBindings: ReadonlyMap<string, BatchLocalCreationBinding>;
     declaredBindingsByCallIndex: ReadonlyMap<number, BatchLocalCreationBinding>;
     index: number;
+    /** Tracks that calls of other actions in the batch target. */
+    otherActionTrackIds: ReadonlySet<string>;
     prompt: string;
     plannedActionNames: readonly string[];
     sameActionAssertedArguments: readonly Readonly<Record<string, unknown>>[];
@@ -365,6 +368,8 @@ type ResolveActionPromptScopeInput = {
     compilerSameActionCalls?: boolean;
     compilerSetArguments?: readonly Readonly<Record<string, unknown>>[];
     context: ProjectContext;
+    /** Tracks that calls of other actions in the batch target. */
+    otherActionTrackIds?: ReadonlySet<string>;
     prompt: string;
     plannedActionNames: readonly string[];
     ranges: string[];
@@ -1686,6 +1691,7 @@ function resolveActionPromptScope({
     compilerSameActionCalls = false,
     compilerSetArguments = [],
     context,
+    otherActionTrackIds = new Set<string>(),
     prompt,
     plannedActionNames,
     ranges,
@@ -1763,7 +1769,6 @@ function resolveActionPromptScope({
     const matchingScopes: PromptClauseScope[] = [];
     let takesContinuation = false;
     let skippedSincePreviousScope = false;
-    let latestOtherActionClause: PromptClause | undefined;
     for (const [clauseIndex, clause] of clauses.entries()) {
         const continuesScope = takesContinuation;
         takesContinuation = false;
@@ -1831,8 +1836,6 @@ function resolveActionPromptScope({
                     referencedKindNoun: intent.referenceKindNoun,
                 });
                 takesContinuation = decibelLevelForms.length > 0;
-            } else {
-                latestOtherActionClause = clause;
             }
             continue;
         }
@@ -1866,7 +1869,12 @@ function resolveActionPromptScope({
             continue;
         }
         popQualifiedLevelScope(matchingScopes, { actionName, catalog, clause, context, continuesScope, ranges });
-        popScopeBeforeUnreadClause(matchingScopes, { clause, continuesScope, latestOtherActionClause });
+        popScopeBeforeUnreadClause(matchingScopes, {
+            clause,
+            continuesScope,
+            otherActionTrackIds,
+            tracks: context.tracks,
+        });
         const directionalIntentPhrase =
             groundingRules.directionalIntent &&
             isExplicitDirectionalCommandClause(clause.text, groundingRules.directionalIntent, controlTargetReferences)
@@ -4725,6 +4733,7 @@ function groundToolCall({
     declaredBatchLocalCreationBindings,
     declaredBindingsByCallIndex,
     index,
+    otherActionTrackIds,
     prompt,
     plannedActionNames,
     resolvedTargetOverrides,
@@ -4804,6 +4813,7 @@ function groundToolCall({
         compilerSameActionCalls,
         compilerSetArguments,
         context,
+        otherActionTrackIds,
         prompt,
         plannedActionNames,
         ranges,
@@ -8347,6 +8357,7 @@ function bridgeUnrefinedLlmToolCalls(
                 declaredBatchLocalCreationBindings: collectedBindings.bindingsByName,
                 declaredBindingsByCallIndex: collectedBindings.bindingsByCallIndex,
                 index,
+                otherActionTrackIds: collectOtherActionTrackIds(effectiveCalls, call.name),
                 prompt,
                 plannedActionNames: effectiveCalls.map((candidate) => candidate.name),
                 sameActionAssertedArguments: sameActionCalls.map((candidate) => candidate.arguments),
