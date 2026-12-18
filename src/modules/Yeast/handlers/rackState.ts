@@ -140,7 +140,15 @@ export function resolveNoopProcessorRack(
     payload: ProcessorAddress,
     context: HandlerNoopContext | undefined
 ): AddressedRack | null {
-    return context === undefined ? resolveRecordedProcessorRack(payload) : resolveProcessorRack(payload, context);
+    if (context === undefined) {
+        return resolveRecordedProcessorRack(payload);
+    }
+    if (payload.deviceId === undefined && !replaysRecordedHistory(context)) {
+        // A fresh device-less request targets the active rack whether or not it still holds the processor,
+        // so a remove of a processor already gone is a no-op there, as it is for a named device.
+        return readActiveProjectRack();
+    }
+    return resolveProcessorRack(payload, context);
 }
 
 /** A remove's restore leg, or an add replayed by undo or redo, rather than a fresh add. */

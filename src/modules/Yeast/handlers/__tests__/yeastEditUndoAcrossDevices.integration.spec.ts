@@ -39,6 +39,7 @@ import {
 } from '../../stores/yeastStore';
 import { commitYeastDeviceRack } from '../../useCases/commitYeastDeviceRack';
 import { handleAddYeastProcessor } from '../addYeastProcessor';
+import { handleRemoveYeastProcessor } from '../removeYeastProcessor';
 import { handleSetYeastArpPattern } from '../setYeastArpPattern';
 import { handleSetYeastProcessorBypass } from '../setYeastProcessorBypass';
 import { handleSetYeastProcessorParam } from '../setYeastProcessorParam';
@@ -975,6 +976,27 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(yeastSlotSnapshot()).toEqual(slotBefore);
         expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
         expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
+        expect(undoHistoryStore.value).toEqual(history);
+    });
+
+    it('skips a fresh remove naming no device of a processor the active project rack no longer holds', async () => {
+        await seedRackBThenActivateA();
+        flushAutomergeStorageWrites();
+        const removal = {
+            type: 'removeYeastProcessor' as const,
+            payload: { processorId: PROCESSOR_ID, expectedProcessor: processorOnB(PROCESSOR_ID), expectedIndex: 0 },
+        };
+        const slotBefore = yeastSlotSnapshot();
+        const history = structuredClone(undoHistoryStore.value);
+
+        // Rack A is active and empty, so a fresh dispatch finds the processor already gone.
+        expect(handleRemoveYeastProcessor.isNoop?.(removal, {})).toBe(true);
+        // Without a context nothing says the dispatch is fresh, so the strict rule refuses rather than skips.
+        expect(handleRemoveYeastProcessor.isNoop?.(removal)).toBe(false);
+        await executeAppAction(removal);
+        flushAutomergeStorageWrites();
+
+        expect(yeastSlotSnapshot()).toEqual(slotBefore);
         expect(undoHistoryStore.value).toEqual(history);
     });
 
