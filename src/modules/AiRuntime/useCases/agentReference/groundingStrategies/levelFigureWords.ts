@@ -83,11 +83,79 @@ export const LEVEL_LANDING_WORDS: ReadonlySet<string> = new Set([
     'shows',
     'measures',
     'currently',
-    'now',
     'set',
     'make',
     'put',
     'keep',
+]);
+
+/**
+ * Inflected change verbs and change nouns that govern a later percent figure as single words:
+ * "volume lowered 5%", "should be dropped 5%", "a reduction of 5%". Only the percent reader
+ * reads this table, because the base verbs the shared scope phrases list already state a change
+ * and the decibel and refinement readers must keep their own closed vocabularies.
+ */
+export const PERCENT_CHANGE_WORDS: ReadonlySet<string> = new Set([
+    // Quieter.
+    'lowered',
+    'lowering',
+    'lowers',
+    'dropped',
+    'dropping',
+    'drops',
+    'reduced',
+    'reducing',
+    'reduces',
+    'reduction',
+    'decrease',
+    'decreased',
+    'decreasing',
+    'decreases',
+    'cuts',
+    'cutting',
+    'attenuated',
+    'attenuating',
+    'attenuates',
+    'attenuation',
+    'dipped',
+    'dipping',
+    'dips',
+    'ducked',
+    'ducking',
+    'ducks',
+    // Louder.
+    'raised',
+    'raising',
+    'raises',
+    'boosted',
+    'boosting',
+    'boosts',
+    'increase',
+    'increased',
+    'increasing',
+    'increases',
+    'lifted',
+    'lifting',
+    'lifts',
+]);
+
+/**
+ * Words that state a change when they directly follow a percent unit: "5% down", "10% extra
+ * level". Only the percent reader reads this table, beside the quieter and louder suffixes.
+ */
+export const PERCENT_CHANGE_SUFFIXES: ReadonlySet<string> = new Set([
+    'down',
+    'up',
+    'extra',
+    'additional',
+    'increase',
+    'decrease',
+    'reduction',
+    'boost',
+    'cut',
+    'drop',
+    'lift',
+    'dip',
 ]);
 
 /**

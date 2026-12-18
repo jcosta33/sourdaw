@@ -4,6 +4,8 @@ import {
     LOUDER_RANGE_VERBS,
     LOUDER_SCOPE_PHRASES,
     LOUDER_SUFFIXES,
+    PERCENT_CHANGE_SUFFIXES,
+    PERCENT_CHANGE_WORDS,
     QUALIFIED_CHANGE_PHRASES,
     QUIETER_RANGE_VERBS,
     QUIETER_SCOPE_PHRASES,
@@ -52,7 +54,11 @@ const FOLLOWING_WORD_PATTERN = /^\s+([\p{L}]+)/u;
 /** "60% more or less" is an idiom for "about 60%", not a comparative. */
 const MORE_OR_LESS_PATTERN = /^\s+or\s+(?:less|more)\b/iu;
 
-const COMPARATIVE_SUFFIXES: ReadonlySet<string> = new Set([...QUIETER_SUFFIXES, ...LOUDER_SUFFIXES]);
+const CHANGE_SUFFIXES: ReadonlySet<string> = new Set([
+    ...QUIETER_SUFFIXES,
+    ...LOUDER_SUFFIXES,
+    ...PERCENT_CHANGE_SUFFIXES,
+]);
 
 /** Words that sign the figure that follows them: "minus 5%" lowers by 5. */
 const SIGN_WORDS: ReadonlySet<string> = new Set(['minus', 'plus']);
@@ -79,14 +85,14 @@ function endsWithWords(words: readonly string[], phrase: readonly string[]): boo
 }
 
 /**
- * Whether a quieter or louder word follows the unit directly ("5% quieter"). That states a
- * change whatever precedes the figure.
+ * Whether a quieter, louder or direction word follows the unit directly ("5% quieter", "5% down",
+ * "10% extra level"). That states a change whatever precedes the figure.
  */
-function isFollowedByComparative(maskedScope: string, unitEnd: number): boolean {
+function isFollowedByChangeWord(maskedScope: string, unitEnd: number): boolean {
     const rest = maskedScope.slice(unitEnd);
     const match = FOLLOWING_WORD_PATTERN.exec(rest);
     const word = match?.[1]?.toLowerCase() ?? '';
-    if (!COMPARATIVE_SUFFIXES.has(word)) {
+    if (!CHANGE_SUFFIXES.has(word)) {
         return false;
     }
     const afterWord = rest.slice((match?.[0] ?? '').length);
@@ -99,13 +105,17 @@ function readWordsBefore(maskedScope: string, number: PromptNumber): string[] {
     return normalizePromptText(preceding).split(' ');
 }
 
-/** Whether the words up to and including `end` close on a governing phrase. */
+/**
+ * Whether the words up to and including `end` close on a governing phrase: a connector, a sign
+ * word, an inflected change word, or a scope verb or qualified phrase.
+ */
 function endsOnGoverningPhrase(words: readonly string[], end: number): boolean {
     const upToWord = words.slice(0, end + 1);
     const word = words[end] ?? '';
     return (
         RELATIVE_CONNECTORS.has(word) ||
         SIGN_WORDS.has(word) ||
+        PERCENT_CHANGE_WORDS.has(word) ||
         SCOPE_VERB_SEQUENCES.some((sequence) => endsWithWords(upToWord, sequence)) ||
         QUALIFIED_CHANGE_SEQUENCES.some((sequence) => endsWithWords(upToWord, sequence))
     );
@@ -135,7 +145,7 @@ function isGovernedByChangeWord(maskedScope: string, number: PromptNumber): bool
 
 function statesChange(maskedScope: string, number: PromptNumber, unitEnd: number): boolean {
     return (
-        isFollowedByComparative(maskedScope, unitEnd) ||
+        isFollowedByChangeWord(maskedScope, unitEnd) ||
         number.raw.startsWith('+') ||
         isGovernedByChangeWord(maskedScope, number)
     );
@@ -145,12 +155,13 @@ function statesChange(maskedScope: string, number: PromptNumber, unitEnd: number
  * The first percent figure the scope states as a change, or `null` when it states none.
  *
  * Once a change word governs a figure, refusal is the default, because a wrong edit is worse than
- * a refusal: walking back from the figure, a scope verb, a relative connector ("by", "down",
- * "up") or "minus"/"plus" governs it across any hedge, article, name or punctuation, until a
- * landing word ("to", "at", "so", "until", "currently" ...) ends the governance. A quieter or
- * louder word right after the unit, or a leading `+`, states a change on its own. Wording with
- * no change word grounds as before, and a pan figure sharing the scope is not a level and never
- * counts.
+ * a refusal: walking back from the figure, a scope verb, an inflected change word ("lowered",
+ * "dropped", "reduction"), a relative connector ("by", "down", "up") or "minus"/"plus" governs it
+ * across any hedge, article, name or punctuation, until a landing word ("to", "at", "so",
+ * "until", "currently" ...) ends the governance. A quieter, louder or direction word right after
+ * the unit ("5% quieter", "5% down", "10% extra"), or a leading `+`, states a change on its own.
+ * Wording with no change word grounds as before, and a pan figure sharing the scope is not a
+ * level and never counts.
  */
 export function findRelativePercentFigure(maskedScope: string): PromptNumber | null {
     for (const number of findPromptNumbers(maskedScope)) {

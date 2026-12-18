@@ -118,6 +118,14 @@ describe('a relative percent level request', () => {
         ['lower Vocals by 5 pct', 'track-vocals', 0.05, '5'],
         ['Vocals volume minus 5%', 'track-vocals', 0.05, '5%'],
         ['lower Vocals by up to 5%', 'track-vocals', 0.05, '5%'],
+        ['Vocals volume lowered 5%', 'track-vocals', 0.05, '5%'],
+        ['Vocals volume should be lowered 5%', 'track-vocals', 0.05, '5%'],
+        ['Vocals volume should be dropped 5%', 'track-vocals', 0.05, '5%'],
+        ['Vocals volume decrease of 5%', 'track-vocals', 0.05, '5%'],
+        ['Vocals volume reduction of 5%', 'track-vocals', 0.05, '5%'],
+        ['set Vocals volume 5% down', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals so that it is 5% down', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals now 5%', 'track-vocals', 0.05, '5%'],
     ])('refuses "%s" grounded as the absolute level the figure names', (prompt, trackId, gain, raw) => {
         const result = bridge(setTrackGain(trackId, gain), prompt);
 
@@ -160,6 +168,26 @@ describe('a relative percent level request', () => {
 
         expect(result.actions).toEqual([]);
         expect(result.rejections).toEqual([{ index: 0, name: 'addSend', reason: refusalReason('level', '10%') }]);
+    });
+
+    it.each([['send Vocals to Reverb so the level drops 10%'], ['send Vocals to Reverb with 10% extra level']])(
+        'refuses a send level stated as "%s"',
+        (prompt) => {
+            const result = bridge(
+                [{ name: 'addSend', arguments: { trackId: 'track-vocals', busId: 'bus-reverb', level: 0.1 } }],
+                prompt
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([{ index: 0, name: 'addSend', reason: refusalReason('level', '10%') }]);
+        }
+    );
+
+    it('refuses a master gain stated as a percent change', () => {
+        const result = bridge([{ name: 'setMasterGain', arguments: { gain: 0.05 } }], 'set master volume 5% down');
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'setMasterGain', reason: refusalReason('gain', '5%') }]);
     });
 });
 
@@ -213,6 +241,8 @@ describe('an absolute percent level request', () => {
         ['turn Vocals down to 60%', 0.6],
         ['lower Vocals from 80% to 60%', 0.6],
         ['set the gain at 60% on Vocals', 0.6],
+        ['set Vocals volume to 60% now', 0.6],
+        ['lower Vocals now to 60%', 0.6],
     ])('grounds "%s" as the level it names (%s)', (prompt, gain) => {
         const result = bridge(setTrackGain('track-vocals', gain), prompt);
 
