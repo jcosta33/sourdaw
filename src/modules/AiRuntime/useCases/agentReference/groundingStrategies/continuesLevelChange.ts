@@ -99,8 +99,24 @@ function statesAbsolutePercentLevel(scope: ActionPromptScope, percent: string, c
         const end = head.masked.trimEnd().length;
         return isWholeTrack(spans, end - reference.length, end);
     }
-    return [...head.masked.matchAll(new RegExp(`${PROJECT_REFERENCE_MASK_GLYPH}+`, 'gu'))].some((run) =>
-        isWholeTrack(spans, run.index, run.index + run[0].length)
+    return namesTrackBeforeFigure(head.masked, percent, figure.index, spans);
+}
+
+/**
+ * Whether a track-first head ends at its figure with a track named whole before it. A word after the
+ * figure ("of Drums", "like Drums") makes the figure relative to another track.
+ */
+function namesTrackBeforeFigure(
+    masked: string,
+    percent: string,
+    figureIndex: number,
+    spans: readonly { start: number; end: number }[]
+): boolean {
+    if (!new RegExp(String.raw`${percent}\s*$`, 'u').test(masked)) {
+        return false;
+    }
+    return [...masked.matchAll(new RegExp(`${PROJECT_REFERENCE_MASK_GLYPH}+`, 'gu'))].some(
+        (run) => run.index + run[0].length <= figureIndex && isWholeTrack(spans, run.index, run.index + run[0].length)
     );
 }
 

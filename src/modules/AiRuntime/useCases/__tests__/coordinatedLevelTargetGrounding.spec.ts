@@ -822,6 +822,21 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
             });
 
+            // A track-first head ends at its figure: a word after it ("of Drums", "like Drums") makes the figure
+            // relative to another track, so it is no level another track can share.
+            it.each([
+                'set Vocals volume to 75% of Drums, Drums to 60%',
+                'set Vocals volume to 75% like Drums, Drums to 60%',
+                'set Vocals volume to 75% relative to Drums, Drums to 60%',
+                'set Vocals volume to 75% matching Drums, Drums to 60%',
+                'set Vocals volume to 75% of Drums, then Drums to 60%',
+            ])('refuses a continuation after the track-first head that goes on past its figure "%s"', (prompt) => {
+                const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })], prompt);
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+            });
+
             it('refuses a continuation after the relative head "turn Vocals up to 75%"', () => {
                 const result = bridge(
                     [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
