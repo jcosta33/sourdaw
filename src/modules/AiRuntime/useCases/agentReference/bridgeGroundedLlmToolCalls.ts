@@ -146,6 +146,7 @@ import { getCallOrderingRejection } from './groundingStrategies/getCallOrderingR
 import { getCancellationCues } from './groundingStrategies/getCancellationCues';
 import { getGlueClipPairTargetPattern } from './groundingStrategies/getGlueClipPairTargetPattern';
 import { getIntentPhraseIndex } from './groundingStrategies/getIntentPhraseIndex';
+import { getLabeledSectionName } from './groundingStrategies/getLabeledSectionName';
 import { getPoliteCommandPrefixLength } from './groundingStrategies/getPoliteCommandPrefixLength';
 import { getPromptClauses } from './groundingStrategies/getPromptClauses';
 import { getReferencedCancellationAction } from './groundingStrategies/getReferencedCancellationAction';
@@ -156,6 +157,7 @@ import { getSendLaneBusId } from './groundingStrategies/getSendLaneBusId';
 import { getTargetPromptScope } from './groundingStrategies/getTargetPromptScope';
 import { getValueMismatchReason } from './groundingStrategies/getValueMismatchReason';
 import { hasTrailingIntentCancellation } from './groundingStrategies/hasTrailingIntentCancellation';
+import { isCutOfLongerSectionName } from './groundingStrategies/isCutOfLongerSectionName';
 import { isDirectGlueClipPairScope } from './groundingStrategies/isDirectGlueClipPairScope';
 import { isExplicitClipLoopLengthPrompt } from './groundingStrategies/isExplicitClipLoopLengthPrompt';
 import { isLevelContinuationClause } from './groundingStrategies/isLevelContinuationClause';
@@ -3223,11 +3225,6 @@ function parseExplicitSectionName(value: string): string | null {
 /** Where a stated reason opens after a rename's section name, so the reason is never read as part of it. */
 const RENAME_RATIONALE_BOUNDARY_PATTERN = /\s+(?=(?:because|since|so|for|which|when|where)\b)/iu;
 
-/** The text after a leading "named" or "called" label in a section name slot, or null without one. */
-function getLabeledSectionName(slot: string): string | null {
-    return /^(?:named|called)\s+(.+)$/iu.exec(slot)?.[1] ?? null;
-}
-
 function getSectionNameFromPrompt(promptText: string): string | null {
     const slot = getSectionNameSlot(promptText);
     if (slot === null) {
@@ -4156,12 +4153,6 @@ function getRangeStatementText(
     );
     const end = nextOther > 0 ? clauses[nextOther - 1]!.end : prompt.length;
     return prompt.slice(scopeStart, end);
-}
-
-/** Whether a section's full name begins with the label read to the clause end and goes on past it ("Build" beside "Build and Solo"). */
-function isCutOfLongerSectionName(slotText: string, sections: readonly { name: string }[]): boolean {
-    const label = normalizePromptText(getLabeledSectionName(slotText) ?? slotText);
-    return sections.some((section) => normalizePromptText(section.name).startsWith(`${label} `));
 }
 
 /**
