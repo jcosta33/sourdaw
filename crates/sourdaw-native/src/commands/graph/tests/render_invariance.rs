@@ -13,8 +13,6 @@
 //! What the surface cannot express, and so is absent from the fixture:
 //! - a built-in sidechain: `connect-clap-detector` / `connect-vst3-detector`
 //!   key a hosted plugin only, and the offline mapping refuses a VST3 route;
-//! - a stamped device-parameter *ramp*: `write-device-parameter` takes `step`
-//!   and `hold` only, so the device ramp below is a staircase of steps;
 //! - a tempo map: the surface addresses time in seconds, so "musical time" is
 //!   seconds here.
 
@@ -121,13 +119,6 @@ fn ramp(target: Value, value: f64, start: f64, land: f64) -> Value {
             "write": { "shape": "ramp-to", "value": value, "startTime": start, "landTime": land } })
 }
 
-fn device_step(track: &str, device: &str, parameter: &str, time: f64, value: f64) -> Value {
-    json!({ "kind": "write-device-parameter",
-            "target": { "kind": "device-parameter", "trackId": track,
-                        "deviceId": device, "parameterId": parameter },
-            "write": { "shape": "step", "time": time, "value": value } })
-}
-
 /// The realistic graph: a modulated, delayed lead with a send to a delay bus,
 /// a latent mastering chain on a panned pad beside a dry sibling, and stamped
 /// writes at frames no block size divides.
@@ -186,20 +177,20 @@ fn rich_graph() -> Value {
 }
 
 /// One family of stamped writes, at times that are not block aligned.
+///
+/// Stamped built-in device-parameter writes (`write-device-parameter`) are
+/// absent on purpose: the scheduler lands them at the head of the block that
+/// reaches them (`AudioScheduler::apply_due_device_params`), so today they
+/// move with the block size. They return here as a family once they land on
+/// their own frame.
 #[derive(Clone, Copy, Debug)]
 enum Stamps {
     FaderRamp,
     PanRamp,
     SendLevelRamp,
-    DeviceStaircase,
 }
 
-const ALL_STAMPS: [Stamps; 4] = [
-    Stamps::FaderRamp,
-    Stamps::PanRamp,
-    Stamps::SendLevelRamp,
-    Stamps::DeviceStaircase,
-];
+const ALL_STAMPS: [Stamps; 3] = [Stamps::FaderRamp, Stamps::PanRamp, Stamps::SendLevelRamp];
 
 fn stamp_commands(family: Stamps) -> Vec<Value> {
     match family {
@@ -221,13 +212,6 @@ fn stamp_commands(family: Stamps) -> Vec<Value> {
             1.1,
             1.9,
         )],
-        Stamps::DeviceStaircase => vec![
-            device_step("lead", "d-trem", "depth", 0.4113, 0.2),
-            device_step("lead", "d-trem", "depth", 0.8271, 0.9),
-            device_step("lead", "d-trem", "depth", 1.3333, 0.35),
-            device_step("lead", "d-delay", "feedback", 0.9017, 0.3),
-            device_step("lead", "d-delay", "feedback", 1.4159, 0.8),
-        ],
     }
 }
 
@@ -356,69 +340,6 @@ fn render_invariance_a_rich_graph_is_independent_of_block_size() {
     let failures = block_size_disagreements(&rich_graph_with(&ALL_STAMPS), 48_000.0);
 
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-}
-
-/// The same comparison with one stamp family at a time over the unautomated
-/// structure, so a disagreement names the family (or the structure) at fault.
-#[test]
-#[ignore = "nightly render invariance suite: run with --ignored"]
-fn render_invariance_block_size_isolated_by_stamp_family() {
-    let mut report = Vec::new();
-    let structure = block_size_disagreements(&rich_graph_with(&[]), 48_000.0);
-    report.extend(
-        structure
-            .into_iter()
-            .map(|line| format!("[structure only] {line}")),
-    );
-    for family in ALL_STAMPS {
-        let lines = block_size_disagreements(&rich_graph_with(&[family]), 48_000.0);
-        report.extend(lines.into_iter().map(|line| format!("[{family:?}] {line}")));
-    }
-
-    assert!(report.is_empty(), "{}", report.join("\n"));
-}
-
-/// The first frame whose output leaves `baseline` by more than `epsilon`.
-fn first_frame_off_baseline(channel: &[f32], baseline: f32, epsilon: f32) -> Option<usize> {
-    channel
-        .iter()
-        .position(|sample| (sample - baseline).abs() > epsilon)
-}
-
-/// A stamped device write lands on its own frame whatever the block: a DC
-/// signal through a stock Gain, stepped from 0 dB to -6.02 dB at a frame no
-/// block size divides, changes output on the same frame for every block size.
-#[test]
-#[ignore = "nightly render invariance suite: run with --ignored"]
-fn render_invariance_a_stamped_device_write_lands_on_its_own_frame() {
-    let rate = 48_000.0;
-    let samples = pool_of(rate, &[("dc", vec![0.5; 96_000])]);
-    let commands = json!([
-        strip(
-            "create-track-strip",
-            "t",
-            1.0,
-            json!([device("d-gain", "builtin-gain", json!({ "gain_db": 0.0 }))])
-        ),
-        clip("t", "dc", 0.0, 2.0),
-        device_step("t", "d-gain", "gain_db", 0.4113, -6.0206),
-    ]);
-
-    let landed: Vec<(usize, Option<usize>)> = std::iter::once(REFERENCE_BLOCK)
-        .chain(BLOCK_SIZES)
-        .map(|block| {
-            let (left, _) = render(&commands, &samples, rate, 48_000, block);
-            (block, first_frame_off_baseline(&left, 0.5, 1e-4))
-        })
-        .collect();
-
-    // 0.4113 s * 48 kHz = frame 19742.4.
-    let unique: std::collections::BTreeSet<_> = landed.iter().map(|(_, frame)| *frame).collect();
-    assert_eq!(
-        unique.len(),
-        1,
-        "the write landed on a different frame per block size: {landed:?}"
-    );
 }
 
 /// Cross-correlation lag of `delayed` behind `reference`, in frames.

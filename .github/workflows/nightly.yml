@@ -440,7 +440,7 @@ jobs:
         run: cargo test --package sourdaw-native --features napi-addon
 
       # Nightly only: the render-invariance suite renders a rich graph several
-      # seconds long at a dozen block sizes and three sample rates, which would
+      # seconds long at many block sizes and several sample rates, which would
       # spend pull-request CI budget for evidence that only drifts slowly. Its
       # cases are `#[ignore]`d, so no other leg runs them.
       - name: Native render invariance
