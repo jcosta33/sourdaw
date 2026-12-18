@@ -5,6 +5,7 @@ import { hasChordVocabulary } from './hasChordVocabulary';
 import { hasMaskedQuotation } from './hasMaskedQuotation';
 import { hasUnreadSymbol } from './hasUnreadSymbol';
 import { isOwnedByOtherCommand } from './isOwnedByOtherCommand';
+import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { splitChordSegments } from './splitChordSegments';
 
 export type Span = { start: number; end: number };
@@ -80,7 +81,8 @@ function isOwnedSegment(segment: string, plannedActionNames: readonly string[]):
         return false;
     }
     if (words.every((word) => POLITE_WORDS.has(word)) || isClosingCourtesy(words)) {
-        return !hasMaskedQuotation(segment);
+        // A masked project name here may be a chord root the masking hid ("Also G"), so it never counts as filler.
+        return !hasMaskedQuotation(segment) && !segment.includes(PROJECT_REFERENCE_MASK_GLYPH);
     }
     return isOwnedByOtherCommand(segment, plannedActionNames);
 }

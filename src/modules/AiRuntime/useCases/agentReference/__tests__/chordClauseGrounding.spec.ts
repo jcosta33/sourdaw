@@ -1790,3 +1790,89 @@ describe('round 12: a repeated root or quality, a loose position word and a corr
         );
     });
 });
+
+describe('round 13: a project name that looks like a chord is read as a reference only in a name slot', () => {
+    const named = (id: string, name: string) => ({ ...lead, id: `track-${id}`, name });
+    const OMITTED = 'The request asks for chords the plan does not add';
+    const setTempo = { name: 'setTempo', arguments: { bpm: 100 } };
+    const muteTrack = (id: string) => ({ name: 'muteTrack', arguments: { trackId: `track-${id}`, muted: true } });
+
+    function contextOf(...names: string[]): ProjectContext {
+        return { ...fourFour, tracks: names.map((name) => named(name.toLowerCase(), name)) };
+    }
+
+    function groundBatch(toolCalls: readonly PlannedCall[], prompt: string, context: ProjectContext) {
+        return groundCompiledCommandBatch({
+            toolCalls,
+            context,
+            prompt,
+            projectRevision: undefined,
+            workflowCapabilityId: undefined,
+            compilerEvidence: undefined,
+            selectedCompilations: [],
+            transformCommands: [],
+            transformTargetIds: [],
+            creativeAuthority: undefined,
+            providerProposal: null,
+        });
+    }
+
+    it.each([
+        { prompt: 'Add a C major chord at beat 4. Also G.', track: 'G' },
+        { prompt: 'Add a C major chord at beat 4. Then Am.', track: 'Am' },
+    ])('R13-1 refuses a chord when a track named $track stands alone after it: $prompt', ({ prompt, track }) => {
+        const result = ground([call({ beat: 4, root: 0, quality: 'major' })], prompt, contextOf('Lead', track));
+
+        expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
+        expect(result.rejections.map((rejection) => rejection.reason)).toContain(OUTSIDE);
+    });
+
+    it('R13-2 refuses a chord when a project name follows the mute target outside a name slot', () => {
+        const result = ground(
+            [call({ beat: 0, root: 0, quality: 'major' }), muteTrack('drums')],
+            'Add a C major chord at beat 0 and mute Drums D at bar 3',
+            contextOf('Lead', 'Drums', 'D')
+        );
+
+        expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
+    });
+
+    it('R13-3 rejects the batch for the chords a track named Chords hides from the masked prompt', () => {
+        const result = groundBatch(
+            [setTempo],
+            'Write chords at bar 3 and set the tempo to 100',
+            contextOf('Lead', 'Chords')
+        );
+
+        expect(result).toMatchObject({ status: 'rejected' });
+        expect(JSON.stringify(result)).toContain(OMITTED);
+    });
+
+    it.each([
+        'Set the tempo to 100 and add G at bar two',
+        'Set the tempo to 100 and add G on beat one',
+        'Set the tempo to 100 and add C at the start',
+    ])('R13-4 rejects the batch for the chord a spelled position omits: %s', (prompt) => {
+        const result = groundBatch([setTempo], prompt, contextOf('Lead'));
+
+        expect(result).toMatchObject({ status: 'rejected' });
+        expect(JSON.stringify(result)).toContain(OMITTED);
+    });
+
+    it('control: "Mute the Chords track" grounds the mute alone as on main', () => {
+        const result = groundBatch([muteTrack('chords')], 'Mute the Chords track', contextOf('Lead', 'Chords'));
+
+        expect(result).toMatchObject({ status: 'grounded', actions: [{ type: 'muteTrack' }] });
+    });
+
+    it('control: a chord beside "mute track B" still grounds with tracks A and B', () => {
+        const result = ground(
+            [call({ beat: 0, root: 0, quality: 'major' }), muteTrack('b')],
+            'Add a C major chord at beat 0 and mute track B',
+            contextOf('A', 'B')
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions.map((action) => action.type)).toEqual(['addChordEvent', 'muteTrack']);
+    });
+});

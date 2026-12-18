@@ -8,11 +8,12 @@ import { isNegatedBefore } from './isNegatedBefore';
 import { isOwnedByOtherCommand } from './isOwnedByOtherCommand';
 import { maskChordPrompt } from './maskChordPrompt';
 import { maskMidiTransformPhrases } from './maskMidiTransformPhrases';
+import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { namesChordOutright } from './namesChordOutright';
 import { opensAChordAdd } from './opensAChordAdd';
 import { readChordList } from './readChordList';
 import { splitChordClauses } from './splitChordClauses';
-import { splitChordSegments } from './splitChordSegments';
+import { splitChordSegmentSpans } from './splitChordSegments';
 
 /**
  * Whether a cancellation or a negation right before the segment's verb withdraws the chord it names. A
@@ -49,10 +50,20 @@ export function promptRequestsChords(
         return true;
     }
     const plansAChord = plannedActionNames.includes('addChordEvent');
-    return splitChordSegments(maskMidiTransformPhrases(maskChordPrompt(prompt, context))).some(
-        (segment) =>
-            !isWithdrawn(segment) &&
-            !isOwnedByOtherCommand(segment, plannedActionNames) &&
-            (namesChordOutright(segment) || hasBareRootPosition(segment) || (!plansAChord && opensAChordAdd(segment)))
-    );
+    const masked = maskMidiTransformPhrases(maskChordPrompt(prompt, context));
+    // Masking keeps every character in place, so the masked glyphs can be written back as the prompt's own
+    // characters: a track named "Chords" or "G" hides no chord request from the readers, while quotations
+    // and MIDI transform phrases stay blanked.
+    const unmasked = Array.from(masked, (character, index) =>
+        character === PROJECT_REFERENCE_MASK_GLYPH ? (prompt[index] ?? character) : character
+    ).join('');
+    const isAligned = prompt.length === masked.length;
+    return splitChordSegmentSpans(masked).some((span) => {
+        const segment = span.text;
+        if (isWithdrawn(segment) || isOwnedByOtherCommand(segment, plannedActionNames)) {
+            return false;
+        }
+        const text = isAligned ? unmasked.slice(span.start, span.end) : segment;
+        return namesChordOutright(text) || hasBareRootPosition(text) || (!plansAChord && opensAChordAdd(text));
+    });
 }

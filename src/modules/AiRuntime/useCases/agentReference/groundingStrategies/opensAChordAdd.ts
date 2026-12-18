@@ -1,6 +1,6 @@
 import { CHORD_POSITION_PREPOSITION } from './chordPositionPreposition';
 import { OPENING_REQUEST_VERB } from './chordRequestVerbs';
-import { getChordVocabularyPatterns } from './getChordVocabularyPatterns';
+import { getChordVocabularyPatterns, POSITION_NUMBER } from './getChordVocabularyPatterns';
 
 const LEADING_WORDS = /^(?:(?:and then|then|and|also|now|next|ok|okay|please|can you|could you|would you)\s+)*/iu;
 /**
@@ -10,8 +10,12 @@ const LEADING_WORDS = /^(?:(?:and then|then|and|also|now|next|ok|okay|please|can
  */
 const ROOT_WORD =
     /^(?<article>an?\s+)?(?<letter>[a-g])(?<accidental>[#♯♭])?(?<suffix>(?:maj|min|dim|aug|sus|add|m)\d*)?(?![\p{L}\p{N}#♯♭])/iu;
-const POSITION_RIGHT_AFTER = new RegExp(`^\\s+${CHORD_POSITION_PREPOSITION}\\s+(?:beats?|bars?)\\s+\\d`, 'iu');
-const POSITION_LATER = new RegExp(`\\s${CHORD_POSITION_PREPOSITION}\\s+(?:beats?|bars?)\\s+\\d`, 'iu');
+/** A root directly followed by any point phrase ("at bar two", "on beat 4", "at the start") is placed. */
+const POSITION_RIGHT_AFTER = new RegExp(`^\\s+${CHORD_POSITION_PREPOSITION}\\s+[\\p{L}\\p{N}]`, 'iu');
+const POSITION_LATER = new RegExp(
+    `\\s${CHORD_POSITION_PREPOSITION}\\s+(?:beats?|bars?)\\s+${POSITION_NUMBER}`,
+    'iu'
+);
 const CHORD_WORD_RIGHT_AFTER = /^\s+chords?\b/iu;
 
 /** The letter "a" alone: no article before it, no accidental and no suffix after it. */

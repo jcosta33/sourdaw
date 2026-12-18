@@ -28,12 +28,37 @@ function isChordWord(token: string): boolean {
     return CHORD_SHORTHAND.test(token) || hasChordVocabulary(token);
 }
 
-/** The tokens of the text, lower-cased, in order. A token that mixes letters and digits ("Am7") stays one. */
+/** A quoted project reference: the quotation is the explicit name the command acts on. */
+const QUOTED_REFERENCE = /["“‘'](?:□+|clip□*)(?:\s+(?:□+|clip□*))*["”’']/gu;
+
+/** A masked project reference, as the tokens carry it. */
+const MASKED_TOKEN = /^□/u;
+
+/** Words that stand between a name slot and the name: "mute the Drums". */
+const NAME_ARTICLES: ReadonlySet<string> = new Set(['the', 'a', 'an']);
+
+/**
+ * The tokens of the text, lower-cased, in order. A token that mixes letters and digits ("Am7") stays one,
+ * and a masked project reference is a token of its own, never split away.
+ */
 function readTokens(text: string): string[] {
-    return text
-        .toLowerCase()
-        .split(/[^\p{L}\p{N}%]+/u)
-        .filter((token) => token.length > 0);
+    return (text.toLowerCase().replaceAll(QUOTED_REFERENCE, ' ').match(/□+|[\p{L}\p{N}%]+/gu) ?? []).filter(
+        (token) => token.length > 0
+    );
+}
+
+/**
+ * Whether the masked reference at the position stands in a name slot: right after a kind noun or the last
+ * word of the command's phrase, past articles ("mute the Drums", "marker B"). Elsewhere it may be a chord
+ * root that the masking hid ("mute Drums D"), so it is unread.
+ */
+function isInNameSlot(tokens: readonly string[], position: number, phraseWords: ReadonlySet<string>): boolean {
+    let governorPosition = position - 1;
+    while (governorPosition >= 0 && NAME_ARTICLES.has(tokens[governorPosition] ?? '')) {
+        governorPosition -= 1;
+    }
+    const governor = tokens[governorPosition];
+    return governor !== undefined && (NAMED_KIND_NOUNS.has(governor) || phraseWords.has(governor));
 }
 
 /** The words of the text: its tokens without the figures, which state no word. */
@@ -46,9 +71,12 @@ function readWords(text: string): string[] {
  * ("marker B"), read in the original order before any figure is removed, so a figure between the noun and a
  * word ("track 3 chord") never lets that word pass as a name. A word of the chord vocabulary is never a name.
  */
-function withoutNameWords(tokens: readonly string[]): string[] {
+function withoutNameWords(tokens: readonly string[], phraseWords: ReadonlySet<string>): string[] {
     return tokens
         .filter((token, position) => {
+            if (MASKED_TOKEN.test(token)) {
+                return !isInNameSlot(tokens, position, phraseWords);
+            }
             const governor = tokens[position - 1];
             const isName =
                 governor !== undefined &&
@@ -79,7 +107,7 @@ function hasOnlyOwnedWords({ text, phrase, index }: PlannedCommandOpening): bool
         return false;
     }
     const phraseWords = new Set(readWords(phrase));
-    const words = withoutNameWords(readTokens(withoutNames(text.slice(index))));
+    const words = withoutNameWords(readTokens(withoutNames(text.slice(index))), phraseWords);
     return words.every(
         (word, position) => (OWNED_ARGUMENT_WORDS.has(word) || phraseWords.has(word)) && isArticleAt(words, position)
     );

@@ -16,10 +16,30 @@ const SEGMENT_SEPARATOR = new RegExp(
     'giu'
 );
 
+/** A trimmed segment and where it sits in the text it was cut from. */
+export type ChordSegmentSpan = { text: string; start: number; end: number };
+
+/** The text cut into its non-empty, trimmed segments, each with its span in the text. */
+export function splitChordSegmentSpans(text: string): ChordSegmentSpan[] {
+    const spans: ChordSegmentSpan[] = [];
+    let from = 0;
+    const cut = (to: number) => {
+        const piece = text.slice(from, to);
+        const trimmed = piece.trim();
+        if (trimmed.length > 0) {
+            const start = from + piece.indexOf(trimmed);
+            spans.push({ text: trimmed, start, end: start + trimmed.length });
+        }
+    };
+    for (const separator of text.matchAll(SEGMENT_SEPARATOR)) {
+        cut(separator.index);
+        from = separator.index + separator[0].length;
+    }
+    cut(text.length);
+    return spans;
+}
+
 /** The text cut into its non-empty, trimmed segments. */
 export function splitChordSegments(text: string): string[] {
-    return text
-        .split(SEGMENT_SEPARATOR)
-        .map((segment) => segment.trim())
-        .filter((segment) => segment.length > 0);
+    return splitChordSegmentSpans(text).map((segment) => segment.text);
 }
