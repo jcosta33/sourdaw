@@ -1,3 +1,4 @@
+import { ONCE_AS_COUNT } from './readRepetitionPhrases';
 import { TIME_UNIT_WORDS } from './readWordedTimePhrases';
 import { type TimePhraseSpan } from './requestTimePhrase';
 import { ENDS_AFTER_TIME_PREPOSITION } from './timePositionPrepositions';
@@ -34,8 +35,10 @@ export const UNREAD_FIGURE_SHAPES: readonly UnreadFigureShape[] = [
     },
     {
         shape: 'number-word',
-        pattern:
-            /zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|dozen|once|twice|thrice/u,
+        pattern: new RegExp(
+            String.raw`zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|dozen|${ONCE_AS_COUNT}|twice|thrice`,
+            'u'
+        ),
     },
     { shape: 'number-word', pattern: /one/u, afterTimePreposition: true },
     { shape: 'fraction-word', pattern: /halves|half|quarters?|thirds|eighths|sixteenths?|triplets?/u },
