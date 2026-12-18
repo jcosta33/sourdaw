@@ -100,7 +100,7 @@ function heldCause(record: RunRecord): string {
 /** A refused start that did not hold leaves the output possibly audible; say so instead of "not attempted". */
 function notHeldRestore(record: RunRecord): string {
     if (record.refusedAtStart) {
-        return `the start was refused and the hold on BlackHole 2ch FAILED (${describeRestore(record.deviceRestore)}), so the output may be audible: mute it, then run \`${RESTORE_COMMAND}\` or reset it by hand`;
+        return `the start was refused and the output is not confirmed held on BlackHole 2ch (${describeRestore(record.deviceRestore)}), so it may be audible: mute it, then run \`${RESTORE_COMMAND}\` or reset it by hand`;
     }
     return describeRestore(record.deviceRestore);
 }

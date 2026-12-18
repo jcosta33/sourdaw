@@ -179,20 +179,25 @@ describe('the summary names why the output is held and how to restore it (#8651)
         expect(line).not.toContain("app's processes were not confirmed gone");
     });
 
-    it('says the hold failed and the output may be audible when a refused start did not hold', () => {
+    it.each([
+        ['a failed hold', { ok: false, readBack: 'Built-in Speakers', error: null }],
+        ['no hold attempted', null],
+    ])('says the output is not confirmed held when a refused start left %s', (_name, deviceRestore) => {
         const record = newRecord();
         record.refusedAtStart = true;
         record.outputHeld = false;
+        record.deviceRestore = deviceRestore;
         record.failure = 'refused; the output is NOT confirmed held.';
 
         const line = renderSummary(record)
             .split('\n')
             .find((text) => text.startsWith('- Restore:'));
 
-        expect(line).toContain('hold on BlackHole 2ch FAILED');
-        expect(line).toContain('may be audible');
+        expect(line).toContain('the output is not confirmed held on BlackHole 2ch');
+        expect(line).toContain('so it may be audible');
         expect(line).toContain('pnpm listen:restore');
         expect(line).not.toContain('HELD');
+        expect(line).not.toContain('hold on BlackHole 2ch FAILED');
         expect(describeProblems(record)).toContain('NOT confirmed held');
     });
 
