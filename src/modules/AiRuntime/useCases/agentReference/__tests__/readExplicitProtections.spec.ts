@@ -2013,6 +2013,12 @@ describe('readExplicitProtections', () => {
                 ['lower the Guitars 3 dB, make the loud Vocals and Bass stay locked', ['stay locked']],
                 ['lower the Guitars. Make the loud Vocals and the Bass stay locked', ['stay locked']],
                 ['lower the Guitars, then make Vocals at 3 dB and Bass stay frozen', ['stay frozen']],
+                ['keep Drums, then also Vocals locked', ['keep Drums, then also Vocals locked']],
+                ['keep Drums, then maybe Vocals locked', ['keep Drums, then maybe Vocals locked']],
+                ['keep Drums, then the loud Vocals as it was', ['keep Drums, then the loud Vocals as it was']],
+                ['keep Drums, then Vocals at -3 dB as it was', ['keep Drums, then Vocals at -3 dB as it was']],
+                ['keep Drums, then Vocals at -3 dB locked', ['keep Drums, then Vocals at -3 dB locked']],
+                ['keep Drums then the loud Bass locked', ['keep Drums then the loud Bass locked']],
             ])('refuses "%s" through unreadHeldClauses', (prompt, clauses) => {
                 const read = readExplicitProtections(prompt, context);
 
@@ -2022,6 +2028,7 @@ describe('readExplicitProtections', () => {
             it.each([
                 ['keep the loud Vocals and Drums unchanged', [drums.id]],
                 ['raise Drums while Vocals and Bass stay unchanged', [bass.id]],
+                ['keep Drums, then Vocals unchanged', [drums.id, vocals.id]],
             ])('leaves the non-held twin "%s" as it was', (prompt, protectedIds) => {
                 const read = readExplicitProtections(prompt, context);
 

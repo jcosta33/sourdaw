@@ -395,7 +395,10 @@ function readSlotMembers(input: {
         }
         const parsed = parseSlotMember({ prompt, blanked, masked, slot, range, objects, familyTrackIds });
         const before = readingSignature(state);
+        const parkedBefore = reading.unreadContinuations.length;
         applySlotMember(state, range, parsed, references, trackIds);
+        // A member parked as an unread continuation after `then` changes the signature but protects nothing.
+        const parked = reading.unreadContinuations.length > parkedBefore;
         // A closer a member shed counts as read only when that member read something.
         const readSomething = readingSignature(state) !== before;
         reading.lastMemberRead = readSomething || statesNonTrackReference(reading, range);
@@ -408,7 +411,8 @@ function readSlotMembers(input: {
         const namedCount = references.filter((ref) => ref.start >= range.start && ref.end <= range.end).length;
         const isInstructionObject =
             namedCount === 1 && heldCloserConsumption.followsInstructionVerb(masked, range.start, range.end);
-        reading.namedMemberUnread ||= !readSomething && parsed.tokens.some(isBoundToken) && !isInstructionObject;
+        reading.namedMemberUnread ||=
+            (!readSomething || parked) && parsed.tokens.some(isBoundToken) && !isInstructionObject;
     }
     if (slot.memberSeparators.length > 0 && state.pendingControls.length > 0) {
         reading.complete = false;
