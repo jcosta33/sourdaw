@@ -139,7 +139,16 @@ function groundedGainAction(track: ProjectTrack, value: Record<string, number>) 
     };
 }
 
-function compileGainList(prompt: string, tracks: ProjectTrack[], context: ProjectContext = projectContext) {
+function defaultGainValue(): Record<string, number> {
+    return { deltaDb: -3 };
+}
+
+function compileGainList(
+    prompt: string,
+    tracks: ProjectTrack[],
+    context: ProjectContext = projectContext,
+    valueFor: (track: ProjectTrack) => Record<string, number> = defaultGainValue
+) {
     const compiled = compileArbitraryCommandList({
         context,
         revision: 'revision-coordinated-level',
@@ -168,7 +177,7 @@ function compileGainList(prompt: string, tracks: ProjectTrack[], context: Projec
                         items: tracks.map((track) => ({
                             id: track.id,
                             name: 'setTrackGain',
-                            arguments: { deltaDb: -3 },
+                            arguments: valueFor(track),
                             selector: {
                                 targetArgument: 'trackId',
                                 entity: 'track',
@@ -187,8 +196,13 @@ function compileGainList(prompt: string, tracks: ProjectTrack[], context: Projec
     return compiled.compilerEvidence;
 }
 
-function bridgeCompiledGainList(prompt: string, tracks: ProjectTrack[], context: ProjectContext = projectContext) {
-    const compilerEvidence = compileGainList(prompt, tracks, context);
+function bridgeCompiledGainList(
+    prompt: string,
+    tracks: ProjectTrack[],
+    context: ProjectContext = projectContext,
+    valueFor: (track: ProjectTrack) => Record<string, number> = defaultGainValue
+) {
+    const compilerEvidence = compileGainList(prompt, tracks, context, valueFor);
     return bridgeGroundedLlmToolCalls({
         calls: compilerEvidence.commands,
         compilerEvidence,
@@ -2428,9 +2442,126 @@ describe('a track level stated before a figure-first percent list', () => {
         expect(result.rejections.map((rejection) => rejection.index)).toEqual([0, 1]);
     });
 
-    it.each(rows)('grounds no gain on the compiled route in "$prompt"', ({ prompt, tracks }) => {
-        const result = bridgeCompiledGainList(prompt, tracks);
+    it.each(rows)('grounds no gain on the compiled route in "$prompt"', ({ prompt, tracks, values }) => {
+        const result = bridgeCompiledGainList(prompt, tracks, projectContext, (track) => ({
+            gain: values[track.id] ?? 0,
+        }));
 
         expect(result.actions).toEqual([]);
+    });
+});
+
+describe('a pure percent list states one figure per track', () => {
+    const groundedRows = [
+        {
+            prompt: 'set the volume to 75% on Vocals and 60% on Drums',
+            tracks: [vocals, drums],
+            gains: [0.75, 0.6],
+        },
+        {
+            prompt: 'set the volume to 75% on Vocals, 60% on Drums',
+            tracks: [vocals, drums],
+            gains: [0.75, 0.6],
+        },
+        {
+            prompt: 'set the volume to 75% for Vocals, 60% for the Drums track',
+            tracks: [vocals, drums],
+            gains: [0.75, 0.6],
+        },
+        {
+            prompt: 'set the volume to 75% on Vocals, 60% on Drums, 50% on Keys',
+            tracks: [vocals, drums, keys],
+            gains: [0.75, 0.6, 0.5],
+        },
+        {
+            prompt: 'set the volume to 75% on Vocals, Drums to 60%, 50% on Keys',
+            tracks: [vocals, drums, keys],
+            gains: [0.75, 0.6, 0.5],
+        },
+        {
+            prompt: 'set the volume to 75% on Vocals, please, 60% on Drums',
+            tracks: [vocals, drums],
+            gains: [0.75, 0.6],
+        },
+    ];
+
+    it.each(groundedRows)('grounds each track at its own figure on the direct route in "$prompt"', (row) => {
+        const result = bridge(
+            row.tracks.map((track, index) => gainCall(track.id, { gain: row.gains[index] ?? 0 })),
+            row.prompt
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual(
+            row.tracks.map((track, index) => gainAction(track.id, { gain: row.gains[index] ?? 0 }))
+        );
+    });
+
+    it.each(groundedRows)('grounds each track at its own figure on the compiled route in "$prompt"', (row) => {
+        const result = bridgeCompiledGainList(row.prompt, row.tracks, projectContext, (track) => ({
+            gain: row.gains[row.tracks.indexOf(track)] ?? 0,
+        }));
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual(
+            row.tracks.map((track, index) => groundedGainAction(track, { gain: row.gains[index] ?? 0 }))
+        );
+    });
+
+    const twoMemberPrompt = 'set the volume to 75% on Vocals and 60% on Drums';
+
+    it('refuses every call when the Drums call is omitted', () => {
+        const result = bridge([gainCall(vocals.id, { gain: 0.75 })], twoMemberPrompt);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections.map((rejection) => rejection.index)).toEqual([0]);
+    });
+
+    it('refuses every call when the Drums call is omitted from the compiled list', () => {
+        const result = bridgeCompiledGainList(twoMemberPrompt, [vocals], projectContext, () => ({ gain: 0.75 }));
+
+        expect(result.actions).toEqual([]);
+    });
+
+    it('grounds no track when the values are swapped between them', () => {
+        const result = bridge(
+            [gainCall(vocals.id, { gain: 0.6 }), gainCall(drums.id, { gain: 0.75 })],
+            twoMemberPrompt
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections.map((rejection) => rejection.index)).toEqual([0, 1]);
+    });
+
+    it('grounds no track when the compiled values are swapped between them', () => {
+        const result = bridgeCompiledGainList(twoMemberPrompt, [vocals, drums], projectContext, (track) => ({
+            gain: track.id === vocals.id ? 0.6 : 0.75,
+        }));
+
+        expect(result.actions).toEqual([]);
+    });
+
+    it('refuses every call when a track is named twice', () => {
+        const result = bridge(
+            [gainCall(vocals.id, { gain: 0.75 }), gainCall(vocals.id, { gain: 0.6 })],
+            'set the volume to 75% on Vocals, 60% on Vocals'
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections.map((rejection) => rejection.index)).toEqual([0, 1]);
+    });
+
+    it('takes main reading when another clause follows the list', () => {
+        const result = bridge(
+            [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
+            'set the volume to 75% on Vocals, 60% on Drums, mute Bass'
+        );
+
+        // Main refuses both calls as ungrounded: the trailing mute clause keeps the list from being read as pure.
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([
+            { index: 0, name: 'setTrackGain', reason: 'Provider action is not grounded in the user request' },
+            { index: 1, name: 'setTrackGain', reason: 'Provider action is not grounded in the user request' },
+        ]);
     });
 });
