@@ -5,7 +5,13 @@ import { BLACKHOLE_DEVICE, readDefaultDevice, type DeviceSnapshot } from './audi
 import { holdOnBlackHole, restoreOutput, type DeviceRestore } from './deviceSession';
 import { describeError, RecoveryRefusal } from './harnessError';
 import { isProcessAlive } from './lockFile';
-import { clearPendingRestore, readPendingRestore, RESTORE_COMMAND, type PendingRestore } from './pendingRestore';
+import {
+    clearPendingRestoreIfOwned,
+    isSameOwner,
+    readPendingRestore,
+    RESTORE_COMMAND,
+    type PendingRestore,
+} from './pendingRestore';
 
 /** What the start of a run did about the record a killed run left behind. */
 export type RecoveredRestore = {
@@ -213,8 +219,10 @@ export function recoverPendingRestore(
         inputAtStart: pending.inputAtStart,
         currentInput: input.current,
     };
+    // The path is shared: a second lock taker may have replaced the record since it was read.
+    assertStillOwned(path, pending, deps);
     if (found !== BLACKHOLE_DEVICE) {
-        clearPendingRestore(path);
+        clearPendingRestoreIfOwned(path, pending);
         return {
             ...base,
             action: 'already-moved',
@@ -229,12 +237,29 @@ export function recoverPendingRestore(
             outputReadsBlackHole(deps)
         );
     }
-    clearPendingRestore(path);
+    clearPendingRestoreIfOwned(path, pending);
     return {
         ...base,
         action: 'restored',
         message: `default output restored to "${pending.restoreTo}"${input.note}`,
     };
+}
+
+/**
+ * Re-reads the record right before an action that would restore over, or delete, it. When it is
+ * gone or names another run, that run owns the host now: recovery does not touch the record or
+ * restore the output, and holds it silent instead.
+ */
+function assertStillOwned(path: string, pending: PendingRestore, deps: RecoveryDependencies): void {
+    const again = readPendingRestore(path);
+    if (again.kind === 'pending' && isSameOwner(again.pending, pending)) {
+        return;
+    }
+    const hold = holdOutputOnRefusal(deps);
+    throw new RecoveryRefusal(
+        `Another run took the pending-restore record ${path} while recovery of pid ${String(pending.runnerPid)} ("${pending.scenario}") was running, so the output was not restored and the record was left alone.${hold.note}`,
+        hold.held
+    );
 }
 
 /** What the output reads right now; a read that fails proves nothing, so it is not held. */

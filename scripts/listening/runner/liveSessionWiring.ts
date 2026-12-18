@@ -95,7 +95,7 @@ export function createLiveWiring(init: WiringInit, overrides: Partial<WiringDepe
     };
     const removeHandlers = deps.install(emergency, {
         onSettled: (outcome) => {
-            recordEmergency(init.record, init.runDir, init.restorePath, outcome, deps.log);
+            recordEmergency(init.record, init.runDir, init.restorePath, current.pending, outcome, deps.log);
         },
     });
     return {
@@ -124,7 +124,7 @@ export function createLiveWiring(init: WiringInit, overrides: Partial<WiringDepe
             const settled = settleOutput(snapshot, tree, deps.restore, deps.hold, deps.log);
             init.record.deviceRestore = settled.restore;
             init.record.outputHeld = settled.held;
-            const clearFailure = clearAfterRestore(init.restorePath, settled, deps.log);
+            const clearFailure = clearAfterRestore(init.restorePath, settled, deps.log, current.pending);
             if (clearFailure !== null) {
                 init.record.failure ??= clearFailure;
             }

@@ -1,5 +1,5 @@
 import { describeError } from './harnessError';
-import { clearAfterRestore } from './pendingRestore';
+import { clearAfterRestore, type RecordOwner } from './pendingRestore';
 import { writeRunRecord, type RunRecord } from './runRecord';
 
 import type { EmergencyOutcome } from './deviceSession';
@@ -13,6 +13,7 @@ export function recordEmergency(
     record: RunRecord,
     runDir: string,
     pendingPath: string,
+    owner: RecordOwner,
     outcome: EmergencyOutcome,
     log: (line: string) => void
 ): void {
@@ -22,7 +23,7 @@ export function recordEmergency(
     record.failure ??= `interrupted (${outcome.reason}) before the run finished`;
     record.exitCode = 2;
     record.finishedAt = new Date().toISOString();
-    const clearFailure = clearAfterRestore(pendingPath, outcome.settled, log);
+    const clearFailure = clearAfterRestore(pendingPath, outcome.settled, log, owner);
     if (clearFailure !== null) {
         record.failure = `${record.failure}; ${clearFailure}`;
     }

@@ -106,7 +106,7 @@ describe('the pending-restore record and the next run recovering from it (#8651)
         it('keeps the record unless a restore read back ok, and clears it then', () => {
             const settle = (held: boolean, ok: boolean): boolean => {
                 writePendingRestore(recordPath(), PENDING);
-                clearAfterRestore(recordPath(), { held, restore: { ok } }, () => undefined);
+                clearAfterRestore(recordPath(), { held, restore: { ok } }, () => undefined, PENDING);
                 return existsSync(recordPath());
             };
 

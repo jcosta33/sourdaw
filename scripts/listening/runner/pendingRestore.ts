@@ -104,17 +104,55 @@ export function clearPendingRestore(path: string): void {
     rmSync(path, { force: true });
 }
 
-/** Clears the record for a restore that read back ok; any other settlement keeps it. Never throws. */
+/** Who wrote a record: a run's pid and start time. Two runs never share both. */
+export type RecordOwner = { runnerPid: number; startedAt: string };
+
+export function isSameOwner(left: RecordOwner, right: RecordOwner): boolean {
+    return left.runnerPid === right.runnerPid && left.startedAt === right.startedAt;
+}
+
+export type OwnedClear = 'cleared' | 'absent' | 'foreign' | 'unreadable';
+
+/**
+ * Compare-then-clear: re-reads the record and deletes it only when it still names `expected`.
+ * A record another run wrote, an invalid one and a missing one are left alone and reported.
+ * The path is shared, so this is the only clear a run or a recovery may make.
+ */
+export function clearPendingRestoreIfOwned(path: string, expected: RecordOwner): OwnedClear {
+    const state = readPendingRestore(path);
+    if (state.kind === 'none') {
+        return 'absent';
+    }
+    if (state.kind === 'unreadable') {
+        return 'unreadable';
+    }
+    if (!isSameOwner(state.pending, expected)) {
+        return 'foreign';
+    }
+    clearPendingRestore(path);
+    return 'cleared';
+}
+
+/**
+ * Clears the record for a restore that read back ok; any other settlement keeps it. It deletes
+ * only the record this run wrote (`owner`), and logs when the file is another run's. Never throws.
+ */
 export function clearAfterRestore(
     path: string,
     settlement: { held: boolean; restore: { ok: boolean } },
-    log: (line: string) => void
+    log: (line: string) => void,
+    owner: RecordOwner
 ): string | null {
     if (settlement.held || !settlement.restore.ok) {
         return null;
     }
     try {
-        clearPendingRestore(path);
+        const cleared = clearPendingRestoreIfOwned(path, owner);
+        if (cleared === 'foreign' || cleared === 'unreadable') {
+            log(
+                `Left the pending-restore record ${path} in place: it is ${cleared === 'foreign' ? "another run's" : 'not a valid record'}, not this run's.`
+            );
+        }
         return null;
     } catch (error) {
         const message = `Could not clear the pending-restore record ${path}: ${describeError(error)}`;

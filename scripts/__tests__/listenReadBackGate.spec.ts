@@ -91,7 +91,7 @@ describe('a switch only counts when it reads back (#8651)', () => {
             () => undefined
         );
 
-        const failure = clearAfterRestore(path, settled, () => undefined);
+        const failure = clearAfterRestore(path, settled, () => undefined, PENDING);
 
         expect(settled).toMatchObject({ held: false, restore: { ok: false } });
         expect(failure).toBeNull();
@@ -111,7 +111,7 @@ describe('a switch only counts when it reads back (#8651)', () => {
             () => undefined
         );
 
-        clearAfterRestore(path, settled, () => undefined);
+        clearAfterRestore(path, settled, () => undefined, PENDING);
 
         expect(settled).toMatchObject({ held: false, restore: { ok: false, readBack: 'Built-in Speakers' } });
         expect(readPendingRestore(path).kind).toBe('pending');
@@ -130,7 +130,7 @@ describe('a switch only counts when it reads back (#8651)', () => {
             (line) => lines.push(line)
         );
 
-        clearAfterRestore(path, settled, () => undefined);
+        clearAfterRestore(path, settled, () => undefined, PENDING);
 
         expect(settled.held).toBe(false);
         expect(lines).toHaveLength(1);
@@ -154,7 +154,7 @@ describe('a switch only counts when it reads back (#8651)', () => {
             (line) => lines.push(line)
         );
 
-        clearAfterRestore(path, settled, () => undefined);
+        clearAfterRestore(path, settled, () => undefined, PENDING);
 
         expect(settled).toMatchObject({
             held: false,
@@ -192,7 +192,7 @@ describe('a switch only counts when it reads back (#8651)', () => {
             () => undefined
         );
 
-        clearAfterRestore(path, settled, () => undefined);
+        clearAfterRestore(path, settled, () => undefined, PENDING);
 
         expect(readPendingRestore(path)).toEqual({ kind: 'none' });
     });
