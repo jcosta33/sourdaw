@@ -1546,6 +1546,20 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             ]);
         });
 
+        // A qualifier the splitter cuts off after a level clause pops that clause's scope; the head beside it
+        // would then stand alone, so it is withdrawn too.
+        it.each([
+            'set Vocals volume to 75%, set Drums volume to 60%, only for now',
+            'set Vocals volume to 75%, set Drums volume to 60%, in the chorus',
+        ])('refuses the lone head beside a level clause its trailing qualifier unreads in "%s"', (prompt) => {
+            const result = bridge([gainCall(vocals.id, { gain: 0.75 })], prompt);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections.map(({ index, name }) => ({ index, name }))).toEqual([
+                { index: 0, name: 'setTrackGain' },
+            ]);
+        });
+
         it('refuses the list beside a qualified gain clause', () => {
             const result = bridge(
                 [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
