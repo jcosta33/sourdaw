@@ -35,6 +35,7 @@ import {
     writeYeastRackForDevice,
     yeastStore,
 } from '../../stores/yeastStore';
+import { commitYeastDeviceRack } from '../../useCases/commitYeastDeviceRack';
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
@@ -469,6 +470,26 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
             expect(readYeastRack(DEVICE_B)).toEqual(rackBEdited);
         }
     );
+
+    it('refuses an edit batched with a removal whose rack cannot be resolved, and names the edit', async () => {
+        await seedRackBThenActivateA();
+        const rackBBefore = structuredClone(readYeastRack(DEVICE_B));
+        // The removal names no device and two racks exist, so it might be editing rack B's processor.
+        const unnamedRemoval: AppAction = {
+            type: 'removeYeastProcessor',
+            payload: { processorId: PROCESSOR_ID, expectedProcessor: processorOnB(PROCESSOR_ID), expectedIndex: 0 },
+        };
+
+        const result = await executeAppActionBatch([setParamOnB('rate_denom', EDITED_RATE), unnamedRemoval], {
+            source: 'prompt',
+        });
+        flushAutomergeStorageWrites();
+
+        expect(result.status).toBe('conflicted');
+        // The edit is the one refused, as the unresolved removal could change its rack's processors.
+        expect(result.reason).toContain('setYeastProcessorParam');
+        expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
+    });
 
     it('undoes and redoes a grouped batch and a coalesced gesture on rack B whole', async () => {
         await seedRackBThenActivateA();
@@ -987,6 +1008,27 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
 
         await expectLegacyUndoRefused(legacyEntryId);
         expect(readYeastRack(DEVICE_B).processors).toEqual([]);
+    });
+
+    it("stores a non-active device's rack without the transient chord-memory commands", () => {
+        setActiveYeastDevice(DEVICE_A);
+
+        commitYeastDeviceRack(DEVICE_B, [
+            {
+                id: 'chord-memory-on-b',
+                type: 'chordMemory',
+                name: 'Chord Memory',
+                bypassed: false,
+                params: { transpose_mode: 1, learn: 1, clear: 1 },
+            },
+        ]);
+        flushAutomergeStorageWrites();
+
+        const stored = JSON.stringify(document.yeast?.racks[DEVICE_B]);
+        expect(stored).toContain('chord-memory-on-b');
+        expect(stored).toContain('transpose_mode');
+        expect(stored).not.toContain('learn');
+        expect(stored).not.toContain('clear');
     });
 
     async function addNamedArpeggiatorOnPinnedA(): Promise<void> {

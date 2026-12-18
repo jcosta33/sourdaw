@@ -502,23 +502,47 @@ describe('registerDeviceEnginePorts after registration', () => {
                 },
             ],
         });
-        arrangementStores.trackStore.set({ ...arrangementStores.defaultTrackState, tracks: [track] });
+        const otherTrack = arrangement.normalizeTrack({
+            id: 'other-yeast-track',
+            name: 'Other',
+            kind: 'midi',
+            devices: [
+                {
+                    id: 'other-yeast-device',
+                    name: 'Yeast',
+                    type: 'yeast',
+                    bypassed: false,
+                    parameterValues: {},
+                },
+            ],
+        });
+        arrangementStores.trackStore.set({ ...arrangementStores.defaultTrackState, tracks: [track, otherTrack] });
         const authoring = project.templateArpeggiatorAuthoring.read('spec');
 
         expect(authoring.focusRack).toBe(yeastStores.setActiveYeastDevice);
         authoring.focusRack('template-arpeggiator-port');
+        // A different device is active while the template writes: the named rack must still receive them.
+        yeastStores.setActiveYeastDevice('other-yeast-device');
+        const otherRackBefore = structuredClone(yeastStores.readYeastRack('other-yeast-device').processors);
         authoring.addProcessor('template-arpeggiator-port', 'arpeggiator', 'template-arp', 'Template arp');
-        const created = yeastStores.yeastStore.value?.processors.find((processor) => processor.id === 'template-arp');
+        const readNamedRack = () => yeastStores.readYeastRack('template-arpeggiator-port').processors;
+        const created = readNamedRack().find((processor) => processor.id === 'template-arp');
         if (!created) {
             throw new Error('Expected the template Arpeggiator to be added');
         }
         const initialParams = structuredClone(created.params);
         const result = await authoring.setProcessorParam('template-arpeggiator-port', 'template-arp', 'rate_denom', 16);
         expect(result).toBeUndefined();
-        expect(
-            yeastStores.yeastStore.value?.processors.find((processor) => processor.id === 'template-arp')?.params
-        ).toEqual({ ...initialParams, rate_denom: 16 });
-        expect(yeastStores.yeastStore.value?.processors).toContainEqual(
+        expect(readNamedRack().find((processor) => processor.id === 'template-arp')?.params).toEqual({
+            ...initialParams,
+            rate_denom: 16,
+        });
+        expect(yeastStores.readYeastRack('other-yeast-device').processors).toEqual(otherRackBefore);
+        expect(yeastStores.getPinnedYeastDevice()).toBe('other-yeast-device');
+        expect(yeastStores.yeastStore.value?.processors.some((processor) => processor.id === 'template-arp')).toBe(
+            false
+        );
+        expect(readNamedRack()).toContainEqual(
             expect.objectContaining({
                 id: 'template-arp',
                 name: 'Template arp',
