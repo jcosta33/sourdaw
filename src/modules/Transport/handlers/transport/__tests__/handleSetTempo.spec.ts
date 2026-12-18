@@ -297,7 +297,7 @@ describe('transport handlers', () => {
 
         seekTo(4);
         expect(handleSetTempo.compensationRefusalReason?.(action, context)).toEqual(
-            expect.stringContaining('the playhead is inside a tempo ramp')
+            expect.stringContaining('Cannot set 111 BPM here: the playhead is inside a tempo ramp')
         );
 
         // Past the ramp's target the same request is writable, so nothing refuses it.
@@ -319,7 +319,7 @@ describe('transport handlers', () => {
         seekTo(4);
 
         expect(handleSetTempo.compensationRefusalReason?.(action, { actions: [action], actionIndex: 0 })).toEqual(
-            expect.stringContaining('the playhead is inside a tempo ramp')
+            expect.stringContaining('Cannot set 111 BPM here: the playhead is inside a tempo ramp')
         );
         expect(
             handleSetTempo.compensationRefusalReason?.(action, { actions: [prior, action], actionIndex: 1 })

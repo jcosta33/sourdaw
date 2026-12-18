@@ -804,7 +804,7 @@ describe('decibel arguments on level-bearing commands', () => {
 
             expect(result).toMatchObject({
                 status: options === undefined ? 'conflicted' : 'rejected',
-                reason: expect.stringContaining('the playhead is inside a tempo ramp'),
+                reason: expect.stringContaining('Cannot set 111 BPM here: the playhead is inside a tempo ramp'),
             });
         });
 
@@ -827,7 +827,7 @@ describe('decibel arguments on level-bearing commands', () => {
 
             expect(result).toMatchObject({
                 status: 'rejected',
-                reason: expect.stringContaining('the playhead is inside a tempo ramp'),
+                reason: expect.stringContaining('Cannot set 111 BPM here: the playhead is inside a tempo ramp'),
             });
         });
 

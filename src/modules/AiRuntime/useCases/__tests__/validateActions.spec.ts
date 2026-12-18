@@ -450,6 +450,16 @@ describe('naming why a level request was refused', () => {
             reason: "0.8 dB is above this control's ceiling of 0.0 dB.",
         },
         {
+            label: 'a non-finite linear track gain',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', gain: Infinity } },
+            reason: null,
+        },
+        {
+            label: 'a non-finite track gain in dB',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', gainDb: Infinity } },
+            reason: null,
+        },
+        {
             label: 'a linear track gain one ulp above the fader maximum',
             action: { type: 'setTrackGain', payload: { trackId: 'track-1', gain: nextUp(FADER_MAX_GAIN) } },
             reason: "A level just above this control's ceiling of 6.0 dB.",
