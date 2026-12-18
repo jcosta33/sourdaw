@@ -28,7 +28,7 @@ function namesTrackBesideFigure(clause: PromptClause, tracks: readonly { id: str
  * please", "50% on the guitars", "everything else to 50%").
  *
  * - A percent head that took in no continuation grounds alone, so any clause after it, on any of the paths
- *   below, withdraws it only when it names a project reference beside a figure: that clause may state
+ *   below, withdraws it only when it names a track whole beside a figure: that clause may state
  *   another track's level no call answers. Clauses that name no such track leave the head
  *   ("thanks a lot", "and mute Drums", "set tempo to 120", "solo Bass").
  *
