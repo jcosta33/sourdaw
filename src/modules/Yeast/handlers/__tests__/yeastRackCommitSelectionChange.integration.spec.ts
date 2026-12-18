@@ -196,6 +196,41 @@ describe('a Yeast parameter edit committed while the selection moves to another 
         expect(persistedRack(document, DEVICE_A)).toEqual(rackABefore);
     });
 
+    it('shows the pending edit when the selection returns to the edited device before it commits, and keeps a later edit', async () => {
+        runtimeGate.hold = true;
+        const entered = new Promise<void>((resolve) => {
+            enteredResolvers.resolve = resolve;
+        });
+        const edit = executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { processorId: ARP_B, paramId: 'rate_denom', value: EDITED_RATE, deviceId: DEVICE_B },
+        });
+        await entered;
+
+        selectTrack(TRACK_A);
+        selectTrack(TRACK_B);
+
+        // The edit has not committed: the view must still show what the musician set.
+        expect(trackStore.value?.selectedTrackId).toBe(TRACK_B);
+        expect(yeastStore.value?.processors[0]?.params?.rate_denom).toBe(EDITED_RATE);
+        expect(readYeastRack(DEVICE_B).processors[0]?.params?.rate_denom).toBe(EDITED_RATE);
+
+        runtimeGate.hold = false;
+        runtimeGate.release?.();
+        await edit;
+        flushAutomergeStorageWrites();
+
+        await executeAppAction({
+            type: 'addYeastProcessor',
+            payload: { processorId: 'velocity-b', type: 'velocity', name: 'Velocity', deviceId: DEVICE_B },
+        });
+        flushAutomergeStorageWrites();
+
+        expect(persistedRack(document, DEVICE_B).map((processor) => processor.id)).toEqual([ARP_B, 'velocity-b']);
+        expect(persistedRate(document, DEVICE_B, ARP_B)).toBe(EDITED_RATE);
+        expect(persistedRack(document, DEVICE_A)).toEqual(rackABefore);
+    });
+
     it('shows the edited value once the selection returns to the edited device', async () => {
         await editRateOnBWhileSelectionMovesToA();
 

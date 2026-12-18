@@ -267,6 +267,57 @@ describe('Yeast device rack writes rebased with their pending metadata', () => {
             expect(rackKeysInSlot()).toEqual([LEGACY_SHARED_RACK_DEVICE_ID, TARGET_DEVICE].sort());
         });
 
+        describe('and the view returns to a device that has pending writes', () => {
+            function viewedIds(): string[] {
+                return viewedProcessors().map((entry) => entry.id);
+            }
+
+            beforeEach(() => {
+                yeastStore.set({ processors: [processor('b1')], uiLevel: 1 });
+                flushAutomergeStorageWrites();
+                expect(liveProcessorIds(ACTIVE_DEVICE)).toEqual(['b1']);
+            });
+
+            it('shows the pending edit of the device it returns to, and persists it', () => {
+                let viewedAfterReturn: string[] = [];
+                commitInOneTransaction(() => {
+                    yeastStore.set({ processors: [processor('b1'), processor('e1')], uiLevel: 1 });
+                    setActiveYeastDevice(TARGET_DEVICE);
+                    setActiveYeastDevice(ACTIVE_DEVICE);
+                    viewedAfterReturn = viewedIds();
+                });
+
+                expect(viewedAfterReturn).toEqual(['b1', 'e1']);
+                expect(liveProcessorIds(ACTIVE_DEVICE)).toEqual(['b1', 'e1']);
+            });
+
+            it('keeps a processor removed earlier in the transaction removed when the view returns and writes again', () => {
+                let viewedAfterReturn: string[] = [];
+                commitInOneTransaction(() => {
+                    yeastStore.set({ processors: [], uiLevel: 1 });
+                    setActiveYeastDevice(TARGET_DEVICE);
+                    setActiveYeastDevice(ACTIVE_DEVICE);
+                    viewedAfterReturn = viewedIds();
+                    yeastStore.set({ processors: [...viewedProcessors(), processor('z')], uiLevel: 1 });
+                });
+
+                expect(viewedAfterReturn).toEqual([]);
+                expect(liveProcessorIds(ACTIVE_DEVICE)).toEqual(['z']);
+            });
+
+            it('shows a rack written for a device as soon as the view moves to it', () => {
+                let viewedAfterSwitch: string[] = [];
+                commitInOneTransaction(() => {
+                    writeYeastRackForDevice(REFUSED_DEVICE, [processor('c1'), processor('c2')]);
+                    setActiveYeastDevice(REFUSED_DEVICE);
+                    viewedAfterSwitch = viewedIds();
+                });
+
+                expect(viewedAfterSwitch).toEqual(['c1', 'c2']);
+                expect(liveProcessorIds(REFUSED_DEVICE)).toEqual(['c1', 'c2']);
+            });
+        });
+
         it('still serves the pending edit of the device the view left', () => {
             let readWhileOpen: string[] = [];
             const owner = runWithAutomergeStorageTransaction(undefined, () => {
