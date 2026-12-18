@@ -1565,10 +1565,7 @@ describe('readExplicitProtections', () => {
             'keep the vocal natural with safe headroom',
             'keep it warm with safe saturation',
             'keep it natural with fixed ratio',
-            'keep it loud and use fixed release times',
-            'keep the kick punchy and set fixed attack and release times',
-            'keep the vocal natural and apply safe limiting',
-            'keep the vocal clean and add safe headroom',
+            'keep the vocals loud with a fixed limiter',
         ])('reads a bare held adjective before a noun as attributive in "%s"', (prompt) => {
             const read = readExplicitProtections(prompt, context);
 
@@ -1796,9 +1793,43 @@ describe('readExplicitProtections', () => {
         });
 
         it.each([
+            ['keep the drum set locked during the chorus', 'keep the drum set locked'],
+            ['keep the drum loop locked during the chorus', 'keep the drum loop locked'],
+            ['keep the vocals I recorded locked during the chorus', 'keep the vocals I recorded locked'],
+            ['keep Bass and drum set locked tonight', 'keep Bass and drum set locked'],
+            ['keep Vocals and print safe tonight', 'keep Vocals and print safe'],
+            ['keep the vocals and record locked during the chorus', 'keep the vocals and record locked'],
+            ['keep the vocals locked--lower the guitars', 'keep the vocals locked'],
+            ['keep the vocals locked-lower the guitars', 'keep the vocals locked-lower'],
+            ['keep the vocals locked-in', 'keep the vocals locked-in'],
+            ['keep each locked during the chorus', 'keep each locked'],
+            ['keep all of those locked tonight', 'keep all of those locked'],
+        ])('never lets a held-word exemption silence the protection of "%s"', (prompt, clause) => {
+            const read = readExplicitProtections(prompt, context);
+
+            expect(read.unreadHeldClauses).not.toEqual([]);
+            expect(read.unreadHeldClauses).toEqual([clause]);
+        });
+
+        it.each([
+            ['keep it loud and use fixed release times', ['keep it loud and use fixed']],
+            ['keep the kick punchy and set fixed attack and release times', ['keep the kick punchy and set fixed']],
+            ['keep the vocal natural and apply safe limiting', ['keep the vocal natural and apply safe']],
+            ['keep the vocal clean and add safe headroom', ['keep the vocal clean and add safe']],
+        ])(
+            'refuses "%s" as a fail-safe follow-up rather than reading an action verb as attributive',
+            (prompt, clauses) => {
+                const read = readExplicitProtections(prompt, context);
+
+                expect(read.unreadHeldClauses).toEqual(clauses);
+            }
+        );
+
+        it.each([
             'keep the vocals bright with a fixed-gain limiter',
             'keep the pad wide with fixed-frequency chorus',
             'keep the vocals loud with a phase-locked chorus',
+            'keep it simple and set the delay to fixed',
         ])('reads nothing in the hyphen compound of "%s"', (prompt) => {
             const read = readExplicitProtections(prompt, context);
 

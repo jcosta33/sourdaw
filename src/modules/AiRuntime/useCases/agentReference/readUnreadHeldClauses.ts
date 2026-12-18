@@ -9,14 +9,26 @@ import { refinementProtectionForms } from './refinementProtectionForms';
  * verb right before the word makes it a description and exempts it.
  */
 
+const HELD_WORD = new RegExp(String.raw`\b(?:${refinementProtectionForms.heldStatePhrase})\b`, 'giu');
+
 /**
- * A hyphen right before or after the whole phrase joins it into a compound ("a fixed-gain limiter", "a phase-locked
- * chorus"), which names a thing and never states a held state, so such a phrase is not a held word at all.
+ * A single hyphen (`-`, U+2010 or U+2011) that joins a held word directly to letters on either side makes the whole
+ * compound one unit ("a fixed-gain limiter", "a phase-locked chorus", "locked-in"). A double hyphen or a spaced dash
+ * joins nothing. The compound is read like any held word: it names a thing only where `findClauseStart` finds it
+ * attributive, and it refuses after a protection or stay verb otherwise, so it never silences a protection by itself.
  */
-const HELD_WORD = new RegExp(
-    String.raw`(?<![-\u2010\u2011])\b(?:${refinementProtectionForms.heldStatePhrase})\b(?![-\u2010\u2011])`,
-    'giu'
-);
+const COMPOUND_BEFORE = /\p{L}+[-\u2010\u2011]$/u;
+const COMPOUND_AFTER = /^[-\u2010\u2011]\p{L}+/u;
+
+/** The held word widened over a hyphen compound it is joined into, or the word itself. */
+function widenOverCompound(masked: string, word: Range): Range {
+    const before = COMPOUND_BEFORE.exec(masked.slice(0, word.start));
+    const after = COMPOUND_AFTER.exec(masked.slice(word.end));
+    return {
+        start: before === null ? word.start : before.index,
+        end: after === null ? word.end : word.end + after[0].length,
+    };
+}
 const VERB_OR_STAY = new RegExp(String.raw`\b(?:${PROTECTION_VERB}|${STAY_VERB})\b`, 'giu');
 const SENTENCE_END = /;|[.!?](?=\s|$)/gu;
 /** A copula (a contracted `'s`/`'re` included), becoming or linking verb right before a word makes it a description ("it sounds as it was"), which no closer closes after. */
@@ -26,8 +38,13 @@ const COPULA_BEFORE =
 /** A determiner right before the word makes it attributive ("a fixed limiter"), not a state. */
 const DETERMINER_BEFORE = /\b(?:a|an|the|this|that|these|those|some|its|their|every|each|any|no)\s+$/iu;
 
-/** A determiner that stands as a pronoun when it is the verb's own object ("keep these locked during the mixdown"). */
-const PRONOUN_DETERMINER = /^(?:this|that|these|those)\s+$/iu;
+/**
+ * The words a protection or stay verb's own object can be made of when it is a pronoun or a quantifier ("keep these
+ * locked", "keep each locked", "keep all of those locked"). A stretch of only these words after the verb makes the
+ * determiner the verb's object, so the word after it is the held state and not an adjective of a following noun.
+ */
+const QUANTIFIER_OBJECT =
+    /^(?:\s*\b(?:all|each|both|every|any|some|none|either|neither|of|this|that|these|those)\b)+\s*$/iu;
 
 /**
  * A letter word right after a held word, whitespace only between, that modifies a noun: any word but a conjunction,
@@ -71,8 +88,12 @@ const ACTION_VERB = new RegExp(
     'giu'
 );
 
-/** A preposition or action verb right before a bare word (whitespace only between) that leads the noun phrase it opens. */
-const LEAD_BEFORE = new RegExp(String.raw`(?:\b(?:with|using|without)|${ACTION_VERB.source})\s+$`, 'iu');
+/**
+ * A preposition right before a bare word (whitespace only between) that leads the noun phrase it opens. An action verb
+ * is no lead: "keep the drum set locked" and "keep Vocals and print safe" name a protected object, so a verb before a
+ * held word never makes it attributive, and a request that phrases one that way refuses rather than reading nothing.
+ */
+const LEAD_BEFORE = /\b(?:with|using|without)\s+$/iu;
 
 /**
  * Whether the text from `offset` on in `masked` holds an action verb that opens an instruction (a clause start, after
@@ -112,11 +133,14 @@ function sentenceStart(masked: string, index: number): number {
  * action verb between that verb and the word that opens an instruction (the word belongs to that later instruction:
  * "set the delay to fixed") or a determiner right before a word that modifies a noun after it (it is attributive:
  * "a fixed limiter", never "keep these locked", where the determiner is the verb's own object) leaves no clause. A bare
- * word is attributive the same way when `with`, `using`, `without` or an action verb stands right before it and a noun
- * follows ("keep the kick punchy with fixed attack", "keep it loud and use fixed release times"); a word right after
- * an object ("keep the drums locked during the chorus") has neither and still reads as a state.
+ * word is attributive the same way when `with`, `using` or `without` stands right before it and a noun follows
+ * ("keep the kick punchy with fixed attack"); a word right after an object ("keep the drums locked during the chorus")
+ * has neither and still reads as a state. `word` is the held word widened over a hyphen compound, which follows the
+ * same rule. The noun after it is read from the original prompt, since masking blanks a project name ("a phase-locked
+ * Chorus") and a name is as much a noun as any other word.
  */
-function findClauseStart(masked: string, wordStart: number, wordEnd: number): number | undefined {
+function findClauseStart(prompt: string, masked: string, word: Range): number | undefined {
+    const wordStart = word.start;
     const from = sentenceStart(masked, wordStart);
     const verb = Array.from(masked.slice(from, wordStart).matchAll(VERB_OR_STAY)).at(-1);
     if (verb === undefined) {
@@ -124,14 +148,12 @@ function findClauseStart(masked: string, wordStart: number, wordEnd: number): nu
     }
     const verbEnd = from + verb.index + verb[0].length;
     const determiner = DETERMINER_BEFORE.exec(masked.slice(0, wordStart));
-    // A demonstrative right after the verb is its pronoun object, so the word after it is the held state, whatever
-    // follows ("since", "during"); the word after any other determiner modifies the noun that follows.
-    const isVerbObject =
-        determiner !== null &&
-        PRONOUN_DETERMINER.test(determiner[0]) &&
-        masked.slice(verbEnd, determiner.index).trim() === '';
+    // Only pronoun and quantifier words between the verb and the word make the determiner the verb's own object, so
+    // the word after it is the held state, whatever follows ("since", "during"); the word after any other determiner
+    // modifies the noun that follows.
+    const isVerbObject = determiner !== null && QUANTIFIER_OBJECT.test(masked.slice(verbEnd, wordStart));
     const leadsNoun = determiner !== null || LEAD_BEFORE.test(masked.slice(0, wordStart));
-    const attributive = leadsNoun && !isVerbObject && NOUN_AFTER.test(masked.slice(wordEnd));
+    const attributive = leadsNoun && !isVerbObject && NOUN_AFTER.test(prompt.slice(word.end));
     return attributive || holdsOpeningActionVerb(masked, verbEnd, wordStart) ? undefined : from + verb.index;
 }
 
@@ -144,11 +166,11 @@ function findClauseStart(masked: string, wordStart: number, wordEnd: number): nu
 function readUnreadHeldClauses(prompt: string, masked: string, consumed: readonly Range[]): string[] {
     const clauses: string[] = [];
     for (const held of masked.matchAll(HELD_WORD)) {
-        const word = { start: held.index, end: held.index + held[0].length };
+        const word = widenOverCompound(masked, { start: held.index, end: held.index + held[0].length });
         if (consumed.some((range) => overlaps(range, word)) || COPULA_BEFORE.test(masked.slice(0, word.start))) {
             continue;
         }
-        const clauseStart = findClauseStart(masked, word.start, word.end);
+        const clauseStart = findClauseStart(prompt, masked, word);
         if (clauseStart !== undefined) {
             clauses.push(prompt.slice(clauseStart, word.end).trim());
         }
