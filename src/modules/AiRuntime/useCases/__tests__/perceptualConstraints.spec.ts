@@ -5415,6 +5415,32 @@ describe('bounding measured members after unmeasured ones and reading restated p
             ],
             [],
         ],
+        [
+            "the vocal mustn't get louder and the drums don't ever get louder",
+            louderOn("the vocal mustn't get louder and the drums don't ever get louder", 'vocal', 'drums'),
+            [],
+        ],
+        [
+            "the vocal mustn't get louder and the drums don't really get wider",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "the vocal mustn't get louder and the drums don't really get wider",
+                    onTracks('vocal')
+                ),
+                measured(
+                    'stereo-width-not-widened-v1',
+                    "the vocal mustn't get louder and the drums don't really get wider",
+                    onTracks('drums')
+                ),
+            ],
+            [],
+        ],
+        [
+            "the vocal mustn't get louder and the bass doesn't ever get louder",
+            louderOn("the vocal mustn't get louder and the bass doesn't ever get louder", 'vocal', 'bass'),
+            [],
+        ],
     ])('reads "%s"', readsAs);
 
     // A modal's later "don't" restates a bound only through a verb that moves its object: after a linking
@@ -5503,6 +5529,42 @@ describe('bounding measured members after unmeasured ones and reading restated p
             [],
         ],
         ['stop the drums from ever getting louder', louderOn('stop the drums from ever getting louder', 'drums'), []],
+        [
+            'keep the vocal from getting louder and the drums from ever getting wider',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting louder and the drums from ever getting wider',
+                    onTracks('vocal')
+                ),
+                measured(
+                    'stereo-width-not-widened-v1',
+                    'keep the vocal from getting louder and the drums from ever getting wider',
+                    onTracks('drums')
+                ),
+            ],
+            [],
+        ],
+        [
+            'keep the vocal from ever getting harsher and the drums from getting louder',
+            louderOn('keep the vocal from ever getting harsher and the drums from getting louder', 'drums'),
+            [
+                unread(
+                    'keep the vocal from ever getting harsher and the drums from getting louder',
+                    unmeasured('harsher')
+                ),
+            ],
+        ],
+        [
+            'keep the vocal from getting harsher and the drums from ever getting louder',
+            louderOn('keep the vocal from getting harsher and the drums from ever getting louder', 'drums'),
+            [
+                unread(
+                    'keep the vocal from getting harsher and the drums from ever getting louder',
+                    unmeasured('harsher')
+                ),
+            ],
+        ],
     ])('reads "%s"', readsAs);
 
     // E5: a keep chain opening on a lone unmeasured move still bounds its measured members
