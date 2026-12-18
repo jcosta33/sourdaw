@@ -407,7 +407,7 @@ function readSlotMembers(input: {
         // object, not a protection member. A member naming several tracks ("Drums while Vocals") is no such object.
         const namedCount = references.filter((ref) => ref.start >= range.start && ref.end <= range.end).length;
         const isInstructionObject =
-            namedCount === 1 && heldCloserConsumption.followsInstructionVerb(masked, range.start);
+            namedCount === 1 && heldCloserConsumption.followsInstructionVerb(masked, range.start, range.end);
         reading.namedMemberUnread ||= !readSomething && parsed.tokens.some(isBoundToken) && !isInstructionObject;
     }
     if (slot.memberSeparators.length > 0 && state.pendingControls.length > 0) {

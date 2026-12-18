@@ -19,14 +19,14 @@ function withholdHeldClosers(closers: readonly Range[], masked: string, namesTra
 const LAST_WORD = /(\p{L}+)\s*$/u;
 
 /**
- * Whether the member that starts at `memberStart` is the object of an instruction verb right before it ("lower Vocals
- * 3 dB and Bass stays locked": the slot starts after `lower`, so its first member is the verb's object). That member
- * is an instruction clause, never a protection member, so reading nothing of it leaves no closer unread. The
- * verb is read by the slot reader's own action test.
+ * Whether the member spanning `memberStart` to `memberEnd` is the object of an instruction verb right before it ("lower
+ * Vocals 3 dB and Bass stays locked": the slot starts after `lower`, so its first member is the verb's object). That
+ * member is an instruction clause, never a protection member, so reading nothing of it leaves no closer unread. The
+ * slot reader's own action test reads the verb together with the member it takes, so the text it reads is real.
  */
-function followsInstructionVerb(masked: string, memberStart: number): boolean {
-    const word = LAST_WORD.exec(masked.slice(0, memberStart))?.[1];
-    return word !== undefined && protectionSlots.statesAction(`${word} x`);
+function followsInstructionVerb(masked: string, memberStart: number, memberEnd: number): boolean {
+    const wordStart = LAST_WORD.exec(masked.slice(0, memberStart))?.index;
+    return wordStart !== undefined && protectionSlots.statesAction(masked.slice(wordStart, memberEnd));
 }
 
 export const heldCloserConsumption = { withhold: withholdHeldClosers, followsInstructionVerb } as const;
