@@ -453,6 +453,11 @@ function readSlotMembers(input: {
             readSomething: readingSignature(state) !== before,
             parked,
         });
+        reading.namedMemberUnread ||= heldCloserConsumption.leavesHeldCloserUnreadForLeadingControl(masked, range, {
+            kind: parsed.member.kind,
+            controls: parsed.member.kind === 'bound' ? parsed.member.controls : [],
+            complete: parsed.complete,
+        });
     }
     if (slot.memberSeparators.length > 0 && state.pendingControls.length > 0) {
         reading.complete = false;

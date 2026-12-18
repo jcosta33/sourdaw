@@ -102,15 +102,30 @@ function leavesHeldCloserUnread(input: {
     if (!readNothing) {
         return false;
     }
-    // A role family names no bound token, yet a member that opens a clause of its own around one ("please make sure the
-    // drums") is the stay verb's subject the slot reader dropped, so its held closer is unread all the same.
+    // A role family names no bound token, yet a family member that reads nothing ("the loud drums") is dropped
+    // silently once a member beside it reads and consumes the closer. A family is never a single instruction's object
+    // ("lower the drums" takes the whole family), so its held closer is unread whenever the member names one.
     if (!namesBoundToken) {
-        const member = masked.slice(range.start, range.end);
-        return opensClauseOfItsOwn(member) && namesObject(masked, range.start, range.end);
+        return namesObject(masked, range.start, range.end);
     }
     const namedCount = references.filter((ref) => ref.start >= range.start && ref.end <= range.end).length;
     const isInstructionObject = namedCount === 1 && followsInstructionVerb(masked, range.start, range.end);
     return !isInstructionObject;
+}
+
+/**
+ * Whether a member that leads with a control word before its owner ("mute Keys", "pan Keys", "the pan Keys": no `of`,
+ * the owner not first) leaves its held closer unread. Such a member states an action or an unreadable form, not the
+ * control of an owner, so what it reads protects no object whole and its held closer would count as read by default;
+ * when it names a protection object, that object is dropped silently, so its held closers are withheld.
+ */
+function leavesHeldCloserUnreadForLeadingControl(
+    masked: string,
+    range: Range,
+    member: { kind: string; controls: readonly string[]; complete: boolean }
+): boolean {
+    const leadsWithControl = member.kind === 'bound' && member.controls.length > 0 && !member.complete;
+    return leadsWithControl && namesObject(masked, range.start, range.end);
 }
 
 /** The marks that end a clause before a stay slot; a comma that goes on into a list joiner ("Keys, then") does not. */
@@ -284,6 +299,7 @@ export const heldCloserConsumption = {
     consume: consumeClosers,
     followsInstructionVerb,
     leavesHeldCloserUnread,
+    leavesHeldCloserUnreadForLeadingControl,
     skippedStretches: createSkippedStretchReader,
     startsMidList,
 } as const;

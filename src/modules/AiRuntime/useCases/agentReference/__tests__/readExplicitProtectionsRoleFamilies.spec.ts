@@ -420,6 +420,25 @@ describe('readExplicitProtections over a held word whose protection names a role
     });
 });
 
+describe('readExplicitProtections over a role family member that reads nothing beside a member that reads', () => {
+    // A family member is never a single instruction object, so a family member that reads nothing always leaves the
+    // held closer unread, even when the member beside it reads and consumes the closer.
+    it.each([
+        ['keep the loud drums and Keys locked', 'keep the loud drums and Keys locked'],
+        ['keep the loud drums and Bass locked', 'keep the loud drums and Bass locked'],
+        ['keep Keys, the loud drums, Guitar locked', 'keep Keys, the loud drums, Guitar locked'],
+        ['keep the loud vocals and Keys frozen', 'keep the loud vocals and Keys frozen'],
+        ['leave the loud drums and Keys safe', 'leave the loud drums and Keys safe'],
+        ['keep the whole vocals and Keys as they were', 'keep the whole vocals and Keys as they were'],
+        ['lower Guitar and the whole drums and Keys stay locked', 'stay locked'],
+    ])('"%s" refuses the held closer of a family member that reads nothing', (prompt, clause) => {
+        const read = readExplicitProtections(prompt, context);
+
+        expect(read.unreadHeldClauses).toEqual([clause]);
+        expect(read.unresolved).toEqual([]);
+    });
+});
+
 describe('readExplicitProtections leaves "not including" to the track-control restriction', () => {
     it('reads nothing from "clear all solos, not including Keys, and mute Guitar"', () => {
         expect(readExplicitProtections('clear all solos, not including Keys, and mute Guitar', context)).toEqual(

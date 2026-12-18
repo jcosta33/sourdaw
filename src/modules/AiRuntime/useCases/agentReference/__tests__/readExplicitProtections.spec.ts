@@ -2225,6 +2225,38 @@ describe('readExplicitProtections', () => {
                 expect(read.unreadHeldClauses).toEqual([]);
             });
 
+            // A slot whose every member fell away (the one member read as an action) has no reading, so its held closer
+            // would count as read by default; a member range that names an object refuses it instead.
+            it.each([
+                ['mute Keys stays locked', 'stays locked'],
+                ['solo Keys stays locked', 'stays locked'],
+                ['pan Keys stays locked', 'stays locked'],
+                ['the pan Keys stays locked', 'stays locked'],
+            ])('refuses "%s", whose only member fell away as an action', (prompt, clause) => {
+                const read = readExplicitProtections(prompt, context);
+
+                expect(read.protectedTrackIds).toEqual([]);
+                expect(read.unreadHeldClauses).toEqual([clause]);
+                expect(read.unresolved).toEqual([]);
+            });
+
+            // The withholding is held-only: the non-held twin keeps protecting the control it reads, as it always did.
+            it('leaves the non-held "mute Keys stays unchanged" as it was read', () => {
+                const read = readExplicitProtections('mute Keys stays unchanged', context);
+
+                expect(read.protectedTrackIds).toEqual([]);
+                expect(read.protectedControls).toEqual([{ trackId: keys.id, actionTypes: ['muteTrack'] }]);
+                expect(read.unreadHeldClauses).toEqual([]);
+            });
+
+            // Known parity hole, unchanged: the slot starts after `lower`, so Keys is read as a protection member.
+            it('leaves "lower Keys stays locked" protecting Keys as it was read', () => {
+                const read = readExplicitProtections('lower Keys stays locked', context);
+
+                expect(read.protectedTrackIds).toEqual([keys.id]);
+                expect(read.unreadHeldClauses).toEqual([]);
+            });
+
             // A member that opens with a causative or states an action itself is no instruction's object, however many
             // courtesy words the stripped text hides it behind, so the member the slot reader dropped is refused.
             it.each([
