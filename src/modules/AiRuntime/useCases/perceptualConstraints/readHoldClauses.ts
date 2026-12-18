@@ -164,9 +164,11 @@ const DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${OPENING_MOVES}${DIRECTION
  * ("the drums don't matter"), never a move: an unmeasured move opens only through its lead verb. After
  * "make sure" a copula is the move's own verb ("isn't punchier"), so those patterns keep the plain
  * direction clause. A bare "-er" word still opens a list that goes on to a measured move ("the vocal
- * mustn't matter or louder" bounds the vocal and records the clause once, as main reads it).
+ * mustn't matter or louder" bounds the vocal and records the clause once, as main reads it). A bare
+ * "-er" word that a join and a later object with its own measured move follow is a move of its own list
+ * ("the vocal mustn't suffer or the drums get louder"), the later object's shape `NEXT_DIRECTION_AHEAD` reads.
  */
-const SUBJECT_DIRECTION_CLAUSE = String.raw`(?=${MOVE_LEAD_VERB}\s|(?:${ANY}\s+)?(?:(?!${UNMEASURED_COMPARATIVE})|(?:${LISTED_MOVE}${MOVE_JOIN})+${DIRECTION}))${DIRECTION_CLAUSE}`;
+const SUBJECT_DIRECTION_CLAUSE = String.raw`(?=${MOVE_LEAD_VERB}\s|(?:${ANY}\s+)?(?:(?!${UNMEASURED_COMPARATIVE})|(?:${LISTED_MOVE}${MOVE_JOIN})+${DIRECTION}|${UNMEASURED_COMPARATIVE}${NEXT_DIRECTION_AHEAD}))${DIRECTION_CLAUSE}`;
 /** The direction clause a later object continues with: any mix of moves holding at least one measured move. */
 const CONTINUATION_DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${CONTINUATION_MOVES}${DIRECTION_CLAUSE_END}`;
 /**
@@ -309,11 +311,12 @@ const HOLD_PATTERNS: readonly HoldPattern[] = [
         String.raw`\b${WANT_NEGATION}\s+${WANTING_VERB}\s+(?!${ANY}\b)${OBJECT_LIST}\s+${PASSIVE_MOVE}${MOVE_CLAUSE_END}`,
         DIRECTION_CONTINUATIONS
     ),
-    // "add some warmth so it doesn't sound louder": a purpose's "doesn't" bounds, even through a linking verb.
+    // "add some warmth so it doesn't sound louder": a purpose's "doesn't", or a plural subject's "don't"
+    // ("so the drums don't get louder"), bounds, even through a linking verb.
     // It stands before the modal reading, which opens on the same span when no linking verb follows, so a
     // purpose's chain keeps its linking verbs, which a modal's does not
     holdPattern(
-        String.raw`${PURPOSE_HEAD}${OBJECT_LIST}\s+${DOES_NOT}${STRESSED}\s+${SUBJECT_DIRECTION_CLAUSE}`,
+        String.raw`${PURPOSE_HEAD}${OBJECT_LIST}\s+(?:${DOES_NOT}|${DO_NOT})${STRESSED}\s+${SUBJECT_DIRECTION_CLAUSE}`,
         PURPOSE_LED_CONTINUATIONS
     ),
     // "the mix must not get louder", "the vocal shouldn't be louder", "the drums should never get wider"
@@ -711,7 +714,10 @@ function patternCandidates({ pattern, continuations }: HoldPattern, masked: stri
     }));
 }
 
-/** Every measured-hold clause in the order it appears, never two over one span, a readable one first. */
+/**
+ * Every measured-hold clause in the order it appears, never two over one span, a readable one first. A
+ * clause an earlier dropped clause covered is read when no kept clause covers it.
+ */
 export function readHoldClauses(masked: string, prompt: string): HoldClause[] {
     if (!HOLD_WORD.test(masked)) {
         return [];
@@ -725,10 +731,22 @@ export function readHoldClauses(masked: string, prompt: string): HoldClause[] {
     // No readable clause opens or ends inside a fallback object, so the two overlap only by sharing a
     // start, where the stable sort keeps the readable clause, which comes first.
     const candidates = readable.concat(unreadable).toSorted((left, right) => left.start - right.start);
-    return candidates
-        .filter(
-            (candidate, index) =>
-                !candidates.slice(0, index).some((other) => other.start < candidate.end && candidate.start < other.end)
-        )
-        .map((candidate) => candidate.read());
+    return keepUncovered(candidates).map((candidate) => candidate.read());
+}
+
+/**
+ * The candidates no kept candidate covers. They are sorted by start, so a candidate overlaps a kept one only
+ * when it starts before the largest end kept so far; a clause an earlier dropped clause covered is read
+ * when no kept clause covers it.
+ */
+function keepUncovered(candidates: readonly ClauseCandidate[]): ClauseCandidate[] {
+    const kept: ClauseCandidate[] = [];
+    let keptEnd = 0;
+    for (const candidate of candidates) {
+        if (candidate.start >= keptEnd) {
+            kept.push(candidate);
+            keptEnd = candidate.end;
+        }
+    }
+    return kept;
 }
