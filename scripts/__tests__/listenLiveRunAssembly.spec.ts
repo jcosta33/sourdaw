@@ -13,7 +13,7 @@ import type { TreeStop } from '../listening/runner/appProcessTree.ts';
 import type { OutputWatch } from '../listening/runner/outputGuard.ts';
 
 const SNAPSHOT = { output: 'Built-in Speakers', input: 'Built-in Microphone' };
-const WATCH: OutputWatch = { stop: () => undefined };
+const WATCH: OutputWatch = { assertHeld: () => undefined, stop: () => undefined };
 const OK = { ok: true, readBack: 'Built-in Speakers', error: null };
 
 function treeOf(root: number | null, confirmed: boolean): TreeStop {
