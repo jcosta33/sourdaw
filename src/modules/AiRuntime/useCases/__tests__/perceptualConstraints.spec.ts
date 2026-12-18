@@ -5369,7 +5369,16 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ],
         ["the drums can't get any louder", [], []],
         ["the drums can't get any punchier", [], []],
-        ["the drums can't get any punchier or harsher", [], []],
+        [
+            "the drums can't get any punchier or harsher",
+            [],
+            [
+                unread(
+                    "the drums can't get any punchier or harsher",
+                    'No measurement the application takes shows that “punchier” and “harsher” holds.'
+                ),
+            ],
+        ],
     ])('reads "%s"', readsAs);
 
     // E2: a stressing adverb before a restated negation
@@ -5499,12 +5508,83 @@ describe('bounding measured members after unmeasured ones and reading restated p
             [unread("the drums can't get any harsher and the vocal louder", unmeasured('harsher'))],
         ],
         // a later object with its own "any" is the same limit
-        ["the drums can't get any harsher or the vocal any louder", [], []],
+        [
+            "the drums can't get any harsher or the vocal any louder",
+            louderOn("the drums can't get any harsher or the vocal any louder", 'vocal'),
+            [unread("the drums can't get any harsher or the vocal any louder", unmeasured('harsher'))],
+        ],
         // G2: a stressing adverb inside the exempt run
         [
             "the drums can't get any punchier or ever louder",
             louderOn("the drums can't get any punchier or ever louder", 'drums'),
             [unread("the drums can't get any punchier or ever louder", unmeasured('punchier'))],
+        ],
+    ])('reads "%s"', readsAs);
+
+    // H: an ability's negation reads as main reads it, so a later object's measured move is never dropped
+    it.each<ReadingRow>([
+        [
+            "the drums can't get any punchier or the vocal and the bass louder",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "the drums can't get any punchier or the vocal and the bass louder",
+                    onTracks('vocal', 'bass')
+                ),
+            ],
+            [unread("the drums can't get any punchier or the vocal and the bass louder", unmeasured('punchier'))],
+        ],
+        [
+            "the vocal can't get any harsher or the drums and bass louder",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "the vocal can't get any harsher or the drums and bass louder",
+                    onTracks('drums', 'bass')
+                ),
+            ],
+            [unread("the vocal can't get any harsher or the drums and bass louder", unmeasured('harsher'))],
+        ],
+        [
+            "the drums can't get any punchier or the vocal to get louder",
+            louderOn("the drums can't get any punchier or the vocal to get louder", 'vocal'),
+            [unread("the drums can't get any punchier or the vocal to get louder", unmeasured('punchier'))],
+        ],
+        [
+            "the drums can't get any lower or louder",
+            [measured('loudness-held-v1', "the drums can't get any lower or louder", onTracks('drums'))],
+            [unread("the drums can't get any lower or louder", unmeasured('lower'))],
+        ],
+        [
+            "the drums can't get any lower or the vocal louder",
+            [
+                measured(
+                    'loudness-not-lowered-v1',
+                    "the drums can't get any lower or the vocal louder",
+                    onTracks('drums')
+                ),
+                measured(
+                    'loudness-not-raised-v1',
+                    "the drums can't get any lower or the vocal louder",
+                    onTracks('vocal')
+                ),
+            ],
+            [unread("the drums can't get any lower or the vocal louder", unmeasured('lower'))],
+        ],
+        [
+            "the drums can't get any punchier or any louder",
+            louderOn("the drums can't get any punchier or any louder", 'drums'),
+            [unread("the drums can't get any punchier or any louder", unmeasured('punchier'))],
+        ],
+        [
+            "the drums can't get punchier on any speaker or louder",
+            [],
+            [unread("the drums can't get punchier on any speaker or louder", NET_REASON)],
+        ],
+        [
+            "the drums can't get any punchier or the vocal louder by 3 dB",
+            [],
+            [unread("the drums can't get any punchier or the vocal louder by 3 dB", NET_REASON)],
         ],
     ])('reads "%s"', readsAs);
 

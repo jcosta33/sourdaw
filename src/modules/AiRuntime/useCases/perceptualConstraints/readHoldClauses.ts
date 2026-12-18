@@ -1,4 +1,5 @@
 import {
+    ABILITY_LIMIT_AHEAD,
     AFTER_NON_AND_JOINER,
     AND_JOIN,
     ANY,
@@ -174,7 +175,7 @@ const RESTATED_CONTINUATION = new RegExp(
 );
 /** A later object that restates a modal negation: "the vocal mustn't get louder and the drums mustn't get punchier". */
 const MODAL_RESTATED_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}${STRESSED}\s+${MODAL_NEGATION}\s+${DIRECTION_CLAUSE}`,
+    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}${STRESSED}\s+(?!${ABILITY_LIMIT_AHEAD})${MODAL_NEGATION}\s+${DIRECTION_CLAUSE}`,
     'dyiu'
 );
 /**
