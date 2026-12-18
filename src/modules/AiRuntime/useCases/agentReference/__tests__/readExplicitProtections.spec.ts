@@ -1335,6 +1335,65 @@ describe('readExplicitProtections', () => {
             expect(read.unresolved).toEqual([]);
         });
 
+        it.each([
+            ['keep the Drums locked, and mute the Bass', [drums.id]],
+            ['keep Bass locked, and mute Keys', [bass.id]],
+            ['keep Bass fixed, and solo Keys', [bass.id]],
+            ['keep Bass locked, please, and mute Keys', [bass.id]],
+            ['keep the Drums locked and then mute the Bass', [drums.id]],
+            ['keep Bass locked and mute Keys', [bass.id]],
+        ])('closes a held word before a member opened by a conjunction in "%s"', (protection, expected) => {
+            const read = readExplicitProtections(`turn the Vocals down 3 dB and ${protection}`, context);
+
+            expect(read.protectedTrackIds).toEqual(expected);
+            expect(read.protectedControls.filter((control) => control.trackId === keys.id)).toEqual([]);
+            expect(read.unresolved).toEqual([]);
+        });
+
+        it.each([
+            'keep Drums locked and fader of Bass locked',
+            'leave Drums alone and fader of Bass locked',
+            'keep Drums unchanged and fader of Bass locked',
+            'keep Drums locked, pan and fader of Bass locked',
+        ])('continues a list across a control noun that opens a member in "%s"', (protection) => {
+            const read = readExplicitProtections(`turn the Keys down 3 dB and ${protection}`, context);
+
+            expect(read.protectedTrackIds).toEqual([drums.id]);
+            expect(read.protectedControls.map((control) => control.trackId)).toContain(bass.id);
+            expect(read.protectedControls.flatMap((control) => control.actionTypes)).toContain('setTrackGain');
+        });
+
+        it('continues a list across a sends control of another track', () => {
+            const read = readExplicitProtections(
+                'turn the Keys down 3 dB and keep Drums locked and sends of Bass locked',
+                context
+            );
+
+            expect(read.protectedTrackIds).toEqual([drums.id]);
+            expect(read.protectedControls).toEqual([{ trackId: bass.id, actionTypes: SEND_ACTIONS }]);
+        });
+
+        it.each(['keep Bass locked and pan Keys left', 'keep drums unchanged and mute bass and vocals unchanged'])(
+            'protects no control of the track an action names in "%s"',
+            (protection) => {
+                const read = readExplicitProtections(`turn the Vocals down 3 dB and ${protection}`, context);
+
+                expect(read.protectedControls.filter((control) => control.trackId === keys.id)).toEqual([]);
+                expect(read.protectedTrackIds).toHaveLength(1);
+                expect(read.protectedControls.filter((control) => control.trackId === bass.id)).toEqual([]);
+            }
+        );
+
+        it('protects nothing when a held word is followed by "to the grid" before a conjunction action', () => {
+            const read = readExplicitProtections(
+                'turn the Vocals down 3 dB and keep the drums locked to the grid and mute the bass',
+                context
+            );
+
+            expect(read.protectedTrackIds).toEqual([]);
+            expect(read.protectedControls).toEqual([]);
+        });
+
         it('keeps a track whose name ends in a stay word whole', () => {
             const bassStays = createTrack('track-bass-stays', 'Bass Stays');
             const project = { ...context, tracks: [...context.tracks, bassStays] };

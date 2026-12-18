@@ -354,13 +354,21 @@ function findCloser(masked: string, from: number, end: number, pattern: RegExp, 
     return null;
 }
 
-/** A member that opens with an instruction verb or a control word used as a verb states a change, not a protection. */
+/** The joiners and filler a member may open with after a comma ("..., and then please mute Keys"). */
+const LEADING_CONNECTIVE = new RegExp(String.raw`^(?:(?:and|or|then|${FILLER_WORDS})\b[\s,]*)+`, 'iu');
+
+/**
+ * A member that opens with an instruction verb or a control word used as a verb states a change, not a protection,
+ * read past any leading joiner or filler. A control word is a verb only when the member goes on past it and not
+ * into `of` or `on`: "fader of Bass" and a bare "pan" name controls, "mute the bass" and "pan Keys left" act.
+ */
 function statesAction(member: string): boolean {
-    const text = member.trimStart();
-    return (
-        instructionStartPattern.test(` ${text}`) ||
-        protectionObjectForms.isControl(/^\S*/u.exec(text)?.[0].toLowerCase() ?? '')
-    );
+    const text = member.trimStart().replace(LEADING_CONNECTIVE, '');
+    if (instructionStartPattern.test(` ${text}`)) {
+        return true;
+    }
+    const [first = '', next = ''] = text.toLowerCase().split(/\s+/u);
+    return protectionObjectForms.isControl(first) && next !== '' && next !== 'of' && next !== 'on';
 }
 
 /** Whether what follows a held state, after filler and a member separator, is a member that states an action. */

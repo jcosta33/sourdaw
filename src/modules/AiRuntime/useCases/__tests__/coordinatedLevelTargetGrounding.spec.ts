@@ -1644,6 +1644,24 @@ describe('an explicit protection naming a reference that binds to nothing refuse
             expect(result.actions.map((action) => action.type)).toEqual(['muteTrack']);
         });
 
+        it('admits the Keys mute and refuses the Bass cut beside a held word and a comma-and action', () => {
+            const prompt = 'lower the Drums and keep Bass locked, and mute Keys';
+            const keysSelected = { ...projectContext, selectedTrackId: keys.id };
+            const mute = bridge(
+                [{ name: 'muteTrack', arguments: { trackId: keys.id, muted: true } }],
+                prompt,
+                keysSelected
+            );
+
+            expect(mute.rejections.map((rejection) => rejection.reason)).toEqual([]);
+            expect(mute.actions.map((action) => action.type)).toEqual(['muteTrack']);
+
+            const cut = bridge([gainCall(bass.id, { deltaDb: -3 })], prompt, bassSelected);
+
+            expect(cut.actions).toEqual([]);
+            expect(cut.rejections).not.toEqual([]);
+        });
+
         it('refuses the Drums cut beside the same list', () => {
             const prompt = 'turn the Drums down 3 dB and keep Drums unchanged and mute Bass and Vocals unchanged';
 
