@@ -29,7 +29,6 @@ describe('findRelativePercentFigure', () => {
         [`turn ${TRACK} down 5% right now`],
         [`lower ${TRACK}’s volume 5%`],
         [`lower ${TRACK}’ volume 5%`],
-        [`lower ${TRACK} by approx. 5%`],
     ])('reads "%s" as a change of 5%%', (scope) => {
         expect(findRelativePercentFigure(scope)?.raw).toBe('5%');
     });

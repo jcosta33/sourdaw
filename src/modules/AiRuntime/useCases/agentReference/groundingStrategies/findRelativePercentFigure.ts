@@ -110,9 +110,6 @@ function isFollowedByComparative(maskedScope: string, unitEnd: number): boolean 
 /** A typographic apostrophe reads as the straight one. */
 const SMART_APOSTROPHE_PATTERN = /[\u2018\u2019]/gu;
 
-/** The abbreviation "approx." is the hedge `approx`; its full stop is part of the word. */
-const APPROX_ABBREVIATION_PATTERN = /\bapprox\./gu;
-
 /**
  * The words and punctuation marks before the figure, lowercase, each masked reference standing as
  * one word. A punctuation mark is a token of its own.
@@ -122,7 +119,7 @@ function readTokensBefore(maskedScope: string, number: PromptNumber): string[] {
         .slice(0, number.index)
         .replaceAll(MASK_RUN_PATTERN, ` ${REFERENCE_WORD} `)
         .replaceAll(SMART_APOSTROPHE_PATTERN, "'");
-    return preceding.toLowerCase().replaceAll(APPROX_ABBREVIATION_PATTERN, 'approx').match(TOKEN_PATTERN) ?? [];
+    return preceding.toLowerCase().match(TOKEN_PATTERN) ?? [];
 }
 
 /**
