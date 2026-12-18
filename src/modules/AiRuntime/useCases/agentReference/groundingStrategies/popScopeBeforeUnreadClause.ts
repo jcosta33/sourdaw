@@ -3,14 +3,17 @@ import { isStrictCourtesyClause } from '../isStrictCourtesyClause';
 import { getNamedReferenceSpans } from './getNamedReferenceSpans';
 import { type ActionPromptScope, type PromptClause } from './promptScope';
 
-/** Whether the scope states a percent figure. */
+/**
+ * Whether the scope states a percent figure: any Unicode decimal digit, then a percent sign (`%`, `％`, `٪`)
+ * or the word "percent" or "per cent". The reading paths take fewer forms, so this only widens what is refused.
+ */
 function statesPercent(scope: ActionPromptScope): boolean {
-    return /\d\s*%/u.test(scope.masked);
+    return /\p{Nd}\s*(?:[%％٪]|per\s*cent)/iu.test(scope.masked);
 }
 
-/** Whether the clause states a figure: a digit anywhere in its masked text. */
+/** Whether the clause states a figure: any Unicode decimal digit in its masked text. */
 function statesFigure(maskedClause: string): boolean {
-    return /\d/u.test(maskedClause);
+    return /\p{Nd}/u.test(maskedClause);
 }
 
 /**
