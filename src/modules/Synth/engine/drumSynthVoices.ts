@@ -13,6 +13,7 @@
  */
 
 import { MAX_MIDI_DATA_7BIT } from '#/utils/midiData';
+import { createSeededRandom } from '#/utils/SeededRandom/SeededRandom';
 
 import { type DrumVoiceType } from '../models/DrumSynthTypes';
 
@@ -38,6 +39,7 @@ function disconnectOnEnded(lastSource: AudioScheduledSourceNode, nodes: AudioNod
 // white noise; reusing the same buffer for multiple voices is perceptually
 // indistinguishable from a fresh one because each BufferSource starts at
 // a different point in time.
+const DRUM_NOISE_SEED = 0x5d4a1e;
 const noiseBufferCache = new WeakMap<BaseAudioContext, Map<number, AudioBuffer>>();
 
 function createNoiseBuffer(ctx: BaseAudioContext, durationSec: number): AudioBuffer {
@@ -53,8 +55,11 @@ function createNoiseBuffer(ctx: BaseAudioContext, durationSec: number): AudioBuf
     const length = Math.ceil(ctx.sampleRate * durationSec);
     const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
     const data = buffer.getChannelData(0);
+    // Seeded, not Math.random: an export must null against a repeat of itself, and a range
+    // export against the same span of a full one, so the noise a hit plays is fixed.
+    const random = createSeededRandom(DRUM_NOISE_SEED);
     for (let i = 0; i < length; i++) {
-        data[i] = Math.random() * 2 - 1;
+        data[i] = random() * 2 - 1;
     }
     ctxMap.set(durationSec, buffer);
     return buffer;
