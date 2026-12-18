@@ -1,8 +1,8 @@
 import { spawnSync } from 'node:child_process';
 
-import { escapeRegExp, listProcesses, type ListSpawn, type ProcessRow } from './appProcessTree';
+import { assertListsThisProcess, escapeRegExp, listProcesses, type ListSpawn, type ProcessRow } from './appProcessTree';
 import { BLACKHOLE_DEVICE, readDefaultDevice, type DeviceSnapshot } from './audioDevices';
-import { restoreOutput, type DeviceRestore } from './deviceSession';
+import { holdOnBlackHole, restoreOutput, type DeviceRestore } from './deviceSession';
 import { describeError, HarnessError } from './harnessError';
 import { isProcessAlive } from './lockFile';
 import { clearPendingRestore, readPendingRestore, RESTORE_COMMAND, type PendingRestore } from './pendingRestore';
@@ -32,6 +32,8 @@ export type RecoveryDependencies = {
     /** Read only: the runner never changes the input, so recovery reports it and leaves it. */
     readInput: () => string;
     restore: (snapshot: DeviceSnapshot) => DeviceRestore;
+    /** Moves the output onto BlackHole when a refusal finds it elsewhere while the old app may live. */
+    hold: () => DeviceRestore;
 };
 
 /** `pgrep -f`: exit 1 means no match; anything else that is not a listing means the search failed. */
@@ -60,6 +62,7 @@ const DEFAULT_RECOVERY: RecoveryDependencies = {
     readInput: () => readDefaultDevice('input'),
     // Only the output is switched; `restoreOutput` never touches the snapshot's input.
     restore: (snapshot) => restoreOutput(snapshot),
+    hold: () => holdOnBlackHole(),
 };
 
 /**
@@ -97,25 +100,49 @@ function refuse(pending: PendingRestore, reason: string): never {
     );
 }
 
+/**
+ * What a refusal does about the output when the old runner or its app may still be alive: sound
+ * could follow the output, so one found on a real device goes to BlackHole. Says what happened.
+ */
+function holdOutputNote(deps: RecoveryDependencies): string {
+    let found: string;
+    try {
+        found = deps.readOutput();
+    } catch (error) {
+        return ` The default output could not be read (${describeError(error)}), so it was left as it is.`;
+    }
+    if (found === BLACKHOLE_DEVICE) {
+        return '';
+    }
+    const held = deps.hold();
+    if (held.ok) {
+        return ` The default output read "${found}"; it was switched to ${BLACKHOLE_DEVICE} so nothing can play out loud.`;
+    }
+    return ` The default output reads "${found}" and switching it to ${BLACKHOLE_DEVICE} failed (read back "${String(held.readBack)}", ${held.error ?? 'mismatch'}): mute or move it by hand.`;
+}
+
+function refuseWhileAlive(pending: PendingRestore, reason: string, deps: RecoveryDependencies): never {
+    return refuse(pending, `${reason}${holdOutputNote(deps)}`);
+}
+
 function confirmAppGone(pending: PendingRestore, deps: RecoveryDependencies): void {
     let survivors: number[];
     try {
         const rows = deps.list();
-        // This process is running, so a listing without it is truncated or wrong, and proves nothing.
-        if (!rows.some((row) => row.pid === process.pid)) {
-            throw new Error('the process listing does not contain this process');
-        }
+        assertListsThisProcess(rows);
         survivors = survivingMembers(rows, pending.appPid, deps.findByMarker(pending.appMarker));
     } catch (error) {
-        refuse(
+        refuseWhileAlive(
             pending,
-            `its app processes cannot be proved gone (${describeError(error)}), so the output is not restored.`
+            `its app processes cannot be proved gone (${describeError(error)}), so the output is not restored.`,
+            deps
         );
     }
     if (survivors.length > 0) {
-        refuse(
+        refuseWhileAlive(
             pending,
-            `its app processes are still alive (${survivors.join(', ')}), so the output is not restored. ${PID_REUSE_NOTE} Kill them first.`
+            `its app processes are still alive (${survivors.join(', ')}), so the output is not restored. ${PID_REUSE_NOTE} Kill them first.`,
+            deps
         );
     }
 }
@@ -144,7 +171,11 @@ export function recoverPendingRestore(
     const { pending } = state;
     // This process is running now, so a record naming its pid is from a dead run whose pid was reused.
     if (pending.runnerPid !== process.pid && deps.isAlive(pending.runnerPid)) {
-        refuse(pending, `that run is still alive (pid ${String(pending.runnerPid)}). ${PID_REUSE_NOTE}`);
+        refuseWhileAlive(
+            pending,
+            `that run is still alive (pid ${String(pending.runnerPid)}). ${PID_REUSE_NOTE}`,
+            deps
+        );
     }
     confirmAppGone(pending, deps);
     let found: string;

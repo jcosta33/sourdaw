@@ -51,7 +51,13 @@ describe('the pending-restore record and the next run recovering from it (#8651)
             input: overrides.input ?? 'Built-in Microphone',
         };
         const restores: string[] = [];
+        const holds: string[] = [];
         const deps: Partial<RecoveryDependencies> = {
+            hold: () => {
+                holds.push(current.output);
+                current.output = 'BlackHole 2ch';
+                return { ok: true, readBack: 'BlackHole 2ch', error: null };
+            },
             isAlive: () => false,
             list: () => [SELF_ROW],
             findByMarker: () => [],
@@ -64,7 +70,7 @@ describe('the pending-restore record and the next run recovering from it (#8651)
             },
             ...overrides,
         };
-        return { deps, current, restores };
+        return { deps, current, restores, holds };
     }
 
     describe('the record', () => {
@@ -260,6 +266,83 @@ describe('the pending-restore record and the next run recovering from it (#8651)
             expect(recovered?.message).toContain('already "AirPods"');
             expect(restores).toEqual([]);
             expect(readPendingRestore(recordPath())).toEqual({ kind: 'none' });
+        });
+
+        describe('a refusal while the old runner or app may be alive', () => {
+            const aliveRunner = (): Partial<RecoveryDependencies> => ({ isAlive: (pid) => pid === PENDING.runnerPid });
+            const aliveApp = (): Partial<RecoveryDependencies> => ({
+                list: () => [SELF_ROW, { pid: 70_050, ppid: 1, pgid: 70_002, zombie: false }],
+            });
+            const unprovable = (): Partial<RecoveryDependencies> => ({
+                list: () => {
+                    throw new Error('ps failed');
+                },
+            });
+
+            it.each([
+                ['the runner is alive', aliveRunner],
+                ['an app process is alive', aliveApp],
+                ['the app cannot be proved gone', unprovable],
+            ])('moves an output found on a real device onto BlackHole and says so when %s', (_name, overrides) => {
+                writePendingRestore(recordPath(), PENDING);
+                const { deps, holds, restores, current } = host({ output: 'AirPods', ...overrides() });
+
+                expect(() => recoverPendingRestore(recordPath(), deps)).toThrow(
+                    /The default output read "AirPods"; it was switched to BlackHole 2ch/u
+                );
+                expect(holds).toEqual(['AirPods']);
+                expect(restores).toEqual([]);
+                expect(current.output).toBe('BlackHole 2ch');
+                expect(readPendingRestore(recordPath()).kind).toBe('pending');
+            });
+
+            it.each([
+                ['the runner is alive', aliveRunner],
+                ['an app process is alive', aliveApp],
+            ])('leaves an output already on BlackHole alone when %s', (_name, overrides) => {
+                writePendingRestore(recordPath(), PENDING);
+                const { deps, holds } = host(overrides());
+
+                expect(() => recoverPendingRestore(recordPath(), deps)).toThrow(HarnessError);
+                expect(holds).toEqual([]);
+            });
+
+            it('says so when the move onto BlackHole fails, and keeps the record', () => {
+                writePendingRestore(recordPath(), PENDING);
+                const { deps } = host({
+                    output: 'AirPods',
+                    ...aliveRunner(),
+                    hold: () => ({ ok: false, readBack: 'AirPods', error: null }),
+                });
+
+                expect(() => recoverPendingRestore(recordPath(), deps)).toThrow(
+                    /switching it to BlackHole 2ch failed.*mute or move it by hand/su
+                );
+                expect(readPendingRestore(recordPath()).kind).toBe('pending');
+            });
+
+            it('does not switch when the output cannot be read, and says so', () => {
+                writePendingRestore(recordPath(), PENDING);
+                const { deps, holds } = host({
+                    ...aliveRunner(),
+                    readOutput: () => {
+                        throw new Error('SwitchAudioSource missing');
+                    },
+                });
+
+                expect(() => recoverPendingRestore(recordPath(), deps)).toThrow(
+                    /could not be read \(SwitchAudioSource missing\), so it was left as it is/u
+                );
+                expect(holds).toEqual([]);
+            });
+
+            it('never switches on the already-moved path', () => {
+                writePendingRestore(recordPath(), PENDING);
+                const { deps, holds } = host({ output: 'AirPods' });
+
+                expect(recoverPendingRestore(recordPath(), deps)).toMatchObject({ action: 'already-moved' });
+                expect(holds).toEqual([]);
+            });
         });
 
         it('reports the input next to the one at the start, and never switches it', () => {

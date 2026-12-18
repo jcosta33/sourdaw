@@ -52,6 +52,16 @@ export function parseRows(text: string): ProcessRow[] {
 
 export const PS_TIMEOUT_MS = 2000;
 
+/**
+ * This process is running, so a listing without it is truncated or wrong and proves nothing,
+ * least of all that another process is gone. Throws, so callers treat it as a list failure.
+ */
+export function assertListsThisProcess(rows: readonly ProcessRow[]): void {
+    if (!rows.some((row) => row.pid === process.pid)) {
+        throw new Error('the process listing does not contain this process');
+    }
+}
+
 /** The part of `spawnSync` the listing reads; a double in specs. */
 export type ListSpawn = (
     command: string,
@@ -288,6 +298,7 @@ export function stopAppTree(
         let rows: ProcessRow[];
         try {
             rows = dependencies.list();
+            assertListsThisProcess(rows);
         } catch (error) {
             return { root, members: [...known], survivors: [...known], confirmed: false, error: describeError(error) };
         }

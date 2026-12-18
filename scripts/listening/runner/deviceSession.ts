@@ -42,7 +42,7 @@ export function restoreOutput(snapshot: DeviceSnapshot, options: SwitchOptions =
         log(`Default output restored to "${snapshot.output}".`);
     } else {
         log(
-            `DEFAULT OUTPUT RESTORE FAILED: wanted "${snapshot.output}", read back "${String(result.readBack)}" (${result.error ?? 'mismatch'}). Reset it by hand.`
+            `DEFAULT OUTPUT RESTORE FAILED: wanted "${snapshot.output}", read back "${String(result.readBack)}" (${result.error ?? 'mismatch'}). The pending-restore record stays: run \`${RESTORE_COMMAND}\`, or reset it by hand.`
         );
     }
     return result;

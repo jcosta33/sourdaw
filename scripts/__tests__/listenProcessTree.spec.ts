@@ -65,6 +65,9 @@ afterEach(() => {
 
 type FakeHost = { rows: ProcessRow[]; signals: string[]; clock: number };
 
+/** The running test process: `stopAppTree` trusts a listing only when it shows this process. */
+const SELF_ROW: ProcessRow = { pid: process.pid, ppid: 1, pgid: process.pid, zombie: false };
+
 /** A fake process table: SIGKILL turns a row into a zombie unless its pid is listed as immortal. */
 function fakeDependencies(
     host: FakeHost,
@@ -108,6 +111,7 @@ describe('stopAppTree', () => {
         // A native host that left the group is still a descendant.
         { pid: 103, ppid: 101, pgid: 103, zombie: false },
         { pid: 900, ppid: 1, pgid: 900, zombie: false },
+        SELF_ROW,
     ];
 
     it('kills the group and every descendant and confirms them gone, treating zombies as exited', () => {
@@ -124,7 +128,7 @@ describe('stopAppTree', () => {
 
     it('finds orphaned helpers by group after the leader is gone', () => {
         const host: FakeHost = {
-            rows: [{ pid: 101, ppid: 1, pgid: 100, zombie: false }],
+            rows: [{ pid: 101, ppid: 1, pgid: 100, zombie: false }, SELF_ROW],
             signals: [],
             clock: 0,
         };
@@ -149,6 +153,7 @@ describe('stopAppTree', () => {
             rows: [
                 { pid: 100, ppid: 50, pgid: 100, zombie: false },
                 { pid: 104, ppid: 100, pgid: 104, zombie: false },
+                SELF_ROW,
             ],
             signals: [],
             clock: 0,
@@ -165,6 +170,21 @@ describe('stopAppTree', () => {
         const stop = stopAppTree(100, fakeDependencies(host, { failList: true }));
 
         expect(stop).toMatchObject({ confirmed: false, error: expect.stringContaining('ps unavailable') });
+    });
+
+    it('does not confirm a tree from a listing that lacks this process', () => {
+        // The app's rows are all gone from this listing, which would read as a clean stop, but it
+        // also lacks the running test process: a truncated listing proves nothing.
+        const host: FakeHost = { rows: [{ pid: 900, ppid: 1, pgid: 900, zombie: false }], signals: [], clock: 0 };
+
+        const stop = stopAppTree(100, fakeDependencies(host));
+
+        expect(stop).toMatchObject({
+            root: 100,
+            confirmed: false,
+            error: expect.stringContaining('does not contain this process'),
+        });
+        expect(host.signals).toEqual([]);
     });
 });
 

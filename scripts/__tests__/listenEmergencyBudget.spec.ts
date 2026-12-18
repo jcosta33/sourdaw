@@ -15,6 +15,7 @@ import {
     restoreOutput,
     type EmergencyDependencies,
     type EmergencyOutcome,
+    type EmergencyState,
 } from '../listening/runner/deviceSession.ts';
 
 import type { TreeStop } from '../listening/runner/appProcessTree.ts';
@@ -85,9 +86,13 @@ describe('the emergency handlers', () => {
         });
     }
 
-    function install(overrides: Partial<EmergencyDependencies> = {}) {
+    function install(
+        overrides: Partial<EmergencyDependencies> = {},
+        stateOverrides: Partial<Pick<EmergencyState, 'appPid' | 'launchStarted'>> = {}
+    ) {
         capture();
         const events: string[] = [];
+        const roots: number[] = [];
         const timeouts: number[] = [];
         const exits: number[] = [];
         const lines: string[] = [];
@@ -97,6 +102,7 @@ describe('the emergency handlers', () => {
                 snapshot: { output: 'Built-in Speakers', input: 'Mic' },
                 appPid: 4242,
                 launchStarted: true,
+                ...stateOverrides,
                 lock: {
                     path: 'lock',
                     tookOverStale: null,
@@ -106,8 +112,9 @@ describe('the emergency handlers', () => {
                 },
             },
             {
-                stopTree: (_root, timeoutMs) => {
+                stopTree: (root, timeoutMs) => {
                     events.push('stop');
+                    roots.push(root);
                     timeouts.push(timeoutMs);
                     return CONFIRMED;
                 },
@@ -128,7 +135,7 @@ describe('the emergency handlers', () => {
                 ...overrides,
             }
         );
-        return { events, timeouts, exits, lines, outcomes, remove };
+        return { events, roots, timeouts, exits, lines, outcomes, remove };
     }
 
     function fire(event: string, argument: unknown): void {
@@ -158,6 +165,53 @@ describe('the emergency handlers', () => {
         expect(timeouts).toEqual([EMERGENCY_TREE_STOP_MS]);
         expect(exits).toEqual([2]);
         expect(outcomes[0]).toMatchObject({ reason: 'SIGHUP', settled: { held: false, restore: { ok: true } } });
+    });
+
+    it('stops the tree rooted at the learned app pid', () => {
+        const { roots } = install();
+
+        fire('SIGHUP', 'SIGHUP');
+
+        expect(roots).toEqual([4242]);
+    });
+
+    it('holds the output, never restores and never stops a tree when a launch started without a learned pid', () => {
+        const calls: string[] = [];
+        const { events, outcomes } = install(
+            {
+                stopTree: () => {
+                    throw new Error('stopTree must not be called without a pid');
+                },
+                restore: () => {
+                    calls.push('restore');
+                    return { ok: true, readBack: 'Built-in Speakers', error: null };
+                },
+                hold: () => {
+                    calls.push('hold');
+                    return { ok: true, readBack: 'BlackHole 2ch', error: null };
+                },
+            },
+            { appPid: null, launchStarted: true }
+        );
+
+        fire('SIGTERM', 'SIGTERM');
+
+        expect(calls).toEqual(['hold']);
+        expect(events).not.toContain('stop');
+        expect(outcomes[0]).toMatchObject({
+            tree: { root: null, confirmed: false },
+            settled: { held: true },
+        });
+    });
+
+    it('restores without a tree stop when no launch ever started', () => {
+        const { events, roots, outcomes } = install({}, { appPid: null, launchStarted: false });
+
+        fire('SIGTERM', 'SIGTERM');
+
+        expect(roots).toEqual([]);
+        expect(events).toContain('restore');
+        expect(outcomes[0]).toMatchObject({ tree: null, settled: { held: false } });
     });
 
     it('runs the cleanup once and logs the signals that arrive after it', () => {

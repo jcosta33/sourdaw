@@ -16,7 +16,8 @@ function doubles() {
     const defaults = emergencyDefaults({
         spawn: (_command, _args, options) => {
             psTimeouts.push(options.timeout);
-            return { status: 0, stdout: '' };
+            // The tree stop trusts only a listing that shows this running process.
+            return { status: 0, stdout: `${String(process.pid)} 1 ${String(process.pid)} S\n` };
         },
         setOutput: (name, timeoutMs) => {
             switches.push([name, timeoutMs]);

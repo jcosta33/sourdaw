@@ -8,12 +8,12 @@ import { assertOutsideCheckout } from '../runListen';
 import { parseScenario } from '../scenario';
 
 import { analyzeCaptures } from './analysisStage';
-import { stopLaunchedApp, type TreeStop } from './appProcessTree';
 import { openTemplateFixture } from './appStartup';
 import { BLACKHOLE_DEVICE, snapshotDevices } from './audioDevices';
 import { collectBuildInputs, laneRoot, type BuildInput } from './buildInputs';
 import { describeError, HarnessError } from './harnessError';
 import { appMainScript, createRuntimeScope, launchApp, quitApp, type AppSession } from './launchApp';
+import { assembleLiveRun, type LaunchHooks, type LiveRun } from './liveRunAssembly';
 import { createLiveWiring, type LiveWiring } from './liveSessionWiring';
 import { acquireLock, LIVE_CAPTURE_LOCK, type HeldLock } from './lockFile';
 import { watchOutput, type OutputWatch } from './outputGuard';
@@ -88,16 +88,7 @@ type Session = {
     app: AppSession | null;
 };
 
-export type LiveRun = {
-    /** Puts the default output on BlackHole and starts the output watch; runs before the app is launched. */
-    armWatch: () => OutputWatch;
-    /** Launches the app and runs the scenario with the watch armed. */
-    drive: (watch: OutputWatch) => Promise<void>;
-    /** Quits the app and stops its whole process tree; null when no launch was started. */
-    stopApp: () => Promise<TreeStop | null>;
-    /** Restores the default output, or holds it on BlackHole when the tree was not confirmed gone. */
-    settle: (tree: TreeStop | null) => void;
-};
+export type { LiveRun };
 
 /**
  * The one lifecycle of a live run, and the only place the output watch is disarmed. The watch
@@ -144,14 +135,13 @@ async function driveApp(
     scenario: Scenario,
     record: RunRecord,
     session: Session,
-    watch: OutputWatch
+    watch: OutputWatch,
+    hooks: LaunchHooks
 ): Promise<void> {
     const scope = createRuntimeScope(join(runDir, 'app'));
     record.runtimeScope = scope;
-    session.wiring.emergency.launchStarted = true;
-    const app = await launchApp(lane, scope, SCRATCH_TMP, (pid) => {
-        session.wiring.onAppPid(pid);
-    });
+    hooks.beforeLaunch();
+    const app = await launchApp(lane, scope, SCRATCH_TMP, hooks.onAppPid);
     session.app = app;
     record.droppedEnv = app.droppedEnv;
     const context: RunContext = {
@@ -169,25 +159,10 @@ async function driveApp(
     await executeSteps(context);
 }
 
-/**
- * Quits the app when it got as far as a window, then stops its whole process tree, which
- * also covers a launch that failed after the process was spawned. A started launch whose
- * pid was never learned yields an unconfirmed stop, so the output is held on BlackHole.
- * The pid is kept in the emergency state until the tree is confirmed gone.
- */
-async function finishApp(record: RunRecord, session: Session): Promise<void> {
+/** Quits the app when it got as far as a window; the tree stop that follows is in `assembleLiveRun`. */
+async function quitSession(record: RunRecord, session: Session): Promise<void> {
     if (session.app !== null) {
-        try {
-            record.appQuit = await quitApp(session.app);
-        } catch (error) {
-            record.failure ??= `Quitting the app failed: ${describeError(error)}`;
-        }
-    }
-    const { emergency } = session.wiring;
-    record.appTree = stopLaunchedApp(emergency);
-    if (record.appTree?.confirmed === true) {
-        emergency.appPid = null;
-        emergency.launchStarted = false;
+        record.appQuit = await quitApp(session.app);
     }
 }
 
@@ -234,7 +209,6 @@ async function liveSession(lane: string, runDir: string, scenario: Scenario, rec
         lock.release();
         throw error;
     }
-    const locations = realLocations();
     const registry: NonNullable<RunRecord['registry']> = {
         before: [],
         after: [],
@@ -244,25 +218,25 @@ async function liveSession(lane: string, runDir: string, scenario: Scenario, rec
         scopeFiles: [],
     };
     record.registry = registry;
-    const listed: { before: LocationListing[] | null } = { before: null };
+    const listed: { before: LocationListing[] | null; locations: readonly string[] } = { before: null, locations: [] };
     try {
-        // Listed inside the try so that a refusal (past the entry cap) still releases the lock and
-        // restores the output; the app is never launched when the real locations cannot be proved.
-        listed.before = snapshotLocations(locations);
+        // Resolved and listed inside the try so that a throw (or a refusal past the entry cap) still
+        // releases the lock and removes the handlers; the app is never launched when the real
+        // locations cannot be proved.
+        listed.locations = realLocations();
+        listed.before = snapshotLocations(listed.locations);
         registry.before = listed.before.map(summarizeLocation);
         // Held until the settle proves otherwise: a throw while stopping the app leaves the output on BlackHole.
         record.outputHeld = true;
-        const failure = await runLive({
-            armWatch: () => armOutputWatch(record, session),
-            drive: (watch) => driveApp(lane, runDir, scenario, record, session, watch),
-            stopApp: async () => {
-                await finishApp(record, session);
-                return record.appTree;
-            },
-            settle: (tree) => {
-                session.wiring.settle(tree);
-            },
-        });
+        const failure = await runLive(
+            assembleLiveRun({
+                wiring: session.wiring,
+                record,
+                armWatch: () => armOutputWatch(record, session),
+                drive: (watch, hooks) => driveApp(lane, runDir, scenario, record, session, watch, hooks),
+                quit: () => quitSession(record, session),
+            })
+        );
         if (failure !== null) {
             record.failure = failure;
         }
@@ -273,7 +247,7 @@ async function liveSession(lane: string, runDir: string, scenario: Scenario, rec
         // cleaning up cannot leave the lock held or the handlers installed.
         try {
             record.devices.after = snapshotDevices();
-            verifyRealLocations(registry, locations, listed.before);
+            verifyRealLocations(registry, listed.locations, listed.before);
             if (record.runtimeScope !== null) {
                 registry.scopeFiles = listScopeFiles(realpathSync(record.runtimeScope));
             }
@@ -341,7 +315,7 @@ function describeProblems(record: RunRecord): string | null {
         return `real application locations changed (${registry.problemCount}): ${registry.problems.join('; ')}`;
     }
     if (record.deviceRestore !== null && !record.deviceRestore.ok) {
-        return 'the default output was not restored';
+        return `the default output was not restored; the pending-restore record stays, so run \`${RESTORE_COMMAND}\` or reset it by hand`;
     }
     const broken = record.analyses.find((analysis) => analysis.error !== null);
     if (broken !== undefined) {

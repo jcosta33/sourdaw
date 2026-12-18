@@ -237,16 +237,3 @@ describe('the live session wiring a killed run depends on (#8651)', () => {
         });
     });
 });
-
-describe('runScenario uses the wiring for every step that keeps a run recoverable', () => {
-    it('calls the wiring rather than handling the record or the handlers itself', () => {
-        const source = readFileSync(join(import.meta.dirname, '..', 'listening', 'runner', 'runScenario.ts'), 'utf8');
-
-        expect(source).toContain('createLiveWiring(');
-        expect(source).toContain('session.wiring.arm()');
-        expect(source).toContain('session.wiring.onAppPid(');
-        expect(source).toContain('session.wiring.settle(');
-        expect(source).toContain('session.wiring.removeHandlers()');
-        expect(source).not.toContain('setDefaultOutput');
-    });
-});
