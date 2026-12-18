@@ -1,12 +1,12 @@
 {
     "schema": "sourdaw.listening-scenario/v1",
     "id": "glass-canopy-render-twice",
-    "description": "Glass Canopy (74 BPM, constant 4/4, 336 beats, 272.4 s plus the export tail): export the whole song twice with no change in between. Offline rendering must repeat exactly, so the second export nulls strictly against the first (lag 0, no length difference) at -100 dB; the Amber Crumb pilot measured about -112 dB. Both renders must be free of clipping and non-finite samples, peak at or below 0 dBTP and land within the loudness bounds. A miss means the demo or the offline path is not deterministic. Thresholds are first-pilot bounds, not acceptance truth.",
+    "description": "Glass Canopy (74 BPM, constant 4/4): loop bars 57 to 65, where the end bar is exclusive, so beats 224 to 256 and eight bars long (25.9 s at 74 BPM, plus the export tail). That starts at the Full Orchestra marker inside the Sunlit Canopy section, the densest stretch of the demo: nearly all thirty tracks sound, the brass and choir spans play and the theme statement runs from beat 240. Export the loop region twice with no change in between. A short loop region stands in for the whole song because exports run far slower than real time under the runner: a 4-bar loop export of this demo took 337 s for 29.5 s of audio, so sixteen bars would not fit two exports inside the broad guard profile. Offline rendering must repeat exactly, so the second export nulls strictly against the first (lag 0, no length difference) at -100 dB; the Amber Crumb pilot measured about -112 dB. Both renders must be free of clipping and non-finite samples, peak at or below 0 dBTP and land within the loudness bounds. A miss means the demo or the offline path is not deterministic. Thresholds are first-pilot bounds, not acceptance truth.",
     "fixture": { "kind": "template", "template": "demo-glass-canopy" },
     "steps": [
-        { "kind": "loopOff" },
-        { "kind": "capture", "id": "mix-a", "capture": { "kind": "export", "range": "song" } },
-        { "kind": "capture", "id": "mix-b", "capture": { "kind": "export", "range": "song" } }
+        { "kind": "setLoop", "startBar": 57, "endBar": 65 },
+        { "kind": "capture", "id": "mix-a", "capture": { "kind": "export", "range": "loop" } },
+        { "kind": "capture", "id": "mix-b", "capture": { "kind": "export", "range": "loop" } }
     ],
     "expectations": [
         {

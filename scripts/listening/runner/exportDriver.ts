@@ -6,7 +6,13 @@ import { parseLoopRegionLabel } from './playheadText';
 import type { ElectronApplication, Locator, Page } from 'playwright';
 
 const UI_TIMEOUT_MS = 15_000;
-const EXPORT_TIMEOUT_MS = 10 * 60_000;
+/**
+ * Live runs go under the guard's broad profile (30 min). Two exports at this limit plus launch,
+ * quit and analysis (about a minute) still end inside it, so a slow export fails here with a
+ * diagnostic instead of being killed by the guard. Measured on the wave-1 demos: 414 s for
+ * 19.5 s of audio (Concrete Pulse), 337 s for 29.5 s (Glass Canopy).
+ */
+const EXPORT_TIMEOUT_MS = 13 * 60_000;
 const POLL_MS = 500;
 const HEARTBEAT_MS = 30_000;
 const ORIGINAL_SAVE_KEY = '__listeningOriginalShowSaveDialog';

@@ -1,12 +1,12 @@
 {
     "schema": "sourdaw.listening-scenario/v1",
     "id": "concrete-pulse-render-twice",
-    "description": "Concrete Pulse (132 BPM, constant 4/4, 448 beats, 203.6 s plus the export tail): export the whole song twice with no change in between. Offline rendering must repeat exactly, so the second export nulls strictly against the first (lag 0, no length difference) at -100 dB; the Amber Crumb pilot measured about -112 dB. Both renders must be free of clipping and non-finite samples, peak at or below 0 dBTP and land within the loudness bounds. A miss means the demo or the offline path is not deterministic. Thresholds are first-pilot bounds, not acceptance truth.",
+    "description": "Concrete Pulse (132 BPM, constant 4/4): loop bars 69 to 77, where the end bar is exclusive, so beats 272 to 304 and eight bars long (14.5 s at 132 BPM, plus the export tail). That is the start of the Redline section, the densest stretch of the demo: drums, cowbell, percussion, bass, sequence, chords, metal, atmosphere and the Toaster pads all play. Export the loop region twice with no change in between. A short loop region stands in for the whole song because exports of this demo run far slower than real time under the runner: a whole-song export was still rendering after 600 s, and a 4-bar loop export took 414 s for 19.5 s of audio. Eight bars keeps both exports inside the broad guard profile. Offline rendering must repeat exactly, so the second export nulls strictly against the first (lag 0, no length difference) at -100 dB; the Amber Crumb pilot measured about -112 dB. Both renders must be free of clipping and non-finite samples, peak at or below 0 dBTP and land within the loudness bounds. A miss means the demo or the offline path is not deterministic. Thresholds are first-pilot bounds, not acceptance truth.",
     "fixture": { "kind": "template", "template": "demo-concrete-pulse" },
     "steps": [
-        { "kind": "loopOff" },
-        { "kind": "capture", "id": "mix-a", "capture": { "kind": "export", "range": "song" } },
-        { "kind": "capture", "id": "mix-b", "capture": { "kind": "export", "range": "song" } }
+        { "kind": "setLoop", "startBar": 69, "endBar": 77 },
+        { "kind": "capture", "id": "mix-a", "capture": { "kind": "export", "range": "loop" } },
+        { "kind": "capture", "id": "mix-b", "capture": { "kind": "export", "range": "loop" } }
     ],
     "expectations": [
         {

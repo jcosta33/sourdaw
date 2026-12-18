@@ -38,12 +38,25 @@ pnpm listen:run <scenario.json...> --out <dir outside the checkout>
 
 `--out` must be outside the git checkout; use the artifact workspace `/Volumes/Development/.agents/artifacts/sourdaw/listening/`. Scenarios run one after another. Each run writes `<out>/<scenario id>/<UTC timestamp>/` holding:
 
-- `run.json`: the record. It has the lane HEAD, build input mtimes, every step with timing, device snapshots before, during and after, registry verification, engine observation per capture, the Play press time and each analysis.
+- `run.json`: the record. It has the lane HEAD, build input mtimes, every step with timing, device snapshots before, during and after, registry verification, engine observation per capture, the Play press time and each analysis. It is rewritten at every step's start and end, and a step still running has `finishedAt: null`, so a run that was killed still shows where it stopped.
+- `progress.log`: one line per step start and end, plus an export heartbeat every 30 s (elapsed time, the dialog's progress bar value and its status line). The same lines go to the console, but the resource guard holds a command's output until it exits, so read this file to follow a guarded run.
 - `captures/<id>.wav`: export captures (stereo, float or 24-bit) and loopback captures (mono).
 - `analysis/<id>/`: `report.json`, `report.md`, `spectrogram.png` and, for a null, `difference-spectrogram.png`.
 - `summary.md`: the verdict per expectation. Start here, then Read the PNGs.
 
 Exit codes: 0 every applicable expectation passed, 1 an expectation failed or none was applicable, 2 a harness or setup failure (also a changed real app-data location, a failed output restore or a broken analysis).
+
+### Guard profile and export time
+
+Run each live scenario under the broad profile, one scenario per guarded command:
+
+```bash
+pnpm guard --profile broad --max-rss-mib 6144 --show-output -- pnpm listen:run <scenario.json> --out <dir>
+```
+
+The focused profile stops a command at 10 minutes, and one export can take that long. Broad allows 30 minutes. The runner fails an export after 13 minutes (`EXPORT_TIMEOUT_MS` in `scripts/listening/runner/exportDriver.ts`), so a scenario with two exports ends with its own exit-2 diagnostic, its devices restored and its record written, before the guard would kill it. A guard kill skips the runner's analysis and summary. Peak RSS on the wave-1 demos stayed under 3.6 GiB.
+
+Exports of the dense demos run far slower than real time under the runner. Measured: a 4-bar loop of Concrete Pulse took 414 s for 19.5 s of audio, a 4-bar loop of Glass Canopy 337 s for 29.5 s, and a whole-song Concrete Pulse export was still rendering after 600 s. Size each export from these rates so that a scenario's exports, plus about a minute of launch and quit, finish well inside 30 minutes. That is why the demo render-twice scenarios export eight-bar loops instead of the whole song. A loop export also renders a tail after the loop end; on these demos the tail kept full level for 12 to 17 s, which counts toward the audio length. Measure a new fixture with one short export before writing a longer one.
 
 ## Analysis
 
