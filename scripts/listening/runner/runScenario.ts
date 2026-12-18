@@ -54,7 +54,8 @@ export type ScenarioOutcome = {
     /**
      * Later scenarios must not run: the output was left on BlackHole (app tree not confirmed gone, a
      * refused start that found it held, or a preset not yet cleared by a restore), or it may be
-     * audible (a failed hold, or a refusal that attempted none). Equals `outputStop !== null`.
+     * audible (a failed hold, or a refusal that attempted none). Equals `outputStop !== null`. A
+     * restore that fails after a confirmed stop is not one of these: the tree is gone, so the batch goes on.
      */
     outputHeld: boolean;
     /** Which of those cases it was, so the batch tells the user the right next step; null when it need not stop. */
@@ -325,18 +326,21 @@ export function describeProblems(record: RunRecord): string | null {
     if (trip === null) {
         return describeOtherProblems(record);
     }
-    if (trip.outputHeld && !record.outputHeld) {
+    if (trip.outputHeld) {
+        if (record.outputHeld) {
+            return trip.message;
+        }
         // The watchdog's "held" claim no longer stands: report what the later settle did.
         const restored = describeSettleRestoredHeldTrip(record, trip.observedOutput);
         return restored ?? describeOtherProblems(record) ?? trip.message;
     }
-    if (!record.outputHeld || trip.outputHeld) {
+    if (outputStopOf(record) === null) {
         return trip.message;
     }
-    // The trip handler restored the output, but the later settle could not confirm the app gone and
-    // held it: the held state is the truth, so the watchdog's "restored" claim must not be the text.
-    const held = describeOtherProblems(record) ?? `the default output was left on ${BLACKHOLE_DEVICE}`;
-    return `${held} The output watchdog also tripped on "${trip.observedOutput}"; its restore no longer stands.`;
+    // The trip handler restored the output, but the later settle held it or could not confirm the app
+    // gone and the hold failed: that state is the truth, so the watchdog's "restored" must not be the text.
+    const settled = describeOtherProblems(record) ?? `the default output was left on ${BLACKHOLE_DEVICE}`;
+    return `${settled} The output watchdog also tripped on "${trip.observedOutput}"; its restore no longer stands.`;
 }
 
 function describeOtherProblems(record: RunRecord): string | null {
@@ -345,7 +349,7 @@ function describeOtherProblems(record: RunRecord): string | null {
         return record.failure;
     }
     if (treeMayBeAlive(record)) {
-        if (!record.outputHeld) {
+        if (outputStopOf(record) === 'not-confirmed-held') {
             // The settle ran and the hold did not read back BlackHole, so nothing is silencing the host.
             return `app processes were not confirmed gone and the hold on ${BLACKHOLE_DEVICE} FAILED (read back "${String(record.deviceRestore?.readBack ?? null)}"), so the default output may be audible: ${describeTreeStop(record.appTree)}. Mute it, and once they are gone run \`${RESTORE_COMMAND}\`.`;
         }

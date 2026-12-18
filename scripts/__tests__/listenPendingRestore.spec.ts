@@ -443,14 +443,13 @@ describe('the pending-restore record and the next run recovering from it (#8651)
             expect(restores).toEqual([]);
         });
 
-        it('names the restore command as the step after removing an unreadable record', () => {
+        it('ends at removing an unreadable record, since with no valid record there is nothing to restore', () => {
             mkdirSync(state.directory, { recursive: true });
             writeFileSync(recordPath(), 'garbage');
             const { deps } = host();
 
-            expect(() => recoverPendingRestore(recordPath(), deps)).toThrow(
-                /then remove the record, then run `pnpm listen:restore`/u
-            );
+            expect(() => recoverPendingRestore(recordPath(), deps)).toThrow(/then remove the record\.$/u);
+            expect(() => recoverPendingRestore(recordPath(), deps)).not.toThrow(/listen:restore/u);
         });
 
         it('moves the output onto BlackHole when the record is unreadable and the output is on a real device', () => {

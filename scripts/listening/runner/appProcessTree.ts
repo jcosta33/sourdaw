@@ -33,7 +33,7 @@ export type TreeDependencies = {
     now: () => number;
 };
 
-export function parseRows(text: string): ProcessRow[] {
+function parseRows(text: string): ProcessRow[] {
     const rows: ProcessRow[] = [];
     for (const line of text.split('\n')) {
         const [pid, ppid, pgid, stat] = line.trim().split(/\s+/u);

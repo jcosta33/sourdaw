@@ -2,7 +2,7 @@ import { applicableResults, statusLabel } from '../checkExpectations';
 import { informationalLines } from '../renderReport';
 
 import { RESTORE_COMMAND } from './pendingRestore';
-import { outputStopOf } from './runRecord';
+import { outputOutcomeOf } from './runRecord';
 import { describeTreeStop } from './watchdogTrip';
 
 import type { LocationSummary } from './registryVerification';
@@ -98,10 +98,13 @@ function heldCause(record: RunRecord): string {
     return "because the app's processes were not confirmed gone";
 }
 
-/** The Restore line, worded for the same three cases the batch headline distinguishes. */
+/** The Restore line, worded for the same outcomes the batch headline and the failure text state. */
 function restoreLine(record: RunRecord): string {
-    const stop = outputStopOf(record);
+    const stop = outputOutcomeOf(record);
     const restore = describeRestore(record.deviceRestore);
+    if (stop === 'restore-failed') {
+        return `- Restore: ${restore}; the output was not restored and the pending-restore record stays: run \`${RESTORE_COMMAND}\` or reset it by hand`;
+    }
     if (stop === 'manual-reset') {
         return `- Restore: none; the output already read BlackHole 2ch and no pending-restore record says what to restore. Set the real output by hand, then run again (\`${RESTORE_COMMAND}\` has nothing to restore)`;
     }

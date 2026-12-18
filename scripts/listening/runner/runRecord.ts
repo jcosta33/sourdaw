@@ -67,9 +67,11 @@ export type RunRecord = {
     devices: { before: DeviceSnapshot | null; during: DeviceSnapshot | null; after: DeviceSnapshot | null };
     deviceRestore: { ok: boolean; readBack: string | null; error: string | null } | null;
     /**
-     * True when the output is left on BlackHole and read back there: the end-of-run settle held it
-     * because app processes were not confirmed gone, a refused start found or left it held, an
-     * emergency cleanup held it, or `assembleLiveRun` preset it until a settle read back a restore.
+     * True only when a hold read back BlackHole: the end-of-run settle or an emergency cleanup held
+     * the output because app processes were not confirmed gone, or a refused start found or left it
+     * held. `assembleLiveRun` presets it true until the settle overwrites it. A restore that fails
+     * after a confirmed stop leaves it false: the record stays (`deviceRestore.ok` is false) and the
+     * batch may go on. A failed hold leaves it false too, with the tree unconfirmed.
      */
     outputHeld: boolean;
     /** Recovery or preparation refused the run before anything was launched; `failure` holds the refusal. */
@@ -134,6 +136,21 @@ export function outputStopOf(record: RunRecord): OutputStop | null {
         return 'not-confirmed-held';
     }
     return null;
+}
+
+/**
+ * The one classification every surface (batch headline, `summary.md`, `run.json` failure) states:
+ * an `OutputStop`, or `restore-failed` (the tree is gone but the restore did not read back, so the
+ * record stays and the batch may go on), or `restored`.
+ */
+export type OutputOutcome = OutputStop | 'restore-failed' | 'restored';
+
+export function outputOutcomeOf(record: RunRecord): OutputOutcome {
+    const stop = outputStopOf(record);
+    if (stop !== null) {
+        return stop;
+    }
+    return record.deviceRestore !== null && !record.deviceRestore.ok ? 'restore-failed' : 'restored';
 }
 
 export function createRunRecord(initial: {

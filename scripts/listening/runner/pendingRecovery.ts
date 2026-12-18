@@ -189,7 +189,7 @@ export function recoverPendingRestore(
     if (state.kind === 'unreadable') {
         const hold = holdOutputOnRefusal(deps);
         throw new RecoveryRefusal(
-            `${path} exists but is not a valid pending-restore record.${hold.note} Reset the default output to the real device by hand, then remove the record, then run \`${RESTORE_COMMAND}\`.`,
+            `${path} exists but is not a valid pending-restore record.${hold.note} Reset the default output to the real device by hand, then remove the record.`,
             hold.held
         );
     }
