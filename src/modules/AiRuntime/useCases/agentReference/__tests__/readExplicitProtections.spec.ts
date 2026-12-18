@@ -1553,6 +1553,24 @@ describe('readExplicitProtections', () => {
         });
 
         it.each([
+            ['keep the Bass pan locked to the grid', ['keep the Bass pan locked']],
+            ['keep Drums locked to the grid and mute the bass', ['keep Drums locked']],
+            ['keep the Bass trim locked to the grid', ['keep the Bass trim locked']],
+        ])('still names the held word a control noun or a name leaves unread in "%s"', (prompt, clauses) => {
+            expect(readExplicitProtections(prompt, context).unreadHeldClauses).toEqual(clauses);
+        });
+
+        it('protects the pan a locked control names as it does an unchanged one', () => {
+            const locked = readExplicitProtections('keep the Bass pan locked', context);
+            const unchanged = readExplicitProtections('keep the Bass pan unchanged', context);
+
+            expect(locked.unreadHeldClauses).toEqual([]);
+            expect(locked.protectedControls).not.toEqual([]);
+            expect(locked.protectedControls).toEqual(unchanged.protectedControls);
+            expect(locked.protectedTrackIds).toEqual(unchanged.protectedTrackIds);
+        });
+
+        it.each([
             'set the delay to fixed',
             'make the click safe',
             'make the master safe',
@@ -1587,6 +1605,14 @@ describe('readExplicitProtections', () => {
             'loop Drums with the click locked',
             'skip locked tracks',
             'ignore locked tracks',
+            'keep it simple and set the delay to fixed',
+            'leave the reverb on and render it as it was',
+            'keep going and record with the click locked',
+            'Keep the tempo steady and use a fixed tempo',
+            'keep the vocals loud with a fixed limiter',
+            'preserve the vibe and add a fixed delay to Keys',
+            'keep the energy up, then print Bass as it was recorded',
+            'keep the mix loud and quantize the drums to a fixed grid',
         ])('refuses nothing and protects nothing in the ordinary request "%s"', (prompt) => {
             const project = {
                 ...context,
