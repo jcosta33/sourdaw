@@ -3314,7 +3314,6 @@ describe('executable command registry', () => {
             getMidiNoteTransformHandlers(),
             getChordTrackHandlers(),
             getMidiGrooveHandlers(),
-            getChordTrackHandlers(),
             getTransportHandlers(),
             getYeastHandlers(),
         ];
