@@ -1399,6 +1399,28 @@ describe('round 7: a segment outside the chord is owned only by a call the batch
             expect(result.rejections).toEqual([]);
         });
 
+        it('(a) grounds a rename whose quoted names are existing project tracks beside a chord', () => {
+            const result = groundWith(
+                [call(cAtBar1), { name: 'renameTrack', arguments: { trackId: 'track-bass', name: 'Lead' } }],
+                'Add a C major chord at bar 1 and rename track "Bass" to "Lead"',
+                bassContext
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions.map((action) => action.type)).toEqual(['addChordEvent', 'renameTrack']);
+        });
+
+        it('(b) refuses the chord beside a rename to a quoted name that is no project track', () => {
+            const result = groundWith(
+                [call(cAtBar1), { name: 'renameTrack', arguments: { trackId: 'track-bass', name: 'Keys' } }],
+                'Add a C major chord at bar 1 and rename track "Bass" to "Keys"',
+                bassContext
+            );
+
+            expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
+            expect(result.rejections).toEqual([{ index: 0, name: 'addChordEvent', reason: OUTSIDE }]);
+        });
+
         it('N1 leaves a chord track and a tempo change as main grounds them', () => {
             const result = groundBatch([setTempo], 'Add a chord track and set tempo to 100');
 
