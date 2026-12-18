@@ -1938,3 +1938,130 @@ describe('round 14: a masked name is a slot name only inside or right after its 
         });
     });
 });
+
+describe('round 15: a unit word counts only after a figure, a final article is unread, a compound shorthand is a chord', () => {
+    const named = (id: string, name: string) => ({ ...lead, id: `track-${id}`, name });
+    const contextOf = (...names: string[]): ProjectContext => ({
+        ...fourFour,
+        tracks: names.map((name) => named(name.toLowerCase(), name)),
+    });
+    const cAtZero = { beat: 0, root: 0, quality: 'major' };
+    const setTempo = { name: 'setTempo', arguments: { bpm: 100 } };
+    const muteDrums = { name: 'muteTrack', arguments: { trackId: 'track-drums', muted: true } };
+    const markerAt = (name: string) => ({ name: 'addMarker', arguments: { beat: 8, name } });
+    const bassGain = (deltaDb: number) => ({ name: 'setTrackGain', arguments: { trackId: 'track-bass', deltaDb } });
+
+    /** Whether the chord call grounded beside the calls, and every reason grounding gave for refusing. */
+    function observeChord(calls: readonly PlannedCall[], prompt: string, context: ProjectContext) {
+        const result = ground([call(cAtZero), ...calls], prompt, context);
+
+        return {
+            chordAdded: result.actions.some((action) => action.type === 'addChordEvent'),
+            reasons: result.rejections.map((rejection) => rejection.reason),
+        };
+    }
+
+    const refusedAsOutside = { chordAdded: false, reasons: expect.arrayContaining([OUTSIDE]) };
+
+    it.each([
+        { calls: [setTempo], prompt: 'Add a C major chord at beat 0 and set tempo to 100 Db' },
+        { calls: [muteDrums], prompt: 'Add a C major chord at beat 0 and mute Drums Db' },
+    ])('R15-1 refuses a chord when a Db follows the command: $prompt', ({ calls, prompt }) => {
+        expect(observeChord(calls, prompt, contextOf('Lead', 'Drums'))).toMatchObject(refusedAsOutside);
+    });
+
+    it.each([
+        { calls: [setTempo], prompt: 'Add a C major chord at beat 0 and set tempo to 100 A' },
+        { calls: [muteDrums], prompt: 'Add a C major chord at beat 0 and mute Drums A#' },
+    ])('R15-2 refuses a chord when a final A follows the command: $prompt', ({ calls, prompt }) => {
+        expect(observeChord(calls, prompt, contextOf('Lead', 'Drums'))).toMatchObject(refusedAsOutside);
+    });
+
+    it.each(['Bbm7', 'Ebm7', 'G7sus4', 'Dm7b5'])('R15-3 refuses a chord when marker %s names a chord', (name) => {
+        expect(
+            observeChord(
+                [markerAt(name)],
+                `Add a C major chord at beat 0 and add marker ${name} at bar 3`,
+                contextOf('Lead')
+            )
+        ).toMatchObject(refusedAsOutside);
+    });
+
+    describe('R15-4 a clip name of four characters is a masked name, never the argument word clip', () => {
+        const withClip = (clipName: string | null): ProjectContext => ({
+            ...fourFour,
+            tracks: [
+                {
+                    ...named('drums', 'Drums'),
+                    clips: clipName === null ? [] : [{ ...song, id: 'clip-gsus', name: clipName }],
+                },
+            ],
+        });
+
+        it('R15-4 refuses a chord when a clip named Gsus follows the mute target', () => {
+            expect(
+                observeChord([muteDrums], 'Add a C major chord at beat 0 and mute Drums Gsus', withClip('Gsus'))
+            ).toMatchObject(refusedAsOutside);
+        });
+
+        it('R15-4b refuses a chord when a clip named Gsus follows the tempo figure', () => {
+            expect(
+                observeChord([setTempo], 'Add a C major chord at beat 0 and set tempo to 100 Gsus', withClip('Gsus'))
+            ).toMatchObject(refusedAsOutside);
+        });
+
+        it('control: the Drums clip beside a mute keeps its outcome, the chord and the mute refused', () => {
+            const result = ground(
+                [call(cAtZero), muteDrums],
+                'Add a C major chord at beat 0 and mute the Drums clip',
+                withClip(null)
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections.map((rejection) => rejection.reason)).toEqual([
+                OUTSIDE,
+                'Provider action is not grounded in the user request',
+            ]);
+        });
+    });
+
+    describe('controls keep the outcome they had before round 15', () => {
+        it('grounds a gain in dB beside a chord', () => {
+            const result = ground(
+                [bassGain(-3), call({ beat: 4, root: 0, quality: 'major' })],
+                'Turn the Bass down 3 dB and add a chord at beat 4, C major',
+                contextOf('Lead', 'Bass')
+            );
+
+            expect(result.actions.map((action) => action.type)).toEqual(['setTrackGain', 'addChordEvent']);
+        });
+
+        it('keeps dB after a figure a unit: 100 dB', () => {
+            const result = ground(
+                [bassGain(-100), call({ beat: 4, root: 0, quality: 'major' })],
+                'Turn the Bass down 100 dB and add a chord at beat 4, C major',
+                contextOf('Lead', 'Bass')
+            );
+
+            expect({
+                actions: result.actions.map((action) => action.type),
+                reasons: result.rejections.map((rejection) => rejection.reason),
+            }).toEqual({
+                actions: ['addChordEvent'],
+                reasons: [
+                    "A change of -100.0 dB from -1.9 dB lands out of range: -101.9 dB is below this control's floor of -60.0 dB",
+                ],
+            });
+        });
+
+        it('grounds a chord beside a tempo in bpm', () => {
+            const result = ground(
+                [call(cAtZero), setTempo],
+                'Add a C major chord at beat 0 and set tempo to 100 bpm',
+                contextOf('Lead')
+            );
+
+            expect(result.actions.map((action) => action.type)).toContain('addChordEvent');
+        });
+    });
+});

@@ -29,13 +29,6 @@ export const OWNED_ARGUMENT_WORDS: ReadonlySet<string> = new Set([
     'level',
     'pan',
     'tempo',
-    'bpm',
-    'db',
-    'percent',
-    '%',
-    'hz',
-    'khz',
-    'ms',
     'beat',
     'beats',
     'bar',
@@ -44,6 +37,12 @@ export const OWNED_ARGUMENT_WORDS: ReadonlySet<string> = new Set([
     'right',
     'center',
 ]);
+
+/**
+ * Unit words. One is the command's own only directly after a figure ("3 dB", "100 bpm"), where it folds into
+ * the figure; anywhere else it is unread, since "Db" or "A" there may be a chord root.
+ */
+export const UNIT_WORDS: ReadonlySet<string> = new Set(['db', 'hz', 'khz', 'ms', 'bpm', 'percent', '%']);
 
 /** Kind nouns that a name written bare directly after them belongs to ("marker B", "track Bass"). */
 export const NAMED_KIND_NOUNS: ReadonlySet<string> = new Set(['track', 'bus', 'clip', 'marker']);
