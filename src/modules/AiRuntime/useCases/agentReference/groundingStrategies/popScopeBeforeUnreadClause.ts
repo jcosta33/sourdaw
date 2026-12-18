@@ -22,28 +22,15 @@ function statesDecibel(maskedText: string): boolean {
  * is still a percent list. A decibel head or list is read as before.
  */
 function statesNonDecibelFigure(scope: ActionPromptScope): boolean {
-    const head = scope.masked
-        .slice(0, scope.continuationStarts?.[0])
-        .replaceAll(NUMERIC_POSITIONS, ' ')
-        .replaceAll(NAME_NUMBER_SUFFIX, PROJECT_REFERENCE_MASK_GLYPH);
+    const head = scope.masked.slice(0, scope.continuationStarts?.[0]);
     return statesFigure(head) && !statesDecibel(head);
 }
-
-/**
- * A number a project name ends in ("Snare 2" once "Snare" is masked): the figure follows the reference with
- * nothing between and carries no percent sign, so it names an object and states no level.
- */
-const NAME_NUMBER_SUFFIX = new RegExp(`${PROJECT_REFERENCE_MASK_GLYPH}\\s*\\d+(?![\\d.]|\\s*[%％٪])`, 'gu');
 
 /** The action name of a pan, whose percent is a stereo position and no level. */
 const PAN_ACTION_NAME = 'setTrackPan';
 
-/**
- * A numeric track position, alone or in a list ("track 2", "tracks 1, 2 and 3", "track 1 and track 2"):
- * a figure that names a track and states no level.
- */
-const NUMERIC_POSITIONS =
-    /\b(?:tracks?|channels?)\s+#?\d+(?:\s*(?:,|&|\band\b|\bor\b)\s*(?:(?:tracks?|channels?)\s+)?#?\d+)*/giu;
+/** The fader-level action whose scopes this module reads; any other action's scope is no level. */
+const LEVEL_ACTION_NAME = 'setTrackGain';
 
 /**
  * A figure with a percent unit, in any spelling the prompt writes it: a percent sign (`%`, `％`, `٪`), or
@@ -145,12 +132,14 @@ function withdrawsLoneHead(input: {
  *   track's level and no call of the list answers it; a mute, a tempo change or a pan with no named track
  *   leaves the list.
  *
- * A scope is read when its head states a figure and is no decibel head, in whatever unit spelling; numeric
- * track positions and the number a name ends in are no figures.
+ * Only a `setTrackGain` scope is read, when its head states a figure and is no decibel head, in whatever
+ * unit spelling; the scope of any other action (a mute's track position, a rename's name, a tempo) is left.
  */
 export function popScopeBeforeUnreadClause(
     scopes: ActionPromptScope[],
     input: {
+        /** The action the scopes ground; only a fader level (`setTrackGain`) is read here. */
+        actionName: string;
         clause: PromptClause;
         continuesScope: boolean;
         /** The action another clause opens ("set Bass to 50%" reads as a device parameter), when it opens one. */
@@ -161,7 +150,7 @@ export function popScopeBeforeUnreadClause(
     }
 ): void {
     const last = scopes.at(-1);
-    if (last === undefined || !statesNonDecibelFigure(last)) {
+    if (input.actionName !== LEVEL_ACTION_NAME || last === undefined || !statesNonDecibelFigure(last)) {
         return;
     }
     const vcaGroups = input.vcaGroups ?? [];

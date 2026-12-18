@@ -1527,6 +1527,19 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             expect(result.rejections).toEqual([ungrounded(0)]);
         });
 
+        // The withdrawal belongs to a fader-level scope: a mute scope stating a track position is no level.
+        it('leaves a mute scope that states a track position alone beside a later figure clause', () => {
+            const result = bridge(
+                [{ name: 'muteTrack', arguments: { trackId: vocals.id, muted: true } }],
+                'mute track 1, Drums to 60%'
+            );
+
+            // The scope stays: the call is refused only for its target, never as ungrounded by the figure clause.
+            expect(result.rejections.map((entry) => entry.reason)).not.toContain(
+                'Provider action is not grounded in the user request'
+            );
+        });
+
         // The same holds for a list: a clause that opens another action and carries a level through "it".
         it.each([
             'set Vocals volume to 75%, Drums to 60%, mute Bass and set it to 50%',

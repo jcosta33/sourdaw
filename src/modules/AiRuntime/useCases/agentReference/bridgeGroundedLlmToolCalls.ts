@@ -1836,6 +1836,7 @@ function resolveActionPromptScope({
                 popScopeBeforeUnreadClause(matchingScopes, {
                     clause,
                     continuesScope,
+                    actionName,
                     otherActionName: intent.actionType,
                     tracks: context.tracks,
                     vcaGroups: context.vcaGroups,
@@ -1876,6 +1877,7 @@ function resolveActionPromptScope({
         popScopeBeforeUnreadClause(matchingScopes, {
             clause,
             continuesScope,
+            actionName,
             otherActionName: undefined,
             tracks: context.tracks,
             vcaGroups: context.vcaGroups,
