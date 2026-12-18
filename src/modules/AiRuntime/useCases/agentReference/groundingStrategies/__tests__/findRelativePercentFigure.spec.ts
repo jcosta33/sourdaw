@@ -34,10 +34,10 @@ describe('findRelativePercentFigure', () => {
         expect(findRelativePercentFigure(scope)?.raw).toBe('5%');
     });
 
-    it.each([[`lower ${TRACK} down 20% to 60%`], [`lower ${TRACK} by 20% to 60%`]])(
-        'reads "%s" as a change of 20%%, the source of a narrow word',
+    it.each([[`lower ${TRACK} by up to 5%`], [`lower ${TRACK} to about 5% quieter`]])(
+        'reads "%s" as a change of 5%%, no landing standing apart from it',
         (scope) => {
-            expect(findRelativePercentFigure(scope)?.raw).toBe('20%');
+            expect(findRelativePercentFigure(scope)?.raw).toBe('5%');
         }
     );
 
@@ -58,6 +58,17 @@ describe('findRelativePercentFigure', () => {
         [`set up ${TRACK} volume 60%`],
         [`lower ${TRACK} volume: 60%`],
         [`lower ${TRACK} volume landing on 60%`],
+        [`lower ${TRACK} down 20% to 60%`],
+        [`lower ${TRACK} by 20% to 60%`],
+        [`set ${TRACK} volume to 60% (20% lower)`],
+        [`set ${TRACK} volume to 60% (down 20%)`],
+        [`set ${TRACK} volume to 60% (20% quieter)`],
+        [`set ${TRACK} volume to 60% - 20% lower`],
+        [`lower ${TRACK} to 60% (20% lower)`],
+        [`lower ${TRACK} volume 80% all the way down to 60%`],
+        [`lower ${TRACK} volume 80% further down to 60%`],
+        [`lower ${TRACK} volume 80% down a bit to 60%`],
+        [`lower ${TRACK} volume 80% over to 60%`],
         [`lower ${TRACK} 80% to 60%`],
         [`lower ${TRACK} 80% down to 60%`],
         [`lower ${TRACK} volume 80% to about 60%`],

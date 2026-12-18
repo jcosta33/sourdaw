@@ -1,5 +1,6 @@
 import { findPromptNumbers } from './findPromptNumbers';
 import {
+    ABSOLUTE_CONNECTORS,
     LEVEL_LANDING_PHRASES,
     LOUDER_RANGE_VERBS,
     LOUDER_SCOPE_PHRASES,
@@ -11,7 +12,6 @@ import {
     QUIETER_RANGE_VERBS,
     QUIETER_SCOPE_PHRASES,
     QUIETER_SUFFIXES,
-    RANGE_SOURCE_DIRECTION_WORDS,
     REACH_HEDGE_WORDS,
     REACH_OBJECT_WORDS,
     RELATIVE_CONNECTORS,
@@ -163,67 +163,59 @@ function readGapToken(tokens: readonly string[], index: number): 'hedge' | 'obje
 }
 
 /**
- * The reach of the change word that governs the figure: walking back from it, a change word is
- * reached with nothing between but words of the closed gap sets. Any other word or punctuation
- * mark ends the reach, and so does a landing phrase. A narrow change word is reached across hedge
- * words only. `null` when no change word governs the figure.
+ * Whether a change word governs the figure: walking back from it, a change word is reached with
+ * nothing between but words of the closed gap sets. Any other word or punctuation mark ends the
+ * reach, and so does a landing phrase. A narrow change word is reached across hedge words only.
  */
-function readGoverningReach(maskedScope: string, number: PromptNumber): 'narrow' | 'wide' | null {
+function isGovernedByChangeWord(maskedScope: string, number: PromptNumber): boolean {
     const tokens = readTokensBefore(maskedScope, number);
     let crossedObject = false;
     for (let index = tokens.length - 1; index >= 0; index -= 1) {
         if (endsOnLandingPhrase(tokens, index)) {
-            return null;
+            return false;
         }
         const reach = readReachEndingAt(tokens, index);
         if (reach !== null) {
-            return reach === 'wide' || !crossedObject ? reach : null;
+            return reach === 'wide' || !crossedObject;
         }
         const gap = readGapToken(tokens, index);
         if (gap === 'stop') {
-            return null;
+            return false;
         }
         crossedObject ||= gap === 'object';
     }
-    return null;
-}
-
-/** Right after a unit: optional "down" or "up", "to", optional hedge words, then where a figure starts. */
-const RANGE_TAIL_PATTERN = new RegExp(
-    `^\\s*(?:(?:${RANGE_SOURCE_DIRECTION_WORDS.join('|')})\\s+)?to\\s+(?:(?:${[...REACH_HEDGE_WORDS].join('|')})\\s+)*`,
-    'iu'
-);
-
-/**
- * Whether the figure is where a move starts: "lower Vocals 80% to 60%" and "80% down to about
- * 60%" read another percent figure after "to", so the first one is the source and the second the
- * landing.
- */
-function isRangeSource(maskedScope: string, unitEnd: number): boolean {
-    const tail = RANGE_TAIL_PATTERN.exec(maskedScope.slice(unitEnd));
-    if (tail === null) {
-        return false;
-    }
-    const landing = maskedScope.slice(unitEnd + tail[0].length);
-    const landingFigure = findPromptNumbers(landing)[0];
-    return landingFigure?.index === 0 && getPercentUnitEnd(landing, landingFigure) !== null;
-}
-
-/**
- * Whether a change word governs the figure as a change. A narrow word ("by", "down", "up") always
- * does; a wide one does not when the figure is only where the move starts.
- */
-function isGovernedByChangeWord(maskedScope: string, number: PromptNumber, unitEnd: number): boolean {
-    const reach = readGoverningReach(maskedScope, number);
-    return reach === 'narrow' || (reach === 'wide' && !isRangeSource(maskedScope, unitEnd));
+    return false;
 }
 
 function statesChange(maskedScope: string, number: PromptNumber, unitEnd: number): boolean {
     return (
         isFollowedByComparative(maskedScope, unitEnd) ||
         number.raw.startsWith('+') ||
-        isGovernedByChangeWord(maskedScope, number, unitEnd)
+        isGovernedByChangeWord(maskedScope, number)
     );
+}
+
+/** Whether an absolute connector ("to", "at"), across hedge words only, binds the figure. */
+function isBoundByAbsoluteConnector(maskedScope: string, number: PromptNumber): boolean {
+    const connector = readTokensBefore(maskedScope, number).findLast((token) => !REACH_HEDGE_WORDS.has(token));
+    return connector !== undefined && ABSOLUTE_CONNECTORS.has(connector);
+}
+
+/**
+ * Whether the scope already states a percent landing: a figure an absolute connector binds that
+ * is neither a change nor a pan. Main's absolute reading binds such a landing and rejects any
+ * other value, so the figures beside it need no refusal of their own.
+ */
+function statesPercentLanding(maskedScope: string): boolean {
+    return findPromptNumbers(maskedScope).some((number) => {
+        const unitEnd = getPercentUnitEnd(maskedScope, number);
+        return (
+            unitEnd !== null &&
+            !isPanFigure(maskedScope, number, unitEnd) &&
+            !statesChange(maskedScope, number, unitEnd) &&
+            isBoundByAbsoluteConnector(maskedScope, number)
+        );
+    });
 }
 
 /**
@@ -236,9 +228,14 @@ function statesChange(maskedScope: string, number: PromptNumber, unitEnd: number
  * and so does a landing phrase ("end up", "set up"). A figure outside the reach falls back to the
  * plain reading, which treats it as the level. A quieter or louder word right after the unit
  * ("5% quieter"), or a leading `+`, states a change on its own, and a pan figure sharing the
- * scope is not a level and never counts.
+ * scope is not a level and never counts. A scope that already states a percent landing ("lower
+ * Vocals 80% to 60%", "set Vocals to 60% (20% lower)") yields `null`, since the landing is the
+ * level the request asks for.
  */
 export function findRelativePercentFigure(maskedScope: string): PromptNumber | null {
+    if (statesPercentLanding(maskedScope)) {
+        return null;
+    }
     for (const number of findPromptNumbers(maskedScope)) {
         const unitEnd = getPercentUnitEnd(maskedScope, number);
         if (

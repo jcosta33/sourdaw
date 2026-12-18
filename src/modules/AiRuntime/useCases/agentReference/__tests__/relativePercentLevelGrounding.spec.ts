@@ -124,7 +124,6 @@ describe('a relative percent level request', () => {
         ['Vocals volume decrease of 5%', 'track-vocals', 0.05, '5%'],
         ['Vocals volume reduction of 5%', 'track-vocals', 0.05, '5%'],
         ['lower Vocals now 5%', 'track-vocals', 0.05, '5%'],
-        ['lower Vocals down 20% to 60%', 'track-vocals', 0.6, '20%'],
         ['turn Vocals down near the top by 5%', 'track-vocals', 0.05, '5%'],
         ['lower Vocals by 5% right now', 'track-vocals', 0.05, '5%'],
         ['lower Vocals by 5% right away', 'track-vocals', 0.05, '5%'],
@@ -188,38 +187,85 @@ describe('a relative percent level request', () => {
 });
 
 /**
- * A figure a wide change word reaches but a "to N%" follows is where the move starts: the landing
- * is the level. A narrow word ("by", "down") still states the figure as the change.
+ * A scope that already states a percent landing is read by main's absolute reading, which binds
+ * the landing and rejects any other value, so the relative-percent refusal yields there. Nothing
+ * else about the scope changes: a scope with no landing keeps the refusal.
  */
-describe('a percent range request', () => {
-    it.each([['lower Vocals 80% to 60%'], ['lower Vocals 80% down to 60%']])(
-        'grounds "%s" as the landing',
-        (prompt) => {
-            const result = bridge(setTrackGain('track-vocals', 0.6), prompt);
+describe('a percent request whose scope states a landing', () => {
+    const MAIN_MISMATCH = 'Provider value gain does not match the user request';
 
-            expect(result.rejections).toEqual([]);
-            expect(result.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: 'track-vocals', gain: 0.6 } }]);
-        }
-    );
+    it.each([
+        ['lower Vocals 80% to 60%'],
+        ['lower Vocals 80% down to 60%'],
+        ['lower Vocals down 20% to 60%'],
+        ['lower Vocals by 20% to 60%'],
+        ['set Vocals volume to 60% (20% lower)'],
+        ['set Vocals volume to 60% (down 20%)'],
+        ['set Vocals volume to 60% (20% quieter)'],
+        ['set Vocals volume to 60% - 20% lower'],
+        ['lower Vocals to 60% (20% lower)'],
+        ['lower Vocals volume 80% all the way down to 60%'],
+        ['lower Vocals volume 80% further down to 60%'],
+        ['lower Vocals volume 80% down a bit to 60%'],
+        ['lower Vocals volume 80% over to 60%'],
+    ])('grounds "%s" as the landing', (prompt) => {
+        const result = bridge(setTrackGain('track-vocals', 0.6), prompt);
 
-    it('rejects the source level as the landing, as main does', () => {
-        const result = bridge(setTrackGain('track-vocals', 0.8), 'lower Vocals 80% to 60%');
-
-        expect(result.actions).toEqual([]);
-        expect(result.rejections).toEqual([
-            { index: 0, name: 'setTrackGain', reason: 'Provider value gain does not match the user request' },
-        ]);
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: 'track-vocals', gain: 0.6 } }]);
     });
 
     it.each([
-        ['lower Vocals down 20% to 60%', 0.6, '20%'],
-        ['lower Vocals by 20% to 60%', 0.6, '20%'],
-        ['lower Vocals 5% to make room', 0.05, '5%'],
-    ])('still refuses "%s" as a change', (prompt, gain, raw) => {
+        ['lower Vocals volume 80% to about 60%', 0.6],
+        ['lower Vocals 80% to 60%', 0.8],
+        ['lower Vocals by 20% to 60%', 0.2],
+    ])('rejects "%s" with %s as main does', (prompt, gain) => {
         const result = bridge(setTrackGain('track-vocals', gain), prompt);
 
         expect(result.actions).toEqual([]);
-        expect(result.rejections).toEqual([{ index: 0, name: 'setTrackGain', reason: refusalReason('gain', raw) }]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'setTrackGain', reason: MAIN_MISMATCH }]);
+    });
+
+    const vocalsCall = { name: 'setTrackGain', arguments: { trackId: 'track-vocals', gain: 0.6 } };
+    const drumsCall = { name: 'setTrackGain', arguments: { trackId: 'track-drums', gain: 0.05 } };
+
+    it('grounds the landing beside a change in its own action scope', () => {
+        const result = bridge([vocalsCall, drumsCall], 'set Vocals volume to 60% and lower Drums volume by 5%');
+
+        expect(result.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: 'track-vocals', gain: 0.6 } }]);
+        expect(result.rejections).toEqual([{ index: 1, name: 'setTrackGain', reason: refusalReason('gain', '5%') }]);
+    });
+
+    it.each([
+        ['set Vocals to 60% and lower Drums by 5%'],
+        ['lower Drums by 5% and set Vocals to 60%'],
+        ['set Vocals to 60%, lower Drums by 5%'],
+    ])('refuses the Drums change alone in "%s"', (prompt) => {
+        const result = bridge([drumsCall], prompt);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'setTrackGain', reason: refusalReason('gain', '5%') }]);
+    });
+
+    it.each([
+        ['lower Drums by 5% and Vocals to 60%'],
+        ['lower Drums 5% and Vocals to 60%'],
+        ['turn Drums down 5% and Vocals to 60%'],
+    ])('refuses the Drums change whose scope holds the landing in "%s"', (prompt) => {
+        const result = bridge([vocalsCall, drumsCall], prompt);
+
+        expect(result.rejections).toContainEqual({
+            index: 1,
+            name: 'setTrackGain',
+            reason: refusalReason('gain', '5%'),
+        });
+    });
+
+    it('still refuses a change a "to" that states no landing follows', () => {
+        const result = bridge(setTrackGain('track-vocals', 0.05), 'lower Vocals 5% to make room');
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'setTrackGain', reason: refusalReason('gain', '5%') }]);
     });
 });
 
