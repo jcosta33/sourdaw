@@ -369,7 +369,7 @@ type ResolveActionPromptScopeInput = {
     compilerSetArguments?: readonly Readonly<Record<string, unknown>>[];
     context: ProjectContext;
     /** Tracks that calls of other actions in the batch target. */
-    otherActionTrackIds?: ReadonlySet<string>;
+    otherActionTrackIds: ReadonlySet<string>;
     prompt: string;
     plannedActionNames: readonly string[];
     ranges: string[];
@@ -1691,7 +1691,7 @@ function resolveActionPromptScope({
     compilerSameActionCalls = false,
     compilerSetArguments = [],
     context,
-    otherActionTrackIds = new Set<string>(),
+    otherActionTrackIds,
     prompt,
     plannedActionNames,
     ranges,
