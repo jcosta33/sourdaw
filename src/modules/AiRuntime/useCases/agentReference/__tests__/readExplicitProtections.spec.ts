@@ -1826,6 +1826,39 @@ describe('readExplicitProtections', () => {
         );
 
         it.each([
+            ['lower the Guitar but keep Keys sounding as it was', 'keep Keys sounding as it was'],
+            ['lower the Guitar but leave Keys sounding as it was', 'leave Keys sounding as it was'],
+            ['lower the Guitar but keep the vocals sounding as they were', 'keep the vocals sounding as they were'],
+            ['lower the Guitar but keep Keys looking as it was', 'keep Keys looking as it was'],
+            ['lower the Guitar but keep Keys feeling fixed', 'keep Keys feeling fixed'],
+            ['lower the Guitar but keep Keys being locked', 'keep Keys being locked'],
+        ])('refuses the -ing linking verb protection of "%s" through its own clause', (prompt, clause) => {
+            const read = readExplicitProtections(prompt, context);
+
+            expect(read.unreadHeldClauses).toEqual([clause]);
+        });
+
+        it('refuses a list protection phrased with an -ing linking verb rather than dropping Bass', () => {
+            const read = readExplicitProtections(
+                'lower the Guitar but keep Keys and Bass sounding as they were',
+                context
+            );
+
+            expect(read.unreadHeldClauses).not.toEqual([]);
+        });
+
+        it.each([
+            'it sounds as it was',
+            'keep it simple, the mix sounds as it was',
+            'keep the vocals loud with a fixed limiter',
+        ])('still reads nothing in the finite linking verb of "%s"', (prompt) => {
+            const read = readExplicitProtections(prompt, context);
+
+            expect(read.unreadHeldClauses).toEqual([]);
+            expect(read.protectedTrackIds).toEqual([]);
+        });
+
+        it.each([
             'keep the vocals bright with a fixed-gain limiter',
             'keep the pad wide with fixed-frequency chorus',
             'keep the vocals loud with a phase-locked chorus',

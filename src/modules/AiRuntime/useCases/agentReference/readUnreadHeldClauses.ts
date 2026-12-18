@@ -5,8 +5,8 @@ import { refinementProtectionForms } from './refinementProtectionForms';
 /**
  * The structural backstop for held-state words. A held-state word after a protection verb or a stay verb closes a
  * protection only where the reader reads it as a closer; any other occurrence is a protection phrased in a way the
- * reader does not understand, which must refuse visibly rather than protect nothing silently. A copula or linking
- * verb right before the word makes it a description and exempts it.
+ * reader does not understand, which must refuse visibly rather than protect nothing silently. A finite copula or
+ * linking verb right before the word makes it a description and exempts it; an -ing form does not.
  */
 
 const HELD_WORD = new RegExp(String.raw`\b(?:${refinementProtectionForms.heldStatePhrase})\b`, 'giu');
@@ -31,9 +31,14 @@ function widenOverCompound(masked: string, word: Range): Range {
 }
 const VERB_OR_STAY = new RegExp(String.raw`\b(?:${PROTECTION_VERB}|${STAY_VERB})\b`, 'giu');
 const SENTENCE_END = /;|[.!?](?=\s|$)/gu;
-/** A copula (a contracted `'s`/`'re` included), becoming or linking verb right before a word makes it a description ("it sounds as it was"), which no closer closes after. */
+/**
+ * A finite copula (a contracted `'s`/`'re` included), becoming or linking verb right before a word makes it a
+ * description ("it sounds as it was"), which no closer closes after. An -ing form (`being`, `getting`, `sounding`,
+ * `feeling`, `seeming`, `looking`) is no such exemption: after a protection verb's object it is protection wording
+ * ("keep Keys sounding as it was"), so the word stays unread and refuses.
+ */
 const COPULA_BEFORE =
-    /(?:\b(?:is|are|was|were|be|been|being|get|gets|got|getting|sounds?|feels?|seems?|looks?|sounding|feeling|seeming|looking)|['\u2019](?:s|re))\s*$/iu;
+    /(?:\b(?:is|are|was|were|be|been|get|gets|got|sounds?|feels?|seems?|looks?)|['\u2019](?:s|re))\s*$/iu;
 
 /** A determiner right before the word makes it attributive ("a fixed limiter"), not a state. */
 const DETERMINER_BEFORE = /\b(?:a|an|the|this|that|these|those|some|its|their|every|each|any|no)\s+$/iu;
