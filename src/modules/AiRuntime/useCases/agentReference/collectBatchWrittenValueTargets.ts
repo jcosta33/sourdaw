@@ -31,7 +31,7 @@ type CollectBatchWrittenValueTargetsInput<Call extends BatchCallShape, Scope> = 
         catalog: GroundingCatalog;
         compilerExpandedTargets: boolean;
         context: ProjectContext;
-        otherActionTrackIds: ReadonlySet<string>;
+        otherActionTrackIds?: ReadonlySet<string>;
         plannedActionNames: readonly string[];
         prompt: string;
         ranges: string[];
