@@ -227,9 +227,21 @@ function isWholeTrack(spans: readonly { start: number; end: number }[], start: n
 }
 
 /**
+ * Whether the scope's head states its percent figure before any track reference ("set the volume to 75% on
+ * Vocals"). No figure binds to a track there until a later clause names one, so a decibel continuation
+ * merged into it would leave every call reading the whole scope and could take another track's figure.
+ */
+function headStatesFigureFirstPercent(scope: ActionPromptScope): boolean {
+    const head = readHeadClause(scope).masked;
+    const figure = /\d\s*%/u.exec(head);
+    return figure !== null && !head.slice(0, figure.index).includes(PROJECT_REFERENCE_MASK_GLYPH);
+}
+
+/**
  * Whether the clause continues the level change before it in decibels or in percent onto another track.
  * A percent continuation reads only the scope directly before it, so the caller passes no
- * `percentScope` when a skipped clause between them levelled another fader.
+ * `percentScope` when a skipped clause between them levelled another fader. A decibel continuation does
+ * not merge into a figure-first percent head, which leaves the clause unread so the list is withdrawn.
  */
 export function continuesLevelChange(
     clause: PromptClause,
@@ -237,8 +249,8 @@ export function continuesLevelChange(
     percentScope: ActionPromptScope | undefined,
     context: ProjectContext
 ): boolean {
-    return (
-        isLevelContinuationClause(clause.masked, decibelLevelForms) ||
-        isPercentLevelContinuationClause(clause, percentScope, context)
-    );
+    const continuesInDecibels =
+        isLevelContinuationClause(clause.masked, decibelLevelForms) &&
+        (percentScope === undefined || !headStatesFigureFirstPercent(percentScope));
+    return continuesInDecibels || isPercentLevelContinuationClause(clause, percentScope, context);
 }

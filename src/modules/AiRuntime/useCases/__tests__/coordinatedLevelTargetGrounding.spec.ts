@@ -1444,26 +1444,70 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             ['set the volume to 75% on Vocals, 60% on Drums and the Keys at -6 dB', { gainDb: -6 }],
             ['set the volume to 75% on Vocals, 60% on Drums, Keys down 6 dB', { deltaDb: -6 }],
             ['set the volume to 75% on Vocals, 60% on Drums, Drums to -6 dB', { gainDb: -6 }],
-        ])('refuses every pairing of a figure-first percent list with the continuation in "%s"', (prompt, keysValue) => {
+        ])('refuses every pairing beside the decibel continuation in "%s"', (prompt, keysValue) => {
+            const stated = bridge(
+                [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 }), gainCall(keys.id, keysValue)],
+                prompt
+            );
+            const rotated = bridge(
+                [gainCall(vocals.id, { gain: 0.6 }), gainCall(drums.id, keysValue), gainCall(keys.id, { gain: 0.75 })],
+                prompt
+            );
+
+            expect(stated.actions).toEqual([]);
+            expect(rotated.actions).toEqual([]);
+        });
+
+        // A track-first percent head binds each figure to its own track, so a decibel continuation still
+        // grounds the stated pairing and refuses a wrong one, as on main.
+        it.each([
+            ['set Vocals volume to 75%, Drums to -6 dB'],
+            ['set Vocals volume to 75% and Drums to -6 dB'],
+            ['set Vocals volume to 75%, Drums at -6 dB'],
+        ])('keeps the track-first percent head and decibel continuation of "%s" bound to its own tracks', (prompt) => {
+            const stated = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gainDb: -6 })], prompt);
+            const swapped = bridge([gainCall(vocals.id, { gainDb: -6 }), gainCall(drums.id, { gain: 0.75 })], prompt);
+
+            expect(stated.rejections).toEqual([]);
+            expect(stated.actions).toEqual([
+                gainAction(vocals.id, { gain: 0.75 }),
+                gainAction(drums.id, { gainDb: -6 }),
+            ]);
+            expect(swapped.actions).toEqual([]);
+        });
+
+        it('keeps a three-track track-first percent head and decibel continuation bound to its own tracks', () => {
+            const prompt = 'set Vocals volume to 75%, Drums to 60%, Keys to -6 dB';
             const stated = bridge(
                 [
                     gainCall(vocals.id, { gain: 0.75 }),
                     gainCall(drums.id, { gain: 0.6 }),
-                    gainCall(keys.id, keysValue),
+                    gainCall(keys.id, { gainDb: -6 }),
                 ],
                 prompt
             );
             const rotated = bridge(
                 [
                     gainCall(vocals.id, { gain: 0.6 }),
-                    gainCall(drums.id, keysValue),
+                    gainCall(drums.id, { gainDb: -6 }),
                     gainCall(keys.id, { gain: 0.75 }),
                 ],
                 prompt
             );
 
-            expect(stated.actions).toEqual([]);
+            expect(stated.rejections).toEqual([]);
+            expect(stated.actions).toHaveLength(3);
             expect(rotated.actions).toEqual([]);
+        });
+
+        it.each([
+            'set the volume to 75% on Vocals, 60% on Drums, maybe set Bass volume to 50%',
+            'set the volume to 75% on Vocals, 60% on Drums, do not set Bass volume to 50%',
+        ])('refuses the list beside the hedged or negated level clause in "%s"', (prompt) => {
+            const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })], prompt);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
         });
 
         // An unread clause that opens this action but reads as no track level clause ("set Bass to 50%", which

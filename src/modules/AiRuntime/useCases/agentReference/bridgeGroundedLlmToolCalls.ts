@@ -1830,6 +1830,10 @@ function resolveActionPromptScope({
                     referencedKindNoun: intent.referenceKindNoun,
                 });
                 takesContinuation = decibelLevelForms.length > 0;
+            } else {
+                // Another action's clause that names a track beside a percent figure ("set Bass to 50%") may
+                // state that track's level, which no call of this list answers.
+                popScopeBeforeUnreadClause(matchingScopes, { clause, continuesScope, opensOtherAction: true });
             }
             continue;
         }

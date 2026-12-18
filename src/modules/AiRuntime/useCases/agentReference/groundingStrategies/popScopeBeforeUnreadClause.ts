@@ -1,5 +1,6 @@
 import { isStrictCourtesyClause } from '../isStrictCourtesyClause';
 
+import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { type ActionPromptScope, type PromptClause } from './promptScope';
 
 /**
@@ -14,6 +15,11 @@ function statesFigure(maskedClause: string): boolean {
     return /\d/u.test(maskedClause);
 }
 
+/** Whether the clause names a project reference and states a percent figure. */
+function namesTrackBesidePercent(maskedClause: string): boolean {
+    return maskedClause.includes(PROJECT_REFERENCE_MASK_GLYPH) && /\d\s*%/u.test(maskedClause);
+}
+
 /**
  * Withdraws the last scope when an unread clause after its percent list may state a level of its own: the
  * list is ambiguous, so a read list refuses before it and grounds no call. The caller reaches here only
@@ -25,12 +31,21 @@ function statesFigure(maskedClause: string): boolean {
  * - A clause after an intervening action clause ("mute Keys, 50% on the guitars") no longer continues the
  *   list, so only a clause that states a figure withdraws it; "mute Bass, looks good" leaves the list as it
  *   was.
+ * - A clause that opens another action (`opensOtherAction`: "set Bass to 50%", read as a device parameter)
+ *   withdraws it only when it names a track beside a percent figure, since that may state the track's level
+ *   and no call of the list answers it; a mute, a tempo change or a pan with no named track leaves the list.
  */
 export function popScopeBeforeUnreadClause(
     scopes: ActionPromptScope[],
-    input: { clause: PromptClause; continuesScope: boolean }
+    input: { clause: PromptClause; continuesScope: boolean; opensOtherAction?: boolean }
 ): void {
     if (!followsPercentList(scopes.at(-1))) {
+        return;
+    }
+    if (input.opensOtherAction) {
+        if (namesTrackBesidePercent(input.clause.masked)) {
+            scopes.pop();
+        }
         return;
     }
     if (input.continuesScope) {
