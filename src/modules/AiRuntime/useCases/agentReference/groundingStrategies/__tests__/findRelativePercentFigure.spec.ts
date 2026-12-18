@@ -25,6 +25,10 @@ describe('findRelativePercentFigure', () => {
         [`lower the ${TRACK} fader 5%`],
         [`lower ${TRACK} now 5%`],
         [`lower ${TRACK} 5% to make room`],
+        [`lower the ${TRACK} level 5% at about 60% width`],
+        [`lower the ${TRACK} level 5% at around 60% wet`],
+        [`lower ${TRACK} level 5% at about 60% of the song`],
+        [`lower ${TRACK} level 5% to about 60%`],
         [`lower ${TRACK} by 5% right now`],
         [`lower ${TRACK} by 5% right away`],
         [`turn ${TRACK} down 5% right now`],
@@ -32,6 +36,10 @@ describe('findRelativePercentFigure', () => {
         [`lower ${TRACK}’ volume 5%`],
     ])('reads "%s" as a change of 5%%', (scope) => {
         expect(findRelativePercentFigure(scope)?.raw).toBe('5%');
+    });
+
+    it('reads a hedged "to about 60%" as no landing main binds, so the 80% stays a change', () => {
+        expect(findRelativePercentFigure(`lower ${TRACK} volume 80% to about 60%`)?.raw).toBe('80%');
     });
 
     it.each([[`lower ${TRACK} by up to 5%`], [`lower ${TRACK} to about 5% quieter`]])(
@@ -71,7 +79,6 @@ describe('findRelativePercentFigure', () => {
         [`lower ${TRACK} volume 80% over to 60%`],
         [`lower ${TRACK} 80% to 60%`],
         [`lower ${TRACK} 80% down to 60%`],
-        [`lower ${TRACK} volume 80% to about 60%`],
         [`pan it 20% left`],
         [`pan ${TRACK} 20% right`],
         [`pan ${TRACK} right 20%`],

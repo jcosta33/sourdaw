@@ -138,6 +138,7 @@ import { continuesLevelChange } from './groundingStrategies/continuesLevelChange
 import { continuesOntoNonTrackObject } from './groundingStrategies/continuesOntoNonTrackObject';
 import { describeLinearLevelFormRefusal } from './groundingStrategies/describeLinearLevelFormRefusal';
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
+import { findConnectorBoundNumber } from './groundingStrategies/findConnectorBoundNumber';
 import { findPromptNumbers } from './groundingStrategies/findPromptNumbers';
 import { findTrailingRangePhrase } from './groundingStrategies/findTrailingRangePhrase';
 import { getAddClipPromptEvidence } from './groundingStrategies/getAddClipPromptEvidence';
@@ -2630,23 +2631,6 @@ function hasExactGlueClipPair(assertedClipIds: unknown, expectedClipIds: [string
 }
 
 type GroundingValueRule = GroundingRules['valueRules'][number];
-
-function findConnectorBoundNumber(maskedScope: string, numbers: readonly PromptNumber[]): PromptNumber | null {
-    let boundNumber: PromptNumber | null = null;
-    for (const connector of maskedScope.matchAll(/\b(?:to|at|position|index|value|level|bpm|tempo)\b/giu)) {
-        const connectorEnd = connector.index + connector[0].length;
-        const number = numbers.find((candidate) => {
-            if (candidate.index < connectorEnd) {
-                return false;
-            }
-            return /^[\s:=]*$/u.test(maskedScope.slice(connectorEnd, candidate.index));
-        });
-        if (number) {
-            boundNumber = number;
-        }
-    }
-    return boundNumber;
-}
 
 function findNamedConnectorBoundNumber(
     maskedScope: string,

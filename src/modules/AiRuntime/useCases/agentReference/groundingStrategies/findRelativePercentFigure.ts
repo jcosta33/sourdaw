@@ -1,6 +1,6 @@
+import { findConnectorBoundNumber } from './findConnectorBoundNumber';
 import { findPromptNumbers } from './findPromptNumbers';
 import {
-    ABSOLUTE_CONNECTORS,
     LEVEL_LANDING_PHRASES,
     LOUDER_RANGE_VERBS,
     LOUDER_SCOPE_PHRASES,
@@ -195,27 +195,19 @@ function statesChange(maskedScope: string, number: PromptNumber, unitEnd: number
     );
 }
 
-/** Whether an absolute connector ("to", "at"), across hedge words only, binds the figure. */
-function isBoundByAbsoluteConnector(maskedScope: string, number: PromptNumber): boolean {
-    const connector = readTokensBefore(maskedScope, number).findLast((token) => !REACH_HEDGE_WORDS.has(token));
-    return connector !== undefined && ABSOLUTE_CONNECTORS.has(connector);
-}
-
 /**
- * Whether the scope already states a percent landing: a figure an absolute connector binds that
- * is neither a change nor a pan. Main's absolute reading binds such a landing and rejects any
- * other value, so the figures beside it need no refusal of their own.
+ * Whether the scope already states a percent landing: the figure main's own connector binder
+ * picks is a percent that is neither a change nor a pan. Main validates a linear level against
+ * that figure and rejects any other value, so the figures beside it need no refusal of their own.
+ * Yielding for any figure the binder does not pick would leave main validating the change.
  */
 function statesPercentLanding(maskedScope: string): boolean {
-    return findPromptNumbers(maskedScope).some((number) => {
-        const unitEnd = getPercentUnitEnd(maskedScope, number);
-        return (
-            unitEnd !== null &&
-            !isPanFigure(maskedScope, number, unitEnd) &&
-            !statesChange(maskedScope, number, unitEnd) &&
-            isBoundByAbsoluteConnector(maskedScope, number)
-        );
-    });
+    const bound = findConnectorBoundNumber(maskedScope, findPromptNumbers(maskedScope));
+    if (bound === null) {
+        return false;
+    }
+    const unitEnd = getPercentUnitEnd(maskedScope, bound);
+    return unitEnd !== null && !isPanFigure(maskedScope, bound, unitEnd) && !statesChange(maskedScope, bound, unitEnd);
 }
 
 /**

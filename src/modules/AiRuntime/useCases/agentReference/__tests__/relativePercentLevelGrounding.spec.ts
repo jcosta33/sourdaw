@@ -131,6 +131,11 @@ describe('a relative percent level request', () => {
         ['raise Pad by 5% right now', 'track-pad', 0.05, '5%'],
         ['lower Vocals’s volume 5%', 'track-vocals', 0.05, '5%'],
         ['lower Vocals’ volume 12%', 'track-vocals', 0.12, '12%'],
+        ['lower the Vocals level 5% at about 60% width', 'track-vocals', 0.05, '5%'],
+        ['lower the Vocals level 5% at around 60% wet', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals level 5% at about 60% of the song', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals level 5% to about 60%', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals volume 80% to about 60%', 'track-vocals', 0.6, '80%'],
     ])('refuses "%s" grounded as the absolute level the figure names', (prompt, trackId, gain, raw) => {
         const result = bridge(setTrackGain(trackId, gain), prompt);
 
@@ -216,7 +221,6 @@ describe('a percent request whose scope states a landing', () => {
     });
 
     it.each([
-        ['lower Vocals volume 80% to about 60%', 0.6],
         ['lower Vocals 80% to 60%', 0.8],
         ['lower Vocals by 20% to 60%', 0.2],
     ])('rejects "%s" with %s as main does', (prompt, gain) => {
