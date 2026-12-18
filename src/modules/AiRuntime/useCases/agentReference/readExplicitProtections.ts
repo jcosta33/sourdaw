@@ -581,25 +581,6 @@ export const inertProtectionClauses = {
     read: (prompt: string, context: ProjectContext): Range[] => readProtectionClauses(prompt, context, {}).inertClauses,
 } as const;
 
-/**
- * The closers a slot consumes: none unless a closing word closed it, and none when it protects nothing, so its held
- * word stays unread for the backstop to refuse. Otherwise the closers its members that read something shed, and the
- * slot's own closer only when its last member read something, since that member is the one the closer ends. A held
- * closer counts as read only when no member naming a track read nothing, else none of the slot's is consumed.
- */
-function readConsumedClosers(
-    slot: Slot,
-    reading: Pick<SlotReading, 'strippedClosers' | 'lastMemberRead' | 'namedMemberUnread'>,
-    slotProtectsNothing: boolean,
-    masked: string
-): Range[] {
-    if (slot.closerRange === null || slotProtectsNothing) {
-        return [];
-    }
-    const closers = reading.lastMemberRead ? [slot.closerRange, ...reading.strippedClosers] : reading.strippedClosers;
-    return heldCloserConsumption.withhold(closers, masked, reading.namedMemberUnread);
-}
-
 function readProtectionClauses(
     prompt: string,
     context: ProjectContext,
@@ -640,7 +621,7 @@ function readProtectionClauses(
         resolveWorkflowTrackIds(context, 'protection-role', { all: [predicate] });
     const targetTrackIds = readRequestTargetTrackIds(references, slots, context, scanned);
     let wholeBeforeCarveOut: string[] = [];
-    const consumedClosers: Range[] = [];
+    const closerReads: { consumed: Range[]; withheld: Range[] }[] = [];
     for (const slot of slots) {
         if (!slot.exempts) {
             found = createAccumulator();
@@ -661,7 +642,7 @@ function readProtectionClauses(
         }
         // A slot that states members but binds no object ("keep the Overall Level locked") consumes no closers.
         const slotProtectsNothing = protectsNothing(slot, masked, reading);
-        consumedClosers.push(...readConsumedClosers(slot, reading, slotProtectsNothing, masked));
+        closerReads.push(heldCloserConsumption.consume(slot, reading, slotProtectsNothing, masked));
         readSelectionMembers(reading.selection, { context, targetTrackIds, protects: !slot.exempts }, found);
         const carvesOutTrack = slot.exempts && wholeBeforeCarveOut.length > 0 && reading.controls.length > 0;
         if (slot.exempts) {
@@ -691,7 +672,12 @@ function readProtectionClauses(
             inertClauses.push(slot.clause);
         }
     }
-    const heldClauses = unreadHeldClauses.read(prompt, masked, consumedClosers);
+    const heldClauses = unreadHeldClauses.read(
+        prompt,
+        masked,
+        closerReads.flatMap((read) => read.consumed),
+        closerReads.flatMap((read) => read.withheld)
+    );
     return { reading: composeProtectionReading(readings, resolvedTrackClauses, heldClauses), inertClauses };
 }
 

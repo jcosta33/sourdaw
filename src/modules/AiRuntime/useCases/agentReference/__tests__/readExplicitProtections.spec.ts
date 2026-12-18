@@ -2033,6 +2033,57 @@ describe('readExplicitProtections', () => {
                 ['keep Vocals alone and set Drums locked', ['keep Vocals alone and set Drums locked']],
                 ['keep Vocals alone and let Drums be locked', ['keep Vocals alone and let Drums be locked']],
                 ['keep Vocals alone and get Drums locked', ['keep Vocals alone and get Drums locked']],
+                // A withheld held closer always refuses: no exemption applies to a word the slot reader closed.
+                ['keep the loud Vocals and reset Drums locked', ['keep the loud Vocals and reset Drums locked']],
+                ['keep the loud Vocals and play Drums locked', ['keep the loud Vocals and play Drums locked']],
+                ['keep Vocals at -3 dB and save Drums locked', ['keep Vocals at -3 dB and save Drums locked']],
+                ['keep Vocals and Drums be locked', ['keep Vocals and Drums be locked']],
+                ['keep Vocals and Drums sound locked', ['keep Vocals and Drums sound locked']],
+                // A pronoun or quantifier member is judged from its own list joiner.
+                [
+                    'keep Vocals and Drums and these locked during the chorus',
+                    ['keep Vocals and Drums and these locked'],
+                ],
+                ['keep Vocals and Drums and those locked tonight', ['keep Vocals and Drums and those locked']],
+                ['keep Drums and each of these locked during the chorus', ['keep Drums and each of these locked']],
+                [
+                    'keep Bass alone and Drums and all of those locked tonight',
+                    ['keep Bass alone and Drums and all of those locked'],
+                ],
+                [
+                    'keep Vocals and Drums, and these frozen during the chorus',
+                    ['keep Vocals and Drums, and these frozen'],
+                ],
+                // A causative's object may be any phrase naming a project object.
+                [
+                    'keep Bass alone and make Vocals and Drums be locked',
+                    ['keep Bass alone and make Vocals and Drums be locked'],
+                ],
+                [
+                    'keep Bass alone and let Vocals and Drums be locked',
+                    ['keep Bass alone and let Vocals and Drums be locked'],
+                ],
+                ['keep Bass alone and make my Drums be locked', ['keep Bass alone and make my Drums be locked']],
+                [
+                    'keep Bass alone and make the loud Drums be locked',
+                    ['keep Bass alone and make the loud Drums be locked'],
+                ],
+                [
+                    'keep Bass alone and make Vocals and Drums to be locked',
+                    ['keep Bass alone and make Vocals and Drums to be locked'],
+                ],
+                [
+                    'keep Bass alone and have Drums and Keys be fixed',
+                    ['keep Bass alone and have Drums and Keys be fixed'],
+                ],
+                [
+                    'keep Bass alone, have Vocals and Drums be locked',
+                    ['keep Bass alone, have Vocals and Drums be locked'],
+                ],
+                [
+                    'keep Bass alone and make Vocals and Drums sound locked',
+                    ['keep Bass alone and make Vocals and Drums sound locked'],
+                ],
             ])('refuses "%s" through unreadHeldClauses', (prompt, clauses) => {
                 const read = readExplicitProtections(prompt, context);
 
@@ -2060,6 +2111,30 @@ describe('readExplicitProtections', () => {
 
                 expect(read.protectedTrackIds.toSorted()).toEqual(protectedIds.toSorted());
                 expect(read.unreadHeldClauses).toEqual([]);
+            });
+
+            it.each([
+                'set the delay to fixed',
+                'keep the kick punchy with fixed attack',
+                'keep the vocals loud with a fixed limiter',
+                'the Bass is locked',
+            ])('still reads nothing in "%s"', (prompt) => {
+                const read = readExplicitProtections(prompt, context);
+
+                expect(read.unreadHeldClauses).toEqual([]);
+                expect(read.protectedTrackIds).toEqual([]);
+            });
+
+            it('still refuses "keep these locked during the mixdown" through its own clause', () => {
+                const read = readExplicitProtections('keep these locked during the mixdown', context);
+
+                expect(read.unreadHeldClauses).toEqual(['keep these locked']);
+            });
+
+            it('still protects every named track of "keep Vocals and Drums and Keys and these locked"', () => {
+                const read = readExplicitProtections('keep Vocals and Drums and Keys and these locked', context);
+
+                expect(read.protectedTrackIds.toSorted()).toEqual([drums.id, keys.id, vocals.id].toSorted());
             });
         });
     });

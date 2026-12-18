@@ -36,6 +36,7 @@ function widenOverCompound(masked: string, word: Range): Range {
  * slot readers do not, so such a clause refuses rather than protecting nothing silently.
  */
 const VERB_OR_STAY = new RegExp(String.raw`\b(?:${PROTECTION_VERB}|${STAY_VERB}|staying|remaining)\b`, 'giu');
+const HEAD_VERB = new RegExp(String.raw`^(?:${PROTECTION_VERB}|${STAY_VERB}|staying|remaining)$`, 'iu');
 const SENTENCE_END = /;|[.!?](?=\s|$)/gu;
 /**
  * A finite copula (a contracted `'s`/`'re` included), becoming or linking verb right before a word makes it a
@@ -122,8 +123,9 @@ function holdsOpeningActionVerb(masked: string, offset: number, end: number): bo
             !protectionObjectForms.isControl(match[0].toLowerCase()) &&
             !/^trim/iu.test(match[0]) &&
             !(
-                CAUSATIVE_VERB.test(match[0]) &&
-                masked.slice(offset + match.index + match[0].length, end).includes(PROJECT_REFERENCE_MASK_GLYPH)
+                masked.slice(offset + match.index + match[0].length, end).includes(PROJECT_REFERENCE_MASK_GLYPH) &&
+                (CAUSATIVE_VERB.test(match[0]) ||
+                    masked.slice(offset, offset + match.index).includes(PROJECT_REFERENCE_MASK_GLYPH))
             ) &&
             protectionSlots.opensInstructionWithObject(
                 masked,
@@ -133,19 +135,33 @@ function holdsOpeningActionVerb(masked: string, offset: number, end: number): bo
     );
 }
 
-/** A causative verb right before one project object ("let Drums"), an article between them allowed. */
-const CAUSATIVE_OBJECT_BEFORE = new RegExp(
-    String.raw`(\p{L}+)\s+(?:(?:the|a|an)\s+)?${PROJECT_REFERENCE_MASK_GLYPH}+\s*$`,
-    'u'
-);
+/** A comma, semicolon or sentence end, which ends the object a causative verb takes. */
+const OBJECT_END = /[,;]|[.!?](?=\s|$)/u;
 
 /**
- * Whether the finite copula right before a held word links the object of a causative verb to it ("let Drums be
- * locked"). That copula asks to hold the object, so it describes nothing and exempts nothing.
+ * Whether the finite copula right before a held word links the object of a causative, protection or stay verb to it
+ * ("let Drums be locked", "make Vocals and Drums to be locked", "keep Vocals and Drums be locked"). That copula asks
+ * to hold the object, so it describes nothing and exempts nothing. The object is any phrase that names a project
+ * object, between the nearest such verb and the copula, with no comma, semicolon or sentence end in it.
  */
 function linksCausativeObject(beforeCopula: string): boolean {
-    const causative = CAUSATIVE_OBJECT_BEFORE.exec(beforeCopula);
-    return causative !== null && CAUSATIVE_VERB.test(causative[1]);
+    const head = Array.from(beforeCopula.matchAll(/\p{L}+/gu)).findLast(
+        (word) => CAUSATIVE_VERB.test(word[0]) || HEAD_VERB.test(word[0])
+    );
+    if (head === undefined) {
+        return false;
+    }
+    const object = beforeCopula.slice(head.index + head[0].length);
+    return !OBJECT_END.test(object) && object.includes(PROJECT_REFERENCE_MASK_GLYPH);
+}
+
+/** The list joiners between members of a protection list. */
+const LIST_JOINER = /\b(?:and|or)\b|[,&]/giu;
+
+/** Where the stretch from the last list joiner before the word starts, or the verb end when no joiner stands. */
+function lastMemberStart(masked: string, verbEnd: number, wordStart: number): number {
+    const joiner = Array.from(masked.slice(verbEnd, wordStart).matchAll(LIST_JOINER)).at(-1);
+    return joiner === undefined ? verbEnd : verbEnd + joiner.index + joiner[0].length;
 }
 
 function overlaps(left: Range, right: Range): boolean {
@@ -174,20 +190,27 @@ function sentenceStart(masked: string, index: number): number {
  */
 function findClauseStart(prompt: string, masked: string, word: Range): number | undefined {
     const wordStart = word.start;
-    const from = sentenceStart(masked, wordStart);
-    const verb = Array.from(masked.slice(from, wordStart).matchAll(VERB_OR_STAY)).at(-1);
+    const verb = findProtectionVerb(masked, wordStart);
     if (verb === undefined) {
         return undefined;
     }
-    const verbEnd = from + verb.index + verb[0].length;
     const determiner = DETERMINER_BEFORE.exec(masked.slice(0, wordStart));
-    // Only pronoun and quantifier words between the verb and the word make the determiner the verb's own object, so
-    // the word after it is the held state, whatever follows ("since", "during"); the word after any other determiner
-    // modifies the noun that follows.
-    const isVerbObject = determiner !== null && QUANTIFIER_OBJECT.test(masked.slice(verbEnd, wordStart));
+    // Only pronoun and quantifier words between the last list joiner (or the verb) and the word make the determiner
+    // the member's own object, so the word after it is the held state, whatever follows ("since", "during"); the word
+    // after any other determiner modifies the noun that follows. A member earlier in the list never decides this.
+    const isVerbObject =
+        determiner !== null &&
+        QUANTIFIER_OBJECT.test(masked.slice(lastMemberStart(masked, verb.end, wordStart), wordStart));
     const leadsNoun = determiner !== null || LEAD_BEFORE.test(masked.slice(0, wordStart));
     const attributive = leadsNoun && !isVerbObject && NOUN_AFTER.test(prompt.slice(word.end));
-    return attributive || holdsOpeningActionVerb(masked, verbEnd, wordStart) ? undefined : from + verb.index;
+    return attributive || holdsOpeningActionVerb(masked, verb.end, wordStart) ? undefined : verb.start;
+}
+
+/** The nearest protection or stay verb before a held word in its sentence. */
+function findProtectionVerb(masked: string, wordStart: number): Range | undefined {
+    const from = sentenceStart(masked, wordStart);
+    const verb = Array.from(masked.slice(from, wordStart).matchAll(VERB_OR_STAY)).at(-1);
+    return verb === undefined ? undefined : { start: from + verb.index, end: from + verb.index + verb[0].length };
 }
 
 /**
@@ -195,11 +218,24 @@ function findClauseStart(prompt: string, masked: string, word: Range): number | 
  * protection or stay verb before it in its sentence through the word. A word with no such verb before it, or with a
  * copula or linking verb right before it, states no protection and is left alone. `consumed` holds the ranges the
  * reader itself read as a slot's closer or stripped as a member's closer; `masked` has names and quotations blanked.
+ * `withheld` holds the closers the reader recognised but withheld because a member naming a track read nothing: each
+ * is reported from its protection or stay verb through the word, and no exemption applies to it, since its
+ * protection names a project track.
  */
-function readUnreadHeldClauses(prompt: string, masked: string, consumed: readonly Range[]): string[] {
+function readUnreadHeldClauses(
+    prompt: string,
+    masked: string,
+    consumed: readonly Range[],
+    withheld: readonly Range[] = []
+): string[] {
     const clauses: string[] = [];
     for (const held of masked.matchAll(HELD_WORD)) {
         const word = widenOverCompound(masked, { start: held.index, end: held.index + held[0].length });
+        if (withheld.some((range) => overlaps(range, word))) {
+            const verb = findProtectionVerb(masked, word.start);
+            clauses.push(prompt.slice(verb?.start ?? sentenceStart(masked, word.start), word.end).trim());
+            continue;
+        }
         const before = masked.slice(0, word.start);
         const copula = COPULA_BEFORE.exec(before);
         if (

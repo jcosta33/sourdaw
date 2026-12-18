@@ -7,13 +7,41 @@ const HELD_STATE_WORD = new RegExp(String.raw`\b(?:${refinementProtectionForms.h
  * The closers a slot consumes once held-state closers are held back: when a member of the slot names a project
  * track yet reads nothing ("the loud Vocals", "Vocals at -3 dB"), the held word closes that member as much as
  * any other, so consuming it would drop that member's protection silently. No held closer of the slot is then
- * consumed and the backstop refuses; a closer that is no held word ("alone", "unchanged") is consumed as before.
+ * consumed and the backstop refuses; a closer that is no held word ("alone", "unchanged") is consumed as before. The
+ * withheld closers are returned too: each closes a protection clause that names a track, so the backstop reports it
+ * with no exemption applying.
  */
-function withholdHeldClosers(closers: readonly Range[], masked: string, namesTrackReadingNothing: boolean): Range[] {
+function withholdHeldClosers(
+    closers: readonly Range[],
+    masked: string,
+    namesTrackReadingNothing: boolean
+): { consumed: Range[]; withheld: Range[] } {
     if (!namesTrackReadingNothing) {
-        return [...closers];
+        return { consumed: [...closers], withheld: [] };
     }
-    return closers.filter((closer) => !HELD_STATE_WORD.test(masked.slice(closer.start, closer.end)));
+    function isHeld(closer: Range): boolean {
+        return HELD_STATE_WORD.test(masked.slice(closer.start, closer.end));
+    }
+    return { consumed: closers.filter((closer) => !isHeld(closer)), withheld: closers.filter(isHeld) };
+}
+
+/**
+ * The closers a slot consumes: none unless a closing word closed it, and none when it protects nothing, so its held
+ * word stays unread for the backstop to refuse. Otherwise the closers its members that read something shed, and the
+ * slot's own closer only when its last member read something, since that member is the one the closer ends. A held
+ * closer counts as read only when no member naming a track read nothing, else none of the slot's is consumed.
+ */
+function consumeClosers(
+    slot: { closerRange: Range | null },
+    reading: { strippedClosers: readonly Range[]; lastMemberRead: boolean; namedMemberUnread: boolean },
+    slotProtectsNothing: boolean,
+    masked: string
+): { consumed: Range[]; withheld: Range[] } {
+    if (slot.closerRange === null || slotProtectsNothing) {
+        return { consumed: [], withheld: [] };
+    }
+    const closers = reading.lastMemberRead ? [slot.closerRange, ...reading.strippedClosers] : reading.strippedClosers;
+    return withholdHeldClosers(closers, masked, reading.namedMemberUnread);
 }
 
 const LAST_WORD = /(\p{L}+)\s*$/u;
@@ -39,4 +67,4 @@ function followsInstructionVerb(masked: string, memberStart: number, memberEnd: 
     return protectionSlots.statesAction(masked.slice(lastWord.index, memberEnd));
 }
 
-export const heldCloserConsumption = { withhold: withholdHeldClosers, followsInstructionVerb } as const;
+export const heldCloserConsumption = { consume: consumeClosers, followsInstructionVerb } as const;
