@@ -1513,14 +1513,43 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             'set Vocals volume to 75%, Drums fader to 60%',
             'set the volume to 75% on Vocals, 60% in Drums',
             'set Vocals volume to 75%\nset Bass to 50%\nset Drums to 60%',
-            // A track-first percent head and a pan on another track: a deliberate over-refusal, since the
-            // pan's figure beside a named track may state a level.
-            'set Vocals volume to 75%, pan Bass 30% left',
         ])('refuses a lone percent head beside the later track figure in "%s"', (prompt) => {
             const result = bridge([gainCall(vocals.id, { gain: 0.75 })], prompt);
 
             expect(result.actions).toEqual([]);
             expect(result.rejections).toEqual([ungrounded(0)]);
+        });
+
+        // A figure "from" introduces is the level a change starts at, never one the request asks for, so a
+        // from-to request states one level and grounds on every route, as it does on main.
+        it.each(['lower Vocals from 80% to 60%', 'set Vocals volume from 80% to 60%'])(
+            'grounds the stated level of "%s" on the direct and compiled routes',
+            (prompt) => {
+                const direct = bridge([gainCall(vocals.id, { gain: 0.6 })], prompt);
+                const compiled = bridgeCompiledGainList(prompt, [vocals], projectContext, () => ({ gain: 0.6 }));
+
+                expect(direct.actions).toEqual([gainAction(vocals.id, { gain: 0.6 })]);
+                expect(compiled.actions).toEqual([gainAction(vocals.id, { gain: 0.6 })]);
+            }
+        );
+
+        // A "currently" figure beside the requested level is a second figure, so the single call is held to
+        // two slots and refuses; recorded as it stands after the "from" exemption.
+        it('records a request that states its present level after the figure', () => {
+            const result = bridge([gainCall(vocals.id, { gain: 0.75 })], 'set Vocals volume to 75% (currently 80%)');
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([ungrounded(0)]);
+        });
+
+        // A pan's percent is a stereo position its own call owns, never a track's level, so a pan clause that
+        // names a track beside its figure withdraws no gain: the one gain call grounds at its stated value.
+        // This row was an over-refusal before, and it dropped the gain of "Set Lead Vocal gain to 70%, pan ...".
+        it('grounds a lone percent head beside a pan on another track', () => {
+            const result = bridge([gainCall(vocals.id, { gain: 0.75 })], 'set Vocals volume to 75%, pan Bass 30% left');
+
+            expect(result.actions).toEqual([gainAction(vocals.id, { gain: 0.75 })]);
+            expect(result.rejections).toEqual([]);
         });
 
         // A clause that resolves no action and states a figure or names a track whole may state another track's

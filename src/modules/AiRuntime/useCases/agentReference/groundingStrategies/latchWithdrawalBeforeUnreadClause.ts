@@ -63,10 +63,20 @@ function withdrawsOnOtherAction(input: {
     clause: PromptClause;
     tracks: readonly { id: string; name: string }[];
 }): boolean {
-    // A pan states a percent that is a position in the stereo field, never a level.
-    const carriesLevel = input.actionName !== PAN_ACTION_NAME && statesOwnerlessLevel(input.clause.masked);
-    return namesTrackBesideFigure(input.clause, input.tracks) || carriesLevel;
+    // A pan states a percent that is a position in the stereo field, never a level, and its own call owns it.
+    if (input.actionName === PAN_ACTION_NAME) {
+        return false;
+    }
+    return namesTrackBesideFigure(input.clause, input.tracks) || statesOwnerlessLevel(input.clause.masked);
 }
+
+/**
+ * A percent that is a stereo position: a percent figure with a side after it ("20% right", "20% to the left")
+ * or before it ("left by 20%"). It continues a pan clause ("pan Guitar Left 20% left and Guitar Right 20%
+ * right") and is the pan call's, never a track's level.
+ */
+const PAN_POSITION =
+    /\p{N}\s*(?:[%％٪]|per[\s-]?cent)\s*(?:to\s+the\s+)?(?:left|right)\b|\b(?:left|right)\s*(?:by\s+)?\p{N}[\p{N}.,]*\s*(?:[%％٪]|per[\s-]?cent)/iu;
 
 /** Whether the clause names a track whole. A device or other object it names ("Reverb") is no track. */
 function namesTrack(clause: PromptClause, tracks: readonly { id: string; name: string }[]): boolean {
@@ -107,7 +117,7 @@ function withdrawsLoneHead(input: {
     if (input.otherActionName !== undefined) {
         return withdrawsOnOtherAction({ ...input, actionName: input.otherActionName });
     }
-    return statesOwnerlessOrTrackFigure(input.clause, input.tracks);
+    return !PAN_POSITION.test(input.clause.masked) && statesOwnerlessOrTrackFigure(input.clause, input.tracks);
 }
 
 /**
