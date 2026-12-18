@@ -201,6 +201,7 @@ import { proposalCommandShape } from './proposalCommandShape';
 import { proposalProtection } from './proposalProtection';
 import { LEVEL_CONTROL_WORDS, protectionObjectForms } from './protectionObjectForms';
 import { inertProtectionClauses, readExplicitProtections } from './readExplicitProtections';
+import { readRemedyExampleName } from './readRemedyExampleName';
 import { readStoredCardRemoval } from './readStoredCardRemoval';
 import { readUngroundedReason } from './readUngroundedReason';
 import { unreadHeldClauses } from './readUnreadHeldClauses';
@@ -6851,7 +6852,7 @@ function readUnreadRefinementClarification(
         clarification: {
             reason: `${unreadHeldClauses.describeRefusal(unreadHeld)}, so the request needs clarifying`,
             questions: [
-                `Which tracks should stay unchanged? ${unreadHeldClauses.describeRemedy(context.tracks.map((track) => track.name))}`,
+                `Which tracks should stay unchanged? ${unreadHeldClauses.describeRemedy(readRemedyExampleName(context))}`,
             ],
         },
     };
@@ -7358,8 +7359,7 @@ function describeUnreadableProtection(
         return `Protection names ${references}, which resolves to no track, clip, device or group, so the request is refused`;
     }
     if (protections.unreadHeldClauses.length > 0) {
-        const remedy = unreadHeldClauses.describeRemedy(context.tracks.map((track) => track.name));
-        return `${unreadHeldClauses.describeRefusal(protections.unreadHeldClauses)}, so the request is refused. ${remedy}`;
+        return `${unreadHeldClauses.describeRefusal(protections.unreadHeldClauses)}, so the request is refused. ${unreadHeldClauses.describeRemedy(readRemedyExampleName(context))}`;
     }
     return null;
 }

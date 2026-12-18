@@ -1846,12 +1846,28 @@ describe('an explicit protection naming a reference that binds to nothing refuse
         });
 
         it.each([
-            ['the first two tracks share a name', ['Bass', 'Bass', 'Keys'], 'Keys'],
-            ['every track name is shared', ['Bass', 'Bass', 'Keys', 'Keys'], '<track name>'],
-        ])('suggests a uniquely named track when %s', (_label, names, example) => {
+            ['the first two tracks share a name', ['Bass', 'Bass', 'Keys'], 'Keys', []],
+            ['every track name is shared', ['Bass', 'Bass', 'Keys', 'Keys'], '<track name>', []],
+            ['the first name ends in punctuation', ['Keys!', 'Bass', 'Drums'], 'Bass', []],
+            ['the first name is a selection phrase', ['it', 'Bass', 'Drums'], 'Bass', []],
+            [
+                'a track is named after the closer word, so no restatement reads and the placeholder shows',
+                ['Unchanged', 'Bass', 'Drums'],
+                '<track name>',
+                [],
+            ],
+            ['a VCA group shares the first name', ['Keys', 'Bass', 'Drums'], 'Bass', ['Keys']],
+        ])('suggests a uniquely named track when %s', (_label, names, example, vcaNames) => {
             const sharedContext: ProjectContext = {
                 ...projectContext,
                 tracks: names.map((name, index) => createTrack({ id: `track-shared-${index}`, name })),
+                vcaGroups: vcaNames.map((name) => ({
+                    id: `vca-shared-${name}`,
+                    name,
+                    gain: 1,
+                    muted: false,
+                    trackIds: ['track-shared-1'],
+                })),
             };
 
             // The protection names no track, so a shared name never makes the request itself ambiguous.
