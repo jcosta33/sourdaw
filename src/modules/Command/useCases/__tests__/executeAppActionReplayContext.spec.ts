@@ -101,6 +101,20 @@ describe('telling a handler a dispatch replays recorded history', () => {
         }
     });
 
+    it('tells the forward-dispatch admission check which dispatch it judges', async () => {
+        const { handler, isNoopContexts } = createObservingHandler();
+        registerHandlerMap({ setEditingTool: { ...handler, admitForwardDispatch: () => null } });
+
+        await executeAppAction(action);
+        const freshContexts = isNoopContexts.splice(0);
+        // An undo entry without `replaysRecordedAction` still reaches the admission check.
+        await executeAppAction(action, { undoEntryId: ENTRY_ID });
+
+        // The admission check reads isNoop first on both routes, so the first read is its own.
+        expect(freshContexts[0]).toEqual({});
+        expect(isNoopContexts[0]).toEqual({ replaysRecordedHistory: true });
+    });
+
     it('tells isNoop a single replay replays recorded history but describes it without a context', async () => {
         const { handler, describeCalls, isNoopContexts } = createObservingHandler();
         registerHandlerMap({ setEditingTool: handler });

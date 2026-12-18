@@ -421,6 +421,7 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
                 await seed();
                 const rackABefore = structuredClone(readYeastRack(DEVICE_A));
                 const rackBBefore = structuredClone(readYeastRack(DEVICE_B));
+                const storedABefore = storedRackOf(DEVICE_A);
                 vi.mocked(setYeastRuntimeProjection).mockClear();
                 vi.mocked(applyYeastRuntimeProjection).mockClear();
 
@@ -429,17 +430,20 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
                 const rackBEdited = structuredClone(readYeastRack(DEVICE_B));
                 expect(rackBEdited).not.toEqual(rackBBefore);
                 expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
+                expect(storedRackOf(DEVICE_A)).toEqual(storedABefore);
 
                 await undo();
                 flushAutomergeStorageWrites();
                 expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
                 expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
+                expect(storedRackOf(DEVICE_A)).toEqual(storedABefore);
                 expect(undoHistoryStore.value?.future).toHaveLength(1);
 
                 await redo();
                 flushAutomergeStorageWrites();
                 expect(readYeastRack(DEVICE_B)).toEqual(rackBEdited);
                 expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
+                expect(storedRackOf(DEVICE_A)).toEqual(storedABefore);
 
                 // The edits never moved the active rack or played rack B through the runtime.
                 expect(getActiveYeastDeviceId()).toBe(DEVICE_A);
@@ -461,6 +465,8 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
             ]);
             const rackABefore = structuredClone(readYeastRack(DEVICE_A));
             const rackBBefore = structuredClone(readYeastRack(DEVICE_B));
+            const storedABefore = storedRackOf(DEVICE_A);
+            const storedBBefore = storedRackOf(DEVICE_B);
 
             await executeAppActionBatch(actions(), {
                 source: 'prompt',
@@ -473,18 +479,65 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
             const rackBEdited = structuredClone(readYeastRack(DEVICE_B));
             expect(rackAEdited).not.toEqual(rackABefore);
             expect(rackBEdited).not.toEqual(rackBBefore);
+            const storedAEdited = storedRackOf(DEVICE_A);
+            const storedBEdited = storedRackOf(DEVICE_B);
+            // The document holds each rack's own edit, so neither write landed in the other device's key.
+            expect(storedAEdited).not.toEqual(storedABefore);
+            expect(storedBEdited).not.toEqual(storedBBefore);
 
             await undo();
             flushAutomergeStorageWrites();
             expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
             expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
+            expect(storedRackOf(DEVICE_A)).toEqual(storedABefore);
+            expect(storedRackOf(DEVICE_B)).toEqual(storedBBefore);
 
             await redo();
             flushAutomergeStorageWrites();
             expect(readYeastRack(DEVICE_A)).toEqual(rackAEdited);
             expect(readYeastRack(DEVICE_B)).toEqual(rackBEdited);
+            expect(storedRackOf(DEVICE_A)).toEqual(storedAEdited);
+            expect(storedRackOf(DEVICE_B)).toEqual(storedBEdited);
         }
     );
+
+    it('rolls back both racks and records nothing when a batch editing each is cancelled before its last step', async () => {
+        await seedSharedIdRacksThenActivateA();
+        flushAutomergeStorageWrites();
+        const storedABefore = storedRackOf(DEVICE_A);
+        const storedBBefore = storedRackOf(DEVICE_B);
+        const slotBefore = yeastSlotSnapshot();
+        const history = structuredClone(undoHistoryStore.value);
+
+        // Authority is checked once at admission and before each step, so the fourth check precedes the third step.
+        let authorityChecks = 0;
+        const result = await executeAppActionBatch(
+            [
+                setParamOn(DEVICE_A, 'rate_denom', 12),
+                setParamOn(DEVICE_B, 'rate_denom', EDITED_RATE),
+                bypassArpeggiatorOn(DEVICE_A),
+            ],
+            {
+                source: 'prompt',
+                requireCompensation: true,
+                shouldExecute: () => {
+                    authorityChecks += 1;
+                    return authorityChecks < 4;
+                },
+            }
+        );
+        flushAutomergeStorageWrites();
+
+        // Both edits ran before the fourth check refused the third step.
+        expect(authorityChecks).toBe(4);
+        expect(result.status).toBe('cancelled');
+        expect(rateOn(DEVICE_A)).not.toBe(12);
+        expect(rateOnB()).toBe(INITIAL_RATE);
+        expect(storedRackOf(DEVICE_A)).toEqual(storedABefore);
+        expect(storedRackOf(DEVICE_B)).toEqual(storedBBefore);
+        expect(yeastSlotSnapshot()).toEqual(slotBefore);
+        expect(undoHistoryStore.value).toEqual(history);
+    });
 
     it('refuses an edit batched with a removal whose rack cannot be resolved, and names the edit', async () => {
         await seedRackBThenActivateA();
@@ -1154,6 +1207,29 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
     });
 
+    it('resolves no rack for a legacy edit carrying a recorded redo while both racks hold its processor', async () => {
+        await seedSharedIdRacksThenActivateA();
+        flushAutomergeStorageWrites();
+        // Rack A is active and holds the processor at the value the edit expects, so the fresh rule would pick it.
+        expect(rateOn(DEVICE_A)).toBe(INITIAL_RATE);
+        const action = legacyParamAction(EDITED_RATE, INITIAL_RATE);
+        if (action.type !== 'setYeastProcessorParam') {
+            throw new Error('Expected a parameter action');
+        }
+        // A redo binds the recorded history without setting `replaysRecordedHistory`, so only `recordedRedo` marks it.
+        const context = {
+            actions: [action],
+            actionIndex: 0,
+            recordedRedo: { inverseAction: null, isCurrent: () => true },
+        };
+
+        expect(handleSetYeastProcessorParam.describe(action, context).inverseAction).toBeNull();
+        expect(handleSetYeastProcessorParam.validate?.(action, context)).toBe(false);
+        // The same action without the recorded redo is a fresh request on the active rack, which accepts it.
+        const fresh = { actions: [action], actionIndex: 0 };
+        expect(handleSetYeastProcessorParam.validate?.(action, fresh)).toBe(true);
+    });
+
     it('refuses a legacy inverse naming no device in a project with two Yeast devices although one rack holds its processor', async () => {
         await seedRackBThenActivateA();
         const rackABefore = structuredClone(readYeastRack(DEVICE_A));
@@ -1278,6 +1354,11 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
     /** The stored CRDT slot, which refusals must leave untouched even where the visible racks would hide a write. */
     function yeastSlotSnapshot(): StoredYeastSlot | null {
         return structuredClone(document.yeast ?? null);
+    }
+
+    /** One device's rack as the document persists it, which `readYeastRack` does not show while that device is viewed. */
+    function storedRackOf(deviceId: string): StoredRack | null {
+        return structuredClone(document.yeast?.racks[deviceId] ?? null);
     }
 
     /** Every stored rack and slot field except one device's rack, for rows where that rack is the only legitimate write. */
