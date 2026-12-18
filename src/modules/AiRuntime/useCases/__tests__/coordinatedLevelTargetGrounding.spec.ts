@@ -4491,3 +4491,42 @@ describe('a coordinated level list whose level noun precedes its first member (#
         expect(result.actions).toEqual([]);
     });
 });
+
+describe('a track level stated before a figure-first percent list', () => {
+    // The Drums level has no call, so a list that grounds only the two percent calls drops it silently.
+    const rows = [
+        {
+            prompt: 'set Drums to -6 dB; set the volume to 35% on Vocals and 90% on Keys',
+            tracks: [vocals, keys],
+            values: { [vocals.id]: 0.35, [keys.id]: 0.9 },
+        },
+        {
+            prompt: '-3 dB on Drums then set the volume to 75% for Vocals; 75% for Bass',
+            tracks: [vocals, bass],
+            values: { [vocals.id]: 0.75, [bass.id]: 0.75 },
+        },
+        {
+            prompt: 'set Drums to -6 dB; please set the volume to 35 % on the Vocals track; 90 % on the Keys track',
+            tracks: [vocals, keys],
+            values: { [vocals.id]: 0.35, [keys.id]: 0.9 },
+        },
+    ];
+
+    it.each(rows)('refuses both percent calls on the direct route in "$prompt"', ({ prompt, tracks, values }) => {
+        const result = bridge(
+            tracks.map((track) => gainCall(track.id, { gain: values[track.id] ?? 0 })),
+            prompt
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections.map((rejection) => rejection.index)).toEqual([0, 1]);
+    });
+
+    it.each(rows)('grounds no gain on the compiled route in "$prompt"', ({ prompt, tracks, values }) => {
+        const result = bridgeCompiledGainList(prompt, tracks, projectContext, (track) => ({
+            gain: values[track.id] ?? 0,
+        }));
+
+        expect(result.actions).toEqual([]);
+    });
+});
