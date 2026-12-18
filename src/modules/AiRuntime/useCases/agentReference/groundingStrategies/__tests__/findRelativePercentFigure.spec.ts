@@ -10,6 +10,7 @@ import { PROJECT_REFERENCE_MASK_GLYPH } from '../maskProjectReferences';
  */
 
 const TRACK = PROJECT_REFERENCE_MASK_GLYPH.repeat(6);
+const REVERB = PROJECT_REFERENCE_MASK_GLYPH.repeat(6);
 
 describe('findRelativePercentFigure', () => {
     it.each([
@@ -17,6 +18,7 @@ describe('findRelativePercentFigure', () => {
         [`pull down the ${TRACK} fader 5%`],
         [`bring up ${TRACK} 5%`],
         [`knock ${TRACK} down 5%`],
+        [`lower ${TRACK} send to ${REVERB} 5%`],
         [`lower ${TRACK} 5%`],
         [`turn down ${TRACK} 5%`],
     ])('reads "%s" as a change of 5%%', (scope) => {
@@ -27,6 +29,7 @@ describe('findRelativePercentFigure', () => {
         [`bring ${TRACK} down to 60%`],
         [`lower ${TRACK} to 60%`],
         [`set ${TRACK} volume to 60%`],
+        [`set ${TRACK} volume 60%`],
         [`${TRACK} volume 60% to cut through`],
     ])('reads "%s" as no change', (scope) => {
         expect(findRelativePercentFigure(scope)).toBeNull();

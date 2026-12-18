@@ -113,6 +113,11 @@ describe('a relative percent level request', () => {
         ['turn down Vocals 5%', 'track-vocals', 0.05, '5%'],
         ['lower Vocals another 5%', 'track-vocals', 0.05, '5%'],
         ['lower Vocals by a good 5%', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals by at least 5%', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals by 5 %', 'track-vocals', 0.05, '5'],
+        ['lower Vocals by 5 pct', 'track-vocals', 0.05, '5'],
+        ['Vocals volume minus 5%', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals by up to 5%', 'track-vocals', 0.05, '5%'],
     ])('refuses "%s" grounded as the absolute level the figure names', (prompt, trackId, gain, raw) => {
         const result = bridge(setTrackGain(trackId, gain), prompt);
 
@@ -159,6 +164,21 @@ describe('a relative percent level request', () => {
 });
 
 describe('level requests the relative percent refusal leaves alone', () => {
+    it('still grounds a send level stated as a landing', () => {
+        const result = bridge(
+            [{ name: 'addSend', arguments: { trackId: 'track-vocals', busId: 'bus-reverb', level: 0.6 } }],
+            'send Vocals to Reverb at 60%'
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([
+            {
+                type: 'addSend',
+                payload: { trackId: 'track-vocals', busId: 'bus-reverb', level: 0.6, expectedAbsent: true },
+            },
+        ]);
+    });
+
     it('still grounds a relative decibel change', () => {
         const result = bridge(
             [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -3 } }],

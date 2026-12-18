@@ -51,27 +51,47 @@ export const QUIETER_RANGE_VERBS: readonly string[] = ['dip', 'duck'];
 export const LOUDER_RANGE_VERBS: readonly string[] = ['lift'];
 
 /**
- * Words that qualify an amount without changing what it is: "by about 5%" still moves the level
- * by 5%. Normalized lowercase, space-joined.
+ * Words that say the figure names where the level lands, or that a new clause states a level.
+ * A change word governs a later figure only until one of these intervenes: "to 60%" and "so it
+ * reads 60%" are landings, however the verb before them moves the level.
  */
-export const FIGURE_HEDGE_PHRASES: readonly string[] = [
-    'about',
-    'around',
-    'roughly',
-    'approximately',
-    'approx',
-    'exactly',
-    'precisely',
-    'just',
-    'only',
-    'like',
-    'nearly',
-    'almost',
-    'another',
-    'further',
-    'extra',
-    'good',
-    'solid',
-    'mere',
-    'full',
-];
+export const LEVEL_LANDING_WORDS: ReadonlySet<string> = new Set([
+    'to',
+    'at',
+    'into',
+    'onto',
+    'from',
+    'so',
+    'until',
+    'till',
+    'making',
+    'leaving',
+    'where',
+    'which',
+    'when',
+    'while',
+    'is',
+    'are',
+    'was',
+    'be',
+    'reads',
+    'sits',
+    'hits',
+    'becomes',
+    'lands',
+    'stays',
+    'shows',
+    'measures',
+    'currently',
+    'now',
+    'set',
+    'make',
+    'put',
+    'keep',
+]);
+
+/**
+ * Phrases that contain a landing word yet still state a distance: "by up to 5%" and "by at least
+ * 5%" move the level by the figure, they do not land on it. Normalized lowercase, space-joined.
+ */
+export const QUALIFIED_CHANGE_PHRASES: readonly string[] = ['by up to', 'by at least', 'by at most'];
