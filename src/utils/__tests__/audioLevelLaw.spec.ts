@@ -17,6 +17,8 @@ import {
     fromStereoPan,
     gainLaneLevelLaw,
     gainToDb,
+    type LevelArgument,
+    type LevelLaw,
     levelToSendPosition,
     METER_FLOOR_DB,
     PAN_SCALE_MAX,
@@ -280,7 +282,7 @@ describe('METER_FLOOR_DB', () => {
 });
 
 describe('refusal reason keeps the value and the bound distinct', () => {
-    it.each([
+    it.each<{ name: string; argument: LevelArgument; law: LevelLaw; reason: string }>([
         {
             name: 'a clear overshoot reads at one decimal',
             argument: { absoluteDb: 9.5 },
