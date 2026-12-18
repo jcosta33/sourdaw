@@ -1611,6 +1611,34 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             ]);
         });
 
+        // Audit of the clause loop's other skips: a clause that opens a scope of its own (a coordinated list, a
+        // send set, a continuation, a directional clause) leaves a scope no call answers, so the count refuses.
+        it.each([
+            'set Vocals volume to 75%, set Drums and Keys volume to 60%',
+            'set Vocals volume to 75%, set Drums and Keys volume to 60%, in the chorus',
+            'set Vocals volume to 75%, set Drums and Keys volume to 60% only if loud',
+        ])('refuses the call whose list scope the coordinated clause leaves unanswered in "%s"', (prompt) => {
+            const result = bridge([gainCall(vocals.id, { gain: 0.75 })], prompt);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections.map(({ index, name }) => ({ index, name }))).toEqual([
+                { index: 0, name: 'setTrackGain' },
+            ]);
+        });
+
+        // The master level clause names a track beside a figure, so it states a level like any other. With the
+        // Vocals call alone, that level has no call and the head is refused; with a call for each, the two
+        // calls still refuse as before, since the master clause opens no scope of its own.
+        it.each([
+            ['the Vocals call alone', [gainCall(vocals.id, { gain: 0.75 })], [0]],
+            ['a call for each', [gainCall(vocals.id, { gain: 0.75 }), gainCall(master.id, { gain: 0.6 })], [0, 1]],
+        ])('pins the master level clause beside %s', (_label, calls, refusedIndexes) => {
+            const result = bridge(calls, 'set Vocals volume to 75% and set the master volume to 60%');
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections.map(({ index }) => index)).toEqual(refusedIndexes);
+        });
+
         it('refuses the list beside a qualified gain clause', () => {
             const result = bridge(
                 [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],

@@ -1677,6 +1677,36 @@ function resolveCompiledClauseGroup(input: {
     return assigned.size === assertedIds.length ? selected : null;
 }
 
+/**
+ * Applies one clause of a coordinated level list. A list that grounds nothing (`scope` null) opens no
+ * scope, yet it still states a level no call answers, so it withdraws a read head like any unread clause.
+ */
+function applyCoordinatedLevelClause(
+    scopes: PromptClauseScope[],
+    input: {
+        actionName: string;
+        clause: PromptClauseSpan;
+        clauseIndex: number;
+        context: ProjectContext;
+        continuesScope: boolean;
+        coordinatedList: CoordinatedLevelList;
+        decibelLevelForms: readonly string[];
+    }
+): boolean {
+    const { coordinatedList, clauseIndex, decibelLevelForms } = input;
+    if (coordinatedList.scope === null) {
+        popScopeBeforeUnreadClause(scopes, {
+            actionName: input.actionName,
+            clause: input.clause,
+            continuesScope: input.continuesScope,
+            otherActionName: undefined,
+            tracks: input.context.tracks,
+            vcaGroups: input.context.vcaGroups,
+        });
+    }
+    return recordLevelRanges.applyCoordinatedClause(scopes, coordinatedList, clauseIndex, decibelLevelForms);
+}
+
 function resolveActionPromptScope({
     actionName,
     actionOrdinal,
@@ -1770,12 +1800,15 @@ function resolveActionPromptScope({
             (list) => clauseIndex >= list.firstClauseIndex && clauseIndex <= list.lastClauseIndex
         );
         if (coordinatedList) {
-            takesContinuation = recordLevelRanges.applyCoordinatedClause(
-                matchingScopes,
-                coordinatedList,
+            takesContinuation = applyCoordinatedLevelClause(matchingScopes, {
+                actionName,
+                clause,
                 clauseIndex,
-                decibelLevelForms
-            );
+                context,
+                continuesScope,
+                coordinatedList,
+                decibelLevelForms,
+            });
             continue;
         }
         const controlTargetReferences = getAssertedControlTargetReferences(
@@ -1808,7 +1841,16 @@ function resolveActionPromptScope({
                 }
                 if (namesLevelOutsideActionFader(actionName, clause, context)) {
                     // The clause carries the level verb even though another fader owns its level,
-                    // so the next clause may still continue that verb onto this action's fader.
+                    // so the next clause may still continue that verb onto this action's fader. No call
+                    // answers that level, so it still withdraws a read head.
+                    popScopeBeforeUnreadClause(matchingScopes, {
+                        actionName,
+                        clause,
+                        continuesScope,
+                        otherActionName: undefined,
+                        tracks: context.tracks,
+                        vcaGroups: context.vcaGroups,
+                    });
                     takesContinuation = decibelLevelForms.length > 0;
                     skippedSincePreviousScope = true;
                     continue;

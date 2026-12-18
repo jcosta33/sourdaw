@@ -107,7 +107,7 @@ function withdrawsLoneHead(input: {
 }
 
 /**
- * Withdraws the last scope when an unread clause after its percent list may state a level of its own: the
+ * Withdraws the scopes of the action when an unread clause after its percent list may state a level of its own: the
  * list is ambiguous, so a read list refuses before it and grounds no call. The caller reaches here only
  * for a clause that opens no action of this kind and continues nothing, so no reader owns it ("and Bass
  * please", "50% on the guitars", "everything else to 50%").
@@ -134,6 +134,13 @@ function withdrawsLoneHead(input: {
  *
  * Only a `setTrackGain` scope is read, when its head states a figure and is no decibel head, in whatever
  * unit spelling; the scope of any other action (a mute's track position, a rename's name, a tempo) is left.
+ *
+ * The rule applies when any scope of the action is such a read scope, wherever it stands among them, so a
+ * decibel scope after a percent head does not hide the head. The lone-head rules apply when none of the
+ * read scopes took in a continuation, the list rules as soon as one did (the stricter set, since a list
+ * is ambiguous). When the rule withdraws it clears every scope of the action, not only the last: a call
+ * the earlier scopes would ground is then refused too, so no stated level is dropped beside another that
+ * is only partly grounded. A scope a later clause opens still stands.
  */
 export function popScopeBeforeUnreadClause(
     scopes: ActionPromptScope[],
@@ -149,31 +156,34 @@ export function popScopeBeforeUnreadClause(
         vcaGroups: readonly { id: string; name: string }[] | undefined;
     }
 ): void {
-    const last = scopes.at(-1);
-    if (input.actionName !== LEVEL_ACTION_NAME || last === undefined || !statesNonDecibelFigure(last)) {
+    const readScopes = scopes.filter(statesNonDecibelFigure);
+    if (input.actionName !== LEVEL_ACTION_NAME || readScopes.length === 0) {
         return;
     }
     const vcaGroups = input.vcaGroups ?? [];
-    const faders = [...input.tracks, ...vcaGroups];
-    if (last.continuationStarts === undefined) {
-        if (withdrawsLoneHead({ ...input, tracks: faders })) {
-            scopes.pop();
-        }
+    const tracks = [...input.tracks, ...vcaGroups];
+    const tookContinuation = readScopes.some((scope) => scope.continuationStarts !== undefined);
+    if (tookContinuation && withdrawsList({ ...input, tracks })) {
+        scopes.length = 0;
         return;
     }
+    if (!tookContinuation && withdrawsLoneHead({ ...input, tracks })) {
+        scopes.length = 0;
+    }
+}
+
+/** Whether the unread clause withdraws a percent list that took in a continuation. */
+function withdrawsList(input: {
+    clause: PromptClause;
+    continuesScope: boolean;
+    otherActionName: string | undefined;
+    tracks: readonly { id: string; name: string }[];
+}): boolean {
     if (input.otherActionName !== undefined) {
-        if (withdrawsOnOtherAction({ actionName: input.otherActionName, clause: input.clause, tracks: faders })) {
-            scopes.pop();
-        }
-        return;
+        return withdrawsOnOtherAction({ ...input, actionName: input.otherActionName });
     }
     if (input.continuesScope) {
-        if (!isStrictCourtesyClause(input.clause.masked)) {
-            scopes.pop();
-        }
-        return;
+        return !isStrictCourtesyClause(input.clause.masked);
     }
-    if (statesFigure(input.clause.masked)) {
-        scopes.pop();
-    }
+    return statesFigure(input.clause.masked);
 }
