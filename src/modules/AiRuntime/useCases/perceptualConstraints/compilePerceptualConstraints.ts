@@ -12,6 +12,7 @@ import { maskTrackReferences } from '../maskTrackReferences';
 import {
     AS,
     CLAUSE_END,
+    CLAUSE_STOP,
     DIRECTION_LEAD,
     DIRECTION_LIST,
     FROM,
@@ -38,6 +39,7 @@ import {
     ROLE_WORDS,
     SAME_CLAUSE_CHARACTER,
     STOP_VERB,
+    STRESSED,
     TERM_JOIN,
     THE,
     TO,
@@ -52,6 +54,7 @@ import {
     LOW_END_HOLDING_VERB,
     type MeasuredConstraintId,
     QUALITY_OF,
+    UNMEASURED_COMPARATIVE,
     WORD_END,
 } from './constraintDirections';
 import { matchesOf } from './matchesOf';
@@ -364,6 +367,8 @@ type MovePart = {
     constraintIds: MeasuredConstraintId[];
     /** Why the unmeasured members its direction list ended on hold nothing, or null when it ended on none. */
     skipped: string | null;
+    /** The unmeasured words `skipped` names. */
+    unmeasured: string[];
 };
 
 /** A kept quality, a quality a keep, stop or prevent names as the move it prevents, or a kept move. */
@@ -379,13 +384,22 @@ type KeepPart =
 const LEADING_UNMEASURED = String.raw`(?<lead>${UNMEASURED_RUN})`;
 /** "keep the mix from getting louder": a keep, stop or prevent naming the move it prevents. */
 const KEPT_MOVE = new RegExp(
-    String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}\s+${DIRECTION_LEAD}${LEADING_UNMEASURED}${DIRECTION_LIST}(?:${UNMEASURED_MEMBER_TAIL}|${JOINED_CLAUSE_END})`,
+    String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}${STRESSED}\s+${DIRECTION_LEAD}${LEADING_UNMEASURED}${DIRECTION_LIST}(?:${UNMEASURED_MEMBER_TAIL}|${JOINED_CLAUSE_END})`,
     'dgiu'
 );
 /** A later move under the same keep, its object its own or the one before: "and the drums from getting louder", ", from getting brighter". */
 const KEPT_MOVE_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?:${OBJECT_LIST}\s+)?${FROM}\s+${DIRECTION_LEAD}${LEADING_UNMEASURED}${DIRECTION_LIST}(?:${UNMEASURED_MEMBER_TAIL}|${JOINED_CLAUSE_END})`,
+    String.raw`${LIST_JOIN}(?:${OBJECT_LIST}\s+)?${FROM}${STRESSED}\s+${DIRECTION_LEAD}${LEADING_UNMEASURED}${DIRECTION_LIST}(?:${UNMEASURED_MEMBER_TAIL}|${JOINED_CLAUSE_END})`,
     'dyiu'
+);
+
+/**
+ * A kept move naming only moves no measurement reads ("keep the vocal from getting harsher"): it holds
+ * nothing itself, but opens the chain a measured move may continue ("… and the drums from getting louder").
+ */
+const KEPT_UNMEASURED_MOVE = new RegExp(
+    String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}${STRESSED}\s+${DIRECTION_LEAD}(?<lead>${UNMEASURED_RUN}${UNMEASURED_COMPARATIVE})(?=${CLAUSE_STOP}|${LIST_JOIN})`,
+    'dgiu'
 );
 
 /** The move's own object, or, for "…, from getting brighter", the object of the part it continues. */
@@ -407,7 +421,7 @@ function readMovePart(match: RegExpExecArray, prompt: string, before: KeepPart |
         ]),
     ];
     const skipped = terms.length === 0 ? null : describeUnmeasuredTerms(terms);
-    return { kind: 'move', part: { start: match.index, object, constraintIds, skipped } };
+    return { kind: 'move', part: { start: match.index, object, constraintIds, skipped, unmeasured: terms } };
 }
 
 /** A keep part and where it ends in the text. */
@@ -489,9 +503,14 @@ function readKeepOpenings(
         part: readMovePart(match, prompt, undefined),
         end: match.index + match[0].length,
     }));
+    const unmeasuredMoves = matchesOf(KEPT_UNMEASURED_MOVE, unread).map((match) => ({
+        part: readMovePart(match, prompt, undefined),
+        end: match.index + match[0].length,
+    }));
     // The sort is stable: at one keep a kept move, which ends on a measured direction, outranks the
-    // prevented quality its leading unmeasured move also reads as ("from getting punchier or louder").
-    return [...qualities, ...moves, ...preventedQualities].toSorted(
+    // prevented quality its leading unmeasured move also reads as ("from getting punchier or louder"),
+    // and a move of unmeasured words alone opens only where nothing else does.
+    return [...qualities, ...moves, ...preventedQualities, ...unmeasuredMoves].toSorted(
         (left, right) => left.part.part.start - right.part.part.start
     );
 }
@@ -503,6 +522,12 @@ function pushKeepPart(
     descriptorOf: QualityPattern['descriptorOf']
 ) {
     if (keep.kind === 'move') {
+        if (keep.part.constraintIds.length === 0) {
+            if (keep.part.skipped !== null) {
+                pushUnsupported(reader, clause, keep.part.skipped);
+            }
+            return;
+        }
         const before = reader.unsupported.length;
         pushMeasuredHolds(reader, clause, { ...keep.part, unreadable: null });
         if (keep.part.skipped !== null && reader.unsupported.length === before) {
@@ -527,6 +552,17 @@ function pushKeepPart(
     }
 }
 
+/** One unmeasured move on one object and nothing else records nothing, as the hold readers read a lone move. */
+function isLoneUnmeasuredMove(parts: readonly KeepPart[]): boolean {
+    const [only] = parts;
+    return (
+        parts.length === 1 &&
+        only?.kind === 'move' &&
+        only.part.constraintIds.length === 0 &&
+        only.part.unmeasured.length === 1
+    );
+}
+
 /**
  * Kept qualities and kept moves, each keep with every part it chains into ("keep the vocal bright and
  * the mix from getting wider", "keep the mix from getting wider and the drums from getting louder").
@@ -548,6 +584,9 @@ function readKeepConstraints(unread: string, reader: RequestReader, quality: Qua
         }
         const { parts, end } = readKeepParts(opening, text);
         spans.push({ start, end });
+        if (isLoneUnmeasuredMove(parts)) {
+            continue;
+        }
         const clause = readClauseOf({ start, end }, prompt);
         for (const part of parts) {
             pushKeepPart(reader, clause, part, descriptorOf);
@@ -624,7 +663,13 @@ function withQualifiedClausesUnsupported(request: MaskedRequestReading, text: Qu
     const constraints = request.constraints.filter(
         (constraint) => !qualified.some((entry) => entry.constraint === constraint)
     );
-    return { constraints, unsupported: [...request.unsupported, ...unsupported], consumed: request.consumed };
+    // One clause yields one entry: a reader's entry inside a clause its qualifier records whole gives way.
+    const standing = request.unsupported.filter(({ span }) => !unsupported.some((entry) => isWithin(span, entry.span)));
+    return { constraints, unsupported: [...standing, ...unsupported], consumed: request.consumed };
+}
+
+function isWithin(span: ConsumedSpan, outer: ConsumedSpan): boolean {
+    return outer.start <= span.start && span.end <= outer.end;
 }
 
 const BRACKETED_REASON =
@@ -682,5 +727,5 @@ function overlapsAny(span: ConsumedSpan, spans: readonly ConsumedSpan[]): boolea
  * the reader clause's own span, so the same words read standalone elsewhere in the request keep theirs.
  */
 function isQuotedWithin(span: ConsumedSpan, unread: readonly UnreadClause[]): boolean {
-    return unread.some((clause) => clause.span.start <= span.start && span.end <= clause.span.end);
+    return unread.some((clause) => isWithin(span, clause.span));
 }

@@ -5336,6 +5336,145 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ['avoid making the drums punchier, harsher or louder', [], []],
     ])('keeps reading "%s" as before', readsAs);
 
+    // E1: an ability's negation before "any" excuses a bound only where "any" qualifies the move itself.
+    it.each<ReadingRow>([
+        [
+            "the vocal can't get louder on any speaker",
+            [],
+            [unread("the vocal can't get louder on any speaker", NET_REASON)],
+        ],
+        [
+            "the vocal can't get louder for any user",
+            [],
+            [unread("the vocal can't get louder for any user", NET_REASON)],
+        ],
+        [
+            "the mix can't get louder in any other section",
+            [],
+            [unread("the mix can't get louder in any other section", NET_REASON)],
+        ],
+        [
+            "the vocal can't get louder than any other track",
+            [],
+            [unread("the vocal can't get louder than any other track", COMPARATIVE_REASON)],
+        ],
+    ])('reads "%s"', readsAs);
+
+    // E6: an ability's "any" excuses a list only when every move it lists is unmeasured
+    it.each<ReadingRow>([
+        [
+            "the drums can't get any punchier or louder",
+            louderOn("the drums can't get any punchier or louder", 'drums'),
+            [unread("the drums can't get any punchier or louder", unmeasured('punchier'))],
+        ],
+        ["the drums can't get any louder", [], []],
+        ["the drums can't get any punchier", [], []],
+        ["the drums can't get any punchier or harsher", [], []],
+    ])('reads "%s"', readsAs);
+
+    // E2: a stressing adverb before a restated negation
+    it.each<ReadingRow>([
+        [
+            "the vocal mustn't get louder and the drums really don't get wider",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "the vocal mustn't get louder and the drums really don't get wider",
+                    onTracks('vocal')
+                ),
+                measured(
+                    'stereo-width-not-widened-v1',
+                    "the vocal mustn't get louder and the drums really don't get wider",
+                    onTracks('drums')
+                ),
+            ],
+            [],
+        ],
+        [
+            "the vocal mustn't get louder and the drums really mustn't get wider",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "the vocal mustn't get louder and the drums really mustn't get wider",
+                    onTracks('vocal')
+                ),
+                measured(
+                    'stereo-width-not-widened-v1',
+                    "the vocal mustn't get louder and the drums really mustn't get wider",
+                    onTracks('drums')
+                ),
+            ],
+            [],
+        ],
+    ])('reads "%s"', readsAs);
+
+    // E3: one clause yields one entry, the wider exception entry standing alone
+    it.each<ReadingRow>([
+        [
+            'keep the mix from getting punchier or louder (except the vocal)',
+            [],
+            [
+                unread(
+                    'keep the mix from getting punchier or louder (except the vocal)',
+                    exceptionReason('except the vocal')
+                ),
+            ],
+        ],
+        [
+            'keep the mix from getting punchier or louder, but the vocal',
+            [],
+            [unread('keep the mix from getting punchier or louder, but the vocal', exceptionReason('but the vocal'))],
+        ],
+        [
+            'keep the mix from getting punchier or louder, only in the chorus',
+            [],
+            [
+                unread(
+                    'keep the mix from getting punchier or louder, only in the chorus',
+                    exceptionReason('only in the chorus')
+                ),
+            ],
+        ],
+    ])('reads "%s"', readsAs);
+
+    // E4: a stressing adverb inside a kept move
+    it.each<ReadingRow>([
+        ['keep the drums from ever getting louder', louderOn('keep the drums from ever getting louder', 'drums'), []],
+        [
+            'keep the drums from really getting louder',
+            louderOn('keep the drums from really getting louder', 'drums'),
+            [],
+        ],
+        ['stop the drums from ever getting louder', louderOn('stop the drums from ever getting louder', 'drums'), []],
+    ])('reads "%s"', readsAs);
+
+    // E5: a keep chain opening on a lone unmeasured move still bounds its measured members
+    const harsherDimmer = 'No measurement the application takes shows that “harsher” and “dimmer” holds.';
+    it.each<ReadingRow>([
+        [
+            'keep the vocal from getting harsher and the drums from getting louder',
+            louderOn('keep the vocal from getting harsher and the drums from getting louder', 'drums'),
+            [unread('keep the vocal from getting harsher and the drums from getting louder', unmeasured('harsher'))],
+        ],
+        [
+            'keep the vocal from getting harsher, from getting louder',
+            louderOn('keep the vocal from getting harsher, from getting louder', 'vocal'),
+            [unread('keep the vocal from getting harsher, from getting louder', unmeasured('harsher'))],
+        ],
+        [
+            'stop the vocal from getting harsher, and the drums from getting louder',
+            louderOn('stop the vocal from getting harsher, and the drums from getting louder', 'drums'),
+            [unread('stop the vocal from getting harsher, and the drums from getting louder', unmeasured('harsher'))],
+        ],
+        [
+            'stop the vocal from getting harsher or dimmer',
+            [],
+            [unread('stop the vocal from getting harsher or dimmer', harsherDimmer)],
+        ],
+        ['keep the vocal from getting harsher', [], []],
+        ['keep the intro from getting longer', [], []],
+    ])('reads "%s"', readsAs);
+
     // The reader must stay linear in the prompt: a request may be 65,536 characters long.
     it('reads a restated modal continuation repeated to the longest request in linear time', () => {
         const first = "the vocal mustn't get louder";

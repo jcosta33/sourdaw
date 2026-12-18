@@ -3,16 +3,15 @@ import {
     CLAUSE_STOP,
     DIRECTION_LEAD,
     LIST_JOIN,
+    LISTED_MOVE,
+    MOVE_JOIN,
     OBJECT_MEMBERS,
-    STRESSING_ADVERB,
     TO,
 } from './constraintClauseWords';
 import { DIRECTION, UNMEASURED_COMPARATIVE } from './constraintDirections';
 
 /** A member that names no measured quality, its own object before it or not: "or harsher", "the drums punchier". */
 export const UNMEASURED_MEMBER = String.raw`${LIST_JOIN}(?:${OBJECT_MEMBERS}\s+)?`;
-const LISTED_MOVE = String.raw`(?:${DIRECTION}|${UNMEASURED_COMPARATIVE})`;
-const MOVE_JOIN = String.raw`${LIST_JOIN}(?:${ANY}\s+)?(?:${STRESSING_ADVERB}\s+)*`;
 /** Moves no measurement reads, each with the join after it, standing before a measured one: "punchier or" in "punchier or louder". */
 export const UNMEASURED_RUN = String.raw`(?:${UNMEASURED_COMPARATIVE}${MOVE_JOIN})*`;
 /**

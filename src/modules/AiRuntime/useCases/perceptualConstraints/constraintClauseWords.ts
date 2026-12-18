@@ -392,7 +392,17 @@ const FORBIDDING_NOT = String.raw`${FORBIDDING_MODAL}${STRESSED}\s+${words([NOT]
  * musician hit, so they state no bound.
  */
 const ABILITY_WORD = String.raw`(?:${words([`${CAN} ${NOT}`, `${CAN}${NOT}`])}|${words([`${CAN} t`], CONTRACTION)})`;
-const ABILITY_NEGATION = String.raw`${ABILITY_WORD}(?!\s+(?:\p{L}+\s+){0,3}?${ANY}\s+(?:${DIRECTION}|${UNMEASURED_COMPARATIVE}))`;
+/** The join between two moves of one list, with the "any" or stressing adverbs a member may carry: "or really", ", any". */
+export const MOVE_JOIN = String.raw`${LIST_JOIN}(?:${ANY}\s+)?(?:${STRESSING_ADVERB}\s+)*`;
+/** A move of a list, measured or not. */
+export const LISTED_MOVE = String.raw`(?:${DIRECTION}|${UNMEASURED_COMPARATIVE})`;
+/**
+ * "any" before a measured move says the limit the musician hit. Before an unmeasured one it does so only
+ * where no measured move stands between the ability and "any" and none follows in the list ("can't get any
+ * punchier", never "on any speaker" or "any punchier or louder"): the list is then wholly unmeasured.
+ */
+const ANY_MOVE_LIMIT = String.raw`(?:(?:\p{L}+\s+){0,3}?${ANY}\s+${DIRECTION}|(?:(?!${DIRECTION})\p{L}+\s+){0,3}?${ANY}\s+${UNMEASURED_COMPARATIVE}(?:${MOVE_JOIN}${UNMEASURED_COMPARATIVE})*(?!${MOVE_JOIN}${LISTED_MOVE}))`;
+const ABILITY_NEGATION = String.raw`${ABILITY_WORD}(?!\s+${ANY_MOVE_LIMIT})`;
 /**
  * The negations a person subject asks through: "you shouldn't make it louder", "you must not". Never "will",
  * which a person's "you won't make it louder" states as a prediction, not a request.

@@ -174,7 +174,7 @@ const RESTATED_CONTINUATION = new RegExp(
 );
 /** A later object that restates a modal negation: "the vocal mustn't get louder and the drums mustn't get punchier". */
 const MODAL_RESTATED_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}\s+${MODAL_NEGATION}\s+${DIRECTION_CLAUSE}`,
+    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}${STRESSED}\s+${MODAL_NEGATION}\s+${DIRECTION_CLAUSE}`,
     'dyiu'
 );
 /**
@@ -182,7 +182,7 @@ const MODAL_RESTATED_CONTINUATION = new RegExp(
  * don't get punchier". The purpose's own "doesn't" is no assured negation, so it is restated as either.
  */
 const PURPOSE_RESTATED_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}\s+(?:${DOES_NOT}|${DO_NOT})${STRESSED}\s+${DIRECTION_CLAUSE}`,
+    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}${STRESSED}\s+(?:${DOES_NOT}|${DO_NOT})${STRESSED}\s+${DIRECTION_CLAUSE}`,
     'dyiu'
 );
 /** A later move under the same negation that names its own level verb: "don't raise the vocal and lower the bass". */
