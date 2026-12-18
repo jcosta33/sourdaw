@@ -1507,6 +1507,37 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             expect(result.rejections).toEqual([ungrounded(0)]);
         });
 
+        // Any head that states a figure and no decibel figure is held to the lone-head rule, however it spells the
+        // unit, and another action's clause that carries a level through "it" has no owner to answer it.
+        it.each([
+            'set Vocals volume to 75 pct, Drums to 60%',
+            'set Vocals volume to 75 pc, Drums to 60%',
+            'set Vocals volume to 75 per-cent, Drums to 60%',
+            'set the volume to 75 pct on Vocals, 60% on Drums',
+            'set the volume to 75% on Vocals, mute Drums and set it to 60%',
+            'set the volume to 75% on Vocals, mute Drums, set it to 60%',
+            'set the volume to 75% on Vocals, mute Drums then set it to 60%',
+            'set Vocals volume to 75%, mute Drums and set it to 60%',
+            'set Vocals volume to 75%, mute Drums and set it to -3 dB',
+            'set the volume to 75% on Vocals, mute Drums, set it to -3 dB',
+        ])('refuses the lone percent head of "%s"', (prompt) => {
+            const result = bridge([gainCall(vocals.id, { gain: 0.75 })], prompt);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([ungrounded(0)]);
+        });
+
+        // The same holds for a list: a clause that opens another action and carries a level through "it".
+        it.each([
+            'set Vocals volume to 75%, Drums to 60%, mute Bass and set it to 50%',
+            'set Vocals volume to 75%, Drums to 60%, mute Bass and set it to -3 dB',
+        ])('refuses the list beside the ownerless level in "%s"', (prompt) => {
+            const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })], prompt);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+        });
+
         // A percent written other than as "75%" is no percent continuation, but it is still a figure that may
         // state another track's level, so a lone head beside it is refused rather than read.
         const writtenPercentPrompts = [
