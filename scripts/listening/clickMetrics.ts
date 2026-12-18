@@ -8,25 +8,32 @@ import { amplitudeToDb, MAX_LISTED_EVENTS, type Channels } from './dsp';
  * for v1: the scenario decides where clicks are forbidden.
  */
 
-/** Below this |d| a detection is inaudible (about -60 dBFS) whatever the context. */
-const CLICK_ABSOLUTE_FLOOR = 1e-3;
-/** A click must stand this many times above the local second-difference RMS. */
-const CLICK_RATIO = 8;
-/** Context window for the local RMS, centred on the candidate. */
-const CONTEXT_SECONDS = 0.01;
+type Detection = {
+    /** Below this error a detection is inaudible whatever the context. */
+    floor: number;
+    /** The error must stand this many times above the local error RMS. */
+    ratio: number;
+    /** Context window for the local RMS, centred on the candidate. */
+    contextSeconds: number;
+};
+
+const CLICK_DETECTION: Detection = { floor: 1e-3, ratio: 8, contextSeconds: 0.01 };
+/** A jump must be at least about -34 dBFS and 12 times the local quadratic-prediction error. */
+const DISCONTINUITY_DETECTION: Detection = { floor: 0.02, ratio: 12, contextSeconds: 0.02 };
 /** The candidate's own neighbourhood is excluded so a click cannot hide itself. */
 const EXCLUDE_SECONDS = 0.0005;
 /** Detections closer than this belong to one audible event. */
 const MERGE_SECONDS = 0.005;
 
-/** A step must be this large... */
-const STEP_MIN_JUMP = 0.25;
-/** ...while the signal on each side stays within this peak-to-peak range (near silence). */
-const STEP_MAX_NEIGHBOUR_SPREAD = 0.05;
-const STEP_NEIGHBOUR_SECONDS = 0.002;
-
 export type ClickEvent = { timeSeconds: number; channel: number; magnitudeDb: number; ratioDb: number };
-export type DiscontinuityEvent = { timeSeconds: number; channel: number; step: number };
+export type DiscontinuityEvent = {
+    timeSeconds: number;
+    channel: number;
+    /** Prediction error at the first sample of the jump: how far it lies from the local trend. */
+    step: number;
+    magnitudeDb: number;
+    ratioDb: number;
+};
 export type ClickMetrics = { count: number; events: ClickEvent[] };
 export type DiscontinuityMetrics = { count: number; events: DiscontinuityEvent[] };
 
@@ -40,18 +47,18 @@ function secondDifference(channel: Float32Array, length: number): Float64Array {
     return diff;
 }
 
-function findCandidates(diff: Float64Array, sampleRate: number): Candidate[] {
+function findCandidates(diff: Float64Array, sampleRate: number, detection: Detection): Candidate[] {
     const prefix = new Float64Array(diff.length + 1);
     for (let index = 0; index < diff.length; index++) {
         prefix[index + 1] = prefix[index]! + diff[index]! * diff[index]!;
     }
-    const half = Math.round((CONTEXT_SECONDS / 2) * sampleRate);
+    const half = Math.round((detection.contextSeconds / 2) * sampleRate);
     const exclude = Math.round(EXCLUDE_SECONDS * sampleRate);
     const sumRange = (from: number, to: number) => prefix[Math.min(diff.length, to)]! - prefix[Math.max(0, from)]!;
     const candidates: Candidate[] = [];
     for (let index = 2; index < diff.length; index++) {
         const magnitude = Math.abs(diff[index]!);
-        if (magnitude < CLICK_ABSOLUTE_FLOOR) {
+        if (magnitude < detection.floor) {
             continue;
         }
         const outerFrom = Math.max(0, index - half);
@@ -61,29 +68,35 @@ function findCandidates(diff: Float64Array, sampleRate: number): Candidate[] {
         const contextCount = outerTo - outerFrom - (innerTo - innerFrom);
         const contextSum = sumRange(outerFrom, outerTo) - sumRange(innerFrom, innerTo);
         const rms = contextCount > 0 ? Math.sqrt(Math.max(0, contextSum) / contextCount) : 0;
-        if (magnitude > CLICK_RATIO * rms) {
+        if (magnitude > detection.ratio * rms) {
             candidates.push({ index, magnitude, rms });
         }
     }
     return candidates;
 }
 
-function mergeCandidates(candidates: Candidate[], sampleRate: number): Candidate[] {
+/** Candidates closer than the merge gap, in order; each group is one audible event. */
+function groupCandidates(candidates: Candidate[], sampleRate: number): Candidate[][] {
     const gap = MERGE_SECONDS * sampleRate;
-    const merged: Candidate[] = [];
+    const groups: Candidate[][] = [];
     let previousIndex = Number.NEGATIVE_INFINITY;
     for (const candidate of candidates) {
-        const last = merged[merged.length - 1];
+        const last = groups[groups.length - 1];
         if (last !== undefined && candidate.index - previousIndex <= gap) {
-            if (candidate.magnitude > last.magnitude) {
-                merged[merged.length - 1] = candidate;
-            }
+            last.push(candidate);
         } else {
-            merged.push(candidate);
+            groups.push([candidate]);
         }
         previousIndex = candidate.index;
     }
-    return merged;
+    return groups;
+}
+
+/** The strongest candidate of each group. */
+function mergeCandidates(candidates: Candidate[], sampleRate: number): Candidate[] {
+    return groupCandidates(candidates, sampleRate).map((group) =>
+        group.reduce((best, entry) => (entry.magnitude > best.magnitude ? entry : best))
+    );
 }
 
 export function measureClicks(channels: Channels, length: number, sampleRate: number): ClickMetrics {
@@ -91,7 +104,7 @@ export function measureClicks(channels: Channels, length: number, sampleRate: nu
     let count = 0;
     for (const [channelIndex, channel] of channels.entries()) {
         const diff = secondDifference(channel, length);
-        for (const click of mergeCandidates(findCandidates(diff, sampleRate), sampleRate)) {
+        for (const click of mergeCandidates(findCandidates(diff, sampleRate, CLICK_DETECTION), sampleRate)) {
             count++;
             events.push({
                 // d[n] is centred on sample n-1.
@@ -106,33 +119,47 @@ export function measureClicks(channels: Channels, length: number, sampleRate: nu
     return { count, events: events.slice(0, MAX_LISTED_EVENTS) };
 }
 
-function peakToPeak(channel: Float32Array, from: number, to: number): number {
-    let min = Number.POSITIVE_INFINITY;
-    let max = Number.NEGATIVE_INFINITY;
-    for (let index = Math.max(0, from); index < Math.min(channel.length, to); index++) {
-        min = Math.min(min, channel[index]!);
-        max = Math.max(max, channel[index]!);
+/**
+ * Prediction error of a quadratic extrapolation of the three previous samples,
+ * e[n] = x[n] - (3x[n-1] - 3x[n-2] + x[n-3]). Smooth material, which a local parabola
+ * follows, leaves almost nothing; a value jump (splice, dropped samples, polarity flip,
+ * step) leaves an error as large as the jump, then -2x and +1x of it on the next samples.
+ */
+function predictionError(channel: Float32Array, length: number): Float64Array {
+    const error = new Float64Array(length);
+    for (let index = 3; index < length; index++) {
+        error[index] = channel[index]! - 3 * channel[index - 1]! + 3 * channel[index - 2]! - channel[index - 3]!;
     }
-    return max - min;
+    return error;
 }
 
-/** A large one-sample step with quiet signal on both sides. */
+/**
+ * Value jumps, found inside sounding material as well as in near-silence. A sample is a
+ * jump when its prediction error exceeds an absolute floor and stands out from the local
+ * prediction-error RMS, measured around it without its own neighbourhood. The reported
+ * time is the first sample of the jump and `step` is the prediction error there.
+ *
+ * Musical transients that change level faster than a parabola can follow (hard drum
+ * attacks, a note starting from silence) are also reported; a scenario decides where
+ * that is a defect.
+ */
 export function measureDiscontinuities(channels: Channels, length: number, sampleRate: number): DiscontinuityMetrics {
-    const neighbour = Math.round(STEP_NEIGHBOUR_SECONDS * sampleRate);
     const events: DiscontinuityEvent[] = [];
     let count = 0;
     for (const [channelIndex, channel] of channels.entries()) {
-        for (let index = 1; index < length; index++) {
-            const step = channel[index]! - channel[index - 1]!;
-            if (Math.abs(step) <= STEP_MIN_JUMP) {
-                continue;
-            }
-            const before = peakToPeak(channel, index - neighbour, index);
-            const after = peakToPeak(channel, index, index + neighbour);
-            if (before < STEP_MAX_NEIGHBOUR_SPREAD && after < STEP_MAX_NEIGHBOUR_SPREAD) {
-                count++;
-                events.push({ timeSeconds: index / sampleRate, channel: channelIndex, step });
-            }
+        const error = predictionError(channel, length);
+        const candidates = findCandidates(error, sampleRate, DISCONTINUITY_DETECTION);
+        for (const group of groupCandidates(candidates, sampleRate)) {
+            count++;
+            const first = group[0]!;
+            const strongest = group.reduce((best, entry) => (entry.magnitude > best.magnitude ? entry : best));
+            events.push({
+                timeSeconds: first.index / sampleRate,
+                channel: channelIndex,
+                step: error[first.index]!,
+                magnitudeDb: amplitudeToDb(strongest.magnitude),
+                ratioDb: amplitudeToDb(strongest.magnitude / Math.max(strongest.rms, 1e-12)),
+            });
         }
     }
     events.sort((a, b) => a.timeSeconds - b.timeSeconds);

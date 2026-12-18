@@ -62,7 +62,8 @@ function eventLists(report: ListenReport): string[] {
             'Discontinuities',
             report.discontinuities.count,
             report.discontinuities.events.map(
-                (e) => `${formatTimestamp(e.timeSeconds)} ch${e.channel} step ${e.step.toFixed(3)}`
+                (e) =>
+                    `${formatTimestamp(e.timeSeconds)} ch${e.channel} step ${e.step.toFixed(3)} (${e.magnitudeDb.toFixed(1)} dB, ${e.ratioDb.toFixed(1)} dB over context)`
             )
         ),
         ...list(
