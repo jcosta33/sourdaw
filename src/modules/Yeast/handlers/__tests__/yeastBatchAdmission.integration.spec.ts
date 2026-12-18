@@ -431,12 +431,12 @@ describe('Yeast processor edit admission and replay', () => {
     });
 
     afterEach(() => {
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
         setActiveYeastDevice(null);
         clearUndoHistory();
         clearHandlerRegistry();
-        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
     });
 
     async function undoAll(units: number): Promise<void> {

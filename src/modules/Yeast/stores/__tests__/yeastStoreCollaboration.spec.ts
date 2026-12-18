@@ -7,6 +7,8 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
+import { trackStore } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import { executeAppAction, undo } from '#/modules/Command/useCases';
 
@@ -536,6 +538,27 @@ describe('Yeast collaboration storage', () => {
 
 const UNDO_DEVICE_ID = 'device-undo';
 
+/** A project holding the pinned device: a rack of a device outside the project would read as a deleted device's. */
+function holdPinnedDeviceInProject(): void {
+    const track = createTrack({
+        id: 'midi-track',
+        initialAlternativeId: 'alt-1',
+        name: 'Track 1',
+        kind: 'midi',
+        withoutDefaultDevice: true,
+    });
+    trackStore.set({
+        tracks: [
+            {
+                ...track,
+                devices: [{ id: UNDO_DEVICE_ID, name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
+            },
+        ],
+        selectedTrackId: track.id,
+        ghostClips: [],
+    });
+}
+
 const notifyUserMock = vi.hoisted(() => vi.fn());
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: notifyUserMock }));
 
@@ -591,6 +614,7 @@ describe('Yeast undo against a concurrent peer (#2111)', () => {
                 document = change(document, (draft) => changeFn(draft as unknown as Record<string, unknown>));
             },
         });
+        holdPinnedDeviceInProject();
         yeastStore.hydrate();
         setActiveYeastDevice(UNDO_DEVICE_ID);
         yeastStore.set({
@@ -606,6 +630,8 @@ describe('Yeast undo against a concurrent peer (#2111)', () => {
     });
 
     afterEach(() => {
+        // Before the flush, so the clearing write cannot land in the next test's document.
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
         setActiveYeastDevice(null);

@@ -519,6 +519,47 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(undoHistoryStore.value?.past.length).toBe(pastBefore);
     });
 
+    it("refuses an undo while its device's track is deleted, then undoes it on the restored device only", async () => {
+        await seedSharedIdRacksThenActivateA();
+        const current = trackStore.value;
+        if (!current) {
+            throw new Error('Expected a hydrated track store');
+        }
+        await executeAppAction(setParamOnB('rate_denom', EDITED_RATE));
+        flushAutomergeStorageWrites();
+        const history = undoHistoryStore.value;
+        const entry = history?.past.at(-1);
+        if (!history || !entry) {
+            throw new Error('Expected the edit on top of the undo stack');
+        }
+        // Only the edit stays, so a refused undo has no older entry to step over to.
+        undoHistoryStore.set({ past: [entry], future: [] });
+        const entryId = entry.id;
+        // A peer deletes rack B's track: the device leaves the project, its stored rack stays.
+        trackStore.set({ ...current, tracks: current.tracks.filter((track) => track.id !== TRACK_B) });
+        const rackABefore = structuredClone(readYeastRack(DEVICE_A));
+        vi.mocked(notifyUser).mockClear();
+
+        const refused = await undo();
+        flushAutomergeStorageWrites();
+
+        // Rack A holds the same processor id, so a fallback to the active rack would pass the inverse's guard.
+        expect(refused.headConsumed).toBe(false);
+        expect(undoHistoryStore.value?.past.at(-1)?.id).toBe(entryId);
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('Cannot undo'), 'warning');
+        expect(rateOnB()).toBe(EDITED_RATE);
+        expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
+
+        // Restoring the track brings the same device id back with its stored rack.
+        trackStore.set(current);
+        const undone = await undo();
+        flushAutomergeStorageWrites();
+
+        expect(undone.headConsumed).toBe(true);
+        expect(rateOnB()).toBe(INITIAL_RATE);
+        expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
+    });
+
     it('refuses a legacy inverse naming no device when both racks hold its processor', async () => {
         setActiveYeastDevice(DEVICE_A);
         await addArpeggiator();

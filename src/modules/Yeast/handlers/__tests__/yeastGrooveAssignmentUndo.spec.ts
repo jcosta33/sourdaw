@@ -9,6 +9,8 @@ import {
     flushAutomergeStorageWrites,
     runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
+import { trackStore } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores';
 import {
     executeAppAction,
@@ -57,6 +59,27 @@ vi.mock('../../engine/yeastRuntime', async (importOriginal) => ({
 
 const UNDO_SESSION_KEY = 'sourdaw-undo-session';
 const DEVICE_ID = 'device-groove-undo';
+
+/** A project holding the pinned device: a rack of a device outside the project would read as a deleted device's. */
+function holdPinnedDeviceInProject(): void {
+    const track = createTrack({
+        id: 'midi-track',
+        initialAlternativeId: 'alt-1',
+        name: 'Track 1',
+        kind: 'midi',
+        withoutDefaultDevice: true,
+    });
+    trackStore.set({
+        tracks: [
+            {
+                ...track,
+                devices: [{ id: DEVICE_ID, name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
+            },
+        ],
+        selectedTrackId: track.id,
+        ghostClips: [],
+    });
+}
 const TEMPLATE_ID = 'swing-undo';
 
 type RootDocument = Record<string, unknown> & { grooveTemplates?: unknown; yeast?: unknown };
@@ -142,6 +165,7 @@ describe('Yeast processor removal undo restores groove assignments (#4124)', () 
                 }
             }
         );
+        holdPinnedDeviceInProject();
         yeastStore.hydrate();
         setActiveYeastDevice(DEVICE_ID);
         yeastStore.set({
@@ -161,6 +185,8 @@ describe('Yeast processor removal undo restores groove assignments (#4124)', () 
         ambiguousPublication = false;
         unsubscribeFromNotifications();
         unsubscribeDirty();
+        // Before the flush, so the clearing write cannot land in the next test's document.
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
         setActiveYeastDevice(null);
