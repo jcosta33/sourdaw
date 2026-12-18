@@ -1715,8 +1715,7 @@ function applyCoordinatedLevelClause(
             continuesScope: input.continuesScope,
             latch: input.latch,
             otherActionName: undefined,
-            tracks: input.context.tracks,
-            vcaGroups: input.context.vcaGroups,
+            context: input.context,
         });
     }
     return recordLevelRanges.applyCoordinatedClause(scopes, coordinatedList, clauseIndex, decibelLevelForms);
@@ -1852,8 +1851,7 @@ function resolveActionPromptScope({
                         continuesScope,
                         latch: withdrawal,
                         otherActionName: undefined,
-                        tracks: context.tracks,
-                        vcaGroups: context.vcaGroups,
+                        context,
                     });
                     continue;
                 }
@@ -1867,8 +1865,7 @@ function resolveActionPromptScope({
                         continuesScope,
                         latch: withdrawal,
                         otherActionName: undefined,
-                        tracks: context.tracks,
-                        vcaGroups: context.vcaGroups,
+                        context,
                     });
                     takesContinuation = decibelLevelForms.length > 0;
                     skippedSincePreviousScope = true;
@@ -1882,8 +1879,7 @@ function resolveActionPromptScope({
                         continuesScope,
                         latch: withdrawal,
                         otherActionName: undefined,
-                        tracks: context.tracks,
-                        vcaGroups: context.vcaGroups,
+                        context,
                     });
                     recordLevelRanges.inline(ranges, { actionName, catalog, clause, context });
                     continue;
@@ -1919,8 +1915,7 @@ function resolveActionPromptScope({
                     actionName,
                     latch: withdrawal,
                     otherActionName: intent.actionType,
-                    tracks: context.tracks,
-                    vcaGroups: context.vcaGroups,
+                    context,
                 });
             }
             continue;
@@ -1969,8 +1964,7 @@ function resolveActionPromptScope({
             actionName,
             latch: withdrawal,
             otherActionName: undefined,
-            tracks: context.tracks,
-            vcaGroups: context.vcaGroups,
+            context,
         });
         const directionalIntentPhrase =
             groundingRules.directionalIntent &&

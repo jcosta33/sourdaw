@@ -1,3 +1,4 @@
+import { type ProjectContext } from '../../../models/ProjectContext';
 import { isStrictCourtesyClause } from '../isStrictCourtesyClause';
 
 import { classifyPromptDecibelFigures } from './classifyPromptDecibelFigures';
@@ -153,21 +154,20 @@ export function latchWithdrawalBeforeUnreadClause(
         actionName: string;
         clause: PromptClause;
         continuesScope: boolean;
+        /** The project: its tracks and its VCA groups, which carry a fader of their own, own a figure beside them. */
+        context: Pick<ProjectContext, 'tracks' | 'vcaGroups'>;
         /** Set when the clause withdraws; the request's one latch, shared by every reader of its clauses. */
         latch: WithdrawalLatch;
         /** The action another clause opens ("set Bass to 50%" reads as a device parameter), when it opens one. */
         otherActionName: string | undefined;
-        tracks: readonly { id: string; name: string }[];
-        /** VCA groups carry a fader of their own, so a figure beside one may state its level. */
-        vcaGroups: readonly { id: string; name: string }[] | undefined;
     }
 ): void {
     const readScopes = scopes.filter(statesNonDecibelFigure);
     if (input.actionName !== LEVEL_ACTION_NAME || readScopes.length === 0) {
         return;
     }
-    const vcaGroups = input.vcaGroups ?? [];
-    const tracks = [...input.tracks, ...vcaGroups];
+    const vcaGroups = input.context.vcaGroups ?? [];
+    const tracks = [...input.context.tracks, ...vcaGroups];
     const tookContinuation = readScopes.some((scope) => scope.continuationStarts !== undefined);
     if (tookContinuation && withdrawsList({ ...input, tracks })) {
         input.latch.withdrawn = true;

@@ -46,8 +46,7 @@ export function popQualifiedLevelScope(
             continuesScope: true,
             latch: input.latch,
             otherActionName: undefined,
-            tracks: context.tracks,
-            vcaGroups: context.vcaGroups,
+            context,
         });
     }
     if (statesLevelRange({ clause, context, entry })) {
