@@ -11,7 +11,8 @@ export type OutputWatch = {
 
 /**
  * Polls the default output every 250 ms while audio is playing or captured. A change
- * calls `onTrip` at once (the runner presses Stop) and every later `assertHeld` throws.
+ * calls `onTrip` once with the observed device, at the next poll (so within 250 ms), and
+ * every later `assertHeld` throws. What `onTrip` does is the caller's: the runner kills the app.
  */
 export function watchOutput(
     onTrip: (observed: string) => void,

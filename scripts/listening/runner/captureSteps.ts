@@ -27,15 +27,13 @@ function describeFile(id: string, kind: CaptureRecord['kind'], path: string, det
     return { id, kind, path, sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length, detail };
 }
 
-/** Starts watching the default output; a change presses Stop at once. */
+/**
+ * Starts watching the default output. A change is detected within one 250 ms poll, then
+ * `tripOutput` kills the app process and restores the output before anything else runs.
+ */
 export function startOutputWatch(context: RunContext): void {
     context.state.watch?.stop();
-    context.state.watch = watchOutput(() => {
-        void context.page
-            .getByTestId('transport-stop')
-            .click({ timeout: 5000 })
-            .catch(logIgnored('Stop after the output changed'));
-    });
+    context.state.watch = watchOutput(context.tripOutput);
 }
 
 export function stopOutputWatch(context: RunContext): void {

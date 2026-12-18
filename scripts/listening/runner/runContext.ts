@@ -19,4 +19,6 @@ export type RunContext = {
     app: ElectronApplication;
     record: RunRecord;
     state: RunState;
+    /** Called by the output watchdog; kills the app, restores the output and records the trip. */
+    tripOutput: (observed: string) => void;
 };

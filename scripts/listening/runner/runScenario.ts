@@ -27,6 +27,7 @@ import { runDirectoryPath } from './runDirectory';
 import { createRunRecord, recordStep, writeRunRecord, type RunRecord } from './runRecord';
 import { executeSteps } from './stepRunner';
 import { renderSummary } from './summary';
+import { createTripHandler } from './watchdogTrip';
 
 import type { ExpectationResult } from '../checkExpectations';
 import type { Scenario } from '../scenarioTypes';
@@ -108,6 +109,11 @@ async function driveApp(
         app: app.app,
         record,
         state: { calibration: null, watch: null, loopBeats: null },
+        tripOutput: createTripHandler({
+            record,
+            snapshot: session.emergency.snapshot,
+            appPid: () => session.emergency.appPid,
+        }),
     };
     try {
         await recordStep(record, 'fixture', `open ${scenario.fixture.template}`, () =>
@@ -179,17 +185,22 @@ async function liveSession(
     } catch (error) {
         record.failure = describeError(error);
     } finally {
-        await finishApp(record, session).catch((error: unknown) => {
-            record.failure ??= `Quitting the app failed: ${describeError(error)}`;
-        });
-        record.deviceRestore = restoreOutput(snapshot);
-        record.devices.after = snapshotDevices();
-        verifyRealLocations(registry, locations, listed.before);
-        if (record.runtimeScope !== null) {
-            registry.scopeFiles = listScopeFiles(realpathSync(record.runtimeScope));
+        // The lock and the signal handlers go in their own inner finally, so a throw while
+        // cleaning up cannot leave the lock held or the handlers installed.
+        try {
+            await finishApp(record, session).catch((error: unknown) => {
+                record.failure ??= `Quitting the app failed: ${describeError(error)}`;
+            });
+            record.deviceRestore = restoreOutput(snapshot);
+            record.devices.after = snapshotDevices();
+            verifyRealLocations(registry, locations, listed.before);
+            if (record.runtimeScope !== null) {
+                registry.scopeFiles = listScopeFiles(realpathSync(record.runtimeScope));
+            }
+        } finally {
+            lock.release();
+            session.removeHandlers();
         }
-        lock.release();
-        session.removeHandlers();
     }
 }
 
@@ -199,7 +210,9 @@ export function finalExitCode(record: RunRecord): 0 | 1 | 2 {
     const registryChanged =
         record.registry !== null && (record.registry.problemCount > 0 || record.registry.error !== null);
     const analysisBroken = record.analyses.some((analysis) => analysis.error !== null);
-    if (record.failure !== null || restoreFailed || registryChanged || analysisBroken) {
+    const appStillRunning = record.appQuit !== null && !record.appQuit.exited;
+    const tripped = record.watchdog !== null;
+    if (record.failure !== null || restoreFailed || registryChanged || analysisBroken || appStillRunning || tripped) {
         return 2;
     }
     const results = allResults(record);
@@ -219,6 +232,12 @@ function hasNoApplicableExpectations(results: readonly ExpectationResult[]): boo
 }
 
 function describeProblems(record: RunRecord): string | null {
+    if (record.watchdog !== null) {
+        return record.watchdog.message;
+    }
+    if (record.appQuit !== null && !record.appQuit.exited) {
+        return `the app process was not confirmed to have exited${record.appQuit.error === null ? '' : ` (${record.appQuit.error})`}`;
+    }
     if (record.failure !== null) {
         return record.failure;
     }

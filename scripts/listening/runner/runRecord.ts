@@ -5,6 +5,7 @@ import type { ExpectationResult } from '../checkExpectations';
 import type { DeviceSnapshot } from './audioDevices';
 import type { BuildInput } from './buildInputs';
 import type { EngineObservation } from './engineProbe';
+import type { QuitReport } from './launchApp';
 import type { LocationSummary, ScopeFile } from './registryVerification';
 
 export const RUN_SCHEMA = 'sourdaw.listening-run/v1';
@@ -74,7 +75,19 @@ export type RunRecord = {
         error: string | null;
         scopeFiles: ScopeFile[];
     } | null;
-    appQuit: unknown;
+    /** Set when the output watchdog tripped: the kill, the restore and the observed device. */
+    watchdog: {
+        trippedAt: string;
+        observedOutput: string;
+        expectedOutput: string;
+        kill: { pid: number | null; signalled: boolean; error: string | null };
+        restore: { ok: boolean; readBack: string | null; error: string | null };
+        /** The default input read right after the restore; the runner never changes it. */
+        inputReadBack: string | null;
+        inputError: string | null;
+        message: string;
+    } | null;
+    appQuit: QuitReport | null;
     calibration: unknown;
     steps: StepRecord[];
     captures: CaptureRecord[];
@@ -108,6 +121,7 @@ export function createRunRecord(initial: {
         runtimeScope: null,
         droppedEnv: [],
         registry: null,
+        watchdog: null,
         appQuit: null,
         calibration: null,
         steps: [],
