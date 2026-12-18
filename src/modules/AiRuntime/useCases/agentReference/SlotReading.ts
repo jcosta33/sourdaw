@@ -24,6 +24,8 @@ export type SlotReading = {
     strippedClosers: Range[];
     /** Whether the slot's last member read something, so the slot's own closing word closes a member that was read. */
     lastMemberRead: boolean;
+    /** Whether some member holds a bound project-name token yet read nothing, so a held closer may not count as read. */
+    namedMemberUnread: boolean;
     unresolved: string[];
     selection: SelectionMember[];
     bound: BoundMember[];

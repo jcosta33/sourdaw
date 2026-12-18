@@ -1995,6 +1995,45 @@ describe('readExplicitProtections', () => {
             expect(read.unreadHeldClauses).toEqual([]);
             expect(read.unresolved).toEqual([]);
         });
+
+        describe('a held closer is read only when no member that names a track reads nothing', () => {
+            it.each([
+                ['keep the loud Vocals and Drums locked', ['keep the loud Vocals and Drums locked']],
+                ['keep Vocals at -3 dB and Drums locked', ['keep Vocals at -3 dB and Drums locked']],
+                ['keep Vocals in the chorus and Bass locked', ['keep Vocals in the chorus and Bass locked']],
+                ['make the guitar quieter while the vocals and drums stay locked', ['stay locked']],
+                ['raise Drums while Vocals and Bass stay locked', ['stay locked']],
+                ['raise Drums with Vocals staying locked', ['staying locked']],
+                ['raise Drums, Vocals staying locked', ['staying locked']],
+                ['raise Drums, Vocals remaining locked', ['remaining locked']],
+                ['boost Bass with the vocals staying locked', ['staying locked']],
+            ])('refuses "%s" through unreadHeldClauses', (prompt, clauses) => {
+                const read = readExplicitProtections(prompt, context);
+
+                expect(read.unreadHeldClauses).toEqual(clauses);
+            });
+
+            it.each([
+                ['keep the loud Vocals and Drums unchanged', [drums.id]],
+                ['raise Drums while Vocals and Bass stay unchanged', [bass.id]],
+            ])('leaves the non-held twin "%s" as it was', (prompt, protectedIds) => {
+                const read = readExplicitProtections(prompt, context);
+
+                expect(read.protectedTrackIds.toSorted()).toEqual(protectedIds.toSorted());
+                expect(read.unreadHeldClauses).toEqual([]);
+            });
+
+            it.each([
+                ['keep Vocals and Drums locked', [vocals.id, drums.id]],
+                ['keep Drums unchanged and Bass locked', [drums.id, bass.id]],
+                ['lower the guitars but keep the vocals as it was', [vocals.id]],
+            ])('still protects "%s" without refusing', (prompt, protectedIds) => {
+                const read = readExplicitProtections(prompt, context);
+
+                expect(read.protectedTrackIds.toSorted()).toEqual(protectedIds.toSorted());
+                expect(read.unreadHeldClauses).toEqual([]);
+            });
+        });
     });
 });
 

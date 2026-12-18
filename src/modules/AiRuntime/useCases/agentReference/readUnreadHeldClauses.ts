@@ -29,7 +29,11 @@ function widenOverCompound(masked: string, word: Range): Range {
         end: after === null ? word.end : word.end + after[0].length,
     };
 }
-const VERB_OR_STAY = new RegExp(String.raw`\b(?:${PROTECTION_VERB}|${STAY_VERB})\b`, 'giu');
+/**
+ * The backstop reads `staying` and `remaining` as stay verbs ("raise Drums with Vocals staying locked") although the
+ * slot readers do not, so such a clause refuses rather than protecting nothing silently.
+ */
+const VERB_OR_STAY = new RegExp(String.raw`\b(?:${PROTECTION_VERB}|${STAY_VERB}|staying|remaining)\b`, 'giu');
 const SENTENCE_END = /;|[.!?](?=\s|$)/gu;
 /**
  * A finite copula (a contracted `'s`/`'re` included), becoming or linking verb right before a word makes it a

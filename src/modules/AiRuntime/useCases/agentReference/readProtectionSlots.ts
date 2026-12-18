@@ -598,5 +598,6 @@ export const protectionSlots = {
     read: readSlots,
     startRanges: readProtectionStartRanges,
     opensInstructionWithObject,
+    statesAction,
     startsInstruction: (text: string) => instructionStartPattern.test(` ${text.trimStart()}`),
 } as const;

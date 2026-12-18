@@ -16,6 +16,7 @@ import {
     type Token,
 } from './protectionObjectForms';
 import { protectsNothing } from './protectsNothing';
+import { heldCloserConsumption } from './readHeldCloserConsumption';
 import { protectionMemberRanges, type MemberRange } from './readProtectionMemberEnd';
 import { protectionSlots, type Range, type Slot } from './readProtectionSlots';
 import { readRequestTargetTrackIds } from './readRequestTargetTrackIds';
@@ -376,6 +377,7 @@ function readSlotMembers(input: {
         unreadContinuations: [],
         strippedClosers: [],
         lastMemberRead: true,
+        namedMemberUnread: false,
         unresolved: [],
         selection: [],
         bound: [],
@@ -395,10 +397,18 @@ function readSlotMembers(input: {
         const before = readingSignature(state);
         applySlotMember(state, range, parsed, references, trackIds);
         // A closer a member shed counts as read only when that member read something.
-        reading.lastMemberRead = readingSignature(state) !== before || statesNonTrackReference(reading, range);
+        const readSomething = readingSignature(state) !== before;
+        reading.lastMemberRead = readSomething || statesNonTrackReference(reading, range);
         if (reading.lastMemberRead) {
             reading.strippedClosers.push(range.stripped);
         }
+        // A named member that changed nothing ("the loud Vocals") leaves a held closer unread, even beside a marker.
+        // The one name an instruction verb right before the member takes ("lower Vocals 3 dB") is that instruction's
+        // object, not a protection member. A member naming several tracks ("Drums while Vocals") is no such object.
+        const namedCount = references.filter((ref) => ref.start >= range.start && ref.end <= range.end).length;
+        const isInstructionObject =
+            namedCount === 1 && heldCloserConsumption.followsInstructionVerb(masked, range.start);
+        reading.namedMemberUnread ||= !readSomething && parsed.tokens.some(isBoundToken) && !isInstructionObject;
     }
     if (slot.memberSeparators.length > 0 && state.pendingControls.length > 0) {
         reading.complete = false;
@@ -549,17 +559,20 @@ export const inertProtectionClauses = {
 /**
  * The closers a slot consumes: none unless a closing word closed it, and none when it protects nothing, so its held
  * word stays unread for the backstop to refuse. Otherwise the closers its members that read something shed, and the
- * slot's own closer only when its last member read something, since that member is the one the closer ends.
+ * slot's own closer only when its last member read something, since that member is the one the closer ends. A held
+ * closer counts as read only when no member naming a track read nothing, else none of the slot's is consumed.
  */
 function readConsumedClosers(
     slot: Slot,
-    reading: Pick<SlotReading, 'strippedClosers' | 'lastMemberRead'>,
-    slotProtectsNothing: boolean
+    reading: Pick<SlotReading, 'strippedClosers' | 'lastMemberRead' | 'namedMemberUnread'>,
+    slotProtectsNothing: boolean,
+    masked: string
 ): Range[] {
     if (slot.closerRange === null || slotProtectsNothing) {
         return [];
     }
-    return reading.lastMemberRead ? [slot.closerRange, ...reading.strippedClosers] : [...reading.strippedClosers];
+    const closers = reading.lastMemberRead ? [slot.closerRange, ...reading.strippedClosers] : reading.strippedClosers;
+    return heldCloserConsumption.withhold(closers, masked, reading.namedMemberUnread);
 }
 
 function readProtectionClauses(
@@ -623,7 +636,7 @@ function readProtectionClauses(
         }
         // A slot that states members but binds no object ("keep the Overall Level locked") consumes no closers.
         const slotProtectsNothing = protectsNothing(slot, masked, reading);
-        consumedClosers.push(...readConsumedClosers(slot, reading, slotProtectsNothing));
+        consumedClosers.push(...readConsumedClosers(slot, reading, slotProtectsNothing, masked));
         readSelectionMembers(reading.selection, { context, targetTrackIds, protects: !slot.exempts }, found);
         const carvesOutTrack = slot.exempts && wholeBeforeCarveOut.length > 0 && reading.controls.length > 0;
         if (slot.exempts) {
