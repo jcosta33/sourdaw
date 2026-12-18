@@ -15,18 +15,18 @@ describe('the rack write journal readers', () => {
     it('lists every intent device once, in authoring order, whichever kind wrote it', () => {
         expect(
             writtenRackDeviceIds([
-                { kind: 'active', deviceId: 'a', processors: rackOfA, baseProcessors: [] },
-                { kind: 'active', deviceId: 'b', processors: rackOfB, baseProcessors: [] },
-                { kind: 'device', deviceId: 'a', processors: rackOfA, baseProcessors: [] },
-                { kind: 'active', deviceId: null, processors: [], baseProcessors: [] },
+                { kind: 'active', sequence: 1, deviceId: 'a', processors: rackOfA, baseProcessors: [] },
+                { kind: 'active', sequence: 2, deviceId: 'b', processors: rackOfB, baseProcessors: [] },
+                { kind: 'device', sequence: 3, deviceId: 'a', processors: rackOfA, baseProcessors: [] },
+                { kind: 'active', sequence: 4, deviceId: null, processors: [], baseProcessors: [] },
             ])
         ).toEqual(['a', 'b']);
     });
 
     it('reads the last write to a device back after the view moved to another device', () => {
         const intents = [
-            { kind: 'active', deviceId: 'a', processors: rackOfA, baseProcessors: [] },
-            { kind: 'active', deviceId: 'b', processors: rackOfB, baseProcessors: [] },
+            { kind: 'active', sequence: 1, deviceId: 'a', processors: rackOfA, baseProcessors: [] },
+            { kind: 'active', sequence: 2, deviceId: 'b', processors: rackOfB, baseProcessors: [] },
         ] as const;
 
         expect(lastDeviceRackWrite(intents, 'a')).toEqual(rackOfA);
@@ -47,9 +47,9 @@ function recordWrites(intents: Parameters<typeof applyRackWriteIntents>[0]) {
 describe('applyRackWriteIntents', () => {
     it('writes every intent under its own device with its own rack, of either kind', () => {
         const writes = recordWrites([
-            { kind: 'active', deviceId: 'A', processors: pending, baseProcessors: [] },
-            { kind: 'device', deviceId: 'B', processors: deviceRack, baseProcessors: [] },
-            { kind: 'active', deviceId: 'C', processors: [], baseProcessors: [] },
+            { kind: 'active', sequence: 1, deviceId: 'A', processors: pending, baseProcessors: [] },
+            { kind: 'device', sequence: 2, deviceId: 'B', processors: deviceRack, baseProcessors: [] },
+            { kind: 'active', sequence: 3, deviceId: 'C', processors: [], baseProcessors: [] },
         ]);
 
         expect(writes).toEqual([
@@ -60,13 +60,15 @@ describe('applyRackWriteIntents', () => {
     });
 
     it('writes nothing for a single active intent without a device', () => {
-        expect(recordWrites([{ kind: 'active', deviceId: null, processors: pending, baseProcessors: [] }])).toEqual([]);
+        expect(
+            recordWrites([{ kind: 'active', sequence: 1, deviceId: null, processors: pending, baseProcessors: [] }])
+        ).toEqual([]);
     });
 
     it('writes only each rack of device-only intents, never the pending rack', () => {
         const writes = recordWrites([
-            { kind: 'device', deviceId: 'B', processors: deviceRack, baseProcessors: [] },
-            { kind: 'device', deviceId: 'D', processors: [], baseProcessors: [] },
+            { kind: 'device', sequence: 1, deviceId: 'B', processors: deviceRack, baseProcessors: [] },
+            { kind: 'device', sequence: 2, deviceId: 'D', processors: [], baseProcessors: [] },
         ]);
 
         expect(writes).toEqual([
@@ -77,8 +79,8 @@ describe('applyRackWriteIntents', () => {
 
     it('keeps an earlier active write when a later active intent has no device', () => {
         const writes = recordWrites([
-            { kind: 'active', deviceId: 'A', processors: pending, baseProcessors: [] },
-            { kind: 'active', deviceId: null, processors: deviceRack, baseProcessors: [] },
+            { kind: 'active', sequence: 1, deviceId: 'A', processors: pending, baseProcessors: [] },
+            { kind: 'active', sequence: 2, deviceId: null, processors: deviceRack, baseProcessors: [] },
         ]);
 
         expect(writes).toEqual([['A', pending]]);
@@ -93,12 +95,14 @@ describe('rebaseRackWriteIntents', () => {
 
     it('keeps a peer processor the write never saw and advances the base to the merged rack', () => {
         const [rebased] = rebaseRackWriteIntents(
-            [{ kind: 'device', deviceId: 'B', processors: [b1Renamed], baseProcessors: [b1] }],
+            [{ kind: 'device', sequence: 7, deviceId: 'B', processors: [b1Renamed], baseProcessors: [b1] }],
             () => [b1, b2]
         );
 
+        // The authoring sequence survives the rebase: it orders the write among every owner's writes.
         expect(rebased).toEqual({
             kind: 'device',
+            sequence: 7,
             deviceId: 'B',
             processors: [b1Renamed, b2],
             baseProcessors: [b1, b2],
@@ -108,9 +112,15 @@ describe('rebaseRackWriteIntents', () => {
     it('chains writes to one device and keeps other devices apart', () => {
         const rebased = rebaseRackWriteIntents(
             [
-                { kind: 'device', deviceId: 'B', processors: [b1Renamed], baseProcessors: [b1] },
-                { kind: 'device', deviceId: 'B', processors: [b1Renamed, b2Edited], baseProcessors: [b1Renamed, b2] },
-                { kind: 'device', deviceId: 'D', processors: [b1], baseProcessors: [] },
+                { kind: 'device', sequence: 1, deviceId: 'B', processors: [b1Renamed], baseProcessors: [b1] },
+                {
+                    kind: 'device',
+                    sequence: 2,
+                    deviceId: 'B',
+                    processors: [b1Renamed, b2Edited],
+                    baseProcessors: [b1Renamed, b2],
+                },
+                { kind: 'device', sequence: 3, deviceId: 'D', processors: [b1], baseProcessors: [] },
             ],
             (deviceId) => (deviceId === 'B' ? [b1, b2] : [])
         );
@@ -122,7 +132,7 @@ describe('rebaseRackWriteIntents', () => {
     });
 
     it('leaves an active intent without a device as it is', () => {
-        const active = { kind: 'active', deviceId: null, processors: [b1], baseProcessors: [] } as const;
+        const active = { kind: 'active', sequence: 1, deviceId: null, processors: [b1], baseProcessors: [] } as const;
 
         const [rebased] = rebaseRackWriteIntents([active], () => [b2]);
 
@@ -134,9 +144,9 @@ describe('rebaseRackWriteIntents', () => {
         const later: YeastProcessorInfo = { id: 'later', type: 'transposer', name: 'later', bypassed: false };
         const rebased = rebaseRackWriteIntents(
             [
-                { kind: 'device', deviceId: 'B', processors: [b1, added], baseProcessors: [b1] },
+                { kind: 'device', sequence: 1, deviceId: 'B', processors: [b1, added], baseProcessors: [b1] },
                 // Authored after the view moved to B, so it saw B's rack without the device write.
-                { kind: 'active', deviceId: 'B', processors: [b1, later], baseProcessors: [b1] },
+                { kind: 'active', sequence: 2, deviceId: 'B', processors: [b1, later], baseProcessors: [b1] },
             ],
             () => [b1]
         );
@@ -148,12 +158,13 @@ describe('rebaseRackWriteIntents', () => {
 
     it('rebases an active intent over a peer edit made to its device', () => {
         const [rebased] = rebaseRackWriteIntents(
-            [{ kind: 'active', deviceId: 'B', processors: [b1Renamed], baseProcessors: [b1] }],
+            [{ kind: 'active', sequence: 4, deviceId: 'B', processors: [b1Renamed], baseProcessors: [b1] }],
             () => [b1, b2]
         );
 
         expect(rebased).toEqual({
             kind: 'active',
+            sequence: 4,
             deviceId: 'B',
             processors: [b1Renamed, b2],
             baseProcessors: [b1, b2],
@@ -163,7 +174,7 @@ describe('rebaseRackWriteIntents', () => {
     it('does not undo a peer change when a rebased write is rebased again over a later rack', () => {
         const b1Peer: YeastProcessorInfo = { ...b1, name: 'peer' };
         const [rebased] = rebaseRackWriteIntents(
-            [{ kind: 'device', deviceId: 'B', processors: [b1, b2Edited], baseProcessors: [b1, b2] }],
+            [{ kind: 'device', sequence: 1, deviceId: 'B', processors: [b1, b2Edited], baseProcessors: [b1, b2] }],
             () => [b1Peer, b2]
         );
         if (rebased?.kind !== 'device') {

@@ -335,6 +335,26 @@ describe('Yeast device rack writes rebased with their pending metadata', () => {
             expect(readInOwner).toEqual(['base', 'owned']);
         });
 
+        it('reads the newest write to a device across owners even when an older owner writes again elsewhere', () => {
+            const first = runWithAutomergeStorageTransaction(undefined, () => {
+                writeYeastRackForDevice(TARGET_DEVICE, targetRackPlus('a1'));
+            });
+            const second = runWithAutomergeStorageTransaction(undefined, () => {
+                writeYeastRackForDevice(TARGET_DEVICE, targetRackPlus('b'));
+            });
+            // The first owner's later write is to another device, so its journal is the newest by revision
+            // while the newest write to TARGET is the second owner's.
+            first.scope(() => {
+                writeYeastRackForDevice(REFUSED_DEVICE, [processor('other')]);
+            });
+
+            const read = readYeastRack(TARGET_DEVICE).processors.map((entry) => entry.id);
+            first.abort();
+            second.abort();
+
+            expect(read).toEqual(['base', 'a1', 'b']);
+        });
+
         it('lists a device whose only rack is a pending write, from outside the owner that wrote it', () => {
             const owner = runWithAutomergeStorageTransaction(undefined, () => {
                 writeYeastRackForDevice(REFUSED_DEVICE, [processor('copied')]);
