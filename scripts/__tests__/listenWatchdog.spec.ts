@@ -61,12 +61,17 @@ describe('output watchdog', () => {
 describe('watchdog trip', () => {
     function dependencies(order: string[], overrides: Partial<TripDependencies> = {}): TripDependencies {
         return {
-            kill: (pid) => {
-                order.push(`kill ${pid}`);
+            stopTree: (root) => {
+                order.push(`stop tree ${root}`);
+                return { root, members: [root, root + 1], survivors: [], confirmed: true, error: null };
             },
             restore: (snapshot) => {
                 order.push(`restore ${snapshot.output}`);
                 return { ok: true, readBack: snapshot.output, error: null };
+            },
+            hold: () => {
+                order.push('hold BlackHole 2ch');
+                return { ok: true, readBack: 'BlackHole 2ch', error: null };
             },
             readInput: () => {
                 order.push('read input');
@@ -76,24 +81,25 @@ describe('watchdog trip', () => {
         };
     }
 
-    it('kills the app first, then restores the output and reads the input back, all in one synchronous call', () => {
+    it('stops the app tree first, then restores the output and reads the input back, all in one synchronous call', () => {
         const order: string[] = [];
         const record = newRecord();
         const trip = createTripHandler({ record, snapshot: SNAPSHOT, appPid: () => 4242, ...dependencies(order) });
 
         trip('Mac mini Speakers');
 
-        expect(order).toEqual(['kill 4242', 'restore Mac mini Speakers', 'read input']);
+        expect(order).toEqual(['stop tree 4242', 'restore Mac mini Speakers', 'read input']);
         expect(record.watchdog).toMatchObject({
             observedOutput: 'Mac mini Speakers',
-            kill: { pid: 4242, signalled: true, error: null },
+            tree: { root: 4242, confirmed: true, survivors: [] },
+            outputHeld: false,
             restore: { ok: true, readBack: 'Mac mini Speakers' },
             inputReadBack: 'BlackHole 2ch',
         });
         expect(record.watchdog?.message).toContain('Mac mini Speakers');
     });
 
-    it('still restores the output when the app is already gone', () => {
+    it('holds the output on BlackHole instead of restoring when the tree is not confirmed gone', () => {
         const order: string[] = [];
         const record = newRecord();
         const trip = createTripHandler({
@@ -101,29 +107,26 @@ describe('watchdog trip', () => {
             snapshot: SNAPSHOT,
             appPid: () => 4242,
             ...dependencies(order, {
-                kill: () => {
-                    throw new Error('ESRCH');
+                stopTree: (root) => {
+                    order.push(`stop tree ${root}`);
+                    return { root, members: [root], survivors: [], confirmed: false, error: 'ps failed' };
                 },
             }),
         });
 
         trip('Mac mini Speakers');
 
-        expect(order).toEqual(['restore Mac mini Speakers', 'read input']);
-        expect(record.watchdog?.kill).toMatchObject({
-            pid: 4242,
-            signalled: false,
-            error: expect.stringContaining('ESRCH'),
-        });
+        expect(order).toEqual(['stop tree 4242', 'hold BlackHole 2ch', 'read input']);
+        expect(record.watchdog).toMatchObject({ outputHeld: true, tree: { error: 'ps failed' } });
     });
 
-    it('records the trip without a kill when no app pid is known', () => {
+    it('records the trip without a stop when no app pid is known', () => {
         const order: string[] = [];
         const record = newRecord();
         createTripHandler({ record, snapshot: SNAPSHOT, appPid: () => null, ...dependencies(order) })('Elsewhere');
 
         expect(order).toEqual(['restore Mac mini Speakers', 'read input']);
-        expect(record.watchdog?.kill).toMatchObject({ pid: null, signalled: false });
+        expect(record.watchdog?.tree).toBeNull();
     });
 
     it('makes the run a harness failure that names the device, in run.json terms and in summary.md', () => {

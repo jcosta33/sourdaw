@@ -8,10 +8,11 @@ import { assertOutsideCheckout } from '../runListen';
 import { parseScenario } from '../scenario';
 
 import { analyzeCaptures } from './analysisStage';
+import { stopAppTree } from './appProcessTree';
 import { openTemplateFixture } from './appStartup';
 import { BLACKHOLE_DEVICE, setDefaultOutput, snapshotDevices, type DeviceSnapshot } from './audioDevices';
 import { collectBuildInputs, laneRoot, type BuildInput } from './buildInputs';
-import { installEmergencyHandlers, restoreOutput, type EmergencyState } from './deviceSession';
+import { installEmergencyHandlers, settleOutput, type EmergencyState } from './deviceSession';
 import { describeError, HarnessError } from './harnessError';
 import { createRuntimeScope, launchApp, quitApp, type AppSession } from './launchApp';
 import { acquireLock, LIVE_CAPTURE_LOCK } from './lockFile';
@@ -27,7 +28,7 @@ import { runDirectoryPath } from './runDirectory';
 import { createRunRecord, recordStep, writeRunRecord, type RunRecord } from './runRecord';
 import { executeSteps } from './stepRunner';
 import { renderSummary } from './summary';
-import { createTripHandler } from './watchdogTrip';
+import { createTripHandler, describeTreeStop } from './watchdogTrip';
 
 import type { ExpectationResult } from '../checkExpectations';
 import type { Scenario } from '../scenarioTypes';
@@ -97,9 +98,10 @@ async function driveApp(
     record.devices.during = snapshotDevices();
     const scope = createRuntimeScope(join(runDir, 'app'));
     record.runtimeScope = scope;
-    const app = await launchApp(lane, scope, SCRATCH_TMP);
+    const app = await launchApp(lane, scope, SCRATCH_TMP, (pid) => {
+        session.emergency.appPid = pid;
+    });
     session.app = app;
-    session.emergency.appPid = app.pid;
     record.droppedEnv = app.droppedEnv;
     const context: RunContext = {
         lane,
@@ -125,12 +127,27 @@ async function driveApp(
     }
 }
 
+/**
+ * Quits the app when it got as far as a window, then stops its whole process tree, which
+ * also covers a launch that failed after the process was spawned. The pid is kept in the
+ * emergency state until the tree is confirmed gone.
+ */
 async function finishApp(record: RunRecord, session: Session): Promise<void> {
-    if (session.app === null) {
+    if (session.app !== null) {
+        try {
+            record.appQuit = await quitApp(session.app);
+        } catch (error) {
+            record.failure ??= `Quitting the app failed: ${describeError(error)}`;
+        }
+    }
+    const root = session.emergency.appPid;
+    if (root === null) {
         return;
     }
-    record.appQuit = await quitApp(session.app);
-    session.emergency.appPid = null;
+    record.appTree = stopAppTree(root);
+    if (record.appTree.confirmed) {
+        session.emergency.appPid = null;
+    }
 }
 
 /** Lists the real locations again and records every difference; a listing that cannot be made is an error. */
@@ -188,10 +205,10 @@ async function liveSession(
         // The lock and the signal handlers go in their own inner finally, so a throw while
         // cleaning up cannot leave the lock held or the handlers installed.
         try {
-            await finishApp(record, session).catch((error: unknown) => {
-                record.failure ??= `Quitting the app failed: ${describeError(error)}`;
-            });
-            record.deviceRestore = restoreOutput(snapshot);
+            await finishApp(record, session);
+            const settled = settleOutput(snapshot, record.appTree);
+            record.deviceRestore = settled.restore;
+            record.outputHeld = settled.held;
             record.devices.after = snapshotDevices();
             verifyRealLocations(registry, locations, listed.before);
             if (record.runtimeScope !== null) {
@@ -212,7 +229,16 @@ export function finalExitCode(record: RunRecord): 0 | 1 | 2 {
     const analysisBroken = record.analyses.some((analysis) => analysis.error !== null);
     const appStillRunning = record.appQuit !== null && !record.appQuit.exited;
     const tripped = record.watchdog !== null;
-    if (record.failure !== null || restoreFailed || registryChanged || analysisBroken || appStillRunning || tripped) {
+    const treeAlive = record.outputHeld || (record.appTree !== null && !record.appTree.confirmed);
+    if (
+        record.failure !== null ||
+        restoreFailed ||
+        registryChanged ||
+        analysisBroken ||
+        appStillRunning ||
+        tripped ||
+        treeAlive
+    ) {
         return 2;
     }
     const results = allResults(record);
@@ -234,6 +260,9 @@ function hasNoApplicableExpectations(results: readonly ExpectationResult[]): boo
 function describeProblems(record: RunRecord): string | null {
     if (record.watchdog !== null) {
         return record.watchdog.message;
+    }
+    if (record.outputHeld || (record.appTree !== null && !record.appTree.confirmed)) {
+        return `app processes were not confirmed gone, so the default output was left on ${BLACKHOLE_DEVICE}: ${describeTreeStop(record.appTree)}`;
     }
     if (record.appQuit !== null && !record.appQuit.exited) {
         return `the app process was not confirmed to have exited${record.appQuit.error === null ? '' : ` (${record.appQuit.error})`}`;

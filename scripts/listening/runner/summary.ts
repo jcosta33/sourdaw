@@ -1,5 +1,7 @@
 import { applicableResults, statusLabel } from '../checkExpectations';
 
+import { describeTreeStop } from './watchdogTrip';
+
 import type { LocationSummary } from './registryVerification';
 import type { RunRecord } from './runRecord';
 
@@ -77,7 +79,10 @@ function deviceLines(record: RunRecord): string[] {
         describe('Before', record.devices.before),
         describe('During', record.devices.during),
         describe('After', record.devices.after),
-        `- Restore: ${describeRestore(record.deviceRestore)}`,
+        record.outputHeld
+            ? `- Restore: HELD on BlackHole, because the app's processes were not confirmed gone (${describeRestore(record.deviceRestore)}); reset the output by hand`
+            : `- Restore: ${describeRestore(record.deviceRestore)}`,
+        `- App processes: ${record.appTree === null ? 'no stop recorded' : describeTreeStop(record.appTree)}`,
     ];
 }
 
@@ -96,13 +101,10 @@ function watchdogLines(record: RunRecord): string[] {
     if (trip === null) {
         return ['- Not tripped: the default output stayed on the capture device while audio played.'];
     }
-    const killed = trip.kill.signalled
-        ? `killed (SIGKILL sent to pid ${String(trip.kill.pid)})`
-        : 'no app process was killed';
     return [
         `- TRIPPED at ${trip.trippedAt}: the default output became "${trip.observedOutput}", expected "${trip.expectedOutput}".`,
-        `- App: ${killed}${trip.kill.error === null ? '' : ` (${trip.kill.error})`}.`,
-        `- Output restore: ${describeRestore(trip.restore)}.`,
+        `- App: ${describeTreeStop(trip.tree)}.`,
+        `- Output ${trip.outputHeld ? 'HELD on BlackHole' : 'restore'}: ${describeRestore(trip.restore)}.`,
         `- Input read back: ${trip.inputReadBack === null ? `unreadable (${trip.inputError ?? 'unknown'})` : `"${trip.inputReadBack}"`}.`,
     ];
 }

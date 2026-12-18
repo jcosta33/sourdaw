@@ -65,8 +65,17 @@ async function provideKeepNamesHelper(page: Page): Promise<void> {
     await page.evaluate(KEEP_NAMES_HELPER);
 }
 
-/** Launches the lane's unpackaged build (never the shipped app) against an isolated scope. */
-export async function launchApp(lane: string, scopeRoot: string, tmpdir: string): Promise<AppSession> {
+/**
+ * Launches the lane's unpackaged build (never the shipped app) against an isolated scope.
+ * `onSpawned` receives the pid as soon as the process exists, so a launch that fails
+ * afterwards (no window, a failing init script) still leaves the caller able to stop it.
+ */
+export async function launchApp(
+    lane: string,
+    scopeRoot: string,
+    tmpdir: string,
+    onSpawned: (pid: number) => void
+): Promise<AppSession> {
     mkdirSync(tmpdir, { recursive: true });
     const executablePath: unknown = createRequire(import.meta.url)('electron');
     if (typeof executablePath !== 'string') {
@@ -87,6 +96,7 @@ export async function launchApp(lane: string, scopeRoot: string, tmpdir: string)
         await app.close();
         throw new HarnessError('The launched app has no process id.');
     }
+    onSpawned(pid);
     const page = await app.firstWindow({ timeout: LAUNCH_TIMEOUT_MS });
     await provideKeepNamesHelper(page);
     return { app, page, pid, scopeRoot, droppedEnv: dropped };

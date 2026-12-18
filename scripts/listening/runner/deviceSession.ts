@@ -1,4 +1,5 @@
-import { setDefaultOutput, type DeviceSnapshot } from './audioDevices';
+import { stopAppTree, type TreeStop } from './appProcessTree';
+import { BLACKHOLE_DEVICE, setDefaultOutput, type DeviceSnapshot } from './audioDevices';
 import { describeError } from './harnessError';
 
 import type { HeldLock } from './lockFile';
@@ -12,7 +13,7 @@ export function restoreOutput(snapshot: DeviceSnapshot): DeviceRestore {
         const readBack = setDefaultOutput(snapshot.output);
         result = { ok: readBack === snapshot.output, readBack, error: null };
     } catch (error) {
-        result = { ok: false, readBack: null, error: error instanceof Error ? error.message : String(error) };
+        result = { ok: false, readBack: null, error: describeError(error) };
     }
     if (result.ok) {
         console.error(`Default output restored to "${snapshot.output}".`);
@@ -22,6 +23,38 @@ export function restoreOutput(snapshot: DeviceSnapshot): DeviceRestore {
         );
     }
     return result;
+}
+
+/** Switches the default output to BlackHole; used when the app's processes may still be alive. */
+export function holdOnBlackHole(): DeviceRestore {
+    try {
+        const readBack = setDefaultOutput(BLACKHOLE_DEVICE);
+        return { ok: readBack === BLACKHOLE_DEVICE, readBack, error: null };
+    } catch (error) {
+        return { ok: false, readBack: null, error: describeError(error) };
+    }
+}
+
+export type OutputSettlement = { restore: DeviceRestore; held: boolean };
+
+/**
+ * Puts the snapshot output back only when the app's whole tree was confirmed gone (or never
+ * launched). Otherwise silence beats sound: the output stays on BlackHole and the run fails.
+ */
+export function settleOutput(
+    snapshot: DeviceSnapshot,
+    stop: TreeStop | null,
+    restore: (snapshot: DeviceSnapshot) => DeviceRestore = restoreOutput,
+    hold: () => DeviceRestore = holdOnBlackHole
+): OutputSettlement {
+    if (stop === null || stop.confirmed) {
+        return { restore: restore(snapshot), held: false };
+    }
+    const held = hold();
+    console.error(
+        `APP PROCESSES NOT CONFIRMED DEAD (${stop.survivors.join(', ') || 'unknown'}${stop.error === null ? '' : `; ${stop.error}`}): the default output is left on ${BLACKHOLE_DEVICE} (read back "${String(held.readBack)}"). Kill them, then reset the output to "${snapshot.output}" by hand.`
+    );
+    return { restore: held, held: true };
 }
 
 export type EmergencyState = {
@@ -37,14 +70,7 @@ export type EmergencyState = {
 export function installEmergencyHandlers(state: EmergencyState): () => void {
     const cleanup = (reason: string): void => {
         console.error(`Emergency cleanup (${reason}).`);
-        if (state.appPid !== null) {
-            try {
-                process.kill(state.appPid, 'SIGKILL');
-            } catch (error) {
-                console.error(`The app already exited: ${describeError(error)}`);
-            }
-        }
-        restoreOutput(state.snapshot);
+        settleOutput(state.snapshot, state.appPid === null ? null : stopAppTree(state.appPid));
         state.lock?.release();
         process.exit(2);
     };

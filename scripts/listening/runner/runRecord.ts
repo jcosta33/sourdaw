@@ -2,6 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { ExpectationResult } from '../checkExpectations';
+import type { TreeStop } from './appProcessTree';
 import type { DeviceSnapshot } from './audioDevices';
 import type { BuildInput } from './buildInputs';
 import type { EngineObservation } from './engineProbe';
@@ -60,6 +61,10 @@ export type RunRecord = {
     lock: { path: string; tookOverStale: unknown };
     devices: { before: DeviceSnapshot | null; during: DeviceSnapshot | null; after: DeviceSnapshot | null };
     deviceRestore: { ok: boolean; readBack: string | null; error: string | null } | null;
+    /** True when the end-of-run settle left the output on BlackHole because app processes were not confirmed gone. */
+    outputHeld: boolean;
+    /** The end-of-run stop of the launched app's whole process tree; null when no app was launched. */
+    appTree: TreeStop | null;
     routingChecks: RoutingCheck[];
     /** The engine the status bar named while each loopback capture played, by capture id. */
     engines: Record<string, EngineObservation>;
@@ -80,7 +85,10 @@ export type RunRecord = {
         trippedAt: string;
         observedOutput: string;
         expectedOutput: string;
-        kill: { pid: number | null; signalled: boolean; error: string | null };
+        /** The stop of the app's process tree; null when no app had been launched. */
+        tree: TreeStop | null;
+        /** True when the tree was not confirmed gone, so the output went to BlackHole, not the snapshot. */
+        outputHeld: boolean;
         restore: { ok: boolean; readBack: string | null; error: string | null };
         /** The default input read right after the restore; the runner never changes it. */
         inputReadBack: string | null;
@@ -116,6 +124,8 @@ export function createRunRecord(initial: {
         lock: { path: initial.lockPath, tookOverStale: null },
         devices: { before: null, during: null, after: null },
         deviceRestore: null,
+        outputHeld: false,
+        appTree: null,
         routingChecks: [],
         engines: {},
         runtimeScope: null,
