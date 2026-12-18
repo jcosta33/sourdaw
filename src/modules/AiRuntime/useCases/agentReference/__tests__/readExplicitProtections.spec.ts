@@ -2145,6 +2145,36 @@ describe('readExplicitProtections', () => {
                 expect(read.unreadHeldClauses).toEqual(clauses);
             });
 
+            // When the protection names an object, only an article or possessive right before the held word makes it
+            // attributive: a quantifier, a demonstrative or a bare `with` before it never does, so no earlier member
+            // that names a track is exempted silently by a trailing word.
+            it.each([
+                ['keep Keys with each locked tonight', ['keep Keys with each locked']],
+                ['keep Keys with these frozen tonight', ['keep Keys with these frozen']],
+                ['keep Keys using those locked tonight', ['keep Keys using those locked']],
+                ['keep Keys without any locked tonight', ['keep Keys without any locked']],
+                [
+                    'make the mix warmer, keep Keys and Bass with each locked tonight',
+                    ['keep Keys and Bass with each locked'],
+                ],
+                ['keep Keys and the rest each locked tonight', ['keep Keys and the rest each locked']],
+                ['keep Keys and Ghost each locked tonight', ['keep Keys and Ghost each locked']],
+                ['keep Keys and track 2 each locked tonight', ['keep Keys and track 2 each locked']],
+                ['keep Keys and the FX return each locked tonight', ['keep Keys and the FX return each locked']],
+                ['keep Keys and all tracks each locked tonight', ['keep Keys and all tracks each locked']],
+                ['keep Keys, the rest each locked tonight', ['keep Keys, the rest each locked']],
+                [
+                    'keep Keys, Bass and the rest each locked during the chorus',
+                    ['keep Keys, Bass and the rest each locked'],
+                ],
+            ])('refuses the held word after a non-article determiner in "%s"', (prompt, clauses) => {
+                const read = readExplicitProtections(prompt, context);
+
+                expect(read.protectedTrackIds).toEqual([]);
+                expect(read.unreadHeldClauses).toEqual(clauses);
+                expect(read.unresolved).toEqual([]);
+            });
+
             // A member that reads nothing but holds a content word (a quantifier, pronoun, category or description,
             // not only a name) beside a member that reads leaves the held closer unread, as it does in last position.
             it.each([

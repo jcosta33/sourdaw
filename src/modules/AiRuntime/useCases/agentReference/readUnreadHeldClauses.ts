@@ -51,6 +51,9 @@ const COPULA_BEFORE =
 /** A determiner right before the word makes it attributive ("a fixed limiter"), not a state. */
 const DETERMINER_BEFORE = /\b(?:a|an|the|this|that|these|those|some|its|their|every|each|any|no)\s+$/iu;
 
+/** An article or possessive determiner right before the word: the only determiners that make it attributive. */
+const ARTICLE_BEFORE = /\b(?:a|an|the|its|their|my|our|your)\s+$/iu;
+
 /**
  * The words a protection or stay verb's own object can be made of when it is a pronoun or a quantifier ("keep these
  * locked", "keep each locked", "keep all of those locked"). A stretch of only these words after the verb makes the
@@ -208,7 +211,8 @@ function sentenceStart(masked: string, index: number): number {
  * word is attributive the same way when `with`, `using` or `without` stands right before it and a noun follows
  * ("keep the kick punchy with fixed attack"); a word right after an object ("keep the drums locked during the chorus")
  * has neither and still reads as a state. `word` is the held word widened over a hyphen compound, which follows the
- * same rule. The noun after it is read from the original prompt, since masking blanks a project name ("a phase-locked
+ * same rule. Where the stretch from the verb names a project object, only an article or possessive (or a bare lead)
+ * right before the word keeps it attributive (`leavesNamedObjectUnread`). The noun after it is read from the original prompt, since masking blanks a project name ("a phase-locked
  * Chorus") and a name is as much a noun as any other word.
  */
 function findClauseStart(prompt: string, masked: string, word: Range): number | undefined {
@@ -227,7 +231,21 @@ function findClauseStart(prompt: string, masked: string, word: Range): number | 
     const opensNounPhrase = determiner !== null && !floatsOnNamedMember(masked, verb.end, determiner.index);
     const leadsNoun = opensNounPhrase || LEAD_BEFORE.test(masked.slice(0, wordStart));
     const attributive = leadsNoun && !isVerbObject && NOUN_AFTER.test(prompt.slice(word.end));
-    return attributive || holdsOpeningActionVerb(masked, verb.end, wordStart) ? undefined : verb.start;
+    const exemptAttributive = attributive && !leavesNamedObjectUnread(masked, verb.end, wordStart);
+    return exemptAttributive || holdsOpeningActionVerb(masked, verb.end, wordStart) ? undefined : verb.start;
+}
+
+/**
+ * Whether an attributive-looking held word would silence a protection that names an object. When the stretch from the
+ * protection verb to the word names a project object, only an article or possessive right before the word ("a fixed
+ * limiter", "its locked state") or a bare `with`, `using` or `without` ("keep the kick punchy with fixed attack") keeps
+ * it attributive; a quantifier or demonstrative ("each", "these", "any") or any other determiner leaves it unread, so
+ * the held word refuses instead of being exempted by a trailing word such as "tonight". A stretch naming no object
+ * leaves the exemption as it was.
+ */
+function leavesNamedObjectUnread(masked: string, verbEnd: number, wordStart: number): boolean {
+    const before = masked.slice(0, wordStart);
+    return namesObject(masked, verbEnd, wordStart) && !ARTICLE_BEFORE.test(before) && !LEAD_BEFORE.test(before);
 }
 
 /** The nearest protection or stay verb before a held word in its sentence. */
