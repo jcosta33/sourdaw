@@ -357,6 +357,7 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Cache cargo build',
             'Test the audio crates',
             'Test the native crate',
+            'Native render invariance',
         ],
         'native-windows': [
             'Checkout',
