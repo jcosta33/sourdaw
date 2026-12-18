@@ -1,5 +1,7 @@
 import { findPromptNumbers } from './findPromptNumbers';
 import {
+    FIGURE_APPROACH_WORDS,
+    LEVEL_LANDING_PHRASES,
     LEVEL_LANDING_WORDS,
     LOUDER_RANGE_VERBS,
     LOUDER_SCOPE_PHRASES,
@@ -71,6 +73,8 @@ const SCOPE_VERB_SEQUENCES = toWordSequences([
 
 const QUALIFIED_CHANGE_SEQUENCES = toWordSequences(QUALIFIED_CHANGE_PHRASES);
 
+const LANDING_PHRASE_SEQUENCES = toWordSequences(LEVEL_LANDING_PHRASES);
+
 function endsWithWords(words: readonly string[], phrase: readonly string[]): boolean {
     if (phrase.length > words.length) {
         return false;
@@ -121,13 +125,32 @@ function isDestinationWord(words: readonly string[], index: number): boolean {
     return words[index + 1] === REFERENCE_WORD;
 }
 
+/** Whether the words up to and including `end` close on a phrase that lands the figure after it. */
+function endsOnLandingPhrase(words: readonly string[], end: number): boolean {
+    const upToWord = words.slice(0, end + 1);
+    return LANDING_PHRASE_SEQUENCES.some((sequence) => endsWithWords(upToWord, sequence));
+}
+
+/** "down toward 60%": an approach word directly before the figure lands it. */
+function isLandedByApproachWord(words: readonly string[]): boolean {
+    const lastWord = words.findLast((word) => word !== '') ?? '';
+    return FIGURE_APPROACH_WORDS.has(lastWord);
+}
+
 /**
  * Whether a change word governs the figure: walking back from it, a governing phrase is reached
- * before any landing word. Punctuation never stops the walk, and no other word does either.
+ * before any landing word or phrase. Punctuation never stops the walk, and no other word does
+ * either.
  */
 function isGovernedByChangeWord(maskedScope: string, number: PromptNumber): boolean {
     const words = readWordsBefore(maskedScope, number);
+    if (isLandedByApproachWord(words)) {
+        return false;
+    }
     for (let index = words.length - 1; index >= 0; index -= 1) {
+        if (endsOnLandingPhrase(words, index)) {
+            return false;
+        }
         if (endsOnGoverningPhrase(words, index)) {
             return true;
         }

@@ -140,6 +140,20 @@ export const PERCENT_CHANGE_WORDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Words that bring a level toward a figure without stating a change of it: "down toward 60%",
+ * "lowered near 60%". They land the figure only when they stand directly before it. Further back
+ * they say nothing about the figure ("lower Vocals toward the end 5%" still lowers by 5%), so
+ * they are not in `LEVEL_LANDING_WORDS`, which ends the governance wherever it stands.
+ */
+export const FIGURE_APPROACH_WORDS: ReadonlySet<string> = new Set(['toward', 'towards', 'near']);
+
+/**
+ * Phrases that land the figure after them: "should end up 60%" says where the level lands, though
+ * the "up" in it would read as a relative connector. Normalized lowercase, space-joined.
+ */
+export const LEVEL_LANDING_PHRASES: readonly string[] = ['end up', 'ends up', 'ended up', 'ending up'];
+
+/**
  * Phrases that contain a landing word yet still state a distance: "by up to 5%" and "by at least
  * 5%" move the level by the figure, they do not land on it. Normalized lowercase, space-joined.
  */

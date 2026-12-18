@@ -125,6 +125,8 @@ describe('a relative percent level request', () => {
         ['Vocals volume reduction of 5%', 'track-vocals', 0.05, '5%'],
         ['lower Vocals now 5%', 'track-vocals', 0.05, '5%'],
         ['lower Vocals down 20% to 60%', 'track-vocals', 0.6, '20%'],
+        ['lower Vocals toward the end 5%', 'track-vocals', 0.05, '5%'],
+        ['turn Vocals down near the top by 5%', 'track-vocals', 0.05, '5%'],
     ])('refuses "%s" grounded as the absolute level the figure names', (prompt, trackId, gain, raw) => {
         const result = bridge(setTrackGain(trackId, gain), prompt);
 
@@ -248,6 +250,13 @@ describe('an absolute percent level request', () => {
         ['set Vocals volume to 60% cut through the mix', 0.6],
         ['set Vocals volume to roughly 60% cut through the mix', 0.6],
         ['set Vocals volume to about 60% up in the mix', 0.6],
+        ['Vocals volume down toward 60%', 0.6],
+        ['Vocals volume down towards 60%', 0.6],
+        ['Vocals volume down near 60%', 0.6],
+        ['Vocals volume lowered towards 60%', 0.6],
+        ['Vocals volume should end up around 60%', 0.6],
+        ['Vocals volume should end up 60%', 0.6],
+        ['Vocals volume ends up 60%', 0.6],
         ['lower Vocals from 80% to 60%', 0.6],
         ['set the gain at 60% on Vocals', 0.6],
         ['set Vocals volume to 60% now', 0.6],
