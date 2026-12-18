@@ -2360,12 +2360,13 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             ]);
         });
 
-        // A level clause another fader owns (a send) is skipped, so the decibel continuation after it opens a
-        // scope of its own and does not merge into the Vocals scope: no track gets the other's value.
-        it('does not merge a decibel continuation into the scope before a skipped send level', () => {
+        // A level clause another fader owns (the master) is skipped, so the percent continuation after it does
+        // not continue the Vocals scope before it: the refusal is the plain ungrounded one, never an ambiguous
+        // target from a Vocals scope that took Drums in.
+        it('does not continue the percent scope before a skipped master level clause', () => {
             const result = bridge(
-                [gainCall(vocals.id, { gainDb: -6 }), gainCall(drums.id, { gainDb: -2 })],
-                'set Vocals volume to -6 dB, set the Bass send volume to -3 dB, Drums to -2 dB'
+                [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
+                'set Vocals volume to 75%, set the master volume, Drums to 60%'
             );
 
             expect(result.actions).toEqual([]);
