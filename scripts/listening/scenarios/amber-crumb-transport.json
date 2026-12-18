@@ -1,7 +1,7 @@
 {
     "schema": "sourdaw.listening-scenario/v1",
     "id": "amber-crumb-transport",
-    "description": "Amber Crumb: export the whole song, then play the first 30 s live through BlackHole (loop off) and require the live path to stay free of dropouts and discontinuities and to null against the export after gain matching. Thresholds are first-pilot bounds, not acceptance truth.",
+    "description": "Amber Crumb: export the whole song, then play the first 30 s live through BlackHole (loop off) and require the live path to stay free of dropouts and to null against the export after gain matching. There is no seam in this run, so discontinuities are not checked: the detector also fires on musical attacks and is used only around seams. Thresholds are first-pilot bounds, not acceptance truth.",
     "fixture": { "kind": "template", "template": "demo-amber-crumb" },
     "steps": [
         { "kind": "loopOff" },
@@ -11,7 +11,6 @@
     "expectations": [
         { "kind": "absent", "id": "mix-no-clipping", "capture": "mix", "event": "clipping" },
         { "kind": "absent", "id": "mix-no-silence-gaps", "capture": "mix", "event": "silenceGaps" },
-        { "kind": "absent", "id": "mix-no-discontinuities", "capture": "mix", "event": "discontinuities" },
         { "kind": "threshold", "id": "mix-true-peak", "capture": "mix", "metric": "truePeakDbtp", "max": 0 },
         {
             "kind": "threshold",
@@ -22,7 +21,6 @@
             "max": -8
         },
         { "kind": "absent", "id": "live-no-dropouts", "capture": "live", "event": "silenceGaps" },
-        { "kind": "absent", "id": "live-no-discontinuities", "capture": "live", "event": "discontinuities" },
         {
             "kind": "null",
             "id": "live-matches-mix",

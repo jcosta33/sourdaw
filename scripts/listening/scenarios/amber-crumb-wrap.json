@@ -1,14 +1,13 @@
 {
     "schema": "sourdaw.listening-scenario/v1",
     "id": "amber-crumb-wrap",
-    "description": "Amber Crumb: the seeded whole-song loop stays as is. Seek bar 62 and capture 15 s live across the end-to-start wrap at beat 256 (bar 65 start, about 8.6 s into the capture). The wrap must be free of discontinuities and dropouts. Thresholds are first-pilot bounds, not acceptance truth.",
+    "description": "Amber Crumb: the seeded whole-song loop stays as is. Seek bar 62 and capture 15 s live across the end-to-start wrap at beat 256 (bar 65 start, about 8.6 s into the capture). The wrap must be free of discontinuities and dropouts. Discontinuities are checked only around the wrap, because the detector also fires on musical attacks. Thresholds are first-pilot bounds, not acceptance truth.",
     "fixture": { "kind": "template", "template": "demo-amber-crumb" },
     "steps": [
         { "kind": "seek", "bar": 62 },
         { "kind": "capture", "id": "live", "capture": { "kind": "loopback", "seconds": 15 } }
     ],
     "expectations": [
-        { "kind": "absent", "id": "no-discontinuities", "capture": "live", "event": "discontinuities" },
         { "kind": "absent", "id": "no-silence-gaps", "capture": "live", "event": "silenceGaps" },
         {
             "kind": "absent",
