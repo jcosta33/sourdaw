@@ -442,13 +442,13 @@ export const MODAL_VERB_NEGATION = String.raw`(?:${FORBIDDING_NEGATION}|${ABILIT
  */
 export const MODAL_NEGATION = String.raw`(?:${MODAL_VERB_NEGATION}|${DOES_NEGATION}|${SUBJECT_NEVER})`;
 /**
- * Main's reading of an ability's negation, kept for the modal and purpose openings: any "any" within three
- * words of the ability word before a measured move says the limit the musician hit. The lane's wider
- * reading, which lets "any" follow a list holding an unmeasured move, stays with "make sure".
- * The debt of keeping two readings is to be filed by the Lead.
+ * The ability's negation as it read before #7950, kept for the modal and purpose openings: any "any" within
+ * three words of the ability word before a measured move says the limit the musician hit. The wider reading
+ * the other patterns use, which lets "any" follow a list holding an unmeasured move, stays with "make sure".
+ * Retiring the twins is #8684.
  */
 const MAIN_ABILITY_NEGATION = String.raw`${ABILITY_WORD}(?!\s+(?:\p{L}+\s+){0,3}?${ANY}\s+${DIRECTION})`;
-/** Main's modal negation, kept for the modal and purpose openings: `MODAL_NEGATION` with main's ability negation. */
+/** The modal negation as it read before #7950, kept for the modal and purpose openings: `MODAL_NEGATION` with that ability negation. */
 export const MAIN_MODAL_NEGATION = String.raw`(?:${FORBIDDING_NEGATION}|${MAIN_ABILITY_NEGATION}${STRESSED}|${DOES_NEGATION}|${SUBJECT_NEVER})`;
 /** A copula's own negation, which describes the sound as it is: "the vocal isn't louder". */
 const COPULA_NEGATION = String.raw`(?:${words([`${IS} ${NOT}`, `are ${NOT}`])}|${words(['isn t', 'aren t'], CONTRACTION)})${STRESSED}`;

@@ -44,21 +44,20 @@ export const UNMEASURED_MEMBERS = String.raw`(?:${UNMEASURED_MEMBER}${UNMEASURED
 export const UNMEASURED_MEMBER_TAIL = String.raw`(?<skipped>${UNMEASURED_MEMBERS})`;
 
 /*
- * Main's readings of the same words, kept for the modal and purpose openings ("the vocal mustn't get
- * louder", "so the vocal doesn't get louder"), which read exactly as at the merge base whatever moves
- * follow. The patterns that keep the lane's reading use the definitions above. The Lead files the debt of
- * keeping both.
+ * The earlier readings of the same words, kept for the modal and purpose openings ("the vocal mustn't get
+ * louder", "so the vocal doesn't get louder"), which read exactly as before #7950 whatever moves follow.
+ * The patterns that use the wider reading use the definitions above. Retiring the twins is #8684.
  */
 
 /**
- * Main's `NEXT_DIRECTION_AHEAD`: a later object whose own move names a measured direction first, so an
+ * `NEXT_DIRECTION_AHEAD` as it read before #7950: a later object whose own move names a measured direction first, so an
  * unmeasured move before it does not end the clause.
  */
 export const MAIN_NEXT_DIRECTION_AHEAD = String.raw`(?=${LIST_JOIN}(?!${ANY}\b)${OBJECT_MEMBERS}(?:\s+${TO})?\s+${DIRECTION_LEAD}${DIRECTION})`;
-/** Main's `UNMEASURED_MEMBERS`: members naming no measured quality that end a direction list at a clause end only. */
+/** `UNMEASURED_MEMBERS` as it read before #7950: members naming no measured quality that end a direction list at a clause end only. */
 export const MAIN_UNMEASURED_MEMBERS = String.raw`(?:${UNMEASURED_MEMBER}${UNMEASURED_COMPARATIVE})+(?=${CLAUSE_STOP})`;
 /**
- * Main's opening move: the move a clause opens on when no measurement reads it, and the measured moves
+ * The opening move as it read before #7950: the move a clause opens on when no measurement reads it, and the measured moves
  * its list goes on to name for the same object ("punchier" and "louder" of "punchier or louder"). Its
  * `unmeasured` and `trailing` groups are read by the part reader.
  */
