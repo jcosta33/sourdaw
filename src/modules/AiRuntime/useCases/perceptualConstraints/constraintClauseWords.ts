@@ -679,6 +679,23 @@ function objectMembers(member: string): string {
 export const OBJECT_MEMBERS = objectMembers(OBJECT_MEMBER);
 export const OBJECT_LIST = String.raw`(?<object>${OBJECT_MEMBERS})`;
 /**
+ * The negations that follow a subject and state a clause of its own: a modal negation, either reading of
+ * an ability's ("mustn't", "can't"), "doesn't" or "don't", and a subject's "never".
+ */
+const SUBJECT_NEGATION = String.raw`(?:${FORBIDDING_NEGATION}|${ABILITY_WORD}|${DOES_NOT}|${DO_NOT}|${SUBJECT_NEVER})`;
+/**
+ * The members of a subject list, joined by a word or an ampersand and never by a comma: a comma ends the
+ * member before it ("nor the bass, and the drums mustn't get louder" shares the bass), so only a list the
+ * words alone join is one subject.
+ */
+const SUBJECT_MEMBERS = String.raw`${OBJECT_MEMBER}(?:(?:\s+${LIST_JOINER}\s+|\s*${AMPERSAND}\s*)${OBJECT_MEMBER})*`;
+/**
+ * Not before an object list that a negation follows ("the vocal and the bass mustn't get louder"). That
+ * list is the subject of a clause of its own, so no list or continuation before it takes it as a member.
+ * One lookahead reads the list once, as the list itself is read where it is taken.
+ */
+export const NOT_A_SUBJECT = String.raw`(?!${SUBJECT_MEMBERS}\s+${SUBJECT_NEGATION})`;
+/**
  * An aside naming nothing but an object, closed or not, which a clause before it never holds as its own
  * object: "don't touch the low end (vocal)", "don't make it louder (the vocal)".
  */

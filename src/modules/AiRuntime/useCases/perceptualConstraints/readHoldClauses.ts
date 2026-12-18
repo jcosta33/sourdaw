@@ -29,6 +29,7 @@ import {
     MOVE_JOIN,
     MOVE_LEAD_VERB,
     NEGATION,
+    NOT_A_SUBJECT,
     NOT_PERMITTED,
     OBJECT_LIST,
     OBJECT_MEMBERS,
@@ -187,7 +188,7 @@ const CONTINUATION_DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${CONTINUATION
  * vocal quieter", "I don't want the drums to get louder or the vocal to get wider".
  */
 const DIRECTION_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?!${ANY}\b)(?:${AFTER_NON_AND_JOINER}${CAUSING_VERB}\s+)?${OBJECT_LIST}(?:\s+${TO})?\s+${CONTINUATION_DIRECTION_CLAUSE}`,
+    String.raw`${LIST_JOIN}(?!${ANY}\b)(?:${AFTER_NON_AND_JOINER}${CAUSING_VERB}\s+)?${NOT_A_SUBJECT}${OBJECT_LIST}(?:\s+${TO})?\s+${CONTINUATION_DIRECTION_CLAUSE}`,
     'dyiu'
 );
 /**
@@ -195,7 +196,7 @@ const DIRECTION_CONTINUATION = new RegExp(
  * moves are measured directions only, and its unmeasured members end the clause as a tail.
  */
 const MAIN_DIRECTION_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?!${ANY}\b)(?:${AFTER_NON_AND_JOINER}${CAUSING_VERB}\s+)?${OBJECT_LIST}(?:\s+${TO})?\s+${MAIN_MEASURED_DIRECTION_CLAUSE}`,
+    String.raw`${LIST_JOIN}(?!${ANY}\b)(?:${AFTER_NON_AND_JOINER}${CAUSING_VERB}\s+)?${NOT_A_SUBJECT}${OBJECT_LIST}(?:\s+${TO})?\s+${MAIN_MEASURED_DIRECTION_CLAUSE}`,
     'dyiu'
 );
 /**
@@ -209,7 +210,7 @@ const RESTATED_CONTINUATION = new RegExp(
 );
 /** A later move under the same negation that names its own level verb: "don't raise the vocal and lower the bass". */
 const VERB_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}${QUALITY_VERB}(?:\s+(?!${ANY}\b)${OBJECT_LIST})?${MOVE_CLAUSE_END}`,
+    String.raw`${LIST_JOIN}${QUALITY_VERB}(?:\s+(?!${ANY}\b)${NOT_A_SUBJECT}${OBJECT_LIST})?${MOVE_CLAUSE_END}`,
     'dyiu'
 );
 /**
@@ -217,7 +218,7 @@ const VERB_CONTINUATION = new RegExp(
  * nor the vocal", "don't make the vocal louder, plus the drums".
  */
 const SHARED_CONTINUATION = new RegExp(
-    String.raw`${COMMA_LISTED_JOIN}(?!${ANY}\b)${OBJECT_LIST}(?<shared>)${MOVE_CLAUSE_END}`,
+    String.raw`${COMMA_LISTED_JOIN}(?!${ANY}\b)${NOT_A_SUBJECT}${OBJECT_LIST}(?<shared>)${MOVE_CLAUSE_END}`,
     'dyiu'
 );
 /**
@@ -227,12 +228,12 @@ const SHARED_CONTINUATION = new RegExp(
 const MEMBER_AFTER_SHARED = new RegExp(String.raw`${MOVE_JOIN}(?:${DIRECTION}|${UNMEASURED_COMPARATIVE})`, 'yiu');
 /** A later object whose level verb is gapped, its particle its own: "don't turn the vocal up and the drums down". */
 const GAPPED_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}\s+${SPLIT_VERB_PARTICLE}${MOVE_CLAUSE_END}`,
+    String.raw`${LIST_JOIN}(?!${ANY}\b)${NOT_A_SUBJECT}${OBJECT_LIST}\s+${SPLIT_VERB_PARTICLE}${MOVE_CLAUSE_END}`,
     'dyiu'
 );
 /** A later move under the same negation that names its own split level verb: "and turn the drums down". */
 const SPLIT_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}${SPLIT_VERB_HEAD}\s+(?!${ANY}\b)${OBJECT_LIST}\s+${SPLIT_VERB_PARTICLE}${MOVE_CLAUSE_END}`,
+    String.raw`${LIST_JOIN}${SPLIT_VERB_HEAD}\s+(?!${ANY}\b)${NOT_A_SUBJECT}${OBJECT_LIST}\s+${SPLIT_VERB_PARTICLE}${MOVE_CLAUSE_END}`,
     'dyiu'
 );
 /**

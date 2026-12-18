@@ -5254,15 +5254,59 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ],
     ])('reads "%s"', readsAs);
 
+    // a later clause's subject after a list opens its own clause: an object list a negation follows is no
+    // member of the list before it
+    it.each<ReadingRow>([
+        [
+            "don't make the drums harsher, punchier or wider, and the vocal and the bass mustn't get louder",
+            [
+                measured(
+                    'stereo-width-not-widened-v1',
+                    "don't make the drums harsher, punchier or wider",
+                    onTracks('drums')
+                ),
+                measured(
+                    'loudness-not-raised-v1',
+                    "the vocal and the bass mustn't get louder",
+                    onTracks('vocal', 'bass')
+                ),
+            ],
+            [unread("don't make the drums harsher, punchier or wider", unmeasuredBoth('harsher', 'punchier'))],
+        ],
+        // improves on main, which reads it as width on the drums and the vocal and records the whole prompt unsupported
+        [
+            "don't make the drums punchier or wider, and the vocal and the bass mustn't get louder",
+            [
+                measured('stereo-width-not-widened-v1', "don't make the drums punchier or wider", onTracks('drums')),
+                measured(
+                    'loudness-not-raised-v1',
+                    "the vocal and the bass mustn't get louder",
+                    onTracks('vocal', 'bass')
+                ),
+            ],
+            [unread("don't make the drums punchier or wider", unmeasured('punchier'))],
+        ],
+        [
+            "don't make the drums wider, and the vocal & the bass never get wider",
+            [
+                measured('stereo-width-not-widened-v1', "don't make the drums wider", onTracks('drums')),
+                measured(
+                    'stereo-width-not-widened-v1',
+                    'the vocal & the bass never get wider',
+                    onTracks('vocal', 'bass')
+                ),
+            ],
+            [],
+        ],
+    ])('reads "%s"', readsAs);
+
     // a later modal negation continues nothing, so a list or a bare "-er" word after it never joins the clause
     // (the unsupported "harsher" is the list rule: a second object beside a bound clause records it once)
     it.each<ReadingRow>([
+        // "the bass and the drums" is the subject of the second clause, whose lone unmeasured move records nothing
         [
             "the vocal mustn't get louder, nor the bass and the drums mustn't get harsher",
-            [
-                measured('loudness-not-raised-v1', "the vocal mustn't get louder, nor the bass", onTracks('vocal')),
-                measured('loudness-not-raised-v1', "the vocal mustn't get louder, nor the bass", onTracks('bass')),
-            ],
+            [measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal'))],
             [],
         ],
         // no bass bound, a drums bound, Confirm blocked by the unsupported "harsher"
@@ -5340,25 +5384,31 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ],
     ])('reads "%s" as main reads it', readsAs);
 
-    // a later negation ends the chain, so the rest reads as main reads it
+    // a later negation ends the chain: the object list it follows is the subject of a clause of its own
     it.each<ReadingRow>([
-        // main reads it so
         [
             "the vocal mustn't get louder, and the drums and the bass mustn't appear brighter",
             [
-                measured('loudness-not-raised-v1', "the vocal mustn't get louder, and the drums", onTracks('vocal')),
-                measured('loudness-not-raised-v1', "the vocal mustn't get louder, and the drums", onTracks('drums')),
+                measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal')),
+                measured(
+                    'brightness-not-raised-v1',
+                    "the drums and the bass mustn't appear brighter",
+                    onTracks('drums', 'bass')
+                ),
             ],
-            [unread("the vocal mustn't get louder, and the drums and the bass mustn't appear brighter", NET_REASON)],
+            [],
         ],
-        // main reads it so
         [
             "the vocal mustn't get louder, and the bass and the drums mustn't appear brighter",
             [
-                measured('loudness-not-raised-v1', "the vocal mustn't get louder, and the bass", onTracks('vocal')),
-                measured('loudness-not-raised-v1', "the vocal mustn't get louder, and the bass", onTracks('bass')),
+                measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal')),
+                measured(
+                    'brightness-not-raised-v1',
+                    "the bass and the drums mustn't appear brighter",
+                    onTracks('bass', 'drums')
+                ),
             ],
-            [unread("the vocal mustn't get louder, and the bass and the drums mustn't appear brighter", NET_REASON)],
+            [],
         ],
         // main reads it so: the purpose opening reads as main, so the stressed "doesn't" opens no purpose clause
         [
