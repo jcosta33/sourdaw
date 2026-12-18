@@ -96,7 +96,9 @@ function watchdogLines(record: RunRecord): string[] {
     if (trip === null) {
         return ['- Not tripped: the default output stayed on the capture device while audio played.'];
     }
-    const killed = trip.kill.signalled ? `killed (SIGKILL sent to pid ${String(trip.kill.pid)})` : 'no app process was killed';
+    const killed = trip.kill.signalled
+        ? `killed (SIGKILL sent to pid ${String(trip.kill.pid)})`
+        : 'no app process was killed';
     return [
         `- TRIPPED at ${trip.trippedAt}: the default output became "${trip.observedOutput}", expected "${trip.expectedOutput}".`,
         `- App: ${killed}${trip.kill.error === null ? '' : ` (${trip.kill.error})`}.`,

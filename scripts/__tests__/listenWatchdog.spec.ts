@@ -110,7 +110,11 @@ describe('watchdog trip', () => {
         trip('Mac mini Speakers');
 
         expect(order).toEqual(['restore Mac mini Speakers', 'read input']);
-        expect(record.watchdog?.kill).toMatchObject({ pid: 4242, signalled: false, error: expect.stringContaining('ESRCH') });
+        expect(record.watchdog?.kill).toMatchObject({
+            pid: 4242,
+            signalled: false,
+            error: expect.stringContaining('ESRCH'),
+        });
     });
 
     it('records the trip without a kill when no app pid is known', () => {

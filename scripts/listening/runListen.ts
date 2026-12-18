@@ -168,7 +168,10 @@ export function analyzeCaptureFile(args: ListenArgs, context: CaptureContext = {
         images.set('difference-spectrogram.png', renderDifferencePng(capture, reference, comparison));
     }
     const broken = nonFiniteResult(report);
-    const results = [...evaluate(args, scenario, report, capture, context), ...(broken === null ? [] : [broken])];
+    const results = evaluate(args, scenario, report, capture, context);
+    if (broken !== null) {
+        results.push(broken);
+    }
     writeOutputs(out, report, results, images);
     return {
         report,
