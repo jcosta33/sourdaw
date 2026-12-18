@@ -1,3 +1,4 @@
+import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import { protectionObjectForms, SKIP_VERBS } from './protectionObjectForms';
 import { refinementProtectionForms } from './refinementProtectionForms';
 
@@ -99,6 +100,10 @@ const hardBoundaryPattern = /[;:\n]|[.!?](?=\s|$)/gu;
 /** The words after the verb that close a protection, the refinement grammar's own plus the ones it shares. */
 export const CLOSER_WORDS = String.raw`alone|intact|be|as\s+they\s+are|${refinementProtectionForms.closingPhrase}|${refinementProtectionForms.heldStatePhrase}|should\s+not\s+change`;
 const closerPattern = new RegExp(String.raw`\b(?:${CLOSER_WORDS})\b`, 'giu');
+/** A closer, a list joiner, and the start of an object, each read at the start of the text after an instruction verb. */
+const closerAtStartPattern = new RegExp(String.raw`^(?:${CLOSER_WORDS})\b`, 'iu');
+const listJoinerAtStartPattern = /^(?:and|or|plus)\b/iu;
+const objectStartPattern = new RegExp(String.raw`^[\p{L}\p{N}${PROJECT_REFERENCE_MASK_GLYPH}]`, 'u');
 /** What separates the members of a protection list. */
 export const MEMBER_SEPARATOR = /\s*,\s*|\s+(?:and|or|as\s+well\s+as|along\s+with|together\s+with|plus)\s+|\s*&\s*/giu;
 const headlessCloserPattern = new RegExp(
@@ -197,13 +202,32 @@ function isSentenceInitial(masked: string, index: number): boolean {
     return before.length === 0 || /[.!?\n]$/u.test(before);
 }
 
-/** An instruction verb cuts a clause only where a new instruction can start, never inside its owner's name. */
+/**
+ * A position where a new instruction can start, never inside its owner's name. An instruction verb cuts a clause
+ * only where it opens one here and takes an object (`opensInstructionWithObject`).
+ */
 function opensInstruction(masked: string, index: number): boolean {
     return (
         opensClause(masked, index) ||
         followsConjunction(masked, index) ||
         masked.slice(0, index).trimEnd().endsWith(',')
     );
+}
+
+/**
+ * Whether the word an instruction verb opens is followed by an object. A listed word that a closer ("alone"), a list
+ * joiner ("and") or punctuation follows is a noun member of the protection list ("keep the drums and loop alone"), not
+ * a verb, so it ends nothing. Only a word or a masked project name right after the verb is an object; the end of the
+ * text is none.
+ */
+function takesObject(masked: string, verbEnd: number): boolean {
+    const rest = masked.slice(verbEnd).trimStart();
+    return objectStartPattern.test(rest) && !closerAtStartPattern.test(rest) && !listJoinerAtStartPattern.test(rest);
+}
+
+/** Whether an instruction verb at `start`..`end` opens an instruction that goes on to take an object. */
+function opensInstructionWithObject(masked: string, start: number, end: number): boolean {
+    return opensInstruction(masked, start) && takesObject(masked, end);
 }
 
 /** The index of the `and` that joins an instruction starting at `index` to the clause before it, else `index`. */
@@ -266,7 +290,7 @@ function collectEvents(masked: string, names: readonly Range[]): Event[] {
         end: match.index + match[0].length,
         kind: 'instruction' as const,
         cutAt: joiningAndStart(masked, match.index),
-    })).filter((cut) => !insideStart(cut.index) && opensInstruction(masked, cut.index));
+    })).filter((cut) => !insideStart(cut.index) && opensInstructionWithObject(masked, cut.index, cut.end));
     return [...starts, ...cuts, ...instructions].toSorted(
         (left, right) => left.index - right.index || right.end - left.end
     );
@@ -586,5 +610,6 @@ export const protectionSlots = {
     read: readSlots,
     startRanges: readProtectionStartRanges,
     opensInstruction,
+    opensInstructionWithObject,
     startsInstruction: (text: string) => instructionStartPattern.test(` ${text.trimStart()}`),
 } as const;

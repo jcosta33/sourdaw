@@ -37,16 +37,22 @@ const ACTION_VERB = new RegExp(String.raw`\b(?:${INSTRUCTION_VERB_WORDS.map(verb
 
 /**
  * Whether the text from `offset` on in `masked` holds an action verb that opens an instruction (a clause start, after
- * a conjunction or after a comma), judged by the reader's own `opensInstruction`. A verb form that is a control noun
+ * a conjunction or after a comma) and takes an object, judged by the reader's own `opensInstructionWithObject`, the
+ * check that also ends a protection clause, so the two cannot drift apart. A verb form that is a control noun
  * ("setting", "pan", "send") names what a protection keeps, `trim` names a track's trim control as readily as it opens
- * an instruction, and a verb inside a noun phrase ("the vocals I recorded", "the drum set") opens nothing.
+ * an instruction, a verb inside a noun phrase ("the vocals I recorded", "the drum set") opens nothing, and a listed
+ * word that a closer, a joiner or punctuation follows ("keep the drums and loop locked") is a member, not a verb.
  */
 function holdsOpeningActionVerb(masked: string, offset: number, end: number): boolean {
     return Array.from(masked.slice(offset, end).matchAll(ACTION_VERB)).some(
         (match) =>
             !protectionObjectForms.isControl(match[0].toLowerCase()) &&
             !/^trim/iu.test(match[0]) &&
-            protectionSlots.opensInstruction(masked, offset + match.index)
+            protectionSlots.opensInstructionWithObject(
+                masked,
+                offset + match.index,
+                offset + match.index + match[0].length
+            )
     );
 }
 

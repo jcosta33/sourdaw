@@ -1792,6 +1792,50 @@ describe('readExplicitProtections', () => {
             expect(read.unresolved).toEqual([]);
             expect(read.protectedTrackIds).toEqual([]);
         });
+
+        it.each([
+            ['keep the drums and loop alone', [drums.id]],
+            ['leave the drums, loop alone', [drums.id]],
+            ['keep the drums and loop unchanged', [drums.id]],
+            ['keep the drums and loop intact', [drums.id]],
+            ['leave the drums and record alone', [drums.id]],
+            ['keep the drums, bass and record unchanged', [drums.id, bass.id]],
+            ['keep the vocals and return alone', [vocals.id]],
+            ['keep the drums, return and bass alone', [drums.id, bass.id]],
+            ['keep drums and record as they are', [drums.id]],
+            ['leave the bass and play alone', [bass.id]],
+            ['leave the drums and save intact', [drums.id]],
+        ])(
+            'keeps an instruction verb a closer, a joiner or punctuation follows a member of "%s"',
+            (prompt, protectedIds) => {
+                const read = readExplicitProtections(prompt, context);
+
+                expect(read.protectedTrackIds.toSorted()).toEqual(protectedIds.toSorted());
+                expect(read.unreadHeldClauses).toEqual([]);
+                expect(read.unresolved).toEqual([]);
+            }
+        );
+
+        it.each([
+            'keep the drums and return locked',
+            'keep the vocals, drums and record locked',
+            'keep the drums and loop locked',
+            'keep the drums and cut locked',
+            'keep the drums and set locked',
+        ])('refuses "%s" through unreadHeldClauses rather than dropping a named track silently', (prompt) => {
+            const read = readExplicitProtections(prompt, context);
+
+            expect(read.unreadHeldClauses).toEqual([prompt]);
+            expect(read.unresolved).toEqual([]);
+        });
+
+        it('protects every named track of "keep the drums, loop and bass locked" and refuses nothing', () => {
+            const read = readExplicitProtections('keep the drums, loop and bass locked', context);
+
+            expect(read.protectedTrackIds.toSorted()).toEqual([bass.id, drums.id].toSorted());
+            expect(read.unreadHeldClauses).toEqual([]);
+            expect(read.unresolved).toEqual([]);
+        });
     });
 });
 
