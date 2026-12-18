@@ -141,8 +141,13 @@ export async function stubSaveDialog(app: ElectronApplication, target: string): 
 
 /** The dialog's progress bar value and status line, for the heartbeat; never used to decide the outcome. */
 async function describeExportProgress(dialog: Locator, text: string): Promise<string> {
-    const bar = dialog.getByRole('progressbar');
-    const value = (await bar.count()) > 0 ? await bar.first().getAttribute('aria-valuenow') : null;
+    // One read of the dialog's current DOM, so a bar removed as the export finishes reads as absent
+    // instead of failing a second lookup or waiting out Playwright's default timeout.
+    const value = await dialog.evaluate(
+        (element) => element.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow') ?? null,
+        undefined,
+        { timeout: UI_TIMEOUT_MS }
+    );
     // Only the status slot's phrases: the dialog title also starts with "Export".
     const status = /(Rendering [^…]{0,40}…|Export (?:complete|failed)\.)/u.exec(text)?.[1] ?? 'no status line';
     return `${value === null ? 'no progress bar' : `${value}%`}, "${status}"`;
@@ -154,16 +159,17 @@ async function waitForExportOutcome(dialog: Locator, note: (line: string) => voi
     let nextHeartbeat = startedAt + HEARTBEAT_MS;
     while (Date.now() < deadline) {
         const text = (await dialog.textContent({ timeout: UI_TIMEOUT_MS })) ?? '';
-        if (Date.now() >= nextHeartbeat) {
-            nextHeartbeat += HEARTBEAT_MS;
-            note(`${((Date.now() - startedAt) / 1000).toFixed(0)} s: ${await describeExportProgress(dialog, text)}`);
-        }
         const failure = /Export failed\.(.{0,300})/u.exec(text);
         if (failure !== null) {
             throw new HarnessError(`The export failed: ${failure[1] ?? ''}`);
         }
         if (/Export complete\./u.test(text)) {
             return;
+        }
+        // After the outcome checks, so the heartbeat never runs once the export has finished.
+        if (Date.now() >= nextHeartbeat) {
+            nextHeartbeat += HEARTBEAT_MS;
+            note(`${((Date.now() - startedAt) / 1000).toFixed(0)} s: ${await describeExportProgress(dialog, text)}`);
         }
         await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     }

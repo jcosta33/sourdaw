@@ -254,9 +254,16 @@ async function liveSession(
         record.outputHeld = true;
         const failure = await runLive({
             armWatch: () => armOutputWatch(record, session),
-            drive: (watch) => driveApp(lane, runDir, scenario, record, progress, session, watch),
+            // The quit note is written inside drive, which runLive guards: a failed progress write
+            // there is recorded as the failure and can never skip the tree stop or the output settle.
+            drive: async (watch) => {
+                try {
+                    await driveApp(lane, runDir, scenario, record, progress, session, watch);
+                } finally {
+                    progress.note('quitting the app and stopping its process tree');
+                }
+            },
             stopApp: async () => {
-                progress.note('quitting the app and stopping its process tree');
                 await finishApp(record, session);
                 return record.appTree;
             },
