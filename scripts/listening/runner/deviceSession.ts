@@ -1,6 +1,13 @@
 import { writeSync } from 'node:fs';
 
-import { stopAppTree, stopLaunchedApp, type TreeStop } from './appProcessTree';
+import {
+    stopAppTree,
+    stopLaunchedApp,
+    treeDependencies,
+    type ListSpawn,
+    type TreeDependencies,
+    type TreeStop,
+} from './appProcessTree';
 import { BLACKHOLE_DEVICE, setDefaultOutput, type DeviceSnapshot } from './audioDevices';
 import { describeError } from './harnessError';
 import { writePendingRestore, type PendingRestore } from './pendingRestore';
@@ -138,8 +145,16 @@ export function writeStderrSync(line: string): boolean {
     }
 }
 
+/** Cap on the one `ps` listing the emergency tree stop makes; the normal stop allows `PS_TIMEOUT_MS`. */
+export const EMERGENCY_PS_TIMEOUT_MS = 500;
+
+/** The real tree dependencies with the process listing capped for the emergency path. */
+export function emergencyTreeDependencies(spawn?: ListSpawn): TreeDependencies {
+    return treeDependencies(EMERGENCY_PS_TIMEOUT_MS, spawn);
+}
+
 const DEFAULT_EMERGENCY: EmergencyDependencies = {
-    stopTree: (root, timeoutMs) => stopAppTree(root, undefined, timeoutMs),
+    stopTree: (root, timeoutMs) => stopAppTree(root, emergencyTreeDependencies(), timeoutMs),
     restore: (snapshot, log) => restoreOutput(snapshot, { log, timeoutMs: EMERGENCY_SWITCH_TIMEOUT_MS }),
     hold: () => holdOnBlackHole({ timeoutMs: EMERGENCY_SWITCH_TIMEOUT_MS }),
     exit: (code) => process.exit(code),

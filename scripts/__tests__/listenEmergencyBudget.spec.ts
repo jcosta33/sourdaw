@@ -3,7 +3,10 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { PS_TIMEOUT_MS, treeDependencies } from '../listening/runner/appProcessTree.ts';
 import {
+    emergencyTreeDependencies,
+    EMERGENCY_PS_TIMEOUT_MS,
     EMERGENCY_SWITCH_CALLS,
     EMERGENCY_SWITCH_TIMEOUT_MS,
     EMERGENCY_TREE_STOP_MS,
@@ -17,7 +20,7 @@ import {
 import type { TreeStop } from '../listening/runner/appProcessTree.ts';
 
 const CONFIRMED: TreeStop = { root: 4242, members: [4242], survivors: [], confirmed: true, error: null };
-const MARGIN_MS = 1000;
+const MARGIN_MS = 500;
 
 describe('the emergency path fits inside the resource guard grace (#8651)', () => {
     it('reads the guard force-kill delay from resourceGuard.ts, so drift fails here', () => {
@@ -30,9 +33,35 @@ describe('the emergency path fits inside the resource guard grace (#8651)', () =
     });
 
     it('spends less than the grace, with margin', () => {
-        const spent = EMERGENCY_TREE_STOP_MS + EMERGENCY_SWITCH_CALLS * EMERGENCY_SWITCH_TIMEOUT_MS;
+        // The tree stop checks its deadline after a listing, so one listing can run past it.
+        const spent =
+            EMERGENCY_TREE_STOP_MS + EMERGENCY_PS_TIMEOUT_MS + EMERGENCY_SWITCH_CALLS * EMERGENCY_SWITCH_TIMEOUT_MS;
 
         expect(spent + MARGIN_MS).toBeLessThan(GUARD_TERM_GRACE_MS);
+    });
+
+    it('lists processes under the short emergency timeout by default', () => {
+        const timeouts: number[] = [];
+
+        const rows = emergencyTreeDependencies((_command, _args, options) => {
+            timeouts.push(options.timeout);
+            return { status: 0, stdout: '  4242     1  4242 S\n' };
+        }).list();
+
+        expect(timeouts).toEqual([EMERGENCY_PS_TIMEOUT_MS]);
+        expect(EMERGENCY_PS_TIMEOUT_MS).toBeLessThan(PS_TIMEOUT_MS);
+        expect(rows).toEqual([{ pid: 4242, ppid: 1, pgid: 4242, zombie: false }]);
+    });
+
+    it('keeps the normal listing timeout when none is given', () => {
+        const timeouts: number[] = [];
+
+        treeDependencies(undefined, (_command, _args, options) => {
+            timeouts.push(options.timeout);
+            return { status: 0, stdout: '' };
+        }).list();
+
+        expect(timeouts).toEqual([PS_TIMEOUT_MS]);
     });
 });
 

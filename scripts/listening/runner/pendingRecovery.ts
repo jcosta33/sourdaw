@@ -48,7 +48,7 @@ export function findByMarker(marker: string): number[] {
 
 const DEFAULT_RECOVERY: RecoveryDependencies = {
     isAlive: isProcessAlive,
-    list: listProcesses,
+    list: () => listProcesses(),
     findByMarker,
     readOutput: () => readDefaultDevice('output'),
     // The snapshot's input is irrelevant to a restore; only the output is switched.
@@ -126,7 +126,8 @@ export function recoverPendingRestore(
         );
     }
     const { pending } = state;
-    if (deps.isAlive(pending.runnerPid)) {
+    // This process is running now, so a record naming its pid is from a dead run whose pid was reused.
+    if (pending.runnerPid !== process.pid && deps.isAlive(pending.runnerPid)) {
         refuse(pending, 'that run is still alive.');
     }
     confirmAppGone(pending, deps);

@@ -127,6 +127,17 @@ describe('the pending-restore record and the next run recovering from it (#8651)
             expect(restores).toEqual([]);
         });
 
+        it('treats a record naming this process pid as a dead run whose pid was reused', () => {
+            writePendingRestore(recordPath(), { ...PENDING, runnerPid: process.pid });
+            // Alive by the probe, because this process is: only the pid comparison can make it dead.
+            const { deps, restores } = host({ isAlive: () => true });
+
+            const recovered = recoverPendingRestore(recordPath(), deps);
+
+            expect(recovered).toMatchObject({ action: 'restored', fromRunnerPid: process.pid });
+            expect(restores).toEqual(['Built-in Speakers']);
+        });
+
         it('restores the recorded output when the runner and its app tree are gone, then clears the record', () => {
             writePendingRestore(recordPath(), PENDING);
             const { deps, current, restores } = host();
