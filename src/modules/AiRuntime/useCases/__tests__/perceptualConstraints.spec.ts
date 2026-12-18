@@ -5278,6 +5278,59 @@ describe('bounding measured members after unmeasured ones and reading restated p
             [],
             [unread("the vocal can't ever get punchier or any louder", NET_REASON)],
         ],
+        // a list of measured moves only reaches no "any" the ability limit rests on, so the bound stands
+        // main reads it so
+        [
+            "the vocal can't get louder, any wider",
+            [
+                measured('loudness-not-raised-v1', "the vocal can't get louder, any wider", onTracks('vocal')),
+                measured('stereo-width-not-widened-v1', "the vocal can't get louder, any wider", onTracks('vocal')),
+            ],
+            [],
+        ],
+        // main reads it so
+        [
+            'the vocal cannot get louder, or any wider',
+            [
+                measured('loudness-not-raised-v1', 'the vocal cannot get louder, or any wider', onTracks('vocal')),
+                measured('stereo-width-not-widened-v1', 'the vocal cannot get louder, or any wider', onTracks('vocal')),
+            ],
+            [],
+        ],
+        // main reads it so
+        [
+            "make sure the drums can't get louder, any wider",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "make sure the drums can't get louder, any wider",
+                    onTracks('drums')
+                ),
+                measured(
+                    'stereo-width-not-widened-v1',
+                    "make sure the drums can't get louder, any wider",
+                    onTracks('drums')
+                ),
+            ],
+            [],
+        ],
+        // main reads it so
+        [
+            "so it can't get louder, or any wider",
+            [
+                measured('loudness-not-raised-v1', "it can't get louder, or any wider", MIX),
+                measured('stereo-width-not-widened-v1', "it can't get louder, or any wider", MIX),
+            ],
+            [],
+        ],
+        // an unmeasured move in the list still reaches the "any", so the limit reads as before
+        ["the vocal can't get louder, punchier or any wider", [], [unread("the vocal can't get louder", NET_REASON)]],
+        // main reads it so
+        [
+            "the vocal can't get louder or any wider",
+            [],
+            [unread("the vocal can't get louder or any wider", NET_REASON)],
+        ],
     ])('reads "%s" as main reads it', readsAs);
 
     // a later negation ends the chain, so the rest reads as main reads it

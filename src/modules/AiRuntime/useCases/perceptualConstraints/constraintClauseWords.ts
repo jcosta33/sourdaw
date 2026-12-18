@@ -401,11 +401,19 @@ export const MOVE_JOIN = String.raw`${LIST_JOIN}(?:${ANY}\s+)?(?:${STRESSING_ADV
 /** A move of a list, measured or not. */
 export const LISTED_MOVE = String.raw`(?:${DIRECTION}|${UNMEASURED_COMPARATIVE})`;
 /**
- * The words between an ability word and the "any" it states a limit through: up to three words that are
- * no "any" themselves, then any moves of its list, so the "any" may follow a listed move ("can't ever get
- * punchier or any louder"), while the first "any" stands as it does in "can't get any punchier or any louder".
+ * The listed moves an ability's "any" may follow: measured moves, then the first unmeasured one, then any
+ * moves after it. A list of measured moves only ("can't get louder, any wider") is no run, so its "any"
+ * is not the limit the musician hit and the bound stands. The unmeasured comparative excludes every
+ * direction, so each listed move has one reading and the run backtracks only over its own length.
  */
-const ABILITY_LEAD_TO_ANY = String.raw`(?:(?!${ANY}${WORD_END})\p{L}+\s+){0,3}?(?:${LISTED_MOVE}${MOVE_JOIN})*${ANY}`;
+const ABILITY_LISTED_RUN = String.raw`(?:${DIRECTION}${MOVE_JOIN})*${UNMEASURED_COMPARATIVE}${MOVE_JOIN}(?:${LISTED_MOVE}${MOVE_JOIN})*`;
+/**
+ * The words between an ability word and the "any" it states a limit through: up to three words that are
+ * no "any" themselves, then a run of listed moves holding an unmeasured one, so the "any" may follow it
+ * ("can't ever get punchier or any louder"), while the first "any" stands as it does in "can't get any
+ * punchier or any louder".
+ */
+const ABILITY_LEAD_TO_ANY = String.raw`(?:(?!${ANY}${WORD_END})\p{L}+\s+){0,3}?(?:${ABILITY_LISTED_RUN})?${ANY}`;
 /**
  * An ability's negation, unless a measured move after "any" follows it, within three words or after any
  * listed move: that says the limit the musician hit. Before an unmeasured move the negation stands and its
