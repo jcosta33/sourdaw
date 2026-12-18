@@ -6,6 +6,7 @@ import {
     type RuntimeAction,
 } from '../../models/RuntimeAction';
 import { describeLevelRefusal } from '../describeLevelRefusal';
+import { describeProposalValidationRefusal } from '../describeProposalValidationRefusal';
 import { describeRejectedActions } from '../describeRejectedActions';
 import { listRejectedActions } from '../listRejectedActions';
 import { validateActions } from '../validateActions';
@@ -479,5 +480,32 @@ describe('naming why a level request was refused', () => {
         const actions: RuntimeAction[] = [{ type: 'setTrackGain', payload: { trackId: 'track-1', gain: 0.5 } }];
 
         expect(listRejectedActions(actions, validateActions(actions))).toEqual([]);
+    });
+
+    it('ends a single named level reason with a period', () => {
+        expect(
+            describeProposalValidationRefusal([
+                { type: 'setTrackGain', reason: "6.1 dB is above this control's ceiling of 6.0 dB." },
+            ])
+        ).toBe(
+            "The proposal list failed runtime validation. setTrackGain: 6.1 dB is above this control's ceiling of 6.0 dB."
+        );
+    });
+
+    it('lists a bare rejected type beside a named one and ends with a period', () => {
+        expect(
+            describeProposalValidationRefusal([
+                { type: 'setTrackGain', reason: "6.1 dB is above this control's ceiling of 6.0 dB." },
+                { type: 'setTrackPan', reason: null },
+            ])
+        ).toBe(
+            "The proposal list failed runtime validation. setTrackGain: 6.1 dB is above this control's ceiling of 6.0 dB, setTrackPan."
+        );
+    });
+
+    it('keeps the base sentence when no rejection carries a reason', () => {
+        expect(describeProposalValidationRefusal([{ type: 'setTrackPan', reason: null }])).toBe(
+            'The proposal list failed runtime validation.'
+        );
     });
 });
