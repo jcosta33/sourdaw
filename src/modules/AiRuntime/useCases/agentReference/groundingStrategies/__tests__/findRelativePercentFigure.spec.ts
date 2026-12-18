@@ -34,8 +34,23 @@ describe('findRelativePercentFigure', () => {
         [`turn ${TRACK} down 5% right now`],
         [`lower ${TRACK}’s volume 5%`],
         [`lower ${TRACK}’ volume 5%`],
+        [`lower ${TRACK} by 3 to 5%`],
+        [`lower ${TRACK} by 5% to 10%`],
+        [`lower ${TRACK} by 5% at 60% width`],
+        [`lower my ${TRACK} 5%`],
+        [`lower ${TRACK} by close to 5%`],
+        [`lower ${TRACK} by 5% right from the start`],
+        [`lower ${TRACK} by 5% (to 10%)`],
     ])('reads "%s" as a change of 5%%', (scope) => {
         expect(findRelativePercentFigure(scope)?.raw).toBe('5%');
+    });
+
+    it.each([
+        [`lower ${TRACK} down 20% to 60%`, '20%'],
+        [`lower ${TRACK} by 20% to 60%`, '20%'],
+        [`raise ${TRACK} by 5 to 10%`, '10%'],
+    ])('reads "%s" as a change of %s, a narrow word reaching before the landing', (scope, raw) => {
+        expect(findRelativePercentFigure(scope)?.raw).toBe(raw);
     });
 
     it('reads a hedged "to about 60%" as no landing main binds, so the 80% stays a change', () => {
@@ -66,8 +81,6 @@ describe('findRelativePercentFigure', () => {
         [`set up ${TRACK} volume 60%`],
         [`lower ${TRACK} volume: 60%`],
         [`lower ${TRACK} volume landing on 60%`],
-        [`lower ${TRACK} down 20% to 60%`],
-        [`lower ${TRACK} by 20% to 60%`],
         [`set ${TRACK} volume to 60% (20% lower)`],
         [`set ${TRACK} volume to 60% (down 20%)`],
         [`set ${TRACK} volume to 60% (20% quieter)`],

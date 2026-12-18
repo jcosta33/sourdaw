@@ -136,6 +136,17 @@ describe('a relative percent level request', () => {
         ['lower Vocals level 5% at about 60% of the song', 'track-vocals', 0.05, '5%'],
         ['lower Vocals level 5% to about 60%', 'track-vocals', 0.05, '5%'],
         ['lower Vocals volume 80% to about 60%', 'track-vocals', 0.6, '80%'],
+        ['lower Vocals by 3 to 5%', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals by 5% to 10%', 'track-vocals', 0.1, '5%'],
+        ['lower Vocals by 5% at 60% width', 'track-vocals', 0.6, '5%'],
+        ['lower my Vocals 5%', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals by close to 5%', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals by 5% right from the start', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals down 20% to 60%', 'track-vocals', 0.6, '20%'],
+        ['lower Vocals by 20% to 60%', 'track-vocals', 0.6, '20%'],
+        ['lower Vocals by 20% to 60%', 'track-vocals', 0.2, '20%'],
+        ['raise Pad by 5 to 10%', 'track-pad', 0.1, '10%'],
+        ['lower Vocals by 5% (to 10%)', 'track-vocals', 0.1, '5%'],
     ])('refuses "%s" grounded as the absolute level the figure names', (prompt, trackId, gain, raw) => {
         const result = bridge(setTrackGain(trackId, gain), prompt);
 
@@ -202,8 +213,6 @@ describe('a percent request whose scope states a landing', () => {
     it.each([
         ['lower Vocals 80% to 60%'],
         ['lower Vocals 80% down to 60%'],
-        ['lower Vocals down 20% to 60%'],
-        ['lower Vocals by 20% to 60%'],
         ['set Vocals volume to 60% (20% lower)'],
         ['set Vocals volume to 60% (down 20%)'],
         ['set Vocals volume to 60% (20% quieter)'],
@@ -220,10 +229,7 @@ describe('a percent request whose scope states a landing', () => {
         expect(result.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: 'track-vocals', gain: 0.6 } }]);
     });
 
-    it.each([
-        ['lower Vocals 80% to 60%', 0.8],
-        ['lower Vocals by 20% to 60%', 0.2],
-    ])('rejects "%s" with %s as main does', (prompt, gain) => {
+    it.each([['lower Vocals 80% to 60%', 0.8]])('rejects "%s" with %s as main does', (prompt, gain) => {
         const result = bridge(setTrackGain('track-vocals', gain), prompt);
 
         expect(result.actions).toEqual([]);

@@ -58,6 +58,11 @@ export const LOUDER_RANGE_VERBS: readonly string[] = ['lift'];
 export const REACH_OBJECT_WORDS: ReadonlySet<string> = new Set([
     'it',
     'its',
+    'my',
+    'our',
+    'your',
+    'his',
+    'her',
     'them',
     'their',
     'this',
@@ -83,11 +88,10 @@ export const REACH_OBJECT_WORDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Words that, right after "left" or "right" behind a percent figure, make an idiom of it ("5%
- * right now", "5% right away"), so the side word names no pan side. Only the percent reader reads
- * this table.
+ * Direction words that may stand between a figure and the "to" that ends its range ("by 5 up to
+ * 10%"). Only the percent reader reads this table.
  */
-export const PAN_SIDE_IDIOM_WORDS: readonly string[] = ['now', 'away', 'after', 'then', 'here', 'there'];
+export const RANGE_JOIN_DIRECTION_WORDS: readonly string[] = ['down', 'up'];
 
 /**
  * Words that soften or qualify a figure and may stand between a change word and it ("by about
@@ -180,4 +184,4 @@ export const LEVEL_LANDING_PHRASES: readonly string[] = ['end up', 'ends up', 'e
  * Phrases that contain a landing word yet still state a distance: "by up to 5%" and "by at least
  * 5%" move the level by the figure, they do not land on it. Normalized lowercase, space-joined.
  */
-export const QUALIFIED_CHANGE_PHRASES: readonly string[] = ['by up to', 'by at least', 'by at most'];
+export const QUALIFIED_CHANGE_PHRASES: readonly string[] = ['by up to', 'by close to', 'by at least', 'by at most'];

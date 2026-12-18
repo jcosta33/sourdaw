@@ -5,13 +5,13 @@ import {
     LOUDER_RANGE_VERBS,
     LOUDER_SCOPE_PHRASES,
     LOUDER_SUFFIXES,
-    PAN_SIDE_IDIOM_WORDS,
     PERCENT_CHANGE_WORDS,
     PERCENT_PARTICLE_VERB_PHRASES,
     QUALIFIED_CHANGE_PHRASES,
     QUIETER_RANGE_VERBS,
     QUIETER_SCOPE_PHRASES,
     QUIETER_SUFFIXES,
+    RANGE_JOIN_DIRECTION_WORDS,
     REACH_HEDGE_WORDS,
     REACH_OBJECT_WORDS,
     RELATIVE_CONNECTORS,
@@ -26,11 +26,10 @@ const PERCENT_WORD_PATTERN = /^\s*(?:percentage\s+points?|per[\s-]?cent|pct)\b/i
 
 const PAN_SIDE_BEFORE_PATTERN = /\b(?:left|right)\s*$/iu;
 
-/** A side word after the figure, unless an idiom word follows it ("5% right now" is no pan). */
-const PAN_SIDE_AFTER_PATTERN = new RegExp(
-    `^\\s*(?:left|right)\\b(?!\\s+(?:${PAN_SIDE_IDIOM_WORDS.join('|')})\\b)`,
-    'iu'
-);
+const PAN_SIDE_AFTER_PATTERN = /^\s*(?:left|right)\b/iu;
+
+/** Between a figure and the figure that ends its range: optional "down" or "up", then "to". */
+const RANGE_JOIN_PATTERN = new RegExp(`^\\s*(?:(?:${RANGE_JOIN_DIRECTION_WORDS.join('|')})\\s+)?to\\s+$`, 'iu');
 
 /** Where the figure's percent unit ends, or `null` when it states no percent. */
 function getPercentUnitEnd(maskedScope: string, number: PromptNumber): number | null {
@@ -163,35 +162,61 @@ function readGapToken(tokens: readonly string[], index: number): 'hedge' | 'obje
 }
 
 /**
- * Whether a change word governs the figure: walking back from it, a change word is reached with
- * nothing between but words of the closed gap sets. Any other word or punctuation mark ends the
- * reach, and so does a landing phrase. A narrow change word is reached across hedge words only.
+ * The reach of the change word that governs the figure: walking back from it, a change word is
+ * reached with nothing between but words of the closed gap sets. Any other word or punctuation
+ * mark ends the reach, and so does a landing phrase. A narrow change word is reached across hedge
+ * words only. `null` when no change word governs the figure.
  */
-function isGovernedByChangeWord(maskedScope: string, number: PromptNumber): boolean {
+function readGoverningReach(maskedScope: string, number: PromptNumber): 'narrow' | 'wide' | null {
     const tokens = readTokensBefore(maskedScope, number);
     let crossedObject = false;
     for (let index = tokens.length - 1; index >= 0; index -= 1) {
         if (endsOnLandingPhrase(tokens, index)) {
-            return false;
+            return null;
         }
         const reach = readReachEndingAt(tokens, index);
         if (reach !== null) {
-            return reach === 'wide' || !crossedObject;
+            return reach === 'wide' || !crossedObject ? reach : null;
         }
         const gap = readGapToken(tokens, index);
         if (gap === 'stop') {
-            return false;
+            return null;
         }
         crossedObject ||= gap === 'object';
     }
-    return false;
+    return null;
+}
+
+function isGovernedByChangeWord(maskedScope: string, number: PromptNumber): boolean {
+    return readGoverningReach(maskedScope, number) !== null;
+}
+
+/**
+ * Whether the figure ends a range a narrow word opens: "by 3 to 5%", "by 5% to 10%" and "by 5 up
+ * to 10%" state a change from the first figure to the last, so the last is part of the change.
+ */
+function isRangeEnd(maskedScope: string, number: PromptNumber): boolean {
+    const previous = findPromptNumbers(maskedScope).findLast((candidate) => candidate.end <= number.index);
+    if (previous === undefined || readGoverningReach(maskedScope, previous) !== 'narrow') {
+        return false;
+    }
+    const previousEnd = getPercentUnitEnd(maskedScope, previous) ?? previous.end;
+    return RANGE_JOIN_PATTERN.test(maskedScope.slice(previousEnd, number.index));
 }
 
 function statesChange(maskedScope: string, number: PromptNumber, unitEnd: number): boolean {
     return (
         isFollowedByComparative(maskedScope, unitEnd) ||
         number.raw.startsWith('+') ||
-        isGovernedByChangeWord(maskedScope, number)
+        isGovernedByChangeWord(maskedScope, number) ||
+        isRangeEnd(maskedScope, number)
+    );
+}
+
+/** Whether a figure a narrow change word governs stands before the bound figure, with or without a unit. */
+function hasNarrowGovernedFigureBefore(maskedScope: string, bound: PromptNumber): boolean {
+    return findPromptNumbers(maskedScope).some(
+        (number) => number.index < bound.index && readGoverningReach(maskedScope, number) === 'narrow'
     );
 }
 
@@ -199,15 +224,27 @@ function statesChange(maskedScope: string, number: PromptNumber, unitEnd: number
  * Whether the scope already states a percent landing: the figure main's own connector binder
  * picks is a percent that is neither a change nor a pan. Main validates a linear level against
  * that figure and rejects any other value, so the figures beside it need no refusal of their own.
- * Yielding for any figure the binder does not pick would leave main validating the change.
+ * Yielding for any figure the binder does not pick would leave main validating the change, and so
+ * would yielding when a narrow change word reaches a figure that stands before the landing.
  */
 function statesPercentLanding(maskedScope: string): boolean {
     const bound = findConnectorBoundNumber(maskedScope, findPromptNumbers(maskedScope));
-    if (bound === null) {
+    if (bound === null || hasNarrowGovernedFigureBefore(maskedScope, bound)) {
         return false;
     }
     const unitEnd = getPercentUnitEnd(maskedScope, bound);
     return unitEnd !== null && !isPanFigure(maskedScope, bound, unitEnd) && !statesChange(maskedScope, bound, unitEnd);
+}
+
+/**
+ * Whether the percent figure states a level change. A figure a change word governs does, even
+ * with a side word after it ("by 5% right now"); any other figure counts only when it is no pan.
+ */
+function statesLevelChange(maskedScope: string, number: PromptNumber, unitEnd: number): boolean {
+    if (isGovernedByChangeWord(maskedScope, number)) {
+        return true;
+    }
+    return !isPanFigure(maskedScope, number, unitEnd) && statesChange(maskedScope, number, unitEnd);
 }
 
 /**
@@ -230,11 +267,7 @@ export function findRelativePercentFigure(maskedScope: string): PromptNumber | n
     }
     for (const number of findPromptNumbers(maskedScope)) {
         const unitEnd = getPercentUnitEnd(maskedScope, number);
-        if (
-            unitEnd !== null &&
-            !isPanFigure(maskedScope, number, unitEnd) &&
-            statesChange(maskedScope, number, unitEnd)
-        ) {
+        if (unitEnd !== null && statesLevelChange(maskedScope, number, unitEnd)) {
             return number;
         }
     }
