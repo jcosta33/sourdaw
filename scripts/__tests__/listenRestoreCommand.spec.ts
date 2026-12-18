@@ -54,10 +54,6 @@ function harness(overrides: Partial<RestoreDependencies> = {}) {
         readOutput: () => 'Built-in Speakers',
         // A restore is owed unless a case says otherwise.
         readRecord: () => ({ kind: 'pending', pending: PENDING }),
-        hold: () => {
-            events.push('hold');
-            return { ok: true, readBack: 'BlackHole 2ch', error: null };
-        },
         log: (line) => lines.push(line),
         ...overrides,
     };
@@ -146,44 +142,35 @@ describe('pnpm listen:restore (#8651)', () => {
         };
 
         expect(runListenRestore(held)).toBe(2);
-        // The output reads a real device, so it is moved onto BlackHole while the holder runs.
-        expect(events).toEqual(['acquire', 'hold']);
+        // The live holder owns the host: the command reads the record only to report it.
+        expect(events).toEqual(['acquire']);
         expect(lines).toHaveLength(1);
-        expect(lines[0]).toMatch(
-            /^Another live capture holds lock: pid 1 The default output read "Built-in Speakers"; switching it to BlackHole 2ch was attempted: it reads back BlackHole 2ch/u
+        expect(lines[0]).toBe(
+            'Another live capture holds lock: pid 1 The live holder owns the host; the pending-restore record says the output restores to "Built-in Speakers" when that run ends. The output was not switched. Once it has ended, rerun `pnpm listen:restore`.'
         );
     });
 
-    it('leaves an output already on BlackHole alone when a live run holds the lock', () => {
-        const { events, deps } = harness({
-            readOutput: () => 'BlackHole 2ch',
-            acquire: () => {
-                throw new HarnessError('Another live capture holds lock: pid 1');
-            },
-        });
+    it.each([['BlackHole 2ch'], ['Built-in Speakers']])(
+        'never reads or switches the output when a live run holds the lock (output %s)',
+        (output) => {
+            const reads: string[] = [];
+            const { events, deps } = harness({
+                readOutput: () => {
+                    reads.push(output);
+                    return output;
+                },
+                acquire: () => {
+                    throw new HarnessError('Another live capture holds lock: pid 1');
+                },
+            });
 
-        expect(runListenRestore(deps)).toBe(2);
-        expect(events).toEqual([]);
-    });
+            expect(runListenRestore(deps)).toBe(2);
+            expect(events).toEqual([]);
+            expect(reads).toEqual([]);
+        }
+    );
 
-    it('still attempts the hold when the output cannot be read and a live run holds the lock', () => {
-        const { events, lines, deps } = harness({
-            readOutput: () => {
-                throw new Error('SwitchAudioSource missing');
-            },
-            acquire: () => {
-                throw new HarnessError('Another live capture holds lock: pid 1');
-            },
-        });
-
-        expect(runListenRestore(deps)).toBe(2);
-        expect(events).toEqual(['hold']);
-        expect(lines[0]).toContain(
-            'could not be read (SwitchAudioSource missing); switching it to BlackHole 2ch was attempted'
-        );
-    });
-
-    describe('a refused lock with no restore owed', () => {
+    describe('a refused lock whose record is absent or unreadable', () => {
         const refused = (): never => {
             throw new HarnessError('Another live capture holds lock: pid 1');
         };
@@ -194,7 +181,7 @@ describe('pnpm listen:restore (#8651)', () => {
             expect(runListenRestore(deps)).toBe(2);
             expect(events).toEqual([]);
             expect(lines).toEqual([
-                'Another live capture holds lock: pid 1 No pending-restore record exists, so the output was not switched.',
+                'Another live capture holds lock: pid 1 No pending-restore record exists. The output was not switched.',
             ]);
         });
 
@@ -208,17 +195,18 @@ describe('pnpm listen:restore (#8651)', () => {
 
             expect(runListenRestore(deps)).toBe(2);
             expect(events).toEqual([]);
-            expect(lines[0]).toContain('could not be read (EACCES), so the output was not switched');
+            expect(lines[0]).toContain('could not be read (EACCES). The output was not switched.');
         });
 
-        it('holds when the record is unreadable garbage, since a restore may still be owed', () => {
-            const { events, deps } = harness({
+        it('reports an invalid record and does not switch', () => {
+            const { events, lines, deps } = harness({
                 acquire: refused,
                 readRecord: () => ({ kind: 'unreadable', text: 'garbage' }),
             });
 
             expect(runListenRestore(deps)).toBe(2);
-            expect(events).toEqual(['hold']);
+            expect(events).toEqual([]);
+            expect(lines[0]).toContain('exists but is not valid. The output was not switched.');
         });
     });
 

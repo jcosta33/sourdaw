@@ -81,7 +81,7 @@ describe('the pnpm listen:restore defaults reach the real seams (#8651)', () => 
         expect(lines[0]).toContain('No pending-restore record exists');
     });
 
-    it('moves a real-device output onto BlackHole through the real setter when a record is owed and a live run holds the lock', () => {
+    it('never switches the output through the real setter when a record is owed and a live run holds the lock', () => {
         vi.mocked(acquireLock).mockImplementation(() => {
             throw new Error('Another live capture holds the lock');
         });
@@ -108,8 +108,10 @@ describe('the pnpm listen:restore defaults reach the real seams (#8651)', () => 
         const code = runListenRestore();
 
         expect(code).toBe(2);
-        expect(setDefaultOutput).toHaveBeenCalledWith('BlackHole 2ch', undefined);
+        expect(readPendingRestore).toHaveBeenCalledWith(LIVE_CAPTURE_RESTORE);
+        expect(setDefaultOutput).not.toHaveBeenCalled();
         expect(recoverPendingRestore).not.toHaveBeenCalled();
-        expect(lines[0]).toContain('it reads back BlackHole 2ch');
+        expect(lines[0]).toContain('restores to "Built-in Speakers"');
+        expect(lines[0]).toContain('The output was not switched.');
     });
 });

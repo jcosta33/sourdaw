@@ -1,17 +1,14 @@
 import { BLACKHOLE_DEVICE, readDefaultDevice } from './audioDevices';
-import { holdOnBlackHole, type DeviceRestore } from './deviceSession';
 import { describeError } from './harnessError';
 import { acquireLock, LIVE_CAPTURE_LOCK, type HeldLock } from './lockFile';
-import { holdOutputOnRefusal, recoverPendingRestore, type RecoveredRestore } from './pendingRecovery';
-import { LIVE_CAPTURE_RESTORE, readPendingRestore } from './pendingRestore';
+import { recoverPendingRestore, type RecoveredRestore } from './pendingRecovery';
+import { LIVE_CAPTURE_RESTORE, readPendingRestore, RESTORE_COMMAND } from './pendingRestore';
 
 export type RestoreDependencies = {
     acquire: () => HeldLock;
     recover: () => RecoveredRestore | null;
     readOutput: () => string;
-    /** Moves the output onto BlackHole when the lock is refused, so nothing can play while the holder runs. */
-    hold: () => DeviceRestore;
-    /** Whether a restore is owed: the pending-restore record, read when the lock is refused. */
+    /** The pending-restore record, read only to report it when the lock is refused. */
     readRecord: () => ReturnType<typeof readPendingRestore>;
     log: (line: string) => void;
 };
@@ -20,7 +17,6 @@ const DEFAULT_RESTORE: RestoreDependencies = {
     acquire: () => acquireLock(LIVE_CAPTURE_LOCK, 'listen:restore'),
     recover: () => recoverPendingRestore(LIVE_CAPTURE_RESTORE),
     readOutput: () => readDefaultDevice('output'),
-    hold: () => holdOnBlackHole(),
     readRecord: () => readPendingRestore(LIVE_CAPTURE_RESTORE),
     log: (line) => {
         console.error(line);
@@ -52,21 +48,25 @@ function settleWithoutRecord(deps: RestoreDependencies): 0 | 2 {
 }
 
 /**
- * A refused lock holds the output on BlackHole only while a restore is owed, that is while a
- * pending-restore record exists: an empty lock left by a killed taker, or a live run that already
- * restored and cleared its record, owes nothing, and silencing the host would leave no record of it.
+ * A refused lock means a live run owns the host, so the command never switches the output: any
+ * switch it made between its reads and the holder's own restore would race the holder and could
+ * leave the host on BlackHole after the run ended. It only reports what the record says.
  */
-function holdWhileRestoreOwed(deps: RestoreDependencies): string {
-    let owed: boolean;
+function describeRefusedLock(deps: RestoreDependencies): string {
+    const notSwitched = 'The output was not switched.';
+    let state: ReturnType<typeof readPendingRestore>;
     try {
-        owed = deps.readRecord().kind !== 'none';
+        state = deps.readRecord();
     } catch (error) {
-        return ` The pending-restore record could not be read (${describeError(error)}), so the output was not switched.`;
+        return ` The pending-restore record could not be read (${describeError(error)}). ${notSwitched}`;
     }
-    if (!owed) {
-        return ' No pending-restore record exists, so the output was not switched.';
+    if (state.kind === 'none') {
+        return ` No pending-restore record exists. ${notSwitched}`;
     }
-    return holdOutputOnRefusal(deps).note;
+    if (state.kind === 'unreadable') {
+        return ` A pending-restore record exists but is not valid. ${notSwitched}`;
+    }
+    return ` The live holder owns the host; the pending-restore record says the output restores to "${state.pending.restoreTo}" when that run ends. ${notSwitched} Once it has ended, rerun \`${RESTORE_COMMAND}\`.`;
 }
 
 /**
@@ -82,7 +82,7 @@ export function runListenRestore(overrides: Partial<RestoreDependencies> = {}): 
     try {
         lock = deps.acquire();
     } catch (error) {
-        deps.log(`${describeError(error)}${holdWhileRestoreOwed(deps)}`);
+        deps.log(`${describeError(error)}${describeRefusedLock(deps)}`);
         return 2;
     }
     try {
