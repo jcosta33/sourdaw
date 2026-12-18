@@ -116,6 +116,7 @@ describe('handleAddYeastProcessor', () => {
 
     it('adds through the use case with the payload id', () => {
         seedRack(rack());
+        useOneYeastDevice();
 
         const result = handleAddYeastProcessor.execute({
             type: 'addYeastProcessor',
@@ -229,6 +230,7 @@ describe('handleAddYeastProcessor', () => {
 
     it('describes a remove inverse naming the processor it will create', () => {
         seedRack(rack());
+        useOneYeastDevice();
 
         const described = handleAddYeastProcessor.describe({
             type: 'addYeastProcessor',
@@ -297,6 +299,7 @@ describe('handleAddYeastProcessor', () => {
         const { handleRemoveYeastProcessor: realRemove } = await import('../removeYeastProcessor');
 
         seedRack([]);
+        useOneYeastDevice();
         const payload = { processorId: 'arp-9', type: 'arpeggiator' as const, name: 'Custom Calliope' };
         const described = realAdd.describe({ type: 'addYeastProcessor', payload });
         expect(described.inverseAction?.type).toBe('removeYeastProcessor');

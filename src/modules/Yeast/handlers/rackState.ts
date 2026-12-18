@@ -80,7 +80,8 @@ function replaysRecordedAdd(payload: AddAddress, context: HandlerValidationConte
 }
 
 /**
- * The rack an add edits: the device it names; else, for a fresh add, the active device; else, for
+ * The rack an add edits: the device it names; else, for a fresh add, the active device (none when the
+ * project has no Yeast device, as there is nowhere to write); else, for
  * recorded history naming no device, the project's only rack while no rack holds the processor.
  * With several racks, with no Yeast device, or with a deleted device's rack still stored, such
  * history cannot prove which device it came from, so it resolves to no rack.
@@ -90,7 +91,8 @@ export function resolveAddRack(payload: AddAddress, context?: HandlerValidationC
         return readRackOf(payload.deviceId);
     }
     if (!replaysRecordedAdd(payload, context)) {
-        return readRackOf(getActiveYeastDeviceId());
+        // With no Yeast device the store's rack is device-less and not stored, so a fresh add would write nowhere.
+        return yeastDeviceIdsInProjectOrder().length === 0 ? null : readRackOf(getActiveYeastDeviceId());
     }
     if (projectRacks().some((rack) => findProcessor(rack.state, payload.processorId))) {
         return null;

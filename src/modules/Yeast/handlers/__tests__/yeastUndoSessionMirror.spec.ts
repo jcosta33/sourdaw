@@ -217,7 +217,8 @@ describe('Yeast undo session mirror (#2111)', () => {
     it('rehydrates a saved empty Arpeggiator add capture and redoes its exact old shape', async () => {
         await executeAppAction({
             type: 'addYeastProcessor',
-            payload: { processorId: 'old-arp', type: 'arpeggiator', name: 'Old Arp' },
+            // The project holds no track, so no Yeast device: a fresh add must name the pinned device to write.
+            payload: { processorId: 'old-arp', type: 'arpeggiator', name: 'Old Arp', deviceId: DEVICE_ID },
         });
         await undo();
         const pending = undoHistoryStore.value?.future.at(-1);

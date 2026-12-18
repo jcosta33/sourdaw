@@ -17,6 +17,7 @@ import {
     executeAppAction,
     executeAppActionBatch,
     executeUserAppAction,
+    isAppActionConflictError,
     redo,
     registerProductionCommandHandlers,
     undo,
@@ -637,6 +638,48 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(undoHistoryStore.value).toEqual(history);
     });
 
+    it('refuses a fresh add naming no device in a project with no Yeast device', async () => {
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        setActiveYeastDevice(null);
+        yeastStore.hydrate();
+        const history = structuredClone(undoHistoryStore.value);
+        expect(document.yeast ?? null).toBeNull();
+
+        await expect(
+            executeAppAction({
+                type: 'addYeastProcessor',
+                payload: { processorId: PROCESSOR_ID, type: 'arpeggiator', name: 'Arpeggiator' },
+            })
+        ).rejects.toSatisfy(isAppActionConflictError);
+        flushAutomergeStorageWrites();
+
+        expect(undoHistoryStore.value).toEqual(history);
+        expect(document.yeast ?? null).toBeNull();
+    });
+
+    it("adds a fresh processor naming no device to the active device's rack in a project with two Yeast devices, and its undo entry names that device", async () => {
+        setActiveYeastDevice(DEVICE_A);
+        const rackBBefore = structuredClone(readYeastRack(DEVICE_B));
+
+        await addArpeggiator();
+        flushAutomergeStorageWrites();
+
+        expect(readYeastRack(DEVICE_A).processors.map((entry) => entry.id)).toEqual([PROCESSOR_ID]);
+        expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
+        const entry = undoHistoryStore.value?.past.at(-1);
+        if (entry?.kind !== 'action' || entry.inverseAction.type !== 'removeYeastProcessor') {
+            throw new Error('Expected the add to record a remove as its inverse');
+        }
+        expect(entry.inverseAction.payload.deviceId).toBe(DEVICE_A);
+
+        const undone = await undo();
+        flushAutomergeStorageWrites();
+
+        expect(undone.headConsumed).toBe(true);
+        expect(readYeastRack(DEVICE_A).processors).toEqual([]);
+        expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
+    });
+
     it('plays a macro holding an unnamed Yeast edit in a project with two Yeast devices', async () => {
         await seedRackBThenActivateA();
         await addArpeggiator();
@@ -869,6 +912,49 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
 
         await expectLegacyUndoRefused(legacyEntryId);
         expect(rateOnB()).toBe(EDITED_RATE);
+    });
+
+    it("steps over a refused legacy undo onto the stamped edit beneath it while a deleted device's rack is still stored", async () => {
+        setActiveYeastDevice(DEVICE_A);
+        await addArpeggiator();
+        setActiveYeastDevice(DEVICE_B);
+        await addArpeggiator();
+        await executeAppAction(setParamOnB('rate_denom', EDITED_RATE));
+        await executeAppAction(setParamOnB('gate', 0.3));
+        flushAutomergeStorageWrites();
+        const past = undoHistoryStore.value?.past ?? [];
+        const stamped = past.at(-2);
+        const legacy = past.at(-1);
+        if (stamped?.kind !== 'action' || legacy?.kind !== 'action') {
+            throw new Error('Expected two action entries on top of the undo stack');
+        }
+        const legacyGate = (value: number, expectedValue: number): AppAction => ({
+            type: 'setYeastProcessorParam',
+            payload: { processorId: PROCESSOR_ID, paramId: 'gate', value, expectedValue },
+        });
+        // Only the stamped edit and a legacy edit naming no device remain, the legacy one on top.
+        undoHistoryStore.set({
+            past: [stamped, { ...legacy, inverseAction: legacyGate(0, 0.3), redoAction: legacyGate(0.3, 0) }],
+            future: [],
+        });
+        // Rack A shares the processor id and stays stored after its device is deleted.
+        deleteYeastDeviceOnTrack(TRACK_A);
+        const label = (entry: typeof stamped): string => entry.groupLabel || entry.label || entry.action.type;
+        vi.mocked(notifyUser).mockClear();
+
+        const result = await undo();
+        flushAutomergeStorageWrites();
+
+        expect(result.headConsumed).toBe(false);
+        expect(undoHistoryStore.value?.past.map((entry) => entry.id)).toEqual([legacy.id]);
+        expect(undoHistoryStore.value?.future.map((entry) => entry.id)).toEqual([stamped.id]);
+        expect(rateOnB()).toBe(INITIAL_RATE);
+        expect(readYeastRack(DEVICE_B).processors[0]?.params?.gate).toBe(0.3);
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('Cannot undo'), 'warning');
+        expect(notifyUser).toHaveBeenCalledWith(
+            `Skipped "${label(legacy)}": project state has changed; undid "${label(stamped)}"`,
+            'warning'
+        );
     });
 
     it('replays a legacy param edit naming no device in a project with one Yeast device', async () => {
