@@ -1,6 +1,6 @@
 import {
+    getExecutableAppActionGroundingCatalog,
     getExecutableAppActionGroundingRules,
-    type getExecutableAppActionGroundingCatalog,
 } from '#/modules/Command/useCases';
 
 import { type ProjectContext } from '../../../models/ProjectContext';
@@ -37,6 +37,23 @@ type ClaimScope = {
 const FIGURE_FORMS: Readonly<Record<FigureBinding['form'], RegExp>> = {
     meter: /^\d{1,2}\s*[/⁄]\s*\d{1,2}$/u,
 };
+
+/** The value kinds whose argument is a name or label the request writes, which a quoted string may be. */
+const NAME_VALUE_KINDS: ReadonlySet<string> = new Set([
+    'text-after-connector',
+    'text-after-keyword-if-present',
+    'string-literal',
+    'marker-name',
+    'section-name',
+    'section-new-name',
+]);
+
+/** Whether an action takes a name or label argument, read from its descriptor's value rules. */
+function takesNameOrLabel(actionName: string): boolean {
+    return (getExecutableAppActionGroundingRules(actionName)?.valueRules ?? []).some((rule) =>
+        NAME_VALUE_KINDS.has(rule.kind)
+    );
+}
 
 function describePhrase(phrase: RequestTimePhrase): string {
     return `"${phrase.text}", ${TIME_PHRASE_LABELS[phrase.kind]}`;
@@ -122,6 +139,35 @@ function isForCommandWithoutTime(claim: TimePhraseClaim, { plannedActionNames }:
         plannedActionNames.includes(action) &&
         getExecutableAppActionGroundingRules(action)?.timePhrases === undefined
     );
+}
+
+/**
+ * The claims with each owner whose action no call carries re-read under the whole catalog, so a level clause that
+ * names its track ("set the Drums to -6 dB") belongs to the level call the batch carries. The reading the guard is
+ * handed withholds the referenced level phrases, which resolve such a clause to another action (or none) and would
+ * refuse the meter call for a command "no call carries"; the level call's own grounding decides whether that
+ * phrase stands, so the clause is answered for here by the call that carries its referenced action.
+ */
+function withReferencedLevelOwners(
+    claims: readonly TimePhraseClaim[],
+    referencedClaims: readonly TimePhraseClaim[],
+    plannedActionNames: readonly string[]
+): TimePhraseClaim[] {
+    return claims.map((claim, index) => {
+        const action = claim.owner?.actionType;
+        const referencedAction = referencedClaims[index]?.owner?.actionType;
+        const isUncalledAction = action !== undefined && action !== null && !plannedActionNames.includes(action);
+        if (
+            claim.owner === null ||
+            !isUncalledAction ||
+            referencedAction === undefined ||
+            referencedAction === null ||
+            !plannedActionNames.includes(referencedAction)
+        ) {
+            return claim;
+        }
+        return { ...claim, owner: { ...claim.owner, actionType: referencedAction } };
+    });
 }
 
 /** The refusal of a claim no call answers for: one no command owns, or one whose command no call carries. */
@@ -273,11 +319,17 @@ export function refuseUnconsumedTimePhrases({
     if (bindings === undefined) {
         return null;
     }
-    const { masked, phrases, figures } = readRequestTimePhrases(prompt, context);
+    const { masked, phrases, figures } = readRequestTimePhrases(prompt, context, {
+        quotedTimeAfterNameIntroducers: !plannedActionNames.some(takesNameOrLabel),
+    });
     if (phrases.length === 0 && figures.length === 0) {
         return null;
     }
-    const { claims, commandedActions } = attributeTimePhrases(prompt, masked, [...phrases, ...figures], catalog);
+    const stated = [...phrases, ...figures];
+    const read = attributeTimePhrases(prompt, masked, stated, catalog);
+    const referenced = attributeTimePhrases(prompt, masked, stated, getExecutableAppActionGroundingCatalog());
+    const claims = withReferencedLevelOwners(read.claims, referenced.claims, plannedActionNames);
+    const { commandedActions } = read;
     const scope = { actionName, commandedActions, plannedActionNames, prompt };
     const phraseClaims = claims.filter((claim) => claim.phrase.kind !== 'unread-figure');
     const figureClaims = claims.filter((claim) => claim.phrase.kind === 'unread-figure');

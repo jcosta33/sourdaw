@@ -4,16 +4,19 @@ import { type TimePhraseSpan } from './requestTimePhrase';
 const REPETITION_NUMBER_WORDS =
     'one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|dozen';
 
-/** The quantities that count "times" besides a figure or number word: "a few times", "several times". */
-const REPETITION_QUANTITIES = String.raw`a\s+few|a\s+couple\s+of|several|multiple|many`;
+/**
+ * The quantities that count "times" besides a figure or number word: "a few times", "a couple times", "a handful
+ * of times", "several times".
+ */
+const REPETITION_QUANTITIES = String.raw`a\s+few|a\s+couple(?:\s+of)?|a\s+handful\s+of|several|multiple|many`;
 
 /**
  * A repetition, each a whole phrase of whole words: "once", "twice", "thrice", "repeatedly", a quantity, figure or
- * number word before "times" ("3 times", "four times", "a few times"), and a figure written against "x" ("2x", "x2").
- * A digit inside a longer word ("4x4") is no repetition.
+ * number word, "more" allowed after it, before "times" ("3 times", "four times", "a few times", "3 more times"),
+ * and a figure written against "x" ("2x", "x2"). A digit inside a longer word ("4x4") is no repetition.
  */
 const REPETITION_PHRASE = new RegExp(
-    String.raw`(?<![\p{L}\p{N}])(?:once|twice|thrice|repeatedly|(?:${REPETITION_QUANTITIES}|\p{Nd}+(?:[.,]\p{Nd}+)?|${REPETITION_NUMBER_WORDS})\s+times|\p{Nd}+x|x\p{Nd}+)(?![\p{L}\p{N}])`,
+    String.raw`(?<![\p{L}\p{N}])(?:once|twice|thrice|repeatedly|(?:${REPETITION_QUANTITIES}|\p{Nd}+(?:[.,]\p{Nd}+)?|${REPETITION_NUMBER_WORDS})(?:\s+more)?\s+times|\p{Nd}+x|x\p{Nd}+)(?![\p{L}\p{N}])`,
     'giu'
 );
 

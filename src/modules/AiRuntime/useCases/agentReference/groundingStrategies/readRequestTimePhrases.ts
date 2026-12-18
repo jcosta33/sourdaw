@@ -34,6 +34,15 @@ export type RequestTimePhraseReading = {
     figures: readonly RequestTimePhrase[];
 };
 
+/** How the request is read beyond the project: what the called commands take. */
+export type RequestTimePhraseOptions = {
+    /**
+     * Whether a quoted label after "to", "on" or "in" whose whole content is a time phrase is a stated time, which
+     * holds only while no called command takes a name or label argument.
+     */
+    quotedTimeAfterNameIntroducers?: boolean;
+};
+
 function readPlaceNames({ sections = [], markers = [] }: ProjectContext): string[] {
     return [...sections.map((section) => section.name), ...markers.map((marker) => marker.name)].map((name) =>
         name.normalize('NFKC')
@@ -140,7 +149,11 @@ function quoteRequest(prompt: string, compatibility: CompatibilityForm, read: Ti
  * section or marker is read by its name, with the ordinal before it, and then blanked, so "Bar 9 Drop" states no
  * bar and "the second Chorus" is one place.
  */
-export function readRequestTimePhrases(prompt: string, context: ProjectContext): RequestTimePhraseReading {
+export function readRequestTimePhrases(
+    prompt: string,
+    context: ProjectContext,
+    { quotedTimeAfterNameIntroducers = false }: RequestTimePhraseOptions = {}
+): RequestTimePhraseReading {
     const objectNamesMasked = maskObjectNames(prompt, context, []);
     const masked = maskQuotedLabels(objectNamesMasked);
     const compatibility = readCompatibilityForm(prompt);
@@ -163,7 +176,11 @@ export function readRequestTimePhrases(prompt: string, context: ProjectContext):
     );
     const phrases = [
         ...joinBarsBeforeSections(placeless, spans).map((span) => quoteRequest(prompt, compatibility, span)),
-        ...readQuotedTimePhrases(prompt, objectNamesMasked),
+        ...readQuotedTimePhrases(prompt, objectNamesMasked, {
+            placeMasked: maskObjectNames(prompt, withoutPlaces(context), []),
+            placeNames: readPlaceNames(context),
+            afterNameIntroducers: quotedTimeAfterNameIntroducers,
+        }),
     ].toSorted((left, right) => left.start - right.start);
     const figures = readUnreadFigures(blankRanges(placeless, spans)).map((span) =>
         quoteRequest(prompt, compatibility, span)

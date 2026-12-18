@@ -571,7 +571,10 @@ describe('a figure after on or in beside another command', () => {
     it.each([
         [`${REMOVE} and mute track 3`, MUTE_DRUMS],
         [`${REMOVE} and set the Drums to -6 dB`, SET_DRUMS_GAIN],
-        [`${REMOVE} and rename Keys to Take 5`, { name: 'renameTrack', arguments: { trackId: 'track-keys', name: 'Take 5' } }],
+        [
+            `${REMOVE} and rename Keys to Take 5`,
+            { name: 'renameTrack', arguments: { trackId: 'track-keys', name: 'Take 5' } },
+        ],
     ])('does not refuse the removal in "%s"', (prompt, call) => {
         const result = ground([{ name: REMOVAL, arguments: REMOVAL_AT_BAR_NINE }, call], prompt);
 
@@ -623,16 +626,16 @@ describe('a quoted time after to, on or in', () => {
         refusesRemovalQuoting(`${REMOVE} and mute the Drums to "bar 13"`, MUTE_DRUMS, '"bar 13"', 'a quoted time');
     });
 
-    it('leaves it to a called command that takes a name', () => {
+    // A section rename cannot stand here for an unrelated reason: "the section" reads as a stated stretch of the
+    // song, which the guard refuses in a clause of a command that declares no time. A track rename is the nearest
+    // name-taking command that grounds.
+    it.each(['bar 13', 'bar 9', '2 bars'])('leaves "%s" to a called command that takes a name', (name) => {
         const result = ground(
             [
                 { name: REMOVAL, arguments: REMOVAL_AT_BAR_NINE },
-                {
-                    name: 'renameSection',
-                    arguments: { startBeat: 0, endBeat: 32, name: 'Chorus', newName: 'bar 13' },
-                },
+                { name: 'renameTrack', arguments: { trackId: 'track-keys', name } },
             ],
-            `${REMOVE} and rename the section Chorus to "bar 13"`
+            `${REMOVE} and rename Keys to "${name}"`
         );
 
         expect(result.rejections).toEqual([]);

@@ -29,8 +29,9 @@ function isBare(textAfter: string): boolean {
 }
 
 /**
- * Whether an unread figure stands in a time position and is bare: right after a time preposition ("at 13",
- * "from the third"), or a clock or position shape ("1:30", "1.3.2"), with no value unit or object noun after it.
+ * Whether an unread figure stands in a time position and is bare: right after a time preposition, "on" or "in", a
+ * hedge, "the" and a number sign allowed between ("at 13", "at about 13", "at #13", "from the third", "on the
+ * 13th"), or a clock or position shape ("1:30", "1.3.2"), with no value unit or object noun after it.
  * A command that declares no time phrases never reads such a figure, so it is the request's time, not that
  * command's value.
  */

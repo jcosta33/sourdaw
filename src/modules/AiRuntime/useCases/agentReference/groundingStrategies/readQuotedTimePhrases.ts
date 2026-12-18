@@ -4,10 +4,25 @@ import { findQuotedLabelSpans } from './findQuotedLabelSpans';
 import { isBlankedQuotedLabel } from './isBlankedQuotedLabel';
 import { isRepetitionPhrase } from './isRepetitionPhrase';
 import { readFigureTimePhrases } from './readFigureTimePhrases';
+import { readPlaceTimePhrases } from './readPlaceTimePhrases';
 import { readUnreadFigures } from './readUnreadFigures';
 import { readWordedTimePhrases } from './readWordedTimePhrases';
 import { type RequestTimePhrase } from './requestTimePhrase';
-import { ENDS_AFTER_TIME_PREPOSITION_AND_PUNCTUATION } from './timePositionPrepositions';
+import {
+    ENDS_AFTER_NAME_INTRODUCER_AND_PUNCTUATION,
+    ENDS_AFTER_TIME_PREPOSITION_AND_PUNCTUATION,
+} from './timePositionPrepositions';
+
+/**
+ * What the quoted-time reader needs besides the request: the project's section and marker names and the request
+ * with object names masked but its places left to read, which a quoted place is read from, and whether a quoted
+ * label after "to", "on" or "in" may be a time because no called command takes a name or label.
+ */
+export type QuotedTimeReading = {
+    placeMasked: string;
+    placeNames: readonly string[];
+    afterNameIntroducers: boolean;
+};
 
 /** Whether a quoted label's content states a time or a figure, read alone as the request's text is. */
 function statesTimeOrFigure(content: string): boolean {
@@ -17,16 +32,53 @@ function statesTimeOrFigure(content: string): boolean {
 }
 
 /**
- * Whether a quoted label is a stated time: its whole content is a repetition ("twice"), wherever it stands, or it
- * stands after a time preposition and its content states a time or a figure. Only a determiner or punctuation may
- * stand between the preposition and the opening quote (`at the "bar 9"`, `at - "bar 9"`, `at ("bar 9")`).
+ * Whether a quoted label's content names a place on the timeline with no figure: a section or marker the project
+ * names ("the Chorus"), or a position anchor ("the end", "the playhead"), which the anchor lexicon reads with the
+ * word that makes it a time, so the content is read as if the time preposition led it.
  */
-function isQuotedTime(objectMasked: string, span: { start: number; end: number }): boolean {
-    const content = objectMasked.slice(span.start + 1, span.end - 1);
+function statesPlace(content: string, placeMasked: string, placeNames: readonly string[]): boolean {
+    const text = content.normalize('NFKC');
     return (
-        isRepetitionPhrase(content) ||
-        (ENDS_AFTER_TIME_PREPOSITION_AND_PUNCTUATION.test(objectMasked.slice(0, span.start)) &&
-            statesTimeOrFigure(content))
+        readPlaceTimePhrases(placeMasked.normalize('NFKC'), text, placeNames).length > 0 ||
+        readWordedTimePhrases(`at ${text}`).length > 0
+    );
+}
+
+/** Whether a quoted label's whole content is a time phrase, with nothing of a name left over. */
+function isWhollyTime(content: string): boolean {
+    const text = content.normalize('NFKC');
+    const phrases = [...readFigureTimePhrases(text), ...readWordedTimePhrases(text)];
+    const spans = [...phrases, ...readUnreadFigures(blankRanges(text, phrases))];
+    return spans.length > 0 && !/[\p{L}\p{N}]/u.test(blankRanges(text, spans, ' '));
+}
+
+/**
+ * Whether a quoted label is a stated time: its whole content is a repetition ("twice"), wherever it stands; it
+ * stands after a time preposition and its content states a time, a figure or a place; or it stands after "to",
+ * "on" or "in", no called command takes a name or label, and its whole content is a time phrase. Only a
+ * determiner, a hedge or punctuation may stand between the preposition and the opening quote (`at the "bar 9"`,
+ * `at - "bar 9"`, `at about "bar 9"`).
+ */
+function isQuotedTime(
+    prompt: string,
+    objectMasked: string,
+    span: { start: number; end: number },
+    reading: QuotedTimeReading
+): boolean {
+    const content = objectMasked.slice(span.start + 1, span.end - 1);
+    const before = objectMasked.slice(0, span.start);
+    if (isRepetitionPhrase(content)) {
+        return true;
+    }
+    if (ENDS_AFTER_TIME_PREPOSITION_AND_PUNCTUATION.test(before)) {
+        const placeContent = reading.placeMasked.slice(span.start + 1, span.end - 1);
+        return (
+            statesTimeOrFigure(content) ||
+            statesPlace(prompt.slice(span.start + 1, span.end - 1), placeContent, reading.placeNames)
+        );
+    }
+    return (
+        reading.afterNameIntroducers && ENDS_AFTER_NAME_INTRODUCER_AND_PUNCTUATION.test(before) && isWhollyTime(content)
     );
 }
 
@@ -35,9 +87,15 @@ function isQuotedTime(objectMasked: string, span: { start: number; end: number }
  * request wrote it, quotation marks included. Any other quoted label stays masked, so a quoted string a command
  * takes as its own name or label stays that command's.
  */
-export function readQuotedTimePhrases(prompt: string, objectMasked: string): RequestTimePhrase[] {
+export function readQuotedTimePhrases(
+    prompt: string,
+    objectMasked: string,
+    reading: QuotedTimeReading
+): RequestTimePhrase[] {
     const timeLabels = findQuotedLabelSpans(objectMasked).filter(
-        (span) => isBlankedQuotedLabel(objectMasked.slice(span.start, span.end)) && isQuotedTime(objectMasked, span)
+        (span) =>
+            isBlankedQuotedLabel(objectMasked.slice(span.start, span.end)) &&
+            isQuotedTime(prompt, objectMasked, span, reading)
     );
     return timeLabels.map((span): RequestTimePhrase => ({
         kind: 'quoted-time',
