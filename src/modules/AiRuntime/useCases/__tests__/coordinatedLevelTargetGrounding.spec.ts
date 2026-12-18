@@ -416,15 +416,30 @@ describe('one level change stated for a coordinated list of named tracks', () =>
         }
     );
 
-    it.each([
-        'set the volume to 75% on Vocals, Drums 60%',
-        'set Vocals volume to 75%, Drums 60%',
-        'set the volume to 75% on Vocals, 60% on Drums',
-    ])('grounds no Drums call carrying the figure "%s" gives Vocals', (prompt) => {
-        const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.75 })], prompt);
+    it('grounds Vocals and refuses a Drums call carrying the Vocals figure for "60% on Drums"', () => {
+        const result = bridge(
+            [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.75 })],
+            'set the volume to 75% on Vocals, 60% on Drums'
+        );
 
-        expect(result.actions).not.toContainEqual(gainAction(drums.id, { gain: 0.75 }));
+        expect(result.actions).toEqual([gainAction(vocals.id, { gain: 0.75 })]);
+        expect(result.rejections).toEqual([
+            { index: 1, name: 'setTrackGain', reason: 'Provider value gain does not match the user request' },
+        ]);
     });
+
+    it.each(['set the volume to 75% on Vocals, Drums 60%', 'set Vocals volume to 75%, Drums 60%'])(
+        'grounds neither call of "%s", which gives Drums no "to" or "at"',
+        (prompt) => {
+            const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.75 })], prompt);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([
+                { index: 0, name: 'setTrackGain', reason: 'Provider action is not grounded in the user request' },
+                { index: 1, name: 'setTrackGain', reason: 'Provider action is not grounded in the user request' },
+            ]);
+        }
+    );
 
     describe('a level stated for each of two tracks in its own clause', () => {
         const gainMismatch = (index: number) => ({
@@ -795,9 +810,10 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 ]);
             });
 
-            // Each word of the direction vocabulary makes the head's figure a distance or a direction, never a
-            // level another track can share. The faders sit where both calls move the way the head states,
-            // so only the head reader refuses the continuation.
+            // A direction word in the head makes its figure a distance or a direction, never a level another
+            // track can share. The faders sit where both calls move the way the head states. Only "down",
+            // "less", "more", "up" and "raise" fail when their own word list is removed from the reader;
+            // "lower" and "turn down" also sit in another list, so removing one list alone leaves them refused.
             it.each([
                 ['lower the volume to 75% on Vocals, 60% on Drums', 0.8],
                 ['turn down the volume to 75% on Vocals, 60% on Drums', 0.8],
@@ -843,6 +859,55 @@ describe('one level change stated for a coordinated list of named tracks', () =>
 
                 expect(result.actions).toEqual([]);
                 expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+            });
+
+            // Each of these fails one test of the head reader: a head with two figures, a figure that follows
+            // no "to", "at" or level noun, and a continuation with a word before its figure.
+            it.each([
+                'set Vocals volume to 50% 75%, Drums to 60%',
+                'set the volume to 50% to 75% on Vocals, 60% on Drums',
+                'set Vocals volume roughly 75%, Drums to 60%',
+                'set the volume to 75% on Vocals, also 60% on Drums',
+            ])('refuses a continuation after "%s"', (prompt) => {
+                const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })], prompt);
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+            });
+
+            // A head whose "on" names a group levels no track, so "60% on Drums" continues nothing.
+            it('refuses a Drums level after the head "set the volume to 75% on Strings" that names a group', () => {
+                const result = bridge(
+                    [gainCall(drums.id, { gain: 0.6 })],
+                    'set the volume to 75% on Strings, 60% on Drums',
+                    projectWithStringsGroup
+                );
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([
+                    { index: 0, name: 'setTrackGain', reason: 'Target trackId is not grounded in the user request' },
+                ]);
+            });
+
+            it.each([
+                'set Vocals volume to 75% and Drums to 60%, Bass to 50%',
+                'set the volume to 75% on Vocals and 60% on Drums, 50% on Bass',
+            ])('grounds three tracks each its own figure after the head "%s"', (prompt) => {
+                const result = bridge(
+                    [
+                        gainCall(vocals.id, { gain: 0.75 }),
+                        gainCall(drums.id, { gain: 0.6 }),
+                        gainCall(bass.id, { gain: 0.5 }),
+                    ],
+                    prompt
+                );
+
+                expect(result.rejections).toEqual([]);
+                expect(result.actions).toEqual([
+                    gainAction(vocals.id, { gain: 0.75 }),
+                    gainAction(drums.id, { gain: 0.6 }),
+                    gainAction(bass.id, { gain: 0.5 }),
+                ]);
             });
 
             // A track-first head ends at its figure: a word after it ("of Drums", "like Drums") makes the figure
