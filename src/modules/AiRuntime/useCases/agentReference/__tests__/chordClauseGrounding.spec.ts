@@ -1780,10 +1780,7 @@ describe('round 12: a repeated root or quality, a loose position word and a corr
 
     it('R12-5 refuses a chord when a marker is named by a bare chord shorthand', () => {
         const result = ground(
-            [
-                call({ beat: 0, root: 0, quality: 'major' }),
-                { name: 'addMarker', arguments: { beat: 8, name: 'Am7' } },
-            ],
+            [call({ beat: 0, root: 0, quality: 'major' }), { name: 'addMarker', arguments: { beat: 8, name: 'Am7' } }],
             'Add a C major chord at beat 0 and add marker Am7 at bar 3'
         );
 
