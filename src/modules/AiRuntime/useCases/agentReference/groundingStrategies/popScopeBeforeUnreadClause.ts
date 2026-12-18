@@ -36,24 +36,6 @@ function statesOwnerlessOrTrackFigure(clause: PromptClause, tracks: readonly { i
 }
 
 /**
- * Whether the clause is a track named whole and nothing else but separators and the joining words "the", "a",
- * "an", "to", "at", "on" and "and" ("Drums", "Drums to,"): a separator cut its figure off, so the figure
- * follows in a clause of its own. A track beside any other word ("don't touch Keys", "Vocals too") is a
- * protection or another statement, not a level cut in two.
- */
-function isBareTrackClause(clause: PromptClause, tracks: readonly { id: string; name: string }[]): boolean {
-    const spans = getNamedReferenceSpans(clause.text, tracks).toSorted((left, right) => right.start - left.start);
-    if (spans.length === 0) {
-        return false;
-    }
-    const withoutTracks = spans.reduce(
-        (text, span) => `${text.slice(0, span.start)} ${text.slice(span.end)}`,
-        clause.text
-    );
-    return withoutTracks.replaceAll(/\b(?:the|a|an|to|at|on|and)\b/giu, '').replaceAll(/[\s\p{P}]/gu, '') === '';
-}
-
-/**
  * Whether the clause names a track whole and states a figure, in any unit. A device or other object it
  * names ("Reverb to 30%") is no track, so its figure states no track's level.
  */
@@ -64,8 +46,8 @@ function namesTrackBesideFigure(clause: PromptClause, tracks: readonly { id: str
 /**
  * Whether the unread clause withdraws a percent head that took in no continuation. A clause that opens
  * another action does so only by naming a track beside a figure; a clause that resolves no action does so
- * by stating a figure no other object owns or by being a bare track name, since a separator may have split
- * the two ("Drums, 60%").
+ * by stating a figure no other object owns; a separator that splits a track from its figure ("Drums, 60%")
+ * leaves that figure in a clause of its own.
  */
 function withdrawsLoneHead(input: {
     clause: PromptClause;
@@ -75,7 +57,7 @@ function withdrawsLoneHead(input: {
     if (input.opensOtherAction) {
         return namesTrackBesideFigure(input.clause, input.tracks);
     }
-    return statesOwnerlessOrTrackFigure(input.clause, input.tracks) || isBareTrackClause(input.clause, input.tracks);
+    return statesOwnerlessOrTrackFigure(input.clause, input.tracks);
 }
 
 /**
@@ -85,10 +67,10 @@ function withdrawsLoneHead(input: {
  * please", "50% on the guitars", "everything else to 50%").
  *
  * - A percent head that took in no continuation grounds alone. A clause that resolves no action withdraws it
- *   when it states a figure no other object owns (beside a track or no reference, not "Reverb to 30%") or is
- *   a bare track name, since it may state another track's level however a separator splits the two ("Drums,
- *   60%", "60%, on Drums"); a clause that opens another action withdraws it
- *   only when it names a track whole beside a figure. Courtesy and filler with neither ("thanks a lot", "if
+ *   when it states a figure no other object owns (beside a track or no reference, not "Reverb to 30%"),
+ *   since it may state another track's level however a separator splits the two ("Drums, 60%", "60%, on
+ *   Drums"); a clause that opens another action withdraws it only when it names a track whole beside a
+ *   figure. Courtesy and filler with neither ("thanks a lot", "if
  *   possible"), and an action naming no track with a figure ("and mute Drums", "set tempo to 120", "solo
  *   Bass"), leave the head.
  *
