@@ -1,0 +1,162 @@
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { analyzeSignal, type ListenReport } from './analyze';
+import { checkExpectations, type ExpectationResult } from './checkExpectations';
+import { compareSignals, type Comparison, type SignalData } from './compareSignals';
+import { parseListenArgs, UsageError, type ListenArgs } from './listenArgs';
+import { isPathInside, resolveRealPath } from './outputDirectory';
+import { analyzePeriodic, type PeriodicResult } from './periodic';
+import { readWav } from './readWav';
+import { renderDifferencePng, renderSpectrogramPng } from './renderImages';
+import { renderMarkdown } from './renderReport';
+import { parseScenario, type Scenario } from './scenario';
+
+function repositoryRoot(): string {
+    const here = dirname(fileURLToPath(import.meta.url));
+    try {
+        return execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: here, encoding: 'utf8' }).trim();
+    } catch {
+        throw new UsageError(`Cannot resolve the repository root from ${here}; refusing to write output blind.`);
+    }
+}
+
+function assertOutsideCheckout(out: string): string {
+    const resolved = resolveRealPath(out);
+    const root = realpathSync(repositoryRoot());
+    if (isPathInside(resolved, root)) {
+        throw new UsageError(`--out ${resolved} is inside the git checkout ${root}; choose a directory outside it.`);
+    }
+    return resolved;
+}
+
+type LoadedWav = SignalData & { bytes: Uint8Array };
+
+function loadWav(path: string): LoadedWav {
+    let bytes: Uint8Array;
+    try {
+        bytes = readFileSync(path);
+    } catch (error) {
+        throw new UsageError(`Cannot read ${path}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    try {
+        return { ...readWav(bytes), bytes };
+    } catch (error) {
+        throw new UsageError(`Cannot decode ${path}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+}
+
+function loadScenario(path: string, captureId: string): Scenario {
+    let json: unknown;
+    try {
+        json = JSON.parse(readFileSync(path, 'utf8'));
+    } catch (error) {
+        throw new UsageError(`Cannot read scenario ${path}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    const parsed = parseScenario(json);
+    if (!parsed.ok) {
+        throw new UsageError(`Invalid scenario ${path}:\n${parsed.errors.map((line) => `  ${line}`).join('\n')}`);
+    }
+    const declared = parsed.scenario.steps.some((step) => step.kind === 'capture' && step.id === captureId);
+    if (!declared) {
+        throw new UsageError(`Scenario ${parsed.scenario.id} declares no capture named "${captureId}".`);
+    }
+    return parsed.scenario;
+}
+
+function alignMaxMsFor(scenario: Scenario | null, captureId: string | null): number | undefined {
+    for (const expectation of scenario?.expectations ?? []) {
+        if (expectation.kind === 'null' && expectation.capture === captureId && expectation.alignMaxMs !== undefined) {
+            return expectation.alignMaxMs;
+        }
+    }
+    return undefined;
+}
+
+function compareOrThrow(capture: SignalData, reference: SignalData, alignMaxMs: number | undefined): Comparison {
+    try {
+        return compareSignals(capture, reference, { alignMaxMs });
+    } catch (error) {
+        throw new UsageError(error instanceof Error ? error.message : String(error));
+    }
+}
+
+function periodicResults(scenario: Scenario, captureId: string, wav: SignalData): Record<string, PeriodicResult> {
+    const results: Record<string, PeriodicResult> = {};
+    for (const expectation of scenario.expectations) {
+        if (expectation.kind === 'periodic' && expectation.capture === captureId) {
+            results[expectation.id] = analyzePeriodic(wav.channels, wav.length, wav.sampleRate, expectation);
+        }
+    }
+    return results;
+}
+
+function writeOutputs(
+    out: string,
+    report: ListenReport,
+    results: ExpectationResult[],
+    images: Map<string, Uint8Array>
+) {
+    mkdirSync(out, { recursive: true });
+    writeFileSync(join(out, 'report.json'), `${JSON.stringify({ ...report, expectations: results }, null, 2)}\n`);
+    writeFileSync(join(out, 'report.md'), renderMarkdown(report, results));
+    for (const [name, png] of images) {
+        writeFileSync(join(out, name), png);
+    }
+}
+
+function evaluate(
+    args: ListenArgs,
+    scenario: Scenario | null,
+    report: ListenReport,
+    wav: SignalData
+): ExpectationResult[] {
+    if (scenario === null || args.capture === null) {
+        return [];
+    }
+    return checkExpectations(scenario, args.capture, report, {
+        referenceCaptureId: args.referenceCapture ?? undefined,
+        periodic: periodicResults(scenario, args.capture, wav),
+    });
+}
+
+function execute(args: ListenArgs): number {
+    const out = assertOutsideCheckout(args.out);
+    const capture = loadWav(args.input);
+    const scenario = args.scenario === null || args.capture === null ? null : loadScenario(args.scenario, args.capture);
+    const report = analyzeSignal({
+        channels: capture.channels,
+        length: capture.length,
+        sampleRate: capture.sampleRate,
+        inputPath: args.input,
+        inputSha256: createHash('sha256').update(capture.bytes).digest('hex'),
+        title: args.title,
+    });
+    const images = new Map([['spectrogram.png', renderSpectrogramPng(capture)]]);
+    if (args.reference !== null) {
+        const reference = loadWav(args.reference);
+        const comparison = compareOrThrow(capture, reference, alignMaxMsFor(scenario, args.capture));
+        report.comparison = { ...comparison, referencePath: args.reference };
+        images.set('difference-spectrogram.png', renderDifferencePng(capture, reference, comparison));
+    }
+    const results = evaluate(args, scenario, report, capture);
+    writeOutputs(out, report, results, images);
+    for (const result of results) {
+        console.log(`${result.passed ? 'PASS' : 'FAIL'} ${result.message}`);
+    }
+    console.log(`Wrote report.json, report.md and ${images.size} image(s) to ${out}`);
+    return results.every((result) => result.passed) ? 0 : 1;
+}
+
+/** Runs the CLI; 0 success, 1 failed expectations, 2 usage or input error. */
+export function runListen(argv: readonly string[]): number {
+    try {
+        return execute(parseListenArgs(argv));
+    } catch (error) {
+        console.error(error instanceof Error ? error.message : String(error));
+        return 2;
+    }
+}

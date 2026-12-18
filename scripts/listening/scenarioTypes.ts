@@ -1,0 +1,87 @@
+/**
+ * Listening scenario format, schema `sourdaw.listening-scenario/v1`.
+ *
+ * Additive growth keeps the same schema version: new step kinds (UI actions
+ * during playback, save and reopen), new capture kinds (recordLoopback), new
+ * fixture kinds and per-capture engine settings extend the unions below. A
+ * change that alters or removes the meaning of an existing field bumps the
+ * schema string instead.
+ */
+
+export const SCENARIO_SCHEMA = 'sourdaw.listening-scenario/v1';
+
+export const THRESHOLD_METRICS = [
+    'integratedLufs',
+    'truePeakDbtp',
+    'samplePeakDbfs',
+    'shortTermMaxLufs',
+    'dcOffsetDbfs',
+    'noiseFloorDbfs',
+    'tailSeconds',
+    'stereo.correlation',
+    'stereo.minWindowCorrelation',
+    'onsets.count',
+    'silenceGaps.count',
+    'clicks.count',
+    'discontinuities.count',
+    'clipping.count',
+    'durationSeconds',
+] as const;
+export type ThresholdMetric = (typeof THRESHOLD_METRICS)[number];
+
+export const ABSENT_EVENTS = ['clicks', 'discontinuities', 'silenceGaps', 'clipping'] as const;
+export type AbsentEvent = (typeof ABSENT_EVENTS)[number];
+
+export type ScenarioFixture = { kind: 'template'; template: string };
+
+// Optional fields admit `undefined` so parsers can pass an absent value straight through.
+export type ScenarioEngine = { sampleRate?: number | undefined; bufferFrames?: number | undefined };
+
+export type CaptureSpec =
+    { kind: 'export'; range: 'song' | 'loop' } | { kind: 'loopback'; seconds: number; fromBar?: number | undefined };
+
+export type ScenarioStep =
+    | { kind: 'setLoop'; startBar: number; endBar: number }
+    | { kind: 'loopOff' }
+    | { kind: 'seek'; bar: number }
+    | { kind: 'play' }
+    | { kind: 'stop' }
+    | { kind: 'wait'; seconds: number }
+    | { kind: 'capture'; id: string; capture: CaptureSpec };
+
+type ExpectationBase = { id: string; capture: string };
+
+export type ScenarioExpectation =
+    | (ExpectationBase & {
+          kind: 'threshold';
+          metric: ThresholdMetric;
+          min?: number | undefined;
+          max?: number | undefined;
+      })
+    | (ExpectationBase & { kind: 'absent'; event: AbsentEvent; withinSeconds?: [number, number] | undefined })
+    | (ExpectationBase & {
+          kind: 'null';
+          reference: string;
+          maxResidualDb: number;
+          gainMatched?: boolean | undefined;
+          alignMaxMs?: number | undefined;
+      })
+    | (ExpectationBase & {
+          kind: 'periodic';
+          periodBeats: number;
+          bpm: number;
+          maxResidualDb: number;
+          skipSeconds?: number | undefined;
+      });
+
+export type Scenario = {
+    schema: typeof SCENARIO_SCHEMA;
+    id: string;
+    description: string;
+    fixture: ScenarioFixture;
+    engine?: ScenarioEngine | undefined;
+    steps: ScenarioStep[];
+    expectations: ScenarioExpectation[];
+};
+
+export type ParseScenarioResult = { ok: true; scenario: Scenario } | { ok: false; errors: string[] };

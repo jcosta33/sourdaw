@@ -1,0 +1,134 @@
+import { alignSignals, DEFAULT_ALIGN_MAX_MS } from './alignSignals';
+import { amplitudeToDb, mixToMono, type Channels } from './dsp';
+
+const WINDOW_SECONDS = 0.1;
+/** Windows where the reference is quieter than this say nothing about the residual. */
+const QUIET_REFERENCE_DBFS = -70;
+
+export type SignalData = { sampleRate: number; channels: Channels; length: number };
+
+export type ResidualWindow = { startSeconds: number; residualDb: number; quiet: boolean };
+
+export type Comparison = {
+    lagSamples: number;
+    lagSeconds: number;
+    correlation: number;
+    /** 20 log10(rms(capture - reference) / rms(reference)), no gain matching. */
+    nullResidualDb: number;
+    gainMatchedResidualDb: number;
+    gainDb: number | null;
+    windows: ResidualWindow[];
+    worstWindow: { startSeconds: number; residualDb: number } | null;
+};
+
+export type Range = { captureStart: number; referenceStart: number; length: number };
+
+/** Capture and reference sample ranges that overlap once `lag` is applied. */
+export function overlapRange(captureLength: number, referenceLength: number, lag: number): Range {
+    const captureStart = Math.max(0, lag);
+    const captureEnd = Math.min(captureLength, referenceLength + lag);
+    return { captureStart, referenceStart: captureStart - lag, length: Math.max(0, captureEnd - captureStart) };
+}
+
+type Sums = { reference: number; difference: number; cross: number };
+
+/** Sums over `[offset, offset + count)` of the overlap, across all channels. */
+function accumulate(capture: Channels, reference: Channels, range: Range, offset: number, count: number): Sums {
+    const sums: Sums = { reference: 0, difference: 0, cross: 0 };
+    for (const [channel, captureData] of capture.entries()) {
+        const referenceData = reference[channel]!;
+        for (let index = 0; index < count; index++) {
+            const c = captureData[range.captureStart + offset + index]!;
+            const r = referenceData[range.referenceStart + offset + index]!;
+            sums.reference += r * r;
+            sums.difference += (c - r) * (c - r);
+            sums.cross += c * r;
+        }
+    }
+    return sums;
+}
+
+function residualDb(differenceEnergy: number, referenceEnergy: number): number {
+    if (referenceEnergy <= 0) {
+        return differenceEnergy === 0 ? amplitudeToDb(0) : 0;
+    }
+    return amplitudeToDb(Math.sqrt(differenceEnergy / referenceEnergy));
+}
+
+function gainMatchedResidual(capture: Channels, reference: Channels, range: Range, gain: number): number {
+    let difference = 0;
+    let referenceEnergy = 0;
+    for (const [channel, captureData] of capture.entries()) {
+        const referenceData = reference[channel]!;
+        for (let index = 0; index < range.length; index++) {
+            const r = referenceData[range.referenceStart + index]!;
+            const error = captureData[range.captureStart + index]! - gain * r;
+            difference += error * error;
+            referenceEnergy += r * r;
+        }
+    }
+    return residualDb(difference, referenceEnergy);
+}
+
+function measureWindows(capture: Channels, reference: Channels, range: Range, sampleRate: number): ResidualWindow[] {
+    const frames = Math.round(WINDOW_SECONDS * sampleRate);
+    const windows: ResidualWindow[] = [];
+    for (let offset = 0; offset + frames <= range.length; offset += frames) {
+        const sums = accumulate(capture, reference, range, offset, frames);
+        const referenceRmsDb = amplitudeToDb(Math.sqrt(sums.reference / (frames * capture.length)));
+        windows.push({
+            startSeconds: (range.captureStart + offset) / sampleRate,
+            residualDb: residualDb(sums.difference, sums.reference),
+            quiet: referenceRmsDb < QUIET_REFERENCE_DBFS,
+        });
+    }
+    return windows;
+}
+
+function findWorst(windows: readonly ResidualWindow[]): Comparison['worstWindow'] {
+    let worst: ResidualWindow | null = null;
+    for (const window of windows) {
+        if (!window.quiet && (worst === null || window.residualDb > worst.residualDb)) {
+            worst = window;
+        }
+    }
+    return worst === null ? null : { startSeconds: worst.startSeconds, residualDb: worst.residualDb };
+}
+
+export function compareSignals(
+    capture: SignalData,
+    reference: SignalData,
+    options: { alignMaxMs?: number | undefined } = {}
+): Comparison {
+    if (capture.sampleRate !== reference.sampleRate) {
+        throw new Error(`Sample rates differ: capture ${capture.sampleRate} Hz, reference ${reference.sampleRate} Hz.`);
+    }
+    if (capture.channels.length !== reference.channels.length) {
+        throw new Error(
+            `Channel counts differ: capture ${capture.channels.length}, reference ${reference.channels.length}.`
+        );
+    }
+    const alignment = alignSignals(
+        mixToMono(capture.channels, capture.length),
+        mixToMono(reference.channels, reference.length),
+        capture.sampleRate,
+        options.alignMaxMs ?? DEFAULT_ALIGN_MAX_MS
+    );
+    const range = overlapRange(capture.length, reference.length, alignment.lagSamples);
+    if (range.length === 0) {
+        throw new Error('Capture and reference do not overlap after alignment.');
+    }
+    const total = accumulate(capture.channels, reference.channels, range, 0, range.length);
+    const gain = total.reference > 0 ? total.cross / total.reference : 0;
+    const windows = measureWindows(capture.channels, reference.channels, range, capture.sampleRate);
+    return {
+        lagSamples: alignment.lagSamples,
+        lagSeconds: alignment.lagSamples / capture.sampleRate,
+        correlation: alignment.correlation,
+        nullResidualDb: residualDb(total.difference, total.reference),
+        gainMatchedResidualDb: gainMatchedResidual(capture.channels, reference.channels, range, gain),
+        gainDb: gain > 0 ? amplitudeToDb(gain) : null,
+        windows,
+        worstWindow: findWorst(windows),
+    };
+}

@@ -1,0 +1,193 @@
+import { formatTimestamp, isRecord } from './dsp';
+
+import type { ListenReport } from './analyze';
+import type { PeriodicResult } from './periodic';
+import type { AbsentEvent, Scenario, ScenarioExpectation } from './scenarioTypes';
+
+export type ExpectationResult = {
+    id: string;
+    kind: ScenarioExpectation['kind'];
+    passed: boolean;
+    message: string;
+    timestamps: number[];
+};
+
+export type CheckExtras = {
+    /** Set when the CLI got a `--reference` capture; `null` expectations need it. */
+    referenceCaptureId?: string | undefined;
+    /** Periodic analysis per expectation id, computed by the caller from the capture samples. */
+    periodic?: Readonly<Record<string, PeriodicResult>>;
+};
+
+type Check = Pick<ExpectationResult, 'passed' | 'message' | 'timestamps'>;
+
+const EVENT_LABELS: Record<AbsentEvent, string> = {
+    clicks: 'clicks',
+    discontinuities: 'discontinuities',
+    silenceGaps: 'silence gaps',
+    clipping: 'clipping runs',
+};
+
+export function readMetric(report: ListenReport, path: string): number | null {
+    let current: unknown = report;
+    for (const key of path.split('.')) {
+        if (!isRecord(current)) {
+            return null;
+        }
+        current = current[key];
+    }
+    return typeof current === 'number' && Number.isFinite(current) ? current : null;
+}
+
+function describeTimes(times: readonly number[]): string {
+    return times.map(formatTimestamp).join(', ');
+}
+
+function checkThreshold(expectation: Extract<ScenarioExpectation, { kind: 'threshold' }>, report: ListenReport): Check {
+    const observed = readMetric(report, expectation.metric);
+    const label = `${expectation.id}: ${expectation.metric}`;
+    if (observed === null) {
+        return { passed: false, message: `${label} is not available for this capture`, timestamps: [] };
+    }
+    const { min, max } = expectation;
+    if (min !== undefined && observed < min) {
+        return {
+            passed: false,
+            message: `${label} = ${observed.toFixed(3)} is below the minimum ${min}`,
+            timestamps: [],
+        };
+    }
+    if (max !== undefined && observed > max) {
+        return {
+            passed: false,
+            message: `${label} = ${observed.toFixed(3)} is above the maximum ${max}`,
+            timestamps: [],
+        };
+    }
+    return { passed: true, message: `${label} = ${observed.toFixed(3)} is within bounds`, timestamps: [] };
+}
+
+function eventTimes(report: ListenReport, event: AbsentEvent): number[] {
+    if (event === 'clicks') {
+        return report.clicks.events.map((entry) => entry.timeSeconds);
+    }
+    if (event === 'discontinuities') {
+        return report.discontinuities.events.map((entry) => entry.timeSeconds);
+    }
+    if (event === 'silenceGaps') {
+        return report.silenceGaps.events.map((entry) => entry.startSeconds);
+    }
+    return report.clipping.events.map((entry) => entry.timeSeconds);
+}
+
+/** Only the listed events (capped per report) can be placed in time, so a range check uses those. */
+function checkAbsent(expectation: Extract<ScenarioExpectation, { kind: 'absent' }>, report: ListenReport): Check {
+    const range = expectation.withinSeconds;
+    const times = eventTimes(report, expectation.event).filter(
+        (time) => range === undefined || (time >= range[0] && time <= range[1])
+    );
+    const label = EVENT_LABELS[expectation.event];
+    const scope = range === undefined ? '' : ` within ${formatTimestamp(range[0])}-${formatTimestamp(range[1])}`;
+    if (times.length === 0) {
+        return { passed: true, message: `${expectation.id}: no ${label}${scope}`, timestamps: [] };
+    }
+    return {
+        passed: false,
+        message: `${expectation.id}: ${times.length} ${label}${scope} at ${describeTimes(times)}`,
+        timestamps: times,
+    };
+}
+
+function checkNull(
+    expectation: Extract<ScenarioExpectation, { kind: 'null' }>,
+    report: ListenReport,
+    extras: CheckExtras
+): Check {
+    const comparison = report.comparison;
+    if (comparison === null) {
+        return {
+            passed: false,
+            message: `${expectation.id}: no reference supplied (pass --reference with the "${expectation.reference}" capture)`,
+            timestamps: [],
+        };
+    }
+    if (extras.referenceCaptureId !== undefined && extras.referenceCaptureId !== expectation.reference) {
+        return {
+            passed: false,
+            message: `${expectation.id}: reference is capture "${extras.referenceCaptureId}", expected "${expectation.reference}"`,
+            timestamps: [],
+        };
+    }
+    const gainMatched = expectation.gainMatched === true;
+    const observed = gainMatched ? comparison.gainMatchedResidualDb : comparison.nullResidualDb;
+    const kind = gainMatched ? 'gain-matched residual' : 'null residual';
+    if (observed > expectation.maxResidualDb) {
+        const worst = comparison.worstWindow;
+        const where = worst === null ? '' : `; worst window at ${formatTimestamp(worst.startSeconds)}`;
+        return {
+            passed: false,
+            message: `${expectation.id}: ${kind} ${observed.toFixed(2)} dB exceeds ${expectation.maxResidualDb} dB${where}`,
+            timestamps: worst === null ? [] : [worst.startSeconds],
+        };
+    }
+    return {
+        passed: true,
+        message: `${expectation.id}: ${kind} ${observed.toFixed(2)} dB is within ${expectation.maxResidualDb} dB`,
+        timestamps: [],
+    };
+}
+
+function checkPeriodic(expectation: Extract<ScenarioExpectation, { kind: 'periodic' }>, extras: CheckExtras): Check {
+    const result = extras.periodic?.[expectation.id];
+    if (result === undefined) {
+        return { passed: false, message: `${expectation.id}: periodic analysis was not run`, timestamps: [] };
+    }
+    if (result.iterations.length === 0) {
+        return { passed: false, message: `${expectation.id}: capture is shorter than two periods`, timestamps: [] };
+    }
+    const failing = result.iterations.filter((entry) => entry.residualDb > expectation.maxResidualDb);
+    if (failing.length === 0) {
+        return {
+            passed: true,
+            message: `${expectation.id}: ${result.iterations.length} periods repeat within ${expectation.maxResidualDb} dB`,
+            timestamps: [],
+        };
+    }
+    const details = failing.map(
+        (entry) => `${formatTimestamp(entry.startSeconds)} (${entry.residualDb.toFixed(2)} dB)`
+    );
+    return {
+        passed: false,
+        message: `${expectation.id}: ${failing.length} periods differ from the next by more than ${expectation.maxResidualDb} dB at ${details.join(', ')}`,
+        timestamps: failing.map((entry) => entry.startSeconds),
+    };
+}
+
+function checkOne(expectation: ScenarioExpectation, report: ListenReport, extras: CheckExtras): Check {
+    if (expectation.kind === 'threshold') {
+        return checkThreshold(expectation, report);
+    }
+    if (expectation.kind === 'absent') {
+        return checkAbsent(expectation, report);
+    }
+    if (expectation.kind === 'null') {
+        return checkNull(expectation, report, extras);
+    }
+    return checkPeriodic(expectation, extras);
+}
+
+/** Evaluates every expectation that targets `captureId`. */
+export function checkExpectations(
+    scenario: Scenario,
+    captureId: string,
+    report: ListenReport,
+    extras: CheckExtras = {}
+): ExpectationResult[] {
+    return scenario.expectations
+        .filter((expectation) => expectation.capture === captureId)
+        .map((expectation) => ({
+            id: expectation.id,
+            kind: expectation.kind,
+            ...checkOne(expectation, report, extras),
+        }));
+}

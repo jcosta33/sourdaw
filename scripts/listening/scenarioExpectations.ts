@@ -1,0 +1,175 @@
+import {
+    fail,
+    readEnum,
+    readKebab,
+    readNumber,
+    readNumberValue,
+    readObject,
+    readOptionalBoolean,
+    readOptionalNumber,
+    readRecord,
+    type Errors,
+} from './scenarioFields';
+import { ABSENT_EVENTS, THRESHOLD_METRICS, type ScenarioExpectation } from './scenarioTypes';
+
+const EXPECTATION_KINDS = ['threshold', 'absent', 'null', 'periodic'] as const;
+
+type Common = { id: string; capture: string };
+
+function parseThreshold(source: Record<string, unknown>, path: string, errors: Errors, common: Common) {
+    readObject(source, path, ['kind', 'id', 'capture', 'metric', 'min', 'max'], errors);
+    const metric = readEnum(source, 'metric', path, errors, THRESHOLD_METRICS);
+    const min = readOptionalNumber(source, 'min', path, errors, 'finite');
+    const max = readOptionalNumber(source, 'max', path, errors, 'finite');
+    if (source.min === undefined && source.max === undefined) {
+        fail(errors, path, 'needs at least one bound: min or max');
+        return undefined;
+    }
+    if (min !== undefined && max !== undefined && min > max) {
+        fail(errors, `${path}/min`, `must not exceed max (${max})`);
+        return undefined;
+    }
+    if (metric === undefined) {
+        return undefined;
+    }
+    return { kind: 'threshold' as const, ...common, metric, min, max };
+}
+
+function parseWithin(value: unknown, path: string, errors: Errors): [number, number] | undefined {
+    if (!Array.isArray(value) || value.length !== 2) {
+        fail(errors, path, 'must be a [start, end] pair of seconds');
+        return undefined;
+    }
+    const start = readNumberValue(value[0], `${path}/0`, errors, 'nonNegative');
+    const end = readNumberValue(value[1], `${path}/1`, errors, 'nonNegative');
+    if (start === undefined || end === undefined) {
+        return undefined;
+    }
+    if (end <= start) {
+        fail(errors, `${path}/1`, `must be greater than the start (${start})`);
+        return undefined;
+    }
+    return [start, end];
+}
+
+function parseOptionalWithin(value: unknown, path: string, errors: Errors): [number, number] | undefined {
+    if (value === undefined) {
+        return undefined;
+    }
+    return parseWithin(value, path, errors);
+}
+
+function parseAbsent(source: Record<string, unknown>, path: string, errors: Errors, common: Common) {
+    readObject(source, path, ['kind', 'id', 'capture', 'event', 'withinSeconds'], errors);
+    const event = readEnum(source, 'event', path, errors, ABSENT_EVENTS);
+    const within = parseOptionalWithin(source.withinSeconds, `${path}/withinSeconds`, errors);
+    if (event === undefined || (source.withinSeconds !== undefined && within === undefined)) {
+        return undefined;
+    }
+    return { kind: 'absent' as const, ...common, event, withinSeconds: within };
+}
+
+function parseNull(source: Record<string, unknown>, path: string, errors: Errors, common: Common) {
+    readObject(
+        source,
+        path,
+        ['kind', 'id', 'capture', 'reference', 'maxResidualDb', 'gainMatched', 'alignMaxMs'],
+        errors
+    );
+    const reference = readKebab(source, 'reference', path, errors);
+    const maxResidualDb = readNumber(source, 'maxResidualDb', path, errors, 'finite');
+    const gainMatched = readOptionalBoolean(source, 'gainMatched', path, errors);
+    const alignMaxMs = readOptionalNumber(source, 'alignMaxMs', path, errors, 'positive');
+    if (reference === undefined || maxResidualDb === undefined) {
+        return undefined;
+    }
+    return { kind: 'null' as const, ...common, reference, maxResidualDb, gainMatched, alignMaxMs };
+}
+
+function parsePeriodic(source: Record<string, unknown>, path: string, errors: Errors, common: Common) {
+    readObject(source, path, ['kind', 'id', 'capture', 'periodBeats', 'bpm', 'maxResidualDb', 'skipSeconds'], errors);
+    const periodBeats = readNumber(source, 'periodBeats', path, errors, 'positive');
+    const bpm = readNumber(source, 'bpm', path, errors, 'positive');
+    const maxResidualDb = readNumber(source, 'maxResidualDb', path, errors, 'finite');
+    const skipSeconds = readOptionalNumber(source, 'skipSeconds', path, errors, 'nonNegative');
+    if (periodBeats === undefined || bpm === undefined || maxResidualDb === undefined) {
+        return undefined;
+    }
+    return { kind: 'periodic' as const, ...common, periodBeats, bpm, maxResidualDb, skipSeconds };
+}
+
+function parseExpectation(value: unknown, path: string, errors: Errors): ScenarioExpectation | undefined {
+    const source = readRecord(value, path, errors);
+    if (source === undefined) {
+        return undefined;
+    }
+    const kind = readEnum(source, 'kind', path, errors, EXPECTATION_KINDS);
+    const id = readKebab(source, 'id', path, errors);
+    const capture = readKebab(source, 'capture', path, errors);
+    if (kind === undefined || id === undefined || capture === undefined) {
+        return undefined;
+    }
+    const common = { id, capture };
+    if (kind === 'threshold') {
+        return parseThreshold(source, path, errors, common);
+    }
+    if (kind === 'absent') {
+        return parseAbsent(source, path, errors, common);
+    }
+    if (kind === 'null') {
+        return parseNull(source, path, errors, common);
+    }
+    return parsePeriodic(source, path, errors, common);
+}
+
+/** Cross-checks that need the whole list: unique ids, declared captures, no self reference. */
+function checkReferences(
+    expectations: readonly (ScenarioExpectation | undefined)[],
+    captureIds: ReadonlySet<string>,
+    errors: Errors
+): void {
+    const seen = new Set<string>();
+    for (const [index, expectation] of expectations.entries()) {
+        if (expectation === undefined) {
+            continue;
+        }
+        const path = `/expectations/${index}`;
+        if (seen.has(expectation.id)) {
+            fail(errors, `${path}/id`, `duplicate expectation id ${JSON.stringify(expectation.id)}`);
+        }
+        seen.add(expectation.id);
+        if (!captureIds.has(expectation.capture)) {
+            fail(errors, `${path}/capture`, `names undeclared capture ${JSON.stringify(expectation.capture)}`);
+        }
+        if (expectation.kind !== 'null') {
+            continue;
+        }
+        if (!captureIds.has(expectation.reference)) {
+            fail(errors, `${path}/reference`, `names undeclared capture ${JSON.stringify(expectation.reference)}`);
+        }
+        if (expectation.reference === expectation.capture) {
+            fail(errors, `${path}/reference`, 'must differ from the capture it checks');
+        }
+    }
+}
+
+export function parseExpectations(
+    value: unknown,
+    captureIds: ReadonlySet<string>,
+    errors: Errors
+): ScenarioExpectation[] | undefined {
+    if (!Array.isArray(value)) {
+        fail(errors, '/expectations', 'must be an array');
+        return undefined;
+    }
+    const parsed = value.map((entry, index) => parseExpectation(entry, `/expectations/${index}`, errors));
+    checkReferences(parsed, captureIds, errors);
+    const complete: ScenarioExpectation[] = [];
+    for (const expectation of parsed) {
+        if (expectation === undefined) {
+            return undefined;
+        }
+        complete.push(expectation);
+    }
+    return complete;
+}
