@@ -1,14 +1,16 @@
 import { createAutomergeStorage } from '#/infra/store/storage/createAutomergeStorage';
 import { type StorageAdapter } from '#/infra/store/storage/types';
+import { valuesEqual } from '#/utils/structuralEquality';
 
 import { PROCESSOR_TYPES } from '../models/ProcessorCatalog';
 import { type YeastProcessorInfo, type YeastState } from '../models/YeastState';
 
 import { rebasePendingYeastState } from './rebasePendingYeastState';
+import { syncProcessorEntities } from './yeastProcessorEntitySync';
 import {
     applyRackWriteIntents,
     lastDeviceRackWrite,
-    rebaseDeviceRackWriteIntents,
+    rebaseRackWriteIntents,
     type RackWriteIntent,
     writtenRackDeviceIds,
 } from './yeastRackWriteIntents';
@@ -319,75 +321,12 @@ function mergeEntityRecords(
     }
 }
 
-function replaceIfChanged(target: MutableRecord, key: string, value: unknown): void {
-    if (JSON.stringify(target[key]) !== JSON.stringify(value)) {
-        target[key] = value;
-    }
-}
-
-function syncProcessorParams(target: MutableRecord, params: Record<string, number> | undefined): void {
-    // Concurrent assignments of `params` last-writer-win. Concurrent inserts
-    // into one existing map merge. Never delete the field: clearing keys
-    // must leave the empty map so a later first-key race cannot reopen.
-    if (!isRecord(target.params)) {
-        target.params = {};
-    }
-    const current = target.params;
-    if (!isRecord(current)) {
-        return;
-    }
-    const incoming = params ?? {};
-
-    for (const key of Object.keys(current)) {
-        if (!Object.hasOwn(incoming, key)) {
-            delete current[key];
-        }
-    }
-    for (const [key, value] of Object.entries(incoming)) {
-        replaceIfChanged(current, key, value);
-    }
-}
-
-function syncProcessorValue(target: MutableRecord, processor: YeastProcessorInfo): void {
-    replaceIfChanged(target, 'id', processor.id);
-    replaceIfChanged(target, 'type', processor.type);
-    replaceIfChanged(target, 'name', processor.name);
-    replaceIfChanged(target, 'bypassed', processor.bypassed);
-    syncProcessorParams(target, processor.params);
-}
-
-function syncProcessorEntities(current: MutableRecord, desiredProcessors: readonly YeastProcessorInfo[]): void {
-    // `desired`'s iteration order IS the target order — normalizeProcessors no
-    // longer imposes one of its own, so this is exactly desiredProcessors'
-    // order, deduplicated.
-    const desired = new Map(normalizeProcessors(desiredProcessors).map((processor) => [processor.id, processor]));
-    for (const [id, entity] of Object.entries(current)) {
-        if (!desired.has(id) && isRecord(entity) && entity.deleted !== true) {
-            entity.deleted = true;
-        }
-    }
-    let index = 0;
-    for (const [id, processor] of desired) {
-        const entity = current[id];
-        if (!isRecord(entity) || !isRecord(entity.value)) {
-            current[id] = { deleted: false, order: index, value: { ...processor, params: {} } };
-            const created = current[id];
-            if (isRecord(created) && isRecord(created.value)) {
-                syncProcessorParams(created.value, processor.params);
-            }
-            index += 1;
-            continue;
-        }
-        if (entity.deleted !== false) {
-            entity.deleted = false;
-        }
-        // Every commit re-asserts order from the current desired position —
-        // this is what actually makes a reorder (or a v1 entity that never
-        // had one) converge, not just a brand-new entity.
-        replaceIfChanged(entity, 'order', index);
-        syncProcessorValue(entity.value, processor);
-        index += 1;
-    }
+/**
+ * The processors a rack is brought to: normalized and deduplicated by id. Their iteration order IS the
+ * target order — `normalizeProcessors` imposes none of its own.
+ */
+function desiredProcessors(processors: readonly YeastProcessorInfo[]): YeastProcessorInfo[] {
+    return [...new Map(normalizeProcessors(processors).map((processor) => [processor.id, processor])).values()];
 }
 
 /** The adapter's closure state a command-preview scope must swap out, never share with the live document. */
@@ -423,7 +362,17 @@ export type YeastAutomergeStorageView = {
      * unnamed write is authored for.
      */
     viewedDeviceId(): string | null;
-    /** One device's rack, independent of which device is active, with the current owner's pending write. */
+    /**
+     * One device's rack, independent of which device is active, with its newest pending write laid over
+     * it. For a device the view is not showing, inside a transaction that is the transaction's own writes
+     * and the unscoped write's, never another open transaction's; outside every transaction it is every
+     * pending write. The viewed device is the exception: its rack is the store's live value, which every
+     * owner shares, so it can include another open transaction's uncommitted edit. Outside every
+     * transaction a view switch to a device therefore shows that device's newest pending write from another
+     * open transaction; if the musician then edits a processor only that write holds and that transaction
+     * rolls back, the processor persists through the edit, because the rebase compares whole processors
+     * (#8671).
+     */
     readRack(deviceId: string): YeastState;
     /**
      * Run `write` (a store `set`) so the write it authors also puts `processors` under `deviceId`'s
@@ -449,6 +398,12 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
 
     /** The device-addressed rack write being authored, read by the write-metadata capture. */
     let deviceRackWriteInProgress: Extract<RackWriteIntent, { kind: 'device' }> | null = null;
+    /** Stamps each intent with its place in the order every owner's writes were authored. */
+    let lastWriteSequence = 0;
+    function nextWriteSequence(): number {
+        lastWriteSequence += 1;
+        return lastWriteSequence;
+    }
     /** Rack states decoded from the last observed slot value, keyed by device id. */
     let decodedRacks = new Map<string, RackCrdtState>();
     /** Slot-level state collapsed from concurrent conflicts, until the next write. */
@@ -609,7 +564,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             // had it, the first time it is locally mutated — no rack schema
             // bump needed, `order` is additive and every read path tolerates
             // its absence.
-            syncProcessorEntities(existingRack.processors, processors);
+            syncProcessorEntities(existingRack.processors, desiredProcessors(processors));
         } else {
             const parked = slot.racks[LEGACY_SHARED_RACK_DEVICE_ID];
             if (isRackCrdtState(parked) && deviceId === resolveFirstYeastDeviceId()) {
@@ -624,12 +579,12 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
                 delete slot.racks[LEGACY_SHARED_RACK_DEVICE_ID];
                 const adopted = slot.racks[deviceId];
                 if (isRackCrdtState(adopted)) {
-                    syncProcessorEntities(adopted.processors, processors);
+                    syncProcessorEntities(adopted.processors, desiredProcessors(processors));
                 }
                 adoptedParkedRack = true;
             } else {
                 const fresh: RackCrdtState = { schemaVersion: YEAST_RACK_SCHEMA_VERSION, processors: {} };
-                syncProcessorEntities(fresh.processors, processors);
+                syncProcessorEntities(fresh.processors, desiredProcessors(processors));
                 slot.racks[deviceId] = fresh;
             }
         }
@@ -684,15 +639,40 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             projectedDeviceId = getActiveDeviceId();
             return decodeActiveRack();
         },
-        // Every write records the device it is for when it is authored, so the commit never asks which
-        // device is projected by then: a copied rack lands under the copy's id whatever is selected.
+        // Every write records the device it is for AND its own rack when it is authored, so the commit
+        // reads neither which device is projected by then nor the pending value: a device switch inside
+        // the open transaction replaces that value with another device's rack (`setProjected`), and a
+        // copied rack lands under the copy's id whatever is selected. `beforeValue` and `nextValue` are
+        // the view's racks — the view reflects the authoring device — so they are this write's base and
+        // its processors.
         writeMetadata: {
-            captureMode: 'operation',
-            capture: ({ operation }) => {
+            captureMode: 'values',
+            capture: ({ beforeValue, nextValue, operation }) => {
                 if (operation === 'clear') {
                     return null;
                 }
-                return [deviceRackWriteInProgress ?? { kind: 'active', deviceId: authoringDeviceId() }];
+                if (deviceRackWriteInProgress) {
+                    return [deviceRackWriteInProgress];
+                }
+                const processors = nextValue?.processors ?? [];
+                const baseProcessors = beforeValue?.processors ?? [];
+                // A set that leaves the rack as it was (a runtime-status or UI-level publish) changes no
+                // device's rack. Recording it would let the commit create a rack key, or adopt a parked
+                // legacy rack, under whichever device the view reflects, inside an unrelated edit. An empty
+                // journal is still a recorded intent, so the write keeps its own commit and never falls
+                // back to the pending value.
+                if (valuesEqual(processors, baseProcessors)) {
+                    return [];
+                }
+                return [
+                    {
+                        kind: 'active',
+                        sequence: nextWriteSequence(),
+                        deviceId: authoringDeviceId(),
+                        processors,
+                        baseProcessors,
+                    },
+                ];
             },
             reduce: ({ current, captured }) => (current === null ? captured : [...current, ...captured]),
         },
@@ -702,14 +682,25 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
                 return;
             }
             // A value with no recorded intent is a write nothing authored through `set` (no capture ran):
-            // it keeps the previous behaviour of belonging to the device the view reflects.
-            const authored = metadata ?? [{ kind: 'active', deviceId: authoringDeviceId() } as const];
-            // A device write is a delta over the rack the document holds now, so owners that wrote the
-            // same rack concurrently, or a peer's merged edit, survive the commit.
-            const intents = rebaseDeviceRackWriteIntents(authored, (deviceId) =>
+            // it belongs to the device the view reflects and writes the pending value.
+            // Its base is the rack the document holds, so the rebase below writes it verbatim.
+            const unrecordedDeviceId = authoringDeviceId();
+            const authored: readonly RackWriteIntent[] = metadata ?? [
+                {
+                    kind: 'active',
+                    sequence: nextWriteSequence(),
+                    deviceId: unrecordedDeviceId,
+                    processors: value.processors,
+                    baseProcessors:
+                        unrecordedDeviceId === null ? [] : hydratedProcessorsFromDoc(doc, key, unrecordedDeviceId),
+                },
+            ];
+            // A write is a delta over the rack the document holds now, so owners that wrote the same
+            // rack concurrently, or a peer's merged edit, survive the commit.
+            const intents = rebaseRackWriteIntents(authored, (deviceId) =>
                 hydratedProcessorsFromDoc(doc, key, deviceId)
             );
-            applyRackWriteIntents(intents, value.processors, (deviceId, processors) => {
+            applyRackWriteIntents(intents, (deviceId, processors) => {
                 mutateRackSlot({ doc, key, deviceId, processors });
             });
         },
@@ -725,9 +716,35 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
         if (deviceId === authoringDeviceId()) {
             return getLocalState() ?? buildViewState(resolveRackFor(deviceId));
         }
-        // A device write reaches `decodedRacks` only at commit; until then, and never after a
-        // rollback drops it, the current owner's pending journal holds it.
-        const pending = lastDeviceRackWrite(storage.readOwnPendingWriteMetadata(), deviceId);
+        return buildStoredViewState(deviceId);
+    }
+
+    /**
+     * The pending rack writes the caller may see, oldest first. A write reaches `decodedRacks` only at
+     * commit, and a rollback drops it from its journal. Inside a scoped transaction these are that
+     * transaction's writes and the unscoped write's, so the journal it lays over a non-viewed device never
+     * carries another open transaction's uncommitted edit (the viewed device's live store value is shared
+     * by every owner and is not filtered here); outside every transaction (a selection change during an
+     * action's `await`) they are every owner's, which also survives a later write that journals nothing
+     * becoming the visible one.
+     */
+    function pendingRackWrites(): readonly RackWriteIntent[] {
+        // The storage orders journals by each owner's latest revision, so one owner's older write can sort
+        // after another's newer one; the authoring sequence restores the order the writes happened in.
+        return storage
+            .readPendingWriteMetadata()
+            .flat()
+            .toSorted((left, right) => left.sequence - right.sequence);
+    }
+
+    /** The rack the newest pending write put under `deviceId`, if one is still pending. */
+    function lastPendingRackWrite(deviceId: string): readonly YeastProcessorInfo[] | undefined {
+        return lastDeviceRackWrite(pendingRackWrites(), deviceId);
+    }
+
+    /** A device's rack as stored, with its still-pending write laid over it. */
+    function buildStoredViewState(deviceId: string | null): YeastState {
+        const pending = deviceId === null ? undefined : lastPendingRackWrite(deviceId);
         return buildViewState(pending ? encodeRack(pending) : resolveRackFor(deviceId));
     }
 
@@ -749,13 +766,16 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             projectedDeviceId = deviceId;
             // `setProjected` replaces the visible value without authoring a
             // write and notifies the store's subscribers when it changed.
-            storage.setProjected?.(buildViewState(resolveRackFor(deviceId)));
+            // The view moves to the device's rack as it stands with its pending writes, so a later `set`
+            // is authored against the rack the musician sees rather than the older committed one.
+            storage.setProjected?.(buildStoredViewState(deviceId));
         },
         viewedDeviceId: authoringDeviceId,
         readRack: readCurrentRack,
         withRackWrittenForDevice: (deviceId, processors, write) => {
             deviceRackWriteInProgress = {
                 kind: 'device',
+                sequence: nextWriteSequence(),
                 deviceId,
                 processors,
                 baseProcessors: readCurrentRack(deviceId).processors,
@@ -767,7 +787,9 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             }
         },
         listRackDeviceIds: () => {
-            const writtenIds = writtenRackDeviceIds(storage.readOwnPendingWriteMetadata());
+            // The same journals `lastPendingRackWrite` reads, so a device whose only rack is a pending
+            // write is listed from outside its owner's scope too, and inside a transaction only its own.
+            const writtenIds = writtenRackDeviceIds(pendingRackWrites());
             const firstDeviceId = resolveFirstYeastDeviceId();
             // A write to the first device, which holds no rack of its own, adopts the parked legacy rack
             // when it commits, so that rack is the device's and is not listed beside it.

@@ -199,7 +199,7 @@ describe('yeastStore', () => {
 
         const foreignStorage = createAutomergeStorage<{ marker: string }>('root', 'foreign');
         yeastStore.set({ processors: [processor('authored-on-a')], uiLevel: 1 });
-        expect(persistedRack(DEVICE_ID)).not.toHaveProperty('authored-on-a');
+        expect(persistedRackOrUndefined(DEVICE_ID) ?? {}).not.toHaveProperty('authored-on-a');
         foreignStorage.set({ marker: 'foreign-pending' });
 
         const tracks = trackStore.value;
@@ -599,27 +599,11 @@ describe('yeastStore', () => {
             uiLevel: 4,
         });
 
+        // The pending reset changed no rack, so its commit writes none: the persisted rack is neither
+        // replaced nor migrated by a write that did not edit it.
         flushAutomergeStorageWrites();
         expect(document.yeast).toEqual({
-            schemaVersion: 2,
-            racks: {
-                [DEVICE_ID]: {
-                    schemaVersion: 1,
-                    processors: {
-                        'persisted-groove': {
-                            deleted: false,
-                            order: 0,
-                            value: {
-                                id: 'persisted-groove',
-                                type: 'groove',
-                                name: 'Persisted groove',
-                                bypassed: false,
-                                params: {},
-                            },
-                        },
-                    },
-                },
-            },
+            processors: [{ id: 'persisted-groove', type: 'groove', name: 'Persisted groove', bypassed: false }],
         });
         expect(document.yeast).not.toHaveProperty('uiLevel');
     });
