@@ -1560,6 +1560,57 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             ]);
         });
 
+        // Withdrawing a read head clears every scope of the action, so the calls of the scopes read before it
+        // are refused too and none grounds beside a level the request states but no call answers.
+        it.each([
+            'set Vocals volume to 75%, set Drums volume to 60%, Keys 40%',
+            'set the volume to 75% on Vocals, set the volume to 60% on Drums, Keys 40%',
+            'set Vocals volume to 75%. Set Bass volume to 50%. Keys 60%',
+            'set Vocals volume to 75%, set Drums volume to 60%, set Bass to 50%',
+        ])('refuses the call of every scope read before the unread clause in "%s"', (prompt) => {
+            const result = bridge([gainCall(vocals.id, { gain: 0.75 })], prompt);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections.map(({ index, name }) => ({ index, name }))).toEqual([
+                { index: 0, name: 'setTrackGain' },
+            ]);
+        });
+
+        // A decibel scope after a percent head does not hide the head from the rule.
+        it.each([
+            ['set Vocals volume to 75%, set Drums volume to -6 dB, and 60% on Bass', projectContext],
+            ['set Vocals volume to 75%, set Drums volume to -6 dB, Bass to 60%', projectContext],
+            ['set Vocals volume to 75%, set Drums volume to -6 dB, Strings to 50%', projectWithStringsGroup],
+        ])('refuses the percent head and the decibel scope beside the unread level in "%s"', (prompt, context) => {
+            const result = bridge(
+                [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gainDb: -6 })],
+                prompt,
+                context
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections.map(({ index, name }) => ({ index, name }))).toEqual([
+                { index: 0, name: 'setTrackGain' },
+                { index: 1, name: 'setTrackGain' },
+            ]);
+        });
+
+        // A level clause another fader owns ("on the master", "send to Reverb") is skipped as a scope, but it
+        // still states a level that no call answers.
+        it.each([
+            ['set Vocals volume to 75% and set Drums volume to 60% on the master', projectContext],
+            ['set Vocals volume to 75%, set Drums volume to 60% like the master', projectContext],
+            ['set Vocals volume to 75% and set Drums volume to 60% (send to Reverb)', projectContext],
+            ['set Vocals volume to 75%, set Strings volume to 60% on the master', projectWithStringsGroup],
+        ])('refuses the lone head beside the level clause another fader owns in "%s"', (prompt, context) => {
+            const result = bridge([gainCall(vocals.id, { gain: 0.75 })], prompt, context);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections.map(({ index, name }) => ({ index, name }))).toEqual([
+                { index: 0, name: 'setTrackGain' },
+            ]);
+        });
+
         it('refuses the list beside a qualified gain clause', () => {
             const result = bridge(
                 [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
