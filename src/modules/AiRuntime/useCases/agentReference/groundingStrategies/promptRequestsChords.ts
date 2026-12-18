@@ -8,6 +8,7 @@ import { isOwnedByOtherCommand } from './isOwnedByOtherCommand';
 import { maskChordPrompt } from './maskChordPrompt';
 import { maskMidiTransformPhrases } from './maskMidiTransformPhrases';
 import { namesChordOutright } from './namesChordOutright';
+import { opensAChordAdd } from './opensAChordAdd';
 import { readChordList } from './readChordList';
 import { splitChordClauses } from './splitChordClauses';
 import { splitChordSegments } from './splitChordSegments';
@@ -44,10 +45,13 @@ export function promptRequestsChords(
     if (splitChordClauses(prompt, context).some((clause) => !isNegatedBefore(clause.prefix))) {
         return true;
     }
+    const plansAChord = plannedActionNames.includes('addChordEvent');
     return splitChordSegments(maskMidiTransformPhrases(maskChordPrompt(prompt, context))).some(
         (segment) =>
             !isWithdrawn(segment) &&
             !isOwnedByOtherCommand(segment, plannedActionNames) &&
-            (namesChordOutright(segment) || hasBareRootPosition(segment))
+            (namesChordOutright(segment) ||
+                hasBareRootPosition(segment) ||
+                (!plansAChord && opensAChordAdd(segment)))
     );
 }

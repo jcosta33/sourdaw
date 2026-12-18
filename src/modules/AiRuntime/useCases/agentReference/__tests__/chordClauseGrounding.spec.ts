@@ -1433,6 +1433,53 @@ describe('round 7: a segment outside the chord is owned only by a call the batch
             expect(JSON.stringify(result)).not.toContain(OMITTED);
         });
 
+        describe('round 9: a segment is owned only when every word after the command is an argument word', () => {
+            const cAtBeat4 = { beat: 4, root: 0, quality: 'major' };
+            const cAtBeat0 = { beat: 0, root: 0, quality: 'major' };
+
+            it.each([
+                { id: 'F1', args: cAtBeat4, prompt: 'Add a C major chord at beat 4 and mute Drums when G at beat 8' },
+                {
+                    id: 'F2',
+                    args: cAtBeat0,
+                    prompt: 'Add a C major chord at beat 0 and mute Drums when you transpose everything up a tone',
+                },
+                {
+                    id: 'F2b',
+                    args: cAtBeat0,
+                    prompt: 'Add a C major chord at beat 0 and mute Drums shifting everything a bar later',
+                },
+            ])('$id refuses the chord with the census reason: $prompt', ({ args, prompt }) => {
+                const result = groundWith([call(args), mute], prompt);
+
+                expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
+                expect(result.rejections.map((rejection) => rejection.reason)).toContain(OUTSIDE);
+            });
+
+            it('F3 rejects the whole batch for the d minor a tempo-only plan omits', () => {
+                const result = groundBatch([setTempo], 'Set tempo to 100 and add d minor at bar 3');
+
+                expect(result).toMatchObject({ status: 'rejected' });
+                expect(JSON.stringify(result)).toContain(OMITTED);
+            });
+
+            it.each([
+                'Set tempo to 100 and add a minor at bar 3',
+                'Set tempo to 100 and add Dm at bar 3',
+                'Set tempo to 100 and insert g at beat 8',
+            ])('rejects the whole batch for the chord it omits: %s', (prompt) => {
+                expect(JSON.stringify(groundBatch([setTempo], prompt))).toContain(OMITTED);
+            });
+
+            it.each([
+                'Set tempo to 100 and add a marker at bar 3',
+                'Set tempo to 100 and add a track named B at bar 3',
+                'Set tempo to 100 and add a at bar 3',
+            ])('does not read a chord into: %s', (prompt) => {
+                expect(JSON.stringify(groundBatch([setTempo], prompt))).not.toContain(OMITTED);
+            });
+        });
+
         describe('G7 observations: a digit-suffixed root is read only beside a chord call', () => {
             const g7 = { beat: 4, root: 7, quality: '7' };
 

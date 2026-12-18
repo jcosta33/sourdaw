@@ -1,0 +1,42 @@
+import { getChordVocabularyPatterns } from './getChordVocabularyPatterns';
+
+const LEADING_WORDS = /^(?:(?:and then|then|and|also|now|next|ok|okay|please|can you|could you|would you)\s+)*/iu;
+const ADD_VERB = /^(?:add|insert|place)\s+/iu;
+/**
+ * The first word of the object: a root letter in either case past one article, with an optional accidental
+ * and an optional attached worded chord suffix such as m or maj7. A bare digit suffix (G7) is also a note
+ * and octave, which a plan that adds no chord is never asked for ("G7 observations" pin it), so it is no root.
+ */
+const ROOT_WORD =
+    /^(?<article>an?\s+)?(?<letter>[a-g])(?<accidental>[#♯♭])?(?<suffix>(?:maj|min|dim|aug|sus|add|m)\d*)?(?![\p{L}\p{N}#♯♭])/iu;
+const POSITION_RIGHT_AFTER = /^\s+(?:at|on)\s+(?:beats?|bars?)\s+\d/iu;
+const POSITION_LATER = /\s(?:at|on)\s+(?:beats?|bars?)\s+\d/iu;
+const CHORD_WORD_RIGHT_AFTER = /^\s+chords?\b/iu;
+
+/**
+ * Whether the segment opens with add, insert or place and then names a chord by its root letter, in either
+ * case: the letter is the first word of the object (past one article), and a quality word, a chord suffix or
+ * a position at or on a bar or beat directly follows it. The letter "a" with no article before it is
+ * ambiguous with the article itself, so it counts only with a quality word and a position both. A root
+ * letter later in the segment ("add a marker named B at bar 2") is a name, never a chord.
+ */
+export function opensAChordAdd(segment: string): boolean {
+    const afterLeading = segment.replace(LEADING_WORDS, '');
+    const verb = ADD_VERB.exec(afterLeading);
+    if (verb === null) {
+        return false;
+    }
+    const object = afterLeading.slice(verb[0].length);
+    const root = ROOT_WORD.exec(object);
+    if (root?.groups === undefined) {
+        return false;
+    }
+    const { article, letter, accidental, suffix } = root.groups;
+    const after = object.slice(root[0].length);
+    const hasQuality = getChordVocabularyPatterns().afterRoot.test(after) && !CHORD_WORD_RIGHT_AFTER.test(after);
+    const isBareA = letter?.toLowerCase() === 'a' && article === undefined && accidental === undefined && suffix === undefined;
+    if (isBareA) {
+        return hasQuality && POSITION_LATER.test(after);
+    }
+    return suffix !== undefined || hasQuality || POSITION_RIGHT_AFTER.test(after);
+}
