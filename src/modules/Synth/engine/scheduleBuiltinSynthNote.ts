@@ -5,7 +5,6 @@
 import { MAX_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 import { clampMidiData7, MAX_MIDI_DATA_7BIT, PITCH_BEND_CENTER } from '#/utils/midiData';
 import { midiNoteToFrequency, SEMITONES_PER_OCTAVE, STANDARD_A4_HZ } from '#/utils/pitch';
-import { createSeededRandom } from '#/utils/SeededRandom/SeededRandom';
 
 import { type BuiltinSynthMpeParams, type BuiltinSynthParams } from '../models/BuiltinSynthTypes';
 
@@ -13,7 +12,6 @@ import { type BuiltinSynthMpeParams, type BuiltinSynthParams } from '../models/B
 // Cached by AudioContext sample rate — reused across every note until the
 // context sample rate changes. Not observable externally, so a plain
 // module-level `let` is the idiomatic shape per docs/03-state-management.md.
-const SYNTH_NOISE_SEED = 0x6e0a15e;
 let cachedNoiseBuffer: AudioBuffer | null = null;
 function getNoiseBuffer(ctx: BaseAudioContext): AudioBuffer {
     if (cachedNoiseBuffer && cachedNoiseBuffer.sampleRate === ctx.sampleRate) {
@@ -22,11 +20,8 @@ function getNoiseBuffer(ctx: BaseAudioContext): AudioBuffer {
     const len = Math.ceil(ctx.sampleRate * 0.1); // 100ms of noise
     const buf = new AudioBuffer({ numberOfChannels: 1, length: len, sampleRate: ctx.sampleRate });
     const data = buf.getChannelData(0);
-    // Seeded, not Math.random: the same note must render the same noise in every session and
-    // export, so a repeated export nulls against itself.
-    const random = createSeededRandom(SYNTH_NOISE_SEED);
     for (let i = 0; i < len; i++) {
-        data[i] = random() * 2 - 1;
+        data[i] = Math.random() * 2 - 1;
     }
     cachedNoiseBuffer = buf;
     return buf;
