@@ -40,6 +40,8 @@ export type CommandScopeOverrideInput = {
     actionOrdinal: number;
     assertedArguments: Readonly<Record<string, unknown>>;
     context: ProjectContext;
+    /** The name of every call the batch holds, which is what another command in the prompt must be owned by. */
+    plannedActionNames: readonly string[];
     prompt: string;
     sameActionAssertedArguments: readonly Readonly<Record<string, unknown>>[];
     sameActionCallCount: number;
@@ -312,13 +314,14 @@ function refusedChordScope(prompt: string, reason: string): CommandScopeOverride
 function resolveChordClauseScope({
     actionOrdinal,
     context,
+    plannedActionNames,
     prompt,
     sameActionCallCount,
 }: Pick<
     CommandScopeOverrideInput,
-    'actionOrdinal' | 'context' | 'prompt' | 'sameActionCallCount'
+    'actionOrdinal' | 'context' | 'plannedActionNames' | 'prompt' | 'sameActionCallCount'
 >): CommandScopeOverride {
-    const list = readChordList(prompt, context);
+    const list = readChordList(prompt, context, plannedActionNames);
     if (list.kind === 'refused') {
         return refusedChordScope(prompt, list.reason);
     }
@@ -343,7 +346,7 @@ function resolveChordClauseScope({
     }
     const clauses = splitChordClauses(prompt, context);
     const clause = clauses[actionOrdinal];
-    const outside = readChordTalkOutside(maskChordPrompt(prompt, context), clauses);
+    const outside = readChordTalkOutside(maskChordPrompt(prompt, context), clauses, plannedActionNames);
     if (clause === undefined) {
         return clauses.length === 0 && outside !== null ? refusedChordScope(prompt, outside) : { status: 'none' };
     }
@@ -426,8 +429,8 @@ export const commandScopeOverrideStrategyDefinitions = [
     },
     {
         name: 'addChordEvent',
-        transform: ({ actionOrdinal, context, prompt, sameActionCallCount }) =>
-            resolveChordClauseScope({ actionOrdinal, context, prompt, sameActionCallCount }),
+        transform: ({ actionOrdinal, context, plannedActionNames, prompt, sameActionCallCount }) =>
+            resolveChordClauseScope({ actionOrdinal, context, plannedActionNames, prompt, sameActionCallCount }),
     },
 ] satisfies readonly CommandScopeOverrideStrategyDefinition<CommandScopeOverrideActionName>[];
 
@@ -458,6 +461,7 @@ export function resolveCommandScopeOverride(input: CommandScopeOverrideInput): C
         actionOrdinal: input.actionOrdinal,
         assertedArguments: input.assertedArguments,
         context: input.context,
+        plannedActionNames: input.plannedActionNames,
         prompt: input.prompt,
         sameActionAssertedArguments: input.sameActionAssertedArguments,
         sameActionCallCount: input.sameActionCallCount,

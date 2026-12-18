@@ -76,7 +76,7 @@ function getSentence(masked: string, index: number): { text: string; start: numb
 function readListRefusal(
     prompt: string,
     masked: string,
-    { index, length }: { index: number; length: number },
+    { index, length, plannedActionNames }: { index: number; length: number; plannedActionNames: readonly string[] },
     context: ProjectContext
 ): string | null {
     const sentence = getSentence(masked, index);
@@ -91,13 +91,14 @@ function readListRefusal(
     if (hasUnreadWords(own) || STRAY_QUANTITY.test(own)) {
         return CHORD_LIST_REASON;
     }
-    const outside = readChordTalkOutside(projectMasked, [{ start: index, end: index + length }]);
+    const outside = readChordTalkOutside(projectMasked, [{ start: index, end: index + length }], plannedActionNames);
     if (outside !== null) {
         return outside;
     }
     const remainder = masked.slice(0, index) + ' '.repeat(length) + masked.slice(index + length);
     const holdsAnotherChord =
-        splitChordClauses(remainder, context).length > 0 || readChordList(remainder, context).kind !== 'none';
+        splitChordClauses(remainder, context).length > 0 ||
+        readChordList(remainder, context, plannedActionNames).kind !== 'none';
     return holdsAnotherChord ? CHORD_OUTSIDE_REASON : null;
 }
 
@@ -122,7 +123,11 @@ function pairMembers(
 }
 
 /** "Add C, F and G chords at bars 1, 2 and 3": bare roots read as major, paired with the positions in order. */
-function readRootsThenPositions(prompt: string, context: ProjectContext): ChordListReading {
+function readRootsThenPositions(
+    prompt: string,
+    context: ProjectContext,
+    plannedActionNames: readonly string[]
+): ChordListReading {
     const { names } = getChordVocabulary();
     const root = getRootPattern(names);
     const pattern = new RegExp(
@@ -134,7 +139,12 @@ function readRootsThenPositions(prompt: string, context: ProjectContext): ChordL
     if (match === null) {
         return NONE;
     }
-    const refusal = readListRefusal(prompt, masked, { index: match.index, length: match[0].length }, context);
+    const refusal = readListRefusal(
+        prompt,
+        masked,
+        { index: match.index, length: match[0].length, plannedActionNames },
+        context
+    );
     if (refusal !== null) {
         return { kind: 'refused', reason: refusal };
     }
@@ -157,7 +167,11 @@ function readRootsThenPositions(prompt: string, context: ProjectContext): ChordL
 }
 
 /** "Add chords C major at beat 0 and F minor at beat 4": each member states its own root, quality and position. */
-function readNamedMembers(prompt: string, context: ProjectContext): ChordListReading {
+function readNamedMembers(
+    prompt: string,
+    context: ProjectContext,
+    plannedActionNames: readonly string[]
+): ChordListReading {
     const { names, phrases } = getChordVocabulary();
     const root = getRootPattern(names);
     const quality = getQualityPattern(phrases);
@@ -168,7 +182,12 @@ function readNamedMembers(prompt: string, context: ProjectContext): ChordListRea
     if (match === null) {
         return NONE;
     }
-    const refusal = readListRefusal(prompt, masked, { index: match.index, length: match[0].length }, context);
+    const refusal = readListRefusal(
+        prompt,
+        masked,
+        { index: match.index, length: match[0].length, plannedActionNames },
+        context
+    );
     if (refusal !== null) {
         return { kind: 'refused', reason: refusal };
     }
@@ -193,7 +212,14 @@ function readNamedMembers(prompt: string, context: ProjectContext): ChordListRea
 }
 
 /** The one reader of a coordinated chord list; the single-chord form is read by `readChordClause`. */
-export function readChordList(prompt: string, context: ProjectContext): ChordListReading {
-    const rootsThenPositions = readRootsThenPositions(prompt, context);
-    return rootsThenPositions.kind === 'none' ? readNamedMembers(prompt, context) : rootsThenPositions;
+export function readChordList(
+    prompt: string,
+    context: ProjectContext,
+    plannedActionNames: readonly string[]
+): ChordListReading {
+    const rootsThenPositions = readRootsThenPositions(prompt, context, plannedActionNames);
+    if (rootsThenPositions.kind !== 'none') {
+        return rootsThenPositions;
+    }
+    return readNamedMembers(prompt, context, plannedActionNames);
 }

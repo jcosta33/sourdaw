@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { MIDI_TRANSFORM_IMPLEMENTATIONS } from '#/modules/AiGeneration/useCases';
+import {
+    clearMidiTransformRegistry,
+    getMidiTransformDescriptors,
+    registerMidiTransforms,
+} from '#/modules/Command/stores';
+import { getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCases';
 import { defaultTransportState, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 
 import { type ProjectContext, type ProjectContextClip, type ProjectContextTrack } from '../../../models/ProjectContext';
@@ -74,7 +81,9 @@ function call(args: ChordArguments) {
     return { name: 'addChordEvent', arguments: args };
 }
 
-function ground(calls: readonly ReturnType<typeof call>[], prompt: string, context = fourFour) {
+type PlannedCall = { name: string; arguments: Record<string, unknown> };
+
+function ground(calls: readonly PlannedCall[], prompt: string, context = fourFour) {
     return bridgeGroundedLlmToolCalls({
         calls: [...calls],
         prompt,
@@ -105,18 +114,46 @@ afterEach(() => {
     timeSignatureMapStore.set({ changes: [] });
 });
 
-function expectRefusedAt(argument: string, args: ChordArguments, prompt: string, context = fourFour) {
-    const result = ground([call(args)], prompt, context);
+/** What grounding kept and how it refused the chord calls it was given. */
+function observe(calls: readonly ChordArguments[], prompt: string, context = fourFour) {
+    const result = ground(calls.map(call), prompt, context);
 
-    expect(result.actions).toEqual([]);
-    expect(result.rejections.map((rejection) => rejection.reason)).toEqual([getValueMismatchReason(argument)]);
+    return {
+        actions: result.actions,
+        rejected: result.rejections.length,
+        reasons: result.rejections.map((rejection) => rejection.reason),
+    };
 }
 
-function expectAdmitted(args: ChordArguments, prompt: string, context = fourFour) {
-    const result = ground([call(args)], prompt, context);
+/** What grounding did with the chord when the batch also holds other commands. */
+function observeBeside(companions: readonly PlannedCall[], args: ChordArguments, prompt: string, context = fourFour) {
+    const result = ground([call(args), ...companions], prompt, context);
 
-    expect(result.rejections).toEqual([]);
-    expect(result.actions).toMatchObject([{ type: 'addChordEvent', payload: args }]);
+    return {
+        chordRejected: result.rejections.filter((rejection) => rejection.name === 'addChordEvent').length,
+        chordActions: result.actions.filter((action) => action.type === 'addChordEvent'),
+    };
+}
+
+function refusedAt(argument: string) {
+    return { actions: [], reasons: [getValueMismatchReason(argument)] };
+}
+
+function refusedEvery(calls: readonly ChordArguments[]) {
+    return { actions: [], rejected: calls.length };
+}
+
+function refusedWith(reason: string, calls: readonly ChordArguments[]) {
+    return { actions: [], rejected: calls.length, reasons: calls.map(() => reason) };
+}
+
+function admittedAs(args: ChordArguments) {
+    return { actions: [{ type: 'addChordEvent', payload: args }], rejected: 0 };
+}
+
+/** The chord is the one action of its kind, carries its own arguments and is never refused. */
+function admittedBeside(args: ChordArguments) {
+    return { chordRejected: 0, chordActions: [{ type: 'addChordEvent', payload: args }] };
 }
 
 describe('a chord add is read from its own clause', () => {
@@ -189,34 +226,35 @@ describe('a chord add is read from its own clause', () => {
                 prompt: 'add a chord at beat 1 of bar 5, C major',
             },
         ])('$label', ({ argument, args, prompt }) => {
-            expectRefusedAt(argument, args, prompt);
+            expect(observe([args], prompt)).toMatchObject(refusedAt(argument));
         });
 
         it('refuses a length in bars where the meter is not one over the chord', () => {
             setMeter(fourFour, [{ beat: 2, numerator: 3, denominator: 4 }]);
 
-            expectRefusedAt(
-                'duration',
-                { beat: 4, root: 0, quality: 'major', duration: 8 },
-                'add a chord at beat 4, C major, lasting 2 bars'
+            const args = { beat: 4, root: 0, quality: 'major', duration: 8 };
+
+            expect(observe([args], 'add a chord at beat 4, C major, lasting 2 bars')).toMatchObject(
+                refusedAt('duration')
             );
         });
 
         it('refuses a length of a bar the call leaves out in a 3/4 project', () => {
             setMeter(threeFour, []);
 
-            expectRefusedAt(
-                'duration',
-                { beat: 8, root: 0, quality: 'major' },
-                'add a chord at beat 8, C major, for a bar',
-                threeFour
+            const args = { beat: 8, root: 0, quality: 'major' };
+
+            expect(observe([args], 'add a chord at beat 8, C major, for a bar', threeFour)).toMatchObject(
+                refusedAt('duration')
             );
         });
 
         it('refuses a bar position when the transport meter and the context disagree', () => {
             setMeter(sixEight, []);
 
-            expectRefusedAt('beat', { beat: 8, root: 7, quality: 'major' }, 'add a chord at bar 3, G major');
+            const args = { beat: 8, root: 7, quality: 'major' };
+
+            expect(observe([args], 'add a chord at bar 3, G major')).toMatchObject(refusedAt('beat'));
         });
     });
 
@@ -243,23 +281,25 @@ describe('a chord add is read from its own clause', () => {
                 prompt: 'add a chord at bar 3, G major',
             },
         ])('$label', ({ args, prompt }) => {
-            expectAdmitted(args, prompt);
+            expect(observe([args], prompt)).toMatchObject(admittedAs(args));
         });
 
         it('reads a length in bars in a 6/8 project with no meter change', () => {
             setMeter(sixEight, []);
 
-            expectAdmitted(
-                { beat: 4, root: 0, quality: 'major', duration: 6 },
-                'add a chord at beat 4, C major, lasting 2 bars',
-                sixEight
+            const args = { beat: 4, root: 0, quality: 'major', duration: 6 };
+
+            expect(observe([args], 'add a chord at beat 4, C major, lasting 2 bars', sixEight)).toMatchObject(
+                admittedAs(args)
             );
         });
 
         it('converts a bar position through the meter map', () => {
             setMeter(fourFour, [{ beat: 4, numerator: 3, denominator: 4 }]);
 
-            expectAdmitted({ beat: 7, root: 7, quality: 'major' }, 'add a chord at bar 3, G major');
+            const args = { beat: 7, root: 7, quality: 'major' };
+
+            expect(observe([args], 'add a chord at bar 3, G major')).toMatchObject(admittedAs(args));
         });
 
         it('grounds two chords, each in its own clause', () => {
@@ -386,7 +426,7 @@ describe('a chord named by its own words starts its clause', () => {
             prompt: 'Add a Bb maj7 chord at beat 8 for 2 beats',
         },
     ])('admits $label', ({ args, prompt }) => {
-        expectAdmitted(args, prompt);
+        expect(observe([args], prompt)).toMatchObject(admittedAs(args));
     });
 
     it.each([
@@ -403,7 +443,7 @@ describe('a chord named by its own words starts its clause', () => {
             prompt: 'Add a C chord at beat 4',
         },
     ])('still refuses $label', ({ argument, args, prompt }) => {
-        expectRefusedAt(argument, args, prompt);
+        expect(observe([args], prompt)).toMatchObject(refusedAt(argument));
     });
 
     it.each([
@@ -429,13 +469,6 @@ describe('a chord clause is admitted only when every word of it is read', () => 
         { beat: 8, root: 7, quality: 'major' },
     ];
 
-    function expectEveryCallRefused(calls: readonly ChordArguments[], prompt: string, context = fourFour) {
-        const result = ground(calls.map(call), prompt, context);
-
-        expect(result.actions).toEqual([]);
-        expect(result.rejections).toHaveLength(calls.length);
-    }
-
     it.each([
         { label: 'a negated add', calls: [cMajor], prompt: "Don't add a C major chord at beat 4" },
         {
@@ -445,7 +478,7 @@ describe('a chord clause is admitted only when every word of it is read', () => 
         },
         { label: 'a negated list', calls: listCalls, prompt: 'Never add C, F and G chords at bars 1, 2 and 3' },
     ])('refuses $label', ({ calls, prompt }) => {
-        expectEveryCallRefused(calls, prompt);
+        expect(observe(calls, prompt)).toMatchObject(refusedEvery(calls));
     });
 
     it.each([
@@ -453,7 +486,7 @@ describe('a chord clause is admitted only when every word of it is read', () => 
         'Add a C major chord at beat 4 and instead of an F minor chord at beat 8',
         'Add a C major chord at beat 4 and not an F minor chord at beat 8',
     ])('refuses a chord elided after another verb: %s', (prompt) => {
-        expectEveryCallRefused([cMajor, fMinor], prompt);
+        expect(observe([cMajor, fMinor], prompt)).toMatchObject(refusedEvery([cMajor, fMinor]));
     });
 
     it.each([
@@ -468,7 +501,7 @@ describe('a chord clause is admitted only when every word of it is read', () => 
             prompt: 'Add C, F and G chords at bars 1, 2 and 3 over an E bass',
         },
     ])('refuses a list with $label', ({ calls, prompt }) => {
-        expectEveryCallRefused(calls, prompt);
+        expect(observe(calls, prompt)).toMatchObject(refusedEvery(calls));
     });
 
     it.each([
@@ -486,33 +519,39 @@ describe('a chord clause is admitted only when every word of it is read', () => 
             prompt: 'Add C, F and G chords at bars 1, 2 and 3. Then add an A minor chord at bar 4.',
         },
     ])('refuses a chord dropped in a later sentence: $label', ({ calls, prompt }) => {
-        expectEveryCallRefused(calls, prompt);
+        expect(observe(calls, prompt)).toMatchObject(refusedEvery(calls));
     });
 
     it.each([
-        { prompt: 'Add a C major chord at the end of bar 2', args: { ...cMajor } },
-        { prompt: 'Add a C major chord after bar 2', args: { ...cMajor } },
-        { prompt: 'Add a C major chord at beat 4 twice', args: { ...cMajor } },
+        { prompt: 'Add a C major chord at the end of bar 2', args: cMajor },
+        { prompt: 'Add a C major chord after bar 2', args: cMajor },
+        { prompt: 'Add a C major chord at beat 4 twice', args: cMajor },
         {
             prompt: 'Add an F minor chord at beat 4 and another F minor chord afterwards',
             args: { beat: 4, root: 5, quality: 'minor' },
         },
-        { prompt: 'Add a C major chord at beat 4 for a whole note', args: { ...cMajor } },
-        { prompt: 'Add a C major chord at beat 4 until the next chord', args: { ...cMajor } },
+        { prompt: 'Add a C major chord at beat 4 for a whole note', args: cMajor },
+        { prompt: 'Add a C major chord at beat 4 until the next chord', args: cMajor },
     ])('refuses words that carry no digit: $prompt', ({ args, prompt }) => {
-        expectEveryCallRefused([args], prompt);
+        expect(observe([args], prompt)).toMatchObject(refusedEvery([args]));
     });
 
     it('refuses a lone negated quality', () => {
-        expectEveryCallRefused([{ beat: 4, root: 0, quality: 'minor' }], 'Add a C chord at beat 4, not minor');
+        const args = { beat: 4, root: 0, quality: 'minor' };
+
+        expect(observe([args], 'Add a C chord at beat 4, not minor')).toMatchObject(refusedEvery([args]));
     });
 
     it('does not read the article a and the word flat as a root', () => {
-        expectEveryCallRefused([{ beat: 4, root: 8, quality: 'minor' }], 'Add a chord at beat 4, minor, a flat third');
+        const args = { beat: 4, root: 8, quality: 'minor' };
+
+        expect(observe([args], 'Add a chord at beat 4, minor, a flat third')).toMatchObject(refusedEvery([args]));
     });
 
     it('still reads an A flat root', () => {
-        expectAdmitted({ beat: 4, root: 8, quality: 'major' }, 'Add an A flat major chord at beat 4');
+        const args = { beat: 4, root: 8, quality: 'major' };
+
+        expect(observe([args], 'Add an A flat major chord at beat 4')).toMatchObject(admittedAs(args));
     });
 });
 
@@ -523,13 +562,6 @@ describe('a chord request is admitted only when nothing else of the prompt speak
         { beat: 4, root: 5, quality: 'major' },
         { beat: 8, root: 7, quality: 'major' },
     ];
-
-    function expectEveryCallRefused(calls: readonly ChordArguments[], prompt: string) {
-        const result = ground(calls.map(call), prompt);
-
-        expect(result.actions).toEqual([]);
-        expect(result.rejections).toHaveLength(calls.length);
-    }
 
     it.each([
         {
@@ -548,14 +580,14 @@ describe('a chord request is admitted only when nothing else of the prompt speak
             prompt: 'Add C, F and G chords at bars 1, 2 and 3. And an A minor chord at bar 4.',
         },
     ])('refuses a chord dropped in a later sentence: $label', ({ calls, prompt }) => {
-        expectEveryCallRefused(calls, prompt);
+        expect(observe(calls, prompt)).toMatchObject(refusedEvery(calls));
     });
 
     it.each([
         { prompt: 'Add a C major chord at beat 4. Make it minor.' },
         { prompt: 'Add a C major chord at beat 4. Make them longer.' },
     ])('refuses a later sentence that changes the chord: $prompt', ({ prompt }) => {
-        expectEveryCallRefused([cMajor], prompt);
+        expect(observe([cMajor], prompt)).toMatchObject(refusedEvery([cMajor]));
     });
 
     it.each([
@@ -563,11 +595,13 @@ describe('a chord request is admitted only when nothing else of the prompt speak
         "You can't add a C major chord at beat 4",
         'Add a C major chord at beat 4. Never mind.',
     ])('refuses a request that withdraws or declines the chord: %s', (prompt) => {
-        expectEveryCallRefused([cMajor], prompt);
+        expect(observe([cMajor], prompt)).toMatchObject(refusedEvery([cMajor]));
     });
 
     it('refuses a length the clause does not state', () => {
-        expectEveryCallRefused([{ beat: 8, root: 0, quality: 'major', duration: 4 }], 'add a chord at beat 8, C major');
+        const args = { beat: 8, root: 0, quality: 'major', duration: 4 };
+
+        expect(observe([args], 'add a chord at beat 8, C major')).toMatchObject(refusedEvery([args]));
     });
 
     it('refuses the member that carries a length the list does not state', () => {
@@ -583,11 +617,19 @@ describe('a chord request is admitted only when nothing else of the prompt speak
     });
 
     it('admits a chord beside a sentence that opens a catalog command (enable the metronome)', () => {
-        expectAdmitted(cMajor, 'Add a C major chord at beat 4. Then enable the metronome.');
+        expect(
+            observeBeside(
+                [{ name: 'setMetronomeEnabled', arguments: { enabled: true } }],
+                cMajor,
+                'Add a C major chord at beat 4. Then enable the metronome.'
+            )
+        ).toMatchObject(admittedBeside(cMajor));
     });
 
     it('refuses with the census reason a later sentence that opens no catalog command (turn the metronome on is no catalog phrase)', () => {
-        expectRefusedWith(OUTSIDE, [cMajor], 'Add a C major chord at beat 4. Then turn the metronome on.');
+        expect(observe([cMajor], 'Add a C major chord at beat 4. Then turn the metronome on.')).toMatchObject(
+            refusedWith(OUTSIDE, [cMajor])
+        );
     });
 
     it.each([
@@ -597,7 +639,7 @@ describe('a chord request is admitted only when nothing else of the prompt speak
         'Add a C major chord at beat 4. Sounds good.',
         'Add a C major chord at beat 4. Perfect, thanks!',
     ])('admits a closing courtesy after the chord: %s', (prompt) => {
-        expectAdmitted(cMajor, prompt);
+        expect(observe([cMajor], prompt)).toMatchObject(admittedAs(cMajor));
     });
 
     it.each([
@@ -606,11 +648,17 @@ describe('a chord request is admitted only when nothing else of the prompt speak
         'Add a C major chord at beat 4. Keep it simple.',
         'Add a C major chord at beat 4. Thanks, but make it minor.',
     ])('refuses with the census reason text that is no closing courtesy: %s', (prompt) => {
-        expectRefusedWith(OUTSIDE, [cMajor], prompt);
+        expect(observe([cMajor], prompt)).toMatchObject(refusedWith(OUTSIDE, [cMajor]));
     });
 
     it('grounds the chord when a later sentence adds a marker', () => {
-        expectAdmitted(cMajor, 'Add a C major chord at beat 4. Add a marker at bar 2.');
+        expect(
+            observeBeside(
+                [{ name: 'addMarker', arguments: { beat: 4, name: 'Verse' } }],
+                cMajor,
+                'Add a C major chord at beat 4. Add a marker at bar 2.'
+            )
+        ).toMatchObject(admittedBeside(cMajor));
     });
 
     it.each(['B', 'A', 'B Synth', 'Minor Keys'])(
@@ -618,37 +666,41 @@ describe('a chord request is admitted only when nothing else of the prompt speak
         (trackName) => {
             const context = { ...fourFour, tracks: [lead, { ...lead, id: 'track-named', name: trackName }] };
 
-            expectAdmitted(cMajor, `Add a C major chord at beat 4 and mute track ${trackName}`, context);
+            expect(
+                observeBeside(
+                    [{ name: 'muteTrack', arguments: { trackId: 'track-named', muted: true } }],
+                    cMajor,
+                    `Add a C major chord at beat 4 and mute track ${trackName}`,
+                    context
+                )
+            ).toMatchObject(admittedBeside(cMajor));
         }
     );
 
     it('grounds the chord when the request says I need you to add it', () => {
-        expectAdmitted(cMajor, 'I need you to add a C major chord at beat 4');
+        expect(observe([cMajor], 'I need you to add a C major chord at beat 4')).toMatchObject(admittedAs(cMajor));
     });
 
     it('refuses the chord when the request says no need to add it', () => {
-        expectEveryCallRefused([cMajor], 'No need to add a C major chord at beat 4');
+        expect(observe([cMajor], 'No need to add a C major chord at beat 4')).toMatchObject(refusedEvery([cMajor]));
     });
 
     it('refuses the chord when a clause of the same sentence says make it louder, since it is ambiguous', () => {
-        expectRefusedWith(OUTSIDE, [cMajor], 'Add a C major chord at beat 4 and make it louder');
+        expect(observe([cMajor], 'Add a C major chord at beat 4 and make it louder')).toMatchObject(
+            refusedWith(OUTSIDE, [cMajor])
+        );
     });
 
     it('refuses the chord when a later sentence holds a quality word, even as ordinary speech', () => {
-        expectRefusedWith(OUTSIDE, [cMajor], "Add a C major chord at beat 4. That's a major improvement.");
+        expect(observe([cMajor], "Add a C major chord at beat 4. That's a major improvement.")).toMatchObject(
+            refusedWith(OUTSIDE, [cMajor])
+        );
     });
 });
 
 const OUTSIDE = 'The request mentions a chord outside the part read for this call';
 const WITHDRAWN = 'The request withdraws or negates the chord';
 const LIST_UNPAIRED = 'The chord list does not pair exactly with the positions it names';
-
-function expectRefusedWith(reason: string, calls: readonly ChordArguments[], prompt: string, context = fourFour) {
-    const result = ground(calls.map(call), prompt, context);
-
-    expect(result.actions).toEqual([]);
-    expect(result.rejections.map((rejection) => rejection.reason)).toEqual(calls.map(() => reason));
-}
 
 describe('the text outside the read chord is censused by one rule', () => {
     const cAtZero = { beat: 0, root: 0, quality: 'major' };
@@ -667,25 +719,27 @@ describe('the text outside the read chord is censused by one rule', () => {
         { name: 'R4 change the quality', prompt: 'Add a C major chord at beat 4. Change the quality to minor.' },
         { name: 'R5 move that', prompt: 'Add a C major chord at beat 4. Move that to bar 3.' },
     ])('refuses by name a chord changed afterwards: $name', ({ prompt }) => {
-        expectRefusedWith(OUTSIDE, [cMajor], prompt);
+        expect(observe([cMajor], prompt)).toMatchObject(refusedWith(OUTSIDE, [cMajor]));
     });
 
     it.each([
         { name: 'R6 G7 at a beat', prompt: 'Add a C major chord at beat 0. G7 at beat 4.' },
         { name: 'R8 a bare G at a beat', prompt: 'Add a C major chord at beat 0. G at beat 4.' },
     ])('refuses by name a second chord written as shorthand: $name', ({ prompt }) => {
-        expectRefusedWith(OUTSIDE, [cAtZero], prompt);
+        expect(observe([cAtZero], prompt)).toMatchObject(refusedWith(OUTSIDE, [cAtZero]));
     });
 
     it('R7 refuses by name a shorthand chord after a list', () => {
-        expectRefusedWith(OUTSIDE, listCalls, 'Add C, F and G chords at bars 1, 2 and 3. Dm at bar 4.');
+        expect(observe(listCalls, 'Add C, F and G chords at bars 1, 2 and 3. Dm at bar 4.')).toMatchObject(
+            refusedWith(OUTSIDE, listCalls)
+        );
     });
 
     it('refuses by name shorthand with no chord clause beside another command', () => {
-        expectRefusedWith(
-            OUTSIDE,
-            [{ beat: 12, root: 2, quality: 'minor' }],
-            'add Dm at bar 4 and set the Bass to -3 dB'
+        const args = { beat: 12, root: 2, quality: 'minor' };
+
+        expect(observe([args], 'add Dm at bar 4 and set the Bass to -3 dB')).toMatchObject(
+            refusedWith(OUTSIDE, [args])
         );
     });
 
@@ -694,44 +748,57 @@ describe('the text outside the read chord is censused by one rule', () => {
         "You can't add a C major chord at beat 4",
         'Add a C major chord at beat 4. Never mind.',
     ])('refuses by name a withdrawn chord: %s', (prompt) => {
-        expectRefusedWith(WITHDRAWN, [cMajor], prompt);
+        expect(observe([cMajor], prompt)).toMatchObject(refusedWith(WITHDRAWN, [cMajor]));
     });
 
     it('refuses by name a negated list', () => {
-        expectRefusedWith(WITHDRAWN, listCalls, 'Never add C, F and G chords at bars 1, 2 and 3');
+        expect(observe(listCalls, 'Never add C, F and G chords at bars 1, 2 and 3')).toMatchObject(
+            refusedWith(WITHDRAWN, listCalls)
+        );
     });
 
     it.each([
         'Add C, F and G chords at bars 1, 2 and 3, all minor',
         'Add C, F and G chords at bars 1, 2 and 3 over an E bass',
     ])('refuses by name a list that carries a qualifier: %s', (prompt) => {
-        expectRefusedWith(LIST_UNPAIRED, listCalls, prompt);
+        expect(observe(listCalls, prompt)).toMatchObject(refusedWith(LIST_UNPAIRED, listCalls));
     });
 
     it('A1 grounds a chord beside a marker named B', () => {
-        expectAdmitted(cMajor, 'Add a C major chord at beat 4. Add marker B at bar 2.');
+        expect(
+            observeBeside(
+                [{ name: 'addMarker', arguments: { beat: 4, name: 'B' } }],
+                cMajor,
+                'Add a C major chord at beat 4. Add marker B at bar 2.'
+            )
+        ).toMatchObject(admittedBeside(cMajor));
     });
 
     it('A2 grounds a list beside a command on the Drums track', () => {
         const context = { ...fourFour, tracks: [lead, drums] };
         const result = ground(
-            listCalls.map(call),
+            [...listCalls.map(call), { name: 'muteTrack', arguments: { trackId: 'track-drums', muted: true } }],
             'Add C, F and G chords at bars 1, 2 and 3 and mute the Drums',
             context
         );
 
         expect(result.rejections).toEqual([]);
-        expect(result.actions).toHaveLength(3);
+        expect(result.actions.map((action) => action.type)).toEqual([
+            'addChordEvent',
+            'addChordEvent',
+            'addChordEvent',
+            'muteTrack',
+        ]);
     });
 
     it('A3 grounds a list beside a marker command', () => {
         const result = ground(
-            listCalls.map(call),
+            [...listCalls.map(call), { name: 'addMarker', arguments: { beat: 12, name: 'Verse' } }],
             'Add C, F and G chords at bars 1, 2 and 3 and add a marker at bar 4'
         );
 
-        expect(result.rejections).toEqual([]);
-        expect(result.actions).toHaveLength(3);
+        expect(result.rejections.filter((rejection) => rejection.name === 'addChordEvent')).toEqual([]);
+        expect(result.actions.filter((action) => action.type === 'addChordEvent')).toHaveLength(3);
     });
 
     it('grounds the chord at beat 0 beside a marker command named B', () => {
@@ -878,16 +945,6 @@ describe('every part of the prompt outside the read chord is owned', () => {
     const cMajor = { beat: 4, root: 0, quality: 'major' };
     const byName = [OUTSIDE, WITHDRAWN];
 
-    function expectRefusedByName(calls: readonly ChordArguments[], prompt: string) {
-        const result = ground(calls.map(call), prompt);
-
-        expect(result.actions).toEqual([]);
-        expect(result.rejections).toHaveLength(calls.length);
-        for (const rejection of result.rejections) {
-            expect(byName).toContain(rejection.reason);
-        }
-    }
-
     it.each([
         'Add a C major chord at beat 4 and delete it',
         'Add a C major chord at beat 4. Remove it.',
@@ -900,7 +957,10 @@ describe('every part of the prompt outside the read chord is owned', () => {
         'Add a C major chord at beat 4. Actually 8.',
         'Add a C major chord at beat 4. Sorry, bar 3.',
     ])('F1 refuses a chord that is withdrawn or corrected later: %s', (prompt) => {
-        expectRefusedByName([cMajor], prompt);
+        const observed = observe([cMajor], prompt);
+
+        expect(observed).toMatchObject(refusedEvery([cMajor]));
+        expect(byName).toEqual(expect.arrayContaining(observed.reasons));
     });
 
     it.each([
@@ -912,7 +972,10 @@ describe('every part of the prompt outside the read chord is owned', () => {
         'Add a C major chord at beat 4. Cm7b5 at beat 8.',
         'Add a C major chord at beat 4. C+ at bar 3.',
     ])('F2 refuses a second chord dropped in a later sentence: %s', (prompt) => {
-        expectRefusedByName([cMajor], prompt);
+        const observed = observe([cMajor], prompt);
+
+        expect(observed).toMatchObject(refusedEvery([cMajor]));
+        expect(byName).toEqual(expect.arrayContaining(observed.reasons));
     });
 
     it.each([
@@ -920,7 +983,10 @@ describe('every part of the prompt outside the read chord is owned', () => {
         { prompt: 'Starting at bar 3, add a C major chord at beat 2', args: { beat: 2, root: 0, quality: 'major' } },
         { prompt: 'For 2 bars, add a C major chord at beat 4', args: cMajor },
     ])('F3 refuses a figure that comes before the clause: $prompt', ({ prompt, args }) => {
-        expectRefusedByName([args], prompt);
+        const observed = observe([args], prompt);
+
+        expect(observed).toMatchObject(refusedEvery([args]));
+        expect(byName).toEqual(expect.arrayContaining(observed.reasons));
     });
 
     it.each([
@@ -929,7 +995,7 @@ describe('every part of the prompt outside the read chord is owned', () => {
         'I need you to add a C major chord at beat 4',
         'Now add a C major chord at beat 4, then',
     ])('keeps admitting a chord whose surrounding words are politeness: %s', (prompt) => {
-        expectAdmitted(cMajor, prompt);
+        expect(observe([cMajor], prompt)).toMatchObject(admittedAs(cMajor));
     });
 
     describe('F4 a request for chords that the plan does not add', () => {
@@ -1040,5 +1106,198 @@ describe('multi-command requests with add and no chord are unchanged from main',
                 'add a midi track named Pad and add a midi track named Lead 2'
             )
         ).toEqual({ actions: ['addTrack', 'addTrack'], rejections: 0 });
+    });
+});
+
+describe('round 7: a segment outside the chord is owned only by a call the batch holds', () => {
+    const cMajorAtZero = { beat: 0, root: 0, quality: 'major' };
+    const drums = { ...lead, id: 'track-drums', name: 'Drums' };
+    const mute = { name: 'muteTrack', arguments: { trackId: 'track-drums', muted: true } };
+
+    function groundWith(
+        toolCalls: readonly { name: string; arguments: Record<string, unknown> }[],
+        prompt: string,
+        context: ProjectContext = { ...fourFour, tracks: [lead, drums] }
+    ) {
+        return bridgeGroundedLlmToolCalls({
+            calls: [...toolCalls],
+            prompt,
+            context,
+            markerSignatures: [],
+            sectionSignatures: [],
+        });
+    }
+
+    it.each([
+        {
+            id: 'R1',
+            prompt: 'Add a C major chord at beat 4 and add a G at beat 8',
+            args: { beat: 4, root: 0, quality: 'major' },
+        },
+        { id: 'R2', prompt: 'Add a C major chord at beat 0 and add another', args: cMajorAtZero },
+        { id: 'R3', prompt: 'Add a C major chord at beat 0 and remove the first', args: cMajorAtZero },
+        { id: 'R4', prompt: 'Add a C major chord at beat 0 and duplicate the first', args: cMajorAtZero },
+        { id: 'R5', prompt: 'Add a C major chord at beat 0 and move the first to beat 8', args: cMajorAtZero },
+        { id: 'R6', prompt: 'Add a C major chord at beat 0, make both longer', args: cMajorAtZero },
+        { id: 'R8', prompt: 'Add a C major chord at beat 0, "and delete the first"', args: cMajorAtZero },
+    ])('$id refuses the chord with the census reason: $prompt', ({ prompt, args }) => {
+        const result = groundWith([call(args)], prompt);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections.map((rejection) => rejection.reason)).toEqual([OUTSIDE]);
+    });
+
+    it('R7 refuses the whole batch when a mute is followed by a removal of the chord', () => {
+        const result = groundBatch(
+            [call({ beat: 4, root: 0, quality: 'major' }), mute],
+            'Add a C major chord at beat 4 and mute Drums but remove the first'
+        );
+
+        expect(result).toMatchObject({ status: 'rejected' });
+        expect(JSON.stringify(result)).toContain(OUTSIDE);
+        expect(result).not.toHaveProperty('actions');
+    });
+
+    it('keeps a mute the batch holds as an owned command beside a chord', () => {
+        const result = groundWith(
+            [call({ beat: 4, root: 0, quality: 'major' }), mute],
+            'Add a C major chord at beat 4 and mute Drums'
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions.map((action) => action.type)).toEqual(['addChordEvent', 'muteTrack']);
+    });
+
+    it('refuses a command segment the batch does not hold', () => {
+        const result = groundWith([call(cMajorAtZero)], 'Add a C major chord at beat 0 and mute Drums');
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections.map((rejection) => rejection.reason)).toEqual([OUTSIDE]);
+    });
+
+    it.each([
+        'Add a C major chord at beat 4 and mute Drums but add a G at beat 8',
+        'Add a C major chord at beat 4 and mute Drums while add a G at beat 8',
+        'Add a C major chord at beat 4 and mute Drums, so add a G at beat 8',
+        'Add a C major chord at beat 4 and mute Drums plus add a G at beat 8',
+        'Add a C major chord at beat 4 and mute Drums also add a G at beat 8',
+        'Add a C major chord at beat 4 and mute Drums: add a G at beat 8',
+        'Add a C major chord at beat 4 and mute Drums - add a G at beat 8',
+        'Add a C major chord at beat 4 and mute Drums (add a G at beat 8)',
+    ])('splits a segment at its conjunction, colon, dash or bracket: %s', (prompt) => {
+        const result = groundWith([call({ beat: 4, root: 0, quality: 'major' }), mute], prompt);
+
+        expect(result.rejections.map((rejection) => rejection.reason)).toContain(OUTSIDE);
+        expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
+    });
+
+    it('F2 regression: a bare root and position after a command sentence is still unowned', () => {
+        const result = groundWith(
+            [call({ beat: 4, root: 0, quality: 'major' }), mute],
+            'Add a C major chord at beat 4 and mute Drums. G at beat 8.'
+        );
+
+        expect(result.rejections.map((rejection) => rejection.reason)).toContain(OUTSIDE);
+    });
+
+    it('keeps a quote inside another owned command owned', () => {
+        const result = groundWith(
+            [call(cMajorAtZero), { name: 'addMarker', arguments: { beat: 8, name: 'Drop' } }],
+            'Add a C major chord at beat 0 and add a marker named "Drop" at beat 8'
+        );
+
+        expect(result.rejections).toEqual([]);
+    });
+
+    function groundBatch(toolCalls: readonly PlannedCall[], prompt: string) {
+        return groundCompiledCommandBatch({
+            toolCalls,
+            context: { ...fourFour, tracks: [lead, drums] },
+            prompt,
+            projectRevision: undefined,
+            workflowCapabilityId: undefined,
+            compilerEvidence: undefined,
+            selectedCompilations: [],
+            transformCommands: [],
+            transformTargetIds: [],
+            creativeAuthority: undefined,
+            providerProposal: null,
+        });
+    }
+
+    describe('omission by an unread chord request', () => {
+        it.each([
+            { id: 'R9', prompt: 'Add G chord at beat 4 and mute Drums' },
+            { id: 'R10', prompt: 'Put a C major chord at beat 4 and mute Drums' },
+        ])('$id rejects the whole batch: $prompt', ({ prompt }) => {
+            const result = groundBatch([mute], prompt);
+
+            expect(result).toMatchObject({ status: 'rejected' });
+            expect(JSON.stringify(result)).toContain('The request asks for chords the plan does not add');
+            expect(result).not.toHaveProperty('actions');
+        });
+    });
+
+    describe('N1 a chord progression is a command of its own and is not read as a chord add', () => {
+        beforeEach(() => {
+            clearMidiTransformRegistry();
+            registerMidiTransforms(MIDI_TRANSFORM_IMPLEMENTATIONS);
+        });
+
+        afterEach(() => {
+            clearMidiTransformRegistry();
+        });
+
+        const progression = [
+            { name: 'addTrack', arguments: { name: 'Chords', kind: 'midi', binding: 'chords' } },
+            {
+                name: 'addClip',
+                arguments: { trackId: '$chords', startBeat: 0, endBeat: 16, name: 'Progression', binding: 'prog' },
+            },
+        ];
+
+        it('does not read a note name with an octave as a chord', () => {
+            const result = groundWith(
+                progression,
+                'Create a MIDI track named Chords with a four-beat Melody clip, add C4 at beat 0 and G4 at beat 1'
+            );
+
+            expect(JSON.stringify(result.rejections)).not.toContain('chords the plan does not add');
+        });
+
+        it('pins every command and transform whose intent phrases hold the word chord', () => {
+            const commandPhrases = getExecutableAppActionGroundingCatalog().flatMap((entry) =>
+                entry.intentPhrases
+                    .filter((phrase) => /\bchords?\b/iu.test(phrase))
+                    .map((phrase) => `${entry.actionType}: ${phrase}`)
+            );
+            const transformPhrases = getMidiTransformDescriptors().flatMap((descriptor) =>
+                descriptor.intentPhrases
+                    .filter((phrase) => /\bchords?\b/iu.test(phrase))
+                    .map((phrase) => `${descriptor.name}: ${phrase}`)
+            );
+
+            expect(commandPhrases).toEqual([
+                'addChordEvent: add chord',
+                'addChordEvent: add a chord',
+                'addChordEvent: insert chord',
+                'addChordEvent: insert a chord',
+                'addChordEvent: place a chord',
+            ]);
+            expect(transformPhrases).toEqual([
+                'chordProgression: chord progression',
+                'chordProgression: chord changes',
+                'chordProgression: backing chords',
+            ]);
+        });
+
+        it.each(['Add a chord progression in C', 'Add chord changes in C', 'Add backing chords in C'])(
+            'does not reject %s for chords the plan does not add',
+            (prompt) => {
+                const result = groundWith(progression, prompt);
+
+                expect(JSON.stringify(result.rejections)).not.toContain('chord');
+            }
+        );
     });
 });

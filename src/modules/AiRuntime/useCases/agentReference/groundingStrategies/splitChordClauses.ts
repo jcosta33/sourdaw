@@ -5,6 +5,7 @@ import { escapeRegExp } from './escapeRegExp';
 import { findCommandBoundary } from './findCommandBoundary';
 import { longestFirst } from './longestFirst';
 import { maskChordPrompt } from './maskChordPrompt';
+import { maskMidiTransformPhrases } from './maskMidiTransformPhrases';
 import { maskQuotedLabels } from './maskQuotedLabels';
 import { type ChordClause } from './readChordClause';
 
@@ -45,7 +46,7 @@ export function splitChordClauses(prompt: string, context: ProjectContext): Chor
     const clauses: ChordClause[] = [];
     let previousStart: number | null = null;
     const starts: number[] = [];
-    for (const match of masked.matchAll(buildChordStart())) {
+    for (const match of maskMidiTransformPhrases(masked).matchAll(buildChordStart())) {
         const elided = /^an?\s/iu.test(match[0]);
         const continuesSentence =
             previousStart !== null &&
