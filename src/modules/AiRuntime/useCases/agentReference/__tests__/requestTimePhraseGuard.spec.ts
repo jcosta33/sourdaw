@@ -513,10 +513,14 @@ describe('a time phrase in the clause of a called command that declares no time 
 
 const SOLO_DRUMS: Call = { name: 'soloTrack', arguments: { trackId: 'track-drums', soloed: true } };
 
-function refusesRemovalQuoting(prompt: string, call: Call, phrase: string, label: string): void {
-    const result = ground([{ name: REMOVAL, arguments: REMOVAL_AT_BAR_NINE }, call], prompt);
+/** The rejections of the removal at bar 9 grounded beside another call. */
+function groundRemovalBeside(prompt: string, call: Call) {
+    return ground([{ name: REMOVAL, arguments: REMOVAL_AT_BAR_NINE }, call], prompt).rejections;
+}
 
-    expect(result.rejections).toEqual([{ index: 0, name: REMOVAL, reason: cannotHonourTime(phrase, label) }]);
+/** The one rejection of the removal that quotes a phrase for a command that cannot honour a time. */
+function removalRefusedQuoting(phrase: string, label: string) {
+    return [{ index: 0, name: REMOVAL, reason: cannotHonourTime(phrase, label) }];
 }
 
 describe('a meter command beside a level command', () => {
@@ -545,7 +549,7 @@ describe('a number or ordinal word in a time position beside another command', (
         [`${REMOVE} and mute the Drums at the first`, 'first'],
         [`${REMOVE} and mute the Drums at the thirteenth`, 'thirteenth'],
     ])('refuses "%s", quoting "%s"', (prompt, phrase) => {
-        refusesRemovalQuoting(prompt, MUTE_DRUMS, phrase, FIGURE);
+        expect(groundRemovalBeside(prompt, MUTE_DRUMS)).toEqual(removalRefusedQuoting(phrase, FIGURE));
     });
 
     it.each([
@@ -565,7 +569,7 @@ describe('a figure after on or in beside another command', () => {
         [`${REMOVE} and mute the Drums on the 13th`, '13th'],
         [`${REMOVE} and mute the Drums in 13`, '13'],
     ])('refuses "%s", quoting "%s"', (prompt, phrase) => {
-        refusesRemovalQuoting(prompt, MUTE_DRUMS, phrase, FIGURE);
+        expect(groundRemovalBeside(prompt, MUTE_DRUMS)).toEqual(removalRefusedQuoting(phrase, FIGURE));
     });
 
     it.each([
@@ -589,14 +593,14 @@ describe('a hedge or number sign between a time preposition and its figure or qu
         [`${REMOVE} and mute the Drums at #13`, '13'],
         [`${REMOVE} and mute the Drums between 13 and 15`, '13'],
     ])('refuses "%s", quoting "%s"', (prompt, phrase) => {
-        refusesRemovalQuoting(prompt, MUTE_DRUMS, phrase, FIGURE);
+        expect(groundRemovalBeside(prompt, MUTE_DRUMS)).toEqual(removalRefusedQuoting(phrase, FIGURE));
     });
 
     it.each([
         [`${REMOVE} and mute the Drums at about "bar 13"`, '"bar 13"'],
         [`${REMOVE} and mute the Drums at exactly "13"`, '"13"'],
     ])('refuses "%s", whose quoted time follows a hedge, quoting %s', (prompt, phrase) => {
-        refusesRemovalQuoting(prompt, MUTE_DRUMS, phrase, 'a quoted time');
+        expect(groundRemovalBeside(prompt, MUTE_DRUMS)).toEqual(removalRefusedQuoting(phrase, 'a quoted time'));
     });
 
     it('refuses a quoted time past a hedge after the meter change own time', () => {
@@ -617,13 +621,15 @@ describe('a quoted place after a time preposition beside another command', () =>
         [`${REMOVE} and mute the Drums at "the end"`, '"the end"'],
         [`${REMOVE} and mute the Drums until "the Chorus"`, '"the Chorus"'],
     ])('refuses "%s", quoting %s', (prompt, phrase) => {
-        refusesRemovalQuoting(prompt, MUTE_DRUMS, phrase, 'a quoted time');
+        expect(groundRemovalBeside(prompt, MUTE_DRUMS)).toEqual(removalRefusedQuoting(phrase, 'a quoted time'));
     });
 });
 
 describe('a quoted time after to, on or in', () => {
     it('refuses one when no called command takes a name or label', () => {
-        refusesRemovalQuoting(`${REMOVE} and mute the Drums to "bar 13"`, MUTE_DRUMS, '"bar 13"', 'a quoted time');
+        expect(groundRemovalBeside(`${REMOVE} and mute the Drums to "bar 13"`, MUTE_DRUMS)).toEqual(
+            removalRefusedQuoting('"bar 13"', 'a quoted time')
+        );
     });
 
     // A section rename cannot stand here for an unrelated reason: "the section" reads as a stated stretch of the
@@ -648,7 +654,7 @@ describe('a repetition beside another command', () => {
         [`${REMOVE} and mute the Drums 3 more times`, '3 more times'],
         [`${REMOVE} and mute the Drums a handful of times`, 'a handful of times'],
     ])('refuses "%s", quoting "%s"', (prompt, phrase) => {
-        refusesRemovalQuoting(prompt, MUTE_DRUMS, phrase, REPETITION);
+        expect(groundRemovalBeside(prompt, MUTE_DRUMS)).toEqual(removalRefusedQuoting(phrase, REPETITION));
     });
 
     it('refuses a repetition of the meter change itself, quoting it', () => {
