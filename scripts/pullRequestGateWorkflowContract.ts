@@ -1,7 +1,7 @@
 /**
  * The required `Gate` boundary, shared by both health-gate harnesses. `health-gates.yml` mints
- * `Gate` from pull-request events that open, update, reopen, or change draft state. Heavy checks
- * run only for a non-draft pull request. `Gate` always runs and fails for a draft, a cancellation,
+ * `Gate` from pull-request events that open, update, reopen, or change draft state. The selected
+ * checks run only for a non-draft pull request. `Gate` always runs and fails for a draft, a cancellation,
  * or a failed selected check, because GitHub treats a skipped required check as passing.
  */
 
@@ -72,7 +72,7 @@ function assertGateCannotSkip(gate: WorkflowRecord): void {
 function assertJobsWaitForNonDraftScope(jobs: WorkflowRecord): void {
     const scope = asWorkflowRecord(jobs.scope, 'scope');
     if (scope.if !== NON_DRAFT_CONDITION || scope['continue-on-error'] !== undefined) {
-        throw new Error('the heavy checks must run only for a non-draft pull request');
+        throw new Error('the selected checks must run only for a non-draft pull request');
     }
     for (const [jobId, job] of Object.entries(jobs)) {
         if (jobId === 'scope' || jobId === 'gate') {

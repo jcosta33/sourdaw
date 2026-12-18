@@ -4072,10 +4072,10 @@ describe('health gates workflow contract', () => {
             'Gate must fail when the pull request is a draft'
         );
 
-        const ungatedHeavyRun = cloneWorkflows('ungated heavy run');
-        delete jobAt(ungatedHeavyRun.health, 'scope').if;
-        expect(() => assertRequiredCheckIsolation(ungatedHeavyRun)).toThrow(
-            'the heavy checks must run only for a non-draft pull request'
+        const ungatedCheckRun = cloneWorkflows('ungated check run');
+        delete jobAt(ungatedCheckRun.health, 'scope').if;
+        expect(() => assertRequiredCheckIsolation(ungatedCheckRun)).toThrow(
+            'the selected checks must run only for a non-draft pull request'
         );
 
         const bypassingCodeql = cloneWorkflows('bypassing CodeQL');
