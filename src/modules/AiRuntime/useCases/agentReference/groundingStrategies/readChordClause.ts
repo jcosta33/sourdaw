@@ -4,6 +4,7 @@ import { CHORD_POSITION_PREPOSITION } from './chordPositionPreposition';
 import { getChordVocabulary, NUMBER_WORDS, STRAY_QUANTITY } from './chordReaderParts';
 import { CHORD_WITHDRAWN_REASON } from './chordResidue';
 import { escapeRegExp } from './escapeRegExp';
+import { getChordVocabularyPatterns } from './getChordVocabularyPatterns';
 import { hasUnreadWords } from './hasUnreadWords';
 import { isNegatedBefore } from './isNegatedBefore';
 import { isTimePositionFigure } from './isTimePositionFigure';
@@ -90,6 +91,27 @@ function readRoots(text: string, names: readonly (readonly string[])[]) {
         })
     );
     return dropEnclosed(roots);
+}
+
+const LOWERCASE_LETTER = /(?<![\p{L}\p{N}#♯♭])[a-g](?![\p{L}\p{N}#♯♭])/gu;
+const MINOR_KEY_INTRODUCER = /\b(?:in|of|key)\s+$/u;
+
+/**
+ * Roots written as a lowercase letter right before a quality word ("in a minor", "d minor"). The letter "a"
+ * is an article everywhere else, so it counts only directly after "in", "of" or "key"; a letter the root
+ * spellings already matched is not counted twice.
+ */
+function readLowercaseRoots(text: string, known: readonly { span: Span }[]) {
+    const quality = new RegExp(`^\\s+${getChordVocabularyPatterns().quality.source}`, 'iu');
+    const letters = Array.from(text.matchAll(LOWERCASE_LETTER)).filter(
+        (letter) =>
+            (letter[0] !== 'a' || MINOR_KEY_INTRODUCER.test(text.slice(0, letter.index))) &&
+            quality.test(text.slice(letter.index + 1))
+    );
+    const spans = letters.map((letter) => ({ span: { start: letter.index, end: letter.index + 1 } }));
+    return spans.filter(
+        ({ span }) => !known.some((root) => root.span.start <= span.start && root.span.end >= span.end)
+    );
 }
 
 function readQualities(text: string, phrases: Readonly<Record<string, readonly string[]>>) {
@@ -207,7 +229,7 @@ export function readChordClause(
         refusal: negated ? CHORD_WITHDRAWN_REASON : null,
         beat,
         // Every mention counts, so a root or a quality the clause names twice is no single value to match.
-        roots: roots.map((root) => root.pitchClass),
+        roots: [...roots.map((root) => root.pitchClass), ...readLowercaseRoots(text, roots).map(() => -1)],
         qualities: qualities.map((quality) => quality.quality),
         namesBassNote: BASS_PHRASE.test(text),
         length: readLength(remaining, beat, context),

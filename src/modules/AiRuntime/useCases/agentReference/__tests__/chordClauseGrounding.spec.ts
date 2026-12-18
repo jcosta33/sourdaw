@@ -1399,15 +1399,15 @@ describe('round 7: a segment outside the chord is owned only by a call the batch
             expect(result.rejections).toEqual([]);
         });
 
-        it('(a) grounds a rename whose quoted names are existing project tracks beside a chord', () => {
+        it('(a) refuses the chord beside a rename to a quoted project track, a name after a preposition is no slot', () => {
             const result = groundWith(
                 [call(cAtBar1), { name: 'renameTrack', arguments: { trackId: 'track-bass', name: 'Lead' } }],
                 'Add a C major chord at bar 1 and rename track "Bass" to "Lead"',
                 bassContext
             );
 
-            expect(result.rejections).toEqual([]);
-            expect(result.actions.map((action) => action.type)).toEqual(['addChordEvent', 'renameTrack']);
+            expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
+            expect(result.rejections).toEqual([{ index: 0, name: 'addChordEvent', reason: OUTSIDE }]);
         });
 
         it('(b) refuses the chord beside a rename to a quoted name that is no project track', () => {
@@ -1874,5 +1874,67 @@ describe('round 13: a project name that looks like a chord is read as a referenc
 
         expect(result.rejections).toEqual([]);
         expect(result.actions.map((action) => action.type)).toEqual(['addChordEvent', 'muteTrack']);
+    });
+});
+
+describe('round 14: a masked name is a slot name only inside or right after its phrase, and a minor key is a root', () => {
+    const named = (id: string, name: string) => ({ ...lead, id: `track-${id}`, name });
+    const contextOf = (...names: string[]): ProjectContext => ({
+        ...fourFour,
+        tracks: names.map((name) => named(name.toLowerCase(), name)),
+    });
+    const cAtZero = { beat: 0, root: 0, quality: 'major' };
+
+    it('R14-1 refuses a chord when a second add hides a chord named G after a clip command', () => {
+        const result = ground(
+            [
+                call(cAtZero),
+                {
+                    name: 'addClip',
+                    arguments: { trackId: 'track-keys', type: 'midi', startBeat: 0, endBeat: 8, name: 'Intro' },
+                },
+            ],
+            'Add a C major chord at beat 0 and add a midi clip named Intro on track Keys from beat 0 to beat 8 add G at beat 12',
+            contextOf('Keys', 'G')
+        );
+
+        expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
+    });
+
+    it('R14-1b refuses a chord when an insert hides a chord named G after a meter change', () => {
+        const result = ground(
+            [call(cAtZero), { name: 'addTimeSignatureChange', arguments: { beat: 8, numerator: 3, denominator: 4 } }],
+            'Add a C major chord at beat 0 and add meter change at bar 3 insert G at bar 5',
+            contextOf('Lead', 'G')
+        );
+
+        expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
+    });
+
+    it('R14-2 refuses a chord when a quoted project name follows the mute target', () => {
+        const result = ground(
+            [call(cAtZero), { name: 'muteTrack', arguments: { trackId: 'track-drums', muted: true } }],
+            'Add a C major chord at beat 0 and mute Drums "D" at bar 3',
+            contextOf('Drums', 'D')
+        );
+
+        expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
+    });
+
+    it('R14-3 refuses a chord whose clause also names a root as a minor key', () => {
+        const observed = observe([{ beat: 0, root: 0, quality: 'minor' }], 'Add a C chord at bar 1 in a minor');
+
+        expect(observed.actions).toEqual([]);
+        expect(observed.rejected).toBe(1);
+    });
+
+    describe('controls keep the outcome they had before round 14', () => {
+        it.each([
+            { prompt: 'Add a minor chord on D at bar 2', args: { beat: 4, root: 2, quality: 'minor' } },
+            { prompt: 'Add a minor seventh on E at beat 3', args: { beat: 3, root: 4, quality: 'min7' } },
+            { prompt: 'Add a major chord in C at bar 1', args: { beat: 0, root: 0, quality: 'major' } },
+        ])('pins: $prompt', ({ prompt, args }) => {
+            expect(observe([args], prompt)).toMatchObject({ actions: [], rejected: 1, reasons: [OUTSIDE] });
+        });
     });
 });
