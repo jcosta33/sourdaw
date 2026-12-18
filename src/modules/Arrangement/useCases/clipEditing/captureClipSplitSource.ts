@@ -97,6 +97,38 @@ function readAuthoritativeSplitPrefix(root: Root, priorActions: readonly AppActi
     });
 }
 
+function prefixTakeLanesMatchPlan(prefixTakeLanes: readonly unknown[], plan: PreparedClipSplit): boolean {
+    if (plan.sourceTakeLanes === undefined) {
+        return true;
+    }
+    return valuesEqual(
+        prefixTakeLanes.filter((lane) => isRecord(lane) && lane.trackId === plan.previous.trackId),
+        plan.sourceTakeLanes
+    );
+}
+
+function prefixClipMatchesPlan(
+    prefix: NonNullable<ReturnType<typeof readAuthoritativeSplitPrefix>>,
+    plan: PreparedClipSplit,
+    clock: TempoSourceClock
+): boolean {
+    const owners = prefix.clips.filter((row) => row.clip.id === plan.previous.leftClip.id);
+    const current = owners[0];
+    if (owners.length !== 1 || !current) {
+        return false;
+    }
+    const transitions = plan.takeReKeyTransitions ?? [];
+    return (
+        current.owningTrackId === plan.previous.trackId &&
+        isExactClipSnapshot(current.clip, plan.previous.leftClip.id, current.owningTrackId) &&
+        current.clip.locked === plan.previous.leftClip.locked &&
+        valuesEqual(clipSplitSource.fields(current.clip), clipSplitSource.fields(plan.previous.leftClip)) &&
+        !prefix.clips.some((row) => row.clip.id === plan.rightClipId) &&
+        valuesEqual(prefix.clock, clock) &&
+        reKeyedTakeLaneOwnersMatchStore(transitions, 'apply', [], prefix.takeLanes)
+    );
+}
+
 function matchesAuthoritativeSplitPrefix(
     root: Root,
     plan: PreparedClipSplit,
@@ -104,19 +136,10 @@ function matchesAuthoritativeSplitPrefix(
     priorActions: readonly AppAction[]
 ): boolean {
     const prefix = readAuthoritativeSplitPrefix(root, priorActions);
-    const owners = prefix?.clips.filter((row) => row.clip.id === plan.previous.leftClip.id);
-    const current = owners?.[0];
-    return (
-        prefix !== null &&
-        owners?.length === 1 &&
-        current?.owningTrackId === plan.previous.trackId &&
-        isExactClipSnapshot(current.clip, plan.previous.leftClip.id, current.owningTrackId) &&
-        current.clip.locked === plan.previous.leftClip.locked &&
-        valuesEqual(clipSplitSource.fields(current.clip), clipSplitSource.fields(plan.previous.leftClip)) &&
-        !prefix.clips.some((row) => row.clip.id === plan.rightClipId) &&
-        valuesEqual(prefix.clock, clock) &&
-        reKeyedTakeLaneOwnersMatchStore(plan.takeReKeyTransitions ?? [], 'apply', [], prefix.takeLanes)
-    );
+    if (!prefix) {
+        return false;
+    }
+    return prefixClipMatchesPlan(prefix, plan, clock) && prefixTakeLanesMatchPlan(prefix.takeLanes, plan);
 }
 
 function matchesWrittenSplitSource(

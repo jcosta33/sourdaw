@@ -1,19 +1,22 @@
 import { restoreAutomationLanes } from '#/modules/Automation/useCases';
-import { splitMidiNotesAtBeat } from '#/modules/MIDI/useCases';
+import { getMidiStoreState, snapshotMidiClipData, splitMidiNotesAtBeat } from '#/modules/MIDI/useCases';
 import { continuesLoopingMidiPhase } from '#/utils/clipLoopOrigin';
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type ClipStateSnapshot } from '../../events/arrangementClipStateSnapshots';
 import { getTrackState } from '../../repositories/track/getTrackState';
 import { setTrackState } from '../../repositories/track/setTrackState';
-import { writeClipSatelliteEntry } from '../../stores/clipSatelliteState';
+import { readClipSatelliteEntry, writeClipSatelliteEntry } from '../../stores/clipSatelliteState';
+import { takeLaneStore } from '../../stores/takeLaneStore';
 import { type Clip } from '../../stores/trackStore';
+import { readClipScopedAutomationLanes } from '../clip/readClipScopedAutomationLanes';
 import { applyTakeReKeyTransitions } from '../comping/applyTakeReKeyTransitions';
 import { captureClipSplitTakeReKeyTransitions } from '../comping/captureClipSplitTakeReKey';
 import { reKeyedTakeLaneOwnersMatchStore } from '../comping/reKeyedTakeLaneOwnersMatchStore';
 import { type TakeReKeyLaneTransition } from '../comping/takeReKeyTransition';
 
 import { prepareClipSplit } from './prepareClipSplit';
+import { type PreparedClipSplit } from './preparedClipSplit';
 
 type SplitClipOptions = {
     /**
@@ -53,19 +56,74 @@ function validSplitArguments(splitBeat: number, rightClipId?: string): boolean {
     );
 }
 
+function liveMidiSnapshot(midiState: ReturnType<typeof getMidiStoreState>, clipId: string) {
+    if (!midiState) {
+        return {
+            notes: { present: false, value: [] },
+            controlChanges: { present: false, value: [] },
+            pitchBends: { present: false, value: [] },
+        };
+    }
+    return snapshotMidiClipData(midiState, clipId);
+}
+
+function takeLanesMatchStore(plan: PreparedClipSplit): boolean {
+    if (plan.sourceTakeLanes === undefined) {
+        return true;
+    }
+    const liveLanes = (takeLaneStore.value?.lanes ?? []).filter((lane) => lane.trackId === plan.previous.trackId);
+    return valuesEqual(liveLanes, plan.sourceTakeLanes);
+}
+
+function preparedOwnersMatchStore(plan: PreparedClipSplit, clipId: string): boolean {
+    const midiState = getMidiStoreState();
+    if (
+        !valuesEqual(liveMidiSnapshot(midiState, clipId), plan.previous.sourceMidi) ||
+        !valuesEqual(liveMidiSnapshot(midiState, plan.rightClipId), plan.previous.rightMidi)
+    ) {
+        return false;
+    }
+    if (
+        plan.previous.clipSatellites !== undefined &&
+        !valuesEqual(
+            [readClipSatelliteEntry(clipId), readClipSatelliteEntry(plan.rightClipId)],
+            plan.previous.clipSatellites
+        )
+    ) {
+        return false;
+    }
+    if (
+        plan.sourceAutomationLanes !== undefined &&
+        !valuesEqual(readClipScopedAutomationLanes([clipId]), plan.sourceAutomationLanes)
+    ) {
+        return false;
+    }
+    return (
+        valuesEqual(readClipScopedAutomationLanes([plan.rightClipId]), plan.previous.clipAutomationLanes ?? []) &&
+        takeLanesMatchStore(plan)
+    );
+}
+
 function splitStillOwned(
     state: NonNullable<ReturnType<typeof getTrackState>>,
     plan: NonNullable<ReturnType<typeof prepareClipSplit>>,
-    clipId: string
+    clipId: string,
+    verifyPreparedOwners: boolean
 ): boolean {
     const track = state.tracks.find((candidate) => candidate.id === plan.previous.trackId);
     const current = track?.clips.find((candidate) => candidate.id === clipId);
-    return Boolean(
-        current &&
-        valuesEqual(current, plan.previous.leftClip) &&
-        !state.tracks.some((candidate) => candidate.clips.some((clip) => clip.id === plan.rightClipId)) &&
-        (!plan.takeReKeyTransitions || reKeyedTakeLaneOwnersMatchStore(plan.takeReKeyTransitions, 'apply'))
+    const rightClipUsed = state.tracks.some(
+        (candidate) =>
+            candidate.clips.some((clip) => clip.id === plan.rightClipId) ||
+            candidate.alternatives.some((alt) => alt.clips.some((clip) => clip.id === plan.rightClipId))
     );
+    if (!current || !valuesEqual(current, plan.previous.leftClip) || rightClipUsed) {
+        return false;
+    }
+    if (plan.takeReKeyTransitions && !reKeyedTakeLaneOwnersMatchStore(plan.takeReKeyTransitions, 'apply')) {
+        return false;
+    }
+    return !verifyPreparedOwners || preparedOwnersMatchStore(plan, clipId);
 }
 
 /**
@@ -88,15 +146,12 @@ export function splitClip(
     }
 
     const captured = options?.prepared;
-    const plan =
-        captured?.previous.leftClip.type === 'audio'
-            ? captured
-            : prepareClipSplit({ clipId, splitBeat, rightClipId, resolvedSplitBeat, targetNoteIds });
+    const plan = captured ?? prepareClipSplit({ clipId, splitBeat, rightClipId, resolvedSplitBeat, targetNoteIds });
     const state = getTrackState();
     if (!plan || !state || !plan.next.rightClip) {
         return null;
     }
-    if (!splitStillOwned(state, plan, clipId)) {
+    if (!splitStillOwned(state, plan, clipId, Boolean(captured))) {
         return null;
     }
     // #5048 — splitting changes no audio: takes and comp regions re-key onto

@@ -75,7 +75,9 @@ import { setWarpState, warpStateStore } from '../../../stores/warpStates';
 import { deleteTimeRange } from '../../../useCases/clipEditing/deleteTimeRange';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { liveTempoTimeline } from '../../../useCases/liveTempoTimeline';
+import { readUndoHistoryAudioBufferIds } from '../../../useCases/readUndoHistoryAudioBufferIds';
 import { resolveClipsWithComping } from '../../../useCases/resolveComping';
+import { reverseRestorePlan } from '../../../useCases/timeOperations/reverseRestorePlan';
 import { setTimeOperationDependencies } from '../../../useCases/timeOperations/timeOperationDependencies';
 import { timeOperationStateCodec } from '../../../useCases/timeOperations/timeOperationStateCodec';
 import { validateTakeLaneTransitionPlan } from '../../../useCases/timeOperations/validateTakeLaneTransitionPlan';
@@ -285,8 +287,7 @@ async function removeTime(route: 'global' | 'selected', startBeat: number, endBe
     if (route === 'global') {
         await executeAppAction({ type: 'deleteTime', payload: { startBeat, endBeat } });
     } else {
-        // This is the selected-range UI entry; its callbacks replay through Command undo/redo.
-        deleteTimeRange(startBeat, endBeat, ['track-1']);
+        await deleteTimeRange(startBeat, endBeat, ['track-1']);
         flushAutomergeStorageWrites();
     }
     expect(undoStore.value?.past).toHaveLength(1);
@@ -603,7 +604,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
             if (changes) {
                 await removeTime(route, 2, 4);
             } else {
-                deleteTimeRange(2, 4, ['track-1']);
+                await deleteTimeRange(2, 4, ['track-1']);
                 flushAutomergeStorageWrites();
                 expect(undoStore.value?.past).toHaveLength(0);
             }
@@ -1217,12 +1218,16 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         const entry = undoStore.value?.past[0];
         const deletedClips = structuredClone(clips());
         const deletedLane = structuredClone(lane());
-        await undo();
-        expect(entry?.kind).toBe('callback');
-        if (entry?.kind !== 'callback') {
-            throw new Error('Expected callback history');
+        expect(entry?.kind).toBe('action');
+        if (entry?.kind !== 'action') {
+            throw new Error('Expected action history');
         }
-        expect(entry.restoresBufferIds).toEqual(['source-buffer']);
+        expect(entry.action).toEqual({
+            type: 'deleteTime',
+            payload: { startBeat: 2, endBeat: 6, trackIds: ['track-1'] },
+        });
+        expect([...readUndoHistoryAudioBufferIds()]).toEqual(['source-buffer']);
+        await undo();
         expect(clips()).toEqual(originalClips);
         expect(lane()).toEqual(originalLane);
         expect(coverage()).toEqual([[0, 10]]);
@@ -1248,7 +1253,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         });
         const before = structuredClone(getCrdtDoc<Project>('root'));
         const history = undoStore.value;
-        await expect(undo()).rejects.toThrow();
+        await expect(undo()).resolves.toEqual({ headConsumed: false });
         expect(getCrdtDoc<Project>('root')).toEqual(before);
         expect(undoStore.value).toBe(history);
         expectAuthority();
@@ -1593,7 +1598,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         });
         flushAutomergeStorageWrites();
         const original = durableOwners();
-        deleteTimeRange(2, 6, ['track-1', 'midi-track']);
+        await deleteTimeRange(2, 6, ['track-1', 'midi-track']);
         flushAutomergeStorageWrites();
         const deleted = durableOwners();
         const deletedDocument = structuredClone(getCrdtDoc<Project>('root'));
@@ -1642,7 +1647,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         const originalTracks = structuredClone(trackStore.value);
         const originalMidi = structuredClone(midiStore.value);
         const originalAutomation = structuredClone(automationStore.value);
-        deleteTimeRange(2, 6, ['track-1', 'midi-track']);
+        await deleteTimeRange(2, 6, ['track-1', 'midi-track']);
         flushAutomergeStorageWrites();
         expect(midiStore.value).not.toEqual(originalMidi);
         expect(automationStore.value?.lanes).toEqual([]);
@@ -1685,7 +1690,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         'selected refuses a changed %s owner without overwriting peer truth',
         async (owner) => {
             arrangeJoinedOwners();
-            deleteTimeRange(2, 6, ['track-1', 'midi-track']);
+            await deleteTimeRange(2, 6, ['track-1', 'midi-track']);
             flushAutomergeStorageWrites();
             mutateCrdtDoc<Project>({
                 id: 'root',
@@ -1711,7 +1716,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
             });
             const before = structuredClone(getCrdtDoc<Project>('root'));
             const history = undoStore.value;
-            await expect(undo()).rejects.toThrow('Delete Time Range undo was not applied');
+            await expect(undo()).resolves.toEqual({ headConsumed: false });
             expectAuthority();
             expect(getCrdtDoc<Project>('root')).toEqual(before);
             expect(undoStore.value).toBe(history);
@@ -1742,5 +1747,715 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         expect(readMapsAroundTimeEdit()).toEqual(deleted);
         await undo();
         expect(readMapsAroundTimeEdit()).toEqual(original);
+    });
+
+    it('persists selected-track deleteTimeRange across CRDT save/load and rehydration while leaving unselected peer tracks untouched', async () => {
+        hydrateProductionContracts();
+        arrangeJoinedOwners();
+        const peerClip = ClipDummy.create({
+            id: 'peer-clip',
+            trackId: 'peer-track',
+            type: 'audio',
+            startBeat: 2,
+            endBeat: 8,
+            audioBufferId: 'peer-buffer',
+        });
+        trackStore.set({
+            tracks: [
+                ...trackStore.value!.tracks,
+                TrackDummy.create({ id: 'peer-track', kind: 'audio', clips: [peerClip] }),
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        warpStateStore.set({ states: {} });
+        flushAutomergeStorageWrites();
+        const original = durableOwners();
+        const originalDoc = structuredClone(getCrdtDoc<Project>('root'));
+
+        await deleteTimeRange(2, 6, ['track-1']);
+        await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
+        flushAutomergeStorageWrites();
+
+        const saved: unknown = JSON.parse(sessionStorage.getItem('sourdaw-undo-session')!);
+        expect(saved).toMatchObject({
+            past: [
+                {
+                    action: {
+                        type: 'deleteTime',
+                        payload: { startBeat: 2, endBeat: 6, trackIds: ['track-1'] },
+                    },
+                },
+            ],
+        });
+
+        const deleted = durableOwners();
+        const deletedDoc = structuredClone(getCrdtDoc<Project>('root'));
+        // Unselected tracks (midi-track and peer-track) must remain untouched.
+        expect(deleted.tracks.find((t) => t.id === 'peer-track')?.clips).toEqual([peerClip]);
+        expect(deleted.tracks.find((t) => t.id === 'midi-track')).toEqual(
+            original.tracks.find((t) => t.id === 'midi-track')
+        );
+        expect(deleted.midi).toEqual(original.midi);
+
+        const reload = () => {
+            flushAutomergeStorageWrites();
+            const doc = getCrdtDoc<Project>('root')!;
+            replaceCrdtDocInLineage({ id: 'root', doc: Automerge.load<Project>(Automerge.save(doc)) });
+            projectCrdtToStores({ resetProjections: true });
+            hydrateProductionContracts();
+        };
+
+        reload();
+        expect(undoStore.value?.past).toHaveLength(1);
+        expect((await undo()).headConsumed).toBe(true);
+        flushAutomergeStorageWrites();
+        expectDurableOwners(original);
+        expect(getCrdtDoc<Project>('root')).toEqual(originalDoc);
+
+        await vi.waitFor(() => expect(undoStore.value?.future).toHaveLength(1));
+        reload();
+        expect(undoStore.value?.future).toHaveLength(1);
+        await redo();
+        flushAutomergeStorageWrites();
+        expectDurableOwners(deleted);
+        expect(getCrdtDoc<Project>('root')).toEqual(deletedDoc);
+    });
+
+    it('drops a selected-track Delete Time session entry when scope, trackIds, or unselected track state is tampered', async () => {
+        hydrateProductionContracts();
+        const peerClip = ClipDummy.create({
+            id: 'peer-clip',
+            trackId: 'peer-track',
+            type: 'audio',
+            startBeat: 2,
+            endBeat: 8,
+            audioBufferId: 'peer-buffer',
+        });
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({
+                    id: 'track-1',
+                    kind: 'audio',
+                    clips: [ClipDummy.create({ id: 'sel-clip', trackId: 'track-1', startBeat: 2, endBeat: 6 })],
+                }),
+                TrackDummy.create({
+                    id: 'peer-track',
+                    kind: 'audio',
+                    clips: [peerClip],
+                }),
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        flushAutomergeStorageWrites();
+
+        await deleteTimeRange(2, 6, ['track-1']);
+        await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
+        const baselineRaw = sessionStorage.getItem('sourdaw-undo-session')!;
+
+        const requireObjectProp = (target: unknown, key: string): object => {
+            if (typeof target !== 'object' || target === null) {
+                throw new Error(`Expected object while reading ${key}`);
+            }
+            const value: unknown = Reflect.get(target, key);
+            if (typeof value !== 'object' || value === null) {
+                throw new Error(`Expected object property ${key}`);
+            }
+            return value;
+        };
+        const getFirstPastEntry = (raw: string): { root: unknown; entry: object } => {
+            const root: unknown = JSON.parse(raw);
+            const past = typeof root === 'object' && root !== null ? Reflect.get(root, 'past') : undefined;
+            if (!Array.isArray(past) || typeof past[0] !== 'object' || past[0] === null) {
+                throw new Error('Expected non-empty undo session past array');
+            }
+            const entry: object = past[0];
+            return { root, entry };
+        };
+
+        // 1. Tampered trackIds: empty, duplicate, untrimmed, or narrowed so an unselected track changed
+        for (const badTrackIds of [[], ['track-1', 'track-1'], [' track-1 '], ['other-only']]) {
+            const { root, entry } = getFirstPastEntry(baselineRaw);
+            const payload = requireObjectProp(requireObjectProp(entry, 'action'), 'payload');
+            Reflect.set(payload, 'trackIds', badTrackIds);
+            sessionStorage.setItem('sourdaw-undo-session', JSON.stringify(root));
+            projectCrdtToStores({ resetProjections: true });
+            hydrateProductionContracts();
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 2. Tampered scope: global plan attached to selected-track deleteTime
+        const tamperedScope = getFirstPastEntry(baselineRaw);
+        const inversePlan = requireObjectProp(
+            requireObjectProp(requireObjectProp(tamperedScope.entry, 'inverseAction'), 'payload'),
+            'plan'
+        );
+        const redoPlan = requireObjectProp(
+            requireObjectProp(requireObjectProp(tamperedScope.entry, 'redoAction'), 'payload'),
+            'plan'
+        );
+        Reflect.set(inversePlan, 'scope', 'global');
+        Reflect.set(redoPlan, 'scope', 'global');
+        sessionStorage.setItem('sourdaw-undo-session', JSON.stringify(tamperedScope.root));
+        projectCrdtToStores({ resetProjections: true });
+        hydrateProductionContracts();
+        expect(undoStore.value?.past).toEqual([]);
+
+        // 3. Control: untampered entry still hydrates cleanly
+        sessionStorage.setItem('sourdaw-undo-session', baselineRaw);
+        projectCrdtToStores({ resetProjections: true });
+        hydrateProductionContracts();
+        expect(undoStore.value?.past).toHaveLength(1);
+    });
+
+    it('drops a selected-track Delete Time session entry when midi, automation, or takeLanes.retiredLanes touches unselected owners', async () => {
+        hydrateProductionContracts();
+        arrangeJoinedOwners();
+        const retiredTake = createTake('gone', 'Gone take', 3, 5);
+        const tileAudioSource = {
+            startBeat: 3,
+            audioOffsetSeconds: 0,
+            audioLoopStartSeconds: 0,
+            audioLoopPassEntrySeconds: 0,
+            audioLoopPassOriginBeat: 3,
+            loopOriginBeat: 3,
+            loopLength: 2,
+        };
+        takeLaneStore.set({
+            lanes: [
+                {
+                    ...lane(),
+                    takes: [retiredTake],
+                    activeCompRegions: [{ startBeat: 3, endBeat: 5, takeId: retiredTake.id }],
+                    baseGapAudioSources: [{ clipId: 'gone', startBeat: 3, endBeat: 5, audioSource: tileAudioSource }],
+                },
+            ],
+        });
+        const peerClip = ClipDummy.create({
+            id: 'peer-clip',
+            trackId: 'peer-track',
+            type: 'audio',
+            startBeat: 2,
+            endBeat: 8,
+            audioBufferId: 'peer-buffer',
+        });
+        const selectedMidiClip = ClipDummy.create({
+            id: 'sel-midi',
+            trackId: 'track-1',
+            type: 'midi',
+            startBeat: 3,
+            endBeat: 5,
+        });
+        const tracksWithSelMidi = trackStore.value!.tracks.map((track) =>
+            track.id === 'track-1' ? { ...track, clips: [...track.clips, selectedMidiClip] } : track
+        );
+        trackStore.set({
+            tracks: [...tracksWithSelMidi, TrackDummy.create({ id: 'peer-track', kind: 'audio', clips: [peerClip] })],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        mutateCrdtDoc<Project>({
+            id: 'root',
+            changeFn: (project) => {
+                project.midi.notesByClipId['sel-midi'] = [
+                    { id: 'sel-note', pitch: 60, startBeat: 0.5, duration: 0.5, velocity: 90 },
+                ];
+                project.automation.lanes.push({
+                    id: 'peer-auto',
+                    trackId: 'peer-track',
+                    clipId: 'peer-clip',
+                    parameterId: 'pan',
+                    parameterName: 'Pan',
+                    points: [{ beat: 3, value: 0.25, curve: 'linear', tension: 0 }],
+                    objects: [],
+                    visible: true,
+                    enabled: true,
+                    collapsed: false,
+                    minValue: -1,
+                    maxValue: 1,
+                });
+            },
+        });
+        flushAutomergeStorageWrites();
+
+        await deleteTimeRange(2, 6, ['track-1']);
+        await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
+        const baselineRaw = sessionStorage.getItem('sourdaw-undo-session')!;
+
+        const parseFirstEntry = (raw: string) => {
+            const root: Record<string, unknown> = JSON.parse(raw);
+            const past = root.past as Array<Record<string, unknown>>;
+            const entry = past[0]!;
+            const inversePayload = (entry.inverseAction as Record<string, unknown>).payload as Record<string, unknown>;
+            const redoPayload = (entry.redoAction as Record<string, unknown>).payload as Record<string, unknown>;
+            const inversePlan = inversePayload.plan as Record<string, unknown>;
+            return { root, entry, inversePlan, redoPayload };
+        };
+
+        const syncRedoAndReload = (
+            root: Record<string, unknown>,
+            inversePlan: Record<string, unknown>,
+            redoPayload: Record<string, unknown>
+        ) => {
+            redoPayload.plan = reverseRestorePlan(inversePlan);
+            expect(isRestoreTimeOperationSessionPayload({ plan: inversePlan })).toBe(true);
+            sessionStorage.setItem('sourdaw-undo-session', JSON.stringify(root));
+            projectCrdtToStores({ resetProjections: true });
+            hydrateProductionContracts();
+        };
+
+        const unwrapNodePlan = (rawPlan: unknown): Record<string, unknown> => {
+            const obj = rawPlan as Record<string, unknown>;
+            if (Object.hasOwn(obj, 'expected') && Object.hasOwn(obj, 'replacement')) {
+                return obj;
+            }
+            return timeOperationStateCodec.decodeOpaqueJsonPlan(rawPlan)!;
+        };
+
+        const rewrapNodePlan = (rawPlan: unknown, mutated: Record<string, unknown>): unknown => {
+            const obj = rawPlan as Record<string, unknown>;
+            if (Object.hasOwn(obj, 'expected') && Object.hasOwn(obj, 'replacement')) {
+                return mutated;
+            }
+            return timeOperationStateCodec.encodeOpaqueJsonPlan(mutated)!;
+        };
+
+        type MidiNode = {
+            type: string;
+            entries?: Array<{ key?: string; index?: number; value: MidiNode }>;
+            length?: number;
+            value?: unknown;
+        };
+        const findObjEntry = (node: MidiNode, key: string): MidiNode => {
+            const found = node.entries?.find((entry) => entry.key === key);
+            if (!found) {
+                throw new Error(`Missing MIDI node entry ${key}`);
+            }
+            return found.value;
+        };
+
+        // 1a. Tampered midi on unselected peer clip ('midi-source' on unselected 'midi-track')
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const midiPlan = unwrapNodePlan(inversePlan.midi);
+            const expectedNode = structuredClone(midiPlan.expected) as MidiNode;
+            const notesByClip = findObjEntry(expectedNode, 'notesByClipId');
+            const peerClipNotes = findObjEntry(notesByClip, 'midi-source');
+            const firstNote = peerClipNotes.entries?.[0]?.value;
+            findObjEntry(firstNote!, 'pitch').value = 72;
+            midiPlan.expected = expectedNode;
+            inversePlan.midi = rewrapNodePlan(inversePlan.midi, midiPlan);
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 1b. Tampered midi probabilitySeed
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const midiPlan = unwrapNodePlan(inversePlan.midi);
+            const expectedNode = structuredClone(midiPlan.expected) as MidiNode;
+            findObjEntry(expectedNode, 'probabilitySeed').value = 999;
+            midiPlan.expected = expectedNode;
+            inversePlan.midi = rewrapNodePlan(inversePlan.midi, midiPlan);
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 1c. Tampered midi migratedAbsoluteNoteClipIds referencing unselected peer clip
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const midiPlan = unwrapNodePlan(inversePlan.midi);
+            const expectedNode = structuredClone(midiPlan.expected) as MidiNode;
+            const entries = expectedNode.entries ?? [];
+            const existing = entries.find((entry) => entry.key === 'migratedAbsoluteNoteClipIds');
+            const migratedValue: MidiNode = {
+                type: 'array',
+                length: 1,
+                entries: [{ index: 0, value: { type: 'string', value: 'midi-source' } }],
+            };
+            if (existing) {
+                existing.value = migratedValue;
+            } else {
+                entries.push({ key: 'migratedAbsoluteNoteClipIds', value: migratedValue });
+                entries.sort((left, right) => {
+                    if (left.key! < right.key!) {
+                        return -1;
+                    }
+                    return left.key! > right.key! ? 1 : 0;
+                });
+                expectedNode.entries = entries;
+            }
+            midiPlan.expected = expectedNode;
+            inversePlan.midi = rewrapNodePlan(inversePlan.midi, midiPlan);
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 2a. Tampered automation: track-level lane added to expected.lanes
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const autoPlan = unwrapNodePlan(inversePlan.automation);
+            const expectedState = autoPlan.expected as { lanes: Array<Record<string, unknown>> };
+            expectedState.lanes.push({
+                id: 'track-level-tamper',
+                trackId: 'track-1',
+                parameterId: 'volume',
+                parameterName: 'Volume',
+                points: [{ beat: 0, value: 0.8, curve: 'linear', tension: 0 }],
+                objects: [],
+                visible: true,
+                enabled: true,
+                collapsed: false,
+                minValue: 0,
+                maxValue: 1,
+            });
+            inversePlan.automation = rewrapNodePlan(inversePlan.automation, autoPlan);
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 2b. Tampered automation: unselected peer-track lane modified
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const autoPlan = unwrapNodePlan(inversePlan.automation);
+            const expectedState = autoPlan.expected as { lanes: Array<Record<string, unknown>> };
+            const peerLane = expectedState.lanes.find((candidate) => candidate.trackId === 'peer-track')!;
+            (peerLane.points as Array<{ value: number }>)[0]!.value = 0.75;
+            inversePlan.automation = rewrapNodePlan(inversePlan.automation, autoPlan);
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 3a. Tampered takeLanes.retiredLanes: lane.trackId targeting 'peer-track'
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const takeLanes = inversePlan.takeLanes as { retiredLanes: Array<{ lane: { trackId: string } }> };
+            takeLanes.retiredLanes[0]!.lane.trackId = 'peer-track';
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 3b. Tampered takeLanes.retiredLanes: retiredTakeIds and retiredBaseGapAudioSources naming peer clip
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const takeLanes = inversePlan.takeLanes as {
+                retiredLanes: Array<{
+                    lane: { takes: Array<Record<string, unknown>> };
+                    retiredTakeIds?: string[];
+                    retiredBaseGapAudioSources?: Array<{ clipId: string; startBeat: number; endBeat: number }>;
+                }>;
+            };
+            const peerTake = createTake('peer-clip', 'Peer take', 2, 4);
+            takeLanes.retiredLanes[0]!.lane.takes.push(peerTake);
+            takeLanes.retiredLanes[0]!.retiredTakeIds = [peerTake.id];
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const takeLanes = inversePlan.takeLanes as {
+                retiredLanes: Array<{
+                    retiredBaseGapAudioSources?: AudioSourceTile[];
+                }>;
+            };
+            takeLanes.retiredLanes[0]!.retiredBaseGapAudioSources = [
+                { clipId: 'peer-clip', startBeat: 2, endBeat: 4, audioSource: tileAudioSource },
+            ];
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 3c. Tampered takeLanes.reKeyedLanes: trackId targeting 'peer-track' and mismatched unselected regions
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const takeLanes = inversePlan.takeLanes as {
+                reKeyedLanes: Array<{ trackId: string }>;
+            };
+            expect(takeLanes.reKeyedLanes.length).toBeGreaterThan(0);
+            takeLanes.reKeyedLanes[0]!.trackId = 'peer-track';
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const takeLanes = inversePlan.takeLanes as {
+                reKeyedLanes: Array<{
+                    takesBefore: Array<Record<string, unknown>>;
+                    takesAfter: Array<Record<string, unknown>>;
+                    regionsBefore: Array<{ startBeat: number; endBeat: number; takeId: string }>;
+                    regionsAfter: Array<{ startBeat: number; endBeat: number; takeId: string }>;
+                }>;
+            };
+            const peerTake = createTake('peer-clip', 'Peer take', 20, 22);
+            takeLanes.reKeyedLanes[0]!.takesBefore.push(peerTake);
+            takeLanes.reKeyedLanes[0]!.takesAfter.push(structuredClone(peerTake));
+            takeLanes.reKeyedLanes[0]!.regionsBefore.push({ startBeat: 20, endBeat: 22, takeId: peerTake.id });
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const takeLanes = inversePlan.takeLanes as {
+                reKeyedLanes: Array<{
+                    takesBefore: Array<Record<string, unknown>>;
+                    takesAfter: Array<Record<string, unknown>>;
+                    regionsBefore: Array<{ startBeat: number; endBeat: number; takeId: string }>;
+                    regionsAfter: Array<{ startBeat: number; endBeat: number; takeId: string }>;
+                }>;
+            };
+            const peerTake = createTake('peer-clip', 'Peer take', 20, 22);
+            takeLanes.reKeyedLanes[0]!.takesBefore.push(peerTake);
+            takeLanes.reKeyedLanes[0]!.takesAfter.push(structuredClone(peerTake));
+            takeLanes.reKeyedLanes[0]!.regionsAfter.push({ startBeat: 20, endBeat: 22, takeId: peerTake.id });
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 3d. Tampered clipSatellites: entry targeting unselected 'peer-clip'
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const satPlan = unwrapNodePlan(inversePlan.clipSatellites);
+            type SatEntry = { clipId: string; gainEnvelope: { clipId: string } | null };
+            const expectedState = satPlan.expected as { entries: SatEntry[] };
+            const replacementState = satPlan.replacement as { entries: SatEntry[] };
+            for (const entry of [expectedState.entries[0]!, replacementState.entries[0]!]) {
+                entry.clipId = 'peer-clip';
+                if (entry.gainEnvelope) {
+                    entry.gainEnvelope.clipId = 'peer-clip';
+                }
+            }
+            inversePlan.clipSatellites = rewrapNodePlan(inversePlan.clipSatellites, satPlan);
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 3d (pure scope guard). Identical peer entry passes satelliteWritesMatchDeletedRange and is rejected by clipSatellitesTouchesOnlySelected
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const satPlan = unwrapNodePlan(inversePlan.clipSatellites);
+            type PeerSatEntry = { clipId: string; gainEnvelope: null; warpState: null };
+            const expectedState = satPlan.expected as { entries: PeerSatEntry[] };
+            const replacementState = satPlan.replacement as { entries: PeerSatEntry[] };
+            const peerEntry: PeerSatEntry = { clipId: 'peer-clip', gainEnvelope: null, warpState: null };
+            expectedState.entries.push(structuredClone(peerEntry));
+            replacementState.entries.push(structuredClone(peerEntry));
+            inversePlan.clipSatellites = rewrapNodePlan(inversePlan.clipSatellites, satPlan);
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 3e. Conflicting lane.id across retiredLanes and reKeyedLanes on 'track-1'
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const takeLanes = inversePlan.takeLanes as {
+                retiredLanes: Array<{ lane: { id: string } }>;
+            };
+            takeLanes.retiredLanes[0]!.lane.id = 'conflicting-retired-lane';
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 3f. Duplicate take.id in takeLanes.retiredLanes[0].lane.takes
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const takeLanes = inversePlan.takeLanes as {
+                retiredLanes: Array<{
+                    lane: { takes: Array<Record<string, unknown>> };
+                    retiredTakeIds?: string[];
+                }>;
+            };
+            const dupTake = { ...createTake('peer-clip', 'Peer dup take', 2, 4), id: retiredTake.id };
+            takeLanes.retiredLanes[0]!.lane.takes.unshift(dupTake);
+            takeLanes.retiredLanes[0]!.retiredTakeIds = [retiredTake.id];
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 3g. Duplicate take.id in takeLanes.reKeyedLanes[0].takesBefore / takesAfter
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const takeLanes = inversePlan.takeLanes as {
+                reKeyedLanes: Array<{
+                    takesBefore: Array<Record<string, unknown>>;
+                    takesAfter: Array<Record<string, unknown>>;
+                }>;
+            };
+            const peerDup = { ...createTake('peer-clip', 'Peer dup rekey', 20, 22), id: 'dup-rekey-take' };
+            const selDup = { ...createTake('gone', 'Selected dup rekey', 3, 5), id: 'dup-rekey-take' };
+            takeLanes.reKeyedLanes[0]!.takesBefore.push(peerDup, selDup);
+            takeLanes.reKeyedLanes[0]!.takesAfter.push(structuredClone(peerDup), structuredClone(selDup));
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 4. Control: untampered entry with active midi, automation, and takeLanes.retiredLanes still hydrates
+        sessionStorage.setItem('sourdaw-undo-session', baselineRaw);
+        projectCrdtToStores({ resetProjections: true });
+        hydrateProductionContracts();
+        expect(undoStore.value?.past).toHaveLength(1);
+    });
+
+    it('refuses live undo when a retired lane id collides with a different track lane in takeLaneStore', async () => {
+        hydrateProductionContracts();
+        const goneClip = ClipDummy.create({ id: 'gone', trackId: 'track-1', startBeat: 3, endBeat: 5 });
+        const peerClip = ClipDummy.create({ id: 'peer-clip', trackId: 'peer-track', startBeat: 2, endBeat: 8 });
+        const retiredTake = createTake('gone', 'Gone take', 3, 5);
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({ id: 'track-1', kind: 'audio', clips: [goneClip] }),
+                TrackDummy.create({ id: 'peer-track', kind: 'audio', clips: [peerClip] }),
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        takeLaneStore.set({
+            lanes: [
+                {
+                    ...createTakeLane('track-1'),
+                    id: 'shared-lane',
+                    takes: [retiredTake],
+                    activeCompRegions: [{ startBeat: 3, endBeat: 5, takeId: retiredTake.id }],
+                },
+            ],
+        });
+        midiStore.set(defaultMidiStoreState);
+        automationStore.set({ lanes: [] });
+        gainEnvelopeStore.set({ envelopes: {} });
+        warpStateStore.set({ states: {} });
+        flushAutomergeStorageWrites();
+
+        await deleteTimeRange(2, 6, ['track-1']);
+        flushAutomergeStorageWrites();
+        expect(takeLaneStore.value?.lanes).toEqual([]);
+        expect(undoStore.value?.past).toHaveLength(1);
+
+        const peerTake = createTake('peer-clip', 'Peer take', 2, 8);
+        const livePeerLane: TakeLane = {
+            ...createTakeLane('peer-track'),
+            id: 'shared-lane',
+            takes: [peerTake],
+            activeCompRegions: [{ startBeat: 2, endBeat: 8, takeId: peerTake.id }],
+        };
+        takeLaneStore.set({ lanes: [livePeerLane] });
+        flushAutomergeStorageWrites();
+        const afterPeerLane = durableOwners();
+
+        const undoResult = await undo();
+        flushAutomergeStorageWrites();
+        expect(undoResult.headConsumed).toBe(false);
+        expectDurableOwners(afterPeerLane);
+    });
+
+    async function verifySelectedSpanningSatelliteRoundTrip(
+        clipOverrides: Parameters<typeof ClipDummy.create>[0] = {}
+    ) {
+        hydrateProductionContracts();
+        const spanning = ClipDummy.create({
+            id: 'span-sat',
+            trackId: 'track-1',
+            type: 'audio',
+            startBeat: 0,
+            endBeat: 10,
+            audioBufferId: 'span-buffer',
+            ...clipOverrides,
+        });
+        const peerClip = ClipDummy.create({
+            id: 'peer-clip',
+            trackId: 'peer-track',
+            type: 'audio',
+            startBeat: 2,
+            endBeat: 8,
+            audioBufferId: 'peer-buffer',
+        });
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({ id: 'track-1', kind: 'audio', clips: [spanning] }),
+                TrackDummy.create({ id: 'peer-track', kind: 'audio', clips: [peerClip] }),
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        takeLaneStore.set({ lanes: [] });
+        midiStore.set(defaultMidiStoreState);
+        automationStore.set({ lanes: [] });
+        gainEnvelopeStore.set({
+            envelopes: {
+                'span-sat': {
+                    clipId: 'span-sat',
+                    enabled: true,
+                    points: [
+                        { id: 'p0', beatOffset: 0, gainDb: 0 },
+                        { id: 'p1', beatOffset: 8, gainDb: -6 },
+                    ],
+                },
+            },
+        });
+        setWarpState('span-sat', {
+            enabled: true,
+            markers: [
+                { id: 'w1', originalBeat: 1, warpedBeat: 1.5 },
+                { id: 'w2', originalBeat: 7, warpedBeat: 7.5 },
+            ],
+            stretchMode: 'phase-vocoder',
+            originalTempo: 120,
+        });
+        flushAutomergeStorageWrites();
+
+        const original = durableOwners();
+        const originalDoc = structuredClone(getCrdtDoc<Project>('root'));
+
+        await deleteTimeRange(2, 6, ['track-1']);
+        await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
+        flushAutomergeStorageWrites();
+
+        const deleted = durableOwners();
+        const deletedDoc = structuredClone(getCrdtDoc<Project>('root'));
+        const rightFragment = deleted.tracks.find((t) => t.id === 'track-1')?.clips.find((c) => c.id !== 'span-sat');
+        if (!rightFragment) {
+            throw new Error('Expected spanning right fragment');
+        }
+        expect(deleted.gainEnvelopes.envelopes[rightFragment.id]).toBeDefined();
+        expect(deleted.warpStates.states[rightFragment.id]).toBeDefined();
+
+        const reload = () => {
+            flushAutomergeStorageWrites();
+            const doc = getCrdtDoc<Project>('root')!;
+            replaceCrdtDocInLineage({ id: 'root', doc: Automerge.load<Project>(Automerge.save(doc)) });
+            projectCrdtToStores({ resetProjections: true });
+            hydrateProductionContracts();
+        };
+
+        reload();
+        expect(undoStore.value?.past).toHaveLength(1);
+        expect((await undo()).headConsumed).toBe(true);
+        flushAutomergeStorageWrites();
+        expectDurableOwners(original);
+        expect(getCrdtDoc<Project>('root')).toEqual(originalDoc);
+
+        await vi.waitFor(() => expect(undoStore.value?.future).toHaveLength(1));
+        reload();
+        expect(undoStore.value?.future).toHaveLength(1);
+        await redo();
+        flushAutomergeStorageWrites();
+        expectDurableOwners(deleted);
+        return deletedDoc;
+    }
+
+    it('persists selected-track deleteTimeRange over a spanning clip carrying gainEnvelope and warpState across CRDT save/load and reload', async () => {
+        const deletedDoc = await verifySelectedSpanningSatelliteRoundTrip();
+        expect(getCrdtDoc<Project>('root')).toEqual(deletedDoc);
+    });
+
+    it('persists selected-track deleteTimeRange over a looping spanning clip without configured loopLength across CRDT save/load and reload', async () => {
+        const deletedDoc = await verifySelectedSpanningSatelliteRoundTrip({
+            loopEnabled: true,
+            loopLength: undefined,
+            loopOriginBeat: 0,
+        });
+        expect(getCrdtDoc<Project>('root')).toEqual(deletedDoc);
     });
 });

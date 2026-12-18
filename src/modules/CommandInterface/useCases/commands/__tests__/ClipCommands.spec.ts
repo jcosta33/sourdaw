@@ -10,7 +10,6 @@ vi.mock('#/modules/Command/useCases', () => ({ executeUserAppAction }));
 vi.mock('#/modules/Arrangement/useCases', () => ({
     removeTrack: vi.fn(),
     renameClip: vi.fn(),
-    splitClip: vi.fn(),
 }));
 
 const { mockTrackStore } = vi.hoisted(() => ({
@@ -57,12 +56,12 @@ function findCommand(id: string): CallableCommandEntry {
     return cmd;
 }
 
-function runAction(id: string): void {
+function runAction(id: string, onCommitted?: () => void): void {
     const cmd = findCommand(id);
     if (typeof cmd.action !== 'function') {
         throw new TypeError(`Command ${id} action is not callable`);
     }
-    cmd.action();
+    cmd.action(onCommitted);
 }
 
 function flush(): Promise<void> {
@@ -74,10 +73,14 @@ describe('clipCommands', () => {
         vi.clearAllMocks();
     });
 
-    it('split-clip calls splitClip with the playhead position', async () => {
-        const { splitClip } = await import('#/modules/Arrangement/useCases');
-        runAction('split-clip');
-        expect(splitClip).toHaveBeenCalledWith('c1', 2.5);
+    it('split-clip dispatches splitClip through executeCommandAction with the playhead position', async () => {
+        const onCommitted = vi.fn();
+        runAction('split-clip', onCommitted);
+        await flush();
+        expect(executeUserAppAction).toHaveBeenCalledWith(
+            { type: 'splitClip', payload: { clipId: 'c1', beat: 2.5 } },
+            { onCommitted }
+        );
     });
 
     it('normalize-clip dispatches normalizeClip action with the selected clipId', async () => {

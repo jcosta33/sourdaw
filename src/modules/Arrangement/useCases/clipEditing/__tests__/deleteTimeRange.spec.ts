@@ -1,16 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
-import { undoHistoryStore as undoStore } from '#/modules/Command/stores';
+import { createEventBus } from '#/infra/events/createEventBus';
+import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore as undoStore } from '#/modules/Command/stores';
 import { clearUndoHistory, redo, undo } from '#/modules/Command/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { prepareMidiGlobalTimeTransaction, prepareMidiTimeStateRestore } from '#/modules/MIDI/useCases';
+import {
+    type ConfirmPayload,
+    type NotifyPayload,
+    type PromptPayload,
+    setNotificationEventBus,
+} from '#/utils/Notification/notificationEventBus';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { trackStore } from '../../../stores/trackStore';
+import { getArrangementHandlers } from '../../getArrangementHandlers';
 import { setTimeOperationDependencies } from '../../timeOperations/timeOperationDependencies';
 import { deleteTimeRange } from '../deleteTimeRange';
+
+type NotificationEvents = { 'ui.notify': NotifyPayload; 'ui.confirm': ConfirmPayload; 'ui.prompt': PromptPayload };
 
 function noChangePreparation() {
     return {
@@ -70,6 +80,9 @@ describe('deleteTimeRange', () => {
     beforeEach(() => {
         fillActionDispatchRegisteredPorts();
         vi.restoreAllMocks();
+        setNotificationEventBus(createEventBus<NotificationEvents>());
+        clearHandlerRegistry();
+        registerHandlerMap(getArrangementHandlers());
         clearUndoHistory();
         trackStore.set({
             tracks: [],
@@ -87,6 +100,7 @@ describe('deleteTimeRange', () => {
 
     afterEach(() => {
         clearUndoHistory();
+        clearHandlerRegistry();
         vi.restoreAllMocks();
     });
 
@@ -147,7 +161,7 @@ describe('deleteTimeRange', () => {
         midiStore.set(originalMidi);
         const originalMidiState = midiStore.value;
 
-        deleteTimeRange(3, 7, ['target']);
+        await expect(deleteTimeRange(3, 7, ['target'])).resolves.toBe(true);
 
         const firstAppliedArrangement = trackStore.value;
         const firstAppliedMidi = midiStore.value;
@@ -247,7 +261,7 @@ describe('deleteTimeRange', () => {
         midiStore.set(originalMidi);
         const originalMidiState = midiStore.value;
 
-        deleteTimeRange(4, 8, ['target']);
+        await deleteTimeRange(4, 8, ['target']);
 
         expect(trackStore.value?.tracks[0]?.clips).toEqual([
             { ...left, endBeat: 4 },
@@ -263,7 +277,7 @@ describe('deleteTimeRange', () => {
         expect(midiStore.value).toBe(originalMidiState);
     });
 
-    it('creates no history for empty, rejected, or structural no-change requests', () => {
+    it('creates no history for empty, rejected, or structural no-change requests', async () => {
         const untouched = createClip({
             id: 'untouched',
             trackId: 'target',
@@ -278,12 +292,47 @@ describe('deleteTimeRange', () => {
         trackStore.set(state);
         const midiState = midiStore.value;
 
-        deleteTimeRange(0, 4, []);
-        deleteTimeRange(Number.NaN, 4, ['target']);
-        deleteTimeRange(0, 4, ['missing']);
-        deleteTimeRange(0, 4, ['target']);
+        await expect(deleteTimeRange(0, 4, [])).resolves.toBe(false);
+        await expect(deleteTimeRange(Number.NaN, 4, ['target'])).resolves.toBe(false);
+        await expect(deleteTimeRange(0, 4, ['missing'])).resolves.toBe(false);
+        await expect(deleteTimeRange(0, 4, ['target'])).resolves.toBe(false);
 
         expect(trackStore.value).toBe(state);
+        expect(midiStore.value).toBe(midiState);
+
+        const lockedTrack = TrackDummy.create({
+            id: 'locked-track',
+            clips: [
+                ClipDummy.create({
+                    id: 'locked-clip',
+                    trackId: 'locked-track',
+                    startBeat: 1,
+                    endBeat: 3,
+                    locked: true,
+                }),
+            ],
+        });
+        const frozenTrack = TrackDummy.create({
+            id: 'frozen-track',
+            frozen: true,
+            clips: [
+                ClipDummy.create({
+                    id: 'frozen-clip',
+                    trackId: 'frozen-track',
+                    startBeat: 1,
+                    endBeat: 3,
+                }),
+            ],
+        });
+        const protectedState = {
+            tracks: [createTrack('target', [untouched]), lockedTrack, frozenTrack],
+            selectedTrackId: 'target',
+            ghostClips: [],
+        };
+        trackStore.set(protectedState);
+        await expect(deleteTimeRange(0, 4, ['locked-track'])).resolves.toBe(false);
+        await expect(deleteTimeRange(0, 4, ['frozen-track'])).resolves.toBe(false);
+        expect(trackStore.value).toBe(protectedState);
         expect(midiStore.value).toBe(midiState);
         expect(historyState().past).toHaveLength(0);
         expect(historyState().future).toHaveLength(0);
@@ -302,7 +351,7 @@ describe('deleteTimeRange', () => {
             ghostClips: [],
         });
 
-        deleteTimeRange(0, 4, ['target']);
+        await deleteTimeRange(0, 4, ['target']);
 
         const applied = trackStore.value;
         if (!applied) {
@@ -314,13 +363,13 @@ describe('deleteTimeRange', () => {
         };
         trackStore.set(intervening);
 
-        await expect(undo()).rejects.toThrow('Delete Time Range undo was not applied');
+        await expect(undo()).resolves.toEqual({ headConsumed: false });
         expect(trackStore.value).toBe(intervening);
         expect(historyState().past).toHaveLength(1);
         expect(historyState().future).toHaveLength(0);
     });
 
-    it('drops a rejected redo through REDO_NOT_APPLIED without recording an unapplied edit', async () => {
+    it('leaves a conflicted redo unapplied without recording an unapplied edit', async () => {
         const span = createClip({
             id: 'span',
             trackId: 'target',
@@ -342,7 +391,7 @@ describe('deleteTimeRange', () => {
             pitchBendByClipId: {},
         });
 
-        deleteTimeRange(3, 7, ['target']);
+        await expect(deleteTimeRange(3, 7, ['target'])).resolves.toBe(true);
         await undo();
 
         const collision = createClip({
@@ -361,6 +410,6 @@ describe('deleteTimeRange', () => {
 
         expect(trackStore.value).toBe(collidingState);
         expect(historyState().past).toHaveLength(0);
-        expect(historyState().future).toHaveLength(0);
+        expect(historyState().future).toHaveLength(1);
     });
 });

@@ -237,7 +237,7 @@ describe.each(SEED_VARIANTS)(
             // The fixture is not vacuous: the surviving span strikes notes.
             expect(played.filter((beat) => beat.struck.length > 0).length).toBeGreaterThan(1);
 
-            deleteTimeRange(range.startBeat, range.endBeat, ['keys']);
+            await deleteTimeRange(range.startBeat, range.endBeat, ['keys']);
             expect(undoStore.value?.past).toHaveLength(1);
             expectDocumentParity();
             const after = projectSnapshot();
@@ -248,14 +248,15 @@ describe.each(SEED_VARIANTS)(
             expect(scoreMidiClips(after.clips, range.endBeat, source.endBeat)).toEqual(played);
             const afterRaw = structuredClone(getCrdtDoc('root'));
 
-            // The selected-range entry is a session callback, so its undo and redo
-            // run before the project is reopened; the reopen then proves each
-            // state saves and loads exactly.
             for (let cycle = 0; cycle < 2; cycle++) {
+                reopenSavedProject();
+                expect(undoStore.value?.past).toHaveLength(1);
                 expect((await undo()).headConsumed).toBe(true);
                 expect(projectSnapshot()).toEqual(before);
                 expectDocumentParity();
                 expect(getCrdtDoc('root')).toEqual(beforeRaw);
+                reopenSavedProject();
+                expect(undoStore.value?.future).toHaveLength(1);
                 await redo();
                 expect(projectSnapshot()).toEqual(after);
                 expectDocumentParity();
@@ -271,7 +272,7 @@ describe.each(SEED_VARIANTS)(
             seedPhrase(clip);
             const before = projectSnapshot();
 
-            deleteTimeRange(range.startBeat, range.endBeat, ['keys']);
+            await deleteTimeRange(range.startBeat, range.endBeat, ['keys']);
             expect((await undo()).headConsumed).toBe(true);
             reopenSavedProject();
             expect(projectSnapshot()).toEqual(before);

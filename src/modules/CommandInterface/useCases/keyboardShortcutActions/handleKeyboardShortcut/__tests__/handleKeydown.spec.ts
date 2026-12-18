@@ -112,7 +112,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     acceptGhostClip: vi.fn(),
     cancelActiveTimelineGesture: vi.fn(() => false),
     dismissGhostClip: vi.fn(),
-    deleteTimeRange: vi.fn(),
+    deleteTimeRange: vi.fn(() => Promise.resolve(true)),
     executeUndoableInsertTime: vi.fn(),
     executeUndoableDuplicateTimeRange: vi.fn(),
     removeClip: vi.fn(),
@@ -1054,7 +1054,7 @@ describe('handleKeydown', () => {
             expect(toggleWorkspaceMode).toHaveBeenCalledTimes(1);
         });
 
-        it('resolves deleteSelection to a marquee delete, a clip delete, or a no-op', () => {
+        it('resolves deleteSelection to a marquee delete, a clip delete, or a no-op', async () => {
             shortcutStoreMock.value.definitions = [
                 callbackDefinition({ id: 'editing.deleteSelection', key: 'F1', callbackId: 'deleteSelection' }),
             ];
@@ -1063,7 +1063,9 @@ describe('handleKeydown', () => {
             const marqueePrevent = handleKeydown(descriptor({ key: 'F1' }));
             expect(marqueePrevent).toBe(true);
             expect(deleteTimeRange).toHaveBeenCalledWith(1, 3, ['t1']);
-            expect(setMarqueeSelection).toHaveBeenCalledWith(null);
+            await vi.waitFor(() => {
+                expect(setMarqueeSelection).toHaveBeenCalledWith(null);
+            });
 
             clipSelectionStoreMock.value.marqueeSelection = null;
             clipSelectionStoreMock.value.selectedClipIds = ['clip-1'];
@@ -1082,7 +1084,56 @@ describe('handleKeydown', () => {
             expect(deleteClips).not.toHaveBeenCalled();
         });
 
-        it('resolves a simultaneous marquee and clip selection to the marquee delete only', () => {
+        it('preserves marqueeSelection when deleteTimeRange resolves false or is replaced mid-flight, and logs rejections', async () => {
+            shortcutStoreMock.value.definitions = [
+                callbackDefinition({ id: 'editing.deleteSelection', key: 'F1', callbackId: 'deleteSelection' }),
+                callbackDefinition({ id: 'arrangement.deleteTimeRange', key: 'F2', callbackId: 'deleteTimeRange' }),
+            ];
+            clipSelectionStoreMock.value.marqueeSelection = { startBeat: 1, endBeat: 3, trackIds: ['t1'] };
+
+            const refusedDelete = Promise.withResolvers<boolean>();
+            vi.mocked(deleteTimeRange).mockReturnValueOnce(refusedDelete.promise);
+            expect(handleKeydown(descriptor({ key: 'F1' }))).toBe(true);
+            refusedDelete.resolve(false);
+            await refusedDelete.promise;
+            await new Promise<void>((resolve) => {
+                queueMicrotask(resolve);
+            });
+            expect(setMarqueeSelection).not.toHaveBeenCalled();
+            expect(loggerMock.error).not.toHaveBeenCalled();
+
+            const replacedDelete = Promise.withResolvers<boolean>();
+            vi.mocked(deleteTimeRange).mockReturnValueOnce(replacedDelete.promise);
+            expect(handleKeydown(descriptor({ key: 'F1' }))).toBe(true);
+            clipSelectionStoreMock.value.marqueeSelection = { startBeat: 10, endBeat: 12, trackIds: ['t2'] };
+            replacedDelete.resolve(true);
+            await replacedDelete.promise;
+            await new Promise<void>((resolve) => {
+                queueMicrotask(resolve);
+            });
+            expect(setMarqueeSelection).not.toHaveBeenCalled();
+            expect(loggerMock.error).not.toHaveBeenCalled();
+
+            clipSelectionStoreMock.value.marqueeSelection = { startBeat: 1, endBeat: 3, trackIds: ['t1'] };
+            const deleteFailure = new Error('deleteTimeRange failed');
+            vi.mocked(deleteTimeRange).mockRejectedValueOnce(deleteFailure);
+            expect(handleKeydown(descriptor({ key: 'F1' }))).toBe(true);
+            await vi.waitFor(() => {
+                expect(loggerMock.error).toHaveBeenCalledTimes(1);
+            });
+            expect(setMarqueeSelection).not.toHaveBeenCalled();
+            expect(loggerMock.error).toHaveBeenNthCalledWith(1, expect.objectContaining({ cause: deleteFailure }));
+
+            const callbackFailure = new Error('callback deleteTimeRange failed');
+            vi.mocked(deleteTimeRange).mockRejectedValueOnce(callbackFailure);
+            expect(handleKeydown(descriptor({ key: 'F2' }))).toBe(true);
+            await vi.waitFor(() => {
+                expect(loggerMock.error).toHaveBeenCalledTimes(2);
+            });
+            expect(loggerMock.error).toHaveBeenNthCalledWith(2, expect.objectContaining({ cause: callbackFailure }));
+        });
+
+        it('resolves a simultaneous marquee and clip selection to the marquee delete only', async () => {
             shortcutStoreMock.value.definitions = [
                 callbackDefinition({ id: 'editing.deleteSelection', key: 'F1', callbackId: 'deleteSelection' }),
             ];
@@ -1100,7 +1151,9 @@ describe('handleKeydown', () => {
 
             expect(prevent).toBe(true);
             expect(deleteTimeRange).toHaveBeenCalledWith(2, 7, ['t1']);
-            expect(setMarqueeSelection).toHaveBeenCalledWith(null);
+            await vi.waitFor(() => {
+                expect(setMarqueeSelection).toHaveBeenCalledWith(null);
+            });
             expect(deleteClips).not.toHaveBeenCalled();
             expect(clearClipSelection).not.toHaveBeenCalled();
             expect(removeClip).not.toHaveBeenCalled();

@@ -703,7 +703,7 @@ export type ArrangementClipAppAction =
       }
     | { type: 'fitClipToBeats'; payload: { clipId: string; targetBeats: number } }
     | { type: 'muteClip'; payload: { clipId: string; muted: boolean; expectedMuted?: boolean } }
-    | { type: 'deleteTime'; payload: { startBeat: number; endBeat: number } }
+    | { type: 'deleteTime'; payload: { startBeat: number; endBeat: number; trackIds?: readonly string[] } }
     | { type: 'insertTime'; payload: { atBeat: number; durationBeats: number } }
     | { type: 'duplicateTimeRange'; payload: { startBeat: number; endBeat: number } }
     | {

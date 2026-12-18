@@ -217,7 +217,7 @@ describe('legacy audio cut source seconds through Command and saved CRDT replay'
             expect(before.bufferOffsetSec).toBe(entrySeconds);
             expect(before.bufferOffsetSec + before.playDuration * before.playbackRate).toBe(endSeconds);
             if (route === 'selected') {
-                deleteTimeRange(1, 4, ['track-1']);
+                await deleteTimeRange(1, 4, ['track-1']);
                 flushAutomergeStorageWrites();
             } else {
                 await executeAppAction({ type: 'deleteTime', payload: { startBeat: 1, endBeat: 4 } });
@@ -237,21 +237,15 @@ describe('legacy audio cut source seconds through Command and saved CRDT replay'
             expect(after.bufferOffsetSec * 48000).toBe(entrySeconds * 48000);
             expect(after.bufferOffsetSec + after.playDuration * after.playbackRate).toBe(endSeconds);
             expect(getCrdtDoc<Project>('root')?.tracks.tracks[0]?.clips).toEqual(deleted);
-            // #5126 owns persistence of the selected UI route's callback history.
-            // Its live callbacks must still restore legacy field absence exactly.
-            if (route === 'global') {
-                await waitForSaved('past');
-                reopen();
-            }
+            await waitForSaved('past');
+            reopen();
             expect(sourceRead(clips().at(-1)!, right.startBeat).bufferOffsetSec).toBe(entrySeconds);
             expect((await undo()).headConsumed).toBe(true);
             expect(clips()).toEqual([original]);
             expect(Object.hasOwn(clips()[0]!, 'audioOffsetSeconds')).toBe(false);
             expect(sourceRead(clips()[0]!, 4).bufferOffsetSec).toBe(entrySeconds);
-            if (route === 'global') {
-                await waitForSaved('future');
-                reopen();
-            }
+            await waitForSaved('future');
+            reopen();
             await redo();
             expect(clips()).toEqual(deleted);
             expect(sourceRead(clips().at(-1)!, right.startBeat).bufferOffsetSec).toBe(entrySeconds);

@@ -23,6 +23,7 @@ import { resolveZeroCrossingPosition } from '../../useCases/timelineInteractions
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { isSplitClipSessionEntry } from './validateClipEditSessionEntries';
+import { admitWriteTargets, findWriteProtectionRefusal } from './writeProtection';
 
 type SplitClipAction = Extract<AppAction, { type: 'splitClip' }>;
 
@@ -119,7 +120,39 @@ function capturePreparedSplitSource(
     return source;
 }
 
+function isPreparedSplitValid(action: SplitClipAction, context: HandlerValidationContext): boolean {
+    const plan = prepareAction(action, context);
+    const prefix = projectClipReplayPrefix(context.actions.slice(0, context.actionIndex));
+    if (!plan || !prefix?.tracks) {
+        return false;
+    }
+    const owner = prefix.clips.find((candidate) => candidate.clip.id === action.payload.clipId);
+    return (
+        owner?.owningTrackId === plan.previous.trackId &&
+        valuesEqual(owner.clip, plan.previous.leftClip) &&
+        !prefix.clips.some((candidate) => candidate.clip.id === plan.rightClipId) &&
+        reKeyedTakeLaneOwnersMatchStore(plan.takeReKeyTransitions ?? [], 'apply', [], prefix.takeLanes) &&
+        (plan.sourceTakeLanes === undefined ||
+            valuesEqual(
+                prefix.takeLanes.filter((lane) => lane.trackId === plan.previous.trackId),
+                plan.sourceTakeLanes
+            ))
+    );
+}
+
+function findRefusal(action: SplitClipAction, context?: HandlerValidationContext): string | null {
+    const writeProtectionRefusal = findWriteProtectionRefusal({ clipIds: [action.payload.clipId] });
+    if (writeProtectionRefusal !== null) {
+        return writeProtectionRefusal;
+    }
+    if (!context) {
+        return null;
+    }
+    return isPreparedSplitValid(action, context) ? null : `Cannot split clip "${action.payload.clipId}"`;
+}
+
 export const handleSplitClip = createHandler<'splitClip'>({
+    admitForwardDispatch: admitWriteTargets((action: SplitClipAction) => ({ clipIds: [action.payload.clipId] })),
     validateSessionEntry: (entry) => {
         if (!isSplitClipSessionEntry(entry)) {
             return false;
@@ -148,20 +181,8 @@ export const handleSplitClip = createHandler<'splitClip'>({
         }
         return true;
     },
-    validate: (action, context) => {
-        const plan = prepareAction(action, context);
-        const prefix = projectClipReplayPrefix(context.actions.slice(0, context.actionIndex));
-        if (!plan || !prefix?.tracks) {
-            return false;
-        }
-        const owner = prefix.clips.find((candidate) => candidate.clip.id === action.payload.clipId);
-        return (
-            owner?.owningTrackId === plan.previous.trackId &&
-            valuesEqual(owner.clip, plan.previous.leftClip) &&
-            !prefix.clips.some((candidate) => candidate.clip.id === plan.rightClipId) &&
-            reKeyedTakeLaneOwnersMatchStore(plan.takeReKeyTransitions ?? [], 'apply', [], prefix.takeLanes)
-        );
-    },
+    validate: (action, context) => findRefusal(action, context) === null,
+    validationRefusalReason: findRefusal,
     materializeCommandArgumentsAt: 'admission',
     materializeCommandArguments: (action, context) => {
         prepareAction(action, context);
@@ -186,7 +207,7 @@ export const handleSplitClip = createHandler<'splitClip'>({
                 ) !== null;
             if (!written || (source && !source.captureWrittenState())) {
                 source?.validation.release();
-                if (source) {
+                if (source || plan) {
                     return { status: 'conflict' };
                 }
                 return toHandlerExecutionResult(written);
