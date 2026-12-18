@@ -138,12 +138,16 @@ function holdsOpeningActionVerb(masked: string, offset: number, end: number): bo
 
 /** A comma, semicolon or sentence end, which ends the object a causative verb takes. */
 const OBJECT_END = /[,;]|[.!?](?=\s|$)/u;
+/** A semicolon or sentence end, which ends the object of a protection or stay verb; its commas separate members. */
+const LIST_OBJECT_END = /;|[.!?](?=\s|$)/u;
 
 /**
  * Whether the finite copula right before a held word links the object of a causative, protection or stay verb to it
- * ("let Drums be locked", "make Vocals and Drums to be locked", "keep Vocals and Drums be locked"). That copula asks
- * to hold the object, so it describes nothing and exempts nothing. The object is any phrase that names a project
- * object, between the nearest such verb and the copula, with no comma, semicolon or sentence end in it.
+ * ("let Drums be locked", "make Vocals and Drums to be locked", "keep Vocals and Drums be locked", "keep Bass, Keys
+ * be locked"). That copula asks to hold the object, so it describes nothing and exempts nothing. The object is any
+ * phrase that names a project object, between the nearest such verb and the copula, with no semicolon or sentence end
+ * in it, and no comma after a causative verb. After a protection or stay verb a comma separates members of the
+ * protection list, so it ends nothing.
  */
 function linksCausativeObject(beforeCopula: string): boolean {
     const head = Array.from(beforeCopula.matchAll(/\p{L}+/gu)).findLast(
@@ -153,7 +157,8 @@ function linksCausativeObject(beforeCopula: string): boolean {
         return false;
     }
     const object = beforeCopula.slice(head.index + head[0].length);
-    return !OBJECT_END.test(object) && object.includes(PROJECT_REFERENCE_MASK_GLYPH);
+    const objectEnd = HEAD_VERB.test(head[0]) ? LIST_OBJECT_END : OBJECT_END;
+    return !objectEnd.test(object) && object.includes(PROJECT_REFERENCE_MASK_GLYPH);
 }
 
 /** The list joiners between members of a protection list. */

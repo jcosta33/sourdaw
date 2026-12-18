@@ -2110,6 +2110,13 @@ describe('readExplicitProtections', () => {
                     'keep Bass alone and make Vocals and Drums sound locked',
                     ['keep Bass alone and make Vocals and Drums sound locked'],
                 ],
+                // A comma in a protection list separates members, so it does not end the object of the verb.
+                ['keep Bass and Keys be locked', ['keep Bass and Keys be locked']],
+                ['keep Bass, Keys be locked', ['keep Bass, Keys be locked']],
+                ['keep Bass, Keys be locked tonight', ['keep Bass, Keys be locked']],
+                ['keep Bass, Keys be locked with the vocals', ['keep Bass, Keys be locked']],
+                ['keep my Bass, each Keys be locked with the vocals', ['keep my Bass, each Keys be locked']],
+                ['preserve my Vocals, Keys be fixed during the chorus', ['preserve my Vocals, Keys be fixed']],
             ])('refuses "%s" through unreadHeldClauses', (prompt, clauses) => {
                 const read = readExplicitProtections(prompt, context);
 
@@ -2132,6 +2139,7 @@ describe('readExplicitProtections', () => {
                 ['keep Drums unchanged and Bass locked', [drums.id, bass.id]],
                 ['lower the guitars but keep the vocals as it was', [vocals.id]],
                 ['lower Vocals 3 dB and Bass stays locked', [bass.id]],
+                ['keep Bass, Keys stay locked', [bass.id, keys.id]],
             ])('still protects "%s" without refusing', (prompt, protectedIds) => {
                 const read = readExplicitProtections(prompt, context);
 
