@@ -1,0 +1,243 @@
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { switchToCapture } from '../listening/runner/deviceSession.ts';
+import { HarnessError } from '../listening/runner/harnessError.ts';
+import { recoverPendingRestore, survivingMembers } from '../listening/runner/pendingRecovery.ts';
+import {
+    LIVE_CAPTURE_RESTORE,
+    readPendingRestore,
+    writePendingRestore,
+    type PendingRestore,
+} from '../listening/runner/pendingRestore.ts';
+
+import type { RecoveryDependencies } from '../listening/runner/pendingRecovery.ts';
+
+const PENDING: PendingRestore = {
+    runnerPid: 70_001,
+    startedAt: '2026-01-01T00:00:00.000Z',
+    scenario: 'seam',
+    runDir: '/runs/seam',
+    restoreTo: 'Built-in Speakers',
+    appMarker: '/lane/electron/out/main.js',
+    appPid: 70_002,
+};
+
+describe('the pending-restore record and the next run recovering from it (#8651)', () => {
+    const state = { directory: '' };
+
+    beforeEach(() => {
+        state.directory = mkdtempSync(join(tmpdir(), 'listen-pending-restore-'));
+    });
+
+    afterEach(() => {
+        rmSync(state.directory, { recursive: true, force: true });
+    });
+
+    const recordPath = (): string => join(state.directory, 'restore.json');
+
+    /** A host whose default output is a variable; every other fact is what the case needs. */
+    function host(overrides: Partial<RecoveryDependencies> & { output?: string } = {}) {
+        const current = { output: overrides.output ?? 'BlackHole 2ch' };
+        const restores: string[] = [];
+        const deps: Partial<RecoveryDependencies> = {
+            isAlive: () => false,
+            list: () => [],
+            findByMarker: () => [],
+            readOutput: () => current.output,
+            restore: (snapshot) => {
+                restores.push(snapshot.output);
+                current.output = snapshot.output;
+                return { ok: true, readBack: snapshot.output, error: null };
+            },
+            ...overrides,
+        };
+        return { deps, current, restores };
+    }
+
+    describe('the record', () => {
+        it('round-trips and leaves no temporary file behind', () => {
+            writePendingRestore(recordPath(), PENDING);
+
+            expect(readPendingRestore(recordPath())).toEqual({ kind: 'pending', pending: PENDING });
+            expect(readdirSync(state.directory)).toEqual(['restore.json']);
+        });
+
+        it('keeps an unknown app pid as null', () => {
+            writePendingRestore(recordPath(), { ...PENDING, appPid: null });
+
+            expect(readPendingRestore(recordPath())).toMatchObject({ kind: 'pending', pending: { appPid: null } });
+        });
+
+        it('reports a missing file as none and malformed content as unreadable', () => {
+            expect(readPendingRestore(recordPath())).toEqual({ kind: 'none' });
+
+            writeFileSync(recordPath(), '{"runnerPid": "x"}');
+            expect(readPendingRestore(recordPath()).kind).toBe('unreadable');
+
+            writeFileSync(recordPath(), 'not json');
+            expect(readPendingRestore(recordPath()).kind).toBe('unreadable');
+        });
+
+        it('refuses the real record path under Vitest', () => {
+            expect(() => {
+                writePendingRestore(LIVE_CAPTURE_RESTORE, PENDING);
+            }).toThrow(/refused under Vitest/u);
+            expect(() => readPendingRestore(LIVE_CAPTURE_RESTORE)).toThrow(/refused under Vitest/u);
+        });
+    });
+
+    describe('switching to BlackHole for the capture', () => {
+        it('writes the record before the switch', () => {
+            const seen: boolean[] = [];
+
+            const readBack = switchToCapture(PENDING, recordPath(), (name) => {
+                seen.push(existsSync(recordPath()));
+                return name;
+            });
+
+            expect(readBack).toBe('BlackHole 2ch');
+            expect(seen).toEqual([true]);
+        });
+
+        it('does not switch when the record cannot be written', () => {
+            // A file where the record's directory should be, so the write fails.
+            const blocker = join(state.directory, 'blocker');
+            writeFileSync(blocker, '');
+            const switched: string[] = [];
+
+            expect(() =>
+                switchToCapture(PENDING, join(blocker, 'restore.json'), (name) => {
+                    switched.push(name);
+                    return name;
+                })
+            ).toThrow();
+            expect(switched).toEqual([]);
+        });
+    });
+
+    describe('recovery at the start of the next run', () => {
+        it('does nothing without a record', () => {
+            const { deps, restores } = host();
+
+            expect(recoverPendingRestore(recordPath(), deps)).toBeNull();
+            expect(restores).toEqual([]);
+        });
+
+        it('restores the recorded output when the runner and its app tree are gone, then clears the record', () => {
+            writePendingRestore(recordPath(), PENDING);
+            const { deps, current, restores } = host();
+
+            const recovered = recoverPendingRestore(recordPath(), deps);
+
+            expect(recovered).toMatchObject({
+                action: 'restored',
+                restoreTo: 'Built-in Speakers',
+                fromRunnerPid: 70_001,
+            });
+            expect(restores).toEqual(['Built-in Speakers']);
+            expect(current.output).toBe('Built-in Speakers');
+            expect(readPendingRestore(recordPath())).toEqual({ kind: 'none' });
+        });
+
+        it('refuses while the recorded runner is alive', () => {
+            writePendingRestore(recordPath(), PENDING);
+            const { deps, restores } = host({ isAlive: (pid) => pid === PENDING.runnerPid });
+
+            expect(() => recoverPendingRestore(recordPath(), deps)).toThrow(HarnessError);
+            expect(restores).toEqual([]);
+            expect(readPendingRestore(recordPath()).kind).toBe('pending');
+        });
+
+        it('refuses while a recorded app process is alive, naming it', () => {
+            writePendingRestore(recordPath(), PENDING);
+            const { deps, restores } = host({
+                list: () => [{ pid: 70_050, ppid: 1, pgid: 70_002, zombie: false }],
+            });
+
+            expect(() => recoverPendingRestore(recordPath(), deps)).toThrow(/70050/u);
+            expect(restores).toEqual([]);
+            expect(readPendingRestore(recordPath()).kind).toBe('pending');
+        });
+
+        it('refuses while a process matches the app marker', () => {
+            writePendingRestore(recordPath(), { ...PENDING, appPid: null });
+            const { deps, restores } = host({ findByMarker: () => [70_099] });
+
+            expect(() => recoverPendingRestore(recordPath(), deps)).toThrow(/70099/u);
+            expect(restores).toEqual([]);
+        });
+
+        it('refuses when the process list or the marker search fails', () => {
+            writePendingRestore(recordPath(), PENDING);
+            const listFails = host({
+                list: () => {
+                    throw new Error('ps failed');
+                },
+            });
+            const searchFails = host({
+                findByMarker: () => {
+                    throw new Error('pgrep failed');
+                },
+            });
+
+            expect(() => recoverPendingRestore(recordPath(), listFails.deps)).toThrow(/cannot be proved gone/u);
+            expect(() => recoverPendingRestore(recordPath(), searchFails.deps)).toThrow(/cannot be proved gone/u);
+            expect(listFails.restores).toEqual([]);
+            expect(searchFails.restores).toEqual([]);
+        });
+
+        it('ignores a zombie member', () => {
+            writePendingRestore(recordPath(), PENDING);
+            const { deps } = host({ list: () => [{ pid: 70_002, ppid: 1, pgid: 70_002, zombie: true }] });
+
+            expect(recoverPendingRestore(recordPath(), deps)).toMatchObject({ action: 'restored' });
+        });
+
+        it('clears the record without switching when someone already moved the output', () => {
+            writePendingRestore(recordPath(), PENDING);
+            const { deps, restores } = host({ output: 'AirPods' });
+
+            const recovered = recoverPendingRestore(recordPath(), deps);
+
+            expect(recovered).toMatchObject({ action: 'already-moved', foundOutput: 'AirPods' });
+            expect(recovered?.message).toContain('already "AirPods"');
+            expect(restores).toEqual([]);
+            expect(readPendingRestore(recordPath())).toEqual({ kind: 'none' });
+        });
+
+        it('keeps the record and refuses when the restore does not read back', () => {
+            writePendingRestore(recordPath(), PENDING);
+            const { deps } = host({ restore: () => ({ ok: false, readBack: 'BlackHole 2ch', error: null }) });
+
+            expect(() => recoverPendingRestore(recordPath(), deps)).toThrow(/restoring it failed/u);
+            expect(readPendingRestore(recordPath()).kind).toBe('pending');
+        });
+
+        it('refuses an unreadable record', () => {
+            mkdirSync(state.directory, { recursive: true });
+            writeFileSync(recordPath(), 'garbage');
+            const { deps, restores } = host();
+
+            expect(() => recoverPendingRestore(recordPath(), deps)).toThrow(/not a valid pending-restore record/u);
+            expect(restores).toEqual([]);
+        });
+    });
+
+    describe('which processes keep the old tree from counting as gone', () => {
+        it('counts the app pid and its group, and a marker match that is not a zombie', () => {
+            const rows = [
+                { pid: 10, ppid: 1, pgid: 10, zombie: false },
+                { pid: 11, ppid: 10, pgid: 10, zombie: false },
+                { pid: 12, ppid: 10, pgid: 10, zombie: true },
+                { pid: 13, ppid: 1, pgid: 13, zombie: false },
+            ];
+
+            expect(survivingMembers(rows, 10, [13, 12, 99])).toEqual([10, 11, 13, 99]);
+            expect(survivingMembers(rows, null, [])).toEqual([]);
+        });
+    });
+});

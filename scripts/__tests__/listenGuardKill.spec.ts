@@ -1,0 +1,133 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { recoverPendingRestore } from '../listening/runner/pendingRecovery.ts';
+import { readPendingRestore } from '../listening/runner/pendingRestore.ts';
+
+const FIXTURE = join(import.meta.dirname, 'fixtures', 'listeningEmergencyRunner.ts');
+const REPOSITORY_ROOT = join(import.meta.dirname, '..', '..');
+
+type Exit = { code: number | null; signal: NodeJS.Signals | null };
+type Runner = {
+    child: ChildProcess;
+    pid: number;
+    exited: Promise<Exit>;
+    /** Settles when the emergency handler has logged that it started (a synchronous stderr write). */
+    cleanupStarted: Promise<void>;
+    stderr: () => string;
+};
+
+function startRunner(directory: string, mode: 'slow' | 'fast'): Promise<Runner> {
+    const child = spawn(
+        process.execPath,
+        ['--no-warnings', '--import', import.meta.resolve('tsx'), FIXTURE, directory, mode],
+        { cwd: REPOSITORY_ROOT, stdio: ['ignore', 'pipe', 'pipe'] }
+    );
+    const errors: string[] = [];
+    child.stderr.setEncoding('utf8');
+    const cleanupStarted = new Promise<void>((resolve) => {
+        child.stderr.on('data', (chunk: string) => {
+            errors.push(chunk);
+            if (errors.join('').includes('Emergency cleanup (')) {
+                resolve();
+            }
+        });
+    });
+    const exited = new Promise<Exit>((resolve) => {
+        child.once('exit', (code, signal) => {
+            resolve({ code, signal });
+        });
+    });
+    const pid = child.pid;
+    if (pid === undefined) {
+        throw new Error('the fixture runner did not start');
+    }
+    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+    return lines.next().then((first) => {
+        if (first.done === true || first.value !== 'ready') {
+            throw new Error(`the fixture runner did not become ready: ${errors.join('')}`);
+        }
+        return { child, pid, exited, cleanupStarted, stderr: () => errors.join('') };
+    });
+}
+
+describe('a live run killed the way the resource guard kills it (#8651)', () => {
+    const state: { directory: string; running: ChildProcess | null } = { directory: '', running: null };
+
+    beforeEach(() => {
+        state.directory = mkdtempSync(join(tmpdir(), 'listen-guard-kill-'));
+    });
+
+    afterEach(() => {
+        state.running?.kill('SIGKILL');
+        rmSync(state.directory, { recursive: true, force: true });
+    });
+
+    const outputFile = (): string => join(state.directory, 'output.txt');
+    const recordFile = (): string => join(state.directory, 'restore.json');
+    const readOutput = (): string => readFileSync(outputFile(), 'utf8');
+
+    it('leaves the output held on BlackHole with a record, and the next run restores it', async () => {
+        const runner = await startRunner(state.directory, 'slow');
+        state.running = runner.child;
+        expect(readOutput()).toBe('BlackHole 2ch');
+
+        // The guard's order: SIGTERM, then SIGKILL while the cleanup is still blocked in the tree stop.
+        runner.child.kill('SIGTERM');
+        await runner.cleanupStarted;
+        runner.child.kill('SIGKILL');
+        const exit = await runner.exited;
+
+        expect(exit.signal).toBe('SIGKILL');
+        // Cleanup never finished: the output is still held and the record is the only report.
+        expect(readOutput()).toBe('BlackHole 2ch');
+        const left = readPendingRestore(recordFile());
+        expect(left).toMatchObject({
+            kind: 'pending',
+            pending: { runnerPid: runner.pid, restoreTo: 'Built-in Speakers' },
+        });
+        expect(existsSync(join(state.directory, 'run.json'))).toBe(false);
+
+        const restores: string[] = [];
+        const recovered = recoverPendingRestore(recordFile(), {
+            list: () => [],
+            findByMarker: () => [],
+            readOutput,
+            restore: (snapshot) => {
+                restores.push(snapshot.output);
+                writeFileSync(outputFile(), snapshot.output);
+                return { ok: readOutput() === snapshot.output, readBack: readOutput(), error: null };
+            },
+        });
+
+        expect(recovered).toMatchObject({ action: 'restored', restoreTo: 'Built-in Speakers' });
+        expect(restores).toEqual(['Built-in Speakers']);
+        expect(readOutput()).toBe('Built-in Speakers');
+        expect(readPendingRestore(recordFile())).toEqual({ kind: 'none' });
+    });
+
+    it('restores, clears the record and writes run.json when the emergency cleanup fits the grace', async () => {
+        const runner = await startRunner(state.directory, 'fast');
+        state.running = runner.child;
+
+        runner.child.kill('SIGTERM');
+        const exit = await runner.exited;
+
+        expect(exit).toEqual({ code: 2, signal: null });
+        expect(runner.stderr()).toContain('Emergency cleanup (SIGTERM).');
+        expect(readOutput()).toBe('Built-in Speakers');
+        expect(readPendingRestore(recordFile())).toEqual({ kind: 'none' });
+        const written: unknown = JSON.parse(readFileSync(join(state.directory, 'run.json'), 'utf8'));
+        expect(written).toMatchObject({
+            exitCode: 2,
+            outputHeld: false,
+            deviceRestore: { ok: true, readBack: 'Built-in Speakers' },
+            appTree: { confirmed: true },
+        });
+    });
+});

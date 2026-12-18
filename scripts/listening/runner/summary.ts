@@ -78,10 +78,21 @@ function stepLines(record: RunRecord): string[] {
     ];
 }
 
+function recoveredLines(record: RunRecord): string[] {
+    const recovered = record.recoveredRestore;
+    if (recovered === null) {
+        return [];
+    }
+    return [
+        `- Recovered from a killed run (pid ${recovered.fromRunnerPid}, "${recovered.fromScenario}"): ${recovered.message}`,
+    ];
+}
+
 function deviceLines(record: RunRecord): string[] {
     const describe = (label: string, devices: RunRecord['devices']['before']) =>
         `- ${label}: ${devices === null ? 'not read' : `output "${devices.output}", input "${devices.input}"`}`;
     return [
+        ...recoveredLines(record),
         describe('Before', record.devices.before),
         describe('During', record.devices.during),
         describe('After', record.devices.after),

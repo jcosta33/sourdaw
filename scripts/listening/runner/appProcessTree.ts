@@ -33,7 +33,7 @@ export type TreeDependencies = {
     now: () => number;
 };
 
-function parseRows(text: string): ProcessRow[] {
+export function parseRows(text: string): ProcessRow[] {
     const rows: ProcessRow[] = [];
     for (const line of text.split('\n')) {
         const [pid, ppid, pgid, stat] = line.trim().split(/\s+/u);
@@ -50,7 +50,7 @@ function parseRows(text: string): ProcessRow[] {
     return rows;
 }
 
-function listProcesses(): ProcessRow[] {
+export function listProcesses(): ProcessRow[] {
     const result = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,pgid=,stat='], { encoding: 'utf8', timeout: 2000 });
     if (result.error !== undefined || result.status !== 0) {
         throw new Error(`ps failed: ${result.error?.message ?? `exit ${String(result.status)}`}`);
@@ -167,7 +167,7 @@ export function stopLaunchedApp(
     };
 }
 
-function escapeRegExp(text: string): string {
+export function escapeRegExp(text: string): string {
     return text.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 }
 

@@ -10,13 +10,22 @@ import { parseScenario } from '../scenario';
 import { analyzeCaptures } from './analysisStage';
 import { stopLaunchedApp, type TreeStop } from './appProcessTree';
 import { openTemplateFixture } from './appStartup';
-import { BLACKHOLE_DEVICE, setDefaultOutput, snapshotDevices, type DeviceSnapshot } from './audioDevices';
+import { BLACKHOLE_DEVICE, snapshotDevices, type DeviceSnapshot } from './audioDevices';
 import { collectBuildInputs, laneRoot, type BuildInput } from './buildInputs';
-import { installEmergencyHandlers, settleOutput, type EmergencyState } from './deviceSession';
+import {
+    installEmergencyHandlers,
+    settleOutput,
+    switchToCapture,
+    writeStderrSync as syncStderr,
+    type EmergencyState,
+} from './deviceSession';
+import { recordEmergency } from './emergencyRecord';
 import { describeError, HarnessError } from './harnessError';
-import { createRuntimeScope, launchApp, quitApp, type AppSession } from './launchApp';
-import { acquireLock, LIVE_CAPTURE_LOCK } from './lockFile';
+import { appMainScript, createRuntimeScope, launchApp, quitApp, type AppSession } from './launchApp';
+import { acquireLock, LIVE_CAPTURE_LOCK, type HeldLock } from './lockFile';
 import { watchOutput, type OutputWatch } from './outputGuard';
+import { recoverPendingRestore } from './pendingRecovery';
+import { clearAfterRestore, LIVE_CAPTURE_RESTORE, writePendingRestore, type PendingRestore } from './pendingRestore';
 import {
     diffSnapshots,
     listScopeFiles,
@@ -83,6 +92,8 @@ function laneHead(lane: string): string {
 type Session = {
     emergency: EmergencyState;
     removeHandlers: () => void;
+    /** What the pending-restore record says; `appPid` follows the launch. */
+    pending: PendingRestore;
     /** Set as soon as the app exists, so a failing step can still quit it. */
     app: AppSession | null;
 };
@@ -124,7 +135,8 @@ export async function runLive(run: LiveRun): Promise<string | null> {
 }
 
 function armOutputWatch(record: RunRecord, session: Session): OutputWatch {
-    const switched = setDefaultOutput(BLACKHOLE_DEVICE);
+    // The record goes down first: a run killed after the switch must still say what to restore.
+    const switched = switchToCapture(session.pending, LIVE_CAPTURE_RESTORE);
     if (switched !== BLACKHOLE_DEVICE) {
         throw new HarnessError(`Could not switch the default output to ${BLACKHOLE_DEVICE}; it reads "${switched}".`);
     }
@@ -137,6 +149,16 @@ function armOutputWatch(record: RunRecord, session: Session): OutputWatch {
             launchStarted: () => session.emergency.launchStarted,
         })
     );
+}
+
+/** A failed update leaves appPid null in the record; recovery still finds the app by its marker. */
+function rememberAppPid(session: Session, pid: number): void {
+    session.pending = { ...session.pending, appPid: pid };
+    try {
+        writePendingRestore(LIVE_CAPTURE_RESTORE, session.pending);
+    } catch (error) {
+        console.error(`Could not record the app pid in ${LIVE_CAPTURE_RESTORE}: ${describeError(error)}`);
+    }
 }
 
 async function driveApp(
@@ -152,6 +174,7 @@ async function driveApp(
     session.emergency.launchStarted = true;
     const app = await launchApp(lane, scope, SCRATCH_TMP, (pid) => {
         session.emergency.appPid = pid;
+        rememberAppPid(session, pid);
     });
     session.app = app;
     record.droppedEnv = app.droppedEnv;
@@ -212,17 +235,52 @@ function verifyRealLocations(
     }
 }
 
-async function liveSession(
-    lane: string,
-    runDir: string,
-    scenario: Scenario,
-    record: RunRecord,
-    snapshot: DeviceSnapshot
-): Promise<void> {
+/**
+ * Runs with the lock held. Recovery comes first and the snapshot after it: a killed run
+ * leaves the output on BlackHole, and a snapshot taken before the recovery would take
+ * BlackHole as this run's restore target. A refusal throws, so the output stays untouched.
+ */
+function prepareHost(record: RunRecord): DeviceSnapshot {
+    record.recoveredRestore = recoverPendingRestore(LIVE_CAPTURE_RESTORE);
+    if (record.recoveredRestore !== null) {
+        console.error(`Previous run's pending restore: ${record.recoveredRestore.message}.`);
+    }
+    const snapshot = snapshotDevices();
+    record.devices.before = snapshot;
+    return snapshot;
+}
+
+function startSession(lane: string, runDir: string, scenario: Scenario, record: RunRecord, lock: HeldLock): Session {
+    const snapshot = prepareHost(record);
+    const emergency: EmergencyState = { snapshot, appPid: null, launchStarted: false, lock };
+    const pending: PendingRestore = {
+        runnerPid: process.pid,
+        startedAt: record.startedAt,
+        scenario: scenario.id,
+        runDir,
+        restoreTo: snapshot.output,
+        appMarker: appMainScript(lane),
+        appPid: null,
+    };
+    const removeHandlers = installEmergencyHandlers(emergency, {
+        onSettled: (outcome) => {
+            recordEmergency(record, runDir, LIVE_CAPTURE_RESTORE, outcome, syncStderr);
+        },
+    });
+    return { emergency, removeHandlers, pending, app: null };
+}
+
+async function liveSession(lane: string, runDir: string, scenario: Scenario, record: RunRecord): Promise<void> {
     const lock = acquireLock(LIVE_CAPTURE_LOCK, scenario.id);
     record.lock.tookOverStale = lock.tookOverStale;
-    const emergency: EmergencyState = { snapshot, appPid: null, launchStarted: false, lock };
-    const session: Session = { emergency, removeHandlers: installEmergencyHandlers(emergency), app: null };
+    let session: Session;
+    try {
+        session = startSession(lane, runDir, scenario, record, lock);
+    } catch (error) {
+        lock.release();
+        throw error;
+    }
+    const snapshot = session.emergency.snapshot;
     const locations = realLocations();
     const registry: NonNullable<RunRecord['registry']> = {
         before: [],
@@ -252,6 +310,11 @@ async function liveSession(
                 const settled = settleOutput(snapshot, tree);
                 record.deviceRestore = settled.restore;
                 record.outputHeld = settled.held;
+                // Only a restore that read back ok retires the record; a held output keeps it.
+                const clearFailure = clearAfterRestore(LIVE_CAPTURE_RESTORE, settled, syncStderr);
+                if (clearFailure !== null) {
+                    record.failure ??= clearFailure;
+                }
             },
         });
         if (failure !== null) {
@@ -367,11 +430,10 @@ export async function runScenarioFile(scenarioPath: string, out: string): Promis
         laneHead: laneHead(lane),
         buildInputs: inputs,
         lockPath: LIVE_CAPTURE_LOCK,
+        restorePath: LIVE_CAPTURE_RESTORE,
     });
-    const snapshot = snapshotDevices();
-    record.devices.before = snapshot;
     try {
-        await liveSession(lane, runDir, scenario, record, snapshot);
+        await liveSession(lane, runDir, scenario, record);
     } catch (error) {
         record.failure = describeError(error);
     }

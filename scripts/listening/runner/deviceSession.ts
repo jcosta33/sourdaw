@@ -1,24 +1,40 @@
-import { stopLaunchedApp, type TreeStop } from './appProcessTree';
+import { writeSync } from 'node:fs';
+
+import { stopAppTree, stopLaunchedApp, type TreeStop } from './appProcessTree';
 import { BLACKHOLE_DEVICE, setDefaultOutput, type DeviceSnapshot } from './audioDevices';
 import { describeError } from './harnessError';
+import { writePendingRestore, type PendingRestore } from './pendingRestore';
 
 import type { HeldLock } from './lockFile';
 
 export type DeviceRestore = { ok: boolean; readBack: string | null; error: string | null };
 
+export type SwitchOptions = {
+    /** Caps each SwitchAudioSource call; the emergency path passes a short cap. */
+    timeoutMs?: number;
+    log?: (line: string) => void;
+    /** The switch itself; a double in specs. */
+    set?: (name: string, timeoutMs?: number) => string;
+};
+
+function consoleLine(line: string): void {
+    console.error(line);
+}
+
 /** Puts the default output back and verifies the read-back. Never throws: it runs in cleanup paths. */
-export function restoreOutput(snapshot: DeviceSnapshot): DeviceRestore {
+export function restoreOutput(snapshot: DeviceSnapshot, options: SwitchOptions = {}): DeviceRestore {
+    const log = options.log ?? consoleLine;
     let result: DeviceRestore;
     try {
-        const readBack = setDefaultOutput(snapshot.output);
+        const readBack = (options.set ?? setDefaultOutput)(snapshot.output, options.timeoutMs);
         result = { ok: readBack === snapshot.output, readBack, error: null };
     } catch (error) {
         result = { ok: false, readBack: null, error: describeError(error) };
     }
     if (result.ok) {
-        console.error(`Default output restored to "${snapshot.output}".`);
+        log(`Default output restored to "${snapshot.output}".`);
     } else {
-        console.error(
+        log(
             `DEFAULT OUTPUT RESTORE FAILED: wanted "${snapshot.output}", read back "${String(result.readBack)}" (${result.error ?? 'mismatch'}). Reset it by hand.`
         );
     }
@@ -26,13 +42,27 @@ export function restoreOutput(snapshot: DeviceSnapshot): DeviceRestore {
 }
 
 /** Switches the default output to BlackHole; used when the app's processes may still be alive. */
-export function holdOnBlackHole(): DeviceRestore {
+export function holdOnBlackHole(options: SwitchOptions = {}): DeviceRestore {
     try {
-        const readBack = setDefaultOutput(BLACKHOLE_DEVICE);
+        const readBack = (options.set ?? setDefaultOutput)(BLACKHOLE_DEVICE, options.timeoutMs);
         return { ok: readBack === BLACKHOLE_DEVICE, readBack, error: null };
     } catch (error) {
         return { ok: false, readBack: null, error: describeError(error) };
     }
+}
+
+/**
+ * Switches the default output to BlackHole for the capture. The pending-restore record is
+ * written first, so a run that is killed after the switch still reports what to restore;
+ * if the write throws, the switch does not happen.
+ */
+export function switchToCapture(
+    pending: PendingRestore,
+    recordPath: string,
+    switchOutput: (name: string) => string = setDefaultOutput
+): string {
+    writePendingRestore(recordPath, pending);
+    return switchOutput(BLACKHOLE_DEVICE);
 }
 
 export type OutputSettlement = { restore: DeviceRestore; held: boolean };
@@ -46,13 +76,14 @@ export function settleOutput(
     snapshot: DeviceSnapshot,
     stop: TreeStop | null,
     restore: (snapshot: DeviceSnapshot) => DeviceRestore = restoreOutput,
-    hold: () => DeviceRestore = holdOnBlackHole
+    hold: () => DeviceRestore = holdOnBlackHole,
+    log: (line: string) => void = consoleLine
 ): OutputSettlement {
     if (stop === null || stop.confirmed) {
         return { restore: restore(snapshot), held: false };
     }
     const held = hold();
-    console.error(
+    log(
         `APP PROCESSES NOT CONFIRMED DEAD (${stop.survivors.join(', ') || 'unknown'}${stop.error === null ? '' : `; ${stop.error}`}): the default output is left on ${BLACKHOLE_DEVICE} (read back "${String(held.readBack)}"). Kill them, then reset the output to "${snapshot.output}" by hand.`
     );
     return { restore: held, held: true };
@@ -66,27 +97,111 @@ export type EmergencyState = {
     lock: HeldLock | null;
 };
 
+export type EmergencyOutcome = { reason: string; tree: TreeStop | null; settled: OutputSettlement };
+
+export type EmergencyDependencies = {
+    stopTree: (root: number, timeoutMs: number) => TreeStop;
+    restore: (snapshot: DeviceSnapshot, log: (line: string) => void) => DeviceRestore;
+    hold: () => DeviceRestore;
+    exit: (code: number) => void;
+    log: (line: string) => void;
+    /** Runs synchronously after the output is settled and before the lock is released and the process exits. */
+    onSettled: (outcome: EmergencyOutcome) => void;
+};
+
 /**
- * On SIGINT, SIGTERM or an uncaught error the run must still stop the app it started,
- * restore the output and free the lock. Returns the function that removes the handlers.
+ * How long the resource guard lets a stopped command live before it SIGKILLs the whole tree:
+ * the force-kill timer in `scripts/resourceGuard.ts`. Mirrored here, not imported, because the
+ * runner must not depend on the guard; `listenEmergencyBudget.spec.ts` reads the guard's source
+ * and fails when the two drift apart. A SIGKILL skips every cleanup, so the emergency path
+ * must finish well inside this.
  */
-export function installEmergencyHandlers(state: EmergencyState): () => void {
+export const GUARD_TERM_GRACE_MS = 5000;
+/** The emergency stop of the app tree; the normal stop waits up to `TREE_STOP_TIMEOUT_MS`. */
+export const EMERGENCY_TREE_STOP_MS = 1500;
+/** Cap on each SwitchAudioSource call in the emergency path. */
+export const EMERGENCY_SWITCH_TIMEOUT_MS = 1000;
+/** A restore or a hold is one switch plus one read-back. */
+export const EMERGENCY_SWITCH_CALLS = 2;
+
+/**
+ * The emergency log goes through `writeSync`: a pipe write from `console.error` is
+ * asynchronous on macOS, and a line written just before `process.exit` can be lost.
+ */
+export function writeStderrSync(line: string): boolean {
+    try {
+        writeSync(2, `${line}\n`);
+        return true;
+    } catch {
+        // stderr is gone or full; nothing else can report this, so the caller only learns it failed.
+        return false;
+    }
+}
+
+const DEFAULT_EMERGENCY: EmergencyDependencies = {
+    stopTree: (root, timeoutMs) => stopAppTree(root, undefined, timeoutMs),
+    restore: (snapshot, log) => restoreOutput(snapshot, { log, timeoutMs: EMERGENCY_SWITCH_TIMEOUT_MS }),
+    hold: () => holdOnBlackHole({ timeoutMs: EMERGENCY_SWITCH_TIMEOUT_MS }),
+    exit: (code) => process.exit(code),
+    log: writeStderrSync,
+    onSettled: () => undefined,
+};
+
+function attempt(deps: EmergencyDependencies, what: string, run: () => void): void {
+    try {
+        run();
+    } catch (error) {
+        deps.log(`Emergency cleanup: ${what} failed: ${describeError(error)}`);
+    }
+}
+
+/**
+ * On SIGHUP, SIGINT, SIGTERM or an uncaught error the run must still stop the app it started,
+ * restore the output and free the lock, inside `GUARD_TERM_GRACE_MS` (see the budget
+ * constants). The cleanup runs once; a later signal is logged and ignored. Returns the
+ * function that removes the handlers.
+ */
+export function installEmergencyHandlers(
+    state: EmergencyState,
+    overrides: Partial<EmergencyDependencies> = {}
+): () => void {
+    const deps: EmergencyDependencies = { ...DEFAULT_EMERGENCY, ...overrides };
+    const progress = { started: false };
     const cleanup = (reason: string): void => {
-        console.error(`Emergency cleanup (${reason}).`);
-        settleOutput(state.snapshot, stopLaunchedApp(state));
-        state.lock?.release();
-        process.exit(2);
+        if (progress.started) {
+            deps.log(`Emergency cleanup already running or done; ignoring ${reason}.`);
+            return;
+        }
+        progress.started = true;
+        deps.log(`Emergency cleanup (${reason}).`);
+        const tree = stopLaunchedApp(state, (root) => deps.stopTree(root, EMERGENCY_TREE_STOP_MS));
+        const settled = settleOutput(
+            state.snapshot,
+            tree,
+            (snapshot) => deps.restore(snapshot, deps.log),
+            deps.hold,
+            deps.log
+        );
+        attempt(deps, 'recording the outcome', () => {
+            deps.onSettled({ reason, tree, settled });
+        });
+        attempt(deps, 'releasing the lock', () => {
+            state.lock?.release();
+        });
+        deps.exit(2);
     };
     const onInterrupt = (signal: NodeJS.Signals): void => cleanup(signal);
     const onError = (error: unknown): void => {
-        console.error(error);
+        deps.log(describeError(error));
         cleanup('uncaught error');
     };
+    process.on('SIGHUP', onInterrupt);
     process.on('SIGINT', onInterrupt);
     process.on('SIGTERM', onInterrupt);
     process.on('uncaughtException', onError);
     process.on('unhandledRejection', onError);
     return () => {
+        process.off('SIGHUP', onInterrupt);
         process.off('SIGINT', onInterrupt);
         process.off('SIGTERM', onInterrupt);
         process.off('uncaughtException', onError);

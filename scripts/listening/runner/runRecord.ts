@@ -7,6 +7,7 @@ import type { DeviceSnapshot } from './audioDevices';
 import type { BuildInput } from './buildInputs';
 import type { EngineObservation } from './engineProbe';
 import type { QuitReport } from './launchApp';
+import type { RecoveredRestore } from './pendingRecovery';
 import type { LocationSummary, ScopeFile } from './registryVerification';
 
 export const RUN_SCHEMA = 'sourdaw.listening-run/v1';
@@ -59,6 +60,10 @@ export type RunRecord = {
     failure: string | null;
     buildInputs: BuildInput[];
     lock: { path: string; tookOverStale: unknown };
+    /** The pending-restore record this run writes before holding the output on BlackHole (#8651). */
+    restorePath: string;
+    /** What this run did about the record a killed run left behind; null when there was none. */
+    recoveredRestore: RecoveredRestore | null;
     devices: { before: DeviceSnapshot | null; during: DeviceSnapshot | null; after: DeviceSnapshot | null };
     deviceRestore: { ok: boolean; readBack: string | null; error: string | null } | null;
     /** True when the end-of-run settle left the output on BlackHole because app processes were not confirmed gone. */
@@ -109,6 +114,7 @@ export function createRunRecord(initial: {
     laneHead: string;
     buildInputs: BuildInput[];
     lockPath: string;
+    restorePath: string;
 }): RunRecord {
     return {
         schema: RUN_SCHEMA,
@@ -122,6 +128,8 @@ export function createRunRecord(initial: {
         failure: null,
         buildInputs: initial.buildInputs,
         lock: { path: initial.lockPath, tookOverStale: null },
+        restorePath: initial.restorePath,
+        recoveredRestore: null,
         devices: { before: null, during: null, after: null },
         deviceRestore: null,
         outputHeld: false,
