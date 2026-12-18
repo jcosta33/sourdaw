@@ -27,18 +27,18 @@ describe('output watchdog', () => {
         vi.useRealTimers();
     });
 
-    it('fires the trip callback once with the observed device and makes assertHeld throw', () => {
+    it('fires the trip callback once with the observed device and makes assertHeld throw', async () => {
         const reader = { value: 'BlackHole 2ch' };
         const onTrip = vi.fn();
-        const watch = watchOutput(onTrip, 'BlackHole 2ch', () => reader.value);
+        const watch = watchOutput(onTrip, 'BlackHole 2ch', () => Promise.resolve(reader.value));
 
-        vi.advanceTimersByTime(1000);
+        await vi.advanceTimersByTimeAsync(1000);
         expect(onTrip).not.toHaveBeenCalled();
         expect(() => watch.assertHeld()).not.toThrow();
 
         reader.value = 'Mac mini Speakers';
-        vi.advanceTimersByTime(250);
-        vi.advanceTimersByTime(1000);
+        await vi.advanceTimersByTimeAsync(250);
+        await vi.advanceTimersByTimeAsync(1000);
 
         expect(onTrip).toHaveBeenCalledTimes(1);
         expect(onTrip).toHaveBeenCalledWith('Mac mini Speakers');
@@ -46,15 +46,40 @@ describe('output watchdog', () => {
         watch.stop();
     });
 
-    it('treats an unreadable device as a change', () => {
+    it('treats an unreadable device as a change', async () => {
         const onTrip = vi.fn();
-        watchOutput(onTrip, 'BlackHole 2ch', () => {
-            throw new Error('no SwitchAudioSource');
-        });
+        watchOutput(onTrip, 'BlackHole 2ch', () => Promise.reject(new Error('no SwitchAudioSource')));
 
-        vi.advanceTimersByTime(250);
+        await vi.advanceTimersByTimeAsync(250);
 
         expect(onTrip).toHaveBeenCalledWith(expect.stringContaining('unreadable'));
+    });
+
+    // A blocking read stalled the runner's event loop for ~60 ms every 250 ms and Playwright's
+    // Electron launch handshake timed out; the poll reads asynchronously and never overlaps reads.
+    it('polls without blocking: a slow read is awaited, not stacked, and is not taken for a change', async () => {
+        const onTrip = vi.fn();
+        const pending: ((device: string) => void)[] = [];
+        const watch = watchOutput(
+            onTrip,
+            'BlackHole 2ch',
+            () =>
+                new Promise<string>((resolve) => {
+                    pending.push(resolve);
+                })
+        );
+
+        await vi.advanceTimersByTimeAsync(1000);
+
+        expect(pending).toHaveLength(1);
+        expect(onTrip).not.toHaveBeenCalled();
+
+        pending[0]?.('BlackHole 2ch');
+        await vi.advanceTimersByTimeAsync(250);
+
+        expect(pending).toHaveLength(2);
+        expect(onTrip).not.toHaveBeenCalled();
+        watch.stop();
     });
 });
 
