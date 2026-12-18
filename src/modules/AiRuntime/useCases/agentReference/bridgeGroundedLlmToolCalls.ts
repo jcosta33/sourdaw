@@ -122,6 +122,7 @@ import {
     type SyncopatedArpeggioRequestScope,
 } from './getSyncopatedArpeggioPromptScope';
 import { getUnresolvedClipProtectionMembers } from './getUnresolvedClipProtectionMembers';
+import { appliesOneExplicitScope } from './groundingStrategies/appliesOneExplicitScope';
 import { bindDecibelFiguresToReferences } from './groundingStrategies/bindDecibelFiguresToReferences';
 import {
     classifyPromptDecibelFigures,
@@ -1978,7 +1979,7 @@ function resolveActionPromptScope({
         takesContinuation = retainsCourtesyLevelContinuation(continuesScope, clause.masked, decibelLevelForms);
     }
     clearScopesWhenWithdrawn(matchingScopes, withdrawal);
-    const appliesOneExplicitScopeToCompilerExpansion = compilerExpandedTargets && matchingScopes.length === 1;
+    const appliesOneExplicitScopeToCompilerExpansion = appliesOneExplicitScope(compilerExpandedTargets, matchingScopes);
     const referenceSlotCount = matchingScopes.reduce((count, scope) => count + (scope.referenceSlots ?? 1), 0);
     const compiledGroup =
         compilerExpandedTargets &&

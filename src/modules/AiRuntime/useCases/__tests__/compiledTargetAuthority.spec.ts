@@ -4669,17 +4669,26 @@ describe('a call reads the figures of the other tracks in its scope only where t
         expect(targetsOf(result)).toEqual([mixVocals.id, mixDrums.id]);
     });
 
-    it.each([
-        ['set the volume to 75% on Vocals, Drums to 60%'],
-        ['set the volume to 75% on Vocals, Drums to 60%, Keys to 50%'],
-    ])('refuses Drums at the level "%s" gives Vocals', (prompt) => {
-        const result = compileMix(prompt, [
+    it('refuses Drums at the level "set the volume to 75% on Vocals, Drums to 60%" gives Vocals', () => {
+        const result = compileMix('set the volume to 75% on Vocals, Drums to 60%', [
             trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
             trackItem('setTrackGain', mixDrums, { gain: 0.75 }),
         ]);
 
         expect(targetsOf(result)).toEqual([mixVocals.id]);
         expect(result.rejections).toHaveLength(1);
+    });
+
+    // The list states three levels and the compiled list holds two calls, so the list is held to its three
+    // slots and refuses whole, rather than grounding Vocals beside a Keys level no call carries.
+    it('refuses both calls when the compiled list omits Keys from "set the volume to 75% on Vocals, Drums to 60%, Keys to 50%"', () => {
+        const result = compileMix('set the volume to 75% on Vocals, Drums to 60%, Keys to 50%', [
+            trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
+            trackItem('setTrackGain', mixDrums, { gain: 0.75 }),
+        ]);
+
+        expect(targetsOf(result)).toEqual([]);
+        expect(result.rejections).toHaveLength(2);
     });
 
     it('refuses Keys at the 60% "set the volume to 75% on Vocals, Drums to 60%, Keys to 50%" gives Drums', () => {
