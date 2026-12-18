@@ -17,6 +17,7 @@ operation command addNotes 1 available
 operation command addSection 1 available
 operation command addSend 1 available
 operation command addSidechainRoute 1 available
+operation command addTimeSignatureChange 1 available
 operation command addTrack 1 available
 operation command addYeastProcessor 1 available
 operation command applyGroove 1 available
@@ -65,6 +66,7 @@ operation command removeSection 1 available
 operation command removeSend 1 available
 operation command removeShortMidiOverlaps 1 available
 operation command removeSidechainRoute 1 available
+operation command removeTimeSignatureChange 1 available
 operation command removeTrack 1 available
 operation command removeYeastProcessor 1 available
 operation command renameClip 1 available
