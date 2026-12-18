@@ -3341,6 +3341,24 @@ describe('parsePromptToActions', () => {
         expect(result.actions).toEqual([{ type: 'setMasterGain', payload: { gain: 1.5 } }]);
     });
 
+    it('names the level law reason when a provider setTrackGain asks for a level above the fader ceiling', async () => {
+        mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeGroundedLlmToolCalls);
+        vi.mocked(generateToolCalls).mockResolvedValue(
+            completePlan(
+                [{ name: 'setTrackGain', arguments: { trackId: 'track-guitar', gainDb: 9.5 } }],
+                literalMetricIntakeTurn
+            )
+        );
+
+        const result = await parsePromptToActions({
+            prompt: 'set Guitar gain to 9.5 dB',
+            context: createMixerContext(),
+        });
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejectionReason).toContain("9.5 dB is above this control's ceiling of 6.0 dB.");
+    });
+
     it('does not partially accept a provider batch containing a rejected call', async () => {
         vi.mocked(generateToolCalls).mockResolvedValue(
             completePlan(
