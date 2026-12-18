@@ -5,10 +5,47 @@ const REPETITION_NUMBER_WORDS =
     'one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|dozen';
 
 /**
- * "once" as a count, as a pattern source: never the conjunction a subject pronoun follows ("once you can", "once
- * we're done"), which states no repetition.
+ * The words that open the subject of a clause "once" introduces as a conjunction: a pronoun, a demonstrative, a
+ * determiner or an indefinite ("once you can", "once that is done", "once it's saved", "once the take is in",
+ * "once everything is recorded").
  */
-export const ONCE_AS_COUNT = String.raw`once(?!\s+(?:you|we|i|they|he|she)(?![\p{L}\p{N}]))`;
+const CLAUSE_SUBJECT_OPENERS = [
+    'you',
+    'we',
+    'i',
+    'they',
+    'he',
+    'she',
+    'it',
+    'its',
+    'that',
+    'this',
+    'these',
+    'those',
+    'there',
+    'the',
+    'a',
+    'an',
+    'my',
+    'your',
+    'our',
+    'their',
+    'his',
+    'her',
+    'everything',
+    'everyone',
+    'everybody',
+    'all',
+    'someone',
+    'somebody',
+] as const;
+
+/**
+ * "once" as a count, as a pattern source: never the conjunction a clause subject follows, which states no
+ * repetition. Any other word after it ("once now", "once more", "once, then") leaves it a count, so a word this
+ * table does not name fails closed.
+ */
+export const ONCE_AS_COUNT = String.raw`once(?!\s+(?:${CLAUSE_SUBJECT_OPENERS.join('|')})(?![\p{L}\p{N}]))`;
 
 /**
  * The quantities that count "times" besides a figure or number word: "a few times", "a couple times", "a handful
