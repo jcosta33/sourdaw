@@ -3,14 +3,13 @@ import { scanPromptQuotedText } from '../../transformers/promptParser/promptQuot
 
 import { blankRanges } from './blankRanges';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
+import { protectionAccumulator, type Accumulator } from './protectionAccumulator';
 import { protectionCandidates } from './protectionCandidates';
 import {
     CONNECTIVE_WORDS,
     KIND_NOUNS,
     PROJECT_SETTING,
     REST_OF_MIX,
-    SEND_ACTIONS,
-    CONTROL_WORDS,
     TRACK_KIND_NOUNS,
     protectionObjectForms,
     type ProtectableObjectName,
@@ -74,6 +73,7 @@ export type ProtectionReading = {
 };
 
 const { isControl, readObjectForm, readTokens } = protectionObjectForms;
+const { createAccumulator, exemptControls, protectControls, readControlActions } = protectionAccumulator;
 
 const SELECTION_PHRASES: ReadonlyMap<string, 'any' | 'track'> = new Map([
     ['it', 'any'],
@@ -437,48 +437,6 @@ function hasSelectedClip(context: ProjectContext): boolean {
     return context.selectedClipId !== null || context.selectedClipIds.length > 0;
 }
 
-type Accumulator = {
-    unresolved: Set<string>;
-    wholeTrackIds: Set<string>;
-    namedTrackIds: Set<string>;
-    controls: Map<string, Set<string>>;
-    complements: Array<{ trackId: string; actionTypes: string[]; exceptActionTypes: string[] }>;
-};
-
-function createAccumulator(): Accumulator {
-    return {
-        unresolved: new Set(),
-        wholeTrackIds: new Set(),
-        namedTrackIds: new Set(),
-        controls: new Map(),
-        complements: [],
-    };
-}
-
-/** The action types a control word names, or undefined when it names none, which makes it the whole track. */
-function readControlActions(control: string): readonly string[] | undefined {
-    const singular = CONTROL_WORDS.has(control) ? control : control.replace(/s$/u, '');
-    if (singular === 'send') {
-        return SEND_ACTIONS;
-    }
-    return refinementRequestReading.operationActions[singular];
-}
-
-function protectControls(found: Accumulator, trackId: string, controls: readonly string[]): void {
-    const actionLists = controls.map(readControlActions);
-    if (controls.length === 0 || actionLists.some((actions) => actions === undefined)) {
-        found.wholeTrackIds.add(trackId);
-        return;
-    }
-    const actions = found.controls.get(trackId) ?? new Set<string>();
-    for (const list of actionLists) {
-        for (const action of list ?? []) {
-            actions.add(action);
-        }
-    }
-    found.controls.set(trackId, actions);
-}
-
 /** Whether a selection phrase has something to bind to: a track-scoped one needs a selected track. */
 function bindsToSelection(scope: 'any' | 'track', hasSelectedTrack: boolean, context: ProjectContext): boolean {
     if (scope === 'track') {
@@ -560,19 +518,6 @@ function protectBoundMembers(
                 found.namedTrackIds.add(trackId);
             }
         }
-    }
-}
-
-/** Keeps the whole object except for the operations a following control carve-out explicitly permits. */
-function exemptControls(found: Accumulator, trackIds: readonly string[], carvedOut: readonly string[]): void {
-    const exempted = [...new Set(carvedOut.flatMap((control) => readControlActions(control) ?? []))];
-    if (exempted.length === 0) {
-        return;
-    }
-    for (const trackId of trackIds) {
-        found.wholeTrackIds.delete(trackId);
-        found.namedTrackIds.delete(trackId);
-        found.complements.push({ trackId, actionTypes: [], exceptActionTypes: exempted });
     }
 }
 
