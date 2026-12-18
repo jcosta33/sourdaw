@@ -35,6 +35,7 @@ describe('findRelativePercentFigure', () => {
         [`set ${TRACK} volume 60%`],
         [`${TRACK} volume 60% to cut through`],
         [`set ${TRACK} volume to 60% now`],
+        [`set ${TRACK} volume 80% down to 60%`],
     ])('reads "%s" as no change', (scope) => {
         expect(findRelativePercentFigure(scope)).toBeNull();
     });

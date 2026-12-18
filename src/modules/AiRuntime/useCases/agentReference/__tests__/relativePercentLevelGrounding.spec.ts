@@ -126,6 +126,7 @@ describe('a relative percent level request', () => {
         ['set Vocals volume 5% down', 'track-vocals', 0.05, '5%'],
         ['lower Vocals so that it is 5% down', 'track-vocals', 0.05, '5%'],
         ['lower Vocals now 5%', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals down 20% to 60%', 'track-vocals', 0.6, '20%'],
     ])('refuses "%s" grounded as the absolute level the figure names', (prompt, trackId, gain, raw) => {
         const result = bridge(setTrackGain(trackId, gain), prompt);
 
@@ -239,10 +240,14 @@ describe('an absolute percent level request', () => {
         ['set Vocals volume to 75%', 0.75],
         ['lower Vocals to 60%', 0.6],
         ['turn Vocals down to 60%', 0.6],
+        ['lower Vocals down to 60%', 0.6],
         ['lower Vocals from 80% to 60%', 0.6],
         ['set the gain at 60% on Vocals', 0.6],
         ['set Vocals volume to 60% now', 0.6],
         ['lower Vocals now to 60%', 0.6],
+        ['lower Vocals from 80% down to 60%', 0.6],
+        ['set Vocals volume from 80% down to 60%', 0.6],
+        ['set Vocals volume 80% down to 60%', 0.6],
     ])('grounds "%s" as the level it names (%s)', (prompt, gain) => {
         const result = bridge(setTrackGain('track-vocals', gain), prompt);
 
@@ -257,6 +262,7 @@ describe('an absolute percent level request', () => {
         ['lower Vocals so it is 60%', 'track-vocals', 0.6],
         ['lower Vocals to no more than 60%', 'track-vocals', 0.6],
         ['raise Pad to a full 100%', 'track-pad', 1],
+        ['raise Pad from 30% up to 60%', 'track-pad', 0.6],
         ['set Vocals volume to 60% more or less', 'track-vocals', 0.6],
         ['set Vocals volume to 60%, more or less', 'track-vocals', 0.6],
         ['lower Vocals to a solid 60%', 'track-vocals', 0.6],

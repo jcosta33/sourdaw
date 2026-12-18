@@ -54,6 +54,14 @@ const FOLLOWING_WORD_PATTERN = /^\s+([\p{L}]+)/u;
 /** "60% more or less" is an idiom for "about 60%", not a comparative. */
 const MORE_OR_LESS_PATTERN = /^\s+or\s+(?:less|more)\b/iu;
 
+/**
+ * "from 80% down to 60%" names a path to a landing: "down" or "up" that leads on to a landing
+ * connector describes how the level gets to the next figure, not a change of this one.
+ */
+const LANDING_AFTER_DIRECTION_PATTERN = /^\s+(?:to|into|onto|until|till)\b/iu;
+
+const DIRECTION_WORDS: ReadonlySet<string> = new Set(['down', 'up']);
+
 const CHANGE_SUFFIXES: ReadonlySet<string> = new Set([
     ...QUIETER_SUFFIXES,
     ...LOUDER_SUFFIXES,
@@ -96,6 +104,9 @@ function isFollowedByChangeWord(maskedScope: string, unitEnd: number): boolean {
         return false;
     }
     const afterWord = rest.slice((match?.[0] ?? '').length);
+    if (DIRECTION_WORDS.has(word) && LANDING_AFTER_DIRECTION_PATTERN.test(afterWord)) {
+        return false;
+    }
     return !((word === 'more' || word === 'less') && MORE_OR_LESS_PATTERN.test(afterWord));
 }
 
