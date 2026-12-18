@@ -1,4 +1,5 @@
 import { describeError } from './harnessError';
+import { RESTORE_COMMAND } from './pendingRestore';
 import { parseRunnerArgs, worstExitCode } from './runnerArgs';
 import { runScenarioFile } from './runScenario';
 
@@ -15,7 +16,9 @@ export async function runListenRun(argv: readonly string[]): Promise<0 | 1 | 2> 
             codes.push(outcome.exitCode);
             if (outcome.outputHeld) {
                 // An unconfirmed app tree may still be alive, with its output watch still armed.
-                console.error('The default output is held on BlackHole; the remaining scenarios were not run.');
+                console.error(
+                    `The default output is held on BlackHole; the remaining scenarios were not run. Once the app's processes are gone, run \`${RESTORE_COMMAND}\`; if that refuses, reset the output by hand.`
+                );
                 break;
             }
         }

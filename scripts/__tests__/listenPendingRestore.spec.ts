@@ -23,6 +23,7 @@ const PENDING: PendingRestore = {
     scenario: 'seam',
     runDir: '/runs/seam',
     restoreTo: 'Built-in Speakers',
+    inputAtStart: 'Built-in Microphone',
     appMarker: '/lane/electron/out/main.js',
     appPid: 70_002,
 };
@@ -41,14 +42,18 @@ describe('the pending-restore record and the next run recovering from it (#8651)
     const recordPath = (): string => join(state.directory, 'restore.json');
 
     /** A host whose default output is a variable; every other fact is what the case needs. */
-    function host(overrides: Partial<RecoveryDependencies> & { output?: string } = {}) {
-        const current = { output: overrides.output ?? 'BlackHole 2ch' };
+    function host(overrides: Partial<RecoveryDependencies> & { output?: string; input?: string } = {}) {
+        const current = {
+            output: overrides.output ?? 'BlackHole 2ch',
+            input: overrides.input ?? 'Built-in Microphone',
+        };
         const restores: string[] = [];
         const deps: Partial<RecoveryDependencies> = {
             isAlive: () => false,
             list: () => [],
             findByMarker: () => [],
             readOutput: () => current.output,
+            readInput: () => current.input,
             restore: (snapshot) => {
                 restores.push(snapshot.output);
                 current.output = snapshot.output;
@@ -240,11 +245,50 @@ describe('the pending-restore record and the next run recovering from it (#8651)
             expect(readPendingRestore(recordPath())).toEqual({ kind: 'none' });
         });
 
+        it('reports the input next to the one at the start, and never switches it', () => {
+            writePendingRestore(recordPath(), PENDING);
+            const same = host();
+            const changed = host({ input: 'AirPods Mic' });
+
+            const unchanged = recoverPendingRestore(recordPath(), same.deps);
+            writePendingRestore(recordPath(), PENDING);
+            const moved = recoverPendingRestore(recordPath(), changed.deps);
+
+            expect(unchanged).toMatchObject({
+                inputAtStart: 'Built-in Microphone',
+                currentInput: 'Built-in Microphone',
+            });
+            expect(unchanged?.message).toContain('as at the start');
+            expect(moved).toMatchObject({ inputAtStart: 'Built-in Microphone', currentInput: 'AirPods Mic' });
+            expect(moved?.message).toContain(
+                '"AirPods Mic", not "Built-in Microphone" as at the start, and was left alone'
+            );
+            // The only switch recovery makes is the output; the input double has no setter to call.
+            expect(changed.restores).toEqual(['Built-in Speakers']);
+            expect(changed.current.input).toBe('AirPods Mic');
+        });
+
+        it('notes an input that cannot be read and still restores', () => {
+            writePendingRestore(recordPath(), PENDING);
+            const { deps } = host({
+                readInput: () => {
+                    throw new Error('no input');
+                },
+            });
+
+            const recovered = recoverPendingRestore(recordPath(), deps);
+
+            expect(recovered).toMatchObject({ action: 'restored', currentInput: null });
+            expect(recovered?.message).toContain('could not be read');
+        });
+
         it('keeps the record and refuses when the restore does not read back', () => {
             writePendingRestore(recordPath(), PENDING);
             const { deps } = host({ restore: () => ({ ok: false, readBack: 'BlackHole 2ch', error: null }) });
 
-            expect(() => recoverPendingRestore(recordPath(), deps)).toThrow(/restoring it failed/u);
+            expect(() => recoverPendingRestore(recordPath(), deps)).toThrow(
+                /restoring it failed.*may no longer exist.*stays held on BlackHole 2ch.*pnpm listen:restore/su
+            );
             expect(readPendingRestore(recordPath()).kind).toBe('pending');
         });
 

@@ -98,6 +98,7 @@ describe('a live run killed the way the resource guard kills it (#8651)', () => 
             list: () => [],
             findByMarker: () => [],
             readOutput,
+            readInput: () => 'Built-in Microphone',
             restore: (snapshot) => {
                 restores.push(snapshot.output);
                 writeFileSync(outputFile(), snapshot.output);

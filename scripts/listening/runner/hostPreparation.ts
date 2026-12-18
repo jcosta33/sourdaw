@@ -1,7 +1,7 @@
 import { BLACKHOLE_DEVICE, snapshotDevices, type DeviceSnapshot } from './audioDevices';
 import { HarnessError } from './harnessError';
 import { recoverPendingRestore } from './pendingRecovery';
-import { LIVE_CAPTURE_RESTORE } from './pendingRestore';
+import { LIVE_CAPTURE_RESTORE, RESTORE_COMMAND } from './pendingRestore';
 
 import type { RunRecord } from './runRecord';
 
@@ -38,7 +38,7 @@ export function prepareHost(record: RunRecord, overrides: Partial<PreparationDep
     record.devices.before = snapshot;
     if (snapshot.output === BLACKHOLE_DEVICE) {
         throw new HarnessError(
-            `The default output is already ${BLACKHOLE_DEVICE} and no pending-restore record says what to restore. Set the real output device by hand, then run again.`
+            `The default output is already ${BLACKHOLE_DEVICE} and no pending-restore record says what to restore. Set the real output device by hand (\`${RESTORE_COMMAND}\` has nothing to restore), then run again.`
         );
     }
     return snapshot;

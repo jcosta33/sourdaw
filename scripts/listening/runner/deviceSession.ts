@@ -10,7 +10,7 @@ import {
 } from './appProcessTree';
 import { BLACKHOLE_DEVICE, setDefaultOutput, type DeviceSnapshot } from './audioDevices';
 import { describeError } from './harnessError';
-import { writePendingRestore, type PendingRestore } from './pendingRestore';
+import { RESTORE_COMMAND, writePendingRestore, type PendingRestore } from './pendingRestore';
 
 import type { HeldLock } from './lockFile';
 
@@ -91,7 +91,7 @@ export function settleOutput(
     }
     const held = hold();
     log(
-        `APP PROCESSES NOT CONFIRMED DEAD (${stop.survivors.join(', ') || 'unknown'}${stop.error === null ? '' : `; ${stop.error}`}): the default output is left on ${BLACKHOLE_DEVICE} (read back "${String(held.readBack)}"). Kill them, then reset the output to "${snapshot.output}" by hand.`
+        `APP PROCESSES NOT CONFIRMED DEAD (${stop.survivors.join(', ') || 'unknown'}${stop.error === null ? '' : `; ${stop.error}`}): the default output is left on ${BLACKHOLE_DEVICE} (read back "${String(held.readBack)}"). Kill them, then run \`${RESTORE_COMMAND}\`; if that refuses, reset the output to "${snapshot.output}" by hand.`
     );
     return { restore: held, held: true };
 }

@@ -44,6 +44,7 @@ const pending: PendingRestore = {
     scenario: 'guard-kill',
     runDir: directory,
     restoreTo: SNAPSHOT_OUTPUT,
+    inputAtStart: 'Built-in Microphone',
     appMarker: '/fake/lane/electron/out/main.js',
     appPid: 4242,
 };

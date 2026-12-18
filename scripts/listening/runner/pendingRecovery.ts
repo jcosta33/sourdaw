@@ -5,7 +5,7 @@ import { BLACKHOLE_DEVICE, readDefaultDevice, type DeviceSnapshot } from './audi
 import { restoreOutput, type DeviceRestore } from './deviceSession';
 import { describeError, HarnessError } from './harnessError';
 import { isProcessAlive } from './lockFile';
-import { clearPendingRestore, readPendingRestore, type PendingRestore } from './pendingRestore';
+import { clearPendingRestore, readPendingRestore, RESTORE_COMMAND, type PendingRestore } from './pendingRestore';
 
 /** What the start of a run did about the record a killed run left behind. */
 export type RecoveredRestore = {
@@ -16,6 +16,10 @@ export type RecoveredRestore = {
     fromRunnerPid: number;
     fromScenario: string;
     fromRunDir: string;
+    /** The default input the killed run found. Recovery never switches the input. */
+    inputAtStart: string;
+    /** The default input now; null when it could not be read. */
+    currentInput: string | null;
     message: string;
 };
 
@@ -25,6 +29,8 @@ export type RecoveryDependencies = {
     /** Pids whose command line contains the marker; throws when the search itself failed. */
     findByMarker: (marker: string) => number[];
     readOutput: () => string;
+    /** Read only: the runner never changes the input, so recovery reports it and leaves it. */
+    readInput: () => string;
     restore: (snapshot: DeviceSnapshot) => DeviceRestore;
 };
 
@@ -51,7 +57,8 @@ const DEFAULT_RECOVERY: RecoveryDependencies = {
     list: () => listProcesses(),
     findByMarker,
     readOutput: () => readDefaultDevice('output'),
-    // The snapshot's input is irrelevant to a restore; only the output is switched.
+    readInput: () => readDefaultDevice('input'),
+    // Only the output is switched; `restoreOutput` never touches the snapshot's input.
     restore: (snapshot) => restoreOutput(snapshot),
 };
 
@@ -82,7 +89,7 @@ export function survivingMembers(
 
 function refuse(pending: PendingRestore, reason: string): never {
     throw new HarnessError(
-        `A previous live run (pid ${String(pending.runnerPid)}, scenario "${pending.scenario}", ${pending.runDir}) left the default output on ${BLACKHOLE_DEVICE}; ${reason} The output and the record stay as they are. Reset the output to "${pending.restoreTo}" by hand, then delete the pending-restore record.`
+        `A previous live run (pid ${String(pending.runnerPid)}, scenario "${pending.scenario}", ${pending.runDir}) left the default output on ${BLACKHOLE_DEVICE}; ${reason} The output stays held on ${BLACKHOLE_DEVICE} and the record stays. Once that is fixed run \`${RESTORE_COMMAND}\`, or reset the output to "${pending.restoreTo}" by hand and delete the pending-restore record.`
     );
 }
 
@@ -137,24 +144,55 @@ export function recoverPendingRestore(
     } catch (error) {
         return refuse(pending, `the current default output cannot be read (${describeError(error)}).`);
     }
+    const input = readInputReport(pending, deps);
     const base = {
         restoreTo: pending.restoreTo,
         foundOutput: found,
         fromRunnerPid: pending.runnerPid,
         fromScenario: pending.scenario,
         fromRunDir: pending.runDir,
+        inputAtStart: pending.inputAtStart,
+        currentInput: input.current,
     };
     if (found !== BLACKHOLE_DEVICE) {
         clearPendingRestore(path);
-        return { ...base, action: 'already-moved', message: `default output already "${found}"; stale record cleared` };
+        return {
+            ...base,
+            action: 'already-moved',
+            message: `default output already "${found}"; stale record cleared${input.note}`,
+        };
     }
-    const restored = deps.restore({ output: pending.restoreTo, input: '' });
+    const restored = deps.restore({ output: pending.restoreTo, input: pending.inputAtStart });
     if (!restored.ok) {
         refuse(
             pending,
-            `restoring it failed (read back "${String(restored.readBack)}", ${restored.error ?? 'mismatch'}).`
+            `restoring it failed (read back "${String(restored.readBack)}", ${restored.error ?? 'mismatch'}); the recorded device may no longer exist.`
         );
     }
     clearPendingRestore(path);
-    return { ...base, action: 'restored', message: `default output restored to "${pending.restoreTo}"` };
+    return {
+        ...base,
+        action: 'restored',
+        message: `default output restored to "${pending.restoreTo}"${input.note}`,
+    };
+}
+
+/** Reads the input to report it; a mismatch is noted, never repaired, because the user may have changed it since. */
+function readInputReport(
+    pending: PendingRestore,
+    deps: RecoveryDependencies
+): { current: string | null; note: string } {
+    let current: string;
+    try {
+        current = deps.readInput();
+    } catch (error) {
+        return { current: null, note: `; the default input could not be read (${describeError(error)})` };
+    }
+    if (current === pending.inputAtStart) {
+        return { current, note: `; default input is "${current}", as at the start` };
+    }
+    return {
+        current,
+        note: `; default input is "${current}", not "${pending.inputAtStart}" as at the start, and was left alone`,
+    };
 }

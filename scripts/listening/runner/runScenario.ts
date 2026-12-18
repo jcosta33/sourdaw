@@ -25,7 +25,13 @@ import { prepareHost } from './hostPreparation';
 import { appMainScript, createRuntimeScope, launchApp, quitApp, type AppSession } from './launchApp';
 import { acquireLock, LIVE_CAPTURE_LOCK, type HeldLock } from './lockFile';
 import { watchOutput, type OutputWatch } from './outputGuard';
-import { clearAfterRestore, LIVE_CAPTURE_RESTORE, writePendingRestore, type PendingRestore } from './pendingRestore';
+import {
+    clearAfterRestore,
+    LIVE_CAPTURE_RESTORE,
+    RESTORE_COMMAND,
+    writePendingRestore,
+    type PendingRestore,
+} from './pendingRestore';
 import {
     diffSnapshots,
     listScopeFiles,
@@ -244,6 +250,7 @@ function startSession(lane: string, runDir: string, scenario: Scenario, record: 
         scenario: scenario.id,
         runDir,
         restoreTo: snapshot.output,
+        inputAtStart: snapshot.input,
         appMarker: appMainScript(lane),
         appPid: null,
     };
@@ -364,7 +371,7 @@ function describeProblems(record: RunRecord): string | null {
         return record.watchdog.message;
     }
     if (record.outputHeld || (record.appTree !== null && !record.appTree.confirmed)) {
-        return `app processes were not confirmed gone, so the default output was left on ${BLACKHOLE_DEVICE}: ${describeTreeStop(record.appTree)}`;
+        return `app processes were not confirmed gone, so the default output was left on ${BLACKHOLE_DEVICE}: ${describeTreeStop(record.appTree)}. Once they are gone, run \`${RESTORE_COMMAND}\`; if that refuses, reset the output by hand.`;
     }
     if (record.appQuit !== null && !record.appQuit.exited) {
         return `the app process was not confirmed to have exited${record.appQuit.error === null ? '' : ` (${record.appQuit.error})`}`;

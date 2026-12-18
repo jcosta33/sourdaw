@@ -16,6 +16,9 @@ import { LIVE_CAPTURE_LOCK } from './lockFile';
  */
 export const LIVE_CAPTURE_RESTORE = join(dirname(LIVE_CAPTURE_LOCK), '.live-capture.restore.json');
 
+/** The command that settles a held output once the old app's processes are gone. */
+export const RESTORE_COMMAND = 'pnpm listen:restore';
+
 export type PendingRestore = {
     runnerPid: number;
     startedAt: string;
@@ -23,6 +26,8 @@ export type PendingRestore = {
     runDir: string;
     /** The default output the run found, which the restore puts back. */
     restoreTo: string;
+    /** The default input the run found. The runner never switches the input; recovery only compares it. */
+    inputAtStart: string;
     /** The lane's `electron/out/main.js`: any process whose command line holds it belongs to the app. */
     appMarker: string;
     /** Null until the launch's pid is learned. */
@@ -47,6 +52,7 @@ function isPendingRestore(value: unknown): value is PendingRestore {
         value.restoreTo !== '' &&
         // BlackHole is never a restore target: restoring to it would keep the host silent for good.
         value.restoreTo !== BLACKHOLE_DEVICE &&
+        typeof value.inputAtStart === 'string' &&
         typeof value.appMarker === 'string' &&
         value.appMarker !== '' &&
         (value.appPid === null || positive(value.appPid))
