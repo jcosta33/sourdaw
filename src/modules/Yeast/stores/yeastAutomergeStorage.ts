@@ -753,9 +753,26 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
         if (deviceId === authoringDeviceId()) {
             return getLocalState() ?? buildViewState(resolveRackFor(deviceId));
         }
-        // A device write reaches `decodedRacks` only at commit; until then, and never after a
-        // rollback drops it, the current owner's pending journal holds it.
-        const pending = lastDeviceRackWrite(storage.readOwnPendingWriteMetadata(), deviceId);
+        return buildStoredViewState(deviceId);
+    }
+
+    /**
+     * The rack the last pending write put under `deviceId`, if one is still pending. A write reaches
+     * `decodedRacks` only at commit, and a rollback drops it from its journal. The current owner's journal
+     * answers first, for a read inside an owner whose write is not the visible one. The visible write's
+     * journal answers a read outside the owner's scope, such as a selection change during an action's
+     * `await`, which the owner-scoped reader cannot see.
+     */
+    function lastPendingRackWrite(deviceId: string): readonly YeastProcessorInfo[] | undefined {
+        return (
+            lastDeviceRackWrite(storage.readOwnPendingWriteMetadata(), deviceId) ??
+            lastDeviceRackWrite(storage.readVisiblePendingWriteMetadata(), deviceId)
+        );
+    }
+
+    /** A device's rack as stored, with its still-pending write laid over it. */
+    function buildStoredViewState(deviceId: string | null): YeastState {
+        const pending = deviceId === null ? undefined : lastPendingRackWrite(deviceId);
         return buildViewState(pending ? encodeRack(pending) : resolveRackFor(deviceId));
     }
 
@@ -777,7 +794,9 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             projectedDeviceId = deviceId;
             // `setProjected` replaces the visible value without authoring a
             // write and notifies the store's subscribers when it changed.
-            storage.setProjected?.(buildViewState(resolveRackFor(deviceId)));
+            // The view moves to the device's rack as it stands with its pending writes, so a later `set`
+            // is authored against the rack the musician sees rather than the older committed one.
+            storage.setProjected?.(buildStoredViewState(deviceId));
         },
         viewedDeviceId: authoringDeviceId,
         readRack: readCurrentRack,

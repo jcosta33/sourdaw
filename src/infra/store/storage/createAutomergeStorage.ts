@@ -308,6 +308,14 @@ export type AutomergeStorageAdapter<TData, TWriteMetadata = never> = StorageAdap
      * metadata of a write that rolled back or already committed.
      */
     readOwnPendingWriteMetadata(): TWriteMetadata | null;
+    /**
+     * The write metadata of the pending write the adapter's visible value belongs to, whichever owner
+     * holds it and whether or not the caller is inside that owner's scope — the journal behind what
+     * `get()` returns. A reader outside an open action's scope (a notification during its `await`) sees
+     * the edit it is showing. `null` when the visible value is committed or its write has rolled back;
+     * `setProjected` replaces the visible value but keeps the write, and so its journal.
+     */
+    readVisiblePendingWriteMetadata(): TWriteMetadata | null;
     prepareSet?(
         scope: object | undefined,
         value: TData,
@@ -2983,6 +2991,16 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 return null;
             }
             return pendingWritesByOwner.get(owner)?.metadata ?? null;
+        },
+
+        readVisiblePendingWriteMetadata(): TWriteMetadata | null {
+            if (activeAutomergeStoragePreview) {
+                return (activeAutomergeStoragePreview.metadata.get(previewIdentity) ?? null) as TWriteMetadata | null;
+            }
+            const visiblePending = [...pendingWritesByOwner.values()].find(
+                (pending) => pending.revision === cachedRevision
+            );
+            return visiblePending?.metadata ?? null;
         },
 
         registerInboundSanitizer(sanitize): void {

@@ -318,6 +318,22 @@ describe('Yeast device rack writes rebased with their pending metadata', () => {
             });
         });
 
+        it('reads a device write inside its own owner even when another owner holds the visible write', () => {
+            let readInOwner: string[] = [];
+            const owner = runWithAutomergeStorageTransaction(undefined, () => {
+                writeYeastRackForDevice(TARGET_DEVICE, targetRackPlus('owned'));
+            });
+            // A later unscoped write on the view is now the visible one; it journals no write for TARGET.
+            yeastStore.set({ processors: [processor('b1'), processor('other')], uiLevel: 1 });
+
+            owner.scope(() => {
+                readInOwner = readYeastRack(TARGET_DEVICE).processors.map((entry) => entry.id);
+            });
+            owner.abort();
+
+            expect(readInOwner).toEqual(['base', 'owned']);
+        });
+
         it('still serves the pending edit of the device the view left', () => {
             let readWhileOpen: string[] = [];
             const owner = runWithAutomergeStorageTransaction(undefined, () => {
