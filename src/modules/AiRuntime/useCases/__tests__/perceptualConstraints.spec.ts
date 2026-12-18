@@ -5405,6 +5405,49 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ],
     ])('reads "%s"', readsAs);
 
+    // a member after a shared part that names the same object still lists more than one
+    it.each<ReadingRow>([
+        [
+            "don't make the drums punchier, nor the drums, or louder",
+            [],
+            [unread("don't make the drums punchier, nor the drums", unmeasured('punchier'))],
+        ],
+        [
+            "the drums mustn't get punchier, nor the drums, nor louder",
+            [],
+            [unread("the drums mustn't get punchier, nor the drums", unmeasured('punchier'))],
+        ],
+        [
+            "don't let the drums get punchier, nor the drums, or louder",
+            [],
+            [unread("don't let the drums get punchier, nor the drums", unmeasured('punchier'))],
+        ],
+        [
+            "make sure the drums doesn't get punchier, nor drums, or quieter",
+            [],
+            [unread("make sure the drums doesn't get punchier, nor drums", unmeasured('punchier'))],
+        ],
+        [
+            "don't make the drums punchier, plus the drums, or wider",
+            [],
+            [unread("don't make the drums punchier, plus the drums", unmeasured('punchier'))],
+        ],
+        [
+            "don't make the drums punchier, or the bass, or louder",
+            [],
+            [unread("don't make the drums punchier, or the bass, or louder", NET_REASON)],
+        ],
+    ])('reads "%s"', readsAs);
+
+    // a stressing adverb before the negation is no part of the object the restated move names
+    it.each<ReadingRow>([
+        ["the drums really mustn't get punchier and the drums really mustn't get punchier", [], []],
+        ["so the drums really doesn't get harsher and the drums really doesn't get harsher", [], []],
+        ["so that the drums definitely mustn't get punchier and the drums definitely mustn't get punchier", [], []],
+        ["the drums also can't get punchier, and the drums also can't get punchier", [], []],
+        ['the drums really must not get harsher and the drums really must not get harsher', [], []],
+    ])('reads "%s"', readsAs);
+
     // a plain "don't" through a linking or appearing verb describes the sound
     it.each<ReadingRow>([
         ["the drums don't matter", [], []],

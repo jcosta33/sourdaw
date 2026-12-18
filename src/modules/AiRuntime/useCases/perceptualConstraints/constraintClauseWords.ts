@@ -338,6 +338,8 @@ export const STRESSING_ADVERB = words([
  * really", "should absolutely", "to ever", "never, ever", "should, absolutely, never".
  */
 export const STRESSED = String.raw`(?:\s*,?\s+${STRESSING_ADVERB}(?:\s*,)?)*`;
+/** The stressing adverbs a first part's object keeps before its negation: "the drums really" (it follows `STRESSING_ADVERB`, which it reads). */
+export const TRAILING_STRESSED = new RegExp(String.raw`(?:\s+${STRESSING_ADVERB})+$`, 'iu');
 const WITHOUT = 'without';
 const NOT = 'not';
 const NEVER = 'never';

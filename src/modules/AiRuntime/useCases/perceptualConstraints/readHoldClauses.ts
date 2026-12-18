@@ -47,6 +47,7 @@ import {
     THE,
     THE_SAME,
     TO,
+    TRAILING_STRESSED,
     WANT_NEGATION,
     WANTING_VERB,
     WITHOUT_WORD,
@@ -228,6 +229,11 @@ const SHARED_CONTINUATION = new RegExp(
     String.raw`${COMMA_LISTED_JOIN}(?!${ANY}\b)${OBJECT_LIST}(?<shared>)${MOVE_CLAUSE_END}`,
     'dyiu'
 );
+/**
+ * A member that follows a shared part with a direction of its own, measured or not, which no continuation
+ * reads: the "or louder" of "don't make the drums punchier, nor the drums, or louder".
+ */
+const MEMBER_AFTER_SHARED = new RegExp(String.raw`${MOVE_JOIN}(?:${DIRECTION}|${UNMEASURED_COMPARATIVE})`, 'yiu');
 /** A later object whose level verb is gapped, its particle its own: "don't turn the vocal up and the drums down". */
 const GAPPED_CONTINUATION = new RegExp(
     String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}\s+${SPLIT_VERB_PARTICLE}${MOVE_CLAUSE_END}`,
@@ -595,8 +601,10 @@ function nextContinuation(continuations: readonly RegExp[], end: number, masked:
  * so "so that the drums mustn't ..." and its restatement on "the drums" name one object.
  */
 function memberObjectKey(object: string): string {
-    // The second pass drops the determiner the "that" stood before ("that the drums").
-    return normalizeObjectName(normalizeObjectName(object).replace(LEADING_THAT, ''));
+    // The second pass drops the determiner the "that" stood before ("that the drums"). A first part keeps
+    // a stressing adverb written before its negation ("the drums really"), which a restated object drops.
+    const named = normalizeObjectName(object).replace(LEADING_THAT, '').replace(TRAILING_STRESSED, '');
+    return normalizeObjectName(named);
 }
 
 /**
@@ -618,6 +626,15 @@ function addPartMembers(part: HoldPart, previous: HoldPart | undefined, terms: S
         }
         partMembers.add(`${objectKey}\u0000${term}`);
     }
+}
+
+/** A shared part takes the move before it, so a member after it is beside that move, as one after any part is. */
+function hasMemberAfterShared(matches: readonly RegExpExecArray[], masked: string, end: number): boolean {
+    if (matches.at(-1)?.groups?.shared === undefined) {
+        return false;
+    }
+    MEMBER_AFTER_SHARED.lastIndex = end;
+    return MEMBER_AFTER_SHARED.test(masked);
 }
 
 /**
@@ -657,7 +674,7 @@ function readUnmeasuredMembers(
             hasTrailingMember = true;
         }
     }
-    const listsMoreThanOne = partMembers.size > 1 || hasTrailingMember;
+    const listsMoreThanOne = partMembers.size > 1 || hasTrailingMember || hasMemberAfterShared(matches, masked, end);
     const statesMeasuredMove = parts.some((part) => part.unmeasured.length === 0 || part.constraintIds.length > 0);
     if (terms.size === 0 || !(listsMoreThanOne || statesMeasuredMove)) {
         return null;
