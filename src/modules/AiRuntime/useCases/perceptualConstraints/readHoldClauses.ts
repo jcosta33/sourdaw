@@ -474,18 +474,31 @@ function readPart(match: RegExpExecArray, lead: PartLead, previous: HoldPart | u
 /** The match and every continuation that follows it under the same verb or negation. */
 function withContinuations(
     match: RegExpExecArray,
-    continuations: readonly RegExp[],
-    masked: string
+    nextAfter: (end: number) => RegExpExecArray | null
 ): RegExpExecArray[] {
     const matches = [match];
     let end = match.index + match[0].length;
-    let next = nextContinuation(continuations, end, masked);
+    let next = nextAfter(end);
     while (next !== null) {
         matches.push(next);
         end = next.index + next[0].length;
-        next = nextContinuation(continuations, end, masked);
+        next = nextAfter(end);
     }
     return matches;
+}
+
+/** The continuation reading after `end`, remembered per position: chains opened inside one another share their tails. */
+function rememberNextContinuation(
+    continuations: readonly RegExp[],
+    masked: string
+): (end: number) => RegExpExecArray | null {
+    const known = new Map<number, RegExpExecArray | null>();
+    return (end) => {
+        if (!known.has(end)) {
+            known.set(end, nextContinuation(continuations, end, masked));
+        }
+        return known.get(end) ?? null;
+    };
 }
 
 /** Where the unmeasured members the list ends on at `end` stop, or `end` when it names none. */
@@ -601,16 +614,32 @@ const HOLD_WORD = new RegExp(
     'iu'
 );
 
+/**
+ * Every clause one pattern opens, each with its continuations. A match opening inside the span an
+ * earlier match's clause covers is dropped by the overlap filter below, so it is never read: a request
+ * repeating one restated move would otherwise read every repetition's chain to the end of the prompt.
+ */
+function readPatternClauses({ pattern, continuations }: HoldPattern, masked: string, prompt: string): HoldClause[] {
+    const nextAfter = rememberNextContinuation(continuations, masked);
+    const clauses: HoldClause[] = [];
+    let coveredUntil = 0;
+    for (const match of matchesOf(pattern, masked)) {
+        const matches = withContinuations(match, nextAfter);
+        const last = matches.at(-1) ?? match;
+        if (match.index >= coveredUntil) {
+            clauses.push(readHoldMatch(matches, masked, prompt));
+        }
+        coveredUntil = Math.max(coveredUntil, last.index + last[0].length);
+    }
+    return clauses;
+}
+
 /** Every measured-hold clause in the order it appears, never two over one span, a readable one first. */
 export function readHoldClauses(masked: string, prompt: string): HoldClause[] {
     if (!HOLD_WORD.test(masked)) {
         return [];
     }
-    const readable = HOLD_PATTERNS.flatMap(({ pattern, continuations }) =>
-        matchesOf(pattern, masked).map((match) =>
-            readHoldMatch(withContinuations(match, continuations, masked), masked, prompt)
-        )
-    );
+    const readable = HOLD_PATTERNS.flatMap((holdPattern) => readPatternClauses(holdPattern, masked, prompt));
     const unreadable = matchesOf(UNREADABLE_DIRECTION, masked).map((match) =>
         readUnreadableDirection(match, masked, prompt)
     );

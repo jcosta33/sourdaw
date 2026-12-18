@@ -5220,6 +5220,24 @@ describe('bounding measured members after unmeasured ones and reading restated p
             ],
         ],
     ])('reads "%s"', readsAs);
+
+    // The reader must stay linear in the prompt: a request may be 65,536 characters long.
+    it('reads a restated modal continuation repeated to the longest request in linear time', () => {
+        const first = "the vocal mustn't get louder";
+        const repeat = " and the drums mustn't get punchier";
+        const prompt = first + repeat.repeat(Math.floor((65_536 - first.length) / repeat.length));
+        expect(prompt.length).toBeLessThanOrEqual(65_536);
+
+        const startedAt = performance.now();
+        const reading = readOnFixture(prompt);
+        const elapsed = performance.now() - startedAt;
+
+        expect(reading).toEqual({
+            constraints: [measured('loudness-not-raised-v1', prompt, onTracks('vocal'))],
+            unsupported: [unread(prompt, unmeasured('punchier'))],
+        });
+        expect(elapsed).toBeLessThan(6000);
+    }, 60_000);
 });
 
 describe('reading exemptions, time limits and releases after a protection', () => {
