@@ -811,16 +811,14 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             });
 
             // A direction word in the head makes its figure a distance or a direction, never a level another
-            // track can share. The faders sit where both calls move the way the head states. Only "down",
-            // "less", "more", "up" and "raise" fail when their own word list is removed from the reader;
-            // "lower" and "turn down" also sit in another list, so removing one list alone leaves them refused.
+            // track can share. The faders sit where both calls move the way the head states. Each row fails
+            // when every direction list is removed from the reader; removing one list alone leaves "lower"
+            // and "turn down" refused, because both also sit in another list.
             it.each([
                 ['lower the volume to 75% on Vocals, 60% on Drums', 0.8],
                 ['turn down the volume to 75% on Vocals, 60% on Drums', 0.8],
                 ['turn Vocals down to 75%, Drums to 60%', 0.8],
-                ['make Vocals volume 75% less, Drums to 60%', 0.8],
                 ['raise the volume to 75% on Vocals, 60% on Drums', 0.4],
-                ['make Vocals volume 75% more, Drums to 60%', 0.4],
             ])('refuses a continuation after the direction head "%s"', (prompt, faderGain) => {
                 const faderProject: ProjectContext = {
                     ...projectContext,
@@ -838,31 +836,8 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
             });
 
-            // A verb that states a change by an amount ("decrease the volume 10%") makes its figure a distance,
-            // never a level another track can share. The faders sit where both calls move the way the verb
-            // states, so only the head reader refuses the continuation.
-            it.each([
-                ['decrease the volume 10% on Vocals, 60% on Drums', 0.1, 0.8],
-                ['increase the volume 90% on Vocals, 60% on Drums', 0.9, 0.4],
-            ])('refuses a continuation after the relative verb head "%s"', (prompt, vocalsGain, faderGain) => {
-                const faderProject: ProjectContext = {
-                    ...projectContext,
-                    tracks: projectContext.tracks.map((track) =>
-                        track.id === vocals.id || track.id === drums.id ? { ...track, gain: faderGain } : track
-                    ),
-                };
-                const result = bridge(
-                    [gainCall(vocals.id, { gain: vocalsGain }), gainCall(drums.id, { gain: 0.6 })],
-                    prompt,
-                    faderProject
-                );
-
-                expect(result.actions).toEqual([]);
-                expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
-            });
-
             // Each of these fails one test of the head reader: a head with two figures, a figure that follows
-            // no "to", "at" or level noun, and a continuation with a word before its figure.
+            // no "to" or "at", and a continuation with a word before its figure.
             it.each([
                 'set Vocals volume to 50% 75%, Drums to 60%',
                 'set the volume to 50% to 75% on Vocals, 60% on Drums',
@@ -875,27 +850,30 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
             });
 
-            // A figure that follows a level noun with no "to" or "at" is a level only after "set" or "make":
-            // "change the volume 5%" and "adjust the volume 5%" state an amount to move it by.
-            it.each(['change the volume 5% on Vocals, 60% on Drums', 'adjust the volume 5% on Vocals, 60% on Drums'])(
-                'refuses a continuation after the head "%s"',
-                (prompt) => {
-                    const faderProject: ProjectContext = {
-                        ...projectContext,
-                        tracks: projectContext.tracks.map((track) =>
-                            track.id === vocals.id || track.id === drums.id ? { ...track, gain: 0.5 } : track
-                        ),
-                    };
-                    const result = bridge(
-                        [gainCall(vocals.id, { gain: 0.05 }), gainCall(drums.id, { gain: 0.6 })],
-                        prompt,
-                        faderProject
-                    );
+            // A figure with no "to" or "at" before it may state an amount to move the level by, whatever verb
+            // opens the head, so no other track continues it.
+            it.each([
+                'make sure to change the volume 5% on Vocals, 60% on Drums',
+                'make sure to bump the volume 5% on Vocals, 60% on Drums',
+                'make sure to adjust the volume 5% on Vocals, 60% on Drums',
+                'make sure to change Vocals volume 5%, Drums to 60%',
+                'set the volume 5% on Vocals, 60% on Drums',
+            ])('refuses a continuation after the head "%s"', (prompt) => {
+                const faderProject: ProjectContext = {
+                    ...projectContext,
+                    tracks: projectContext.tracks.map((track) =>
+                        track.id === vocals.id || track.id === drums.id ? { ...track, gain: 0.5 } : track
+                    ),
+                };
+                const result = bridge(
+                    [gainCall(vocals.id, { gain: 0.05 }), gainCall(drums.id, { gain: 0.6 })],
+                    prompt,
+                    faderProject
+                );
 
-                    expect(result.actions).toEqual([]);
-                    expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
-                }
-            );
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+            });
 
             // A head whose "on" names a group levels no track, so "60% on Drums" continues nothing.
             it('refuses a Drums level after the head "set the volume to 75% on Strings" that names a group', () => {
@@ -974,7 +952,6 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 'set the volume on Vocals to 75%, Drums to 60%',
                 'change Vocals volume to 75%, Drums to 60%',
                 'adjust Vocals volume to 75%, Drums to 60%',
-                'make Vocals volume 75%, Drums to 60%',
                 'Vocals volume to 75%, Drums to 60%',
                 'can you set Vocals volume to 75%, Drums to 60%',
             ])('reads "%s" as an absolute head', (prompt) => {
@@ -985,6 +962,17 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                     gainAction(vocals.id, { gain: 0.75 }),
                     gainAction(drums.id, { gain: 0.6 }),
                 ]);
+            });
+
+            // A figure with no "to" or "at" may be a change by an amount, so no other track continues it.
+            it('refuses a continuation after "make Vocals volume 75%"', () => {
+                const result = bridge(
+                    [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
+                    'make Vocals volume 75%, Drums to 60%'
+                );
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
             });
         });
 

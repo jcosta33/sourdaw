@@ -1,11 +1,9 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
-import { LEVEL_CONTROL_WORDS } from '../protectionObjectForms';
 
 import { LEVEL_DIRECTION_WORDS, LOUDER_SCOPE_PHRASES, QUIETER_SCOPE_PHRASES } from './classifyPromptDecibelFigures';
 import { escapeRegExp } from './escapeRegExp';
 import { getNamedReferenceSpans } from './getNamedReferenceSpans';
 import { isLevelContinuationClause } from './isLevelContinuationClause';
-import { RELATIVE_LEVEL_VERBS } from './levelClauseWords';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { type ActionPromptScope, type PromptClause } from './promptScope';
 
@@ -56,27 +54,21 @@ function readHeadClause(scope: ActionPromptScope): { masked: string; text: strin
     };
 }
 
-const LEVEL_NOUNS: ReadonlySet<string> = new Set(LEVEL_CONTROL_WORDS);
 const WORD_START = String.raw`(?<![\p{L}\p{N}])`;
 const WORD_END = String.raw`(?![\p{L}\p{N}])`;
+const FIGURE_AFTER_TO_OR_AT = new RegExp(String.raw`${WORD_START}(?:to|at)\s*$`, 'iu');
 
 /** Every word and phrase that makes a head's figure a distance or a direction rather than a level. */
 const RELATIVE_MARKER_PATTERN = new RegExp(
-    `${WORD_START}(?:${[
-        ...LEVEL_DIRECTION_WORDS,
-        ...QUIETER_SCOPE_PHRASES,
-        ...LOUDER_SCOPE_PHRASES,
-        ...RELATIVE_LEVEL_VERBS,
-    ]
+    `${WORD_START}(?:${[...LEVEL_DIRECTION_WORDS, ...QUIETER_SCOPE_PHRASES, ...LOUDER_SCOPE_PHRASES]
         .map((phrase) => escapeRegExp(phrase).replaceAll(' ', String.raw`\s+`))
         .join('|')})${WORD_END}`,
     'iu'
 );
 
 /**
- * Whether the scope's head clause sets a level outright: one percent figure that follows "to", "at" or a
- * level noun ("set Vocals volume to 75%", "make Vocals volume 75%", "set the volume to 75% on Vocals"),
- * with no direction word or phrase anywhere ("by", "up", "down", "more", "lower", "turn down"). A head
+ * Whether the scope's head clause sets a level outright: one percent figure that follows "to" or "at"
+ * ("set Vocals volume to 75%", "set the volume to 75% on Vocals"), with no direction word or phrase anywhere ("by", "up", "down", "more", "lower", "turn down"). A head
  * such as "lower the volume by 5% on Vocals" states a distance or a direction, so no other track can
  * continue it. A figure-first head's reference after "on" must be one track's whole name; a track-first
  * head must name at least one track whole.
@@ -91,7 +83,8 @@ function statesAbsolutePercentLevel(scope: ActionPromptScope, percent: string, c
     if (figures.length !== 1 || figure === undefined) {
         return false;
     }
-    if (!followsLevelWord(head.masked, figure.index)) {
+    // Only "to" or "at" states a level outright: a figure after anything else may be an amount to move by.
+    if (!FIGURE_AFTER_TO_OR_AT.test(head.masked.slice(0, figure.index))) {
         return false;
     }
     const spans = getNamedReferenceSpans(head.text, context.tracks);
@@ -105,23 +98,6 @@ function statesAbsolutePercentLevel(scope: ActionPromptScope, percent: string, c
         return isWholeTrack(spans, end - reference.length, end);
     }
     return namesTrackBeforeFigure(head.masked, percent, figure.index, spans);
-}
-
-/**
- * Whether the figure follows "to" or "at", or follows a level noun in a head that opens with "set" or
- * "make" ("make Vocals volume 75%"). After any other verb a figure on a level noun states an amount
- * to move it by ("change the volume 5%").
- */
-function followsLevelWord(masked: string, figureIndex: number): boolean {
-    const wordBefore = /(\S+)\s*$/u.exec(masked.slice(0, figureIndex))?.[1]?.toLowerCase();
-    if (wordBefore === 'to' || wordBefore === 'at') {
-        return true;
-    }
-    if (wordBefore === undefined || !LEVEL_NOUNS.has(wordBefore)) {
-        return false;
-    }
-    const verb = /^\s*(?:(?:please|can\s+you|could\s+you)\s+)*(\S+)/iu.exec(masked)?.[1]?.toLowerCase();
-    return verb === 'set' || verb === 'make';
 }
 
 /**
