@@ -291,7 +291,7 @@ describe('refusal reason keeps the value and the bound distinct', () => {
             name: 'a fader gain of 2 shows two decimals',
             argument: { absoluteDb: gainToDb(2) },
             law: TRACK_FADER_LAW,
-            reason: "6.02 dB is above this control's ceiling of 6.00 dB.",
+            reason: "6.02 dB is above this control's ceiling of 6.0 dB.",
         },
         {
             name: 'a clip gain just past 2 shows three decimals',
@@ -303,7 +303,7 @@ describe('refusal reason keeps the value and the bound distinct', () => {
             name: 'a send just past unity shows three decimals',
             argument: { absoluteDb: gainToDb(1.0001) },
             law: SEND_LEVEL_LAW,
-            reason: "0.001 dB is above this control's ceiling of 0.000 dB.",
+            reason: "0.001 dB is above this control's ceiling of 0.0 dB.",
         },
         {
             name: 'a send indistinguishable from the ceiling names it as just above',
@@ -315,7 +315,7 @@ describe('refusal reason keeps the value and the bound distinct', () => {
             name: 'a clip gain that differs from its ceiling at one decimal still states the ceiling at three',
             argument: { absoluteDb: gainToDb(2.01) },
             law: CLIP_GAIN_LAW,
-            reason: "6.064 dB is above this control's ceiling of 6.021 dB.",
+            reason: "6.1 dB is above this control's ceiling of 6.021 dB.",
         },
         {
             name: 'a clip gain indistinguishable from its ceiling names the ceiling at the precision that represents it',
@@ -333,13 +333,13 @@ describe('refusal reason keeps the value and the bound distinct', () => {
             name: 'a fader whose two-decimal text collides with the floor shows three decimals',
             argument: { absoluteDb: -60.004 },
             law: TRACK_FADER_LAW,
-            reason: "-60.004 dB is below this control's floor of -60.000 dB.",
+            reason: "-60.004 dB is below this control's floor of -60.0 dB.",
         },
         {
             name: 'a fader whose one-decimal text collides with the floor shows two decimals',
             argument: { absoluteDb: -60.04 },
             law: TRACK_FADER_LAW,
-            reason: "-60.04 dB is below this control's floor of -60.00 dB.",
+            reason: "-60.04 dB is below this control's floor of -60.0 dB.",
         },
     ])('$name', ({ argument, law, reason }) => {
         expect(resolveLevelArgument(argument, 0.8, law)).toEqual({ ok: false, reason });
@@ -361,7 +361,7 @@ describe('describeLinearCeilingRefusal', () => {
         {
             name: 'a hundredth above the fader maximum',
             linear: FADER_MAX_GAIN + 0.01,
-            reason: "6.04 dB is above this control's ceiling of 6.00 dB.",
+            reason: "6.04 dB is above this control's ceiling of 6.0 dB.",
         },
         {
             name: 'a clear overshoot',

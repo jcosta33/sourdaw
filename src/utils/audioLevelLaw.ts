@@ -337,35 +337,35 @@ function describeBoundDb(bound: number): string {
 }
 
 /**
- * A refused value and the bound it crossed, at the fewest decimals that represent the bound and
- * keep their text different, so a level just past a bound never reads as equal to it. `null` when
- * even three decimals cannot tell them apart.
+ * A refused value at the fewest decimals (1 to 3) at which it reads strictly beyond the bound as
+ * `describeBoundDb` shows it, so a level just past a bound never reads as equal to it. `side` is 1
+ * for a ceiling and -1 for a floor. `null` when even three decimals cannot put it beyond.
  */
-function describeDistinctDb(db: number, bound: number): { value: string; bound: string } | null {
-    for (let digits = boundFractionDigits(bound); digits <= MAX_REFUSAL_FRACTION_DIGITS; digits++) {
+function describeValueBeyondBoundDb(db: number, bound: number, side: 1 | -1): string | null {
+    const shownBound = Number(bound.toFixed(boundFractionDigits(bound)));
+    for (let digits = 1; digits <= MAX_REFUSAL_FRACTION_DIGITS; digits++) {
         const value = db.toFixed(digits);
-        const boundText = bound.toFixed(digits);
-        if (value !== boundText) {
-            return { value: `${value} dB`, bound: `${boundText} dB` };
+        if ((Number(value) - shownBound) * side > 0) {
+            return `${value} dB`;
         }
     }
     return null;
 }
 
 function describeFloorRefusal(db: number, floorDb: number): string {
-    const distinct = describeDistinctDb(db, floorDb);
-    if (distinct === null) {
+    const value = describeValueBeyondBoundDb(db, floorDb, -1);
+    if (value === null) {
         return `A level just below this control's floor of ${describeBoundDb(floorDb)}.`;
     }
-    return `${distinct.value} is below this control's floor of ${distinct.bound}.`;
+    return `${value} is below this control's floor of ${describeBoundDb(floorDb)}.`;
 }
 
 function describeCeilingRefusal(db: number, ceilingDb: number): string {
-    const distinct = describeDistinctDb(db, ceilingDb);
-    if (distinct === null) {
+    const value = describeValueBeyondBoundDb(db, ceilingDb, 1);
+    if (value === null) {
         return `A level just above this control's ceiling of ${describeBoundDb(ceilingDb)}.`;
     }
-    return `${distinct.value} is above this control's ceiling of ${distinct.bound}.`;
+    return `${value} is above this control's ceiling of ${describeBoundDb(ceilingDb)}.`;
 }
 
 /** Why a linear level above its control's maximum is refused: it is above the ceiling, named at the decimals that keep the two apart. */

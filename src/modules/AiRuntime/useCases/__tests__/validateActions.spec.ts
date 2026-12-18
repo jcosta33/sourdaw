@@ -422,12 +422,12 @@ describe('naming why a level request was refused', () => {
         {
             label: 'a clip gain in dB above the clip ceiling',
             action: { type: 'setClipGain', payload: { clipId: 'clip-1', gainDb: 12 } },
-            reason: "12.000 dB is above this control's ceiling of 6.021 dB.",
+            reason: "12.0 dB is above this control's ceiling of 6.021 dB.",
         },
         {
             label: 'a VCA gain in dB above its ceiling',
             action: { type: 'setVcaGain', payload: { vcaGroupId: 'vca-1', gainDb: 12 } },
-            reason: "12.000 dB is above this control's ceiling of 6.021 dB.",
+            reason: "12.0 dB is above this control's ceiling of 6.021 dB.",
         },
         {
             label: 'an out-of-range level beside another invalid field',
@@ -437,12 +437,12 @@ describe('naming why a level request was refused', () => {
         {
             label: 'a linear clip gain above the clip ceiling',
             action: { type: 'setClipGain', payload: { clipId: 'clip-1', gain: CLIP_MAX_GAIN + 0.01 } },
-            reason: "6.064 dB is above this control's ceiling of 6.021 dB.",
+            reason: "6.1 dB is above this control's ceiling of 6.021 dB.",
         },
         {
             label: 'a linear VCA gain above its ceiling',
             action: { type: 'setVcaGain', payload: { vcaGroupId: 'vca-1', gain: VCA_MAX_GAIN + 0.01 } },
-            reason: "6.064 dB is above this control's ceiling of 6.021 dB.",
+            reason: "6.1 dB is above this control's ceiling of 6.021 dB.",
         },
         {
             label: 'a linear metronome volume above unity',
