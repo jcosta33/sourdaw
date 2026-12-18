@@ -73,4 +73,13 @@ function unite(first: Span | null, second: Span | null): Span | null {
     return { start: Math.min(first.start, second.start), end: Math.max(first.end, second.end) };
 }
 
-export const protectionSlotContext = { readsOtherwise, afterThenCut, unite } as const;
+/**
+ * What a slot with no opening words skipped: the stretch its piece's `then` cut ended, and any text its subject reading
+ * started after (`with`, `together with`), which makes the subject start later than the piece does.
+ */
+function skippedThrough(piece: Span & { skipped: Span | null }, subjectStart: number): Span | null {
+    const byWith = subjectStart > piece.start ? { start: piece.start, end: subjectStart } : null;
+    return unite(piece.skipped, byWith);
+}
+
+export const protectionSlotContext = { readsOtherwise, afterThenCut, skippedThrough } as const;

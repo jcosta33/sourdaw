@@ -505,7 +505,6 @@ function readSlot(
         const withEnd = LAST_WITH.exec(before);
         const start = piece.start + (withEnd === null ? 0 : withEnd.index + withEnd[0].length);
         const end = closer.start - (STATE_VERBS.exec(before)?.[0].length ?? 0);
-        const skippedByWith = withEnd === null ? null : { start: piece.start, end: start };
         return {
             start,
             end: Math.max(start, end),
@@ -516,7 +515,7 @@ function readSlot(
             closerRange: { start: closer.start, end: closer.end },
             exempts: false,
             otherwise: false,
-            skipped: protectionSlotContext.unite(piece.skipped, skippedByWith),
+            skipped: protectionSlotContext.skippedThrough(piece, start),
         };
     }
     if (lead.kind === 'carve-out') {

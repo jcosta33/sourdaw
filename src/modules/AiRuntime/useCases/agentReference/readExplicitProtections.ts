@@ -632,7 +632,7 @@ function readProtectionClauses(
             objects,
             familyTrackIds,
         });
-        reading.namedMemberUnread ||= skippedStretches.unreadBy(slot, reading.readRanges);
+        skippedStretches.record(slot, reading);
         for (const reference of reading.unresolved) {
             found.unresolved.add(reference);
         }

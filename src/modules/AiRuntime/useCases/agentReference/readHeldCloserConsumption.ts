@@ -195,17 +195,19 @@ function skippedStretchUnread(
 }
 
 /**
- * Reads the slots in order. `unreadBy` answers `skippedStretchUnread` for a slot against the members the slots before
- * it read, then records the members the slot read for the slots after it.
+ * Reads the slots in order. `record` withholds a slot's held closers when its skipped stretch names an object the
+ * members of the slots before it did not read, then keeps the members the slot read for the slots after it.
  */
 function createSkippedStretchReader(prompt: string, scanned: string, masked: string) {
     const quoted = readQuotedRanges(prompt, scanned);
     const readByEarlierSlots: Range[] = [];
     return {
-        unreadBy(slot: { lead: unknown; skipped: Range | null }, readRanges: readonly Range[]): boolean {
-            const unread = skippedStretchUnread({ slot, masked }, quoted, readByEarlierSlots);
-            readByEarlierSlots.push(...readRanges);
-            return unread;
+        record(
+            slot: { lead: unknown; skipped: Range | null },
+            reading: { namedMemberUnread: boolean; readRanges: readonly Range[] }
+        ): void {
+            reading.namedMemberUnread ||= skippedStretchUnread({ slot, masked }, quoted, readByEarlierSlots);
+            readByEarlierSlots.push(...reading.readRanges);
         },
     };
 }
