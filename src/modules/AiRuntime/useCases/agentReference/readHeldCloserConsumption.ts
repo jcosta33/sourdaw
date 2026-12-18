@@ -82,7 +82,11 @@ function opensClauseOfItsOwn(member: string): boolean {
  */
 function followsInstructionVerb(masked: string, memberStart: number, memberEnd: number): boolean {
     const lastWord = LAST_WORD.exec(masked.slice(0, memberStart));
-    if (lastWord === null || CAUSATIVE_VERB.test(lastWord[1])) {
+    if (lastWord === null) {
+        return false;
+    }
+    const word = lastWord[1];
+    if (word === undefined || CAUSATIVE_VERB.test(word)) {
         return false;
     }
     if (opensClauseOfItsOwn(masked.slice(memberStart, memberEnd))) {
