@@ -4643,6 +4643,35 @@ describe('compileArbitraryCommandList', () => {
         }
     });
 
+    // The hidden `automateTrackGainRange` still compiles in the case above and the cases around it: only
+    // the Yeast tools the agent cannot ground are withheld from a provider-authored list.
+    it.each([
+        { name: 'setYeastProcessorBypass', arguments: { processorId: 'yeast-1', bypassed: true } },
+        { name: 'addYeastProcessor', arguments: { processorId: 'yeast-2', type: 'arpeggiator', name: 'Arp' } },
+    ])('rejects a structured list naming the withheld $name', ({ name, arguments: commandArguments }) => {
+        const result = compileArbitraryCommandList({
+            context,
+            revision: 'revision-1',
+            calls: [
+                {
+                    name: 'command.batch.propose',
+                    arguments: {
+                        plan: plan(['track-kick']),
+                        list: {
+                            schemaVersion: 1,
+                            items: [{ id: 'withheld-yeast', name, arguments: commandArguments }],
+                        },
+                    },
+                },
+            ],
+        });
+
+        expect(result).toEqual({
+            status: 'rejected',
+            reason: `Structured command ${name} is withheld from agent proposals.`,
+        });
+    });
+
     it('rejects different many-target writes when their expanded mutation identities partially overlap', () => {
         const overlapContext = {
             ...context,

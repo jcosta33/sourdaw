@@ -711,6 +711,15 @@ binaries and fails if the render cannot use the native engine. It copies the thr
 the artifact directory. Auto-detect displays the plugin's reported tail, and the dialog's two-second
 minimum determines the Auto WAV length for this fixture.
 
+### Listening tests
+
+Agents judge rendered and played audio through measurements and spectrogram images, not by ear. Capture
+with `pnpm listen:run <scenario.json...> --out <dir outside the checkout>` (macOS, BlackHole 2ch, an
+unpackaged lane build; one live run at a time host-wide). Analyze a WAV with
+`pnpm listen <wav> --out <dir>`. The [listening-tests skill](../.agents/skills/listening-tests/SKILL.md)
+holds the scenario format, safety invariants, expectation rules and the defect-versus-owner-audition line.
+Live runs are not CI-collectable.
+
 ### Hosted browser quantum measurements
 
 Changes to the browser quantum harness, its measured DSP closure, or the committed WASM it loads trigger
@@ -1128,3 +1137,28 @@ as well as the changed-line minimum.
 The nightly keeps the full E2E matrix, Browser AI hardware admission, platform and desktop proofs,
 full-history secret scan and security analysis. Production deployment remains downstream of that
 full successful train. Scoped PR coverage supplements rather than replaces this full-load gate.
+
+The native render-invariance suite is nightly-only. Its cases live in
+`crates/sourdaw-native/src/commands/graph/tests/render_invariance.rs`, are `#[ignore]`d and are
+named `render_invariance_*`, so pull-request CI reports them ignored and spends nothing on them.
+The nightly `native-macos` leg runs them in its `Native render invariance` step:
+`cargo test --package sourdaw-native --features napi-addon render_invariance -- --ignored`.
+They prove that a rich graph prints bit-identically twice and at a spread of block sizes up to
+the live callback ceiling, that a latent built-in's real delay is the latency it declares (plus
+any smear its source documents as deliberately undeclared), and that tone
+level, pitch and musical time agree across sample rates. Stamped built-in device-parameter writes
+are not yet in the block-size case: they land at the head of the block that reaches them, so they
+join it once they land on their own frame.
+
+The export conformance suites
+(`src/modules/AudioRendering/useCases/audioExport/__tests__/exportConformance.*.spec.ts`) are
+nightly-only. They sit behind `describe.runIf(process.env.SOURDAW_EXPORT_CONFORMANCE === '1')` and
+load their product imports dynamically inside that gate, so PR CI collects and skips them. The
+nightly `static` job runs them in its `Export conformance` step. Run them locally with:
+
+```sh
+SOURDAW_EXPORT_CONFORMANCE=1 node scripts/resourceGuard.ts --profile focused -- pnpm test:run src/modules/AudioRendering/useCases/audioExport/__tests__/exportConformance
+```
+
+They prove dither, sample-rate conversion, Vorbis alignment and gapless loops, loudness
+normalisation on the written file, and headers, channel layout and length.
