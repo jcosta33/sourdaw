@@ -170,6 +170,7 @@ import { groundPostScopeAdmission } from './groundingStrategies/postScopeAdmissi
 import { groundPostTargetEvidenceAdmission } from './groundingStrategies/postTargetEvidenceAdmissionStrategy';
 import { groundPostTargetScopeAdmission } from './groundingStrategies/postTargetScopeAdmissionStrategy';
 import { groundPreScopeAdmission } from './groundingStrategies/preScopeAdmissionStrategy';
+import { promptRequestsChords } from './groundingStrategies/promptRequestsChords';
 import { type ActionPromptScope, type PromptClause } from './groundingStrategies/promptScope';
 import { readsAsLevelClause } from './groundingStrategies/readsAsLevelClause';
 import { readSourceSetLiftShape } from './groundingStrategies/readSourceSetLiftShape';
@@ -3917,11 +3918,6 @@ function validateGroundedValue(
             const expectedBeat = valueRule.kind === 'section-start-beat' ? range?.startBeat : range?.endBeat;
             return assertedValue === expectedBeat ? null : getValueMismatchReason(valueRule.argument);
         }
-        case 'pitch-class':
-        case 'chord-quality':
-        case 'chord-beat':
-        case 'chord-length':
-            return validateChordValue(valueRule, assertedValue, actionScope);
         case 'time-signature':
             return validateTimeSignatureValue({ valueRule, assertedValue, actionScope, groundedArguments, context });
         case 'string-literal':
@@ -3962,7 +3958,8 @@ function validateGroundedValue(
         case 'text-after-connector':
             return validateTextAfterConnectorValue(valueRule, assertedValue, actionScope);
         default:
-            return valueRule;
+            // The kinds left are the chord rules, which `validateChordValue`'s parameter type pins exactly.
+            return validateChordValue(valueRule, assertedValue, actionScope);
     }
 }
 
@@ -8057,6 +8054,16 @@ function bridgeUnrefinedLlmToolCalls(
                 ],
             };
         }
+    }
+    if (
+        effectiveCalls.length > 0 &&
+        !effectiveCalls.some((call) => call.name === 'addChordEvent') &&
+        promptRequestsChords(prompt, context)
+    ) {
+        return {
+            actions: [],
+            rejections: [rejection(0, '<batch>', 'The request asks for chords the plan does not add')],
+        };
     }
     if (
         (compilerActionCommandGraph !== undefined || transformCalls.length > 0) &&

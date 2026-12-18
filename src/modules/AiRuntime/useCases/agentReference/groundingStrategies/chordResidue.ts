@@ -51,6 +51,8 @@ const CHORD_WORD = /\bchords?\b/iu;
 /** A word right before a chord request that declines, withholds or replaces it. */
 const LOCAL_NEGATION = /\b(?:no|cannot|can['’]t|won['’]t|shouldn['’]t|stop|avoid|without|instead)\b/iu;
 const REFERRING_WORD = /\b(?:it|them|those|that|this)\b/iu;
+/** A word that points back at something already said, so the segment may change what was added. */
+const POINTING_WORD = /\b(?:it|them|those|that|this|one)\b/iu;
 const CHANGE_VERB =
     /\b(?:make|turn|change|set|move|shift|transpose|raise|lower|extend|shorten|lengthen|double|swap|replace)\b/iu;
 /** What a bare root spelling may carry directly after it to name a chord: Dm, G7, Am7, Cmaj7, Gsus4. */
@@ -147,26 +149,75 @@ function changesWhatWasAdded(text: string): boolean {
         .some((sentence) => REFERRING_WORD.test(sentence) && CHANGE_VERB.test(sentence));
 }
 
+/** Politeness and sequencing words that may stand beside a chord request and ask for nothing. */
+const POLITE_WORDS = new Set([
+    'please',
+    'could',
+    'can',
+    'would',
+    'will',
+    'you',
+    'i',
+    'need',
+    'to',
+    'kindly',
+    'now',
+    'then',
+    'also',
+    'next',
+    'first',
+    'and',
+    'ok',
+    'okay',
+]);
+
+/** Closed list of closing courtesies. None carries a verb or a referring word, so none can change a chord. */
+const CLOSING_COURTESY = /\b(?:thanks|thank you|cheers|sounds good|great|perfect|please)\b/giu;
+
+function isClosingCourtesy(words: readonly string[]): boolean {
+    const remainder = words.join(' ').replaceAll(CLOSING_COURTESY, ' ');
+    return words.length > 0 && remainder.trim().length === 0;
+}
+
+function hasChordVocabulary(text: string): boolean {
+    return CHORD_WORD.test(text) || getVocabularyPatterns().quality.test(text) || hasRootToken(text);
+}
+
 /**
- * Why the prompt outside the read chord spans still reads as a chord request, or null when it does not.
- * One rule: outside the spans (quotations and project names masked) the request holds none of the word
- * chord, a quality phrase, a root-shaped token, a bare root at a position outside another command, a
- * referring word beside a change verb after the first chord starts, or a retraction. A bare capital
- * letter, an article or a figure counts for nothing alone, so another command's own words and figures
- * are left to that command's readers. `masked` is the prompt after `maskChordPrompt`; the spans index
- * into it, and no span reads the whole prompt as outside.
+ * A segment outside the chord is owned when it is politeness alone, or when it opens another command of
+ * the catalog and holds neither chord vocabulary nor a word that points back at something ("it", "that").
+ */
+function isOwnedSegment(segment: string): boolean {
+    const words = (segment.match(WORD) ?? []).map((word) => word.toLowerCase());
+    if (words.every((word) => POLITE_WORDS.has(word)) || isClosingCourtesy(words)) {
+        return true;
+    }
+    return (
+        isExplicitCommandClause(segment, getExecutableAppActionGroundingCatalog()) &&
+        !hasChordVocabulary(segment) &&
+        !POINTING_WORD.test(segment)
+    );
+}
+
+/**
+ * Why the prompt outside the read chord spans is not owned, or null when it is. A retraction names the
+ * withdrawal. With chord spans read, every segment outside them (quotations and project names masked)
+ * must be politeness or another command that talks neither of chords nor of "it"; anything else may
+ * correct, move or add a chord and refuses. With no chord span the prompt is only refused when it still
+ * talks of chords. `masked` is the prompt after `maskChordPrompt`; the spans index into it.
  */
 export function readChordTalkOutside(masked: string, spans: readonly Span[]): string | null {
     const rest = blank(masked, spans);
     if (getRetractionCues(rest.toLowerCase()).length > 0) {
         return CHORD_WITHDRAWN_REASON;
     }
-    const firstStart = spans.length === 0 ? 0 : Math.min(...spans.map((span) => span.start));
-    const talksOfChords =
-        CHORD_WORD.test(rest) ||
-        getVocabularyPatterns().quality.test(rest) ||
-        hasRootToken(rest) ||
-        hasBareRootPosition(rest) ||
-        changesWhatWasAdded(rest.slice(firstStart));
-    return talksOfChords ? CHORD_OUTSIDE_REASON : null;
+    if (spans.length === 0) {
+        const talksOfChords = hasChordVocabulary(rest) || hasBareRootPosition(rest) || changesWhatWasAdded(rest);
+        return talksOfChords ? CHORD_OUTSIDE_REASON : null;
+    }
+    const segments = rest
+        .split(SEGMENT_SEPARATOR)
+        .map((segment) => segment.trim())
+        .filter((segment) => segment.length > 0);
+    return segments.every(isOwnedSegment) ? null : CHORD_OUTSIDE_REASON;
 }

@@ -5,7 +5,13 @@ import { getBulkDeviceInsertionTrackScope } from '../getBulkDeviceInsertionTrack
 import { getDeviceParameterPromptScope } from '../getDeviceParameterPromptScope';
 import { getMutedEmptyTrackDeletionScope } from '../getMutedEmptyTrackDeletionScope';
 
-import { CHORD_LIST_REASON, maskChordPrompt, readChordTalkOutside } from './chordResidue';
+import {
+    CHORD_LIST_REASON,
+    CHORD_WITHDRAWN_REASON,
+    isNegatedBefore,
+    maskChordPrompt,
+    readChordTalkOutside,
+} from './chordResidue';
 import {
     createGroundingAdmissionStrategyRegistry,
     type GroundingAdmissionStrategyDefinition,
@@ -343,6 +349,9 @@ function resolveChordClauseScope({
     const outside = readChordTalkOutside(maskChordPrompt(prompt, context), clauses);
     if (clause === undefined) {
         return clauses.length === 0 && outside !== null ? refusedChordScope(prompt, outside) : { status: 'none' };
+    }
+    if (isNegatedBefore(clause.prefix)) {
+        return refusedChordScope(prompt, CHORD_WITHDRAWN_REASON);
     }
     if (outside !== null) {
         return refusedChordScope(prompt, outside);
