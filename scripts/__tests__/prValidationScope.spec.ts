@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import {
     appendFileSync,
     chmodSync,
+    existsSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
@@ -10,7 +11,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, posix, resolve } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -38,7 +39,18 @@ const BROWSER_HARNESS_PATHS = [
 const REVIEW_HELPER_STEMS = [
     'resolveThread',
     'reviewDossierChain',
+    'reviewDossierPublication',
+    'reviewDossierReassessed',
+    'reviewDossierViews',
     'reviewPublicationBinding',
+    'reviewAfterApproval',
+    'reviewPublicationShellPort',
+    'reviewPublicationRecoveryDocument',
+    'reviewPublicationEscalation',
+    'reviewPublicationLegacyIncidents',
+    'reviewPublicationReceiptAdoption',
+    'reviewPublicationRecoveryReceipt',
+    'reviewPublicationRemoteInspection',
     'reviewStructuralAdmission',
     'rulesetHardening',
     'retargetCapabilityPlan',
@@ -58,6 +70,88 @@ const RESOURCE_GUARD_SPECS = [
     'scripts/__tests__/resourceGuardStorage.spec.ts',
     'scripts/__tests__/resourceGuardShowOutput.spec.ts',
 ];
+
+const REVIEW_GUIDANCE_PATHS = ['.agents/skills/review-stances/correctness.md', 'scripts/prepareReview.ts'];
+const REVIEW_DELIVERY_PATHS = [
+    'scripts/__tests__/agentDeliveryScripts.spec.ts',
+    'scripts/__tests__/prepareReview.spec.ts',
+    'scripts/reviewRiskPolicy.ts',
+    'scripts/savedProjectStatePaths.ts',
+    'scripts/trustedGithubWriteBootstrap.ts',
+];
+const REVIEW_REPAIR_TOOLING = [
+    'scripts/reviewRepair.ts',
+    'scripts/__tests__/reviewRepair.spec.ts',
+    'scripts/reconstructReviewRounds.ts',
+    'scripts/__tests__/reconstructReviewRounds.spec.ts',
+];
+const NEW_REVIEW_TOOLING_PATHS = [
+    'scripts/__tests__/agentDeliveryScripts.spec.ts',
+    'scripts/reviewRiskPolicy.ts',
+    'scripts/savedProjectStatePaths.ts',
+    'scripts/trustedGithubWriteBootstrap.ts',
+];
+const PR_5158_SCOPE_PATHS = [
+    '.agents/skills/review-stances/security-and-platform.md',
+    '.agents/skills/review-stances/test-validity.md',
+    'scripts/__tests__/recoverPublishReviewLockReceiptReplay.spec.ts',
+    'scripts/recoverPublishReviewLock.ts',
+    'scripts/reviewPublicationBinding.ts',
+    'scripts/reviewPublicationReceiptAdoption.ts',
+    'scripts/trustedGithubWriteBootstrap.ts',
+];
+const RETARGET_SCOPE_PATHS = [
+    'scripts/retargetCapabilityPlan.ts',
+    'scripts/__tests__/retargetCapabilityPlan.spec.ts',
+    'scripts/retargetCapabilitySnapshot.ts',
+    'scripts/__tests__/retargetCapabilitySnapshot.spec.ts',
+];
+// Scripts the review-tooling profile must not claim: shared build helpers and the browser harness.
+const SHARED_SCRIPTS = [
+    'canonicalRecord',
+    'evidenceSafety',
+    'githubAppIdentity',
+    'prContract',
+    'wasm-artifacts',
+    'wasmToolchainPins',
+    'workspaceManifestFingerprint',
+    'e2eServerIdentity',
+    'loopbackOpenAiProvider',
+    'offlineAudioWorkletTrace',
+];
+const TOOLING_REASON = 'known review tooling; security/static checks without end-to-end execution';
+const REPOSITORY_TOOLING_REASON = 'repository tooling; broad validation';
+const PRODUCT_REASON = 'product, shared, deleted, renamed, or unclassified path; broad validation';
+const UNIT_SPEC_REASON = 'unit test source; broad validation';
+const RELATIVE_IMPORT = /(?:\bfrom|\bimport|\bvi\.mock)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g;
+
+function resolveRelativeImport(importer: string, specifier: string): string {
+    const base = posix.join(posix.dirname(importer), specifier);
+    const candidates = [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`];
+    const found = candidates.find((candidate) => /\.tsx?$/.test(candidate) && existsSync(resolve(candidate)));
+    if (found === undefined) {
+        throw new Error(`${importer} imports unresolved ${specifier}`);
+    }
+    return found;
+}
+
+function relativeImportClosure(roots: readonly string[]): string[] {
+    const reached = new Set<string>();
+    const pending = [...roots];
+    for (let path = pending.pop(); path !== undefined; path = pending.pop()) {
+        if (reached.has(path)) {
+            continue;
+        }
+        reached.add(path);
+        for (const [statement, specifier] of readFileSync(resolve(path), 'utf8').matchAll(RELATIVE_IMPORT)) {
+            if (specifier === undefined) {
+                throw new Error(`${path} import ${statement} captured no specifier`);
+            }
+            pending.push(resolveRelativeImport(path, specifier));
+        }
+    }
+    return [...reached].sort();
+}
 
 const folders: string[] = [];
 const callerTrace2Event = process.env.GIT_TRACE2_EVENT;
@@ -261,6 +355,450 @@ describe('required validation plan', () => {
     it('rejects malformed diff records instead of treating them as no changes', () => {
         expect(() => parseChangedPaths('M')).toThrow();
         expect(() => parseChangedPaths('')).toThrow();
+    });
+});
+
+describe('required validation plan classification', () => {
+    const broadWithReason = (path: string, reason: string, codeql?: boolean) => {
+        const plan = selectValidationPlan([path]);
+        expect(plan, path).toMatchObject({ profile: 'broad' });
+        if (codeql !== undefined) {
+            expect(plan.codeql, path).toBe(codeql);
+        }
+        expect(plan.reasons, path).toEqual([{ path, reason }]);
+    };
+
+    it.each(SHARED_SCRIPTS)('keeps shared or browser-owned script %s on broad validation', (stem) => {
+        for (const path of [`scripts/${stem}.ts`, `scripts/__tests__/${stem}.spec.ts`]) {
+            expect(selectValidationPlan([path]), path).toMatchObject({ profile: 'broad', codeql: true });
+        }
+    });
+
+    it('keeps every resource guard spec and the scripts it reaches off the tooling profile', () => {
+        const closure = relativeImportClosure(RESOURCE_GUARD_SPECS);
+        expect(closure).toEqual(
+            expect.arrayContaining([
+                ...RESOURCE_GUARD_SPECS,
+                'scripts/resourceGuard.ts',
+                'scripts/resourceGuardProcessTree.ts',
+                'scripts/resourceGuardStorage.ts',
+                'scripts/resourceGuardStorageProcessProof.ts',
+                'scripts/pnpmModulesPreflight.ts',
+            ])
+        );
+        expect(closure.every((path) => path.startsWith('scripts/'))).toBe(true);
+        expect(closure.filter((path) => selectValidationPlan([path]).profile !== 'broad')).toEqual([]);
+        for (const path of ['scripts/resourceGuardProcessTree.ts', 'scripts/resourceGuardStorageProcessProof.ts']) {
+            expect(selectValidationPlan([path])).toMatchObject({ profile: 'broad', codeql: true });
+        }
+    });
+
+    it.each([
+        'scripts/reviewPublicationFuture.ts',
+        'scripts/__tests__/agentDeliveryScriptsLookalike.spec.ts',
+        'scripts/__tests__/recoverPublishReviewLock5008Extra.spec.ts',
+        'scripts/recoverPublishReviewLock5008.ts',
+        'scripts/nested/reviewPublicationBinding.ts',
+        'scripts/__tests__/nested/reviewPublicationBinding.spec.ts',
+    ])('keeps unclassified lookalike or nested script %s on broad validation', (path) => {
+        expect(selectValidationPlan([path])).toMatchObject({ profile: 'broad', codeql: true });
+    });
+
+    it('keeps known review tooling and guidance in the tooling scope', () => {
+        const plan = selectValidationPlan(REVIEW_GUIDANCE_PATHS);
+        expect(plan).toMatchObject({ profile: 'tooling', codeql: true });
+        expect(plan.reasons.map(({ path }) => path)).toEqual(REVIEW_GUIDANCE_PATHS);
+    });
+
+    it('keeps review preparation and delivery tooling in tooling scope', () => {
+        const plan = selectValidationPlan(REVIEW_DELIVERY_PATHS);
+        expect(plan).toMatchObject({ profile: 'tooling', codeql: true });
+        expect(plan.reasons.map(({ path }) => path)).toEqual(REVIEW_DELIVERY_PATHS);
+    });
+
+    it('keeps the exact seven-path review receipt change in the tooling profile', () => {
+        const plan = selectValidationPlan(PR_5158_SCOPE_PATHS);
+        expect(plan).toMatchObject({ profile: 'tooling', codeql: true });
+        expect(plan.reasons).toEqual(
+            PR_5158_SCOPE_PATHS.map((path, index) => ({
+                path,
+                reason: index < 2 ? 'documentation; no code validation' : TOOLING_REASON,
+            }))
+        );
+    });
+
+    it('admits exact retarget helper paths while their package change stays broad', () => {
+        expect(selectValidationPlan(RETARGET_SCOPE_PATHS)).toMatchObject({ profile: 'tooling', codeql: true });
+        expect(selectValidationPlan([...RETARGET_SCOPE_PATHS, 'package.json'])).toMatchObject({
+            profile: 'broad',
+            codeql: true,
+        });
+    });
+
+    it.each(['cleanupLanes', 'installCleanupLanes', 'laneActivity'])(
+        'selects cleanup tooling and its exact spec for %s',
+        (name) => {
+            for (const path of [`scripts/${name}.ts`, `scripts/__tests__/${name}.spec.ts`]) {
+                expect(selectValidationPlan([path]), path).toMatchObject({ profile: 'tooling', codeql: true });
+            }
+        }
+    );
+
+    it.each(NEW_REVIEW_TOOLING_PATHS)('recognizes added review tooling path %s', (path) => {
+        expect(selectValidationPlan([path])).toMatchObject({ profile: 'tooling', codeql: true });
+    });
+
+    it.each([...RELEASE_METADATA, ...REVIEW_REPAIR_TOOLING])(
+        'keeps known tooling source %s in tooling scope',
+        (path) => {
+            expect(selectValidationPlan([path])).toMatchObject({ profile: 'tooling', codeql: path.endsWith('.ts') });
+        }
+    );
+
+    it('keeps release metadata and review helpers narrow together, with CodeQL for TypeScript', () => {
+        expect(selectValidationPlan(RELEASE_METADATA)).toMatchObject({ profile: 'tooling', codeql: false });
+        expect(selectValidationPlan([...RELEASE_METADATA, 'scripts/prepareReview.ts'])).toMatchObject({
+            profile: 'tooling',
+            codeql: true,
+        });
+        expect(selectValidationPlan([...RELEASE_METADATA, ...REVIEW_REPAIR_TOOLING])).toMatchObject({
+            profile: 'tooling',
+            codeql: true,
+        });
+    });
+
+    it('preserves unknown release and WASM, product, and config fallback when metadata changes', () => {
+        for (const path of [
+            'release/new-release-metadata.json',
+            'release/wasm-artifacts.json',
+            'public/wasm/manifest.json',
+            'src/app/bootstrap.ts',
+            'vite.config.ts',
+            'package.json',
+            'tests/e2e/undo.spec.ts',
+        ]) {
+            expect(selectValidationPlan([...RELEASE_METADATA, path]).profile, path).toBe('broad');
+        }
+    });
+
+    it('keeps mixed guidance with product, build or unknown paths broad', () => {
+        for (const path of [
+            'src/app/bootstrap.ts',
+            'package.json',
+            'scripts/newBuildStep.ts',
+            'scripts/semanticReview/newBuildStep.ts',
+        ]) {
+            expect(selectValidationPlan([...REVIEW_GUIDANCE_PATHS, path]), path).toMatchObject({ profile: 'broad' });
+        }
+    });
+
+    it('keeps mixed delivery tooling with product, unknown and lookalike paths broad', () => {
+        expect(selectValidationPlan([...REVIEW_DELIVERY_PATHS, 'src/app/bootstrap.ts'])).toMatchObject({
+            profile: 'broad',
+            codeql: true,
+        });
+        for (const path of [
+            'scripts/newBuildStep.ts',
+            'scripts/agentDeliveryScriptsLookalike.ts',
+            'scripts/__tests__/agentDeliveryScriptsLookalike.spec.ts',
+        ]) {
+            expect(selectValidationPlan([...REVIEW_DELIVERY_PATHS, path]), path).toMatchObject({
+                profile: 'broad',
+                codeql: true,
+            });
+        }
+    });
+
+    it('keeps either side of a rename or deletion in the classification', () => {
+        const renames = [
+            ['scripts/prepareReviewEntry.ts', 'scripts/newBuildStep.ts'],
+            ['scripts/reviewRiskPolicy.ts', 'scripts/newBuildStep.ts'],
+            ['release/open-source-inventory.json', 'release/future.json'],
+        ] as const;
+        for (const [known, unknown] of renames) {
+            for (const [from, to] of [
+                [known, unknown],
+                [unknown, known],
+            ]) {
+                const plan = selectValidationPlan(parseChangedPaths(`R100\0${from}\0${to}\0`));
+                expect(plan.profile, `${from} -> ${to}`).toBe('broad');
+            }
+        }
+        expect(selectValidationPlan(parseChangedPaths('D\0scripts/prepareReviewEntry.ts\0')).profile).toBe('tooling');
+    });
+
+    it(
+        'plans immutable review-tooling changes narrowly, but widens mixed product, config and unknown changes',
+        () => {
+            const root = temporaryRoot();
+            const git = (args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+            writeFileSync(join(root, '.gitignore'), 'output\npr-validation-scope.json\n');
+            git(['init', '--quiet']);
+            git(['config', 'user.email', 'ci@example.invalid']);
+            git(['config', 'user.name', 'Scope test']);
+            git(['add', '.gitignore']);
+            git(['commit', '--quiet', '-m', 'base']);
+            const base = git(['rev-parse', 'HEAD']);
+            for (const path of RELEASE_METADATA) {
+                mkdirSync(join(root, 'release'), { recursive: true });
+                writeFileSync(join(root, path), '{}\n');
+            }
+            git(['add', ...RELEASE_METADATA]);
+            git(['commit', '--quiet', '-m', 'release metadata only']);
+            const output = join(root, 'output');
+            const planAt = (startingSha: string) => {
+                const result = spawnSync(process.execPath, [resolve('scripts/prValidationScope.ts'), 'plan'], {
+                    cwd: root,
+                    encoding: 'utf8',
+                    env: {
+                        ...process.env,
+                        BASE_SHA: startingSha,
+                        HEAD_SHA: git(['rev-parse', 'HEAD']),
+                        GITHUB_OUTPUT: output,
+                    },
+                });
+                expect(result.status, result.stderr).toBe(0);
+                const manifest: unknown = JSON.parse(readFileSync(join(root, 'pr-validation-scope.json'), 'utf8'));
+                return manifest;
+            };
+            expect(planAt(base)).toMatchObject({
+                profile: 'tooling',
+                codeql: false,
+                reasons: [...RELEASE_METADATA].sort().map((path) => ({ path, reason: TOOLING_REASON })),
+            });
+            const nodePaths = ['scripts/prepareReview.ts', ...REVIEW_REPAIR_TOOLING];
+            for (const path of nodePaths) {
+                mkdirSync(join(root, dirname(path)), { recursive: true });
+                writeFileSync(join(root, path), 'export const fixture = true;\n');
+            }
+            git(['add', ...nodePaths]);
+            git(['commit', '--quiet', '-m', 'Node-only review tooling']);
+            expect(planAt(base)).toMatchObject({
+                profile: 'tooling',
+                codeql: true,
+                reasons: [...RELEASE_METADATA, ...nodePaths].sort().map((path) => ({ path, reason: TOOLING_REASON })),
+            });
+            expect(readFileSync(output, 'utf8')).toContain('profile=tooling\ncodeql=true\nlint=');
+            mkdirSync(join(root, 'src/app'), { recursive: true });
+            writeFileSync(join(root, 'src/app/bootstrap.ts'), '// product fixture\n');
+            writeFileSync(join(root, 'vite.config.ts'), '// config fixture\n');
+            git(['add', 'src/app/bootstrap.ts', 'vite.config.ts']);
+            git(['commit', '--quiet', '-m', 'mixed product and config']);
+            expect(planAt(base)).toMatchObject({ profile: 'broad', codeql: true });
+            const broadHead = git(['rev-parse', 'HEAD']);
+            writeFileSync(join(root, 'scripts/newBuildStep.ts'), 'export const fixture = true;\n');
+            git(['add', 'scripts/newBuildStep.ts']);
+            git(['commit', '--quiet', '-m', 'unknown module']);
+            expect(planAt(broadHead)).toMatchObject({ profile: 'broad', codeql: true });
+        },
+        GIT_PLANNER_CASE_TIMEOUT_MS
+    );
+
+    it('reserves CodeQL for executable JS/TS and security configuration across asset types', () => {
+        for (const path of ['src/assets/texture.png', 'src/styles/transport.css', 'crates/audio/src/lib.rs']) {
+            expect(selectValidationPlan([path]).codeql, path).toBe(false);
+        }
+        for (const path of ['.github/workflows/health-gates.yml', 'src/app/bootstrap.ts']) {
+            expect(selectValidationPlan([path]).codeql, path).toBe(true);
+        }
+    });
+
+    it.each([
+        'scripts/__tests__/restampWasmInventory.spec.ts',
+        'scripts/resourceGuard.ts',
+        'scripts/gen-daw-dsp-worklet.ts',
+        'scripts/buildElectronPreload.ts',
+        'scripts/e2eServerIdentity.ts',
+        'release/web-artifact-manifest.json',
+        '.agents/skills/review-stances/stances.json',
+        'crates/daw-dsp/README.md',
+        '.gitleaksignore',
+        '.gitleaks.toml',
+    ])('keeps repository tooling %s on broad validation with its reason', (path) => {
+        broadWithReason(path, REPOSITORY_TOOLING_REASON);
+    });
+
+    it('keeps both sides of the dependency-cruiser CJS config move on broad validation', () => {
+        const oldPath = '.dependency-cruiser.types.cjs';
+        const newPath = 'scripts/boundaries/dependency-cruiser.types.cjs';
+        for (const paths of [[oldPath], [newPath], parseChangedPaths(`R100\0${oldPath}\0${newPath}\0`)]) {
+            expect(selectValidationPlan(paths)).toMatchObject({ profile: 'broad', codeql: true });
+        }
+    });
+
+    it('keeps a deleted scripts file broad and either product side of a rename broad', () => {
+        expect(selectValidationPlan(parseChangedPaths('D\0scripts/oldBuildStep.ts\0')).profile).toBe('broad');
+        for (const diff of [
+            'R100\0src/app/bootstrap.ts\0scripts/bootstrap.ts\0',
+            'R100\0scripts/bootstrap.ts\0src/app/bootstrap.ts\0',
+            'R100\0crates/daw-dsp/src/a.rs\0src/app/bootstrap.ts\0',
+            'R100\0src/app/AGENTS.md\0src/app/bootstrap.ts\0',
+            'R100\0src/a/__tests__/x.spec.ts\0src/a/x.ts\0',
+            'R100\0src/a/x.ts\0src/a/__tests__/x.spec.ts\0',
+        ]) {
+            expect(selectValidationPlan(parseChangedPaths(diff)).profile, diff).toBe('broad');
+        }
+    });
+
+    it.each([
+        ['.gitleaksignore', false],
+        ['.gitleaks.toml', true],
+    ] as const)('preserves broad validation and CodeQL selection for %s', (path, codeql) => {
+        expect(selectValidationPlan([path])).toMatchObject({ profile: 'broad', codeql });
+    });
+
+    it.each(['.gitleaksignore.bak', '.gitleaks.toml.bak', 'config/.gitleaksignore', 'config/.gitleaks.toml'])(
+        'classifies unrecognized scanner path %s as a product path',
+        (path) => {
+            broadWithReason(path, PRODUCT_REASON);
+        }
+    );
+
+    it.each([
+        'scripts/gen-daw-dsp-worklet.ts',
+        'scripts/boundaries/dependency-cruiser.types.cjs',
+        '.gitleaksignore',
+        '.gitleaks.toml',
+    ])('keeps %s broad beside a product path', (toolingPath) => {
+        expect(selectValidationPlan([toolingPath, 'src/app/bootstrap.ts']).profile).toBe('broad');
+    });
+
+    it('classifies Markdown inside product trees on the product route', () => {
+        broadWithReason('src/modules/Tuner/notes.md', PRODUCT_REASON);
+    });
+
+    it.each([
+        'src/app/AGENTS.md',
+        'src/modules/Tuner/CLAUDE.md',
+        'src/infra/ZCODE.md',
+        'src/modules/GrandBoule/GEMINI.md',
+        'src/app/CODEX.md',
+        'src/app/KIMI.md',
+        'tests/e2e/AGENTS.md',
+    ])('keeps per-vendor agent guidance %s on broad validation with its reason', (path) => {
+        broadWithReason(path, REPOSITORY_TOOLING_REASON);
+    });
+
+    it.each([
+        'public/AGENTS.md',
+        'src/modules/Tuner/notes.md',
+        'src/app/agents.md',
+        'src/app/AGENTS.mdx',
+        'src/app/AGENTS.md.bak',
+        'src/app/NOTAGENTS.md',
+        'src/modules/Tuner/README.md',
+    ])('classifies non-guidance Markdown %s as a product path', (path) => {
+        broadWithReason(path, PRODUCT_REASON);
+    });
+
+    it.each([
+        '.dependency-cruiser-known-violations.json',
+        '.dependency-cruiser-known-violations-worker-spawns.json',
+        '.dependency-cruiser-known-violations-reachability.json',
+        '.dependency-cruiser-known-violations-types.json',
+        '.dependency-cruiser-known-violations-tests.json',
+    ])('keeps deletion of %s on broad validation', (path) => {
+        expect(selectValidationPlan(parseChangedPaths(`D\0${path}\0`)).profile).toBe('broad');
+    });
+
+    it.each([
+        'crates/sourdaw-native/src/lib.rs',
+        'crates/daw-dsp/src/filters.rs',
+        'crates/daw-dsp/Cargo.toml',
+        'Cargo.toml',
+        'Cargo.lock',
+        'rust-toolchain.toml',
+        '.github/workflows/nightly.yml',
+        'evidence/agent-campaign/manifest.json',
+        'evidence/agent-campaign/corpora/held-out.json',
+        '.dependency-cruiser.cjs',
+        '.dependency-cruiser.shared.cjs',
+        '.dependency-cruiser-known-violations-contract-reexports.json',
+        '.dependency-cruiser.module-tiers.cjs',
+        '.dependency-cruiser-known-violations.json',
+        '.prettierignore',
+        '.prettierrc',
+        '.editorconfig',
+        '.oxlintrc.json',
+        '.oxlint-plugins.json',
+        '.oxlint-quality.json',
+        'eslint.config.mjs',
+        'eslint.size-baseline.mjs',
+        'eslint.size-baseline.d.mts',
+        'eslint-suppressions.json',
+        'oxlint.craft-baseline.mjs',
+        'oxlint.craft-baseline.d.mts',
+        'oxlint-quality-baseline.json',
+        'knip.json',
+        'tsconfig.eslint.json',
+        'tsconfig.eslint-config.json',
+    ])('keeps repository tooling %s on broad validation with its reason', (path) => {
+        broadWithReason(path, REPOSITORY_TOOLING_REASON);
+    });
+
+    it.each([
+        'public/wasm/daw-dsp/daw_dsp_bg.wasm',
+        'src/modules/AudioEngine/wasm/daw_dsp.js',
+        'crates/daw-dsp/src/grinder/nam/fixtures/lstm.nam',
+        'crates/daw-dsp/src/foo.json',
+        'src/foo.rs',
+        '.github/workflows/health-gates.yml',
+        '.github/workflows/nightly.yaml',
+        'cratesx/foo.rs',
+        'src/crates/foo.ts',
+        'evidencex/manifest.json',
+        'electron/main.ts',
+        'tsconfig.json',
+        'tsconfig.app.json',
+        'tsconfig.e2e.json',
+        'tests/tsconfig.json',
+        'vite.config.ts',
+        'playwright.config.ts',
+        '.gitignore',
+        'src/.prettierrc',
+        'config/.oxlintrc.json',
+        '.dependency-cruiser.cjs.bak',
+        '.dependency-cruiserx/rules.cjs',
+        'src/.dependency-cruiser.cjs',
+        'config/.dependency-cruiser-known-violations.json',
+    ])('classifies near-miss or product path %s as a product path', (path) => {
+        broadWithReason(path, PRODUCT_REASON);
+    });
+
+    it.each([
+        'src/modules/AudioEngine/repositories/devices/toneShaping/__tests__/createDeEsser.spec.ts',
+        'src/modules/Tuner/presentations/views/__tests__/TunerPanel.integration.spec.tsx',
+        'src/modules/Tuner/useCases/detectPitch.test.ts',
+    ])('keeps a lone unit spec %s on broad validation with its reason', (path) => {
+        broadWithReason(path, UNIT_SPEC_REASON);
+        expect(selectValidationPlan([path]).codeql).toBe(true);
+    });
+
+    it.each([
+        'src/modules/BrowserAi/useCases/__tests__/ddspRenderProbe.ts',
+        'src/modules/Tuner/presentations/views/__tests__/tunerFixture.ts',
+        'src/modules/Tuner/presentations/views/TunerPanel.e2e.spec.ts',
+        'src/modules/Tuner/presentations/views/__tests__/TunerPanel.SPEC.ts',
+        'electron/main/__tests__/foo.spec.ts',
+    ])('classifies non-unit test helper %s as a product path', (path) => {
+        const plan = selectValidationPlan([path]);
+        expect(plan.profile).toBe('broad');
+        expect(plan.reasons[0]?.reason).toBe(PRODUCT_REASON);
+    });
+
+    it('names the defect when a diff record is malformed', () => {
+        expect(() => parseChangedPaths('')).toThrow('empty');
+        expect(() => parseChangedPaths('M\0src/app.ts')).toThrow('NUL terminated');
+        expect(() => parseChangedPaths('R100\0old\0')).toThrow('Invalid changed path');
+        expect(() => parseChangedPaths('X\0unknown\0')).toThrow('Unsupported diff status');
+        expect(() => parseChangedPaths('M\0../outside\0')).toThrow('Invalid changed path');
+    });
+
+    it('keeps a shared product path beside a unit spec broad', () => {
+        expect(
+            selectValidationPlan(['src/modules/Tuner/useCases/__tests__/detectPitch.spec.ts', 'src/app/bootstrap.ts'])
+                .profile
+        ).toBe('broad');
     });
 });
 

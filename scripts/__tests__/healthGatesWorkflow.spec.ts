@@ -4793,6 +4793,22 @@ describe('health gates workflow contract', () => {
         );
     });
 
+    it('shares the verified Kokoro fixtures directory between restore, prefetch, and the nightly shard', () => {
+        const e2e = jobAt(nightly, 'e2e');
+        const fixtureDirectory = '${{ runner.temp }}/kokoro-fixtures';
+        const restore = stepNamed(e2e, 'Restore Kokoro fixtures');
+        expect(restore.uses).toMatch(/^actions\/cache@[a-f0-9]{40}$/);
+        expect(restore.with).toEqual({
+            path: fixtureDirectory,
+            key: "kokoro-fixtures-v1-${{ hashFiles('tests/e2e/kokoroFixtureArtifacts.ts') }}",
+        });
+        const prefetch = stepNamed(e2e, 'Prefetch Kokoro fixtures');
+        expect(prefetch.run).toBe('node scripts/prefetchKokoroFixtures.ts');
+        expect(prefetch['timeout-minutes']).toBe(15);
+        expect(recordAt(prefetch, 'env').SOURDAW_KOKORO_FIXTURE_DIR).toBe(fixtureDirectory);
+        expect(recordAt(stepNamed(e2e, 'Run shard'), 'env').SOURDAW_KOKORO_FIXTURE_DIR).toBe(fixtureDirectory);
+    });
+
     it('keeps the nightly end-to-end matrix from stopping at the first failed shard', () => {
         expect(recordAt(jobAt(nightly, 'e2e'), 'strategy')['fail-fast']).toBe(false);
         expect(jobAt(nightly, 'e2e')['continue-on-error']).toBeUndefined();
