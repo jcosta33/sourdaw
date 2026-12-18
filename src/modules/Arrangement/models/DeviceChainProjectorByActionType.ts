@@ -434,5 +434,9 @@ export const deviceChainProjectorByActionType: {
     discardRecording: null,
     restoreRecording: null,
     appendOverdubControllers: null,
+    addMidiFx: null,
+    removeMidiFx: null,
+    bypassMidiFx: null,
+    updateMidiFxParam: null,
     removeOverdubControllers: null,
 };

@@ -421,6 +421,10 @@ const SERIALIZED_ARGUMENTS_CHECKS: { readonly [Type in AppActionType]: Serialize
     discardRecording: anyArguments,
     restoreRecording: anyArguments,
     appendOverdubControllers: anyArguments,
+    addMidiFx: anyArguments,
+    removeMidiFx: anyArguments,
+    bypassMidiFx: anyArguments,
+    updateMidiFxParam: anyArguments,
     removeOverdubControllers: anyArguments,
 };
 

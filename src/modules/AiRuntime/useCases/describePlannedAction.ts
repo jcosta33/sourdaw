@@ -565,6 +565,10 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     discardRecording: describeFromRegistry,
     restoreRecording: describeFromRegistry,
     appendOverdubControllers: describeFromRegistry,
+    addMidiFx: describeFromRegistry,
+    removeMidiFx: describeFromRegistry,
+    bypassMidiFx: describeFromRegistry,
+    updateMidiFxParam: describeFromRegistry,
     removeOverdubControllers: describeFromRegistry,
 };
 

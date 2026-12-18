@@ -484,6 +484,10 @@ const midiSnapshotByActionType: {
     discardRecording: unchangedSnapshot,
     restoreRecording: unchangedSnapshot,
     appendOverdubControllers: unchangedSnapshot,
+    addMidiFx: unchangedSnapshot,
+    removeMidiFx: unchangedSnapshot,
+    bypassMidiFx: unchangedSnapshot,
+    updateMidiFxParam: unchangedSnapshot,
     removeOverdubControllers: unchangedSnapshot,
 };
 

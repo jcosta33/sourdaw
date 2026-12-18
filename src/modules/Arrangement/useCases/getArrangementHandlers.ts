@@ -27,11 +27,14 @@ import { handleRemoveCompRegion } from '../handlers/comping/handleRemoveCompRegi
 import { handleRestoreCompRegionInterval } from '../handlers/comping/handleRestoreCompRegionInterval';
 import { handleSetCompRegion } from '../handlers/comping/handleSetCompRegion';
 import { handleAddDevice } from '../handlers/device/handleAddDevice';
+import { handleAddMidiFx } from '../handlers/device/handleAddMidiFx';
 import { handleAddSend } from '../handlers/device/handleAddSend';
 import { handleAddSidechainRoute } from '../handlers/device/handleAddSidechainRoute';
 import { handleBypassDevice } from '../handlers/device/handleBypassDevice';
+import { handleBypassMidiFx } from '../handlers/device/handleBypassMidiFx';
 import { handleLoadExternalPlugin } from '../handlers/device/handleLoadExternalPlugin';
 import { handleRemoveDevice } from '../handlers/device/handleRemoveDevice';
+import { handleRemoveMidiFx } from '../handlers/device/handleRemoveMidiFx';
 import { handleRemoveSend } from '../handlers/device/handleRemoveSend';
 import { handleRemoveSidechainRoute } from '../handlers/device/handleRemoveSidechainRoute';
 import { handleReorderDevices } from '../handlers/device/handleReorderDevices';
@@ -40,6 +43,7 @@ import { handleSetDeviceParameter } from '../handlers/device/handleSetDevicePara
 import { handleSetDeviceState } from '../handlers/device/handleSetDeviceState';
 import { handleSetExternalPluginState } from '../handlers/device/handleSetExternalPluginState';
 import { handleSetSend } from '../handlers/device/handleSetSend';
+import { handleUpdateMidiFxParam } from '../handlers/device/handleUpdateMidiFxParam';
 import { handleAddMarker } from '../handlers/marker/handleAddMarker';
 import { handleAddSection } from '../handlers/marker/handleAddSection';
 import { handleMoveMarker } from '../handlers/marker/handleMoveMarker';
@@ -260,6 +264,10 @@ export function getArrangementHandlers() {
         discardRecording: handleDiscardRecording,
         restoreRecording: handleRestoreRecording,
         addDevice: handleAddDevice,
+        addMidiFx: handleAddMidiFx,
+        removeMidiFx: handleRemoveMidiFx,
+        bypassMidiFx: handleBypassMidiFx,
+        updateMidiFxParam: handleUpdateMidiFxParam,
         loadExternalPlugin: handleLoadExternalPlugin,
         bypassDevice: handleBypassDevice,
         removeDevice: handleRemoveDevice,

@@ -173,6 +173,9 @@ export { restoreAdjustmentLayerSnapshot } from './adjustmentLayer/restoreAdjustm
 export { getActiveLayersAtBeat } from './adjustmentLayer/getActiveLayersAtBeat';
 export { getLayerCount } from './adjustmentLayer/getLayerCount';
 
+// Engine-only transient preview (never mutates trackStore).
+export { previewMidiFxParam } from './device/previewMidiFxParam';
+
 // Mutation writers stay private to the registered handlers so every public edit
 // passes through the atomic freeze-staleness and undo boundary.
 
@@ -182,10 +185,6 @@ export { executeAddDeviceAction } from './device/executeAddDeviceAction';
 export { isExternalPluginDeviceType } from './device/externalPluginDeviceType';
 export { getAddedDeviceParameterValues } from './device/getAddedDeviceParameterValues';
 export { executeRemoveDeviceAction } from './device/executeRemoveDeviceAction';
-export { addMidiFx } from './device/addMidiFx';
-export { removeMidiFx } from './device/removeMidiFx';
-export { bypassMidiFx } from './device/bypassMidiFx';
-export { updateMidiFxParam } from './device/updateMidiFxParam';
 export { bypassDevice } from './device/bypassDevice';
 export { compileReorderDevicesAction } from './device/compileReorderDevicesAction';
 export { compileSendLevelAction } from './device/sendManagement/compileSendLevelAction';

@@ -420,6 +420,10 @@ export const plannedOwnerProjectorByActionType: {
     discardRecording: projectEveryOwner,
     restoreRecording: projectEveryOwner,
     appendOverdubControllers: projectEveryOwner,
+    addMidiFx: projectEveryOwner,
+    removeMidiFx: projectEveryOwner,
+    bypassMidiFx: projectEveryOwner,
+    updateMidiFxParam: projectEveryOwner,
     removeOverdubControllers: projectEveryOwner,
 };
 

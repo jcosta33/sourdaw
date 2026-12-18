@@ -404,6 +404,10 @@ const runtimeActionMembershipByActionType = {
     discardRecording: false,
     restoreRecording: false,
     appendOverdubControllers: false,
+    addMidiFx: false,
+    removeMidiFx: false,
+    bypassMidiFx: false,
+    updateMidiFxParam: false,
     removeOverdubControllers: false,
 } as const satisfies { readonly [Type in AppActionType]: boolean };
 

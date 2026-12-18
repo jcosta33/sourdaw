@@ -585,5 +585,9 @@ export const grooveTemplateProjectorByActionType: {
     discardRecording: leaveGrooveTemplateStateUnchanged,
     restoreRecording: leaveGrooveTemplateStateUnchanged,
     appendOverdubControllers: leaveGrooveTemplateStateUnchanged,
+    addMidiFx: leaveGrooveTemplateStateUnchanged,
+    removeMidiFx: leaveGrooveTemplateStateUnchanged,
+    bypassMidiFx: leaveGrooveTemplateStateUnchanged,
+    updateMidiFxParam: leaveGrooveTemplateStateUnchanged,
     removeOverdubControllers: leaveGrooveTemplateStateUnchanged,
 };

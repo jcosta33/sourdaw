@@ -434,6 +434,10 @@ export const deviceChainMutationTrackIdByActionType: {
     discardRecording: noMutatedTrack,
     restoreRecording: noMutatedTrack,
     appendOverdubControllers: noMutatedTrack,
+    addMidiFx: noMutatedTrack,
+    removeMidiFx: noMutatedTrack,
+    bypassMidiFx: noMutatedTrack,
+    updateMidiFxParam: noMutatedTrack,
     removeOverdubControllers: noMutatedTrack,
 };
 

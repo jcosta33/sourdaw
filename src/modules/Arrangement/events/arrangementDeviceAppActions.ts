@@ -13,7 +13,63 @@ export type BatchRestoreDeviceSnapshot = {
     readonly deviceIndex: number;
 };
 
+export type MidiFxTypeSnapshot = 'arp' | 'velocity' | 'probability';
+
+export type MidiFxSnapshot = {
+    readonly id: string;
+    readonly name: string;
+    readonly type: MidiFxTypeSnapshot;
+    readonly bypassed: boolean;
+    readonly parameterValues: Readonly<Record<string, number>>;
+};
+
 export type ArrangementDeviceAppAction =
+    | {
+          type: 'addMidiFx';
+          payload: {
+              trackId: string;
+              fxType: MidiFxTypeSnapshot;
+              name?: string;
+              fxId?: string;
+              expectedMidiFxIds?: readonly string[];
+              restore?: {
+                  readonly fx: MidiFxSnapshot;
+                  readonly atIndex: number;
+              };
+          };
+      }
+    | {
+          type: 'removeMidiFx';
+          payload: {
+              trackId: string;
+              fxId: string;
+              expectedMidiFxIds?: readonly string[];
+              expectedFx?: MidiFxSnapshot;
+          };
+      }
+    | {
+          type: 'bypassMidiFx';
+          payload: {
+              trackId: string;
+              fxId: string;
+              bypassed: boolean;
+              expectedBypassed?: boolean;
+              expectedMidiFxIds?: readonly string[];
+          };
+      }
+    | {
+          type: 'updateMidiFxParam';
+          payload: {
+              trackId: string;
+              fxId: string;
+              paramId: string;
+              value: number;
+              deleteParameter?: boolean;
+              expectedValue?: number;
+              expectedValuePresent?: boolean;
+              expectedMidiFxIds?: readonly string[];
+          };
+      }
     | {
           type: 'addDevice';
           payload: {

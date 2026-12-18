@@ -456,5 +456,9 @@ export const macroGeneratedIdByActionType: {
     discardRecording: noGeneratedId,
     restoreRecording: noGeneratedId,
     appendOverdubControllers: noGeneratedId,
+    addMidiFx: noGeneratedId,
+    removeMidiFx: noGeneratedId,
+    bypassMidiFx: noGeneratedId,
+    updateMidiFxParam: noGeneratedId,
     removeOverdubControllers: noGeneratedId,
 };

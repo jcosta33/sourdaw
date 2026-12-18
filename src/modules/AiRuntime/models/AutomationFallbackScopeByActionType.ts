@@ -418,5 +418,9 @@ export const automationFallbackScopeByActionType: { readonly [Type in AppActionT
     discardRecording: noFallbackScope,
     restoreRecording: noFallbackScope,
     appendOverdubControllers: noFallbackScope,
+    addMidiFx: noFallbackScope,
+    removeMidiFx: noFallbackScope,
+    bypassMidiFx: noFallbackScope,
+    updateMidiFxParam: noFallbackScope,
     removeOverdubControllers: noFallbackScope,
 };

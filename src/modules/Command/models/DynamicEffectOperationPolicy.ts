@@ -401,5 +401,9 @@ export const commandRequiresDynamicEffectsByActionType: { readonly [Type in AppA
     discardRecording: false,
     restoreRecording: false,
     appendOverdubControllers: false,
+    addMidiFx: false,
+    removeMidiFx: false,
+    bypassMidiFx: false,
+    updateMidiFxParam: false,
     removeOverdubControllers: false,
 };
