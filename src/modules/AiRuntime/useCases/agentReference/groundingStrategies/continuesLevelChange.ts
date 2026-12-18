@@ -11,6 +11,18 @@ import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { type ActionPromptScope, type PromptClause } from './promptScope';
 
 /**
+ * The prepositions that hand a figure-first level to its track; "75% of Vocals" may be a proportion, so
+ * "of" is left out.
+ */
+const FIGURE_OWNER_PREPOSITIONS = Array.from(LEVEL_NOUN_PREPOSITIONS)
+    .filter((word) => word !== 'of')
+    .join('|');
+/** What stands between a figure-first level's figure and its track reference, shared by the head and each continuation. */
+const FIGURE_OWNER_LEAD = String.raw`\s+(?:${FIGURE_OWNER_PREPOSITIONS})\s+(?:(?:the|a|an)\s+)?`;
+/** What may follow the track reference of a figure-first level: the kind noun "track", and nothing else. */
+const TRACK_KIND_SUFFIX = String.raw`(?:\s+track)?\s*$`;
+
+/**
  * Whether the clause continues a level the scope before it states in percent onto another track:
  * "Drums to 60%" after "set Vocals volume to 75%", or "60% on Drums" after "set the volume to 75% on
  * Vocals". The reference must be a track's whole name, so a
@@ -31,7 +43,7 @@ function isPercentLevelContinuationClause(
         'iu'
     ).exec(clause.masked);
     const figureFirst = new RegExp(
-        String.raw`^(\s*${percent}\s+on\s+${article})(${PROJECT_REFERENCE_MASK_GLYPH}+)\s*$`,
+        String.raw`^(\s*${percent}${FIGURE_OWNER_LEAD})(${PROJECT_REFERENCE_MASK_GLYPH}+)${TRACK_KIND_SUFFIX}`,
         'iu'
     ).exec(clause.masked);
     const continuation = trackFirst ?? figureFirst;
@@ -59,10 +71,6 @@ function readHeadClause(scope: ActionPromptScope): { masked: string; text: strin
 
 const WORD_START = String.raw`(?<![\p{L}\p{N}])`;
 const WORD_END = String.raw`(?![\p{L}\p{N}])`;
-/** The prepositions that hand a figure-first head's level to its track; "75% of Vocals" may be a proportion. */
-const FIGURE_OWNER_PREPOSITIONS = Array.from(LEVEL_NOUN_PREPOSITIONS)
-    .filter((word) => word !== 'of')
-    .join('|');
 const TO_OR_AT_TAIL = /\s+(?:to|at)\s*$/iu;
 const LEVEL_NOUN_TAIL = new RegExp(`${WORD_START}(?:${LEVEL_CONTROL_WORDS.map(escapeRegExp).join('|')})$`, 'iu');
 const THE_TAIL = new RegExp(`${WORD_START}the\\s+$`, 'iu');
@@ -185,7 +193,7 @@ function statesAbsolutePercentLevel(scope: ActionPromptScope, percent: string, c
         return false;
     }
     const figureFirst = new RegExp(
-        String.raw`${percent}\s+(?:${FIGURE_OWNER_PREPOSITIONS})\s+(?:(?:the|a|an)\s+)?(${PROJECT_REFERENCE_MASK_GLYPH}+)(?:\s+track)?\s*$`,
+        String.raw`${percent}${FIGURE_OWNER_LEAD}(${PROJECT_REFERENCE_MASK_GLYPH}+)${TRACK_KIND_SUFFIX}`,
         'iu'
     ).exec(head.masked);
     const [, reference] = figureFirst ?? [];

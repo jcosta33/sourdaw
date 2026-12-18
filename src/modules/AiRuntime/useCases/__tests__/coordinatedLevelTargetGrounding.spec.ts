@@ -1113,6 +1113,55 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             });
         });
 
+        describe('a figure-first percent list whose members use for or a track kind noun', () => {
+            const prompts = [
+                'set the volume to 75% for Vocals, 60% for Drums',
+                'set the volume to 75% on Vocals, 60% for Drums',
+                'set the volume to 75% on Vocals, 60% on Drums track',
+                'set the volume to 75% for Vocals, 60% for Drums track',
+            ];
+
+            it.each(prompts)('grounds each track its own figure for "%s"', (prompt) => {
+                const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })], prompt);
+
+                expect(result.rejections).toEqual([]);
+                expect(result.actions).toEqual([
+                    gainAction(vocals.id, { gain: 0.75 }),
+                    gainAction(drums.id, { gain: 0.6 }),
+                ]);
+            });
+
+            it.each(prompts)('refuses the swapped pairing for "%s"', (prompt) => {
+                const result = bridge([gainCall(vocals.id, { gain: 0.6 }), gainCall(drums.id, { gain: 0.75 })], prompt);
+                const mismatch = (index: number) => ({
+                    index,
+                    name: 'setTrackGain',
+                    reason: 'Provider value gain does not match the user request',
+                });
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([mismatch(0), mismatch(1)]);
+            });
+
+            it.each(prompts)('grounds no Vocals-only call that leaves the Drums level out for "%s"', (prompt) => {
+                const result = bridge([gainCall(vocals.id, { gain: 0.75 })], prompt);
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([ungrounded(0)]);
+            });
+
+            // "60% of Drums" can mean a proportion of Drums' level, so it continues nothing.
+            it('reads no Drums level from "60% of Drums"', () => {
+                const result = bridge(
+                    [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
+                    'set the volume to 75% on Vocals, 60% of Drums'
+                );
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+            });
+        });
+
         describe('a percent level list that ends in a bare track name', () => {
             // "60% on Drums and Vocals" could be read as Vocals at 60%, so the level is ambiguous: refuse.
             it.each([
