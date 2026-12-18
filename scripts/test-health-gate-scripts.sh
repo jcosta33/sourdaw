@@ -650,7 +650,7 @@ for (const eventName of ['schedule', 'workflow_dispatch']) {
 }
 expect(
     runResolveScope('pull_request', pullRequestScopes) === 'heavy=false\nrust=true\nserver=false\ne2e=true\nweb=false\ncode=true\ntooling=false\n',
-    'pull_request must consume the selected browser scope and preserve other path-filter outputs'
+    'pull_request must preserve the path-filter outputs, including the browser-surface verdict'
 );
 expect(
     runResolveScope('pull_request', { ...allFalseScopes, profile: 'docs' }) === 'heavy=false\nrust=false\nserver=false\ne2e=false\nweb=false\ncode=false\ntooling=false\n',

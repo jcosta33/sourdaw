@@ -7840,8 +7840,8 @@ describe('pull-request delivery', () => {
         };
         expect(liveWorkflow.jobs?.gate?.needs).toEqual(['scope', 'validation', 'codeql']);
         expect(liveWorkflow.jobs).not.toHaveProperty('e2e-build');
-        const runtimeMatrixRefusal = new Error('the gate read must not run under advisory admission');
-        const { port, calls } = fakePort({ gateRequiredCheckNames: runtimeMatrixRefusal });
+        const advisoryGateReadRefusal = new Error('the gate read must not run under advisory admission');
+        const { port, calls } = fakePort({ gateRequiredCheckNames: advisoryGateReadRefusal });
 
         deliverPullRequest(42, port);
 
@@ -7850,7 +7850,7 @@ describe('pull-request delivery', () => {
 
         const blocked = fakePort({
             primary: [pullRequest({ mergeStateStatus: 'BLOCKED' })],
-            gateRequiredCheckNames: runtimeMatrixRefusal,
+            gateRequiredCheckNames: advisoryGateReadRefusal,
             headCheckRuns: [checkRun({ status: 'IN_PROGRESS', conclusion: null })],
             requiredStatusCheckContexts: ['Gate'],
         });

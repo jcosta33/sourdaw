@@ -69,7 +69,7 @@ function assertGateCannotSkip(gate: WorkflowRecord): void {
     }
 }
 
-function assertNonDraftHeavyChecks(jobs: WorkflowRecord): void {
+function assertJobsWaitForNonDraftScope(jobs: WorkflowRecord): void {
     const scope = asWorkflowRecord(jobs.scope, 'scope');
     if (scope.if !== NON_DRAFT_CONDITION || scope['continue-on-error'] !== undefined) {
         throw new Error('the heavy checks must run only for a non-draft pull request');
@@ -90,7 +90,7 @@ function assertNonDraftHeavyChecks(jobs: WorkflowRecord): void {
 /**
  * The required-check boundary. GitHub counts a `skipped` conclusion as satisfying a required check
  * and prefers the newest run of its name, so: only a pull_request run of `health-gates.yml` may
- * mint `Gate`; `Gate` always runs and fails for a draft; every heavy job waits for the non-draft
+ * mint `Gate`; `Gate` always runs and fails for a draft; every job waits for the non-draft
  * scope; and no other workflow mints `Gate`.
  */
 export function assertPullRequestGateWorkflows(workflows: Readonly<Record<string, unknown>>): void {
@@ -105,7 +105,7 @@ export function assertPullRequestGateWorkflows(workflows: Readonly<Record<string
     }
     const jobs = workflowJobs(health, 'health-gates.yml');
     assertGateCannotSkip(asWorkflowRecord(jobs.gate, 'gate'));
-    assertNonDraftHeavyChecks(jobs);
+    assertJobsWaitForNonDraftScope(jobs);
     for (const [file, workflow] of Object.entries(workflows)) {
         if (file === 'health-gates.yml') {
             continue;

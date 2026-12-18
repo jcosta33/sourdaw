@@ -2823,27 +2823,24 @@ function assertDeployOutsideSummaries(set: WorkflowSet): void {
     }
 }
 
-function assertGateContract(candidate: UnknownRecord, jobId: string, expectedName: string, expectedIf: string): string {
-    const gate = jobAt(candidate, jobId);
-    if (gate.name !== expectedName || gate.if !== expectedIf) {
-        throw new Error(`the ${expectedName} job must retain its stable name and cancellation condition`);
+function assertGateContract(candidate: UnknownRecord): string {
+    const gate = jobAt(candidate, 'gate');
+    if (gate.name !== 'Gate' || gate.if !== GATE_CONDITION) {
+        throw new Error('the Gate job must retain its stable name and cancellation condition');
     }
     // Job-level `continue-on-error` concludes the required check success over
     // red needs: GitHub reports the job successful whatever the guard ran.
     if (gate['continue-on-error'] !== undefined) {
-        throw new Error(`the ${expectedName} job must not continue on error`);
+        throw new Error('the Gate job must not continue on error');
     }
-    const stepName =
-        jobId === 'gate' ? 'Require selected checks to succeed' : 'Require selected browser jobs to succeed';
-    const step = stepNamed(gate, stepName);
-    if (step.if !== expectedIf) {
-        throw new Error(`the ${jobId} guard step must use its job's cancellation condition`);
+    const step = stepNamed(gate, 'Require selected checks to succeed');
+    if (step.if !== GATE_CONDITION) {
+        throw new Error("the gate guard step must use its job's cancellation condition");
     }
     if (recordAt(step, 'env').RESULTS !== '${{ toJSON(needs) }}') {
-        throw new Error(`${jobId} must receive all dependency results through its environment`);
+        throw new Error('gate must receive all dependency results through its environment');
     }
-    const script = stringAt(step, 'run');
-    return script;
+    return stringAt(step, 'run');
 }
 
 function runResultsGuard(
@@ -4611,7 +4608,10 @@ describe('health gates workflow contract', () => {
     }, 70_000);
 
     it('uses the locked preinstalled runtime and rejects browser acquisition in every Linux browser job', () => {
-        for (const [label, workflow, job] of [['the nightly end-to-end job', nightly, 'e2e']] as const) {
+        {
+            const label = 'the nightly end-to-end job';
+            const workflow = nightly;
+            const job = 'e2e';
             const minutes = E2E_JOB_MINUTES;
             const check = (candidate: UnknownRecord) =>
                 assertContainerBrowserRuntime(jobAt(candidate, job), label, minutes);
@@ -6364,7 +6364,7 @@ describe('health gates workflow contract', () => {
 
     // Timeout: 20 spawns x SPAWN_CEILING_MS.
     it('requires selected PR checks to succeed, including after cancellation', () => {
-        const gateScript = assertGateContract(workflow, 'gate', 'Gate', GATE_CONDITION);
+        const gateScript = assertGateContract(workflow);
         const requiredResults = (codeql: 'true' | 'false', overrides: Record<string, JobResult> = {}) =>
             JSON.stringify({
                 scope: {
@@ -6445,7 +6445,7 @@ describe('health gates workflow contract', () => {
         expect(gateStatus('{}')).not.toBe(0);
         const renamedGate = asRecord(structuredClone(workflow), 'renamed gate workflow');
         jobAt(renamedGate, 'gate').name = 'Health summary';
-        expect(() => assertGateContract(renamedGate, 'gate', 'Gate', GATE_CONDITION)).toThrow(
+        expect(() => assertGateContract(renamedGate)).toThrow(
             'the Gate job must retain its stable name and cancellation condition'
         );
 
@@ -6454,15 +6454,13 @@ describe('health gates workflow contract', () => {
         // guard observed.
         const softenedGate = asRecord(structuredClone(workflow), 'softened gate workflow');
         jobAt(softenedGate, 'gate')['continue-on-error'] = true;
-        expect(() => assertGateContract(softenedGate, 'gate', 'Gate', GATE_CONDITION)).toThrow(
-            'the Gate job must not continue on error'
-        );
+        expect(() => assertGateContract(softenedGate)).toThrow('the Gate job must not continue on error');
 
         // A conditional guard step can skip, and a skipped step fails
         // nothing: the job then succeeds unconditionally.
         const conditionalGateGuard = asRecord(structuredClone(workflow), 'conditional-guard gate workflow');
         stepNamed(jobAt(conditionalGateGuard, 'gate'), 'Require selected checks to succeed').if = 'false';
-        expect(() => assertGateContract(conditionalGateGuard, 'gate', 'Gate', GATE_CONDITION)).toThrow(
+        expect(() => assertGateContract(conditionalGateGuard)).toThrow(
             "the gate guard step must use its job's cancellation condition"
         );
     }, 320_000);
