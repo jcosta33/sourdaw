@@ -575,6 +575,11 @@ export const inertProtectionClauses = {
     read: (prompt: string, context: ProjectContext): Range[] => readProtectionClauses(prompt, context, {}).inertClauses,
 } as const;
 
+/** The closers a slot consumes: none unless a closing word closed it, then that word and those its members shed. */
+function readConsumedClosers(slot: Slot, strippedClosers: readonly Range[]): Range[] {
+    return slot.closerRange === null ? [] : [slot.closerRange, ...strippedClosers];
+}
+
 function readProtectionClauses(
     prompt: string,
     context: ProjectContext,
@@ -636,9 +641,7 @@ function readProtectionClauses(
         }
         // Only a slot a closing word closed consumes closers: an unclosed one protects nothing, so the closers it
         // strips off its members read nothing.
-        if (slot.closerRange !== null) {
-            consumedClosers.push(slot.closerRange, ...reading.strippedClosers);
-        }
+        consumedClosers.push(...readConsumedClosers(slot, reading.strippedClosers));
         readSelectionMembers(reading.selection, { context, targetTrackIds, protects: !slot.exempts }, found);
         const carvesOutTrack = slot.exempts && wholeBeforeCarveOut.length > 0 && reading.controls.length > 0;
         if (slot.exempts) {

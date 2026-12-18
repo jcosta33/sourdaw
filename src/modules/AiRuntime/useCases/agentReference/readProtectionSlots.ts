@@ -414,6 +414,10 @@ function findLastListCloser(masked: string, from: number, end: number, verb: str
     return null;
 }
 
+function readCloserRange(closer: Closer | null): Range | null {
+    return closer === null ? null : { start: closer.start, end: closer.end };
+}
+
 /** The reference a piece protects, and whether a closing word shows it is read as a closed protection. */
 function readSlot(masked: string, piece: Piece): Omit<Slot, 'lead' | 'clause'> | null {
     const { lead } = piece;
@@ -460,7 +464,7 @@ function readSlot(masked: string, piece: Piece): Omit<Slot, 'lead' | 'clause'> |
             memberSeparators: piece.memberSeparators,
             strict: true,
             closer: closer?.word ?? null,
-            closerRange: closer === null ? null : { start: closer.start, end: closer.end },
+            closerRange: readCloserRange(closer),
             exempts: false,
             otherwise: false,
         };
@@ -473,7 +477,7 @@ function readSlot(masked: string, piece: Piece): Omit<Slot, 'lead' | 'clause'> |
         memberSeparators: piece.memberSeparators,
         strict: closer !== null,
         closer: closer?.word ?? null,
-        closerRange: closer === null ? null : { start: closer.start, end: closer.end },
+        closerRange: readCloserRange(closer),
         exempts: false,
         otherwise: false,
     };

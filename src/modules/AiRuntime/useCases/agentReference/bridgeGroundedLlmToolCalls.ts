@@ -7274,6 +7274,18 @@ function reachesOutsideWorkflowSubjects(
     });
 }
 
+/** Why a protection cannot be read, an unresolved reference before an unread held clause, or null when it reads. */
+function describeUnreadableProtection(protections: ReturnType<typeof readExplicitProtections>): string | null {
+    if (protections.unresolved.length > 0) {
+        const references = protections.unresolved.map((reference) => `"${reference}"`).join(', ');
+        return `Protection names ${references}, which resolves to no track, clip, device or group, so the request is refused`;
+    }
+    if (protections.unreadHeldClauses.length > 0) {
+        return unreadHeldClauses.describeRefusal(protections.unreadHeldClauses);
+    }
+    return null;
+}
+
 /**
  * An explicit protection holding a concrete reference that binds to no object (a quoted or
  * capitalized name nothing carries, a position, a selection phrase with nothing selected) cannot be
@@ -7298,14 +7310,9 @@ function refuseWhenProtectionIsUnresolved(
         return grounded;
     }
     const protections = readExplicitProtections(input.prompt, context);
-    if (protections.unresolved.length > 0) {
-        const references = protections.unresolved.map((reference) => `"${reference}"`).join(', ');
-        return refuseProtectedRequest(
-            `Protection names ${references}, which resolves to no track, clip, device or group, so the request is refused`
-        );
-    }
-    if (protections.unreadHeldClauses.length > 0) {
-        return refuseProtectedRequest(unreadHeldClauses.describeRefusal(protections.unreadHeldClauses));
+    const unreadable = describeUnreadableProtection(protections);
+    if (unreadable !== null) {
+        return refuseProtectedRequest(unreadable);
     }
     // A protection binding any clip is a clip protection, so every member it lists must name an object.
     // Without clip evidence the track reader alone decides, since a bare name there may be a quality.
@@ -7554,14 +7561,9 @@ function bridgeUnrefinedLlmToolCalls(
         let protectedObjects = requestProtections?.facts.protectedUnchanged;
         if (requestProtections === undefined) {
             const trackProtections = readExplicitProtections(prompt, context);
-            if (trackProtections.unresolved.length > 0) {
-                const references = trackProtections.unresolved.map((reference) => `"${reference}"`).join(', ');
-                return refuseProtectedRequest(
-                    `Protection names ${references}, which resolves to no track, clip, device or group, so the request is refused`
-                );
-            }
-            if (trackProtections.unreadHeldClauses.length > 0) {
-                return refuseProtectedRequest(unreadHeldClauses.describeRefusal(trackProtections.unreadHeldClauses));
+            const unreadable = describeUnreadableProtection(trackProtections);
+            if (unreadable !== null) {
+                return refuseProtectedRequest(unreadable);
             }
             complete = readClipProtection(input, trackProtections).complete;
             protectedObjects = getApplicationProtectedObjects({ actions: [], context, prompt });
