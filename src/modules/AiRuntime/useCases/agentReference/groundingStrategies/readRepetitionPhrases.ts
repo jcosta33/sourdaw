@@ -13,10 +13,11 @@ const REPETITION_QUANTITIES = String.raw`a\s+few|a\s+couple(?:\s+of)?|a\s+handfu
 /**
  * A repetition, each a whole phrase of whole words: "once", "twice", "thrice", "repeatedly", a quantity, figure or
  * number word, "more" allowed after it, before "times" ("3 times", "four times", "a few times", "3 more times"),
- * and a figure written against "x" ("2x", "x2"). A digit inside a longer word ("4x4") is no repetition.
+ * a single count before "time" ("one time", "one more time", "1 more time", "a single time"), and a figure
+ * written against "x" ("2x", "x2"). A digit inside a longer word ("4x4") is no repetition.
  */
 const REPETITION_PHRASE = new RegExp(
-    String.raw`(?<![\p{L}\p{N}])(?:once|twice|thrice|repeatedly|(?:${REPETITION_QUANTITIES}|\p{Nd}+(?:[.,]\p{Nd}+)?|${REPETITION_NUMBER_WORDS})(?:\s+more)?\s+times|\p{Nd}+x|x\p{Nd}+)(?![\p{L}\p{N}])`,
+    String.raw`(?<![\p{L}\p{N}])(?:once|twice|thrice|repeatedly|(?:${REPETITION_QUANTITIES}|\p{Nd}+(?:[.,]\p{Nd}+)?|${REPETITION_NUMBER_WORDS})(?:\s+more)?\s+times|(?:one|1|a\s+single)(?:\s+more)?\s+time|\p{Nd}+x|x\p{Nd}+)(?![\p{L}\p{N}])`,
     'giu'
 );
 

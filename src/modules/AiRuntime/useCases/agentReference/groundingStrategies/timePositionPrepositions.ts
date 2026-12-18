@@ -37,16 +37,27 @@ const FIGURE_ONLY_PREPOSITIONS = ['on', 'in'] as const;
  */
 const QUOTED_NAME_INTRODUCERS = ['to', 'on', 'in'] as const;
 
-/** The hedges that may stand between a time preposition and its figure or quote: "at about 13". */
+/**
+ * The hedges that may stand between a time preposition and its figure or quote: "at about 13", "at nearly 13",
+ * "at approx. 13". A hedge may close on a full stop, as an abbreviation does.
+ */
 export const POSITION_HEDGES = [
     'about',
     'around',
     'approximately',
+    'approx',
     'roughly',
+    'nearly',
+    'almost',
+    'like',
     'exactly',
     'precisely',
     'circa',
+    'ca',
 ] as const;
+
+/** The signs that may stand right before a figure in a time position: "at #13", "at ~13". */
+const POSITION_SIGNS = '[#~≈]';
 
 const WORD_START = String.raw`(?<![\p{L}\p{N}])`;
 const WORD_END = String.raw`(?![\p{L}\p{N}])`;
@@ -66,12 +77,12 @@ const THE = wordAlternatives(['the']);
 const BEFORE_QUOTE = `(?:[^\\p{L}\\p{N}${PROJECT_REFERENCE_MASK_GLYPH}]|${DETERMINER}|${HEDGE})*$`;
 
 /**
- * Matches text that ends right after a time preposition, or "on" or "in", with a hedge, "the" and a number sign
- * allowed between ("mute it at", "from the", "at about", "at #"): the position of a figure or ordinal in a time
- * position.
+ * Matches text that ends right after a time preposition, or "on" or "in", with a hedge, "the" and a sign allowed
+ * between ("mute it at", "from the", "at about", "at approx.", "at #", "at ~"): the position of a figure or
+ * ordinal in a time position.
  */
 export const ENDS_AFTER_TIME_PREPOSITION = new RegExp(
-    `${FIGURE_PREPOSITION}(?:\\s+${HEDGE})?(?:\\s+${THE})?\\s*#?\\s*$`,
+    `${FIGURE_PREPOSITION}(?:\\s+${HEDGE}\\.?)?(?:\\s+${THE})?\\s*${POSITION_SIGNS}?\\s*$`,
     'iu'
 );
 

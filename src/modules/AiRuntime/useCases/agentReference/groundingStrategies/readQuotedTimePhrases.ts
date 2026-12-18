@@ -24,9 +24,12 @@ export type QuotedTimeReading = {
     afterNameIntroducers: boolean;
 };
 
-/** Whether a quoted label's content states a time or a figure, read alone as the request's text is. */
+/**
+ * Whether a quoted label in a time position states a time or a figure, read as if the time preposition led its
+ * content, so a word that is a figure only there ("first", "one") reads as one: `at the "first"`.
+ */
 function statesTimeOrFigure(content: string): boolean {
-    const text = content.normalize('NFKC');
+    const text = `at ${content.normalize('NFKC')}`;
     const phrases = [...readFigureTimePhrases(text), ...readWordedTimePhrases(text)];
     return phrases.length > 0 || readUnreadFigures(blankRanges(text, phrases)).length > 0;
 }
