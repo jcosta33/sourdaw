@@ -311,6 +311,12 @@ describe('refusal reason keeps the value and the bound distinct', () => {
             law: TRACK_FADER_LAW,
             reason: "A level just below this control's floor of -60.0 dB.",
         },
+        {
+            name: 'a fader whose one-decimal text collides with the floor shows two decimals',
+            argument: { absoluteDb: -60.04 },
+            law: TRACK_FADER_LAW,
+            reason: "-60.04 dB is below this control's floor of -60.00 dB.",
+        },
     ])('$name', ({ argument, law, reason }) => {
         expect(resolveLevelArgument(argument, 0.8, law)).toEqual({ ok: false, reason });
     });

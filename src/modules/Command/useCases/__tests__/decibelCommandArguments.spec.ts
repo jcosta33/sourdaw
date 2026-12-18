@@ -808,6 +808,29 @@ describe('decibel arguments on level-bearing commands', () => {
             });
         });
 
+        it('setTempo inside a tempo ramp names the ramp when it follows another action in an atomic batch', async () => {
+            tempoMapStore.set({
+                changes: [
+                    { id: 'tc-a', beat: 0, tempo: 90, curve: 'linear' },
+                    { id: 'tc-b', beat: 8, tempo: 130, curve: 'instant' },
+                ],
+            });
+            transportStore.set({ ...defaultTransportState, playheadPosition: 4 });
+
+            const result = await executeAppActionBatch(
+                [
+                    { type: 'setTrackGain', payload: { trackId: TRACK_ID, expectedGain: 0.8, gainDb: -6 } },
+                    { type: 'setTempo', payload: { bpm: 111 } },
+                ],
+                { requireCompensation: true }
+            );
+
+            expect(result).toMatchObject({
+                status: 'rejected',
+                reason: expect.stringContaining('the playhead is inside a tempo ramp'),
+            });
+        });
+
         // Each request is out of range for the level law AND refused by a guard in front of it
         // (a stale expectation, an existing send). The guard is the real cause, so the batch
         // must keep the generic text rather than blame the level.
