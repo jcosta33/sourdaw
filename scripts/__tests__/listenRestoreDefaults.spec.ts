@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readDefaultDevice, setDefaultOutput } from '../listening/runner/audioDevices.ts';
 import { acquireLock, LIVE_CAPTURE_LOCK } from '../listening/runner/lockFile.ts';
 import { recoverPendingRestore } from '../listening/runner/pendingRecovery.ts';
-import { LIVE_CAPTURE_RESTORE } from '../listening/runner/pendingRestore.ts';
+import { LIVE_CAPTURE_RESTORE, readPendingRestore } from '../listening/runner/pendingRestore.ts';
 import { runListenRestore } from '../listening/runner/runListenRestore.ts';
 
 // The lock, the recovery and the device read are the real seams of the host; the modules that
@@ -15,6 +15,10 @@ vi.mock('../listening/runner/lockFile.ts', async (importOriginal) => ({
 vi.mock('../listening/runner/pendingRecovery.ts', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../listening/runner/pendingRecovery.ts')>()),
     recoverPendingRestore: vi.fn(),
+}));
+vi.mock('../listening/runner/pendingRestore.ts', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../listening/runner/pendingRestore.ts')>()),
+    readPendingRestore: vi.fn(),
 }));
 vi.mock('../listening/runner/audioDevices.ts', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../listening/runner/audioDevices.ts')>()),
@@ -59,9 +63,40 @@ describe('the pnpm listen:restore defaults reach the real seams (#8651)', () => 
         ]);
     });
 
-    it('moves a real-device output onto BlackHole through the real setter when a live run holds the lock', () => {
+    it('does not switch when the lock is refused and the real record path holds no record', () => {
         vi.mocked(acquireLock).mockImplementation(() => {
             throw new Error('Another live capture holds the lock');
+        });
+        vi.mocked(readPendingRestore).mockReturnValue({ kind: 'none' });
+        vi.mocked(readDefaultDevice).mockReturnValue('Built-in Speakers');
+        const lines: string[] = [];
+        vi.spyOn(console, 'error').mockImplementation((line: string) => {
+            lines.push(line);
+        });
+
+        expect(runListenRestore()).toBe(2);
+
+        expect(readPendingRestore).toHaveBeenCalledWith(LIVE_CAPTURE_RESTORE);
+        expect(setDefaultOutput).not.toHaveBeenCalled();
+        expect(lines[0]).toContain('No pending-restore record exists');
+    });
+
+    it('moves a real-device output onto BlackHole through the real setter when a record is owed and a live run holds the lock', () => {
+        vi.mocked(acquireLock).mockImplementation(() => {
+            throw new Error('Another live capture holds the lock');
+        });
+        vi.mocked(readPendingRestore).mockReturnValue({
+            kind: 'pending',
+            pending: {
+                runnerPid: 1,
+                startedAt: '2026-01-01T00:00:00.000Z',
+                scenario: 'defaults',
+                runDir: '/runs/defaults',
+                restoreTo: 'Built-in Speakers',
+                inputAtStart: 'Built-in Microphone',
+                appMarker: '/lane/electron/out/main.js',
+                appPid: null,
+            },
         });
         vi.mocked(readDefaultDevice).mockReturnValue('Built-in Speakers');
         vi.mocked(setDefaultOutput).mockImplementation((name) => name);

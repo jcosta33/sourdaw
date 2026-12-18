@@ -225,8 +225,6 @@ async function liveSession(lane: string, runDir: string, scenario: Scenario, rec
         listed.locations = realLocations();
         listed.before = snapshotLocations(listed.locations);
         registry.before = listed.before.map(summarizeLocation);
-        // Held until the settle proves otherwise: a throw while stopping the app leaves the output on BlackHole.
-        record.outputHeld = true;
         const failure = await runLive(
             assembleLiveRun({
                 wiring: session.wiring,
@@ -293,6 +291,11 @@ function hasNoApplicableExpectations(results: readonly ExpectationResult[]): boo
     return results.length > 0 && applicableResults(results).length === 0;
 }
 
+/** The output was left held, or the app tree was not confirmed gone: sound could follow the output. */
+function treeMayBeAlive(record: RunRecord): boolean {
+    return record.outputHeld || (record.appTree !== null && !record.appTree.confirmed);
+}
+
 export function describeProblems(record: RunRecord): string | null {
     if (record.watchdog !== null) {
         return record.watchdog.message;
@@ -301,7 +304,11 @@ export function describeProblems(record: RunRecord): string | null {
         // No app was launched; the refusal already says what was left behind and what to do.
         return record.failure;
     }
-    if (record.outputHeld || (record.appTree !== null && !record.appTree.confirmed)) {
+    if (treeMayBeAlive(record)) {
+        if (!record.outputHeld) {
+            // The settle ran and the hold did not read back BlackHole, so nothing is silencing the host.
+            return `app processes were not confirmed gone and the hold on ${BLACKHOLE_DEVICE} FAILED (read back "${String(record.deviceRestore?.readBack ?? null)}"), so the default output may be audible: ${describeTreeStop(record.appTree)}. Mute it, and once they are gone run \`${RESTORE_COMMAND}\`.`;
+        }
         return `app processes were not confirmed gone, so the default output was left on ${BLACKHOLE_DEVICE}: ${describeTreeStop(record.appTree)}. Once they are gone, run \`${RESTORE_COMMAND}\`; if that refuses, reset the output by hand.`;
     }
     if (record.appQuit !== null && !record.appQuit.exited) {
@@ -361,11 +368,20 @@ export async function runScenarioFile(scenarioPath: string, out: string): Promis
         record.failure = describeError(error);
     }
     conclude(runDir, scenarioPath, scenario, record);
+    return outcomeOf(record, runDir);
+}
+
+/**
+ * What the batch needs from a finished run. `outputHeld` stops the remaining scenarios: it is
+ * true when the output was left on BlackHole, and also when the app tree may be alive with the
+ * hold having failed, because the next scenario must not start while sound could follow it.
+ */
+export function outcomeOf(record: RunRecord, runDir: string | null): ScenarioOutcome {
     return {
-        scenarioId: scenario.id,
+        scenarioId: record.scenarioId,
         runDir,
         exitCode: record.exitCode ?? 2,
         failure: record.failure,
-        outputHeld: record.outputHeld,
+        outputHeld: treeMayBeAlive(record),
     };
 }

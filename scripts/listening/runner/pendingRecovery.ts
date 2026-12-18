@@ -96,7 +96,7 @@ const PID_REUSE_NOTE =
 
 function refuse(pending: PendingRestore, reason: string, outputHeld: boolean): never {
     throw new RecoveryRefusal(
-        `A previous live run (pid ${String(pending.runnerPid)}, scenario "${pending.scenario}", ${pending.runDir}) left the default output on ${BLACKHOLE_DEVICE}; ${reason} The output stays held on ${BLACKHOLE_DEVICE} and the record stays. Once that is fixed run \`${RESTORE_COMMAND}\`, or reset the output to "${pending.restoreTo}" by hand and delete the pending-restore record.`,
+        `A previous live run (pid ${String(pending.runnerPid)}, scenario "${pending.scenario}", ${pending.runDir}) left the default output on ${BLACKHOLE_DEVICE}; ${reason} ${outputHeld ? `The output stays held on ${BLACKHOLE_DEVICE} and the record stays.` : `The record stays, but the output is NOT confirmed held on ${BLACKHOLE_DEVICE}: check it and mute it by hand.`} Once that is fixed run \`${RESTORE_COMMAND}\`, or reset the output to "${pending.restoreTo}" by hand and delete the pending-restore record.`,
         outputHeld
     );
 }
@@ -226,7 +226,7 @@ export function recoverPendingRestore(
         refuse(
             pending,
             `restoring it failed (read back "${String(restored.readBack)}", ${restored.error ?? 'mismatch'}); the recorded device may no longer exist.`,
-            true
+            outputReadsBlackHole(deps)
         );
     }
     clearPendingRestore(path);
@@ -235,6 +235,16 @@ export function recoverPendingRestore(
         action: 'restored',
         message: `default output restored to "${pending.restoreTo}"${input.note}`,
     };
+}
+
+/** What the output reads right now; a read that fails proves nothing, so it is not held. */
+function outputReadsBlackHole(deps: RecoveryDependencies): boolean {
+    try {
+        return deps.readOutput() === BLACKHOLE_DEVICE;
+    } catch {
+        // The refusal already says the restore failed; an unreadable output is reported as not held.
+        return false;
+    }
 }
 
 /** Reads the input to report it; a mismatch is noted, never repaired, because the user may have changed it since. */

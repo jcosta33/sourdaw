@@ -89,11 +89,27 @@ export function settleOutput(
     if (stop === null || stop.confirmed) {
         return { restore: restore(snapshot), held: false };
     }
-    const held = hold();
-    log(
-        `APP PROCESSES NOT CONFIRMED DEAD (${stop.survivors.join(', ') || 'unknown'}${stop.error === null ? '' : `; ${stop.error}`}): the default output is left on ${BLACKHOLE_DEVICE} (read back "${String(held.readBack)}"). Kill them, then run \`${RESTORE_COMMAND}\`; if that refuses, reset the output to "${snapshot.output}" by hand.`
-    );
-    return { restore: held, held: true };
+    const held = attemptHold(hold);
+    const survivors = `${stop.survivors.join(', ') || 'unknown'}${stop.error === null ? '' : `; ${stop.error}`}`;
+    if (held.ok) {
+        log(
+            `APP PROCESSES NOT CONFIRMED DEAD (${survivors}): the default output is left on ${BLACKHOLE_DEVICE} (read back "${String(held.readBack)}"). Kill them, then run \`${RESTORE_COMMAND}\`; if that refuses, reset the output to "${snapshot.output}" by hand.`
+        );
+    } else {
+        log(
+            `APP PROCESSES NOT CONFIRMED DEAD (${survivors}) and the hold on ${BLACKHOLE_DEVICE} FAILED, read back "${String(held.readBack)}" (${held.error ?? 'mismatch'}): the default output may be audible. Mute it, kill the processes, then run \`${RESTORE_COMMAND}\`.`
+        );
+    }
+    // Held only when the output reads BlackHole; the record stays either way (see `clearAfterRestore`).
+    return { restore: held, held: held.ok };
+}
+
+function attemptHold(hold: () => DeviceRestore): DeviceRestore {
+    try {
+        return hold();
+    } catch (error) {
+        return { ok: false, readBack: null, error: describeError(error) };
+    }
 }
 
 export type EmergencyState = {

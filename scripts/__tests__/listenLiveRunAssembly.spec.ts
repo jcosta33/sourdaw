@@ -173,6 +173,41 @@ describe('the live run assembled from its wiring (#8651)', () => {
         expect(readPendingRestore(recordPath())).toMatchObject({ kind: 'pending', pending: { appPid: 4242 } });
     });
 
+    it('presets the output as held, and a throw while stopping the app leaves it held', async () => {
+        const { record, run } = build({
+            drive: (_watch, hooks) => {
+                hooks.beforeLaunch();
+                hooks.onAppPid(4242);
+                return Promise.resolve();
+            },
+            stopTree: () => {
+                throw new Error('ps blew up');
+            },
+        });
+
+        expect(record.outputHeld).toBe(true);
+        await run.drive(WATCH);
+        await expect(run.stopApp()).rejects.toThrow('ps blew up');
+
+        expect(record.outputHeld).toBe(true);
+    });
+
+    it('lets a settle that read back clear the preset hold', async () => {
+        const { record, run } = build({
+            drive: (_watch, hooks) => {
+                hooks.beforeLaunch();
+                hooks.onAppPid(4242);
+                return Promise.resolve();
+            },
+        });
+        expect(record.outputHeld).toBe(true);
+
+        await run.drive(WATCH);
+        run.settle(await run.stopApp());
+
+        expect(record.outputHeld).toBe(false);
+    });
+
     it('clears the pid and the started flag once the tree is confirmed gone', async () => {
         const { run, wiring } = build({
             drive: (_watch, hooks) => {

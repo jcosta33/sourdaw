@@ -113,8 +113,71 @@ describe('a switch only counts when it reads back (#8651)', () => {
 
         clearAfterRestore(path, settled, () => undefined);
 
-        expect(settled).toMatchObject({ held: true, restore: { ok: false } });
+        expect(settled).toMatchObject({ held: false, restore: { ok: false, readBack: 'Built-in Speakers' } });
         expect(readPendingRestore(path).kind).toBe('pending');
+    });
+
+    it('does not call a hold that read back a real device held, says the hold FAILED, and keeps the record', () => {
+        const path = join(state.directory, 'restore.json');
+        writePendingRestore(path, PENDING);
+        const lines: string[] = [];
+        const unconfirmed = { ...CONFIRMED, survivors: [2], confirmed: false };
+        const settled = settleOutput(
+            SNAPSHOT,
+            unconfirmed,
+            restoreOutput,
+            () => holdOnBlackHole({ set: () => 'Built-in Speakers' }),
+            (line) => lines.push(line)
+        );
+
+        clearAfterRestore(path, settled, () => undefined);
+
+        expect(settled.held).toBe(false);
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toContain('hold on BlackHole 2ch FAILED, read back "Built-in Speakers"');
+        expect(lines[0]).not.toContain('is left on BlackHole 2ch');
+        expect(readPendingRestore(path).kind).toBe('pending');
+    });
+
+    it('does not call a hold that throws held, and keeps the record', () => {
+        const path = join(state.directory, 'restore.json');
+        writePendingRestore(path, PENDING);
+        const lines: string[] = [];
+        const unconfirmed = { ...CONFIRMED, survivors: [2], confirmed: false };
+        const settled = settleOutput(
+            SNAPSHOT,
+            unconfirmed,
+            restoreOutput,
+            () => {
+                throw new Error('SwitchAudioSource timed out');
+            },
+            (line) => lines.push(line)
+        );
+
+        clearAfterRestore(path, settled, () => undefined);
+
+        expect(settled).toMatchObject({
+            held: false,
+            restore: { ok: false, readBack: null, error: 'SwitchAudioSource timed out' },
+        });
+        expect(lines[0]).toContain('FAILED, read back "null" (SwitchAudioSource timed out)');
+        expect(readPendingRestore(path).kind).toBe('pending');
+    });
+
+    it('says the output is left on BlackHole only when the hold read back BlackHole', () => {
+        const lines: string[] = [];
+        const unconfirmed = { ...CONFIRMED, survivors: [2], confirmed: false };
+
+        const settled = settleOutput(
+            SNAPSHOT,
+            unconfirmed,
+            restoreOutput,
+            () => holdOnBlackHole({ set: (name) => name }),
+            (line) => lines.push(line)
+        );
+
+        expect(settled.held).toBe(true);
+        expect(lines[0]).toContain('is left on BlackHole 2ch (read back "BlackHole 2ch")');
     });
 
     it('clears the pending record after a restore that read back', () => {

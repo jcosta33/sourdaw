@@ -214,6 +214,20 @@ describe('the emergency handlers', () => {
         expect(outcomes[0]).toMatchObject({ tree: null, settled: { held: false } });
     });
 
+    it.each([
+        ['unhandledRejection', new Error('rejected promise')],
+        ['uncaughtException', new Error('thrown error')],
+    ])('cleans up when %s is the first event: stop, settle, record, release, exit 2', (event, error) => {
+        const { events, exits, lines, outcomes } = install();
+
+        fire(event, error);
+
+        expect(events).toEqual(['stop', 'restore', 'settled', 'release', 'exit']);
+        expect(exits).toEqual([2]);
+        expect(lines).toContain(error.message);
+        expect(outcomes[0]).toMatchObject({ reason: 'uncaught error', settled: { held: false } });
+    });
+
     it('runs the cleanup once and logs the signals that arrive after it', () => {
         const { events, exits, lines } = install();
 

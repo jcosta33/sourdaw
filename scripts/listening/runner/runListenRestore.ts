@@ -3,7 +3,7 @@ import { holdOnBlackHole, type DeviceRestore } from './deviceSession';
 import { describeError } from './harnessError';
 import { acquireLock, LIVE_CAPTURE_LOCK, type HeldLock } from './lockFile';
 import { holdOutputOnRefusal, recoverPendingRestore, type RecoveredRestore } from './pendingRecovery';
-import { LIVE_CAPTURE_RESTORE } from './pendingRestore';
+import { LIVE_CAPTURE_RESTORE, readPendingRestore } from './pendingRestore';
 
 export type RestoreDependencies = {
     acquire: () => HeldLock;
@@ -11,6 +11,8 @@ export type RestoreDependencies = {
     readOutput: () => string;
     /** Moves the output onto BlackHole when the lock is refused, so nothing can play while the holder runs. */
     hold: () => DeviceRestore;
+    /** Whether a restore is owed: the pending-restore record, read when the lock is refused. */
+    readRecord: () => ReturnType<typeof readPendingRestore>;
     log: (line: string) => void;
 };
 
@@ -19,6 +21,7 @@ const DEFAULT_RESTORE: RestoreDependencies = {
     recover: () => recoverPendingRestore(LIVE_CAPTURE_RESTORE),
     readOutput: () => readDefaultDevice('output'),
     hold: () => holdOnBlackHole(),
+    readRecord: () => readPendingRestore(LIVE_CAPTURE_RESTORE),
     log: (line) => {
         console.error(line);
     },
@@ -49,6 +52,24 @@ function settleWithoutRecord(deps: RestoreDependencies): 0 | 2 {
 }
 
 /**
+ * A refused lock holds the output on BlackHole only while a restore is owed, that is while a
+ * pending-restore record exists: an empty lock left by a killed taker, or a live run that already
+ * restored and cleared its record, owes nothing, and silencing the host would leave no record of it.
+ */
+function holdWhileRestoreOwed(deps: RestoreDependencies): string {
+    let owed: boolean;
+    try {
+        owed = deps.readRecord().kind !== 'none';
+    } catch (error) {
+        return ` The pending-restore record could not be read (${describeError(error)}), so the output was not switched.`;
+    }
+    if (!owed) {
+        return ' No pending-restore record exists, so the output was not switched.';
+    }
+    return holdOutputOnRefusal(deps).note;
+}
+
+/**
  * Settles a default output a killed or interrupted live run left held on BlackHole. Takes the
  * live-capture lock first, so it never races a running capture; a live holder refuses. Never
  * switches the input. Exit 0 when restored, already moved, or nothing to restore with the
@@ -61,8 +82,7 @@ export function runListenRestore(overrides: Partial<RestoreDependencies> = {}): 
     try {
         lock = deps.acquire();
     } catch (error) {
-        // A live holder may be mid-run: an output on a real device is moved to BlackHole, silent.
-        deps.log(`${describeError(error)}${holdOutputOnRefusal(deps).note}`);
+        deps.log(`${describeError(error)}${holdWhileRestoreOwed(deps)}`);
         return 2;
     }
     try {
@@ -76,6 +96,11 @@ export function runListenRestore(overrides: Partial<RestoreDependencies> = {}): 
         deps.log(describeError(error));
         return 2;
     } finally {
-        lock.release();
+        try {
+            lock.release();
+        } catch (error) {
+            // The exit code of the restore stands; the lock is reported so it can be removed by hand.
+            deps.log(`Could not release the live-capture lock ${lock.path}: ${describeError(error)}`);
+        }
     }
 }

@@ -5,7 +5,7 @@ import { prepareHost } from '../listening/runner/hostPreparation.ts';
 import { createLiveWiring } from '../listening/runner/liveSessionWiring.ts';
 import { runListenRun } from '../listening/runner/runListenRun.ts';
 import { createRunRecord } from '../listening/runner/runRecord.ts';
-import { describeProblems, finalExitCode, runScenarioFile } from '../listening/runner/runScenario.ts';
+import { describeProblems, finalExitCode, outcomeOf, runScenarioFile } from '../listening/runner/runScenario.ts';
 
 // The scenario runner is the real seam of the batch; its defining module is mocked so the batch
 // loop runs without a launch, a lock or a device.
@@ -103,6 +103,54 @@ describe('a run refused at recovery or preparation (#8651)', () => {
 
         expect(caught.error).toBeInstanceOf(RecoveryRefusal);
         expect(caught.error).toMatchObject({ outputHeld: true });
+    });
+});
+
+describe('a run whose hold failed or whose output is held (#8651)', () => {
+    const unconfirmed = { root: 4242, members: [4242], survivors: [4243], confirmed: false, error: null };
+
+    it('exits 2 and reports a failed hold truthfully, not as an output left on BlackHole', () => {
+        const record = newRecord();
+        record.appTree = unconfirmed;
+        record.outputHeld = false;
+        record.deviceRestore = { ok: false, readBack: 'Built-in Speakers', error: null };
+
+        expect(finalExitCode(record)).toBe(2);
+        const message = describeProblems(record) ?? '';
+        expect(message).toContain('hold on BlackHole 2ch FAILED (read back "Built-in Speakers")');
+        expect(message).toContain('may be audible');
+        expect(message).not.toContain('was left on BlackHole');
+    });
+
+    it('still says the output was left on BlackHole when the hold read back', () => {
+        const record = newRecord();
+        record.appTree = unconfirmed;
+        record.outputHeld = true;
+        record.deviceRestore = { ok: true, readBack: 'BlackHole 2ch', error: null };
+
+        expect(finalExitCode(record)).toBe(2);
+        expect(describeProblems(record)).toContain('the default output was left on BlackHole 2ch');
+    });
+
+    it('builds the batch outcome from the record, stopping the batch while sound could follow', () => {
+        const held = newRecord();
+        held.exitCode = 2;
+        held.failure = 'held';
+        held.outputHeld = true;
+        const failedHold = newRecord();
+        failedHold.appTree = unconfirmed;
+        const clean = newRecord();
+        clean.exitCode = 0;
+
+        expect(outcomeOf(held, '/runs/held')).toEqual({
+            scenarioId: 'refusal',
+            runDir: '/runs/held',
+            exitCode: 2,
+            failure: 'held',
+            outputHeld: true,
+        });
+        expect(outcomeOf(failedHold, null)).toMatchObject({ runDir: null, exitCode: 2, outputHeld: true });
+        expect(outcomeOf(clean, '/runs/clean')).toMatchObject({ exitCode: 0, failure: null, outputHeld: false });
     });
 });
 

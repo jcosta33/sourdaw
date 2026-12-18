@@ -487,11 +487,50 @@ describe('the pending-restore record and the next run recovering from it (#8651)
             expect(holds).toEqual([]);
         });
 
-        it('says the output stays held when the restore itself fails to read back', () => {
+        it('says the output stays held when the restore itself fails and the output still reads BlackHole', () => {
             writePendingRestore(recordPath(), PENDING);
             const { deps } = host({ restore: () => ({ ok: false, readBack: 'BlackHole 2ch', error: null }) });
 
-            expect(refusalOf(deps).outputHeld).toBe(true);
+            const error = refusalOf(deps);
+
+            expect(error.outputHeld).toBe(true);
+            expect(error.message).toContain('The output stays held on BlackHole 2ch');
+        });
+
+        it('does not claim a hold when a failed restore left the output on a real device', () => {
+            writePendingRestore(recordPath(), PENDING);
+            const current = { output: 'BlackHole 2ch' };
+            const { deps } = host({
+                readOutput: () => current.output,
+                restore: () => {
+                    current.output = 'AirPods';
+                    return { ok: false, readBack: 'AirPods', error: null };
+                },
+            });
+
+            const error = refusalOf(deps);
+
+            expect(error.outputHeld).toBe(false);
+            expect(error.message).toContain('NOT confirmed held on BlackHole 2ch');
+            expect(error.message).not.toContain('stays held');
+            expect(readPendingRestore(recordPath()).kind).toBe('pending');
+        });
+
+        it('does not claim a hold when the output cannot be read after a failed restore', () => {
+            writePendingRestore(recordPath(), PENDING);
+            const reads = { count: 0 };
+            const { deps } = host({
+                readOutput: () => {
+                    reads.count += 1;
+                    if (reads.count > 1) {
+                        throw new Error('SwitchAudioSource missing');
+                    }
+                    return 'BlackHole 2ch';
+                },
+                restore: () => ({ ok: false, readBack: null, error: 'no such device' }),
+            });
+
+            expect(refusalOf(deps).outputHeld).toBe(false);
         });
 
         it('does not claim the output is held when it cannot be read after the app is gone', () => {
@@ -517,6 +556,16 @@ describe('the pending-restore record and the next run recovering from it (#8651)
 
             expect(survivingMembers(rows, 10, [13, 12, 99])).toEqual([10, 11, 13, 99]);
             expect(survivingMembers(rows, null, [])).toEqual([]);
+        });
+
+        it('counts the recorded app pid when it is not its own group leader', () => {
+            // The app was started by a launcher in another group: only the pid itself matches.
+            const rows = [
+                { pid: 20, ppid: 1, pgid: 5, zombie: false },
+                { pid: 21, ppid: 20, pgid: 5, zombie: false },
+            ];
+
+            expect(survivingMembers(rows, 20, [])).toEqual([20]);
         });
     });
 });

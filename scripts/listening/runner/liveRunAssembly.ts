@@ -28,7 +28,7 @@ export function launchInOrder<App>(
 /** The Playwright-bound parts of a live run; doubles in specs. */
 export type LiveRunParts = {
     wiring: LiveWiring;
-    record: Pick<RunRecord, 'appTree' | 'failure'>;
+    record: Pick<RunRecord, 'appTree' | 'failure' | 'outputHeld'>;
     armWatch: () => OutputWatch;
     drive: (watch: OutputWatch, hooks: LaunchHooks) => Promise<void>;
     /** Quits the app when it got as far as a window; a no-op when it did not. */
@@ -74,6 +74,8 @@ async function finishApp(parts: LiveRunParts): Promise<void> {
  */
 export function assembleLiveRun(parts: LiveRunParts): LiveRun {
     const { wiring } = parts;
+    // Held until the settle proves otherwise: a throw while stopping the app leaves the output on BlackHole.
+    parts.record.outputHeld = true;
     return {
         armWatch: parts.armWatch,
         drive: (watch) =>

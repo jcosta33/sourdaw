@@ -5,6 +5,7 @@ import { runListenRestore, type RestoreDependencies } from '../listening/runner/
 
 import type { HeldLock } from '../listening/runner/lockFile.ts';
 import type { RecoveredRestore } from '../listening/runner/pendingRecovery.ts';
+import type { PendingRestore } from '../listening/runner/pendingRestore.ts';
 
 const RESTORED: RecoveredRestore = {
     action: 'restored',
@@ -17,6 +18,17 @@ const RESTORED: RecoveredRestore = {
     currentInput: 'AirPods Mic',
     message:
         'default output restored to "Built-in Speakers"; default input is "AirPods Mic", not "Built-in Microphone"',
+};
+
+const PENDING: PendingRestore = {
+    runnerPid: 70_001,
+    startedAt: '2026-01-01T00:00:00.000Z',
+    scenario: 'seam',
+    runDir: '/runs/seam',
+    restoreTo: 'Built-in Speakers',
+    inputAtStart: 'Built-in Microphone',
+    appMarker: '/lane/electron/out/main.js',
+    appPid: null,
 };
 
 /** Doubles for the lock, the recovery and the log; `events` records their order. */
@@ -40,6 +52,8 @@ function harness(overrides: Partial<RestoreDependencies> = {}) {
             return RESTORED;
         },
         readOutput: () => 'Built-in Speakers',
+        // A restore is owed unless a case says otherwise.
+        readRecord: () => ({ kind: 'pending', pending: PENDING }),
         hold: () => {
             events.push('hold');
             return { ok: true, readBack: 'BlackHole 2ch', error: null };
@@ -167,5 +181,81 @@ describe('pnpm listen:restore (#8651)', () => {
         expect(lines[0]).toContain(
             'could not be read (SwitchAudioSource missing); switching it to BlackHole 2ch was attempted'
         );
+    });
+
+    describe('a refused lock with no restore owed', () => {
+        const refused = (): never => {
+            throw new HarnessError('Another live capture holds lock: pid 1');
+        };
+
+        it('reports and exits 2 without switching when no pending-restore record exists', () => {
+            const { events, lines, deps } = harness({ acquire: refused, readRecord: () => ({ kind: 'none' }) });
+
+            expect(runListenRestore(deps)).toBe(2);
+            expect(events).toEqual([]);
+            expect(lines).toEqual([
+                'Another live capture holds lock: pid 1 No pending-restore record exists, so the output was not switched.',
+            ]);
+        });
+
+        it('does not switch when the record cannot be read, and says so', () => {
+            const { events, lines, deps } = harness({
+                acquire: refused,
+                readRecord: () => {
+                    throw new Error('EACCES');
+                },
+            });
+
+            expect(runListenRestore(deps)).toBe(2);
+            expect(events).toEqual([]);
+            expect(lines[0]).toContain('could not be read (EACCES), so the output was not switched');
+        });
+
+        it('holds when the record is unreadable garbage, since a restore may still be owed', () => {
+            const { events, deps } = harness({
+                acquire: refused,
+                readRecord: () => ({ kind: 'unreadable', text: 'garbage' }),
+            });
+
+            expect(runListenRestore(deps)).toBe(2);
+            expect(events).toEqual(['hold']);
+        });
+    });
+
+    it('keeps the exit code and logs the lock when releasing it fails', () => {
+        const lines: string[] = [];
+        const { deps } = harness({
+            acquire: () => ({
+                path: '/locks/live',
+                tookOverStale: null,
+                release: () => {
+                    throw new Error('EBUSY');
+                },
+            }),
+            log: (line) => lines.push(line),
+        });
+
+        expect(runListenRestore(deps)).toBe(0);
+        expect(lines.at(-1)).toBe('Could not release the live-capture lock /locks/live: EBUSY');
+    });
+
+    it('keeps exit 2 when a refusal is followed by a failed release', () => {
+        const lines: string[] = [];
+        const { deps } = harness({
+            acquire: () => ({
+                path: '/locks/live',
+                tookOverStale: null,
+                release: () => {
+                    throw new Error('EBUSY');
+                },
+            }),
+            recover: () => {
+                throw new HarnessError('its app processes are still alive (70050)');
+            },
+            log: (line) => lines.push(line),
+        });
+
+        expect(runListenRestore(deps)).toBe(2);
+        expect(lines).toHaveLength(2);
     });
 });
