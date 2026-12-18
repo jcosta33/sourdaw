@@ -14,16 +14,22 @@ import { rebaseProcessors } from './rebasePendingYeastState';
  * The storage's pending value is only a view of the last write. A device switch replaces it
  * (`setProjected`), so a commit that read it would write the newly viewed device's rack under the key of
  * the device that was edited. The intents are the record the commit reads instead.
+ *
+ * `sequence` is the order the intent was authored in across every owner. Each owner's journal is in
+ * authoring order, but the journals of different owners interleave, so a reader that wants "the newest
+ * write to a device" sorts by it.
  */
 export type RackWriteIntent =
     | {
           readonly kind: 'active';
+          readonly sequence: number;
           readonly deviceId: string | null;
           readonly processors: readonly YeastProcessorInfo[];
           readonly baseProcessors: readonly YeastProcessorInfo[];
       }
     | {
           readonly kind: 'device';
+          readonly sequence: number;
           readonly deviceId: string;
           readonly processors: readonly YeastProcessorInfo[];
           readonly baseProcessors: readonly YeastProcessorInfo[];

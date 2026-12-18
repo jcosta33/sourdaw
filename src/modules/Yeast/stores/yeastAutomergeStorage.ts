@@ -388,6 +388,12 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
 
     /** The device-addressed rack write being authored, read by the write-metadata capture. */
     let deviceRackWriteInProgress: Extract<RackWriteIntent, { kind: 'device' }> | null = null;
+    /** Stamps each intent with its place in the order every owner's writes were authored. */
+    let lastWriteSequence = 0;
+    function nextWriteSequence(): number {
+        lastWriteSequence += 1;
+        return lastWriteSequence;
+    }
     /** Rack states decoded from the last observed slot value, keyed by device id. */
     let decodedRacks = new Map<string, RackCrdtState>();
     /** Slot-level state collapsed from concurrent conflicts, until the next write. */
@@ -648,7 +654,15 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
                 if (valuesEqual(processors, baseProcessors)) {
                     return [];
                 }
-                return [{ kind: 'active', deviceId: authoringDeviceId(), processors, baseProcessors }];
+                return [
+                    {
+                        kind: 'active',
+                        sequence: nextWriteSequence(),
+                        deviceId: authoringDeviceId(),
+                        processors,
+                        baseProcessors,
+                    },
+                ];
             },
             reduce: ({ current, captured }) => (current === null ? captured : [...current, ...captured]),
         },
@@ -664,6 +678,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             const authored: readonly RackWriteIntent[] = metadata ?? [
                 {
                     kind: 'active',
+                    sequence: nextWriteSequence(),
                     deviceId: unrecordedDeviceId,
                     processors: value.processors,
                     baseProcessors:
@@ -702,7 +717,12 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
      * becoming the visible one.
      */
     function pendingRackWrites(): readonly RackWriteIntent[] {
-        return storage.readPendingWriteMetadata().flat();
+        // The storage orders journals by each owner's latest revision, so one owner's older write can sort
+        // after another's newer one; the authoring sequence restores the order the writes happened in.
+        return storage
+            .readPendingWriteMetadata()
+            .flat()
+            .toSorted((left, right) => left.sequence - right.sequence);
     }
 
     /** The rack the newest pending write put under `deviceId`, if one is still pending. */
@@ -743,6 +763,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
         withRackWrittenForDevice: (deviceId, processors, write) => {
             deviceRackWriteInProgress = {
                 kind: 'device',
+                sequence: nextWriteSequence(),
                 deviceId,
                 processors,
                 baseProcessors: readCurrentRack(deviceId).processors,

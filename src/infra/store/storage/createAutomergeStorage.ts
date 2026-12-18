@@ -310,7 +310,9 @@ export type AutomergeStorageAdapter<TData, TWriteMetadata = never> = StorageAdap
     readOwnPendingWriteMetadata(): TWriteMetadata | null;
     /**
      * The write metadata of every pending write, whichever owner holds it and whether or not the caller
-     * is inside that owner's scope, oldest revision first, with writes that recorded none omitted. A
+     * is inside that owner's scope, with writes that recorded none omitted. The journals are ordered by
+     * each owner's latest write, so an owner's earlier entries can sort after another owner's newer ones:
+     * the order says nothing about when an individual entry was authored across owners. A
      * reader outside an open action's scope (a notification during its `await`) sees the edits that are
      * pending, even when a later write by another owner is the visible one. An entry is gone once its
      * write commits or rolls back; `setProjected` replaces the visible value but keeps the write, and so
