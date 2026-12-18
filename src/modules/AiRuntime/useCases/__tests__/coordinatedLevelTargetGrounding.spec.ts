@@ -1520,6 +1520,58 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             expect(result.rejections).toEqual([ungrounded(0)]);
         });
 
+        // A stereo position is the pan call's only when it continues a pan clause. A clause with no action that
+        // names a track beside a percent figure states that track's level, whatever word follows the figure
+        // ("right now", "right of center"), so it withdraws the percent head on every route.
+        const unownedSideClauses = [
+            'set Vocals volume to 75%, Bass 60% right now',
+            'set Vocals volume to 75%, Bass to 60% right away',
+            'set Vocals volume to 75 percent, Bass 60 percent right now',
+            'set Vocals volume to 75%, Bass 60% right here',
+            'set Vocals volume to 75%, Bass 60% right on time',
+            'set Vocals volume to 75%, Bass 20% right',
+            'set Vocals volume to 75%, Bass to 20% left',
+            'set Vocals volume to 75%, Bass hard right 20%',
+            'set Vocals volume to 75%, Bass 20% to the right',
+            'set Vocals volume to 75%, Bass to the right by 20%',
+            'set Vocals volume to 75%, Bass 20% right of center',
+        ];
+
+        it.each(unownedSideClauses)('refuses the direct Vocals call beside the level clause in "%s"', (prompt) => {
+            const result = bridge([gainCall(vocals.id, { gain: 0.75 })], prompt);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([ungrounded(0)]);
+        });
+
+        it.each(unownedSideClauses)('refuses the compiled Bass call beside the level clause in "%s"', (prompt) => {
+            const result = bridgeCompiledGainList(prompt, [bass], projectContext, () => ({ gain: 0.75 }));
+
+            expect(result.actions).toEqual([]);
+        });
+
+        it.each([
+            'set Vocals volume to 75%, right now Bass to 60%',
+            'set Vocals volume to 75%, right away Bass to 60%',
+            'set Vocals volume to 75% and right now Bass 60%',
+        ])('refuses a level clause that opens with a time word in "%s"', (prompt) => {
+            const direct = bridge([gainCall(vocals.id, { gain: 0.75 })], prompt);
+            const compiled = bridgeCompiledGainList(prompt, [bass], projectContext, () => ({ gain: 0.75 }));
+
+            expect(direct.actions).toEqual([]);
+            expect(compiled.actions).toEqual([]);
+        });
+
+        it('keeps the gain beside a pan clause and the position clauses that continue it', () => {
+            const result = bridge(
+                [gainCall(vocals.id, { gain: 0.75 })],
+                'set Vocals volume to 75%, pan Bass 20% left and Keys 30% right'
+            );
+
+            expect(result.actions).toEqual([gainAction(vocals.id, { gain: 0.75 })]);
+            expect(result.rejections).toEqual([]);
+        });
+
         // A figure "from" introduces is the level a change starts at, never one the request asks for, so a
         // from-to request states one level and grounds on every route, as it does on main.
         it.each(['lower Vocals from 80% to 60%', 'set Vocals volume from 80% to 60%'])(
