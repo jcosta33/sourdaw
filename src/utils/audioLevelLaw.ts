@@ -333,7 +333,9 @@ function roundTowardAdmitted(bound: number, digits: number, side: BoundSide): nu
 /**
  * A bound as it is shown: rounded toward what the control admits, at the fewest decimals (1 to 3)
  * that move it by less than a thousandth of a decibel. A refused value is beyond the true bound,
- * which is at or beyond the shown one, so it can always read beyond the shown bound too.
+ * which is at or beyond the shown one, so a printed refused value never reads at or inside the
+ * shown bound. When three decimals cannot put it beyond, the refusal says the level is just above
+ * or below instead.
  */
 function showBound(bound: number, side: BoundSide): { value: number; text: string } {
     for (let digits = 1; digits < MAX_REFUSAL_FRACTION_DIGITS; digits++) {
