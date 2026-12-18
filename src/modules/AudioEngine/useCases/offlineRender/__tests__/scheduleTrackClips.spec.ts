@@ -25,6 +25,7 @@ import {
     type DeviceNoteExpressionRequest,
     type DeviceNoteOnRequest,
 } from '../../../repositories/deviceStrategy/AudioDeviceStrategy';
+import { type ScheduleCall } from '../../../repositories/offlineScheduler/makeOfflineFrameScheduler';
 import { offlineDeviceParameterLawState } from '../../../repositories/offlineScheduler/offlineDeviceParameterLawState';
 import { type OfflineMidiProbabilitySelector } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { type OfflineYeastMidiProcessor } from '../../../repositories/offlineScheduler/offlineYeastMidiProcessorState';
@@ -406,6 +407,8 @@ type RunScheduleInput = {
     productionProjection?: boolean;
     /** The track's MIDI FX chain. */
     midiFx?: Track['midiFx'];
+    /** The render's frame scheduler, as every production root passes it. */
+    scheduleFrame?: ScheduleCall;
 };
 
 async function runSchedule({
@@ -433,6 +436,7 @@ async function runSchedule({
     abortSignal,
     productionProjection = false,
     midiFx,
+    scheduleFrame,
 }: RunScheduleInput = {}): Promise<PendingWorkletEvent[]> {
     const offlineCtx = makeOfflineCtx();
     const track = makeMidiTrack();
@@ -548,6 +552,7 @@ async function runSchedule({
         deviceEntriesByTrack,
         regionStartBeat,
         abortSignal,
+        scheduleFrame,
     });
 
     return pendingWorkletEvents;
@@ -4465,5 +4470,125 @@ describe('scheduleTrackClips — track MIDI FX on a frozen take', () => {
             .map(([input]) => input)
             .filter(({ probabilityPercent }) => probabilityPercent === 50);
         expect(fxRolls).toEqual([firstPass, { ...firstPass, absoluteOccurrenceIndex: 1 }]);
+    });
+});
+
+describe('scheduleTrackClips — built-in voice creation is deferred to just ahead of the start', () => {
+    // At 120 bpm one beat is 0.5 s: these notes start at 0.2 s, 5 s and 30 s.
+    const notes = [
+        { id: 'early', pitch: 60, startBeat: 0.4, duration: 1, velocity: 100 },
+        { id: 'middle', pitch: 62, startBeat: 10, duration: 1, velocity: 90 },
+        { id: 'late', pitch: 64, startBeat: 60, duration: 1, velocity: 80 },
+    ];
+
+    type VoiceCase = {
+        name: string;
+        input: Pick<RunScheduleInput, 'trackDeviceType' | 'instrumentParameterValues'>;
+        arrange: () => void;
+        voice: () => ReturnType<typeof vi.fn>;
+        /** Argument positions of the pitch, the start time and (when the voice takes one) the duration. */
+        at: { pitch: number; start: number; duration?: number };
+    };
+
+    const voiceCases: VoiceCase[] = [
+        {
+            name: 'built-in synth',
+            input: {},
+            arrange: () => mocks.getSynthParamsFromDevices.mockReturnValue({ waveform: 'sawtooth' }),
+            voice: () => mocks.scheduleNoteOffline,
+            at: { pitch: 2, start: 3, duration: 4 },
+        },
+        {
+            name: 'synthesized drum kit',
+            input: { trackDeviceType: 'builtin-drum-kit', instrumentParameterValues: { kit: 0, level: 0 } },
+            arrange: () => mocks.getDrumKitDefByIndex.mockReturnValue({ name: '808' }),
+            voice: () => mocks.scheduleDrumKitNote,
+            at: { pitch: 3, start: 4 },
+        },
+        {
+            name: 'factory drum kit',
+            input: { trackDeviceType: 'builtin-drum-machine-analog', instrumentParameterValues: { kit: 1, level: 0 } },
+            arrange: () => mocks.resolveDrumKit.mockReturnValue({ name: 'Acoustic' }),
+            voice: () => mocks.scheduleKitNote,
+            at: { pitch: 3, start: 4, duration: 5 },
+        },
+    ];
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.getDrumKitDefByIndex.mockReturnValue(null);
+        mocks.getSynthParamsFromDevices.mockReturnValue(null);
+        mocks.resolveDrumKit.mockReturnValue(null);
+    });
+
+    afterEach(() => {
+        mocks.getDrumKitDefByIndex.mockReturnValue(null);
+        mocks.getSynthParamsFromDevices.mockReturnValue(null);
+        mocks.resolveDrumKit.mockReturnValue(null);
+    });
+
+    function recordFrameCalls(): { queued: { time: number | undefined; call: () => void }[]; schedule: ScheduleCall } {
+        const queued: { time: number | undefined; call: () => void }[] = [];
+        return {
+            queued,
+            schedule: (time, call) => {
+                queued.push({ time, call });
+            },
+        };
+    }
+
+    function startsOf(voice: ReturnType<typeof vi.fn>, position: number): number[] {
+        return voice.mock.calls.map((args) => args[position] as number);
+    }
+
+    describe.each(voiceCases)('$name', ({ input, arrange, voice, at }) => {
+        it('creates only the voice that starts within the first second before the render runs', async () => {
+            arrange();
+            const { schedule } = recordFrameCalls();
+
+            await runSchedule({ useLegacyScheduler: true, ...input, clipEndBeat: 80, notes, scheduleFrame: schedule });
+
+            expect(startsOf(voice(), at.start)).toEqual([0.2]);
+        });
+
+        it('queues every later voice on the half-second grid, between 1.5 s and 0.5 s ahead of its start', async () => {
+            arrange();
+            const { queued, schedule } = recordFrameCalls();
+
+            await runSchedule({ useLegacyScheduler: true, ...input, clipEndBeat: 80, notes, scheduleFrame: schedule });
+
+            const times = queued.map(({ time }) => time);
+            expect(times).toEqual([3.5, 28.5]);
+            for (const [index, start] of [5, 30].entries()) {
+                const time = times[index]!;
+                expect(time).toBeGreaterThanOrEqual(start - 1.5);
+                expect(time).toBeLessThan(start - 0.5);
+                expect((time! - 0.5) % 1).toBe(0);
+            }
+        });
+
+        it('creates each queued voice with its original start, duration, pitch and velocity when it runs', async () => {
+            arrange();
+            const { queued, schedule } = recordFrameCalls();
+
+            await runSchedule({ useLegacyScheduler: true, ...input, clipEndBeat: 80, notes, scheduleFrame: schedule });
+            for (const { call } of queued) {
+                call();
+            }
+
+            expect(startsOf(voice(), at.start)).toEqual([0.2, 5, 30]);
+            expect(startsOf(voice(), at.pitch)).toEqual([60, 62, 64]);
+            if (at.duration !== undefined) {
+                expect(startsOf(voice(), at.duration)).toEqual([0.5, 0.5, 0.5]);
+            }
+        });
+
+        it('creates every voice at once when the render has no frame scheduler', async () => {
+            arrange();
+
+            await runSchedule({ useLegacyScheduler: true, ...input, clipEndBeat: 80, notes });
+
+            expect(startsOf(voice(), at.start)).toEqual([0.2, 5, 30]);
+        });
     });
 });
