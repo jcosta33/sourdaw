@@ -8,7 +8,9 @@ import { refinementProtectionForms } from './refinementProtectionForms';
  * The structural backstop for held-state words. A held-state word after a protection verb or a stay verb closes a
  * protection only where the reader reads it as a closer; any other occurrence is a protection phrased in a way the
  * reader does not understand, which must refuse visibly rather than protect nothing silently. A finite copula or
- * linking verb right before the word makes it a description and exempts it; an -ing form does not.
+ * linking verb right before the word makes it a description and exempts it; an -ing form does not. One exception: a
+ * copula that links a causative, protection or stay verb's object to the word ("let Drums be locked") asks to hold
+ * that object, so it exempts nothing (`linksCausativeObject`).
  */
 
 const HELD_WORD = new RegExp(String.raw`\b(?:${refinementProtectionForms.heldStatePhrase})\b`, 'giu');
@@ -332,7 +334,9 @@ function dropNestedClauses(clauses: readonly string[]): string[] {
 
 /**
  * The clause problem a caller states for held-state clauses the reader could not read as a protection. It says
- * nothing of the consequence, which each caller appends for its own route.
+ * nothing of the consequence, which the callers that use it append for their own route: the bridge ("so the request
+ * is refused") and refinement ("so the request needs clarifying"). The vibe schedule and the perceptual decline state
+ * their own text and do not use it.
  */
 function describeUnreadHeldRefusal(clauses: readonly string[]): string {
     const quoted = clauses.map((clause) => `"${clause}"`).join(', ');

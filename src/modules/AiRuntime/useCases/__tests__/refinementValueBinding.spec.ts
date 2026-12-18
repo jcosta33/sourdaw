@@ -1348,6 +1348,46 @@ describe('binding a terse refinement to the pending card it refines', () => {
             ]);
         });
 
+        it('asks about two unread held clauses in the plural, quoting both', () => {
+            const result = refine(
+                P0_CARD,
+                'turn Drums down 2 dB; keep Drums locked to the grid; keep Bass locked to the grid',
+                [vocalsBy(-3), drumsBy(-2)],
+                DRUMS_CONTEXT
+            );
+
+            expect(result.status).toBe('clarify');
+            expect(result.status === 'clarify' ? result.planningOutcome.reason : null).toBe(
+                'Could not tell which tracks the protections "keep Drums locked", "keep Bass locked" keep unchanged, so the request needs clarifying'
+            );
+        });
+
+        it.each([
+            ['an opening curly quote', 'Lead \u201CA'],
+            ['a closing curly quote', 'Lead A\u201D'],
+            ['a pair of curly quotes', 'Lead \u201CA\u201D'],
+            ['an empty name', ''],
+            ['a blank name', '   '],
+        ])('names no track in the question when the first track name is %s', (_label, name) => {
+            const oddContext = projectContext([
+                projectTrack('track-lead', name),
+                ...BASE_TRACKS,
+                projectTrack('track-drums', 'Drums'),
+            ]);
+
+            const result = refine(
+                P0_CARD,
+                'turn Drums down 2 dB and keep the Drums locked to the grid',
+                [vocalsBy(-3), drumsBy(-2)],
+                oddContext
+            );
+
+            expect(result.status).toBe('clarify');
+            expect(result.status === 'clarify' ? result.planningOutcome.questions : []).toEqual([
+                'Which tracks should stay unchanged? Name each track to leave alone, for example "keep <track name> unchanged"',
+            ]);
+        });
+
         it('names the first track of a project with no Drums track in the question', () => {
             const leadContext = projectContext([projectTrack('track-lead', 'Lead'), ...BASE_TRACKS]);
             const leadBy = (deltaDb: number): ProviderCall => ({
@@ -1386,6 +1426,22 @@ describe('binding a terse refinement to the pending card it refines', () => {
             expect(result.status === 'clarify' ? result.planningOutcome.questions : []).toEqual([
                 'Which tracks should stay unchanged? Name each track to leave alone, for example "keep <track name> unchanged"',
             ]);
+        });
+
+        // The refinement grammar reads a rest-of-mix clause with a held word, but the explicit reader leaves the held
+        // state unread and this question comes first, so each is asked rather than read (current behaviour).
+        it.each([
+            ['turn Drums down 2 dB, keep everything else locked', 'keep everything else locked'],
+            // A comma is no hard boundary, so a stay clause is quoted from the request's start.
+            ['turn Drums down 2 dB, the rest stays frozen', 'turn Drums down 2 dB, the rest stays frozen'],
+            ['turn Drums down 2 dB and leave the rest safe', 'leave the rest safe'],
+        ])('asks about the rest-of-mix held clause in "%s"', (refinement, clause) => {
+            const result = refine(P0_CARD, refinement, [vocalsBy(-3), drumsBy(-2)], DRUMS_CONTEXT);
+
+            expect(result.status).toBe('clarify');
+            expect(result.status === 'clarify' ? result.planningOutcome.reason : null).toBe(
+                `Could not tell which tracks the protection "${clause}" keeps unchanged, so the request needs clarifying`
+            );
         });
 
         it('still grounds a held state the explicit reader reads', () => {

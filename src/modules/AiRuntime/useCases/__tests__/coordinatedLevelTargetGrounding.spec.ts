@@ -1845,6 +1845,23 @@ describe('an explicit protection naming a reference that binds to nothing refuse
             ]);
         });
 
+        it('refuses two unread held clauses in the plural, quoting both', () => {
+            const result = bridge(
+                [gainCall(bass.id, { deltaDb: -3 })],
+                'turn the Bass down 3 dB; keep Drums locked to the grid; keep Keys locked to the grid',
+                bassSelected
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([
+                {
+                    index: 0,
+                    name: '<batch>',
+                    reason: `Could not tell which tracks the protections "keep Drums locked", "keep Keys locked" keep unchanged, so the request is refused. Name each track to leave alone, for example "keep ${drums.name} unchanged"`,
+                },
+            ]);
+        });
+
         it.each([
             'turn the Bass down 3 dB; the Drums are frozen',
             'turn the Bass down 3 dB; put the Drums back as it was',

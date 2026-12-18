@@ -2165,6 +2165,10 @@ describe('readExplicitProtections', () => {
                     'lower the Guitars. Make the loud Vocals and the Bass stay locked',
                     ['Make the loud Vocals and the Bass stay locked'],
                 ],
+                // A colon and a line break end a sentence for the quote start as a full stop does.
+                ['Note: make the loud Vocals and Bass stay locked', ['make the loud Vocals and Bass stay locked']],
+                ['Note\nmake the loud Vocals and Bass stay locked', ['make the loud Vocals and Bass stay locked']],
+                ['Note:\nmake the loud Vocals and Bass stay locked', ['make the loud Vocals and Bass stay locked']],
                 [
                     'lower the Guitars, then make Vocals at 3 dB and Bass stay frozen',
                     ['lower the Guitars, then make Vocals at 3 dB and Bass stay frozen'],
