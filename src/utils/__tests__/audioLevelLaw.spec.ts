@@ -339,7 +339,7 @@ describe('refusal reason keeps the value and the bound distinct', () => {
 describe('describeLinearCeilingRefusal', () => {
     it.each([
         {
-            name: 'one ulp above the fader maximum, whose decibels the law still admits',
+            name: 'one ulp above the fader maximum, which reads as the ceiling at three decimals',
             linear: nextUp(FADER_MAX_GAIN),
             reason: "A level just above this control's ceiling of 6.0 dB.",
         },

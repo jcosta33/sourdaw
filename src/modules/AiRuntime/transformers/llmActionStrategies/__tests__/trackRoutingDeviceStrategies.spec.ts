@@ -405,6 +405,7 @@ describe('track, routing, and device strategy guards (issue #4110)', () => {
         expect(bridgeCall(name, { trackId: 'missing', gainDb: -6 })).toEqual({ index: 0, name, reason });
         expect(bridgeCall(name, { trackId: 'track-vox' })).toEqual({ index: 0, name, reason });
         expect(bridgeCall(name, { trackId: 'track-vox', gain: 0.5, gainDb: 20 })).toEqual({ index: 0, name, reason });
+        expect(bridgeCall(name, { trackId: 'missing', gain: FADER_MAX_GAIN })).toEqual({ index: 0, name, reason });
         expect(bridgeCall(name, { trackId: 'track-vox', gainDb: -6 })).toEqual({
             type: 'setTrackGain',
             payload: expect.objectContaining({ trackId: 'track-vox' }),
