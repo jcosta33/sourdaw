@@ -5221,6 +5221,73 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ],
     ])('reads "%s"', readsAs);
 
+    // a restated modal negation takes one object and its lead verb, so a list or a bare "-er" word never restates it
+    // (the unsupported "harsher" is the list rule: a second object beside a bound clause records it once)
+    it.each<ReadingRow>([
+        [
+            "the vocal mustn't get louder, nor the bass and the drums mustn't get harsher",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "the vocal mustn't get louder, nor the bass and the drums mustn't get harsher",
+                    onTracks('vocal')
+                ),
+                measured(
+                    'loudness-not-raised-v1',
+                    "the vocal mustn't get louder, nor the bass and the drums mustn't get harsher",
+                    onTracks('bass')
+                ),
+            ],
+            [
+                unread(
+                    "the vocal mustn't get louder, nor the bass and the drums mustn't get harsher",
+                    unmeasured('harsher')
+                ),
+            ],
+        ],
+        // no bass bound, a drums bound, Confirm blocked by the unsupported "harsher"
+        [
+            "the vocal mustn't get harsher, nor the bass, and the drums mustn't get louder",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "the vocal mustn't get harsher, nor the bass, and the drums mustn't get louder",
+                    onTracks('drums')
+                ),
+            ],
+            [
+                unread(
+                    "the vocal mustn't get harsher, nor the bass, and the drums mustn't get louder",
+                    unmeasured('harsher')
+                ),
+            ],
+        ],
+        [
+            "the vocal mustn't get louder and the drums don't matter, or make the bass punchier",
+            [measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal'))],
+            [],
+        ],
+        [
+            "the vocal can't ever get punchier or any louder",
+            [],
+            [unread("the vocal can't ever get punchier or any louder", NET_REASON)],
+        ],
+    ])('reads "%s" as main reads it', readsAs);
+
+    // a shared object before a restated negation keeps the bass inside the first bound
+    it.each([
+        "the vocal mustn't get louder, nor the bass, and the drums mustn't get harsher",
+        "so the vocal doesn't get louder, nor the bass, and the drums don't get harsher",
+    ])('bounds the bass loudness in "%s"', (prompt) => {
+        const bounds = readOnFixture(prompt).constraints.filter(
+            (constraint) =>
+                constraint.constraintId === 'loudness-not-raised-v1' &&
+                constraint.scope.kind === 'tracks' &&
+                constraint.scope.trackIds.includes('bass')
+        );
+        expect(bounds).toHaveLength(1);
+    });
+
     // a bare "-er" word after a subject's negation is a verb or noun, never a move
     it.each<ReadingRow>([
         [
@@ -5263,21 +5330,11 @@ describe('bounding measured members after unmeasured ones and reading restated p
             [measured('loudness-not-raised-v1', 'the drums should never matter or louder', onTracks('drums'))],
             [unread('the drums should never matter or louder', unmeasured('matter'))],
         ],
+        // main reads it so: a bare "-er" word after a restated "don't" opens nothing; the clause is recorded unsupported
         [
             "the vocal mustn't get louder and the drums don't matter or louder",
-            [
-                measured(
-                    'loudness-not-raised-v1',
-                    "the vocal mustn't get louder and the drums don't matter or louder",
-                    onTracks('vocal')
-                ),
-                measured(
-                    'loudness-not-raised-v1',
-                    "the vocal mustn't get louder and the drums don't matter or louder",
-                    onTracks('drums')
-                ),
-            ],
-            [unread("the vocal mustn't get louder and the drums don't matter or louder", unmeasured('matter'))],
+            [measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal'))],
+            [unread("the vocal mustn't get louder and the drums don't matter or louder", NET_REASON)],
         ],
         [
             "the vocal mustn't suffer or the drums get louder",

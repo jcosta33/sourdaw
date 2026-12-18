@@ -36,6 +36,7 @@ import {
     NEGATION,
     NOT_PERMITTED,
     OBJECT_LIST,
+    OBJECT_MEMBER,
     OBJECT_MEMBERS,
     OBJECT_PREPOSITION,
     OPENING_NEGATION,
@@ -164,7 +165,8 @@ const MEASURED_DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${DIRECTION_LIST}$
  */
 const DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${OPENING_MOVES}${DIRECTION_CLAUSE_END}`;
 /**
- * The direction clause straight after a modal's or a purpose's negation ("the vocal mustn't get louder").
+ * The direction clause straight after the negation a modal or a purpose opens a clause with ("the vocal
+ * mustn't get louder"). A later object restating the negation reads `RESTATED_DIRECTION_CLAUSE` instead.
  * No causing verb stands before it, so a bare "-er" word right after the negation is a verb or noun
  * ("the drums don't matter"), never a move: an unmeasured move opens only through its lead verb. After
  * "make sure" a copula is the move's own verb ("isn't punchier"), so those patterns keep the plain
@@ -194,26 +196,44 @@ const RESTATED_CONTINUATION = new RegExp(
     String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}\s+${ASSURED_NEGATION}\s+${DIRECTION_CLAUSE}`,
     'dyiu'
 );
-/** A later object that restates a modal negation: "the vocal mustn't get louder and the drums mustn't get punchier". */
+/**
+ * The object a restated negation names: one object, never a list ("the bass and the drums"), so a shared
+ * member before the restatement ("nor the bass, and the drums mustn't get harsher") stays beside the move
+ * it shares.
+ */
+const RESTATED_OBJECT = String.raw`(?<object>${OBJECT_MEMBER})`;
+/**
+ * The direction clause after a restated modal or purpose negation: it opens through a move lead verb
+ * ("mustn't get louder", "don't get punchier"), never through a bare "-er" word, a verb or noun there
+ * ("the drums don't matter or louder"), and never through a causing verb, which a later member of the
+ * list carries ("don't matter, or make the bass punchier").
+ */
+const RESTATED_DIRECTION_CLAUSE = String.raw`(?=${MOVE_LEAD_VERB}\s)${DIRECTION_CLAUSE}`;
+/**
+ * A later object that restates a modal negation on one object through a move lead verb: "the vocal
+ * mustn't get louder and the drums mustn't get punchier".
+ */
 const MODAL_RESTATED_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}${STRESSED}\s+(?!${ABILITY_LIMIT_AHEAD})${MODAL_NEGATION}\s+${SUBJECT_DIRECTION_CLAUSE}`,
+    String.raw`${LIST_JOIN}(?!${ANY}\b)${RESTATED_OBJECT}${STRESSED}\s+(?!${ABILITY_LIMIT_AHEAD})${MODAL_NEGATION}\s+${RESTATED_DIRECTION_CLAUSE}`,
     'dyiu'
 );
 /**
- * A later object that restates a purpose's negation: "so the vocal doesn't get louder and the drums
- * don't get punchier". The purpose's own "doesn't" is no assured negation, so it is restated as either.
+ * A later object that restates a purpose's negation on one object through a move lead verb: "so the
+ * vocal doesn't get louder and the drums don't get punchier". The purpose's own "doesn't" is no assured
+ * negation, so it is restated as either.
  */
 const PURPOSE_RESTATED_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}${STRESSED}\s+(?:${DOES_NOT}|${DO_NOT})${STRESSED}\s+${SUBJECT_DIRECTION_CLAUSE}`,
+    String.raw`${LIST_JOIN}(?!${ANY}\b)${RESTATED_OBJECT}${STRESSED}\s+(?:${DOES_NOT}|${DO_NOT})${STRESSED}\s+${RESTATED_DIRECTION_CLAUSE}`,
     'dyiu'
 );
 /**
- * A later object that restates a modal negation as a plain "don't": "the vocal mustn't get louder and
- * the drums don't get punchier". Without a purpose or "make sure" before it, a "don't" through a linking
- * or appearing verb describes the sound ("the drums don't sound louder") and states no bound.
+ * A later object that restates a modal negation as a plain "don't", on one object through a move lead
+ * verb: "the vocal mustn't get louder and the drums don't get punchier". Without a purpose or "make sure"
+ * before it, a "don't" through a linking or appearing verb describes the sound ("the drums don't sound
+ * louder") and states no bound.
  */
 const MODAL_PLAIN_RESTATED_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}${STRESSED}\s+(?:${DOES_NOT}|${DO_NOT})${STRESSED}\s+(?!(?:${LINKING_VERB}|${APPEARING_VERB})\b)${SUBJECT_DIRECTION_CLAUSE}`,
+    String.raw`${LIST_JOIN}(?!${ANY}\b)${RESTATED_OBJECT}${STRESSED}\s+(?:${DOES_NOT}|${DO_NOT})${STRESSED}\s+(?!(?:${LINKING_VERB}|${APPEARING_VERB})\b)${RESTATED_DIRECTION_CLAUSE}`,
     'dyiu'
 );
 /** A later move under the same negation that names its own level verb: "don't raise the vocal and lower the bass". */

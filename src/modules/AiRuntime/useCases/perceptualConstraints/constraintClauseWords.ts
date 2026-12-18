@@ -401,15 +401,22 @@ export const MOVE_JOIN = String.raw`${LIST_JOIN}(?:${ANY}\s+)?(?:${STRESSING_ADV
 /** A move of a list, measured or not. */
 export const LISTED_MOVE = String.raw`(?:${DIRECTION}|${UNMEASURED_COMPARATIVE})`;
 /**
- * An ability's negation, unless a measured move after "any" follows it: that says the limit the musician
- * hit. Before an unmeasured move the negation stands and its clause is read as any other.
+ * The words between an ability word and the "any" it states a limit through: up to three words that are
+ * no "any" themselves, then any moves of its list, so the "any" may follow a listed move ("can't ever get
+ * punchier or any louder"), while the first "any" stands as it does in "can't get any punchier or any louder".
  */
-const ABILITY_NEGATION = String.raw`${ABILITY_WORD}(?!\s+(?:\p{L}+\s+){0,3}?${ANY}\s+${DIRECTION})`;
+const ABILITY_LEAD_TO_ANY = String.raw`(?:(?!${ANY}${WORD_END})\p{L}+\s+){0,3}?(?:${LISTED_MOVE}${MOVE_JOIN})*${ANY}`;
+/**
+ * An ability's negation, unless a measured move after "any" follows it, within three words or after any
+ * listed move: that says the limit the musician hit. Before an unmeasured move the negation stands and its
+ * clause is read as any other.
+ */
+const ABILITY_NEGATION = String.raw`${ABILITY_WORD}(?!\s+${ABILITY_LEAD_TO_ANY}\s+${DIRECTION})`;
 /**
  * An ability's limit stated as a restated negation: an ability word followed within its clause by "any",
- * which a restated continuation never continues through.
+ * after up to three words or any listed move, which a restated continuation never continues through.
  */
-export const ABILITY_LIMIT_AHEAD = String.raw`(?=${ABILITY_WORD}\s+(?:\p{L}+\s+){0,3}?${ANY}${WORD_END})`;
+export const ABILITY_LIMIT_AHEAD = String.raw`(?=${ABILITY_WORD}\s+${ABILITY_LEAD_TO_ANY}${WORD_END})`;
 /**
  * The negations a person subject asks through: "you shouldn't make it louder", "you must not". Never "will",
  * which a person's "you won't make it louder" states as a prediction, not a request.
