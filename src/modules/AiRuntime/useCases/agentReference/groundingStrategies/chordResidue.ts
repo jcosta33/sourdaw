@@ -1,4 +1,5 @@
 import { SENTENCE_END } from './chordReaderParts';
+import { findQuotedLabelSpans } from './findQuotedLabelSpans';
 import { getRetractionCues } from './getRetractionCues';
 import { hasBareRootPosition } from './hasBareRootPosition';
 import { hasChordVocabulary } from './hasChordVocabulary';
@@ -29,6 +30,15 @@ function blank(text: string, spans: readonly Span[]): string {
         (result, span) => result.slice(0, span.start) + ' '.repeat(span.end - span.start) + result.slice(span.end),
         text
     );
+}
+
+/**
+ * Whether a quotation of the prompt reaches into a chord span, whatever the quote holds: a project name, an id
+ * or free text. Only paired quote marks count; an apostrophe inside or at the end of a word is no quotation.
+ */
+function quotesInto(masked: string, spans: readonly Span[]): boolean {
+    const quotes = findQuotedLabelSpans(masked);
+    return spans.some((span) => quotes.some((quote) => quote.start < span.end && quote.end > span.start));
 }
 
 function changesWhatWasAdded(text: string): boolean {
@@ -103,7 +113,7 @@ export function readChordTalkOutside(
     if (getRetractionCues(rest.toLowerCase()).length > 0) {
         return CHORD_WITHDRAWN_REASON;
     }
-    if (spans.some((span) => hasMaskedQuotation(masked.slice(span.start, span.end)))) {
+    if (quotesInto(masked, spans)) {
         return CHORD_OUTSIDE_REASON;
     }
     if (spans.length === 0) {

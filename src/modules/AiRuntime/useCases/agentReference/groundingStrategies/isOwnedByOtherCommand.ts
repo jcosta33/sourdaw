@@ -103,9 +103,17 @@ function readWords(text: string): string[] {
 }
 
 /**
- * The words of the tokens with each unquoted name dropped: the one token a kind noun directly governs
+ * The one kind noun whose name stays unmasked: marker names are not project references, so a single bare
+ * token after it is the name. The names of a track, a bus or a clip are masked, so after those only a masked
+ * token counts as a name and any bare word is read as the words it is.
+ */
+const BARE_NAME_KIND_NOUN = 'marker';
+
+/**
+ * The words of the tokens with each unquoted name dropped: the one token a marker directly governs
  * ("marker B"), read in the original order before any figure is removed, so a figure between the noun and a
- * word ("track 3 chord") never lets that word pass as a name. A word of the chord vocabulary is never a name.
+ * word ("marker 3 chord") never lets that word pass as a name. A word of the chord vocabulary is never a name.
+ * The name of a track, a bus or a clip is dropped only as a masked token.
  */
 function withoutNameWords(tokens: readonly string[], phraseEnd: number): string[] {
     return tokens
@@ -117,11 +125,7 @@ function withoutNameWords(tokens: readonly string[], phraseEnd: number): string[
                 return !isInNameSlot(tokens, position, phraseEnd);
             }
             const governor = tokens[position - 1];
-            const isName =
-                governor !== undefined &&
-                NAMED_KIND_NOUNS.has(governor) &&
-                !OWNED_ARGUMENT_WORDS.has(token) &&
-                !isChordWord(token);
+            const isName = governor === BARE_NAME_KIND_NOUN && !OWNED_ARGUMENT_WORDS.has(token) && !isChordWord(token);
             return !isName;
         })
         .filter((token) => !FIGURE.test(token));

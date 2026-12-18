@@ -2065,3 +2065,121 @@ describe('round 15: a unit word counts only after a figure, a final article is u
         });
     });
 });
+
+describe('round 16: a quotation in a chord span, a position preposition and a kind-noun name are read as written', () => {
+    const named = (id: string, name: string) => ({ ...lead, id: `track-${id}`, name });
+    const contextOf = (...names: string[]): ProjectContext => ({
+        ...fourFour,
+        tracks: names.map((name) => named(name.toLowerCase(), name)),
+    });
+    const cAtZero = { beat: 0, root: 0, quality: 'major' };
+    const cAtFour = { beat: 4, root: 0, quality: 'major' };
+    const muteDrums = { name: 'muteTrack', arguments: { trackId: 'track-drums', muted: true } };
+
+    /** Whether the chord call grounded beside the calls, and every reason grounding gave for refusing. */
+    function observeChord(
+        chord: ChordArguments,
+        calls: readonly PlannedCall[],
+        prompt: string,
+        context: ProjectContext
+    ) {
+        const result = ground([call(chord), ...calls], prompt, context);
+
+        return {
+            chordAdded: result.actions.some((action) => action.type === 'addChordEvent'),
+            reasons: result.rejections.map((rejection) => rejection.reason),
+        };
+    }
+
+    const refusedAsOutside = { chordAdded: false, reasons: expect.arrayContaining([OUTSIDE]) };
+
+    it.each(['Add a C major chord at beat 4 on "Dm"', 'Add a C major chord at beat 4 "Dm"'])(
+        'R16-1 refuses a chord whose span quotes a project name that reads as a chord: %s',
+        (prompt) => {
+            expect(observeChord(cAtFour, [], prompt, contextOf('Dm'))).toMatchObject(refusedAsOutside);
+        }
+    );
+
+    it('R16-2 refuses a chord when "in" introduces the key and not the beat', () => {
+        expect(observeChord(cAtFour, [], 'Add a chord in C major beat 4', fourFour)).toEqual({
+            chordAdded: false,
+            reasons: [getValueMismatchReason('beat')],
+        });
+    });
+
+    it('R16-3 refuses a chord when the mute is a second command after a repeated word', () => {
+        expect(
+            observeChord(
+                cAtZero,
+                [muteDrums],
+                'Add a C major chord at beat 0 and mute the Drums track again',
+                contextOf('Drums')
+            )
+        ).toMatchObject(refusedAsOutside);
+    });
+
+    it('R16-5 refuses a length that only reads once the chord words between "for" and the figure are blanked', () => {
+        const result = ground(
+            [call({ beat: 4, root: 0, quality: 'major', duration: 8 })],
+            'Add a chord for C major 2 bars at beat 4',
+            fourFour
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toHaveLength(1);
+    });
+
+    it('R16-4 keeps the outcome of a clip named Gsus in a command with no chord', () => {
+        const withClip: ProjectContext = {
+            ...fourFour,
+            tracks: [{ ...named('drums', 'Drums'), clips: [{ ...song, id: 'clip-gsus', name: 'Gsus' }] }],
+        };
+        const result = ground(
+            [{ name: 'muteClip', arguments: { clipId: 'clip-gsus', muted: true } }],
+            'Mute the Gsus clip',
+            withClip
+        );
+
+        expect({
+            actions: result.actions.map((action) => action.type),
+            reasons: result.rejections.map((rejection) => rejection.reason),
+        }).toEqual({ actions: ['muteClip'], reasons: [] });
+    });
+
+    describe('controls keep the outcome they had before round 16', () => {
+        it('grounds a marker after a chord: add marker B at bar 2', () => {
+            const result = ground(
+                [call(cAtZero), { name: 'addMarker', arguments: { beat: 4, name: 'B' } }],
+                'Add a C major chord at beat 0 and add marker B at bar 2',
+                contextOf('Lead')
+            );
+
+            expect(result.actions.map((action) => action.type)).toContain('addChordEvent');
+        });
+
+        const rootMismatch = { chordAdded: false, reasons: ['Provider value root does not match the user request'] };
+
+        it.each([
+            {
+                prompt: "Let's add a C major chord at beat 4",
+                chord: cAtFour,
+                context: fourFour,
+                outcome: refusedAsOutside,
+            },
+            {
+                prompt: "add a C major chord at bar 2, don't change the tempo",
+                chord: { beat: 4, root: 0, quality: 'major' },
+                context: fourFour,
+                outcome: rootMismatch,
+            },
+            {
+                prompt: "add a C major chord on the Keys' track at bar 1",
+                chord: cAtZero,
+                context: contextOf('Keys'),
+                outcome: rootMismatch,
+            },
+        ])('pins an apostrophe in a chord span: $prompt', ({ prompt, chord, context, outcome }) => {
+            expect(observeChord(chord, [], prompt, context)).toMatchObject(outcome);
+        });
+    });
+});

@@ -153,7 +153,11 @@ function readBarsAsBeats(bars: number, atBeat: number, context: ProjectContext):
     return changesInside ? null : beats;
 }
 
-function readBeat(text: string, context: ProjectContext): number | null {
+/**
+ * `text` is the clause with its roots and qualities blanked; `written` is the same clause as the user wrote it,
+ * so the preposition before a position is checked on the user's own words ("in C major beat 4" places nothing).
+ */
+function readBeat(text: string, written: string, context: ProjectContext): number | null {
     if (BEAT_OF_BAR.test(text)) {
         return null;
     }
@@ -172,7 +176,7 @@ function readBeat(text: string, context: ProjectContext): number | null {
         end: only.index + only[0].length,
         text: only[0],
     } as const;
-    if (!isTimePositionFigure(text, stated) || !POINT_BEFORE_END.test(text.slice(0, only.index))) {
+    if (!isTimePositionFigure(text, stated) || !POINT_BEFORE_END.test(written.slice(0, only.index))) {
         return null;
     }
     const value = Number(figure);
@@ -182,11 +186,26 @@ function readBeat(text: string, context: ProjectContext): number | null {
     return Number.isInteger(value) && value >= 1 ? readBarPositionBeat(value, context) : null;
 }
 
-function readLength(text: string, beat: number | null, context: ProjectContext): ChordLengthReading {
+/** How many length phrases the text states once its positions are taken out. */
+function countLengths(text: string): number {
+    return Array.from(text.replace(BEAT_OF_BAR, ' ').replaceAll(POSITION, ' ').matchAll(LENGTH)).length;
+}
+
+/**
+ * Whether the blanked clause leaves a quantity unread: a stray figure or quantity word in `rest`, or a length
+ * phrase that only matches once a root or quality is blanked out ("for C major 2 beats"), which is no contiguous
+ * length in the clause as the user wrote it.
+ */
+function hasLooseQuantity(rest: string, written: string, lengthCount: number): boolean {
+    return STRAY_QUANTITY.test(rest) || countLengths(written) !== lengthCount;
+}
+
+/** `text` is the clause with its roots and qualities blanked; `written` is the clause as the user wrote it. */
+function readLength(text: string, written: string, beat: number | null, context: ProjectContext): ChordLengthReading {
     const withoutPositions = text.replace(BEAT_OF_BAR, ' ').replaceAll(POSITION, ' ');
     const lengths = Array.from(withoutPositions.matchAll(LENGTH));
     const rest = withoutPositions.replaceAll(LENGTH, ' ');
-    const stray = STRAY_QUANTITY.test(rest);
+    const stray = hasLooseQuantity(rest, written, lengths.length);
     if (lengths.length === 0 && !stray) {
         return { stated: false };
     }
@@ -221,7 +240,7 @@ export function readChordClause(
         text,
         [...roots, ...qualities].map((part) => part.span)
     );
-    const beat = readBeat(remaining, context);
+    const beat = readBeat(remaining, text, context);
     const unread = remaining.replace(BEAT_OF_BAR, ' ').replaceAll(POSITION, ' ').replaceAll(LENGTH, ' ');
     const negated = isNegatedBefore(clause.prefix);
     return {
@@ -232,6 +251,6 @@ export function readChordClause(
         roots: [...roots.map((root) => root.pitchClass), ...readLowercaseRoots(text, roots).map(() => -1)],
         qualities: qualities.map((quality) => quality.quality),
         namesBassNote: BASS_PHRASE.test(text),
-        length: readLength(remaining, beat, context),
+        length: readLength(remaining, text, beat, context),
     };
 }
