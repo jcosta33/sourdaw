@@ -54,7 +54,15 @@ vi.mock('../../engine/yeastRuntime', async (importOriginal) => ({
     getYeastRuntimeError: () => undefined,
 }));
 
-type StoredYeastSlot = { schemaVersion: number; racks: Record<string, unknown> };
+/** One processor as the v2 slot stores it: a tombstone flag beside the processor's value. Only the fields read here. */
+type StoredProcessorEntry = {
+    deleted: boolean;
+    order?: number;
+    value: { id: string; type: string; name: string; bypassed: boolean; params: Record<string, unknown> };
+};
+type StoredRack = { processors: Record<string, StoredProcessorEntry> };
+/** A device rack may be absent from the slot, so the racks record is partial. */
+type StoredYeastSlot = { schemaVersion: number; racks: Partial<Record<string, StoredRack>> };
 type RootDocument = { yeast?: StoredYeastSlot };
 
 const DEVICE_A = 'yeast-device-a';
@@ -341,7 +349,7 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
             getSemanticMessage: () => undefined,
             hasDoc: () => true,
             mutateDoc: ({ changeFn }) => {
-                document = change(document, (draft) => changeFn(draft as unknown as Record<string, unknown>));
+                document = change(document, (draft) => changeFn(draft));
             },
         });
         trackStore.set({
@@ -1217,8 +1225,8 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         setActiveYeastDevice(DEVICE_B);
         await addArpeggiator();
         flushAutomergeStorageWrites();
-        // A peer re-added the processor, identical to the one the entry would restore, so the replay has nothing to
-        // restore and must not be taken for an already-satisfied step.
+        // The only rack already holds a processor identical to the one the entry would restore, so the replay has
+        // nothing to restore and must not be taken for an already-satisfied step.
         const present = processorOnB(PROCESSOR_ID);
         const legacyEntryId = replaceHistoryWithLegacyEntry(legacyRestoreAction(present), legacyRemoveAction(present));
 
@@ -1356,8 +1364,8 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         );
         flushAutomergeStorageWrites();
 
-        const storedB = readStoredProcessors(yeastSlotSnapshot() as StoredYeastSlot, DEVICE_B);
-        expect((storedB[SECOND_PROCESSOR_ID] as { value: { bypassed: boolean } }).value.bypassed).toBe(true);
+        const storedB = readStoredProcessors(yeastSlotSnapshot(), DEVICE_B);
+        expect(storedB[SECOND_PROCESSOR_ID]?.value.bypassed).toBe(true);
         expect(rateOnB()).toBe(EDITED_RATE);
         expect(processorOnB(SECOND_PROCESSOR_ID).bypassed).toBe(true);
     });
@@ -1379,8 +1387,10 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
 
         // A peer adds a processor to rack B while the batch still awaits the runtime.
         const peerDocument = change(clone(document), (draft) => {
-            const racks = draft.yeast?.racks;
-            const rackB = racks?.[DEVICE_B] as { processors: Record<string, unknown> };
+            const rackB = draft.yeast?.racks[DEVICE_B];
+            if (rackB === undefined) {
+                throw new Error('expected rack B in the stored slot');
+            }
             rackB.processors[peerProcessorId] = {
                 deleted: false,
                 order: 99,
@@ -1394,9 +1404,9 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         await batch;
         flushAutomergeStorageWrites();
 
-        const storedB = readStoredProcessors(yeastSlotSnapshot() as StoredYeastSlot, DEVICE_B);
+        const storedB = readStoredProcessors(yeastSlotSnapshot(), DEVICE_B);
         expect(Object.keys(storedB)).toContain(peerProcessorId);
-        expect((storedB[peerProcessorId] as { deleted: boolean }).deleted).toBe(false);
+        expect(storedB[peerProcessorId]?.deleted).toBe(false);
         expect(rateOnB()).toBe(EDITED_RATE);
         expect(readYeastRack(DEVICE_B).processors.map((entry) => entry.id)).toContain(peerProcessorId);
         expect(rateOn(DEVICE_A)).toBe(12);
@@ -1407,7 +1417,7 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
      * paramless Velocity processor in the stored document, hydrates, then releases the batch and flushes.
      */
     async function runBatchWhilePeerEditsParamlessProcessorOnB(
-        peerEdit: (entry: { deleted: boolean; value: { bypassed: boolean } }) => void,
+        peerEdit: (entry: StoredProcessorEntry) => void,
         peerDeviceId: string = DEVICE_B
     ): Promise<void> {
         await seedSharedIdRacksThenActivateA();
@@ -1433,10 +1443,7 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         await vi.waitFor(() => expect(applyYeastRuntimeProjection).toHaveBeenCalled());
 
         const peerDocument = change(clone(document), (draft) => {
-            const peerRack = draft.yeast?.racks[peerDeviceId] as {
-                processors: Record<string, { deleted: boolean; value: { bypassed: boolean } }>;
-            };
-            const entry = peerRack.processors[SECOND_PROCESSOR_ID];
+            const entry = draft.yeast?.racks[peerDeviceId]?.processors[SECOND_PROCESSOR_ID];
             if (entry === undefined) {
                 throw new Error('expected the paramless processor on the peer-edited rack');
             }
@@ -1455,8 +1462,8 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
             entry.deleted = true;
         });
 
-        const storedB = readStoredProcessors(yeastSlotSnapshot() as StoredYeastSlot, DEVICE_B);
-        expect((storedB[SECOND_PROCESSOR_ID] as { deleted: boolean }).deleted).toBe(true);
+        const storedB = readStoredProcessors(yeastSlotSnapshot(), DEVICE_B);
+        expect(storedB[SECOND_PROCESSOR_ID]?.deleted).toBe(true);
         expect(rateOnB()).toBe(EDITED_RATE);
         expect(rateOn(DEVICE_A)).toBe(12);
     });
@@ -1466,8 +1473,8 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
             entry.value.bypassed = true;
         });
 
-        const storedB = readStoredProcessors(yeastSlotSnapshot() as StoredYeastSlot, DEVICE_B);
-        expect((storedB[SECOND_PROCESSOR_ID] as { value: { bypassed: boolean } }).value.bypassed).toBe(true);
+        const storedB = readStoredProcessors(yeastSlotSnapshot(), DEVICE_B);
+        expect(storedB[SECOND_PROCESSOR_ID]?.value.bypassed).toBe(true);
         expect(rateOnB()).toBe(EDITED_RATE);
     });
 
@@ -1476,8 +1483,8 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
             entry.deleted = true;
         }, DEVICE_A);
 
-        const storedA = readStoredProcessors(yeastSlotSnapshot() as StoredYeastSlot, DEVICE_A);
-        expect((storedA[SECOND_PROCESSOR_ID] as { deleted: boolean }).deleted).toBe(true);
+        const storedA = readStoredProcessors(yeastSlotSnapshot(), DEVICE_A);
+        expect(storedA[SECOND_PROCESSOR_ID]?.deleted).toBe(true);
         expect(rateOn(DEVICE_A)).toBe(12);
     });
 
@@ -1503,21 +1510,25 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(yeastStore.value?.processors.map((entry) => entry.id)).toEqual([ADDED_PROCESSOR_ID]);
     });
 
-    function readStoredProcessors(slot: StoredYeastSlot, deviceId: string): Record<string, unknown> {
-        const rack = slot.racks[deviceId] as { processors?: Record<string, unknown> };
-        return rack.processors ?? {};
+    /** A device's stored processors, empty when the slot or that device's rack is absent. */
+    function readStoredProcessors(
+        slot: StoredYeastSlot | null,
+        deviceId: string
+    ): Partial<Record<string, StoredProcessorEntry>> {
+        return slot?.racks[deviceId]?.processors ?? {};
+    }
+
+    /** Shallow narrowing of the preview's untyped root value: only the `racks` record is checked, its entries are not. */
+    function isStoredYeastSlot(value: unknown): value is StoredYeastSlot {
+        return typeof value === 'object' && value !== null && 'racks' in value;
     }
 
     describe('inside a command preview', () => {
         function previewRackB(
             preview: ReturnType<typeof createAutomergeStoragePreview>
-        ): Record<string, { value: { bypassed?: boolean } }> | undefined {
-            const slot = preview.getDocument('root')?.yeast as
-                | {
-                      racks?: Record<string, { processors: Record<string, { value: { bypassed?: boolean } }> }>;
-                  }
-                | undefined;
-            return slot?.racks?.[DEVICE_B]?.processors;
+        ): Partial<Record<string, StoredProcessorEntry>> | undefined {
+            const yeast: unknown = preview.getDocument('root')?.yeast;
+            return isStoredYeastSlot(yeast) ? readStoredProcessors(yeast, DEVICE_B) : undefined;
         }
 
         function bypassed(processors: readonly YeastProcessor[], processorId: string): boolean | undefined {
