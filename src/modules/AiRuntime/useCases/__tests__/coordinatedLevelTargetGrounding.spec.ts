@@ -1211,6 +1211,10 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 'set the volume to 75% on Vocals, 60% on Drums, -3 dB on the guitars',
                 'set the volume to 75% on Vocals, 60% on Drums, the rest to max',
                 'set the volume to 75% on Vocals, 60% on Drums; 50% on the guitars',
+                // An unread clause that states a figure after a clause with its own action is held to the list too.
+                'set the volume to 75% on Vocals, 60% on Drums, mute Keys, 50% on the guitars',
+                'set the volume to 75% on Vocals, 60% on Drums, mute Keys, 40% on Bass',
+                'set the volume to 75% on Vocals, 60% on Drums, mute Keys, the rest to 50%',
             ])('grounds neither call beside the unread clause in "%s"', (prompt) => {
                 const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })], prompt);
 
