@@ -148,6 +148,17 @@ function compileGainList(
     context: ProjectContext = projectContext,
     valueFor: (track: ProjectTrack) => Record<string, number> = defaultGainValue
 ) {
+    return compileTrackItemList({ name: 'setTrackGain', prompt, tracks, context, valueFor });
+}
+
+function compileTrackItemList(input: {
+    name: string;
+    prompt: string;
+    tracks: ProjectTrack[];
+    context: ProjectContext;
+    valueFor: (track: ProjectTrack) => Record<string, number>;
+}) {
+    const { name, prompt, tracks, context, valueFor } = input;
     const compiled = compileArbitraryCommandList({
         context,
         revision: 'revision-coordinated-level',
@@ -175,7 +186,7 @@ function compileGainList(
                         schemaVersion: 1,
                         items: tracks.map((track) => ({
                             id: track.id,
-                            name: 'setTrackGain',
+                            name,
                             arguments: valueFor(track),
                             selector: {
                                 targetArgument: 'trackId',
@@ -206,6 +217,28 @@ function bridgeCompiledGainList(
         calls: compilerEvidence.commands,
         compilerEvidence,
         context,
+        projectRevision: 'revision-coordinated-level',
+        prompt,
+    });
+}
+
+/** Bridges a compiled list of pan items, one value per track, as the compiled route sees it. */
+function bridgeCompiledPanList(
+    prompt: string,
+    tracks: ProjectTrack[],
+    valueFor: (track: ProjectTrack) => Record<string, number>
+) {
+    const compilerEvidence = compileTrackItemList({
+        name: 'setTrackPan',
+        prompt,
+        tracks,
+        context: projectContext,
+        valueFor,
+    });
+    return bridgeGroundedLlmToolCalls({
+        calls: compilerEvidence.commands,
+        compilerEvidence,
+        context: projectContext,
         projectRevision: 'revision-coordinated-level',
         prompt,
     });
@@ -1840,6 +1873,63 @@ describe('one level change stated for a coordinated list of named tracks', () =>
 
             expect(result.actions).toEqual([]);
             expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+        });
+
+        // Other actions and pure decibel scopes keep origin/main's reading on the compiled route: one scope
+        // applies to every compiled call. Source reasoning: main's one-scope test is
+        // `compilerExpandedTargets && matchingScopes.length === 1` with the slot count never consulted.
+        const compiledDecibels = (values: Record<string, number>) => (track: ProjectTrack) => ({
+            gainDb: values[track.id] ?? 0,
+        });
+        const compiledPans = (values: Record<string, number>) => (track: ProjectTrack) => ({
+            pan: values[track.id] ?? 0,
+        });
+
+        it.each([
+            'set Vocals volume to -3 dB - Drums to -6 dB',
+            'set Vocals volume to -3 dB / Drums to -6 dB',
+            'set Vocals volume to -3 dB plus Drums to -6 dB',
+            'set Vocals volume to -3 dB & Drums to -6 dB',
+            'set Vocals volume to -3 dB (Drums to -6 dB)',
+            'set the volume to -3 dB on Vocals, -6 dB on Drums',
+        ])('grounds the correct compiled decibel pair in "%s"', (prompt) => {
+            const result = bridgeCompiledGainList(
+                prompt,
+                [vocals, drums],
+                projectContext,
+                compiledDecibels({ [vocals.id]: -3, [drums.id]: -6 })
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toHaveLength(2);
+        });
+
+        it('grounds the correct compiled decibel triple in one sentence', () => {
+            const result = bridgeCompiledGainList(
+                'set the volume to -3 dB on Vocals and -6 dB on Drums and -9 dB on Bass',
+                [vocals, drums, bass],
+                projectContext,
+                compiledDecibels({ [vocals.id]: -3, [drums.id]: -6, [bass.id]: -9 })
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toHaveLength(3);
+        });
+
+        it.each([
+            'pan Drums 30% left - Bass 40% right',
+            'pan Drums 30% left plus Bass 40% right',
+            'pan Drums 30% left & Bass 40% right',
+            'pan Drums 30% left (Bass 40% right)',
+        ])('grounds the correct compiled pan pair in "%s"', (prompt) => {
+            const result = bridgeCompiledPanList(
+                prompt,
+                [drums, bass],
+                compiledPans({ [drums.id]: -30, [bass.id]: 40 })
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toHaveLength(2);
         });
 
         it('keeps a pure decibel pair with unsplit joiner as it was', () => {
