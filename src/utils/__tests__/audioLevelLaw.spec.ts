@@ -312,6 +312,12 @@ describe('refusal reason keeps the value and the bound distinct', () => {
             reason: "A level just below this control's floor of -60.0 dB.",
         },
         {
+            name: 'a fader whose two-decimal text collides with the floor shows three decimals',
+            argument: { absoluteDb: -60.004 },
+            law: TRACK_FADER_LAW,
+            reason: "-60.004 dB is below this control's floor of -60.000 dB.",
+        },
+        {
             name: 'a fader whose one-decimal text collides with the floor shows two decimals',
             argument: { absoluteDb: -60.04 },
             law: TRACK_FADER_LAW,

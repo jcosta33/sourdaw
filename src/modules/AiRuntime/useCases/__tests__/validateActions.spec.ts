@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { CLIP_MAX_GAIN, FADER_MAX_GAIN, VCA_MAX_GAIN } from '#/utils/audioLevelLaw';
+
 import {
     RUNTIME_ACTION_OVERRIDE_PAYLOAD_KEYS,
     RUNTIME_ACTION_OVERRIDE_REQUIRED_PAYLOAD_KEYS,
@@ -425,6 +427,31 @@ describe('naming why a level request was refused', () => {
             label: 'a VCA gain in dB above its ceiling',
             action: { type: 'setVcaGain', payload: { vcaGroupId: 'vca-1', gainDb: 12 } },
             reason: "12.0 dB is above this control's ceiling of 6.0 dB.",
+        },
+        {
+            label: 'an out-of-range level beside another invalid field',
+            action: { type: 'setTrackGain', payload: { trackId: '', gainDb: 9.5 } },
+            reason: CEILING_6,
+        },
+        {
+            label: 'a linear clip gain above the clip ceiling',
+            action: { type: 'setClipGain', payload: { clipId: 'clip-1', gain: CLIP_MAX_GAIN + 0.01 } },
+            reason: "6.1 dB is above this control's ceiling of 6.0 dB.",
+        },
+        {
+            label: 'a linear VCA gain above its ceiling',
+            action: { type: 'setVcaGain', payload: { vcaGroupId: 'vca-1', gain: VCA_MAX_GAIN + 0.01 } },
+            reason: "6.1 dB is above this control's ceiling of 6.0 dB.",
+        },
+        {
+            label: 'a linear metronome volume above unity',
+            action: { type: 'setMetronomeVolume', payload: { volume: 1.1 } },
+            reason: "0.8 dB is above this control's ceiling of 0.0 dB.",
+        },
+        {
+            label: 'a linear track gain exactly at the fader maximum',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', gain: FADER_MAX_GAIN } },
+            reason: null,
         },
         {
             label: 'an in-range send level on a send from a track to itself',

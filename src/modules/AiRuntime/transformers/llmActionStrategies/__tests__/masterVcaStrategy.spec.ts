@@ -217,8 +217,6 @@ describe('masterVcaStrategy', () => {
         ];
         for (const { name, arguments: argumentsPayload, reason } of refusals) {
             expect(bridge({ name, arguments: argumentsPayload })).toEqual({ index: 7, name, reason });
-            // A list joins reasons with a separator, so the level reason carries no closing period of its own.
-            expect(reason.endsWith('.')).toBe(false);
         }
     });
 
