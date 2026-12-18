@@ -142,7 +142,7 @@ function withdrawsLoneHead(input: {
  * the earlier scopes would ground is then refused too, so no stated level is dropped beside another that
  * is only partly grounded. A scope a later clause opens still stands.
  */
-export function popScopeBeforeUnreadClause(
+export function withdrawScopesBeforeUnreadClause(
     scopes: ActionPromptScope[],
     input: {
         /** The action the scopes ground; only a fader level (`setTrackGain`) is read here. */

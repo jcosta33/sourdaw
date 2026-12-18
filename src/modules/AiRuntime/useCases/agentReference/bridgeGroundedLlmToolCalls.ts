@@ -167,7 +167,6 @@ import { namesLevelOutsideActionFader } from './groundingStrategies/namesLevelOu
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 import { omitsUnstatedNumber } from './groundingStrategies/omitsUnstatedNumber';
 import { parsePromptNumberValue } from './groundingStrategies/parsePromptNumberValue';
-import { popScopeBeforeUnreadClause } from './groundingStrategies/popScopeBeforeUnreadClause';
 import { groundPostScopeAdmission } from './groundingStrategies/postScopeAdmissionStrategy';
 import { groundPostTargetEvidenceAdmission } from './groundingStrategies/postTargetEvidenceAdmissionStrategy';
 import { groundPostTargetScopeAdmission } from './groundingStrategies/postTargetScopeAdmissionStrategy';
@@ -185,6 +184,7 @@ import { type PromptClauseSpan, splitAttachedSourceClauses } from './groundingSt
 import { stripPoliteGlueCommandCarrier } from './groundingStrategies/stripPoliteGlueCommandCarrier';
 import { validateStatedName } from './groundingStrategies/validateStatedName';
 import { validateTimeSignatureValue } from './groundingStrategies/validateTimeSignatureValue';
+import { withdrawScopesBeforeUnreadClause } from './groundingStrategies/withdrawScopesBeforeUnreadClause';
 import { withoutReferencedLevelPhrases } from './groundingStrategies/withoutReferencedLevelPhrases';
 import { resolveWorkflowShortcutScope } from './groundingStrategies/workflowShortcutScopeStrategy';
 import { hasCompiledSelectionNumericTrackConflict } from './hasCompiledSelectionNumericTrackConflict';
@@ -1695,7 +1695,7 @@ function applyCoordinatedLevelClause(
 ): boolean {
     const { coordinatedList, clauseIndex, decibelLevelForms } = input;
     if (coordinatedList.scope === null) {
-        popScopeBeforeUnreadClause(scopes, {
+        withdrawScopesBeforeUnreadClause(scopes, {
             actionName: input.actionName,
             clause: input.clause,
             continuesScope: input.continuesScope,
@@ -1829,7 +1829,7 @@ function resolveActionPromptScope({
                     })
                 ) {
                     // A conditional level ("only if it is loud") is left unread, so it withdraws a read head.
-                    popScopeBeforeUnreadClause(matchingScopes, {
+                    withdrawScopesBeforeUnreadClause(matchingScopes, {
                         actionName,
                         clause,
                         continuesScope,
@@ -1843,7 +1843,7 @@ function resolveActionPromptScope({
                     // The clause carries the level verb even though another fader owns its level,
                     // so the next clause may still continue that verb onto this action's fader. No call
                     // answers that level, so it still withdraws a read head.
-                    popScopeBeforeUnreadClause(matchingScopes, {
+                    withdrawScopesBeforeUnreadClause(matchingScopes, {
                         actionName,
                         clause,
                         continuesScope,
@@ -1857,7 +1857,7 @@ function resolveActionPromptScope({
                 }
                 if (!readsAsTrackLevelClause(actionName, clause, catalog, context)) {
                     // A level no call answers ("set Drums volume to 60% at bar 5") still withdraws a read head.
-                    popScopeBeforeUnreadClause(matchingScopes, {
+                    withdrawScopesBeforeUnreadClause(matchingScopes, {
                         actionName,
                         clause,
                         continuesScope,
@@ -1893,7 +1893,7 @@ function resolveActionPromptScope({
             } else {
                 // Another action's clause that names a track beside a percent figure ("set Bass to 50%") may
                 // state that track's level, which no call of this list answers.
-                popScopeBeforeUnreadClause(matchingScopes, {
+                withdrawScopesBeforeUnreadClause(matchingScopes, {
                     clause,
                     continuesScope,
                     actionName,
@@ -1934,7 +1934,7 @@ function resolveActionPromptScope({
             continue;
         }
         popQualifiedLevelScope(matchingScopes, { actionName, catalog, clause, context, continuesScope, ranges });
-        popScopeBeforeUnreadClause(matchingScopes, {
+        withdrawScopesBeforeUnreadClause(matchingScopes, {
             clause,
             continuesScope,
             actionName,

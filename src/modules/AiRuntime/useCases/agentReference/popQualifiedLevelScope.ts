@@ -2,10 +2,10 @@ import { type getExecutableAppActionGroundingCatalog } from '#/modules/Command/u
 
 import { type ProjectContext } from '../../models/ProjectContext';
 
-import { popScopeBeforeUnreadClause } from './groundingStrategies/popScopeBeforeUnreadClause';
 import { type ActionPromptScope, type PromptClause } from './groundingStrategies/promptScope';
 import { statesLevelQualifier } from './groundingStrategies/statesLevelQualifier';
 import { statesLevelRange } from './groundingStrategies/statesLevelRange';
+import { withdrawScopesBeforeUnreadClause } from './groundingStrategies/withdrawScopesBeforeUnreadClause';
 
 /**
  * Pops the last level scope off the caller's `scopes` list when the clause cut off right after it
@@ -34,7 +34,7 @@ export function popQualifiedLevelScope(
     const qualified = scopes.pop();
     if (qualified !== undefined) {
         // The qualified level is left unread, so a read head beside it no longer stands alone.
-        popScopeBeforeUnreadClause(scopes, {
+        withdrawScopesBeforeUnreadClause(scopes, {
             actionName,
             clause: qualified,
             continuesScope: true,
