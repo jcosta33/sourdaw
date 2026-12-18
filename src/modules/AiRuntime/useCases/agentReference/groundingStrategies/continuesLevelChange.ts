@@ -1,4 +1,5 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
+import { LEVEL_CONTROL_WORDS } from '../protectionObjectForms';
 
 import { LEVEL_DIRECTION_WORDS, LOUDER_SCOPE_PHRASES, QUIETER_SCOPE_PHRASES } from './classifyPromptDecibelFigures';
 import { escapeRegExp } from './escapeRegExp';
@@ -57,7 +58,33 @@ function readHeadClause(scope: ActionPromptScope): { masked: string; text: strin
 
 const WORD_START = String.raw`(?<![\p{L}\p{N}])`;
 const WORD_END = String.raw`(?![\p{L}\p{N}])`;
-const FIGURE_AFTER_TO_OR_AT = new RegExp(String.raw`${WORD_START}(?:to|at)\s*$`, 'iu');
+const LEVEL_NOUN_BEFORE_TO_OR_AT = new RegExp(
+    String.raw`${WORD_START}(?:${LEVEL_CONTROL_WORDS.map(escapeRegExp).join('|')})\s+(?:to|at)\s*$`,
+    'iu'
+);
+const TRACK_RUN_BEFORE_TO_OR_AT = new RegExp(
+    String.raw`(${PROJECT_REFERENCE_MASK_GLYPH}+)\s+${WORD_START}(?:to|at)\s*$`,
+    'iu'
+);
+
+/**
+ * Whether the figure follows "to" or "at" that directly follows a level noun ("volume to 75%") or a
+ * track named whole ("Vocals to 75%"). A word such as "increase", "ceiling", "close" or a figure
+ * before "to" or "at" makes the figure something other than a track's level.
+ */
+function followsLevelNounOrTrackBeforeToOrAt(
+    masked: string,
+    figureIndex: number,
+    spans: readonly { start: number; end: number }[]
+): boolean {
+    const before = masked.slice(0, figureIndex);
+    if (LEVEL_NOUN_BEFORE_TO_OR_AT.test(before)) {
+        return true;
+    }
+    const run = TRACK_RUN_BEFORE_TO_OR_AT.exec(before);
+    const [, reference] = run ?? [];
+    return run !== null && reference !== undefined && isWholeTrack(spans, run.index, run.index + reference.length);
+}
 
 /**
  * Every word and phrase that makes a head's figure a distance, a direction or an effect's level rather
@@ -92,11 +119,12 @@ function statesAbsolutePercentLevel(scope: ActionPromptScope, percent: string, c
     if (figures.length !== 1 || figure === undefined) {
         return false;
     }
-    // Only "to" or "at" states a level outright: a figure after anything else may be an amount to move by.
-    if (!FIGURE_AFTER_TO_OR_AT.test(head.masked.slice(0, figure.index))) {
+    const spans = getNamedReferenceSpans(head.text, context.tracks);
+    // Only "to" or "at" after a level noun or a track states a level outright: a figure after anything
+    // else may be an amount to move by.
+    if (!followsLevelNounOrTrackBeforeToOrAt(head.masked, figure.index, spans)) {
         return false;
     }
-    const spans = getNamedReferenceSpans(head.text, context.tracks);
     const figureFirst = new RegExp(
         String.raw`${percent}\s+on\s+(?:(?:the|a|an)\s+)?(${PROJECT_REFERENCE_MASK_GLYPH}+)\s*$`,
         'iu'

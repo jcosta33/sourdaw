@@ -887,6 +887,34 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
             });
 
+            // Only a level noun or a track directly before "to" or "at" makes the figure a level: any other word
+            // ("increase", "ceiling", "close", "next") or a figure there may state an amount, a limit or a place.
+            it.each([
+                'set Vocals volume increase to 75%, Drums to 60%',
+                'set Vocals volume reduction to 75%, Drums to 60%',
+                'set Vocals volume threshold to 75%, Drums to 60%',
+                'set the volume increase to 75% on Vocals, 60% on Drums',
+                'set the volume ceiling to 75% on Vocals, 60% on Drums',
+                'set Vocals volume close to 75%, Drums to 60%',
+                'set the volume next to 75% on Vocals, 60% on Drums',
+                'set Vocals volume to 5 at 75%, Drums to 60%',
+            ])('refuses a continuation after the head "%s"', (prompt) => {
+                const faderProject: ProjectContext = {
+                    ...projectContext,
+                    tracks: projectContext.tracks.map((track) =>
+                        track.id === vocals.id || track.id === drums.id ? { ...track, gain: 0.5 } : track
+                    ),
+                };
+                const result = bridge(
+                    [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
+                    prompt,
+                    faderProject
+                );
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+            });
+
             // A head whose "on" names a group levels no track, so "60% on Drums" continues nothing.
             it('refuses a Drums level after the head "set the volume to 75% on Strings" that names a group', () => {
                 const result = bridge(
