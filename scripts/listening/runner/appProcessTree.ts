@@ -1,4 +1,5 @@
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
+import { promisify } from 'node:util';
 
 import { describeError, HarnessError } from './harnessError';
 import { descendsFrom, underTest } from './hostInterlock';
@@ -6,6 +7,7 @@ import { descendsFrom, underTest } from './hostInterlock';
 /** How long a stop waits for every member of the app's tree to exit before it gives up. */
 export const TREE_STOP_TIMEOUT_MS = 3000;
 const POLL_MS = 25;
+const execFileAsync = promisify(execFile);
 
 export type ProcessRow = { pid: number; ppid: number; pgid: number; zombie: boolean };
 
@@ -187,29 +189,60 @@ export function findSpawnedChild(marker: string, parent: number = process.pid): 
     return Number.isInteger(pid) && pid > 0 ? pid : null;
 }
 
+/** `findSpawnedChild` without blocking the event loop; any pgrep failure reads as not found. */
+export async function findSpawnedChildAsync(marker: string, parent: number = process.pid): Promise<number | null> {
+    try {
+        const { stdout } = await execFileAsync('pgrep', ['-P', String(parent), '-f', escapeRegExp(marker)], {
+            encoding: 'utf8',
+            timeout: 2000,
+        });
+        const pid = Number.parseInt(stdout.trim().split('\n')[0] ?? '', 10);
+        return Number.isInteger(pid) && pid > 0 ? pid : null;
+    } catch {
+        // pgrep exits 1 when nothing matches.
+        return null;
+    }
+}
+
 export const SPAWN_POLL_MS = 100;
 
 /**
- * Polls for the spawned child while a launch is pending and reports its pid once. Returns
- * the function that stops polling. A stop before the first poll finds it leaves the pid
- * unknown, which `stopLaunchedApp` treats as unconfirmed.
+ * Polls for the spawned child while a launch is pending and reports its pid once. The find
+ * is asynchronous and never overlaps the previous one: a blocking pgrep stalled the runner's
+ * event loop during Playwright's launch handshake. A find that settles after the stop is
+ * dropped; `launchApp` takes one last synchronous look when the launch fails. Returns the
+ * function that stops polling. A stop before any find leaves the pid unknown, which
+ * `stopLaunchedApp` treats as unconfirmed.
  */
 export function watchForSpawn(
     marker: string,
     onFound: (pid: number) => void,
-    find: (marker: string) => number | null = findSpawnedChild,
+    find: (marker: string) => Promise<number | null> = findSpawnedChildAsync,
     intervalMs: number = SPAWN_POLL_MS
 ): () => void {
-    const timer = setInterval(() => {
-        const pid = find(marker);
-        if (pid !== null) {
-            clearInterval(timer);
-            onFound(pid);
-        }
-    }, intervalMs);
-    return () => {
+    const state = { finding: false, done: false };
+    const finish = (): void => {
+        state.done = true;
         clearInterval(timer);
     };
+    const settle = (pid: number | null): void => {
+        state.finding = false;
+        if (state.done || pid === null) {
+            return;
+        }
+        finish();
+        onFound(pid);
+    };
+    const timer = setInterval(() => {
+        if (state.done || state.finding) {
+            return;
+        }
+        state.finding = true;
+        find(marker).then(settle, () => {
+            settle(null);
+        });
+    }, intervalMs);
+    return finish;
 }
 
 /**
