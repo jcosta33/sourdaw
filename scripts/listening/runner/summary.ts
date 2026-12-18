@@ -1,6 +1,7 @@
 import { applicableResults, statusLabel } from '../checkExpectations';
 import { informationalLines } from '../renderReport';
 
+import { RESTORE_COMMAND } from './pendingRestore';
 import { describeTreeStop } from './watchdogTrip';
 
 import type { LocationSummary } from './registryVerification';
@@ -88,6 +89,14 @@ function recoveredLines(record: RunRecord): string[] {
     ];
 }
 
+/** Why the output is held: a start that recovery or preparation refused, or an app tree not confirmed gone. */
+function heldCause(record: RunRecord): string {
+    if (record.refusedAtStart) {
+        return 'because recovery or preparation refused the start (no app was launched)';
+    }
+    return "because the app's processes were not confirmed gone";
+}
+
 function deviceLines(record: RunRecord): string[] {
     const describe = (label: string, devices: RunRecord['devices']['before']) =>
         `- ${label}: ${devices === null ? 'not read' : `output "${devices.output}", input "${devices.input}"`}`;
@@ -97,7 +106,7 @@ function deviceLines(record: RunRecord): string[] {
         describe('During', record.devices.during),
         describe('After', record.devices.after),
         record.outputHeld
-            ? `- Restore: HELD on BlackHole, because the app's processes were not confirmed gone (${describeRestore(record.deviceRestore)}); reset the output by hand`
+            ? `- Restore: HELD on BlackHole, ${heldCause(record)} (${describeRestore(record.deviceRestore)}); run \`${RESTORE_COMMAND}\` once it is safe, or reset the output by hand`
             : `- Restore: ${describeRestore(record.deviceRestore)}`,
         `- App processes: ${record.appTree === null ? 'no stop recorded' : describeTreeStop(record.appTree)}`,
     ];

@@ -6,6 +6,7 @@ import { createLiveWiring } from '../listening/runner/liveSessionWiring.ts';
 import { runListenRun } from '../listening/runner/runListenRun.ts';
 import { createRunRecord } from '../listening/runner/runRecord.ts';
 import { describeProblems, finalExitCode, outcomeOf, runScenarioFile } from '../listening/runner/runScenario.ts';
+import { renderSummary } from '../listening/runner/summary.ts';
 
 // The scenario runner is the real seam of the batch; its defining module is mocked so the batch
 // loop runs without a launch, a lock or a device.
@@ -151,6 +152,91 @@ describe('a run whose hold failed or whose output is held (#8651)', () => {
         });
         expect(outcomeOf(failedHold, null)).toMatchObject({ runDir: null, exitCode: 2, outputHeld: true });
         expect(outcomeOf(clean, '/runs/clean')).toMatchObject({ exitCode: 0, failure: null, outputHeld: false });
+    });
+});
+
+describe('the summary names why the output is held and how to restore it (#8651)', () => {
+    const unconfirmed = { root: 4242, members: [4242], survivors: [4243], confirmed: false, error: null };
+    const held = { ok: true, readBack: 'BlackHole 2ch', error: null };
+
+    it('says the start was refused, no app was launched, and names the restore command', () => {
+        const record = newRecord();
+        record.outputHeld = true;
+        record.refusedAtStart = true;
+        record.deviceRestore = held;
+
+        const line = renderSummary(record)
+            .split('\n')
+            .find((text) => text.startsWith('- Restore:'));
+
+        expect(line).toContain('because recovery or preparation refused the start');
+        expect(line).toContain('no app was launched');
+        expect(line).toContain('pnpm listen:restore');
+        expect(line).not.toContain("app's processes were not confirmed gone");
+    });
+
+    it('says the app processes were not confirmed gone, and names the restore command', () => {
+        const record = newRecord();
+        record.outputHeld = true;
+        record.appTree = unconfirmed;
+        record.deviceRestore = held;
+
+        const line = renderSummary(record)
+            .split('\n')
+            .find((text) => text.startsWith('- Restore:'));
+
+        expect(line).toContain("because the app's processes were not confirmed gone");
+        expect(line).toContain('pnpm listen:restore');
+        expect(line).not.toContain('refused the start');
+    });
+});
+
+describe('a watchdog restore that a later settle overturns (#8651)', () => {
+    const unconfirmed = { root: 4242, members: [4242], survivors: [4243], confirmed: false, error: null };
+
+    it('reports the held output, not the watchdog claim that the output was restored', () => {
+        const record = newRecord();
+        record.watchdog = {
+            trippedAt: '2026-01-01T00:00:00.000Z',
+            observedOutput: 'Mac mini Speakers',
+            expectedOutput: 'BlackHole 2ch',
+            tree: { root: 4242, members: [4242], survivors: [], confirmed: true, error: null },
+            outputHeld: false,
+            restore: { ok: true, readBack: 'Built-in Speakers', error: null },
+            inputReadBack: 'Built-in Microphone',
+            inputError: null,
+            message:
+                'The default output changed to "Mac mini Speakers" during the run; the app tree was killed, then the output was restored to "Built-in Speakers" (read back ok).',
+        };
+        record.appTree = unconfirmed;
+        record.outputHeld = true;
+        record.deviceRestore = { ok: true, readBack: 'BlackHole 2ch', error: null };
+
+        const message = describeProblems(record) ?? '';
+
+        expect(finalExitCode(record)).toBe(2);
+        expect(message).toContain('the default output was left on BlackHole 2ch');
+        expect(message).toContain('pnpm listen:restore');
+        expect(message).toContain('Mac mini Speakers');
+        expect(message).not.toContain('restored');
+    });
+
+    it('keeps the watchdog message when the watchdog itself held the output', () => {
+        const record = newRecord();
+        record.watchdog = {
+            trippedAt: '2026-01-01T00:00:00.000Z',
+            observedOutput: 'Mac mini Speakers',
+            expectedOutput: 'BlackHole 2ch',
+            tree: unconfirmed,
+            outputHeld: true,
+            restore: { ok: true, readBack: 'BlackHole 2ch', error: null },
+            inputReadBack: null,
+            inputError: null,
+            message: 'tripped and held',
+        };
+        record.outputHeld = true;
+
+        expect(describeProblems(record)).toBe('tripped and held');
     });
 });
 

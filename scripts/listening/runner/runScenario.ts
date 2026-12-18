@@ -297,9 +297,20 @@ function treeMayBeAlive(record: RunRecord): boolean {
 }
 
 export function describeProblems(record: RunRecord): string | null {
-    if (record.watchdog !== null) {
-        return record.watchdog.message;
+    const trip = record.watchdog;
+    if (trip === null) {
+        return describeOtherProblems(record);
     }
+    if (!record.outputHeld || trip.outputHeld) {
+        return trip.message;
+    }
+    // The trip handler restored the output, but the later settle could not confirm the app gone and
+    // held it: the held state is the truth, so the watchdog's "restored" claim must not be the text.
+    const held = describeOtherProblems(record) ?? `the default output was left on ${BLACKHOLE_DEVICE}`;
+    return `${held} The output watchdog also tripped on "${trip.observedOutput}"; its restore no longer stands.`;
+}
+
+function describeOtherProblems(record: RunRecord): string | null {
     if (record.refusedAtStart && record.failure !== null) {
         // No app was launched; the refusal already says what was left behind and what to do.
         return record.failure;
