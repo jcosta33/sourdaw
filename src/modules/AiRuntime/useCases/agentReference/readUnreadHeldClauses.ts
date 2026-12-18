@@ -1,5 +1,6 @@
 import { SEMANTIC_COMMAND_LIST_ROLE_FAMILIES } from '../../models/SemanticCommandList';
 
+import { escapeRegExp } from './groundingStrategies/escapeRegExp';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import { PHRASED_ROLES } from './phrasedRoles';
 import { protectionObjectForms } from './protectionObjectForms';
@@ -106,7 +107,7 @@ const ACTION_VERB = new RegExp(
 );
 
 function escapeForPattern(text: string): string {
-    return text.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`).replaceAll(/\s+/gu, String.raw`\s+`);
+    return escapeRegExp(text).replaceAll(/\s+/gu, String.raw`\s+`);
 }
 
 /**
