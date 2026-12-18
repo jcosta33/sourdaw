@@ -11,7 +11,7 @@ import { installFilePickerCapture } from './exportFilePickerCapture';
 
 // #5960: a PR browser shard should not pay for a 301 s project render, however fast it is.
 // exportAudioEvidence.spec.ts proves the same quality bounds on a 30 s loop region there; this file
-// keeps the full-length proof, and the real-time-factor floor below, on the nightly and local runs,
+// keeps the full-length proof, and the real-time-factor record below, on the nightly and local runs,
 // which never set CI together with E2E_SPECS.
 test.skip(
     isBuiltE2eShardRun(process.env),
@@ -19,9 +19,6 @@ test.skip(
 );
 
 const EXPORT_COMPLETION_TIMEOUT_MS = 900_000;
-
-/** An export that renders slower than the music plays makes a whole-project bounce slower than listening to it. */
-const MIN_EXPORT_REAL_TIME_FACTOR = 1;
 
 test('exports the complete Nebula Drift mix as a stereo WAV', async ({ page }, testInfo) => {
     test.setTimeout(EXPORT_COMPLETION_TIMEOUT_MS + 60_000);
@@ -97,18 +94,14 @@ test('exports the complete Nebula Drift mix as a stereo WAV', async ({ page }, t
         findings.expectClean();
 
         // Rendered seconds of audio per wall second, from the click that starts the export to the
-        // completion this test waits on. The numbers are recorded before the floor is asserted so a
-        // slow run still reports how slow.
+        // completion this test waits on. Recorded only: no floor is asserted until #8680 sets one
+        // from factors observed on the nightly runner.
         const realTimeFactor = wav.durationSeconds / exportWallSeconds;
         testInfo.annotations.push(
             { type: 'export-wall-seconds', description: exportWallSeconds.toFixed(1) },
             { type: 'export-rendered-seconds', description: wav.durationSeconds.toFixed(1) },
             { type: 'export-real-time-factor', description: realTimeFactor.toFixed(2) }
         );
-        expect(
-            realTimeFactor,
-            `the whole-project export rendered ${wav.durationSeconds.toFixed(1)} s of audio in ${exportWallSeconds.toFixed(1)} s of wall time (${realTimeFactor.toFixed(2)}x real time); it must be at least ${MIN_EXPORT_REAL_TIME_FACTOR}x`
-        ).toBeGreaterThanOrEqual(MIN_EXPORT_REAL_TIME_FACTOR);
     } finally {
         if (!page.isClosed()) {
             await page.close();
