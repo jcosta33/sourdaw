@@ -591,11 +591,12 @@ function nextContinuation(continuations: readonly RegExp[], end: number, masked:
 
 /**
  * A member's object as members are compared: its name as tracks are matched, with the "that" a "so that"
- * opening leaves on the first part's object read off as well (#8619), so "so that the drums mustn't ..."
- * and its restatement on "the drums" name one object.
+ * opening leaves on the first part's object read off that normalized name (#8619), for every member alike,
+ * so "so that the drums mustn't ..." and its restatement on "the drums" name one object.
  */
 function memberObjectKey(object: string): string {
-    return normalizeObjectName(object.replace(LEADING_THAT, ''));
+    // The second pass drops the determiner the "that" stood before ("that the drums").
+    return normalizeObjectName(normalizeObjectName(object).replace(LEADING_THAT, ''));
 }
 
 /**

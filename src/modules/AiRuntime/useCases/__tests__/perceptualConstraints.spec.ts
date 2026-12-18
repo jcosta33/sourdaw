@@ -5342,6 +5342,9 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ["so that the drums mustn't get punchier and the drums mustn't get punchier", [], []],
         ["so that the drums doesn't get harsher, and the drums don't get harsher", [], []],
         ["so that the drums won't get punchier and the drums won't get punchier", [], []],
+        ["so that that pad doesn't get punchier and the that pad doesn't get punchier", [], []],
+        ["the that pad mustn't get punchier and that pad mustn't get punchier", [], []],
+        ["so the that pad doesn't get punchier and that pad doesn't get punchier", [], []],
         // main reads nothing here too; a bare "or" before a causing verb opens no continuation
         ["the vocal mustn't suffer or make the drums louder", [], []],
         // a negation through "bother" permits the keep, as "don't bother keeping" does
