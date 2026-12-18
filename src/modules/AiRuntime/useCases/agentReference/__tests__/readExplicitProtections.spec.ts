@@ -2382,6 +2382,40 @@ describe('readExplicitProtections', () => {
                 expect(read.unresolved).toEqual([]);
             });
 
+            // A carve-out member is exempted, not protected, so it exempts nothing, and a prohibition with no closer
+            // exempts only through its last member read: both leave the next stay slot's skipped stretch unread.
+            it.each([
+                ['leave Drums alone except Guitar, Keys then Bass stay locked', [drums.id, bass.id]],
+                ['keep Drums locked except Guitar, Keys then Bass stay locked', [drums.id, bass.id]],
+                ['keep Drums alone except Guitar, Vocals then Bass stays locked', [drums.id, bass.id]],
+                ['keep Drums alone but not Guitar, Keys then Bass stay locked', [drums.id, bass.id]],
+                ["don't touch Drums except Guitar, Keys then Bass stay locked", [drums.id, bass.id]],
+                ['without touching Drums except Guitar, Keys then Bass stay locked', [drums.id, bass.id]],
+                ['leave Drums alone except Guitar, Strings then Guitar stay locked', [drums.id, guitar.id]],
+            ])('refuses "%s", whose skipped stretch follows a carve-out or an unclosed prohibition', (prompt, ids) => {
+                const read = readExplicitProtections(prompt, context);
+
+                expect(read.unreadHeldClauses).toEqual([expect.stringMatching(/stays? locked$/)]);
+                expect(read.protectedTrackIds.toSorted()).toEqual(ids.toSorted());
+                expect(read.unresolved).toEqual([]);
+            });
+
+            it('protects Drums, Keys and Bass in "don\'t touch Drums, Keys then Bass stay locked"', () => {
+                const read = readExplicitProtections("don't touch Drums, Keys then Bass stay locked", context);
+
+                expect(read.protectedTrackIds.toSorted()).toEqual([bass.id, drums.id, keys.id].toSorted());
+                expect(read.unreadHeldClauses).toEqual([]);
+                expect(read.unresolved).toEqual([]);
+            });
+
+            it('refuses "lower Vocals except Drums, Keys then Bass stay locked" beside the tracks it protects', () => {
+                const read = readExplicitProtections('lower Vocals except Drums, Keys then Bass stay locked', context);
+
+                expect(read.unreadHeldClauses).toEqual(['stay locked']);
+                expect(read.protectedTrackIds.toSorted()).toEqual([bass.id, drums.id, keys.id].toSorted());
+                expect(read.unresolved).toEqual([]);
+            });
+
             it('protects Keys and Bass in "don\'t touch Keys then Bass stays locked"', () => {
                 const read = readExplicitProtections("don't touch Keys then Bass stays locked", context);
 
