@@ -56,7 +56,8 @@ export function readPercentListMember(
         return { figureFirst: true, percent: readStatedPercent(clause), trackId: figureFirstTrackId };
     }
     const nameFirstTrackId = readNamedTrackId(clause, NAME_FIRST_MEMBER, context);
-    return nameFirstTrackId === null
-        ? null
-        : { figureFirst: false, percent: readStatedPercent(clause), trackId: nameFirstTrackId };
+    if (nameFirstTrackId === null) {
+        return null;
+    }
+    return { figureFirst: false, percent: readStatedPercent(clause), trackId: nameFirstTrackId };
 }

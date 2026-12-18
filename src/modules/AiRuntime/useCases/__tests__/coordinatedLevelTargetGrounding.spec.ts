@@ -2569,12 +2569,14 @@ describe('a pure percent list states one figure per track', () => {
         { joiner: ' and then ', prompt: 'set the volume to 75% on Vocals, 60% on Drums and then 50% on Bass' },
     ])('a three member list joined by "$joiner"', ({ prompt }) => {
         const tracks = [vocals, drums, bass];
+        const threeGainCalls = (vocalsGain: number, drumsGain: number, bassGain: number) => [
+            gainCall(vocals.id, { gain: vocalsGain }),
+            gainCall(drums.id, { gain: drumsGain }),
+            gainCall(bass.id, { gain: bassGain }),
+        ];
 
         it('grounds each track at its own figure on the direct route', () => {
-            const result = bridge(
-                [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 }), gainCall(bass.id, { gain: 0.5 })],
-                prompt
-            );
+            const result = bridge(threeGainCalls(0.75, 0.6, 0.5), prompt);
 
             expect(result.rejections).toEqual([]);
             expect(result.actions).toEqual([
@@ -2585,20 +2587,14 @@ describe('a pure percent list states one figure per track', () => {
         });
 
         it('refuses every call when the first two figures are swapped', () => {
-            const result = bridge(
-                [gainCall(vocals.id, { gain: 0.6 }), gainCall(drums.id, { gain: 0.75 }), gainCall(bass.id, { gain: 0.5 })],
-                prompt
-            );
+            const result = bridge(threeGainCalls(0.6, 0.75, 0.5), prompt);
 
             expect(result.actions).toEqual([]);
             expect(result.rejections.map((rejection) => rejection.index)).toEqual([0, 1, 2]);
         });
 
         it('refuses every call when the head figure is repeated for Drums', () => {
-            const result = bridge(
-                [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.75 }), gainCall(bass.id, { gain: 0.5 })],
-                prompt
-            );
+            const result = bridge(threeGainCalls(0.75, 0.75, 0.5), prompt);
 
             expect(result.actions).toEqual([]);
             expect(result.rejections.map((rejection) => rejection.index)).toEqual([0, 1, 2]);

@@ -27,9 +27,10 @@ function readHead(clause: PromptClause, context: ProjectContext): { percent: num
         return null;
     }
     // The master's level is its own fader, never a track a percent list counts.
-    return context.tracks.find((track) => track.id === trackId)?.kind === 'master'
-        ? null
-        : { percent: Number.parseFloat(figure), trackId };
+    if (context.tracks.find((track) => track.id === trackId)?.kind === 'master') {
+        return null;
+    }
+    return { percent: Number.parseFloat(figure), trackId };
 }
 
 /**
