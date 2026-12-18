@@ -2,6 +2,7 @@ import { type ProjectContext } from '../../../models/ProjectContext';
 
 import { getNamedReferenceSpans } from './getNamedReferenceSpans';
 import { isLevelContinuationClause } from './isLevelContinuationClause';
+import { ABSOLUTE_LEVEL_HEAD_NOUNS, ABSOLUTE_LEVEL_HEAD_VERBS } from './levelClauseWords';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { type ActionPromptScope, type PromptClause } from './promptScope';
 
@@ -39,24 +40,47 @@ function isPercentLevelContinuationClause(
     const continuedSpan = getNamedReferenceSpans(clause.text, context.tracks).find(
         (span) => span.start === start && span.end === end
     );
-    return continuedSpan !== undefined && statesAbsolutePercentLevel(previousScope, percent, article);
+    return continuedSpan !== undefined && statesAbsolutePercentLevel(previousScope, percent, context);
+}
+
+/** The head clause of a scope: its text before the first continuation clause, less the separator before it. */
+function readHeadClause(scope: ActionPromptScope): { masked: string; text: string } {
+    const headEnd = scope.continuationStarts?.[0] ?? scope.masked.length;
+    const trailingSeparator = /[\s,;]*(?:and\s*)?$/iu;
+    return {
+        masked: scope.masked.slice(0, headEnd).replace(trailingSeparator, ''),
+        text: scope.text.slice(0, headEnd).replace(trailingSeparator, ''),
+    };
 }
 
 /**
- * Whether the scope's last percent figure is a level to land on: bound by "to" or "at", or the figure of a
- * figure-first "N% on <track>" clause. A figure a relative head moves by ("lower Vocals by 5%") is no level
- * another track can share.
+ * Whether the scope's head clause sets a level outright, in one of two closed shapes, and nothing else:
+ * figure-first "set the volume to 75% on Vocals" or track-first "set Vocals volume to 75%". Any other
+ * word ("by", "up to", "down", "more") makes the figure no level another track can share, so a head such
+ * as "lower the volume by 5% on Vocals" is refused. The head's reference must be a track's whole name.
  */
-function statesAbsolutePercentLevel(scope: ActionPromptScope, percent: string, article: string): boolean {
-    const figures = [...scope.masked.matchAll(new RegExp(percent, 'giu'))];
-    const last = figures.at(-1);
-    if (last === undefined) {
+function statesAbsolutePercentLevel(scope: ActionPromptScope, percent: string, context: ProjectContext): boolean {
+    const head = readHeadClause(scope);
+    const verb = `(?:${ABSOLUTE_LEVEL_HEAD_VERBS.join('|')})`;
+    const noun = `(?:${ABSOLUTE_LEVEL_HEAD_NOUNS.join('|')})`;
+    const article = String.raw`(?:the\s+)?`;
+    const reference = `(${PROJECT_REFERENCE_MASK_GLYPH}+)`;
+    const figureFirst = new RegExp(
+        String.raw`^(\s*${verb}\s+${article}${noun}\s+(?:to|at)\s+${percent}\s+on\s+${article})${reference}\s*$`,
+        'iu'
+    ).exec(head.masked);
+    const trackFirst = new RegExp(
+        String.raw`^(\s*${verb}\s+${article})${reference}(?:\s+${noun})?\s+(?:to|at)\s+${percent}\s*$`,
+        'iu'
+    ).exec(head.masked);
+    const shape = figureFirst ?? trackFirst;
+    const [, lead, headReference] = shape ?? [];
+    if (shape === null || lead === undefined || headReference === undefined) {
         return false;
     }
-    const before = scope.masked.slice(0, last.index);
-    const after = scope.masked.slice(last.index + last[0].length);
-    const figureFirstTail = new RegExp(String.raw`^\s+on\s+${article}${PROJECT_REFERENCE_MASK_GLYPH}+[\s,]*$`, 'iu');
-    return /\b(?:to|at)\s*$/iu.test(before) || figureFirstTail.test(after);
+    const start = shape.index + lead.length;
+    const end = start + headReference.length;
+    return getNamedReferenceSpans(head.text, context.tracks).some((span) => span.start === start && span.end === end);
 }
 
 /**

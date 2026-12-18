@@ -694,6 +694,74 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             });
         });
 
+        describe('a percent continuation after a head that is not a closed absolute level', () => {
+            const quietVocals = createTrack({ id: vocals.id, name: 'Vocals' });
+            const quietDrums = createTrack({ id: drums.id, name: 'Drums' });
+            const quietProject: ProjectContext = {
+                ...projectContext,
+                tracks: [
+                    { ...quietDrums, gain: 0.4 },
+                    bass,
+                    bassDi,
+                    keys,
+                    { ...quietVocals, gain: 0.4 },
+                    drumBus,
+                    master,
+                ],
+            };
+
+            it.each([
+                ['lower the volume by 5% on Vocals and 60% on Drums', 0.05, 0.6],
+                ['drop the volume 5% on Vocals, 20% on Drums', 0.05, 0.2],
+                ['reduce Vocals by up to 5%, Drums to 60%', 0.05, 0.6],
+            ])('grounds no Drums level for "%s"', (prompt, headFigure, drumsFigure) => {
+                const result = bridge(
+                    [gainCall(vocals.id, { gain: headFigure }), gainCall(drums.id, { gain: drumsFigure })],
+                    prompt
+                );
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+            });
+
+            it('grounds no Drums level for a raised figure-first head on faders at 0.4', () => {
+                const result = bridge(
+                    [gainCall(vocals.id, { gain: 0.05 }), gainCall(drums.id, { gain: 0.6 })],
+                    'turn the volume up 5% on Vocals, 60% on Drums',
+                    quietProject
+                );
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+            });
+        });
+
+        describe('a percent level list that names one track twice beside a decibel clause', () => {
+            it('grounds neither Vocals call of "set Vocals to 75%, Drums to -3 dB, Vocals to 60%"', () => {
+                const result = bridge(
+                    [
+                        gainCall(vocals.id, { gain: 0.75 }),
+                        gainCall(drums.id, { gainDb: -3 }),
+                        gainCall(vocals.id, { gain: 0.6 }),
+                    ],
+                    'set Vocals to 75%, Drums to -3 dB, Vocals to 60%'
+                );
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([ungrounded(0), ungrounded(1), ungrounded(2)]);
+            });
+
+            it.each([0.75, 0.6])('grounds no lone Vocals call at %s for the same prompt', (gain) => {
+                const result = bridge(
+                    [gainCall(vocals.id, { gain })],
+                    'set Vocals to 75%, Drums to -3 dB, Vocals to 60%'
+                );
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([ungrounded(0)]);
+            });
+        });
+
         // The figure-first decibel head "-6 dB on Vocals" is not yet a level clause (#7462), so this
         // list grounds nothing, in either pairing: no level is bound to the wrong track.
         it.each([

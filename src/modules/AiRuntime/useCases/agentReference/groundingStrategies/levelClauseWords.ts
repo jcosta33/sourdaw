@@ -4,6 +4,12 @@
  */
 export const LEVEL_CARRIER_VERBS: readonly string[] = ['make'];
 
+/** The verbs that open a clause setting a level outright: "set Vocals volume to 75%". */
+export const ABSOLUTE_LEVEL_HEAD_VERBS: readonly string[] = ['set', 'put', 'bring', 'make', 'turn'];
+
+/** The nouns that name a track's fader level in such a clause. */
+export const ABSOLUTE_LEVEL_HEAD_NOUNS: readonly string[] = ['volume', 'level', 'gain', 'fader'];
+
 /** The prepositions that join a level noun to the object it belongs to: "the volume on the Drums". */
 export const LEVEL_NOUN_PREPOSITIONS: ReadonlySet<string> = new Set(['of', 'on', 'for']);
 
