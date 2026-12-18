@@ -2338,6 +2338,54 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             expect(compiled.actions).toEqual([]);
         });
 
+        // The refusal of an unanswered percent level names the track the request states it for, whichever other
+        // reason a call might have been refused for.
+        it('names the track whose stated level no call sets', () => {
+            const unanswered =
+                'The request states a level for Bass that no setTrackGain call sets, so no level change is grounded. Set every level the request states.';
+            const result = bridge(
+                [
+                    gainCall(vocals.id, { gain: 0.75 }),
+                    gainCall(drums.id, { gain: 0.6 }),
+                    gainCall(keys.id, { gain: 0.3 }),
+                ],
+                'set the volume to 75% on Vocals, 60% on Drums, and then set the volume to 45% on Bass'
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([
+                { index: 0, name: 'setTrackGain', reason: unanswered },
+                { index: 1, name: 'setTrackGain', reason: unanswered },
+                { index: 2, name: 'setTrackGain', reason: unanswered },
+            ]);
+        });
+
+        // A level clause another fader owns (a send) is skipped, so the decibel continuation after it opens a
+        // scope of its own and does not merge into the Vocals scope: no track gets the other's value.
+        it('does not merge a decibel continuation into the scope before a skipped send level', () => {
+            const result = bridge(
+                [gainCall(vocals.id, { gainDb: -6 }), gainCall(drums.id, { gainDb: -2 })],
+                'set Vocals volume to -6 dB, set the Bass send volume to -3 dB, Drums to -2 dB'
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+        });
+
+        // A standalone courtesy clause keeps the decibel continuation open.
+        it('grounds both tracks of a decibel list across a courtesy clause', () => {
+            const result = bridge(
+                [gainCall(vocals.id, { gainDb: -6 }), gainCall(drums.id, { gainDb: -3 })],
+                'set Vocals volume to -6 dB, please, Drums to -3 dB'
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual([
+                gainAction(vocals.id, { gainDb: -6 }),
+                gainAction(drums.id, { gainDb: -3 }),
+            ]);
+        });
+
         // A skipped clause (a send or master level that opens no scope) between a figure-first percent head and
         // a decibel continuation does not let the continuation merge into that head either.
         it('refuses every pairing when a skipped master level separates the head from the continuation', () => {
