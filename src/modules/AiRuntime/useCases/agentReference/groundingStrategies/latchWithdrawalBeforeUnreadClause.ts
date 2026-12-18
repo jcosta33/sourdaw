@@ -7,8 +7,12 @@ import { getNamedReferenceSpans } from './getNamedReferenceSpans';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { type ActionPromptScope, type PromptClause } from './promptScope';
 
-/** Whether a clause stated a level no call answers; once set it stays set for the whole request. */
-export type WithdrawalLatch = { withdrawn: boolean };
+/**
+ * Whether a clause stated a level no call answers; once set it stays set for the whole request. It also
+ * remembers the pan clause the walk last read: the count of this action's scopes when it was read, so a
+ * later clause that opens another of this action's scopes no longer continues that pan.
+ */
+export type WithdrawalLatch = { withdrawn: boolean; panScopeCount?: number };
 
 /** Whether the text states a figure: any Unicode number character. */
 function statesFigure(maskedText: string): boolean {
@@ -64,8 +68,9 @@ function withdrawsOnOtherAction(input: {
     tracks: readonly { id: string; name: string }[];
 }): boolean {
     // A pan states a percent that is a position in the stereo field, never a level, and its own call owns it.
+    // A clause only labelled a pan ("right now Bass to 60%") states no position and is read as any other.
     if (input.actionName === PAN_ACTION_NAME) {
-        return false;
+        return !PAN_POSITION.test(input.clause.masked) && namesTrackBesideFigure(input.clause, input.tracks);
     }
     return namesTrackBesideFigure(input.clause, input.tracks) || statesOwnerlessLevel(input.clause.masked);
 }
@@ -111,13 +116,16 @@ function namesTrackBesideFigure(clause: PromptClause, tracks: readonly { id: str
  */
 function withdrawsLoneHead(input: {
     clause: PromptClause;
+    /** Whether the clause right before this one was a pan clause, or continued one. */
+    continuesPan: boolean;
     otherActionName: string | undefined;
     tracks: readonly { id: string; name: string }[];
 }): boolean {
     if (input.otherActionName !== undefined) {
         return withdrawsOnOtherAction({ ...input, actionName: input.otherActionName });
     }
-    return !PAN_POSITION.test(input.clause.masked) && statesOwnerlessOrTrackFigure(input.clause, input.tracks);
+    const isPanPosition = input.continuesPan && PAN_POSITION.test(input.clause.masked);
+    return !isPanPosition && statesOwnerlessOrTrackFigure(input.clause, input.tracks);
 }
 
 /**
@@ -172,6 +180,11 @@ export function latchWithdrawalBeforeUnreadClause(
         otherActionName: string | undefined;
     }
 ): void {
+    // A clause with no action of its own continues a pan only while the clause before it was one.
+    const continuesPan = input.otherActionName === undefined && input.latch.panScopeCount === scopes.length;
+    if (input.otherActionName !== undefined) {
+        input.latch.panScopeCount = input.otherActionName === PAN_ACTION_NAME ? scopes.length : undefined;
+    }
     const readScopes = scopes.filter(statesNonDecibelFigure);
     if (input.actionName !== LEVEL_ACTION_NAME || readScopes.length === 0) {
         return;
@@ -183,7 +196,7 @@ export function latchWithdrawalBeforeUnreadClause(
         input.latch.withdrawn = true;
         return;
     }
-    if (!tookContinuation && withdrawsLoneHead({ ...input, tracks })) {
+    if (!tookContinuation && withdrawsLoneHead({ ...input, continuesPan, tracks })) {
         input.latch.withdrawn = true;
     }
 }
