@@ -64,7 +64,7 @@ function holdsProcessor(rack: AddressedRack | null, processorId: string): rack i
 }
 
 /** Whether the command replays recorded history (undo, redo, revert) rather than running a fresh request. */
-function replaysRecordedHistory(context: HandlerValidationContext | undefined): boolean {
+export function replaysRecordedHistory(context: HandlerValidationContext | undefined): boolean {
     return context?.replaysRecordedHistory === true || context?.recordedRedo !== undefined;
 }
 
@@ -81,6 +81,9 @@ function replaysRecordedHistory(context: HandlerValidationContext | undefined): 
  * resolves to none rather than to the store's device-less rack.
  *
  * `isNoop` reads this rule too, whatever the action, so a legacy undo is never consumed as already done.
+ * It reads no context, so it cannot decline a fresh device-less edit while several racks exist. That
+ * edit, when it changes nothing on its active rack, is declined by the handler's `execute` as no write
+ * (never for a replay), so it records no undo entry with no inverse.
  */
 export function resolveRecordedProcessorRack(payload: ProcessorAddress): AddressedRack | null {
     if (payload.deviceId !== undefined) {

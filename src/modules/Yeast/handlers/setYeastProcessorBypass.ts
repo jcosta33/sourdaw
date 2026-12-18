@@ -8,6 +8,7 @@ import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
 import {
     editsSameRack,
     findRackProcessor,
+    replaysRecordedHistory,
     resolveProcessorRack,
     resolveRecordedProcessorRack,
     withRackDevice,
@@ -63,6 +64,10 @@ export const handleSetYeastProcessorBypass = createHandler<'setYeastProcessorByp
         }
         if (processor.bypassed !== action.payload.expectedBypassed) {
             return { status: 'conflict' };
+        }
+        // A fresh edit naming no device that `isNoop` could not resolve (several racks) may still change nothing here.
+        if (!replaysRecordedHistory(context) && processor.bypassed === action.payload.bypassed) {
+            return { status: 'no-write' };
         }
         const grooveChanged = setYeastProcessorBypass(
             rack.deviceId,

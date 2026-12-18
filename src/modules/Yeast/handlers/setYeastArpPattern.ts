@@ -10,6 +10,7 @@ import {
     editsSameRack,
     findRackProcessor,
     isSameSnapshot,
+    replaysRecordedHistory,
     resolveProcessorRack,
     resolveRecordedProcessorRack,
     withRackDevice,
@@ -69,6 +70,13 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
         const { expectedSteps } = action.payload;
         if (expectedSteps !== undefined && !isSameSnapshot(decodeArpPatternParams(processor.params), expectedSteps)) {
             return { status: 'conflict' };
+        }
+        // A fresh edit naming no device that `isNoop` could not resolve (several racks) may still change nothing here.
+        if (
+            !replaysRecordedHistory(context) &&
+            isSameSnapshot(decodeArpPatternParams(processor.params), action.payload.steps)
+        ) {
+            return { status: 'no-write' };
         }
         // The use case writes the store before its first await, so the write
         // lands inside the dispatch's storage transaction; the awaited tail

@@ -776,27 +776,61 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         }
     );
 
-    // `isNoop` reads no context and stays strict, so a fresh same-value edit naming no device is not reported as
-    // already done while the project holds two racks: it records an entry with no inverse, and a redo naming the device.
-    it('records an inverse-less entry naming the active device for a fresh same-value edit naming no device in a project with two Yeast devices', async () => {
-        await seedRackBThenActivateA();
-        await addArpeggiator();
-        flushAutomergeStorageWrites();
-        const pastBefore = undoHistoryStore.value?.past.length ?? 0;
-        const rackABefore = structuredClone(readYeastRack(DEVICE_A));
+    // `isNoop` reads no context and stays strict, so it cannot report a fresh device-less edit as already done while
+    // the project holds two racks; the handler's execute reports it as no write instead, so nothing is recorded.
+    const UNCHANGING_FRESH_EDIT_ROWS: RackEditRow[] = [
+        { name: 'setYeastProcessorParam', action: () => unnamedParamAction(INITIAL_RATE) },
+        {
+            name: 'setYeastProcessorBypass',
+            action: () => ({
+                type: 'setYeastProcessorBypass',
+                payload: { processorId: PROCESSOR_ID, bypassed: false, expectedBypassed: false },
+            }),
+        },
+        {
+            name: 'setYeastArpPattern',
+            action: () => ({
+                type: 'setYeastArpPattern',
+                payload: { processorId: PROCESSOR_ID, steps: patternWithFirstVelocity(99) },
+            }),
+        },
+        {
+            name: 'reorderYeastProcessor',
+            action: () => ({
+                type: 'reorderYeastProcessor',
+                payload: {
+                    processorId: PROCESSOR_ID,
+                    toIndex: 0,
+                    expectedOrder: [PROCESSOR_ID, SECOND_PROCESSOR_ID],
+                },
+            }),
+        },
+    ];
 
-        await executeAppAction(unnamedParamAction(INITIAL_RATE));
-        flushAutomergeStorageWrites();
+    it.each(UNCHANGING_FRESH_EDIT_ROWS)(
+        'records nothing and writes nothing for a fresh $name naming no device that changes nothing in a project with two Yeast devices',
+        async ({ action }) => {
+            await seedRackBThenActivateA();
+            await addArpeggiator();
+            await executeAppAction({
+                type: 'setYeastArpPattern',
+                payload: { processorId: PROCESSOR_ID, steps: patternWithFirstVelocity(99), deviceId: DEVICE_A },
+            });
+            await executeAppAction({
+                type: 'addYeastProcessor',
+                payload: { processorId: SECOND_PROCESSOR_ID, type: 'velocity', name: 'Velocity' },
+            });
+            flushAutomergeStorageWrites();
+            const slotBefore = yeastSlotSnapshot();
+            const history = structuredClone(undoHistoryStore.value);
 
-        expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
-        expect(undoHistoryStore.value?.past).toHaveLength(pastBefore + 1);
-        const entry = undoHistoryStore.value?.past.at(-1);
-        if (entry?.kind !== 'action' || entry.redoAction?.type !== 'setYeastProcessorParam') {
-            throw new Error('Expected the edit to record a parameter edit as its redo');
+            await executeAppAction(action());
+            flushAutomergeStorageWrites();
+
+            expect(yeastSlotSnapshot()).toEqual(slotBefore);
+            expect(undoHistoryStore.value).toEqual(history);
         }
-        expect(entry.inverseAction).toBeNull();
-        expect(entry.redoAction.payload.deviceId).toBe(DEVICE_A);
-    });
+    );
 
     it("lands a fresh processor edit naming no device on the one device's rack while a deleted device's rack is still stored", async () => {
         await seedRackBThenActivateA();
