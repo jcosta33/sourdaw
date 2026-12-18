@@ -915,6 +915,34 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
             });
 
+            // A level noun states the track's fader only directly after "the" or its track: another word before
+            // it ("input", "trim", "EQ", "monitor") names a different control, so no other track continues it.
+            it.each([
+                'set the input gain to 75% on Vocals, 60% on Drums',
+                'set Vocals input gain to 75%, Drums to 60%',
+                'set the trim gain to 75% on Vocals, 60% on Drums',
+                'set the EQ gain to 75% on Vocals, 60% on Drums',
+                'set the plugin gain to 75% on Vocals, 60% on Drums',
+                'set the makeup gain to 75% on Vocals, 60% on Drums',
+                'set the monitor volume to 75% on Vocals, 60% on Drums',
+                'set the volume knob on Vocals to 75%, Drums to 60%',
+            ])('refuses a continuation after the head "%s"', (prompt) => {
+                const faderProject: ProjectContext = {
+                    ...projectContext,
+                    tracks: projectContext.tracks.map((track) =>
+                        track.id === vocals.id || track.id === drums.id ? { ...track, gain: 0.5 } : track
+                    ),
+                };
+                const result = bridge(
+                    [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
+                    prompt,
+                    faderProject
+                );
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+            });
+
             // A head whose "on" names a group levels no track, so "60% on Drums" continues nothing.
             it('refuses a Drums level after the head "set the volume to 75% on Strings" that names a group', () => {
                 const result = bridge(

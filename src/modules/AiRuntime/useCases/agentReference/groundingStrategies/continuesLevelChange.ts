@@ -58,32 +58,69 @@ function readHeadClause(scope: ActionPromptScope): { masked: string; text: strin
 
 const WORD_START = String.raw`(?<![\p{L}\p{N}])`;
 const WORD_END = String.raw`(?![\p{L}\p{N}])`;
-const LEVEL_NOUN_BEFORE_TO_OR_AT = new RegExp(
-    String.raw`${WORD_START}(?:${LEVEL_CONTROL_WORDS.map(escapeRegExp).join('|')})\s+(?:to|at)\s*$`,
-    'iu'
-);
-const TRACK_RUN_BEFORE_TO_OR_AT = new RegExp(
-    String.raw`(${PROJECT_REFERENCE_MASK_GLYPH}+)\s+${WORD_START}(?:to|at)\s*$`,
-    'iu'
-);
+const TO_OR_AT_TAIL = /\s+(?:to|at)\s*$/iu;
+const LEVEL_NOUN_TAIL = new RegExp(`${WORD_START}(?:${LEVEL_CONTROL_WORDS.map(escapeRegExp).join('|')})$`, 'iu');
+const THE_TAIL = new RegExp(`${WORD_START}the\\s+$`, 'iu');
+const TRACK_RUN_TAIL = new RegExp(`(${PROJECT_REFERENCE_MASK_GLYPH}+)$`, 'u');
+const TRACK_KIND_TAIL = new RegExp(`(${PROJECT_REFERENCE_MASK_GLYPH}+)\\s+track$`, 'iu');
+const OWNER_PREPOSITION_TAIL = /^(.*\S)\s+(?:of|on)$/iu;
+
+type ReferenceSpan = { start: number; end: number };
+
+/** Whether the text ends with a reference run that is one track's whole name. */
+function endsWithWholeTrack(text: string, spans: readonly ReferenceSpan[], tail: RegExp): boolean {
+    const run = tail.exec(text);
+    const [, reference] = run ?? [];
+    return run !== null && reference !== undefined && isWholeTrack(spans, run.index, run.index + reference.length);
+}
 
 /**
- * Whether the figure follows "to" or "at" that directly follows a level noun ("volume to 75%") or a
- * track named whole ("Vocals to 75%"). A word such as "increase", "ceiling", "close" or a figure
- * before "to" or "at" makes the figure something other than a track's level.
+ * Whether the text ends with a level noun that is the track fader's own: "the volume", "Vocals volume" or
+ * "the Vocals track volume". Any other word before the noun ("input gain", "trim gain", "monitor volume")
+ * names a different control.
+ */
+function endsWithTrackLevelNoun(text: string, spans: readonly ReferenceSpan[]): boolean {
+    const noun = LEVEL_NOUN_TAIL.exec(text);
+    if (noun === null) {
+        return false;
+    }
+    const lead = text.slice(0, noun.index);
+    const leadWithoutSpace = lead.trimEnd();
+    return (
+        THE_TAIL.test(lead) ||
+        endsWithWholeTrack(leadWithoutSpace, spans, TRACK_RUN_TAIL) ||
+        endsWithWholeTrack(leadWithoutSpace, spans, TRACK_KIND_TAIL)
+    );
+}
+
+/**
+ * Whether the figure follows a "to" or "at" that directly follows the track fader's level noun
+ * ("the volume to 75%", "Vocals volume to 75%") or a track named whole ("Vocals to 75%"). A track run
+ * after "of" or "on" counts only when what holds that preposition is itself the fader's level noun
+ * ("the volume of Vocals to"), so "the volume knob on Vocals to" refuses. A word such as "increase",
+ * "ceiling" or "close", or a figure, before "to" or "at" makes the figure something other than a level.
  */
 function followsLevelNounOrTrackBeforeToOrAt(
     masked: string,
     figureIndex: number,
-    spans: readonly { start: number; end: number }[]
+    spans: readonly ReferenceSpan[]
 ): boolean {
     const before = masked.slice(0, figureIndex);
-    if (LEVEL_NOUN_BEFORE_TO_OR_AT.test(before)) {
+    const tail = TO_OR_AT_TAIL.exec(before);
+    if (tail === null) {
+        return false;
+    }
+    const lead = before.slice(0, tail.index);
+    if (endsWithTrackLevelNoun(lead, spans)) {
         return true;
     }
-    const run = TRACK_RUN_BEFORE_TO_OR_AT.exec(before);
-    const [, reference] = run ?? [];
-    return run !== null && reference !== undefined && isWholeTrack(spans, run.index, run.index + reference.length);
+    const run = TRACK_RUN_TAIL.exec(lead);
+    if (run === null || !endsWithWholeTrack(lead, spans, TRACK_RUN_TAIL)) {
+        return false;
+    }
+    const owner = lead.slice(0, run.index).trimEnd();
+    const [, holder] = OWNER_PREPOSITION_TAIL.exec(owner) ?? [];
+    return holder === undefined || endsWithTrackLevelNoun(holder, spans);
 }
 
 /**
