@@ -22,6 +22,9 @@ export const THRESHOLD_METRICS = [
     'stereo.minWindowCorrelation',
     'onsets.count',
     'silenceGaps.count',
+    // Gaps count only inside the program, so a capture that stops and stays silent needs these bounds.
+    'silenceGaps.leadingSilenceSeconds',
+    'silenceGaps.trailingSilenceSeconds',
     'clicks.count',
     'discontinuities.count',
     'clipping.count',

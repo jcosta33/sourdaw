@@ -22,6 +22,28 @@
         },
         { "kind": "absent", "id": "live-no-dropouts", "capture": "live", "event": "silenceGaps" },
         {
+            "kind": "threshold",
+            "id": "live-integrated-loudness",
+            "capture": "live",
+            "metric": "integratedLufs",
+            "min": -30,
+            "max": -8
+        },
+        {
+            "kind": "threshold",
+            "id": "live-starts-promptly",
+            "capture": "live",
+            "metric": "silenceGaps.leadingSilenceSeconds",
+            "max": 2
+        },
+        {
+            "kind": "threshold",
+            "id": "live-plays-to-end",
+            "capture": "live",
+            "metric": "silenceGaps.trailingSilenceSeconds",
+            "max": 0.25
+        },
+        {
             "kind": "null",
             "id": "live-matches-mix",
             "capture": "live",

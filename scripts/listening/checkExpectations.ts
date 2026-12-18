@@ -129,20 +129,37 @@ function checkThreshold(expectation: Extract<ScenarioExpectation, { kind: 'thres
     return { passed: true, message: `${label} = ${observed.toFixed(3)} is within bounds`, timestamps: [] };
 }
 
-function eventTimes(report: ListenReport, event: AbsentEvent): number[] {
+/** A listed event's start and end in seconds; clicks and discontinuities are instants. */
+type EventSpan = { start: number; end: number };
+
+function eventSpans(report: ListenReport, event: AbsentEvent): EventSpan[] {
     if (event === 'clicks') {
-        return report.clicks.events.map((entry) => entry.timeSeconds);
+        return report.clicks.events.map((entry) => ({ start: entry.timeSeconds, end: entry.timeSeconds }));
     }
     if (event === 'discontinuities') {
-        return report.discontinuities.events.map((entry) => entry.timeSeconds);
+        return report.discontinuities.events.map((entry) => ({ start: entry.timeSeconds, end: entry.timeSeconds }));
     }
     if (event === 'silenceGaps') {
-        return report.silenceGaps.events.map((entry) => entry.startSeconds);
+        return report.silenceGaps.events.map((entry) => ({
+            start: entry.startSeconds,
+            end: entry.startSeconds + entry.durationSeconds,
+        }));
     }
     if (event === 'nonFinite') {
-        return report.nonFinite.events.map((entry) => entry.timeSeconds);
+        return report.nonFinite.events.map((entry) => ({
+            start: entry.timeSeconds,
+            end: entry.timeSeconds + entry.durationSeconds,
+        }));
     }
-    return report.clipping.events.map((entry) => entry.timeSeconds);
+    return report.clipping.events.map((entry) => ({
+        start: entry.timeSeconds,
+        end: entry.timeSeconds + entry.samples / report.sampleRate,
+    }));
+}
+
+/** An event counts in a window when any part of it lies inside, not only its start. */
+function overlaps(span: EventSpan, range: readonly [number, number]): boolean {
+    return span.start <= range[1] && span.end >= range[0];
 }
 
 /** The report's total count for an event, which exceeds the listed events when the list was capped. */
@@ -191,7 +208,8 @@ function checkAbsent(
     if (typeof range === 'string') {
         return { passed: false, message: range, timestamps: [] };
     }
-    const listed = eventTimes(report, expectation.event);
+    const spans = eventSpans(report, expectation.event);
+    const listed = spans.map((span) => span.start);
     const total = totalCount(report, expectation.event);
     const truncated = total > listed.length;
     const label = EVENT_LABELS[expectation.event];
@@ -206,7 +224,7 @@ function checkAbsent(
             timestamps: listed,
         };
     }
-    const times = listed.filter((time) => time >= range[0] && time <= range[1]);
+    const times = spans.filter((span) => overlaps(span, range)).map((span) => span.start);
     const scope = ` within ${formatTimestamp(range[0])}-${formatTimestamp(range[1])}`;
     if (times.length === 0 && truncated) {
         return {
