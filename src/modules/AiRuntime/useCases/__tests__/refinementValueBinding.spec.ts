@@ -1323,6 +1323,41 @@ describe('binding a terse refinement to the pending card it refines', () => {
         });
     });
 
+    describe('a refinement asks about a held-state clause the explicit reader cannot read', () => {
+        const DRUMS_CONTEXT = projectContext([...BASE_TRACKS, projectTrack('track-drums', 'Drums')]);
+        const drumsBy = (deltaDb: number): ProviderCall => ({
+            name: 'setTrackGain',
+            arguments: { trackId: 'track-drums', deltaDb },
+        });
+
+        it.each([
+            ['turn Drums down 2 dB and keep the Drums locked to the grid', 'keep the Drums locked'],
+            ['turn Drums down 2 dB and the Drums stay locked to the grid', 'stay locked'],
+        ])('asks about "%s" with no action', (refinement, clause) => {
+            const result = refine(P0_CARD, refinement, [vocalsBy(-3), drumsBy(-2)], DRUMS_CONTEXT);
+
+            expect(result.status).toBe('clarify');
+            expect(result.status === 'clarify' ? result.planningOutcome.reason : null).toContain(clause);
+            expect(result.status === 'clarify' ? result.planningOutcome.questions.length : 0).toBeGreaterThan(0);
+            expect(result.status === 'grounded' ? result.actions : []).toEqual([]);
+        });
+
+        it('still grounds a held state the explicit reader reads', () => {
+            const result = refine(
+                P0_CARD,
+                'turn Drums down 2 dB and keep the Bass locked',
+                [vocalsBy(-3), drumsBy(-2)],
+                DRUMS_CONTEXT
+            );
+
+            expect(result.status).toBe('grounded');
+            expect(commandsOf(result)).toEqual([
+                { type: 'setTrackGain', trackId: 'track-vocals', deltaDb: -3 },
+                { type: 'setTrackGain', trackId: 'track-drums', deltaDb: -2 },
+            ]);
+        });
+    });
+
     describe('a referenced level phrase on a device parameter, a pan or a mixed card is read as main reads it', () => {
         const toneDevice: ProjectTrack['devices'][number] = {
             id: 'device-tone',

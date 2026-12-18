@@ -6809,6 +6809,21 @@ function bridgeRefinedLlmToolCalls(
             clarification: { reason: unreadMark.reason, questions: [unreadMark.question] },
         };
     }
+    // A held-state clause the explicit reader cannot read is asked here, as the ordinary route refuses it:
+    // an addition clause would otherwise read it as an instruction and a call would answer it.
+    const unreadHeld = readExplicitProtections(prompt, context).unreadHeldClauses;
+    if (unreadHeld.length > 0) {
+        return {
+            actions: [],
+            rejections: [],
+            clarification: {
+                reason: unreadHeldClauses.describeRefusal(unreadHeld),
+                questions: [
+                    'Which tracks should stay unchanged? Restate it as, for example, "keep the Drums unchanged".',
+                ],
+            },
+        };
+    }
     const removals = refinementClauseReader.removals({ text: prompt, basis, context });
     if (removals.status === 'refused') {
         return refuseRefinement(removals.reason);
@@ -7292,7 +7307,8 @@ function describeUnreadableProtection(protections: ReturnType<typeof readExplici
  * enforced, so a request holding one grounds nothing: an incomplete protection is a rejection, never
  * an empty permission set. A protection that names a VCA group keeps its member tracks, and one that
  * resolves through the selected track keeps that track, or only the control it names. A refinement
- * reads its protections in its own closed grammar, which asks about any it cannot bind.
+ * reads its protections in its own closed grammar, which asks about any it cannot bind, and asks about a
+ * held-state clause the explicit reader cannot read, as it refuses one here.
  */
 function refuseWhenProtectionIsUnresolved(
     input: BridgeGroundedLlmToolCallsInput,
