@@ -10,7 +10,7 @@ import { type ActionPromptScope, type PromptClause } from './promptScope';
  * of its own, so a reader could give it the figure before it; the caller refuses the scope rather than
  * drop the clause silently.
  */
-export function endsPercentListInBareTrack(
+function endsPercentListInBareTrack(
     clause: PromptClause,
     previousScope: ActionPromptScope | undefined,
     context: ProjectContext
@@ -29,4 +29,17 @@ export function endsPercentListInBareTrack(
     return getNamedReferenceSpans(clause.text, context.tracks).some(
         (span) => span.start === lead.length && span.end === end
     );
+}
+
+/**
+ * Withdraws the last scope when the clause ends its percent list in a bare track name ("60% on Drums and
+ * Vocals" may give Vocals 60%): the list is ambiguous, so it grounds no call.
+ */
+export function popScopeEndingInBareTrack(
+    scopes: ActionPromptScope[],
+    input: { clause: PromptClause; context: ProjectContext; continuesScope: boolean }
+): void {
+    if (input.continuesScope && endsPercentListInBareTrack(input.clause, scopes.at(-1), input.context)) {
+        scopes.pop();
+    }
 }

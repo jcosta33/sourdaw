@@ -135,7 +135,7 @@ import {
 import { resolveCommandScopeOverride } from './groundingStrategies/commandScopeOverrideStrategy';
 import { continuesLevelChange } from './groundingStrategies/continuesLevelChange';
 import { continuesOntoNonTrackObject } from './groundingStrategies/continuesOntoNonTrackObject';
-import { endsPercentListInBareTrack } from './groundingStrategies/endsPercentListInBareTrack';
+import { popScopeEndingInBareTrack } from './groundingStrategies/endsPercentListInBareTrack';
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
 import { findPromptNumbers } from './groundingStrategies/findPromptNumbers';
 import { findTrailingRangePhrase } from './groundingStrategies/findTrailingRangePhrase';
@@ -1863,11 +1863,7 @@ function resolveActionPromptScope({
             continue;
         }
         popQualifiedLevelScope(matchingScopes, { actionName, catalog, clause, context, continuesScope, ranges });
-        if (continuesScope && endsPercentListInBareTrack(clause, previousScope, context)) {
-            // "60% on Drums and Vocals" may give Vocals 60%: the list is ambiguous, so it grounds no call.
-            matchingScopes.pop();
-            continue;
-        }
+        popScopeEndingInBareTrack(matchingScopes, { clause, context, continuesScope });
         const directionalIntentPhrase =
             groundingRules.directionalIntent &&
             isExplicitDirectionalCommandClause(clause.text, groundingRules.directionalIntent, controlTargetReferences)
