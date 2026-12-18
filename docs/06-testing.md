@@ -1140,3 +1140,16 @@ any smear its source documents as deliberately undeclared), and that tone
 level, pitch and musical time agree across sample rates. Stamped built-in device-parameter writes
 are not yet in the block-size case: they land at the head of the block that reaches them, so they
 join it once they land on their own frame.
+
+The export conformance suites
+(`src/modules/AudioRendering/useCases/audioExport/__tests__/exportConformance.*.spec.ts`) are
+nightly-only. They sit behind `describe.runIf(process.env.SOURDAW_EXPORT_CONFORMANCE === '1')` and
+load their product imports dynamically inside that gate, so PR CI collects and skips them. The
+nightly `static` job runs them in its `Export conformance` step. Run them locally with:
+
+```sh
+SOURDAW_EXPORT_CONFORMANCE=1 node scripts/resourceGuard.ts --profile focused -- pnpm test:run src/modules/AudioRendering/useCases/audioExport/__tests__/exportConformance
+```
+
+They prove dither, sample-rate conversion, Vorbis alignment and gapless loops, loudness
+normalisation on the written file, and headers, channel layout and length.

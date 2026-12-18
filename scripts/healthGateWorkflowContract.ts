@@ -151,11 +151,13 @@ const VALIDATION_STATIC_SUITE_STEPS = [
 ] as const;
 // The nightly static job also runs the seeded edit/undo property walks, which
 // stay out of PR CI; the step sits right after the census it follows in the YAML.
+// The export conformance suites, also nightly-only, run last.
 const NIGHTLY_PROPERTY_WALK_INDEX = STATIC_SUITE_STEPS.indexOf('Device write boundary census') + 1;
 const NIGHTLY_STATIC_SUITE_STEPS = [
     ...STATIC_SUITE_STEPS.slice(0, NIGHTLY_PROPERTY_WALK_INDEX),
     'Edit and undo property walks',
     ...STATIC_SUITE_STEPS.slice(NIGHTLY_PROPERTY_WALK_INDEX),
+    'Export conformance',
 ] as const;
 
 // Every job in every gate workflow, pinned to its exact ordered step names —
