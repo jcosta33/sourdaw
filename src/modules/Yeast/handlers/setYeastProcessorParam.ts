@@ -9,6 +9,7 @@ import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
 import {
     editsSameRack,
     findRackProcessor,
+    resolveDescribedProcessorRack,
     resolveProcessorRack,
     resolveNoopProcessorRack,
     withRackDevice,
@@ -131,7 +132,7 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
     },
     canReapplyAfterDivergence: (action) => action.payload.expectedValue !== undefined,
     describe: (action, context) => {
-        const rack = resolveProcessorRack(action.payload, context);
+        const rack = resolveDescribedProcessorRack(action.payload, context);
         const processor = findRackProcessor(rack, action.payload.processorId);
         const liveValue = processor ? liveParamValue(processor, action.payload.paramId) : undefined;
         const previousValue = context ? plannedParamValue(liveValue, context, action) : liveValue;

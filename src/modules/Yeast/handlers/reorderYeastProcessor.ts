@@ -9,6 +9,7 @@ import {
     editsSameRack,
     moveProcessorId,
     processorOrder,
+    resolveDescribedProcessorRack,
     resolveProcessorRack,
     resolveNoopProcessorRack,
     withRackDevice,
@@ -95,7 +96,7 @@ export const handleReorderYeastProcessor = createHandler<'reorderYeastProcessor'
     },
     canReapplyAfterDivergence: (action) => Object.hasOwn(action.payload, 'expectedOrder'),
     describe: (action, context) => {
-        const rack = resolveProcessorRack(action.payload, context);
+        const rack = resolveDescribedProcessorRack(action.payload, context);
         const liveOrder = rack ? processorOrder(rack.state) : [];
         const currentOrder = context ? plannedOrder(liveOrder, context, action) : liveOrder;
         const fromIndex = currentOrder.indexOf(action.payload.processorId);

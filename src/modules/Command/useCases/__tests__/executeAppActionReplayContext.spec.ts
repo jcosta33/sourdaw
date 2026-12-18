@@ -101,15 +101,15 @@ describe('telling a handler a dispatch replays recorded history', () => {
         }
     });
 
-    it('tells describe and isNoop a single replay of a recorded entry replays recorded history', async () => {
+    it('tells isNoop a single replay replays recorded history but describes it without a context', async () => {
         const { handler, describeCalls, isNoopContexts } = createObservingHandler();
         registerHandlerMap({ setEditingTool: handler });
 
         await executeAppAction(action, { undoEntryId: ENTRY_ID, replaysRecordedAction: true });
 
+        // Handlers read a present context as "inside a batch", so an unbound single replay must not carry one.
         expect(describeCalls).toHaveLength(1);
-        expect(describeCalls[0]?.context).toMatchObject({ replaysRecordedHistory: true, actionIndex: 0 });
-        expect(describeCalls[0]?.context?.actions).toEqual([action]);
+        expect(describeCalls[0]?.context).toBeUndefined();
         expect(isNoopContexts.length).toBeGreaterThan(0);
         for (const context of isNoopContexts) {
             expect(context?.replaysRecordedHistory).toBe(true);

@@ -8,6 +8,7 @@ import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
 import {
     editsSameRack,
     findRackProcessor,
+    resolveDescribedProcessorRack,
     resolveProcessorRack,
     resolveNoopProcessorRack,
     withRackDevice,
@@ -32,7 +33,10 @@ function plannedBypassed(liveBypassed: boolean, context: HandlerValidationContex
 
 /** The flag the action replaces: as the batch leaves it, else live, else the one the action expects. */
 function previousBypassedOf(action: BypassAction, context: HandlerValidationContext | undefined): boolean {
-    const processor = findRackProcessor(resolveProcessorRack(action.payload, context), action.payload.processorId);
+    const processor = findRackProcessor(
+        resolveDescribedProcessorRack(action.payload, context),
+        action.payload.processorId
+    );
     if (!processor) {
         return action.payload.expectedBypassed;
     }
@@ -87,7 +91,7 @@ export const handleSetYeastProcessorBypass = createHandler<'setYeastProcessorByp
     },
     canReapplyAfterDivergence: (action) => Object.hasOwn(action.payload, 'expectedBypassed'),
     describe: (action, context) => {
-        const rack = resolveProcessorRack(action.payload, context);
+        const rack = resolveDescribedProcessorRack(action.payload, context);
         const previousBypassed = previousBypassedOf(action, context);
         return {
             label: 'Set Yeast bypass',

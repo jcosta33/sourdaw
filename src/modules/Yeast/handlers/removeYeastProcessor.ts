@@ -7,6 +7,7 @@ import { removeYeastProcessor } from '../useCases/removeYeastProcessor';
 import {
     findRackProcessor,
     isSameProcessorSnapshot,
+    resolveDescribedProcessorRack,
     resolveProcessorRack,
     resolveNoopProcessorRack,
     withRackDevice,
@@ -50,7 +51,7 @@ export const handleRemoveYeastProcessor = createHandler<'removeYeastProcessor'>(
         return rack ? findRackProcessor(rack, action.payload.processorId) === undefined : false;
     },
     describe: (action, context) => {
-        const rack = resolveProcessorRack(action.payload, context);
+        const rack = resolveDescribedProcessorRack(action.payload, context);
         const processor = findRackProcessor(rack, action.payload.processorId);
         // describe() runs before the write, so these snapshots are the
         // processor and its groove assignments exactly as the restore leg

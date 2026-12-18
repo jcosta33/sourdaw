@@ -120,6 +120,18 @@ export function resolveProcessorRack(
 }
 
 /**
+ * The rack a handler's `describe` reads. A revert replays recorded history, but `describe` receives no replay
+ * context there, and the fresh and recorded rules agree whenever the recorded one resolves, so a fresh
+ * resolution that finds no rack falls back to it. `validate` and `execute` keep {@link resolveProcessorRack}.
+ */
+export function resolveDescribedProcessorRack(
+    payload: ProcessorAddress,
+    context: ReplayContext | undefined
+): AddressedRack | null {
+    return resolveProcessorRack(payload, context) ?? resolveRecordedProcessorRack(payload);
+}
+
+/**
  * The rack `isNoop` judges. Command passes the dispatch's replay flag, so a fresh dispatch is judged on
  * the rack it will edit and a batch skips an unchanged step. Without a context nothing says the
  * dispatch is fresh, so it reads the strict recorded rule and a legacy undo is never consumed as done.

@@ -10,6 +10,7 @@ import {
     editsSameRack,
     findRackProcessor,
     isSameSnapshot,
+    resolveDescribedProcessorRack,
     resolveProcessorRack,
     resolveNoopProcessorRack,
     withRackDevice,
@@ -95,7 +96,7 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
     },
     canReapplyAfterDivergence: (action) => action.payload.expectedSteps !== undefined,
     describe: (action, context) => {
-        const rack = resolveProcessorRack(action.payload, context);
+        const rack = resolveDescribedProcessorRack(action.payload, context);
         const processor = findRackProcessor(rack, action.payload.processorId);
         const liveSteps = processor ? decodeArpPatternParams(processor.params) : [];
         const previousSteps = context ? plannedSteps(liveSteps, context, action) : liveSteps;
