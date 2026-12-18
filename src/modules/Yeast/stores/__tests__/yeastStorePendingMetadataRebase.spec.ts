@@ -180,6 +180,59 @@ describe('Yeast device rack writes rebased with their pending metadata', () => {
         });
     });
 
+    describe('when the viewed device changes inside the open transaction', () => {
+        function commitInOneTransaction(write: () => void): void {
+            const owner = runWithAutomergeStorageTransaction(undefined, write);
+            owner.commit();
+            flushAutomergeStorageWrites();
+        }
+
+        function viewedProcessors(): YeastProcessorInfo[] {
+            return [...(yeastStore.value?.processors ?? [])];
+        }
+
+        it('commits a write to the device it was authored for, not to the device viewed at commit', () => {
+            commitInOneTransaction(() => {
+                yeastStore.set({ processors: [processor('edit')], uiLevel: 1 });
+                setActiveYeastDevice(TARGET_DEVICE);
+            });
+
+            expect(liveProcessorIds(ACTIVE_DEVICE)).toEqual(['edit']);
+            expect(liveProcessorIds(TARGET_DEVICE)).toEqual(['base']);
+        });
+
+        it('keeps an earlier device write when the view moves to that device and writes again', () => {
+            commitInOneTransaction(() => {
+                writeYeastRackForDevice(TARGET_DEVICE, targetRackPlus('added'));
+                setActiveYeastDevice(TARGET_DEVICE);
+                yeastStore.set({ processors: [...viewedProcessors(), processor('later')], uiLevel: 1 });
+            });
+
+            expect(liveProcessorIds(TARGET_DEVICE)).toEqual(['added', 'base', 'later']);
+        });
+
+        it('keeps an earlier device write when the view moves to that device and rewrites its own rack', () => {
+            commitInOneTransaction(() => {
+                writeYeastRackForDevice(TARGET_DEVICE, targetRackPlus('added'));
+                setActiveYeastDevice(TARGET_DEVICE);
+                yeastStore.set({ processors: viewedProcessors(), uiLevel: 1 });
+            });
+
+            expect(liveProcessorIds(TARGET_DEVICE)).toEqual(['added', 'base']);
+        });
+
+        it('still serves the pending edit of the device the view left', () => {
+            const owner = runWithAutomergeStorageTransaction(undefined, () => {
+                yeastStore.set({ processors: [processor('edit')], uiLevel: 1 });
+                setActiveYeastDevice(TARGET_DEVICE);
+            });
+
+            expect(readYeastRack(ACTIVE_DEVICE).processors.map((entry) => entry.id)).toEqual(['edit']);
+            owner.commit();
+            flushAutomergeStorageWrites();
+        });
+    });
+
     describe('after an unscoped predecessor is settled for a scoped write', () => {
         it('replays the scoped device write over the rack the predecessor committed', () => {
             // The unscoped write stays pending: it is the predecessor the scoped write settles.

@@ -1,7 +1,39 @@
 import { describe, expect, it } from 'vitest';
 
 import { type YeastProcessorInfo } from '../../models/YeastState';
-import { applyRackWriteIntents, rebaseDeviceRackWriteIntents } from '../yeastRackWriteIntents';
+import {
+    applyRackWriteIntents,
+    lastDeviceRackWrite,
+    rebaseDeviceRackWriteIntents,
+    writtenRackDeviceIds,
+} from '../yeastRackWriteIntents';
+
+describe('the rack write journal readers', () => {
+    const rackOfA: YeastProcessorInfo[] = [{ id: 'a1', type: 'transposer', name: 'a1', bypassed: false }];
+    const rackOfB: YeastProcessorInfo[] = [{ id: 'b1', type: 'transposer', name: 'b1', bypassed: false }];
+
+    it('lists every intent device once, in authoring order, whichever kind wrote it', () => {
+        expect(
+            writtenRackDeviceIds([
+                { kind: 'active', deviceId: 'a', processors: rackOfA, baseProcessors: [] },
+                { kind: 'active', deviceId: 'b', processors: rackOfB, baseProcessors: [] },
+                { kind: 'device', deviceId: 'a', processors: rackOfA, baseProcessors: [] },
+                { kind: 'active', deviceId: null, processors: [], baseProcessors: [] },
+            ])
+        ).toEqual(['a', 'b']);
+    });
+
+    it('reads the last write to a device back after the view moved to another device', () => {
+        const intents = [
+            { kind: 'active', deviceId: 'a', processors: rackOfA, baseProcessors: [] },
+            { kind: 'active', deviceId: 'b', processors: rackOfB, baseProcessors: [] },
+        ] as const;
+
+        expect(lastDeviceRackWrite(intents, 'a')).toEqual(rackOfA);
+        expect(lastDeviceRackWrite(intents, 'b')).toEqual(rackOfB);
+        expect(lastDeviceRackWrite(intents, 'c')).toBeUndefined();
+    });
+});
 
 const pending: YeastProcessorInfo[] = [{ id: 'pending-1', type: 'arpeggiator', name: 'Pending', bypassed: false }];
 const deviceRack: YeastProcessorInfo[] = [{ id: 'own-1', type: 'transposer', name: 'Own', bypassed: true }];
