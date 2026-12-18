@@ -575,9 +575,12 @@ export const inertProtectionClauses = {
     read: (prompt: string, context: ProjectContext): Range[] => readProtectionClauses(prompt, context, {}).inertClauses,
 } as const;
 
-/** The closers a slot consumes: none unless a closing word closed it, then that word and those its members shed. */
-function readConsumedClosers(slot: Slot, strippedClosers: readonly Range[]): Range[] {
-    return slot.closerRange === null ? [] : [slot.closerRange, ...strippedClosers];
+/**
+ * The closers a slot consumes: none unless a closing word closed it, and none when it protects nothing, so its held
+ * word stays unread for the backstop to refuse. Otherwise that word and those its members shed.
+ */
+function readConsumedClosers(slot: Slot, strippedClosers: readonly Range[], slotProtectsNothing: boolean): Range[] {
+    return slot.closerRange === null || slotProtectsNothing ? [] : [slot.closerRange, ...strippedClosers];
 }
 
 function readProtectionClauses(
@@ -639,13 +642,9 @@ function readProtectionClauses(
         for (const reference of reading.unresolved) {
             found.unresolved.add(reference);
         }
-        // Only a slot a closing word closed consumes closers, and only when it protects something: an unclosed one
-        // protects nothing, and one that states members but binds no object ("keep the Overall Level locked") is
-        // read by nothing else, so its held word stays unread for the backstop to refuse.
+        // A slot that states members but binds no object ("keep the Overall Level locked") consumes no closers.
         const slotProtectsNothing = protectsNothing(slot, masked, reading);
-        if (!slotProtectsNothing) {
-            consumedClosers.push(...readConsumedClosers(slot, reading.strippedClosers));
-        }
+        consumedClosers.push(...readConsumedClosers(slot, reading.strippedClosers, slotProtectsNothing));
         readSelectionMembers(reading.selection, { context, targetTrackIds, protects: !slot.exempts }, found);
         const carvesOutTrack = slot.exempts && wholeBeforeCarveOut.length > 0 && reading.controls.length > 0;
         if (slot.exempts) {
