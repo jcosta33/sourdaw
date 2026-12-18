@@ -2007,6 +2007,12 @@ describe('readExplicitProtections', () => {
                 ['raise Drums, Vocals staying locked', ['staying locked']],
                 ['raise Drums, Vocals remaining locked', ['remaining locked']],
                 ['boost Bass with the vocals staying locked', ['staying locked']],
+                ['make the loud Vocals and Bass stay locked', ['stay locked']],
+                ['set the loud Vocals and Bass to stay locked', ['stay locked']],
+                ['lower the Guitars and make the loud Vocals and Bass stay locked', ['stay locked']],
+                ['lower the Guitars 3 dB, make the loud Vocals and Bass stay locked', ['stay locked']],
+                ['lower the Guitars. Make the loud Vocals and the Bass stay locked', ['stay locked']],
+                ['lower the Guitars, then make Vocals at 3 dB and Bass stay frozen', ['stay frozen']],
             ])('refuses "%s" through unreadHeldClauses', (prompt, clauses) => {
                 const read = readExplicitProtections(prompt, context);
 
