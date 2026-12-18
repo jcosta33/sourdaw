@@ -13,6 +13,7 @@ import { createTrack } from '#/modules/Arrangement/useCases';
 
 import {
     LEGACY_SHARED_RACK_DEVICE_ID,
+    readAllYeastRackEntries,
     readYeastRack,
     setActiveYeastDevice,
     writeYeastRackForDevice,
@@ -332,6 +333,18 @@ describe('Yeast device rack writes rebased with their pending metadata', () => {
             owner.abort();
 
             expect(readInOwner).toEqual(['base', 'owned']);
+        });
+
+        it('lists a device whose only rack is a pending write, from outside the owner that wrote it', () => {
+            const owner = runWithAutomergeStorageTransaction(undefined, () => {
+                writeYeastRackForDevice(REFUSED_DEVICE, [processor('copied')]);
+            });
+
+            const listed = readAllYeastRackEntries().map((entry) => entry.deviceId);
+            owner.abort();
+
+            expect(listed).toContain(REFUSED_DEVICE);
+            expect(readAllYeastRackEntries().map((entry) => entry.deviceId)).not.toContain(REFUSED_DEVICE);
         });
 
         it('still serves the pending edit of the device the view left', () => {
