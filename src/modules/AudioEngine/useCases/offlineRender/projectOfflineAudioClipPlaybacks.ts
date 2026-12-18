@@ -116,6 +116,14 @@ export type OfflineAudioClipPlaybackProjection = Readonly<{
     rawIterEndSec: number;
 }>;
 
+/** The region end on a delayed strip's clock; no region end means no bound. */
+function delayRegionEnd(regionEndSeconds: number | undefined, compensationDelay: number): number {
+    if (regionEndSeconds === undefined) {
+        return Number.POSITIVE_INFINITY;
+    }
+    return regionEndSeconds + compensationDelay;
+}
+
 /**
  * Project one audio clip into the playbacks an offline render schedules.
  *
@@ -140,8 +148,7 @@ export function projectOfflineAudioClipPlaybacks(
         resolveTempoAtBeat,
         readGainEnvelopeSeries,
     } = input;
-    const delayedRegionEndSeconds =
-        regionEndSeconds === undefined ? Number.POSITIVE_INFINITY : regionEndSeconds + compensationDelay;
+    const delayedRegionEndSeconds = delayRegionEnd(regionEndSeconds, compensationDelay);
     // Segments start inside the render and, when a region bounds it, inside the region.
     const startBoundSeconds = Math.min(durationSeconds, delayedRegionEndSeconds);
 
