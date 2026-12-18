@@ -168,9 +168,12 @@ const DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${OPENING_MOVES}${DIRECTION
  * mustn't matter or louder" bounds the vocal and records the clause once, as main reads it). A bare
  * "-er" word that a join and a later object with its own measured move follow is a move of its own list
  * ("the vocal mustn't suffer or the drums get louder"), the later object's shape `NEXT_DIRECTION_AHEAD` reads.
- * So is one a join and a causing verb follow ("the vocal mustn't suffer, or make the drums louder").
+ * So is one a join and a causing verb follow ("the vocal mustn't suffer, or make the drums louder"). Further
+ * unmeasured members may stand between the bare word and either ending ("the vocal mustn't matter,
+ * harsher, or the bass louder"); the unmeasured comparative excludes every direction, so each member has one
+ * reading and the run never backtracks over a word twice.
  */
-const SUBJECT_DIRECTION_CLAUSE = String.raw`(?=${MOVE_LEAD_VERB}\s|(?:${ANY}\s+)?(?:(?!${UNMEASURED_COMPARATIVE})|(?:${LISTED_MOVE}${MOVE_JOIN})+${DIRECTION}|${UNMEASURED_COMPARATIVE}(?:${NEXT_DIRECTION_AHEAD}|(?=${LIST_JOIN}(?!${ANY}\b)${CAUSING_VERB}\s))))${DIRECTION_CLAUSE}`;
+const SUBJECT_DIRECTION_CLAUSE = String.raw`(?=${MOVE_LEAD_VERB}\s|(?:${ANY}\s+)?(?:(?!${UNMEASURED_COMPARATIVE})|(?:${LISTED_MOVE}${MOVE_JOIN})+${DIRECTION}|${UNMEASURED_COMPARATIVE}(?:${LIST_JOIN}${UNMEASURED_COMPARATIVE})*(?:${NEXT_DIRECTION_AHEAD}|(?=${LIST_JOIN}(?!${ANY}\b)${CAUSING_VERB}\s))))${DIRECTION_CLAUSE}`;
 /** The direction clause a later object continues with: any mix of moves holding at least one measured move. */
 const CONTINUATION_DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${CONTINUATION_MOVES}${DIRECTION_CLAUSE_END}`;
 /**

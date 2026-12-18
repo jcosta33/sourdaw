@@ -1255,6 +1255,10 @@ function unmeasured(term: string): string {
     return `No measurement the application takes shows that “${term}” holds.`;
 }
 
+function unmeasuredBoth(first: string, second: string): string {
+    return `No measurement the application takes shows that “${first}” and “${second}” holds.`;
+}
+
 const COMPARATIVE_REASON =
     'It compares against another track or the mix, and a measured bound holds one scope only to its own figures.';
 const NET_REASON =
@@ -5482,6 +5486,59 @@ describe('bounding measured members after unmeasured ones and reading restated p
                 ),
             ],
             [unread("the vocal doesn't suffer and the drums get louder", unmeasured('suffer'))],
+        ],
+    ])('reads "%s"', readsAs);
+
+    // main reads it so: a modal opening on a bare "-er" word, then a list and a later object with a measured move
+    it.each<ReadingRow>([
+        [
+            "the vocal mustn't matter, harsher, or the bass louder",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "the vocal mustn't matter, harsher, or the bass louder",
+                    onTracks('bass')
+                ),
+            ],
+            [unread("the vocal mustn't matter, harsher, or the bass louder", unmeasuredBoth('matter', 'harsher'))],
+        ],
+        [
+            "the vocal mustn't suffer, punchier, or the bass louder",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "the vocal mustn't suffer, punchier, or the bass louder",
+                    onTracks('bass')
+                ),
+            ],
+            [unread("the vocal mustn't suffer, punchier, or the bass louder", unmeasuredBoth('suffer', 'punchier'))],
+        ],
+        [
+            "the vocal mustn't either or punchier, or the bass louder",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "the vocal mustn't either or punchier, or the bass louder",
+                    onTracks('bass')
+                ),
+            ],
+            [unread("the vocal mustn't either or punchier, or the bass louder", unmeasuredBoth('either', 'punchier'))],
+        ],
+        [
+            "the vocal mustn't matter, harsher, or let the bass get louder",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "the vocal mustn't matter, harsher, or let the bass get louder",
+                    onTracks('bass')
+                ),
+            ],
+            [
+                unread(
+                    "the vocal mustn't matter, harsher, or let the bass get louder",
+                    unmeasuredBoth('matter', 'harsher')
+                ),
+            ],
         ],
     ])('reads "%s"', readsAs);
 
