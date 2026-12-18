@@ -3348,7 +3348,7 @@
     },
     "src/modules/AiRuntime/useCases/agentReference/bridgeGroundedLlmToolCalls.ts": {
         "eslint/complexity": {
-            "count": 33
+            "count": 32
         },
         "eslint/max-depth": {
             "count": 9
@@ -4934,7 +4934,7 @@
     },
     "src/modules/AiRuntime/useCases/validateActionPayload.ts": {
         "eslint/complexity": {
-            "count": 5
+            "count": 3
         },
         "typescript/no-unnecessary-type-parameters": {
             "count": 1
@@ -11385,11 +11385,6 @@
     "src/modules/Command/useCases/__tests__/agentBatchBindings.spec.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 2
-        }
-    },
-    "src/modules/Command/useCases/__tests__/agentCommandCoverage.spec.ts": {
-        "vitest/no-conditional-expect": {
-            "count": 1
         }
     },
     "src/modules/Command/useCases/__tests__/appActionExecutionPolicy.spec.ts": {

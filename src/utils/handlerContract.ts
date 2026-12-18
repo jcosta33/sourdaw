@@ -182,6 +182,12 @@ type ActionHandlerCommon<Action extends AppAction> = {
     /** Why `validate` refused, read only after it has, so the batch conflict names the owner's reason rather than the bare operation. */
     validationRefusalReason?: (action: Action, context: HandlerValidationContext) => string | null;
     /**
+     * Side-effect free, and read in the atomic preflight only when the action has no inverse. It names why the
+     * action is refused there, so the batch reports that reason instead of the compensation gap. It returns
+     * non-null only when `validate` would refuse the same action in the same context.
+     */
+    compensationRefusalReason?: (action: Action, context: HandlerValidationContext) => string | null;
+    /**
      * Why a new forward dispatch of this action must not write the clips and tracks it targets (a locked clip,
      * a frozen track), or null when it may. `executeAppAction` asks it once, after admission and before
      * `describe`; undo, redo, revert and macro replay skip it. It is a protection check only: `validate`

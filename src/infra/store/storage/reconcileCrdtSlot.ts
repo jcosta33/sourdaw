@@ -1,3 +1,5 @@
+import { isCompleteCapturedSubtree } from './isCompleteCapturedCrdtSubtree';
+
 type MutableContainer = { [key: string]: unknown };
 
 type UnknownRecord = Record<string, unknown>;
@@ -315,8 +317,18 @@ function readChild(container: MutableContainer | unknown[], field: string | numb
     throw new Error('CRDT slot reconciliation addressed a container with the wrong key kind');
 }
 
+function canSkipUnchangedChild(base: unknown, desired: unknown, presence: unknown): boolean {
+    if (presence === uncapturedDocumentPresence) {
+        return isSameValue(base, desired);
+    }
+    return isCompleteCapturedSubtree(base, desired, presence);
+}
+
 function reconcileChild(input: ReconcileChildInput): void {
     const { container, field, fieldName, base, desired, identityByField, presence } = input;
+    if (canSkipUnchangedChild(base, desired, presence)) {
+        return;
+    }
     const current = readChild(container, field);
 
     // A desired value identical to this write's base is not this writer's
@@ -355,18 +367,16 @@ function reconcileChild(input: ReconcileChildInput): void {
         // like one whose changed sibling would have carried it down. Without a
         // snapshot every nested absence stays undecided and the early return
         // keeps the whole subtree untouched.
-        if (presence !== uncapturedDocumentPresence) {
-            reconcileEqualNode({
-                container,
-                field,
-                fieldName,
-                current,
-                base,
-                desired,
-                presence,
-                identityByField,
-            });
-        }
+        reconcileEqualNode({
+            container,
+            field,
+            fieldName,
+            current,
+            base,
+            desired,
+            presence,
+            identityByField,
+        });
         return;
     }
 
