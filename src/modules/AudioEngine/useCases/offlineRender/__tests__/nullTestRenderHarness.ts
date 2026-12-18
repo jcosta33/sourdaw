@@ -1058,7 +1058,15 @@ export function createNullTestRenderHarness(): NullTestRenderHarness {
                 length,
                 duration: length / sampleRate,
                 numberOfChannels,
-                getChannelData: (channel: number) => channels[channel] ?? channels[0]!,
+                getChannelData: (channel: number) => {
+                    const data = channels[channel];
+                    if (!data) {
+                        throw new Error(
+                            `nullTestRenderHarness: getChannelData(${channel}) is out of range for a ${numberOfChannels}-channel buffer`
+                        );
+                    }
+                    return data;
+                },
             };
         }
         createWaveShaper(): HarnessWaveShaperNode {
