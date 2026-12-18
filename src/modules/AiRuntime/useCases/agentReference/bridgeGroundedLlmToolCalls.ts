@@ -196,6 +196,7 @@ import { LEVEL_CONTROL_WORDS, protectionObjectForms } from './protectionObjectFo
 import { inertProtectionClauses, readExplicitProtections } from './readExplicitProtections';
 import { readStoredCardRemoval } from './readStoredCardRemoval';
 import { readUngroundedReason } from './readUngroundedReason';
+import { unreadHeldClauses } from './readUnreadHeldClauses';
 import { recordLevelRanges } from './recordInlineLevelRange';
 import { refinementCardCommands } from './refinementCardCommands';
 import { refinementClauseReader } from './refinementClauseReader';
@@ -7303,6 +7304,9 @@ function refuseWhenProtectionIsUnresolved(
             `Protection names ${references}, which resolves to no track, clip, device or group, so the request is refused`
         );
     }
+    if (protections.unreadHeldClauses.length > 0) {
+        return refuseProtectedRequest(unreadHeldClauses.describeRefusal(protections.unreadHeldClauses));
+    }
     // A protection binding any clip is a clip protection, so every member it lists must name an object.
     // Without clip evidence the track reader alone decides, since a bare name there may be a quality.
     const clipProtection = readClipProtection(input, protections);
@@ -7555,6 +7559,9 @@ function bridgeUnrefinedLlmToolCalls(
                 return refuseProtectedRequest(
                     `Protection names ${references}, which resolves to no track, clip, device or group, so the request is refused`
                 );
+            }
+            if (trackProtections.unreadHeldClauses.length > 0) {
+                return refuseProtectedRequest(unreadHeldClauses.describeRefusal(trackProtections.unreadHeldClauses));
             }
             complete = readClipProtection(input, trackProtections).complete;
             protectedObjects = getApplicationProtectedObjects({ actions: [], context, prompt });

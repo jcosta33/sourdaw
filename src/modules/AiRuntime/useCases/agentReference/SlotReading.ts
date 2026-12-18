@@ -20,6 +20,8 @@ export type SlotReading = {
      */
     nonTrackReferences: Range[];
     unreadContinuations: Range[];
+    /** The closing words `readMemberEnd` stripped off the ends of the slot's members: closers the reader consumed. */
+    strippedClosers: Range[];
     unresolved: string[];
     selection: SelectionMember[];
     bound: BoundMember[];

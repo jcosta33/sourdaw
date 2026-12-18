@@ -76,6 +76,7 @@ const context: ProjectContext = {
 const NOTHING = {
     resolvedTrackClauses: expect.any(Array),
     unresolved: [],
+    unreadHeldClauses: [],
     protectedTrackIds: [],
     namedTrackIds: [],
     protectedControls: [],

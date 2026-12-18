@@ -82,6 +82,7 @@ const SEND_ACTIONS = ['addSend', 'removeSend', 'setSend'];
 const NOTHING = {
     resolvedTrackClauses: expect.any(Array),
     unresolved: [],
+    unreadHeldClauses: [],
     protectedTrackIds: [],
     namedTrackIds: [],
     protectedControls: [],
@@ -1363,6 +1364,18 @@ describe('readExplicitProtections', () => {
             expect(read.protectedControls.flatMap((control) => control.actionTypes)).toContain('setTrackGain');
         });
 
+        it('protects the Bass pan and fader in "keep Drums locked, pan and fader of Bass locked"', () => {
+            const read = readExplicitProtections(
+                'turn the Keys down 3 dB and keep Drums locked, pan and fader of Bass locked',
+                context
+            );
+            const bassActions = read.protectedControls
+                .filter((control) => control.trackId === bass.id)
+                .flatMap((control) => control.actionTypes);
+
+            expect(bassActions).toEqual(expect.arrayContaining(['setTrackPan', 'setTrackGain']));
+        });
+
         it('continues a list across a sends control of another track', () => {
             const read = readExplicitProtections(
                 'turn the Keys down 3 dB and keep Drums locked and sends of Bass locked',
@@ -1384,14 +1397,48 @@ describe('readExplicitProtections', () => {
             }
         );
 
-        it('protects nothing when a held word is followed by "to the grid" before a conjunction action', () => {
+        it('names the clause when a held word is followed by "to the grid" before a conjunction action', () => {
             const read = readExplicitProtections(
                 'turn the Vocals down 3 dB and keep the drums locked to the grid and mute the bass',
                 context
             );
 
+            expect(read.unreadHeldClauses).toEqual(['keep the drums locked']);
             expect(read.protectedTrackIds).toEqual([]);
             expect(read.protectedControls).toEqual([]);
+        });
+
+        it.each([
+            ['keep Bass locked yet mute Keys', 'keep Bass locked'],
+            ['keep Bass locked while muting Keys', 'keep Bass locked'],
+            ['keep the Vocals safe from clipping', 'keep the Vocals safe'],
+        ])('names the unread held clause and protects nothing in "%s"', (protection, clause) => {
+            const read = readExplicitProtections(`turn the Keys down 3 dB and ${protection}`, context);
+
+            expect(read.unreadHeldClauses).toEqual([clause]);
+            expect(read.protectedTrackIds).toEqual([]);
+            expect(read.protectedControls).toEqual([]);
+        });
+
+        it.each([
+            'keep Bass locked, and mute Keys',
+            'keep Bass locked, ok and mute Keys',
+            'keep Bass locked but mute Keys',
+            'keep the Drums locked, and mute the Bass',
+            'keep Drums unchanged and Bass locked',
+            'keep Drums locked and fader of Bass locked',
+            'make sure the loop is locked',
+            'the Drums are frozen, keep the Bass unchanged',
+            'keep going until the loop is locked',
+            'keep Keys Locked unchanged',
+            'keep "locked" unchanged',
+        ])('names no unread held clause in "%s"', (protection) => {
+            const lockedKeys = createTrack('track-keys-locked', 'Keys Locked');
+            const project = { ...context, tracks: [...context.tracks, lockedKeys] };
+
+            expect(readExplicitProtections(`turn the Vocals down 3 dB and ${protection}`, project)).toMatchObject({
+                unreadHeldClauses: [],
+            });
         });
 
         it('keeps a track whose name ends in a stay word whole', () => {

@@ -100,6 +100,8 @@ export type Slot = {
     strict: boolean;
     /** The word that closed the slot. */
     closer: string | null;
+    /** Where that closing word stands, so a held-state word the reader consumed can be told from one it did not. */
+    closerRange: Range | null;
     /** Whether the slot only exempts what it names from a protection beside it ("leave Bass alone except Keys"). */
     exempts: boolean;
     /** Whether `otherwise` closes or follows the protection: it keeps everything but the request's own targets. */
@@ -421,6 +423,7 @@ function readSlot(masked: string, piece: Piece): Omit<Slot, 'lead' | 'clause'> |
             memberSeparators: piece.memberSeparators,
             strict: true,
             closer: closer.word,
+            closerRange: { start: closer.start, end: closer.end },
             exempts: false,
             otherwise: false,
         };
@@ -433,6 +436,7 @@ function readSlot(masked: string, piece: Piece): Omit<Slot, 'lead' | 'clause'> |
             memberSeparators: piece.memberSeparators,
             strict: true,
             closer: null,
+            closerRange: null,
             exempts: false,
             otherwise: false,
         };
@@ -446,6 +450,7 @@ function readSlot(masked: string, piece: Piece): Omit<Slot, 'lead' | 'clause'> |
             memberSeparators: piece.memberSeparators,
             strict: true,
             closer: closer?.word ?? null,
+            closerRange: closer === null ? null : { start: closer.start, end: closer.end },
             exempts: false,
             otherwise: false,
         };
@@ -458,6 +463,7 @@ function readSlot(masked: string, piece: Piece): Omit<Slot, 'lead' | 'clause'> |
         memberSeparators: piece.memberSeparators,
         strict: closer !== null,
         closer: closer?.word ?? null,
+        closerRange: closer === null ? null : { start: closer.start, end: closer.end },
         exempts: false,
         otherwise: false,
     };

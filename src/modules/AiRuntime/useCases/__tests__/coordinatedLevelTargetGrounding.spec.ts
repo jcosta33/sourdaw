@@ -1656,10 +1656,35 @@ describe('an explicit protection naming a reference that binds to nothing refuse
             expect(mute.rejections.map((rejection) => rejection.reason)).toEqual([]);
             expect(mute.actions.map((action) => action.type)).toEqual(['muteTrack']);
 
-            const cut = bridge([gainCall(bass.id, { deltaDb: -3 })], prompt, bassSelected);
+            const cut = bridge(
+                [gainCall(bass.id, { deltaDb: -3 })],
+                'turn the Bass down 3 dB and keep Bass locked, and mute Keys',
+                bassSelected
+            );
 
             expect(cut.actions).toEqual([]);
-            expect(cut.rejections).not.toEqual([]);
+            expect(cut.rejections).toHaveLength(1);
+            expect(cut.rejections[0]?.reason).toMatch(PROTECTION_REASON);
+        });
+
+        const UNREAD_HELD_REASON = /holds a word this reader could not read as a protection/u;
+
+        it.each([
+            ['turn the Drums down 3 dB and keep Bass locked yet mute Keys', drums],
+            ['turn the Drums down 3 dB and keep Bass locked while muting Keys', drums],
+            ['turn the Drums down 3 dB and keep the drums locked to the grid and mute the bass', drums],
+        ])('refuses on every route with the unread held clause reason in "%s"', (prompt, target) => {
+            const outcome = readRouteOutcomes(prompt, target, bassSelected);
+
+            expect(compiledRouteReasons(prompt, target, bassSelected)).toEqual([
+                expect.stringMatching(UNREAD_HELD_REASON),
+                expect.stringMatching(UNREAD_HELD_REASON),
+            ]);
+            expect(outcome.directStatus).toBe('rejected');
+            expect(outcome.actions).toEqual([]);
+            expect(outcome.rejections.map((rejection) => rejection.reason)).toEqual([
+                expect.stringMatching(UNREAD_HELD_REASON),
+            ]);
         });
 
         it('refuses the Drums cut beside the same list', () => {
@@ -1737,9 +1762,23 @@ describe('an explicit protection naming a reference that binds to nothing refuse
         });
 
         it.each([
-            'turn the Bass down 3 dB; keep the Drums locked to the grid',
+            ['turn the Bass down 3 dB; keep the Drums locked to the grid', 'keep the Drums locked'],
+            ['turn the Bass down 3 dB; keep the Bass fixed at -6 dB', 'keep the Bass fixed'],
+        ])('refuses the held word it cannot read as a protection in "%s"', (prompt, clause) => {
+            const result = bridge([gainCall(bass.id, { deltaDb: -3 })], prompt, bassSelected);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([
+                {
+                    index: 0,
+                    name: '<batch>',
+                    reason: expect.stringContaining(`Protection clause "${clause}" holds a word`),
+                },
+            ]);
+        });
+
+        it.each([
             'turn the Bass down 3 dB; the Drums are frozen',
-            'turn the Bass down 3 dB; keep the Bass fixed at -6 dB',
             'turn the Bass down 3 dB; put the Drums back as it was',
             'turn the Bass down 3 dB; the Bass is locked',
         ])('does not read a protection in "%s"', (prompt) => {

@@ -6,6 +6,7 @@ import { type PerceptualConstraintReading } from '../../models/PerceptualConstra
 import { type ProjectContext, type ProjectContextProductionBrief } from '../../models/ProjectContext';
 import { type ScheduledVibeRunBatch, type VibeRunVerificationRange } from '../../models/VibeRunPlan';
 import { readExplicitProtections } from '../agentReference/readExplicitProtections';
+import { unreadHeldClauses } from '../agentReference/readUnreadHeldClauses';
 import { planMetricMeasurementRequests } from '../planMetricMeasurementRequests';
 import { readArrangementRange } from '../readArrangementRange';
 import { type CatalogBriefMixIntent } from '../readBriefMixIntent';
@@ -60,6 +61,17 @@ function validSections(context: ProjectContext): boolean {
     );
 }
 
+/** Why the original request's protections refuse the run, or null when they leave it standing. */
+function describeProtectionRefusal(protections: ReturnType<typeof readExplicitProtections>): string | null {
+    if (protections.unresolved.length > 0) {
+        return `unresolved original-request protection: ${protections.unresolved.join(', ')}`;
+    }
+    if (protections.unreadHeldClauses.length > 0) {
+        return unreadHeldClauses.describeRefusal(protections.unreadHeldClauses);
+    }
+    return null;
+}
+
 /**
  * Everything a vibe run decides before it measures anything: the authored recipes' batches for the
  * characters, the goals their initial figures read, and whether the whole run fits. It is pure CPU,
@@ -80,13 +92,9 @@ export function prepareVibeRunSchedule(input: PrepareVibeRunStageInput): Prepare
     }
     // The protection reads the roles the run plans by, so a family it keeps holds every track the brief places in it.
     const protections = readExplicitProtections(input.prompt, withBriefRoleContext(input.context, input.brief));
-    if (protections.unresolved.length > 0) {
-        return {
-            status: 'unscheduled',
-            lines: [
-                `No batches were scheduled after the brief: unresolved original-request protection: ${protections.unresolved.join(', ')}.`,
-            ],
-        };
+    const protectionRefusal = describeProtectionRefusal(protections);
+    if (protectionRefusal !== null) {
+        return { status: 'unscheduled', lines: [`No batches were scheduled after the brief: ${protectionRefusal}.`] };
     }
     const candidate = readVibeRunCandidates(
         { context: input.context, brief: input.brief, descriptors: input.mixIntent.requestedDescriptors },
