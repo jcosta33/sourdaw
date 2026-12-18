@@ -1,11 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { resolveOfflineSuspendPoint } from '../../../repositories/offlineScheduler/resolveOfflineSuspendPoint';
 import { deferOfflineVoiceCreation } from '../deferOfflineVoiceCreation';
+import { planCheckpointSeconds } from '../renderInSegments';
+
+const SAMPLE_RATE = 48_000;
 
 /** The time the frame scheduler is asked to build a voice starting at `start`, or `undefined` when it is built at once. */
-function voiceCreationTime(start: number): number | undefined {
+function voiceCreationTime(start: number, sampleRate = SAMPLE_RATE): number | undefined {
     const scheduleFrame = vi.fn();
-    deferOfflineVoiceCreation(scheduleFrame)(start, vi.fn());
+    deferOfflineVoiceCreation(scheduleFrame, sampleRate)(start, vi.fn());
     return (scheduleFrame.mock.calls[0] as [number] | undefined)?.[0];
 }
 
@@ -43,8 +47,8 @@ describe('deferOfflineVoiceCreation', () => {
         const scheduleFrame = vi.fn();
         const create = vi.fn();
 
-        deferOfflineVoiceCreation(scheduleFrame)(0.2, create);
-        deferOfflineVoiceCreation(scheduleFrame)(1, create);
+        deferOfflineVoiceCreation(scheduleFrame, SAMPLE_RATE)(0.2, create);
+        deferOfflineVoiceCreation(scheduleFrame, SAMPLE_RATE)(1, create);
 
         expect(create).toHaveBeenCalledTimes(2);
         expect(scheduleFrame).not.toHaveBeenCalled();
@@ -54,7 +58,7 @@ describe('deferOfflineVoiceCreation', () => {
         const scheduleFrame = vi.fn();
         const create = vi.fn();
 
-        deferOfflineVoiceCreation(scheduleFrame)(5, create);
+        deferOfflineVoiceCreation(scheduleFrame, SAMPLE_RATE)(5, create);
 
         expect(create).not.toHaveBeenCalled();
         expect(scheduleFrame).toHaveBeenCalledWith(3.5, create);
@@ -63,7 +67,7 @@ describe('deferOfflineVoiceCreation', () => {
     it('queues a voice starting exactly on a grid point one window and a half ahead of it', () => {
         const scheduleFrame = vi.fn();
 
-        deferOfflineVoiceCreation(scheduleFrame)(10.5, vi.fn());
+        deferOfflineVoiceCreation(scheduleFrame, SAMPLE_RATE)(10.5, vi.fn());
 
         expect(scheduleFrame).toHaveBeenCalledWith(9.5, expect.any(Function));
     });
@@ -72,7 +76,7 @@ describe('deferOfflineVoiceCreation', () => {
         const scheduleFrame = vi.fn();
         const renderSeconds = 20;
 
-        deferOfflineVoiceCreation(scheduleFrame)(renderSeconds - 0.001, vi.fn());
+        deferOfflineVoiceCreation(scheduleFrame, SAMPLE_RATE)(renderSeconds - 0.001, vi.fn());
 
         const [time] = scheduleFrame.mock.calls[0] as [number];
         expect(time).toBeLessThan(renderSeconds - 0.5);
@@ -81,8 +85,42 @@ describe('deferOfflineVoiceCreation', () => {
     it('builds every voice at once with no frame scheduler', () => {
         const create = vi.fn();
 
-        deferOfflineVoiceCreation(undefined)(30, create);
+        deferOfflineVoiceCreation(undefined, SAMPLE_RATE)(30, create);
 
         expect(create).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('creation suspends against render checkpoints', () => {
+    const SPAN_SECONDS = 1300;
+
+    // Every 0.25 s, plus the half-second points and a hair either side of them.
+    const starts: number[] = [];
+    for (let quarter = 0; quarter <= SPAN_SECONDS * 4; quarter += 1) {
+        starts.push(quarter / 4);
+    }
+    for (let second = 0; second <= SPAN_SECONDS; second += 1) {
+        starts.push(second + 0.5, second + 0.5 + 1e-4, second + 0.5 - 1e-4);
+    }
+
+    function quantisedFrame(time: number, sampleRate: number): number {
+        return resolveOfflineSuspendPoint(time, sampleRate).frame;
+    }
+
+    it.each([44_100, 48_000])('never creates a voice on a checkpoint quantum at %d Hz', (sampleRate) => {
+        const checkpointFrames = new Set(
+            planCheckpointSeconds({ durationSeconds: SPAN_SECONDS + 10, segmentSeconds: 1, sampleRate }).map((time) =>
+                quantisedFrame(time, sampleRate)
+            )
+        );
+        const collisions = new Set<string>();
+        for (const start of starts) {
+            const creation = voiceCreationTime(start, sampleRate);
+            if (creation !== undefined && checkpointFrames.has(quantisedFrame(creation, sampleRate))) {
+                collisions.add(`voice start ${start} s, creation ${creation} s`);
+            }
+        }
+
+        expect([...collisions].slice(0, 5)).toEqual([]);
     });
 });

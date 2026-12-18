@@ -59,7 +59,7 @@ function createOfflineRuntimeFailureError(error: unknown): Error {
  * render has not already passed, so both ends are excluded and every candidate
  * is snapped to the nearest quantum.
  */
-function planCheckpointSeconds({
+export function planCheckpointSeconds({
     durationSeconds,
     segmentSeconds,
     sampleRate,
