@@ -1181,6 +1181,63 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
             });
 
+            // Any unread clause after the list that names a track may state that track's level, so no list
+            // grounds beside it, whatever words the clause holds.
+            it.each([
+                'set the volume to 75% on Vocals, 60% on Drums and Bass please',
+                'set Vocals volume to 75%, Drums to 60% and Bass please',
+                'set the volume to 75% on Vocals, 60% on Drums and Bass either',
+                'set the volume to 75% on Vocals, 60% on Drums and Bass respectively',
+                'set the volume to 75% on Vocals, 60% on Drums and Bass!',
+                'set the volume to 75% on Vocals, 60% on Drums and Bass tracks',
+                'set the volume to 75% on Vocals, 60% on Drums, Bass please',
+                'set the volume to 75% on Vocals, 60% on Drums and Vocals please',
+                'set the volume to 75% on Vocals, 60% on Drums, Bass 50%',
+                'set the volume to 75% on Vocals, 60% on Drums, 50% Bass',
+                'set the volume to 75% on Vocals, 60% on Drums, Bass to half',
+                'set the volume to 75% on Vocals, 60% on Drums, Bass to 0.5',
+                'set the volume to 75% on Vocals, 60% on Drums, -3 dB on Bass',
+                'set the volume to 75% on Vocals, 60% on Drums, Bass reverb to 50%',
+                'set the volume to 75% on Vocals, 60% on Drums, 50% on Bass too',
+            ])('grounds neither call beside the unread track clause in "%s"', (prompt) => {
+                const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })], prompt);
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+            });
+
+            it.each([
+                'set the volume to 75% on Vocals, 60% on Drums and mute Bass',
+                'set the volume to 75% on Vocals, 60% on Drums, please',
+                'set Vocals volume to 75%, Drums to 60%, please',
+            ])('still grounds each track its figure for "%s"', (prompt) => {
+                const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })], prompt);
+
+                expect(result.rejections).toEqual([]);
+                expect(result.actions).toEqual([
+                    gainAction(vocals.id, { gain: 0.75 }),
+                    gainAction(drums.id, { gain: 0.6 }),
+                ]);
+            });
+
+            it('still grounds a Bass level a following clause states with its own action', () => {
+                const result = bridge(
+                    [
+                        gainCall(vocals.id, { gain: 0.75 }),
+                        gainCall(drums.id, { gain: 0.6 }),
+                        gainCall(bass.id, { gain: 0.5 }),
+                    ],
+                    'set the volume to 75% on Vocals, 60% on Drums. Then set Bass volume to 50%'
+                );
+
+                expect(result.rejections).toEqual([]);
+                expect(result.actions).toEqual([
+                    gainAction(vocals.id, { gain: 0.75 }),
+                    gainAction(drums.id, { gain: 0.6 }),
+                    gainAction(bass.id, { gain: 0.5 }),
+                ]);
+            });
+
             it('still grounds each track its figure when a courtesy tail ends the list', () => {
                 const result = bridge(
                     [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
