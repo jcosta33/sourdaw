@@ -32,10 +32,8 @@ function verbForms(word: string): string {
     const last = word.slice(-1);
     return `${word}s?|${word}d|${stem}ed|${stem}ing|${word}${last}ed|${word}${last}ing`;
 }
-const ACTION_VERB = new RegExp(
-    String.raw`\b(?:${INSTRUCTION_VERB_WORDS.concat(['have', 'play', 'save', 'use', 'print', 'loop', 'record', 'freeze']).map(verbForms).join('|')})\b`,
-    'giu'
-);
+/** Every form of the one list of words that opens an instruction, the list that also ends a protection clause. */
+const ACTION_VERB = new RegExp(String.raw`\b(?:${INSTRUCTION_VERB_WORDS.map(verbForms).join('|')})\b`, 'giu');
 
 /**
  * Whether the text from `offset` on in `masked` holds an action verb that opens an instruction (a clause start, after

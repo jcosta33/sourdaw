@@ -5,7 +5,11 @@ import { refinementProtectionForms } from './refinementProtectionForms';
 
 /** The one definition of a protection verb, shared with the clip reader so the two cannot drift apart. */
 export const PROTECTION_VERB = String.raw`(?:leave|leaving|keep|keeping|preserve|preserving|retain|retaining)`;
-/** The words that open an instruction, in their plain form; the reader of held words reads their other forms too. */
+/**
+ * The words that open an instruction, in their plain form. This one list both ends a protection clause (a bare `and`
+ * before one closes the slot) and exempts a held word in the backstop that reads held words (which reads their other
+ * forms too), so a word that exempts a held word always ends the clause that holds it.
+ */
 export const INSTRUCTION_VERB_WORDS: readonly string[] = [
     'turn',
     'set',
@@ -45,6 +49,14 @@ export const INSTRUCTION_VERB_WORDS: readonly string[] = [
     'revert',
     'reset',
     'put',
+    'have',
+    'play',
+    'save',
+    'use',
+    'print',
+    'loop',
+    'record',
+    'freeze',
 ];
 const INSTRUCTION_VERBS = String.raw`(?:${INSTRUCTION_VERB_WORDS.join('|')})`;
 

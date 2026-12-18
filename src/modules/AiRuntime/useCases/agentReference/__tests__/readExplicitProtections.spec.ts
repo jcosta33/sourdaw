@@ -1749,6 +1749,34 @@ describe('readExplicitProtections', () => {
             expect(read.unreadHeldClauses).toEqual([prompt]);
         });
 
+        it.each(['keep vocals and the set of drums frozen', 'keep the drums and the track set locked'])(
+            'refuses the whole of "%s" through unreadHeldClauses, never by protecting one member',
+            (prompt) => {
+                const read = readExplicitProtections(prompt, context);
+
+                expect(read.unreadHeldClauses).toEqual([prompt]);
+            }
+        );
+
+        it.each([
+            'keep Bass locked and loop the Keys',
+            'keep Bass locked and record the Keys',
+            'keep Bass locked and play the Keys',
+            'keep Bass locked and save the Keys',
+            'keep Bass locked and use the Keys',
+            'keep Bass locked and print the Keys',
+            'keep Bass locked and freeze the Keys',
+            'keep Bass locked and have the Keys louder',
+            'keep Bass locked and restore the Keys',
+            'keep Bass locked and set the Keys to -3 dB',
+        ])('protects exactly Bass and refuses nothing in "%s"', (prompt) => {
+            const read = readExplicitProtections(prompt, context);
+
+            expect(read.protectedTrackIds).toEqual([bass.id]);
+            expect(read.unreadHeldClauses).toEqual([]);
+            expect(read.unresolved).toEqual([]);
+        });
+
         it.each([
             'keep the energy and return the drums as they were',
             'keep the energy and change the drums back to as it was',
