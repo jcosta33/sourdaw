@@ -227,6 +227,8 @@ describe('stopping the launched app before the output is restored', () => {
                 aliveAtRestore.push(isAlive(helperPid));
                 return { ok: true, readBack: snapshot.output, error: null };
             },
+            // A double, so an unconfirmed stop on a loaded host never switches the real output.
+            hold: () => ({ ok: true, readBack: 'BlackHole 2ch', error: null }),
             readInput: () => 'BlackHole 2ch',
         });
 

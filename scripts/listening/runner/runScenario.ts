@@ -82,7 +82,32 @@ type Session = {
     removeHandlers: () => void;
     /** Set as soon as the app exists, so a failing step can still quit it. */
     app: AppSession | null;
+    /** Disarms the output watch; set once the run context exists, called only after the app tree is stopped. */
+    stopWatch: () => void;
 };
+
+export type TeardownSteps = {
+    /** Quits the app and stops its whole process tree. */
+    stopApp: () => Promise<void>;
+    stopWatch: () => void;
+    /** Restores the default output, or holds it on BlackHole when the tree was not confirmed gone. */
+    settle: () => void;
+};
+
+/**
+ * Tears a live session down in the only safe order. The app is quit with the output watch
+ * still armed, because a step that failed mid-play leaves the transport rolling for the whole
+ * quit; the watch is disarmed before the output is settled, so restoring the snapshot cannot
+ * trip it. When stopping the app throws, the output is not settled and stays on BlackHole.
+ */
+export async function teardownLive(steps: TeardownSteps): Promise<void> {
+    try {
+        await steps.stopApp();
+    } finally {
+        steps.stopWatch();
+    }
+    steps.settle();
+}
 
 async function driveApp(
     lane: string,
@@ -118,14 +143,15 @@ async function driveApp(
             appPid: () => session.emergency.appPid,
         }),
     };
-    try {
-        await recordStep(record, 'fixture', `open ${scenario.fixture.template}`, () =>
-            openTemplateFixture(app.page, scenario.fixture.template)
-        );
-        await executeSteps(context);
-    } finally {
+    // The watch is left armed when a step throws; teardownLive disarms it after the app tree is stopped.
+    session.stopWatch = () => {
         context.state.watch?.stop();
-    }
+        context.state.watch = null;
+    };
+    await recordStep(record, 'fixture', `open ${scenario.fixture.template}`, () =>
+        openTemplateFixture(app.page, scenario.fixture.template)
+    );
+    await executeSteps(context);
 }
 
 /**
@@ -180,7 +206,12 @@ async function liveSession(
     const lock = acquireLock(LIVE_CAPTURE_LOCK, scenario.id);
     record.lock.tookOverStale = lock.tookOverStale;
     const emergency: EmergencyState = { snapshot, appPid: null, launchStarted: false, lock };
-    const session: Session = { emergency, removeHandlers: installEmergencyHandlers(emergency), app: null };
+    const session: Session = {
+        emergency,
+        removeHandlers: installEmergencyHandlers(emergency),
+        app: null,
+        stopWatch: () => undefined,
+    };
     const locations = realLocations();
     const registry: NonNullable<RunRecord['registry']> = {
         before: [],
@@ -204,10 +235,17 @@ async function liveSession(
         // The lock and the signal handlers go in their own inner finally, so a throw while
         // cleaning up cannot leave the lock held or the handlers installed.
         try {
-            await finishApp(record, session);
-            const settled = settleOutput(snapshot, record.appTree);
-            record.deviceRestore = settled.restore;
-            record.outputHeld = settled.held;
+            await teardownLive({
+                stopApp: () => finishApp(record, session),
+                stopWatch: () => {
+                    session.stopWatch();
+                },
+                settle: () => {
+                    const settled = settleOutput(snapshot, record.appTree);
+                    record.deviceRestore = settled.restore;
+                    record.outputHeld = settled.held;
+                },
+            });
             record.devices.after = snapshotDevices();
             verifyRealLocations(registry, locations, listed.before);
             if (record.runtimeScope !== null) {

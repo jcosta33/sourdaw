@@ -25,8 +25,8 @@ describe('tearing a live session down', () => {
 
         await teardownLive({
             stopApp: async () => {
-                // A quit can take seconds while the transport is still rolling after a failed step.
-                await new Promise((resolve) => setTimeout(resolve, 5));
+                // A quit is asynchronous (it can take seconds while the transport is still rolling after a failed step).
+                await Promise.resolve();
                 session.events.push(`stopApp(watch ${session.watch.armed ? 'armed' : 'off'})`);
             },
             stopWatch: session.stopWatch,
