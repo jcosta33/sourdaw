@@ -657,6 +657,7 @@ describe('a quoted time after to, on or in', () => {
 describe('a repetition beside another command', () => {
     it.each([
         [`${REMOVE} and mute the Drums a couple times`, 'a couple times'],
+        [`${REMOVE} and mute the Drums once`, 'once'],
         [`${REMOVE} and mute the Drums 3 more times`, '3 more times'],
         [`${REMOVE} and mute the Drums a handful of times`, 'a handful of times'],
         [`${REMOVE} and mute the Drums one more time`, 'one more time'],
@@ -783,6 +784,9 @@ describe('time phrases a command consumes, and object names holding a time word'
             { type: 'addTimeSignatureChange', payload: { beat: 32, numerator: 3, denominator: 4 } },
         ],
         ['Please, at bar 9, remove the time signature change', REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
+        [`${REMOVE}, once you get a chance`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
+        [`${REMOVE} once you can`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
+        [`Once we're done here, ${REMOVE}`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
         [
             'remove the time signature change in Verse 2',
             REMOVAL,

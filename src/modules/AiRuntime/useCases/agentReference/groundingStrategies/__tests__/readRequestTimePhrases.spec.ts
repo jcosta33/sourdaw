@@ -142,6 +142,8 @@ describe('readRequestTimePhrases', () => {
         ['mute it "twice"', [{ kind: 'quoted-time', text: '"twice"' }]],
         ['mute the Drum Beat clip for "2 bars"', [{ kind: 'quoted-time', text: '"2 bars"' }]],
         ['mute it a couple times', [{ kind: 'repetition', text: 'a couple times' }]],
+        ['mute it once', [{ kind: 'repetition', text: 'once' }]],
+        ['mute it once more', [{ kind: 'repetition', text: 'once' }]],
         ['mute it a handful of times', [{ kind: 'repetition', text: 'a handful of times' }]],
         ['mute it 3 more times', [{ kind: 'repetition', text: '3 more times' }]],
         ['mute it two more times', [{ kind: 'repetition', text: 'two more times' }]],
@@ -163,6 +165,8 @@ describe('readRequestTimePhrases', () => {
         ['mute it on a "bar 9"', [{ kind: 'quoted-time', text: '"bar 9"' }]],
         ['mute it in - "2 bars"', [{ kind: 'quoted-time', text: '"2 bars"' }]],
         ['rename it to "Take 2"', []],
+        ['mute it once you can', []],
+        ["once we're done, mute it", []],
         ['rename it to "Intro bar 1"', []],
         ['mute it to "the end"', []],
     ])('reads "%s" with no called command taking a name or label', (prompt, phrases) => {
