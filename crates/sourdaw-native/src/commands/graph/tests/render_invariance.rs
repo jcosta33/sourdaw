@@ -25,8 +25,9 @@ const REFERENCE_BLOCK: usize = 512;
 /// (`MAX_CALLBACK_FRAMES`), which `render_in_blocks` refuses to exceed.
 const LARGEST_BLOCK: usize = daw_engine::audio_thread::MAX_CALLBACK_FRAMES;
 
-/// Powers of two up to the live ceiling, plus odd sizes that never divide the
-/// frame count or any stamped frame.
+/// Powers of two up to the live ceiling, plus odd sizes not aligned to the
+/// 512-frame reference, which is what detecting a block-grain dependence
+/// relies on.
 const BLOCK_SIZES: [usize; 9] = [32, 64, 128, 1024, 2048, LARGEST_BLOCK, 37, 441, 1000];
 
 struct Noise(u32);
@@ -121,7 +122,7 @@ fn ramp(target: Value, value: f64, start: f64, land: f64) -> Value {
 
 /// The realistic graph: a modulated, delayed lead with a send to a delay bus,
 /// a latent mastering chain on a panned pad beside a dry sibling, and stamped
-/// writes at frames no block size divides.
+/// writes at frames not aligned to the 512-frame reference block.
 fn rich_graph() -> Value {
     json!([
         strip(
@@ -185,28 +186,28 @@ fn rich_graph() -> Value {
 /// their own frame.
 #[derive(Clone, Copy, Debug)]
 enum Stamps {
-    FaderRamp,
-    PanRamp,
-    SendLevelRamp,
+    Fader,
+    Pan,
+    SendLevel,
 }
 
-const ALL_STAMPS: [Stamps; 3] = [Stamps::FaderRamp, Stamps::PanRamp, Stamps::SendLevelRamp];
+const ALL_STAMPS: [Stamps; 3] = [Stamps::Fader, Stamps::Pan, Stamps::SendLevel];
 
 fn stamp_commands(family: Stamps) -> Vec<Value> {
     match family {
-        Stamps::FaderRamp => vec![ramp(
+        Stamps::Fader => vec![ramp(
             json!({ "kind": "track-fader", "trackId": "lead" }),
             0.4,
             0.3137,
             1.0123,
         )],
-        Stamps::PanRamp => vec![ramp(
+        Stamps::Pan => vec![ramp(
             json!({ "kind": "track-pan", "trackId": "pad" }),
             0.5,
             0.5,
             1.7,
         )],
-        Stamps::SendLevelRamp => vec![ramp(
+        Stamps::SendLevel => vec![ramp(
             json!({ "kind": "track-send-level", "trackId": "lead", "busId": "echo" }),
             0.1,
             1.1,
@@ -316,7 +317,7 @@ fn block_size_disagreements(commands: &Value, rate: f32) -> Vec<String> {
 
     let mut failures = Vec::new();
     for block in BLOCK_SIZES {
-        let (left, right) = render(&commands, &samples, rate, frames, block);
+        let (left, right) = render(commands, &samples, rate, frames, block);
         for (channel, (expected, actual)) in [(&reference.0, &left), (&reference.1, &right)]
             .into_iter()
             .enumerate()
@@ -482,6 +483,10 @@ fn render_invariance_a_built_in_latent_device_nulls_against_its_declared_latency
                 measured == declared + extra,
                 "the device's real delay is its declared figure plus the documented extra",
             ),
+            (
+                device_peak as i64 - dry_peak as i64 == (declared + extra) as i64,
+                "the first impulse's peak moves by the declared figure plus the documented extra",
+            ),
         ] {
             if !holds {
                 failures.push(format!(
@@ -502,9 +507,10 @@ fn render_invariance_a_built_in_latent_device_nulls_against_its_declared_latency
             })
             .collect();
         // The summed print is the two strips' prints added, the dry one held
-        // by the depth. Their sum is rounded once by the master, so the bound
-        // is one f32 epsilon: every value here is below 1.0, where an ulp is
-        // at most 2^-24 and the measured residual is 2^-26.
+        // by the depth. Their sum is rounded once by the master. `f32::EPSILON`
+        // is 2^-23, which is two ulps below 1.0 (an ulp there is 2^-24 just
+        // under it), and the measured residual is 2^-26, so the bound is loose
+        // enough for rounding and tight enough to catch a misaligned sum.
         let sum_residual = (0..frames)
             .map(|frame| (both[frame] - wet[frame] - shifted_dry[frame]).abs())
             .fold(0.0f32, f32::max);
@@ -584,6 +590,8 @@ fn render_invariance_tone_and_musical_time_agree_across_sample_rates() {
     const TONE_PEAK: f32 = 0.5;
     // The slowest rate's sample period.
     let slowest_period = 1.0 / 44_100.0;
+    // A tenth of the fastest rate's sample period.
+    let ramp_bound = 1.0 / 960_000.0;
 
     let mut report = Vec::new();
     let (mut levels, mut pitches, mut midpoints, mut lfo_periods) =
@@ -664,30 +672,32 @@ fn render_invariance_tone_and_musical_time_agree_across_sample_rates() {
             ));
         }
     };
-    // Whole cycles over the window make every rate's RMS the sine's, so the
-    // spread is f32 print rounding accumulated over 96k squares: 1e-6 is far
-    // above it and far below any gain error (a 0.01 dB error is 1e-3 of 0.35).
+    // Whole cycles over the window make every rate's RMS the sine's. The
+    // windows are 88.2k, 96k and 192k samples, the sum is f64, and the spread
+    // comes from f32 sample quantization: 1e-6 is far above it and far below
+    // any gain error (a 0.01 dB error is about 4e-4 absolute at 0.35).
     check("tone rms", spread(&levels), 1e-6);
     // First-to-last crossing over 2000 periods with linear interpolation:
     // the interpolation error is a few thousandths of a frame per crossing
     // (sine curvature at 1 kHz), over 2 s, so well inside 0.001 Hz.
     check("tone frequency", spread(&pitches), 1e-3);
-    // The ramp's own shape is the same on every rate, so its midpoint must
-    // land within the slowest rate's sample period (the brief's bound: one
-    // 44.1 kHz frame); linear interpolation places it to a fraction of that.
-    check("ramp midpoint", spread(&midpoints), slowest_period);
-    // Period from first to last crossing across about 11 cycles: each end
-    // carries at most a frame of error, so the mean period is good to a
-    // slowest-rate frame per cycle counted.
+    // The ramp edges (0.2 s and 0.6 s) are whole frames at every rate and the
+    // ramp is linear, so the interpolated midpoint is exact up to f32 gain
+    // rounding (about 2.4e-8 s). A tenth of a 96 kHz frame is far above that
+    // and fails a ramp that lands even one frame late at any rate.
+    check("ramp midpoint", spread(&midpoints), ramp_bound);
+    // The upward crossings run 0.25 ... 2.75 s, so 10 periods are counted, and
+    // each end carries at most one slowest-rate frame of error: 2 frames over
+    // 10 periods.
     check(
         "lfo period",
         spread(&lfo_periods),
         2.0 * slowest_period / 10.0,
     );
     for (rate, midpoint) in RATES.iter().zip(&midpoints) {
-        if (midpoint - 0.4).abs() > slowest_period {
+        if (midpoint - 0.4).abs() > ramp_bound {
             report.push(format!(
-                "{rate} Hz: ramp midpoint {midpoint} s is not 0.4 s (one 44.1 kHz frame)"
+                "{rate} Hz: ramp midpoint {midpoint} s is not 0.4 s (within {ramp_bound:e} s)"
             ));
         }
     }

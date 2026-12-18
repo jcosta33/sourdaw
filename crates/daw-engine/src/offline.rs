@@ -725,6 +725,59 @@ mod tests {
         }
     }
 
+    /// Records the `num_samples` of every block the engine hands it.
+    struct BlockProbe {
+        blocks: std::sync::Arc<std::sync::Mutex<Vec<usize>>>,
+    }
+
+    impl crate::plugin_slot::NativePlugin for BlockProbe {
+        fn process_audio(&mut self, _left: &mut [f32], _right: &mut [f32], num_samples: usize) {
+            self.blocks
+                .lock()
+                .expect("only the render thread writes")
+                .push(num_samples);
+        }
+
+        fn name(&self) -> &str {
+            "block-probe"
+        }
+
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+    }
+
+    /// Mutation: pass `OFFLINE_BLOCK_FRAMES` instead of `block_frames` to
+    /// `render_blocks` in `render_in_blocks` — the plugin sees one 100-frame
+    /// block.
+    #[test]
+    fn render_in_blocks_hands_the_graph_blocks_of_the_requested_size() {
+        let blocks = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut renderer = OfflineRenderer::new(48_000.0, 4);
+        renderer
+            .push(GraphCommand::AddPlugin(
+                3,
+                Box::new(BlockProbe {
+                    blocks: blocks.clone(),
+                }),
+                None,
+            ))
+            .expect("the batch should fit");
+        renderer
+            .push(GraphCommand::SetTransport(playing_transport()))
+            .expect("the batch should fit");
+
+        renderer
+            .render_in_blocks(100, 37)
+            .expect("37 is a legal block size");
+
+        assert_eq!(*blocks.lock().expect("the render returned"), [37, 37, 26]);
+    }
+
     /// Mutation: drop the admission in `push` — the registration past the
     /// table is accepted and the callback drops it.
     #[test]

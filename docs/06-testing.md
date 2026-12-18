@@ -1134,8 +1134,8 @@ The native render-invariance suite is nightly-only. Its cases live in
 named `render_invariance_*`, so pull-request CI reports them ignored and spends nothing on them.
 The nightly `native-macos` leg runs them in its `Native render invariance` step:
 `cargo test --package sourdaw-native --features napi-addon render_invariance -- --ignored`.
-They prove that a rich graph prints bit-identically twice and at any block size the live engine
-can be handed, that a latent built-in's real delay is the latency it declares, and that tone
+They prove that a rich graph prints bit-identically twice and at a spread of block sizes up to
+the live callback ceiling, that a latent built-in's real delay is the latency it declares, and that tone
 level, pitch and musical time agree across sample rates. Stamped built-in device-parameter writes
 are not yet in the block-size case: they land at the head of the block that reaches them, so they
 join it once they land on their own frame.
