@@ -145,7 +145,12 @@ function readBeat(text: string, context: ProjectContext): number | null {
     if (positionUnit === undefined) {
         return null;
     }
-    const stated = { kind: 'unread-figure', start: only.index, end: only.index + only[0].length, text: only[0] } as const;
+    const stated = {
+        kind: 'unread-figure',
+        start: only.index,
+        end: only.index + only[0].length,
+        text: only[0],
+    } as const;
     if (!isTimePositionFigure(text, stated)) {
         return null;
     }

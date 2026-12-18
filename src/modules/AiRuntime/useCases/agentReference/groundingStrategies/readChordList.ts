@@ -1,7 +1,7 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
 
-import { getChordVocabulary, SENTENCE_END, STRAY_QUANTITY } from './chordReaderParts';
 import { CHORD_POSITION_PREPOSITION } from './chordPositionPreposition';
+import { getChordVocabulary, SENTENCE_END, STRAY_QUANTITY } from './chordReaderParts';
 import { CHORD_LIST_REASON, CHORD_OUTSIDE_REASON, CHORD_WITHDRAWN_REASON, readChordTalkOutside } from './chordResidue';
 import { escapeRegExp } from './escapeRegExp';
 import { findCommandBoundary } from './findCommandBoundary';
