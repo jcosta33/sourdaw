@@ -1,4 +1,6 @@
+import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import { protectionObjectForms } from './protectionObjectForms';
+import { CAUSATIVE_VERB } from './readHeldCloserConsumption';
 import { INSTRUCTION_VERB_WORDS, PROTECTION_VERB, protectionSlots, STAY_VERB, type Range } from './readProtectionSlots';
 import { refinementProtectionForms } from './refinementProtectionForms';
 
@@ -110,18 +112,40 @@ const LEAD_BEFORE = /\b(?:with|using|without)\s+$/iu;
  * ("setting", "pan", "send") names what a protection keeps, `trim` names a track's trim control as readily as it opens
  * an instruction, a verb inside a noun phrase ("the vocals I recorded", "the drum set") opens nothing, and a listed
  * word that a closer, a joiner or punctuation follows ("keep the drums and loop locked") is a member, not a verb.
+ * A causative verb whose object names a project track opens no instruction for the held word: "keep Vocals alone and
+ * make Drums locked" asks to hold Drums, so the word refuses rather than dropping that protection silently, while
+ * "set the delay to fixed" (nothing named) is still an instruction.
  */
 function holdsOpeningActionVerb(masked: string, offset: number, end: number): boolean {
     return Array.from(masked.slice(offset, end).matchAll(ACTION_VERB)).some(
         (match) =>
             !protectionObjectForms.isControl(match[0].toLowerCase()) &&
             !/^trim/iu.test(match[0]) &&
+            !(
+                CAUSATIVE_VERB.test(match[0]) &&
+                masked.slice(offset + match.index + match[0].length, end).includes(PROJECT_REFERENCE_MASK_GLYPH)
+            ) &&
             protectionSlots.opensInstructionWithObject(
                 masked,
                 offset + match.index,
                 offset + match.index + match[0].length
             )
     );
+}
+
+/** A causative verb right before one project object ("let Drums"), an article between them allowed. */
+const CAUSATIVE_OBJECT_BEFORE = new RegExp(
+    String.raw`(\p{L}+)\s+(?:(?:the|a|an)\s+)?${PROJECT_REFERENCE_MASK_GLYPH}+\s*$`,
+    'u'
+);
+
+/**
+ * Whether the finite copula right before a held word links the object of a causative verb to it ("let Drums be
+ * locked"). That copula asks to hold the object, so it describes nothing and exempts nothing.
+ */
+function linksCausativeObject(beforeCopula: string): boolean {
+    const causative = CAUSATIVE_OBJECT_BEFORE.exec(beforeCopula);
+    return causative !== null && CAUSATIVE_VERB.test(causative[1]);
 }
 
 function overlaps(left: Range, right: Range): boolean {
@@ -176,7 +200,12 @@ function readUnreadHeldClauses(prompt: string, masked: string, consumed: readonl
     const clauses: string[] = [];
     for (const held of masked.matchAll(HELD_WORD)) {
         const word = widenOverCompound(masked, { start: held.index, end: held.index + held[0].length });
-        if (consumed.some((range) => overlaps(range, word)) || COPULA_BEFORE.test(masked.slice(0, word.start))) {
+        const before = masked.slice(0, word.start);
+        const copula = COPULA_BEFORE.exec(before);
+        if (
+            consumed.some((range) => overlaps(range, word)) ||
+            (copula !== null && !linksCausativeObject(before.slice(0, copula.index)))
+        ) {
             continue;
         }
         const clauseStart = findClauseStart(prompt, masked, word);

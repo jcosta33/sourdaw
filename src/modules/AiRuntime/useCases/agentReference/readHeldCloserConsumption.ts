@@ -22,7 +22,7 @@ const LAST_WORD = /(\p{L}+)\s*$/u;
  * Causative verbs in every form. After one ("make the loud Vocals and Bass stay locked") the whole list is the subject
  * of the stay verb, not the verb's object, so no member of it is an instruction clause.
  */
-const CAUSATIVE_VERB =
+export const CAUSATIVE_VERB =
     /^(?:make|makes|made|making|set|sets|setting|let|lets|letting|have|has|had|having|get|gets|got|getting)$/iu;
 
 /**

@@ -1626,7 +1626,6 @@ describe('readExplicitProtections', () => {
             'loop Drums with the click locked',
             'skip locked tracks',
             'ignore locked tracks',
-            'keep it simple and set the delay to fixed',
             'leave the reverb on and render it as it was',
             'keep going and record with the click locked',
             'Keep the tempo steady and use a fixed tempo',
@@ -1899,6 +1898,17 @@ describe('readExplicitProtections', () => {
                 expect(read.unresolved).toEqual([]);
             });
 
+            it.each([
+                ['keep the vocals clean and have the drums fixed', 'keep the vocals clean and have the drums fixed'],
+                ['keep it simple and set the delay to fixed', 'keep it simple and set the delay to fixed'],
+            ])('refuses "%s" once its causative verb names a project track', (prompt, clause) => {
+                const project = { ...context, tracks: [...context.tracks, createTrack('track-delay', 'Delay')] };
+                const read = readExplicitProtections(prompt, project);
+
+                expect(read.unreadHeldClauses).toEqual([clause]);
+                expect(read.unresolved).toEqual([]);
+            });
+
             it('protects the Drums, a superset of nothing, in "keep the energy and return the drums as they were"', () => {
                 const read = readExplicitProtections('keep the energy and return the drums as they were', context);
 
@@ -1923,7 +1933,6 @@ describe('readExplicitProtections', () => {
             'keep the energy and change the drums back to as it was',
             'keep the vibe and undo the vocals edit, as they were',
             'keep the vibe and swap the drums back as they were',
-            'keep the vocals clean and have the drums fixed',
             'keep the energy and restore the drums as they were',
             'keep the energy and put the drums back as they were',
         ])('refuses nothing and protects nothing in the instruction "%s"', (prompt) => {
@@ -2019,6 +2028,11 @@ describe('readExplicitProtections', () => {
                 ['keep Drums, then Vocals at -3 dB as it was', ['keep Drums, then Vocals at -3 dB as it was']],
                 ['keep Drums, then Vocals at -3 dB locked', ['keep Drums, then Vocals at -3 dB locked']],
                 ['keep Drums then the loud Bass locked', ['keep Drums then the loud Bass locked']],
+                ['keep Vocals alone and have Drums locked', ['keep Vocals alone and have Drums locked']],
+                ['keep Vocals alone and make Drums locked', ['keep Vocals alone and make Drums locked']],
+                ['keep Vocals alone and set Drums locked', ['keep Vocals alone and set Drums locked']],
+                ['keep Vocals alone and let Drums be locked', ['keep Vocals alone and let Drums be locked']],
+                ['keep Vocals alone and get Drums locked', ['keep Vocals alone and get Drums locked']],
             ])('refuses "%s" through unreadHeldClauses', (prompt, clauses) => {
                 const read = readExplicitProtections(prompt, context);
 
@@ -2040,6 +2054,7 @@ describe('readExplicitProtections', () => {
                 ['keep Vocals and Drums locked', [vocals.id, drums.id]],
                 ['keep Drums unchanged and Bass locked', [drums.id, bass.id]],
                 ['lower the guitars but keep the vocals as it was', [vocals.id]],
+                ['lower Vocals 3 dB and Bass stays locked', [bass.id]],
             ])('still protects "%s" without refusing', (prompt, protectedIds) => {
                 const read = readExplicitProtections(prompt, context);
 
