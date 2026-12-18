@@ -499,6 +499,35 @@ describe('yeastStore', () => {
         expect(readAllYeastRacks()).toHaveLength(1);
     });
 
+    it('keeps listing a parked legacy rack beside a first device that already holds a rack while it has a pending write', () => {
+        seedYeastDevices(DEVICE_ID, SECOND_DEVICE_ID);
+        const storedProcessor = (id: string) => ({
+            deleted: false,
+            value: { id, type: 'groove', name: id, bypassed: false },
+        });
+        // A v2 slot whose first device already owns a rack, so a write to it adopts nothing, and a parked rack stays.
+        document = change(document, (draft) => {
+            draft.yeast = {
+                schemaVersion: 2,
+                racks: {
+                    [DEVICE_ID]: { schemaVersion: 1, processors: { 'first-groove': storedProcessor('first-groove') } },
+                    __legacy_shared_rack__: {
+                        schemaVersion: 1,
+                        processors: { 'parked-groove': storedProcessor('parked-groove') },
+                    },
+                },
+            };
+        });
+        yeastStore.hydrate();
+        setActiveYeastDevice(DEVICE_ID);
+
+        // Left unflushed, so the first device has a pending write.
+        yeastStore.set({ processors: [processor('first-groove'), processor('added-groove')], uiLevel: 1 });
+
+        const listed = readAllYeastRackEntries().map((entry) => entry.deviceId);
+        expect(listed.sort()).toEqual([DEVICE_ID, '__legacy_shared_rack__'].sort());
+    });
+
     it('round-trips a custom arp pattern through the project CRDT document', () => {
         const pattern = [
             { ...defaultStep(), active: false, octaveOffset: -2 },

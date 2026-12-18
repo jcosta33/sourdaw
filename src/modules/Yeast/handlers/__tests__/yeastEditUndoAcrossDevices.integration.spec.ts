@@ -1981,6 +1981,41 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(rateOnB()).toBe(EDITED_RATE);
     });
 
+    it("replays a legacy param edit onto the one device's rack while a parked legacy rack is stored beside it", async () => {
+        trackStore.set({ tracks: [createYeastTrack(TRACK_B, DEVICE_B)], selectedTrackId: TRACK_B, ghostClips: [] });
+        setActiveYeastDevice(DEVICE_B);
+        await addArpeggiator();
+        await executeAppAction(setParamOnB('rate_denom', EDITED_RATE));
+        flushAutomergeStorageWrites();
+        replaceHistoryWithLegacyEntry(
+            legacyParamAction(INITIAL_RATE, EDITED_RATE),
+            legacyParamAction(EDITED_RATE, INITIAL_RATE)
+        );
+        // The device owns a rack of its own and the slot still parks a legacy one: the parked rack is not a deleted
+        // device's leftover, so it must not make the legacy edit unprovable.
+        const parked = structuredClone(document.yeast?.racks[DEVICE_B]);
+        document = change(document, (draft) => {
+            const slot = draft.yeast;
+            if (slot === undefined) {
+                throw new Error('expected a stored Yeast slot before parking a legacy rack');
+            }
+            slot.racks[LEGACY_SHARED_RACK_DEVICE_ID] = parked;
+        });
+        yeastStore.hydrate();
+        expect(Object.keys(document.yeast?.racks ?? {}).sort()).toEqual(
+            [DEVICE_B, LEGACY_SHARED_RACK_DEVICE_ID].sort()
+        );
+
+        const result = await undo();
+        flushAutomergeStorageWrites();
+        expect(result.headConsumed).toBe(true);
+        expect(rateOnB()).toBe(INITIAL_RATE);
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(rateOnB()).toBe(EDITED_RATE);
+    });
+
     /** B is the project's only Yeast device holding a legacy edit, while the pin is a device the project lacks. */
     async function seedLegacyEditOnOnlyDeviceWithStalePin(): Promise<string> {
         trackStore.set({ tracks: [createYeastTrack(TRACK_B, DEVICE_B)], selectedTrackId: TRACK_B, ghostClips: [] });
@@ -2624,6 +2659,19 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
                     },
                 })
             ).toBe(false);
+        });
+
+        it('judges a parameter edit naming no device on the strict rule unless told the dispatch is fresh', async () => {
+            await seedRackAWithOtherValues();
+            // Active rack A already holds the value; with two project racks the recorded rule resolves no rack.
+            const unnamed = unnamedParamAction(EDITED_RATE);
+            if (unnamed.type !== 'setYeastProcessorParam') {
+                throw new Error('Expected a parameter edit');
+            }
+
+            expect(handleSetYeastProcessorParam.isNoop?.(unnamed)).toBe(false);
+            expect(handleSetYeastProcessorParam.isNoop?.(unnamed, { replaysRecordedHistory: true })).toBe(false);
+            expect(handleSetYeastProcessorParam.isNoop?.(unnamed, {})).toBe(true);
         });
 
         it('reports a bypass edit as a no-op only when rack B already holds the flag', async () => {

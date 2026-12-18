@@ -658,6 +658,19 @@ describe('Yeast processor edit admission and replay', () => {
             };
         }
 
+        /** A pattern edit guarded by the pattern `deviceId`'s rack holds now, as an undo leg records it. */
+        function guardedPatternOn(deviceId: string, velocity: number): AppAction {
+            return {
+                type: 'setYeastArpPattern',
+                payload: {
+                    processorId: 'arp-1',
+                    steps: patternWithVelocity(velocity),
+                    expectedSteps: decodeArpPatternParams(rackProcessor(deviceId, 'arp-1').params),
+                    deviceId,
+                },
+            };
+        }
+
         function reorderOn(deviceId: string): AppAction {
             return {
                 type: 'reorderYeastProcessor',
@@ -727,6 +740,13 @@ describe('Yeast processor edit admission and replay', () => {
                 name: 'the arp pattern of rack A beside an arp pattern key of rack B',
                 modes: MODES,
                 batch: () => [patternOn(DEVICE_A, 40), paramOn(DEVICE_B, 'pattern_0_velocity', 60)],
+                expectedA: { velocity: 40 },
+                expectedB: { velocity: 60 },
+            },
+            {
+                name: 'the arp pattern of rack A beside a guarded arp pattern of rack B',
+                modes: MODES,
+                batch: () => [patternOn(DEVICE_A, 40), guardedPatternOn(DEVICE_B, 60)],
                 expectedA: { velocity: 40 },
                 expectedB: { velocity: 60 },
             },

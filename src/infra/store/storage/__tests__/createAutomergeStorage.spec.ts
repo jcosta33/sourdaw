@@ -444,6 +444,24 @@ describe('createAutomergeStorage', () => {
         expect(reduce).not.toHaveBeenCalled();
     });
 
+    it('keeps the metadata already journaled when a later write captures none', () => {
+        const { port } = createTestPort({ initialDoc: { state: { count: 0 } } });
+        configureAutomergeStoragePort(port);
+        const storage = createAutomergeStorage<{ count: number }, readonly number[]>('root', 'state', {
+            writeMetadata: {
+                captureMode: 'values',
+                capture: ({ nextValue }) => (nextValue?.count === 2 ? null : [nextValue?.count ?? 0]),
+                reduce: ({ current, captured }) => (current ? [...current, ...captured] : captured),
+            },
+        });
+        expect(storage.hydrate?.()).toBe(true);
+
+        storage.set({ count: 1 });
+        storage.set({ count: 2 });
+
+        expect(storage.readOwnPendingWriteMetadata()).toEqual([1]);
+    });
+
     it("reads only the current owner's pending journal, and none once its write rolls back or commits", () => {
         const { port } = createTestPort({ initialDoc: { state: { count: 0 } } });
         configureAutomergeStoragePort(port);
