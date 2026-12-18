@@ -2348,12 +2348,18 @@ describe('readExplicitProtections', () => {
                 expect(read.unresolved).toEqual([]);
             });
 
-            // Known hole: the unclosed "keep Keys" read a member, so its clause is exempt from the stretch, yet no closer
-            // protects it. The Keys protection is dropped silently, as before the skipped-stretch reading.
-            it('leaves "keep Keys, so then Bass stay locked" protecting Bass alone', () => {
+            // The unclosed "keep Keys" protects nothing, so its clause exempts nothing from the stretch.
+            it('refuses "keep Keys, so then Bass stay locked", whose earlier clause protects nothing', () => {
                 const read = readExplicitProtections('keep Keys, so then Bass stay locked', context);
 
-                expect(read.protectedTrackIds).toEqual([bass.id]);
+                expect(read.unreadHeldClauses).toEqual(['stay locked']);
+                expect(read.unresolved).toEqual([]);
+            });
+
+            it('protects Keys and Bass in "don\'t touch Keys then Bass stays locked"', () => {
+                const read = readExplicitProtections("don't touch Keys then Bass stays locked", context);
+
+                expect(read.protectedTrackIds.toSorted()).toEqual([bass.id, keys.id].toSorted());
                 expect(read.unreadHeldClauses).toEqual([]);
             });
 

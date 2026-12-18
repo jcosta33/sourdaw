@@ -219,20 +219,22 @@ function skippedStretchUnread(
 
 /**
  * Reads the slots in order. `record` withholds a slot's held closers when its skipped stretch holds a content word
- * outside the clauses of the slots before it, then keeps the clause of the slot when it read something. The whole
- * clause is kept, not only its member ranges: its protection verb and held word ("keep Drums locked") are no content
- * either, and `clause` covers verb, members and closer whether or not unread text follows (`completeRange` does not).
+ * outside the clauses of the slots before it, then keeps the clause of the slot when it read something and is a closed
+ * protection (`strict`: a closing word closed it, or it is a prohibition or carve-out). An unclosed "keep Keys" protects
+ * nothing, so exempting it would drop Keys silently. The whole clause is kept, not only its member ranges: its
+ * protection verb and held word ("keep Drums locked") are no content either, and `clause` covers verb, members and
+ * closer whether or not unread text follows (`completeRange` does not).
  */
 function createSkippedStretchReader(prompt: string, scanned: string, masked: string) {
     const quoted = readQuotedRanges(prompt, scanned);
     const readByEarlierSlots: Range[] = [];
     return {
         record(
-            slot: { lead: unknown; skipped: Range | null; clause: Range },
+            slot: { lead: unknown; skipped: Range | null; clause: Range; strict: boolean },
             reading: { namedMemberUnread: boolean; readRanges: readonly Range[] }
         ): void {
             reading.namedMemberUnread ||= skippedStretchUnread({ slot, masked }, quoted, readByEarlierSlots);
-            if (reading.readRanges.length > 0) {
+            if (slot.strict && reading.readRanges.length > 0) {
                 readByEarlierSlots.push(slot.clause);
             }
         },
