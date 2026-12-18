@@ -1419,6 +1419,77 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             expect(correct.actions).toEqual([]);
             expect(correct.rejections).toEqual([ungrounded(0), ungrounded(1)]);
         });
+
+        // A decibel continuation does not merge into a percent list whose head states its figure first ("75% on
+        // Vocals"): no figure is bound to the call's track there, so the whole scope would ground any call. The
+        // list is withdrawn instead, and no set grounds, the stated pairing and the wrong one alike.
+        it.each([
+            'set the volume to 75% on Vocals, Drums to -6 dB',
+            'set the volume to 75% on Vocals and Drums to -6 dB',
+            'set the volume to 75% on Vocals, and Drums to -6 dB',
+            'set the volume to 75% on Vocals, Drums at -6 dB',
+        ])('refuses every pairing of the figure-first percent head with a decibel continuation in "%s"', (prompt) => {
+            const stated = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gainDb: -6 })], prompt);
+            const swapped = bridge([gainCall(vocals.id, { gainDb: -6 }), gainCall(drums.id, { gain: 0.75 })], prompt);
+
+            expect(stated.actions).toEqual([]);
+            expect(swapped.actions).toEqual([]);
+        });
+
+        it.each([
+            ['set the volume to 75% on Vocals, 60% on Drums, Keys to -6 dB', { gainDb: -6 }],
+            ['set the volume to 75% on Vocals, 60% on Drums, and Keys to -6 dB', { gainDb: -6 }],
+            ['set the volume to 75% on Vocals, 60% on Drums and Keys to -6 dB', { gainDb: -6 }],
+            ['set the volume to 75% on Vocals, 60% on Drums, Keys at -6 dB', { gainDb: -6 }],
+            ['set the volume to 75% on Vocals, 60% on Drums and the Keys at -6 dB', { gainDb: -6 }],
+            ['set the volume to 75% on Vocals, 60% on Drums, Keys down 6 dB', { deltaDb: -6 }],
+            ['set the volume to 75% on Vocals, 60% on Drums, Drums to -6 dB', { gainDb: -6 }],
+        ])('refuses every pairing of a figure-first percent list with the continuation in "%s"', (prompt, keysValue) => {
+            const stated = bridge(
+                [
+                    gainCall(vocals.id, { gain: 0.75 }),
+                    gainCall(drums.id, { gain: 0.6 }),
+                    gainCall(keys.id, keysValue),
+                ],
+                prompt
+            );
+            const rotated = bridge(
+                [
+                    gainCall(vocals.id, { gain: 0.6 }),
+                    gainCall(drums.id, keysValue),
+                    gainCall(keys.id, { gain: 0.75 }),
+                ],
+                prompt
+            );
+
+            expect(stated.actions).toEqual([]);
+            expect(rotated.actions).toEqual([]);
+        });
+
+        // An unread clause that opens this action but reads as no track level clause ("set Bass to 50%", which
+        // takes no level noun) after a read percent list may state a level of its own, so the list is refused.
+        it.each([
+            ['set the volume to 75% on Vocals, 60% on Drums, set Bass to 50%', []],
+            ['set the volume to 75% on Vocals, 60% on Drums, and set Bass to 50%', []],
+            [
+                'set the volume to 75% on Vocals, 60% on Drums, mute Keys, set Bass to 50%',
+                [{ name: 'muteTrack', arguments: { trackId: keys.id, muted: true } }],
+            ],
+            [
+                'set the volume to 75% on Vocals, 60% on Drums, set tempo to 120, set Bass to 50%',
+                [{ name: 'setTempo', arguments: { bpm: 120 } }],
+            ],
+        ])('refuses the gain calls beside the unread action clause in "%s"', (prompt, otherCalls) => {
+            const result = bridge(
+                [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 }), ...otherCalls],
+                prompt
+            );
+
+            expect(result.rejections.filter((entry) => entry.name === 'setTrackGain')).toEqual([
+                ungrounded(0),
+                ungrounded(1),
+            ]);
+        });
     });
 
     it('grounds the list through a compiled command list', () => {
