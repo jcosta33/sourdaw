@@ -139,7 +139,15 @@ function groundedGainAction(track: ProjectTrack, value: Record<string, number>) 
     };
 }
 
-function compileGainList(prompt: string, tracks: ProjectTrack[], context: ProjectContext = projectContext) {
+/** The gain value every compiled item states unless a row names its own: a 3 dB cut. */
+const defaultGainValue = (): Record<string, number> => ({ deltaDb: -3 });
+
+function compileGainList(
+    prompt: string,
+    tracks: ProjectTrack[],
+    context: ProjectContext = projectContext,
+    valueFor: (track: ProjectTrack) => Record<string, number> = defaultGainValue
+) {
     const compiled = compileArbitraryCommandList({
         context,
         revision: 'revision-coordinated-level',
@@ -168,7 +176,7 @@ function compileGainList(prompt: string, tracks: ProjectTrack[], context: Projec
                         items: tracks.map((track) => ({
                             id: track.id,
                             name: 'setTrackGain',
-                            arguments: { deltaDb: -3 },
+                            arguments: valueFor(track),
                             selector: {
                                 targetArgument: 'trackId',
                                 entity: 'track',
@@ -187,8 +195,13 @@ function compileGainList(prompt: string, tracks: ProjectTrack[], context: Projec
     return compiled.compilerEvidence;
 }
 
-function bridgeCompiledGainList(prompt: string, tracks: ProjectTrack[], context: ProjectContext = projectContext) {
-    const compilerEvidence = compileGainList(prompt, tracks, context);
+function bridgeCompiledGainList(
+    prompt: string,
+    tracks: ProjectTrack[],
+    context: ProjectContext = projectContext,
+    valueFor: (track: ProjectTrack) => Record<string, number> = defaultGainValue
+) {
+    const compilerEvidence = compileGainList(prompt, tracks, context, valueFor);
     return bridgeGroundedLlmToolCalls({
         calls: compilerEvidence.commands,
         compilerEvidence,
@@ -1682,6 +1695,41 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 { index: 0, name: 'setTrackGain', reason: 'Provider action is not grounded in the user request' },
                 { index: 1, name: 'muteTrack', reason: 'Target trackId is ambiguous in the user request' },
             ]);
+        });
+
+        // The compiled route reads a two-track percent list the same way: the one merged list scope is a list,
+        // so it is held to its two slots and a list compiled with one item refuses.
+        const compiledPercentValue = (track: ProjectTrack) => (track.id === vocals.id ? { gain: 0.75 } : { gain: 0.6 });
+        const compiledPercentPrompts = [
+            'set Vocals volume to 75%, Drums to 60%',
+            'set the volume to 75% on Vocals, 60% on Drums',
+        ];
+
+        it.each(compiledPercentPrompts)('refuses the compiled list that omits Drums in "%s"', (prompt) => {
+            const result = bridgeCompiledGainList(prompt, [vocals], projectContext, compiledPercentValue);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections.map(({ index, name }) => ({ index, name }))).toEqual([
+                { index: 0, name: 'setTrackGain' },
+            ]);
+        });
+
+        it.each(compiledPercentPrompts)('grounds the compiled list of both tracks in "%s"', (prompt) => {
+            const result = bridgeCompiledGainList(prompt, [vocals, drums], projectContext, compiledPercentValue);
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual([
+                gainAction(vocals.id, { gain: 0.75 }),
+                gainAction(drums.id, { gain: 0.6 }),
+            ]);
+        });
+
+        it.each(compiledPercentPrompts)('refuses the compiled list with the values swapped in "%s"', (prompt) => {
+            const swappedValue = (track: ProjectTrack) => (track.id === vocals.id ? { gain: 0.6 } : { gain: 0.75 });
+            const result = bridgeCompiledGainList(prompt, [vocals, drums], projectContext, swappedValue);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections.map(({ index }) => index)).toEqual([0, 1]);
         });
 
         it('refuses the list beside a qualified gain clause', () => {
