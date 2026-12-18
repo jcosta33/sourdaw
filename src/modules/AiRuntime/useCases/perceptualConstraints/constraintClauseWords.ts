@@ -6,6 +6,7 @@ import {
     COMPARATIVE_WORDS,
     DIRECTION,
     NOUN_VERB_ING,
+    UNMEASURED_COMPARATIVE,
     WHOLE_WORD_END,
     WORD_END,
 } from './constraintDirections';
@@ -319,7 +320,7 @@ const CONTRACTION = `${APOSTROPHE}?`;
  * The adverbs a negation or modal may carry before what it governs, which change nothing it governs:
  * "don't really need to", "should really never get wider", "never ever get wider".
  */
-const STRESSING_ADVERB = words([
+export const STRESSING_ADVERB = words([
     'really',
     'even',
     'ever',
@@ -391,7 +392,7 @@ const FORBIDDING_NOT = String.raw`${FORBIDDING_MODAL}${STRESSED}\s+${words([NOT]
  * musician hit, so they state no bound.
  */
 const ABILITY_WORD = String.raw`(?:${words([`${CAN} ${NOT}`, `${CAN}${NOT}`])}|${words([`${CAN} t`], CONTRACTION)})`;
-const ABILITY_NEGATION = String.raw`${ABILITY_WORD}(?!\s+(?:\p{L}+\s+){0,3}?${ANY}\s+${DIRECTION})`;
+const ABILITY_NEGATION = String.raw`${ABILITY_WORD}(?!\s+(?:\p{L}+\s+){0,3}?${ANY}\s+(?:${DIRECTION}|${UNMEASURED_COMPARATIVE}))`;
 /**
  * The negations a person subject asks through: "you shouldn't make it louder", "you must not". Never "will",
  * which a person's "you won't make it louder" states as a prediction, not a request.

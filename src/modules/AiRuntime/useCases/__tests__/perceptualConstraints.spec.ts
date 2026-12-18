@@ -5221,6 +5221,70 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ],
     ])('reads "%s"', readsAs);
 
+    // An ability's negation followed by "any" states no bound, whatever move follows, and a stressing
+    // adverb changes nothing it governs.
+    const louderOn = (clause: string, ...tracks: string[]) =>
+        tracks.map((track) => measured('loudness-not-raised-v1', clause, onTracks(track)));
+    it.each<ReadingRow>([
+        [
+            "the vocal mustn't get louder and the drums can't get any punchier",
+            louderOn("the vocal mustn't get louder", 'vocal'),
+            [],
+        ],
+        [
+            "the vocal mustn't get louder and the drums can't be any punchier",
+            louderOn("the vocal mustn't get louder", 'vocal'),
+            [],
+        ],
+        [
+            "add warmth so the vocal doesn't get louder and the drums can't get any punchier",
+            louderOn("the vocal doesn't get louder", 'vocal'),
+            [],
+        ],
+        [
+            "the vocal mustn't get louder and the drums can't get any louder",
+            louderOn("the vocal mustn't get louder", 'vocal'),
+            [],
+        ],
+        [
+            "don't make the drums punchier or really louder",
+            louderOn("don't make the drums punchier or really louder", 'drums'),
+            [unread("don't make the drums punchier or really louder", unmeasured('punchier'))],
+        ],
+        [
+            "don't make the drums punchier or even louder",
+            louderOn("don't make the drums punchier or even louder", 'drums'),
+            [unread("don't make the drums punchier or even louder", unmeasured('punchier'))],
+        ],
+        [
+            "don't make the drums punchier or ever louder",
+            louderOn("don't make the drums punchier or ever louder", 'drums'),
+            [unread("don't make the drums punchier or ever louder", unmeasured('punchier'))],
+        ],
+        ["add warmth so the vocal doesn't ever get louder", louderOn("the vocal doesn't ever get louder", 'vocal'), []],
+        [
+            "add warmth so the vocal doesn't get louder and the drums don't ever get louder",
+            louderOn("the vocal doesn't get louder and the drums don't ever get louder", 'vocal', 'drums'),
+            [],
+        ],
+        [
+            "the vocal mustn't get louder and the drums mustn't ever get punchier",
+            louderOn("the vocal mustn't get louder and the drums mustn't ever get punchier", 'vocal'),
+            [unread("the vocal mustn't get louder and the drums mustn't ever get punchier", unmeasured('punchier'))],
+        ],
+        // two unmeasured moves on two objects are a list, which records once
+        [
+            "the vocal mustn't get punchier and the drums mustn't get harsher",
+            [],
+            [unread("the vocal mustn't get punchier and the drums mustn't get harsher", punchierHarsher)],
+        ],
+        [
+            "add warmth so the vocal doesn't get punchier and the drums don't get harsher",
+            [],
+            [unread("the vocal doesn't get punchier and the drums don't get harsher", punchierHarsher)],
+        ],
+    ])('reads "%s"', readsAs);
+
     // The reader must stay linear in the prompt: a request may be 65,536 characters long.
     it('reads a restated modal continuation repeated to the longest request in linear time', () => {
         const first = "the vocal mustn't get louder";

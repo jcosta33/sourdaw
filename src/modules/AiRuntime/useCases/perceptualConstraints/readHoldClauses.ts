@@ -182,7 +182,7 @@ const MODAL_RESTATED_CONTINUATION = new RegExp(
  * don't get punchier". The purpose's own "doesn't" is no assured negation, so it is restated as either.
  */
 const PURPOSE_RESTATED_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}\s+(?:${DOES_NOT}|${DO_NOT})\s+${DIRECTION_CLAUSE}`,
+    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}\s+(?:${DOES_NOT}|${DO_NOT})${STRESSED}\s+${DIRECTION_CLAUSE}`,
     'dyiu'
 );
 /** A later move under the same negation that names its own level verb: "don't raise the vocal and lower the bass". */
@@ -293,7 +293,10 @@ const HOLD_PATTERNS: readonly HoldPattern[] = [
         DIRECTION_CONTINUATIONS
     ),
     // "add some warmth so it doesn't sound louder": a purpose's "doesn't" bounds, even through a linking verb
-    holdPattern(String.raw`${PURPOSE_HEAD}${OBJECT_LIST}\s+${DOES_NOT}\s+${DIRECTION_CLAUSE}`, PURPOSE_CONTINUATIONS),
+    holdPattern(
+        String.raw`${PURPOSE_HEAD}${OBJECT_LIST}\s+${DOES_NOT}${STRESSED}\s+${DIRECTION_CLAUSE}`,
+        PURPOSE_CONTINUATIONS
+    ),
     // "don't raise the level of the drums", "don't change the drums volume", "don't widen the stereo image"
     holdPattern(String.raw`\b${NEGATION}\s+${NOUN_VERB}\s+${nounList(HOLD_NOUN_WORD)}${LIST_TAIL}${CLAUSE_END}`, [
         NOUN_CONTINUATION,
