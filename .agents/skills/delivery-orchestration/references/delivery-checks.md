@@ -95,8 +95,9 @@ The ruleset requires the single `Gate`; review must catch heads weakening their 
 Read the live `main` ruleset; repository configuration, not this text, enforces it. It blocks
 deletion and non-fast-forward, requires squashed PRs, one approving review and approval of the
 last push, resolved threads, and `Gate` on the PR head. It is non-strict: unrelated `origin/main`
-movement requires no merge; take `main` only for real conflicts or mergeability, and the new head
-then requires fresh `Gate` and review.
+movement alone requires no merge or new review. Take `main` only for a real conflict, a mergeability
+requirement or a verified causal fix under [Gate recovery](../SKILL.md#recovering-a-blocked-gate).
+The new head requires fresh `Gate` and review.
 
 Dismissing stale reviews on push, requiring approval of the last push, the one-approval count, and
 the source the required `Gate` check must come from are ruleset configuration, and only the trusted
@@ -280,6 +281,20 @@ operation-specific [lock recovery](repair-and-lock-recovery.md); recovery itself
 perform the original operation.
 
 ## Generated artifacts before publication
+
+Compare live diffs before editing and check mergeability before delivery. Separate
+lanes may overlap on handwritten files, generator inputs, generated outputs, curated
+records or measured baselines. Trace changed inputs to the fields and digests they
+feed, including outputs awaiting regeneration. Use scoped generators in your own
+lane. Resolve conflicts in the integrating lane and regenerate from merged inputs.
+Preserve unrelated hand-curated evidence and measured baselines. Commit affected
+outputs before publication and obtain fresh CI and review on the resolved head.
+
+For each affected WASM package run
+`pnpm guard --profile broad -- pnpm <that package's wasm:* script>`.
+Rewrite with `pnpm wasm:manifest`, stage the affected artifacts, then run
+`pnpm wasm:verify`. Use the [release commands](../../../../AGENTS.md#checks)
+for affected inventory pins. PR CI owns full inventory validation.
 
 ### Committed WASM
 

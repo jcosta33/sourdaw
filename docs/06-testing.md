@@ -729,6 +729,40 @@ unchanged into a passing record.
 
 ## 9. Running tests
 
+For agent verification, name exact affected test files or a filtered Rust test.
+Shared code alone never justifies widening the run. Never verify in watch mode.
+Start a server only when needed. Use at most two test workers and one for Playwright.
+Wrap tests, Playwright, Cargo tests, builds, WASM generation and measurements with the guard.
+Keep repository-wide checks, coverage and release inventory in CI. Local browser, build
+and measurement diagnostics require an explicit targeted debugging need.
+[Required artifact generation](../.agents/skills/delivery-orchestration/references/delivery-checks.md#generated-artifacts-before-publication)
+is scoped to affected packages.
+
+### Install and recover
+
+Without `node_modules`, pnpm can fail with `ERR_PNPM_VERIFY_DEPS_BEFORE_RUN`
+before the guard starts. In a fresh or pruned lane, run the guard directly.
+
+```sh
+node scripts/resourceGuard.ts --profile focused -- pnpm install --offline --frozen-lockfile
+```
+
+If the store lacks a package, omit only `--offline`. A timeout, RSS kill or failed
+memory monitor stops guarded work in that lane. A failure receipt blocks further
+runs until a relevant commit lands or `pnpm guard:recover` reruns the recorded
+command successfully in the lane. If a failed install left a receipt and no
+`node_modules`, use `node scripts/resourceGuard.ts --recover` there. The guard
+retains the output tail by default. Use `--show-output` for full output.
+
+### Select a check
+
+Use `pnpm format <changed-files>` for explicit file paths. For Rust, restrict
+`pnpm cargo:fmt --package <crate>` to the affected package. Inspect its file
+scope first and avoid rewriting unrelated files. Limit formatters, codemods and
+autofixes to owned files. Run `format:full` only on explicit request.
+Use the pinned `pnpm exec ast-grep run` for read-only structural searches.
+Rewrite modes are forbidden.
+
 | Command                                                                      | Purpose                                                                                                                         |
 | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `pnpm test:watch`                                                            | Vitest watch mode for active development                                                                                        |
@@ -741,9 +775,10 @@ Run only checks affected by the changed files. Keep local verification focused o
 formatting; CI owns lint, TypeScript typechecks, module boundaries, barrel-mock coverage, builds,
 and broad unit, Rust, and E2E suites. Use PR CI for those results; run a broader check locally only
 for an explicit, targeted debugging need. Run checks sequentially
-within each lane through `package.json`. Other lanes may validate concurrently when RAM permits.
+within each lane through `package.json`. Other lanes may validate concurrently only when the guard admits them.
 Wrap compute-heavy agent runs with
-`pnpm guard --profile <p> [--max-rss-mib <estimate>] -- <command>`. Estimate peak RAM from the
+`pnpm guard --profile <focused|broad|extended> [--max-rss-mib <estimate>] [--require-target] -- <command>`.
+Estimate peak RAM from the
 latest observed guard peak or the nearest command; without an estimate the guard applies the
 profile ceiling, raised to the measured budget it records for known heavy scripts, and an RSS
 kill prints the budget it applied — record a budget above the observed peak in the guard's
@@ -1093,3 +1128,28 @@ as well as the changed-line minimum.
 The nightly keeps the full E2E matrix, Browser AI hardware admission, platform and desktop proofs,
 full-history secret scan and security analysis. Production deployment remains downstream of that
 full successful train. Scoped PR coverage supplements rather than replaces this full-load gate.
+
+The native render-invariance suite is nightly-only. Its cases live in
+`crates/sourdaw-native/src/commands/graph/tests/render_invariance.rs`, are `#[ignore]`d and are
+named `render_invariance_*`, so pull-request CI reports them ignored and spends nothing on them.
+The nightly `native-macos` leg runs them in its `Native render invariance` step:
+`cargo test --package sourdaw-native --features napi-addon render_invariance -- --ignored`.
+They prove that a rich graph prints bit-identically twice and at a spread of block sizes up to
+the live callback ceiling, that a latent built-in's real delay is the latency it declares (plus
+any smear its source documents as deliberately undeclared), and that tone
+level, pitch and musical time agree across sample rates. Stamped built-in device-parameter writes
+are not yet in the block-size case: they land at the head of the block that reaches them, so they
+join it once they land on their own frame.
+
+The export conformance suites
+(`src/modules/AudioRendering/useCases/audioExport/__tests__/exportConformance.*.spec.ts`) are
+nightly-only. They sit behind `describe.runIf(process.env.SOURDAW_EXPORT_CONFORMANCE === '1')` and
+load their product imports dynamically inside that gate, so PR CI collects and skips them. The
+nightly `static` job runs them in its `Export conformance` step. Run them locally with:
+
+```sh
+SOURDAW_EXPORT_CONFORMANCE=1 node scripts/resourceGuard.ts --profile focused -- pnpm test:run src/modules/AudioRendering/useCases/audioExport/__tests__/exportConformance
+```
+
+They prove dither, sample-rate conversion, Vorbis alignment and gapless loops, loudness
+normalisation on the written file, and headers, channel layout and length.
