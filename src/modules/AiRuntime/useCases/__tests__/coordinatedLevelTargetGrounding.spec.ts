@@ -486,10 +486,10 @@ describe('one level change stated for a coordinated list of named tracks', () =>
 
         describe('a percent continuation after a relative percent head', () => {
             it.each([
-                ['raise Vocals by 5%, 60% on Drums', 0.05, 0.6, 'mismatch'],
-                ['turn the Vocals up by 10%, 20% on Drums', 0.1, 0.2, 'ungrounded'],
-                ['raise Vocals by 5%, Drums to 60%', 0.05, 0.6, 'mismatch'],
-            ])('grounds no absolute Drums level for "%s"', (prompt, headFigure, drumsFigure, kind) => {
+                ['raise Vocals by 5%, 60% on Drums', 0.05, 0.6],
+                ['turn the Vocals up by 10%, 20% on Drums', 0.1, 0.2],
+                ['raise Vocals by 5%, Drums to 60%', 0.05, 0.6],
+            ])('grounds no absolute Drums level for "%s"', (prompt, headFigure, drumsFigure) => {
                 const result = bridge(
                     [gainCall(vocals.id, { gain: headFigure }), gainCall(drums.id, { gain: drumsFigure })],
                     prompt
@@ -497,10 +497,56 @@ describe('one level change stated for a coordinated list of named tracks', () =>
 
                 expect(result.actions).not.toContainEqual(gainAction(drums.id, { gain: drumsFigure }));
                 expect(result.actions).toEqual([]);
-                expect(result.rejections).toEqual(
-                    kind === 'mismatch' ? [gainMismatch(0), gainMismatch(1)] : [ungrounded(0), ungrounded(1)]
-                );
+                expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
             });
+        });
+
+        describe('a percent continuation after a relative percent head on lowered faders', () => {
+            const quietVocals = createTrack({ id: vocals.id, name: 'Vocals' });
+            const quietDrums = createTrack({ id: drums.id, name: 'Drums' });
+            const quietProject: ProjectContext = {
+                ...projectContext,
+                tracks: [
+                    { ...quietDrums, gain: 0.4 },
+                    bass,
+                    bassDi,
+                    keys,
+                    { ...quietVocals, gain: 0.4 },
+                    drumBus,
+                    master,
+                ],
+            };
+
+            it.each([
+                ['lower Vocals by 5%, 20% on Drums', 0.05, 0.2],
+                ['lower Vocals by 5%, Drums to 20%', 0.05, 0.2],
+            ])('grounds no absolute Drums level for "%s"', (prompt, headFigure, drumsFigure) => {
+                const result = bridge(
+                    [gainCall(vocals.id, { gain: headFigure }), gainCall(drums.id, { gain: drumsFigure })],
+                    prompt
+                );
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+            });
+
+            it.each([
+                ['raise Vocals by 5%, 60% on Drums', 0.05, 0.6],
+                ['raise Vocals by 5%, Drums to 60%', 0.05, 0.6],
+            ])(
+                'grounds no absolute Drums level for "%s" with both faders at 0.4',
+                (prompt, headFigure, drumsFigure) => {
+                    const result = bridge(
+                        [gainCall(vocals.id, { gain: headFigure }), gainCall(drums.id, { gain: drumsFigure })],
+                        prompt,
+                        quietProject
+                    );
+
+                    expect(result.actions).not.toContainEqual(gainAction(drums.id, { gain: drumsFigure }));
+                    expect(result.actions).toEqual([]);
+                    expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+                }
+            );
         });
 
         describe('a percent continuation after a clause that levels another fader', () => {

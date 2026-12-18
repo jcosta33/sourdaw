@@ -36,7 +36,27 @@ function isPercentLevelContinuationClause(
     }
     const start = continuation.index + lead.length;
     const end = start + reference.length;
-    return getNamedReferenceSpans(clause.text, context.tracks).some((span) => span.start === start && span.end === end);
+    const continuedSpan = getNamedReferenceSpans(clause.text, context.tracks).find(
+        (span) => span.start === start && span.end === end
+    );
+    return continuedSpan !== undefined && statesAbsolutePercentLevel(previousScope, percent, article);
+}
+
+/**
+ * Whether the scope's last percent figure is a level to land on: bound by "to" or "at", or the figure of a
+ * figure-first "N% on <track>" clause. A figure a relative head moves by ("lower Vocals by 5%") is no level
+ * another track can share.
+ */
+function statesAbsolutePercentLevel(scope: ActionPromptScope, percent: string, article: string): boolean {
+    const figures = [...scope.masked.matchAll(new RegExp(percent, 'giu'))];
+    const last = figures.at(-1);
+    if (last === undefined) {
+        return false;
+    }
+    const before = scope.masked.slice(0, last.index);
+    const after = scope.masked.slice(last.index + last[0].length);
+    const figureFirstTail = new RegExp(String.raw`^\s+on\s+${article}${PROJECT_REFERENCE_MASK_GLYPH}+[\s,]*$`, 'iu');
+    return /\b(?:to|at)\s*$/iu.test(before) || figureFirstTail.test(after);
 }
 
 /**
