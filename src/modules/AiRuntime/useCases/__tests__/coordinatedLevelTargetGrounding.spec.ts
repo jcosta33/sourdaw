@@ -1687,6 +1687,27 @@ describe('an explicit protection naming a reference that binds to nothing refuse
             ]);
         });
 
+        it('refuses a Bass cut named between a held word and an action with the unread held clause reason', () => {
+            const prompt = 'turn the Bass down 3 dB and keep Drums locked and Bass and mute Keys';
+            const result = bridge([gainCall(bass.id, { deltaDb: -3 })], prompt, bassSelected);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toHaveLength(1);
+            expect(result.rejections[0]?.reason).toMatch(UNREAD_HELD_REASON);
+        });
+
+        it('admits the Bass mute a line break after a held state leaves unprotected', () => {
+            const prompt = 'keep Drums locked\nmute Bass';
+            const result = bridge(
+                [{ name: 'muteTrack', arguments: { trackId: bass.id, muted: true } }],
+                prompt,
+                bassSelected
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions.map((action) => action.type)).toEqual(['muteTrack']);
+        });
+
         it('refuses the Drums cut beside the same list', () => {
             const prompt = 'turn the Drums down 3 dB and keep Drums unchanged and mute Bass and Vocals unchanged';
 

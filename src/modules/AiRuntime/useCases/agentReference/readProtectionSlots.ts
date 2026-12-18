@@ -373,10 +373,20 @@ function statesAction(member: string): boolean {
     return protectionObjectForms.isControl(first) && next !== '' && next !== 'of' && next !== 'on';
 }
 
-/** Whether what follows a held state, after filler and a member separator, is a member that states an action. */
+/** A member that is only filler or a spoken aside ("please", "ok") names nothing, so it is read past. */
+const ASIDE_ONLY = new RegExp(String.raw`^[\s,]*(?:(?:ok|okay|actually|also|just|${FILLER_WORDS})[\s,]*)*$`, 'iu');
+
+/**
+ * Whether the first member after a held state, past filler and a member separator, states an action. A plain name
+ * between the held state and a later action belongs to the list, so the held state does not close before it.
+ */
 function tailStatesAction(tail: string): boolean {
     const [lead = '', ...members] = tail.split(MEMBER_SEPARATOR);
-    return TRAILING_FILLER.test(lead) && members.some(statesAction);
+    if (!TRAILING_FILLER.test(lead)) {
+        return false;
+    }
+    const first = members.find((member) => !ASIDE_ONLY.test(member));
+    return first !== undefined && statesAction(first);
 }
 
 /**

@@ -1397,6 +1397,60 @@ describe('readExplicitProtections', () => {
             }
         );
 
+        it.each([
+            ['keep Drums locked and Bass and mute Keys', 'keep Drums locked'],
+            ['keep Drums locked, Bass, and mute Keys', 'keep Drums locked'],
+            ['keep Drums locked, Bass and solo Keys', 'keep Drums locked'],
+            ['keep Drums locked, Bass, mute Keys', 'keep Drums locked'],
+            ['keep Drums fixed, Bass, pan Keys left', 'keep Drums fixed'],
+            ['keep Drums locked and the Bass and mute the Keys', 'keep Drums locked'],
+            ['lower the Keys and keep Drums as they were and Bass and mute Vocals', 'keep Drums as they were'],
+            ['keep Drums locked and Bass and arm Keys', 'keep Drums locked'],
+        ])('refuses a name between a held word and an action rather than dropping it in "%s"', (protection, clause) => {
+            const read = readExplicitProtections(`turn the Vocals down 3 dB and ${protection}`, context);
+
+            expect(read.protectedTrackIds).not.toContain(bass.id);
+            expect(read.unreadHeldClauses).toEqual([clause]);
+            expect(read.protectedControls).toEqual([]);
+        });
+
+        it.each([
+            ['keep Drums locked and mute Keys and Bass', [drums.id]],
+            ['keep Bass locked, and mute Keys', [bass.id]],
+            ['keep Drums locked, Bass locked and mute Keys', [drums.id, bass.id]],
+        ])('closes a held word before an action that comes next in "%s"', (protection, expected) => {
+            const read = readExplicitProtections(`turn the Vocals down 3 dB and ${protection}`, context);
+
+            expect(read.protectedTrackIds).toEqual(expected);
+            expect(read.unreadHeldClauses).toEqual([]);
+            expect(read.protectedControls.filter((control) => control.trackId === keys.id)).toEqual([]);
+        });
+
+        it('reads a line break inside a protection as part of its clause', () => {
+            const read = readExplicitProtections('turn the Vocals down 3 dB and keep Drums and\nBass locked', context);
+
+            expect(read.protectedTrackIds).not.toContain(vocals.id);
+            expect(read.unreadHeldClauses).toEqual(['keep Drums and\nBass locked']);
+        });
+
+        it('leaves a held word after a line break with no protection verb to the copula exemption', () => {
+            const read = readExplicitProtections(
+                'turn the Vocals down 3 dB and keep going\nthe loop is locked',
+                context
+            );
+
+            expect(read.unreadHeldClauses).toEqual([]);
+            expect(read.protectedTrackIds).toEqual([]);
+        });
+
+        it('ends a clause at a line break, so an action on the next line protects nothing', () => {
+            const read = readExplicitProtections('turn the Vocals down 3 dB and keep Drums locked\nmute Bass', context);
+
+            expect(read.protectedTrackIds).toEqual([drums.id]);
+            expect(read.protectedTrackIds).not.toContain(bass.id);
+            expect(read.protectedControls.filter((control) => control.trackId === bass.id)).toEqual([]);
+        });
+
         it('names the clause when a held word is followed by "to the grid" before a conjunction action', () => {
             const read = readExplicitProtections(
                 'turn the Vocals down 3 dB and keep the drums locked to the grid and mute the bass',
