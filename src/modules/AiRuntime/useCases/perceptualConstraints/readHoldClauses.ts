@@ -252,8 +252,8 @@ const MODAL_CONTINUATIONS = [
 /** What may follow a purpose's negation: a later object restating it, or any direction continuation. */
 const PURPOSE_CONTINUATIONS = [PURPOSE_RESTATED_CONTINUATION, ...DIRECTION_CONTINUATIONS];
 /**
- * What may follow a purpose's "doesn't" that the modal reading would also open: its own modal restated,
- * or the purpose's continuations, whose plain "don't" may go through a linking verb.
+ * What may follow a purpose's "doesn't": a later object restating a modal negation, or the purpose's own
+ * continuations, whose plain "don't" may go through a linking verb.
  */
 const PURPOSE_LED_CONTINUATIONS = [MODAL_RESTATED_CONTINUATION, ...PURPOSE_CONTINUATIONS];
 /** What may follow a level verb: another verb, or an object that takes the move before it. */
@@ -298,10 +298,11 @@ const HOLD_PATTERNS: readonly HoldPattern[] = [
         String.raw`\b${WANT_NEGATION}\s+${WANTING_VERB}\s+(?!${ANY}\b)${OBJECT_LIST}\s+${PASSIVE_MOVE}${MOVE_CLAUSE_END}`,
         DIRECTION_CONTINUATIONS
     ),
-    // "add warmth so the vocal doesn't get louder and the drums don't sound louder": the modal reading below
-    // opens on the same span, but a purpose's chain keeps its linking verbs, which a modal's does not
+    // "add some warmth so it doesn't sound louder": a purpose's "doesn't" bounds, even through a linking verb.
+    // It stands before the modal reading, which opens on the same span when no linking verb follows, so a
+    // purpose's chain keeps its linking verbs, which a modal's does not
     holdPattern(
-        String.raw`${PURPOSE_HEAD}${OBJECT_LIST}\s+(?!${ABILITY_LIMIT_AHEAD})${DOES_NOT}(?!\s+${LINKING_VERB}\b)\s+${DIRECTION_CLAUSE}`,
+        String.raw`${PURPOSE_HEAD}${OBJECT_LIST}\s+${DOES_NOT}${STRESSED}\s+${DIRECTION_CLAUSE}`,
         PURPOSE_LED_CONTINUATIONS
     ),
     // "the mix must not get louder", "the vocal shouldn't be louder", "the drums should never get wider"
@@ -328,11 +329,6 @@ const HOLD_PATTERNS: readonly HoldPattern[] = [
     holdPattern(
         String.raw`\b${WITHOUT_WORD}\s+(?!${ANY}\b)${OBJECT_LIST}${STRESSED}\s+(?=${MOVE_LEAD_VERB}\s)${DIRECTION_CLAUSE}`,
         DIRECTION_CONTINUATIONS
-    ),
-    // "add some warmth so it doesn't sound louder": a purpose's "doesn't" bounds, even through a linking verb
-    holdPattern(
-        String.raw`${PURPOSE_HEAD}${OBJECT_LIST}\s+${DOES_NOT}${STRESSED}\s+${DIRECTION_CLAUSE}`,
-        PURPOSE_CONTINUATIONS
     ),
     // "don't raise the level of the drums", "don't change the drums volume", "don't widen the stereo image"
     holdPattern(String.raw`\b${NEGATION}\s+${NOUN_VERB}\s+${nounList(HOLD_NOUN_WORD)}${LIST_TAIL}${CLAUSE_END}`, [
