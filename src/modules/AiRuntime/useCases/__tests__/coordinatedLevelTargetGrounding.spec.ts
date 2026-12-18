@@ -1199,7 +1199,15 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 'set the volume to 75% on Vocals, 60% on Drums, -3 dB on Bass',
                 'set the volume to 75% on Vocals, 60% on Drums, Bass reverb to 50%',
                 'set the volume to 75% on Vocals, 60% on Drums, 50% on Bass too',
-            ])('grounds neither call beside the unread track clause in "%s"', (prompt) => {
+                // Nor does a clause that states a level for something that is no one track.
+                'set the volume to 75% on Vocals, 60% on Drums, 50% on the guitars',
+                'set the volume to 75% on Vocals, 60% on Drums, 50% on the rest',
+                'set the volume to 75% on Vocals, 60% on Drums, everything else to 50%',
+                'set the volume to 75% on Vocals, 60% on Drums, 50% on the last track',
+                'set the volume to 75% on Vocals, 60% on Drums, -3 dB on the guitars',
+                'set the volume to 75% on Vocals, 60% on Drums, the rest to max',
+                'set the volume to 75% on Vocals, 60% on Drums; 50% on the guitars',
+            ])('grounds neither call beside the unread clause in "%s"', (prompt) => {
                 const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })], prompt);
 
                 expect(result.actions).toEqual([]);
@@ -1238,7 +1246,7 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 ]);
             });
 
-            // Only a percent list is withdrawn before an unread track clause; a decibel list is read as on main,
+            // Only a percent list is withdrawn before an unread clause; a decibel list is read as on main,
             // so its two stated levels ground whatever follows.
             it.each([
                 [

@@ -167,7 +167,7 @@ import { namesLevelOutsideActionFader } from './groundingStrategies/namesLevelOu
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 import { omitsUnstatedNumber } from './groundingStrategies/omitsUnstatedNumber';
 import { parsePromptNumberValue } from './groundingStrategies/parsePromptNumberValue';
-import { popScopeBeforeUnreadTrackClause } from './groundingStrategies/popScopeBeforeUnreadTrackClause';
+import { popScopeBeforeUnreadClause } from './groundingStrategies/popScopeBeforeUnreadClause';
 import { groundPostScopeAdmission } from './groundingStrategies/postScopeAdmissionStrategy';
 import { groundPostTargetEvidenceAdmission } from './groundingStrategies/postTargetEvidenceAdmissionStrategy';
 import { groundPostTargetScopeAdmission } from './groundingStrategies/postTargetScopeAdmissionStrategy';
@@ -1863,7 +1863,7 @@ function resolveActionPromptScope({
             continue;
         }
         popQualifiedLevelScope(matchingScopes, { actionName, catalog, clause, context, continuesScope, ranges });
-        popScopeBeforeUnreadTrackClause(matchingScopes, { clause, context, continuesScope });
+        popScopeBeforeUnreadClause(matchingScopes, { clause, continuesScope });
         const directionalIntentPhrase =
             groundingRules.directionalIntent &&
             isExplicitDirectionalCommandClause(clause.text, groundingRules.directionalIntent, controlTargetReferences)
