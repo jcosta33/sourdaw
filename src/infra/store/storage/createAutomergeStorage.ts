@@ -309,14 +309,16 @@ export type AutomergeStorageAdapter<TData, TWriteMetadata = never> = StorageAdap
      */
     readOwnPendingWriteMetadata(): TWriteMetadata | null;
     /**
-     * The write metadata of every pending write, whichever owner holds it and whether or not the caller
-     * is inside that owner's scope, with writes that recorded none omitted. The journals are ordered by
-     * each owner's latest write, so an owner's earlier entries can sort after another owner's newer ones:
-     * the order says nothing about when an individual entry was authored across owners. A
-     * reader outside an open action's scope (a notification during its `await`) sees the edits that are
-     * pending, even when a later write by another owner is the visible one. An entry is gone once its
-     * write commits or rolls back; `setProjected` replaces the visible value but keeps the write, and so
-     * its journal. Inside a preview, only that preview's journal.
+     * The write metadata of the pending writes the caller may see, with writes that recorded none
+     * omitted. A reader inside a scoped transaction owner sees that owner's journal and the unscoped
+     * write's: it must never author over another open transaction's uncommitted edit, which may still roll
+     * back. A reader outside every owner (a notification during an action's `await`) sees every owner's
+     * journal, because it shows what is pending, even when a later write by another owner is the visible
+     * one. The journals are ordered by each owner's latest write, so an owner's earlier entries can sort
+     * after another owner's newer ones: the order says nothing about when an individual entry was
+     * authored across owners. An entry is gone once its write commits or rolls back; `setProjected`
+     * replaces the visible value but keeps the write, and so its journal. Inside a preview, only that
+     * preview's journal.
      */
     readPendingWriteMetadata(): readonly TWriteMetadata[];
     prepareSet?(
@@ -3002,7 +3004,14 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                     null) as TWriteMetadata | null;
                 return previewJournal === null ? [] : [previewJournal];
             }
-            return [...pendingWritesByOwner.values()]
+            const scopedOwner = getCurrentAutomergeStorageMutationOwner();
+            const visible: AdapterPendingWrite[] = [];
+            for (const [owner, pending] of pendingWritesByOwner) {
+                if (scopedOwner === undefined || owner === scopedOwner || owner === unscopedCommitOwner) {
+                    visible.push(pending);
+                }
+            }
+            return visible
                 .toSorted((left, right) => left.revision - right.revision)
                 .flatMap((pending) => (pending.metadata === null ? [] : [pending.metadata]));
         },

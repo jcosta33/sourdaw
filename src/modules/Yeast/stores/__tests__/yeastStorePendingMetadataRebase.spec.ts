@@ -341,7 +341,8 @@ describe('Yeast device rack writes rebased with their pending metadata', () => {
                 writeYeastRackForDevice(TARGET_DEVICE, targetRackPlus('a1'));
             });
             const second = runWithAutomergeStorageTransaction(undefined, () => {
-                writeYeastRackForDevice(TARGET_DEVICE, targetRackPlus('b'));
+                // Built from the stored rack, not read inside B: B never sees A's open edit, so it excludes `a1`.
+                writeYeastRackForDevice(TARGET_DEVICE, [processor('base'), processor('b')]);
             });
             // The first owner's later write is to another device, so its journal is the newest by revision
             // while the newest write to TARGET is the second owner's.
@@ -353,7 +354,7 @@ describe('Yeast device rack writes rebased with their pending metadata', () => {
             first.abort();
             second.abort();
 
-            expect(read).toEqual(['base', 'a1', 'b']);
+            expect(read).toEqual(['base', 'b']);
         });
 
         it('does not let an owner author over the uncommitted rack edit of another open owner', () => {

@@ -362,7 +362,11 @@ export type YeastAutomergeStorageView = {
      * unnamed write is authored for.
      */
     viewedDeviceId(): string | null;
-    /** One device's rack, independent of which device is active, with the current owner's pending write. */
+    /**
+     * One device's rack, independent of which device is active, with its newest pending write laid over
+     * it. Inside a transaction that is the transaction's own writes and the unscoped write's, never another
+     * open transaction's; outside every transaction it is every pending write.
+     */
     readRack(deviceId: string): YeastState;
     /**
      * Run `write` (a store `set`) so the write it authors also puts `processors` under `deviceId`'s
@@ -710,11 +714,11 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
     }
 
     /**
-     * Every pending rack write, whichever owner holds it, oldest first. A write reaches `decodedRacks`
-     * only at commit, and a rollback drops it from its journal. Reading every owner's journal, not the
-     * current owner's or the visible write's alone, serves a read from outside the owner's scope (a
-     * selection change during an action's `await`) and survives a later write that journals nothing
-     * becoming the visible one.
+     * The pending rack writes the caller may see, oldest first. A write reaches `decodedRacks` only at
+     * commit, and a rollback drops it from its journal. Inside a scoped transaction these are that
+     * transaction's writes and the unscoped write's, so it never authors over another open transaction's
+     * uncommitted edit; outside every transaction (a selection change during an action's `await`) they
+     * are every owner's, which also survives a later write that journals nothing becoming the visible one.
      */
     function pendingRackWrites(): readonly RackWriteIntent[] {
         // The storage orders journals by each owner's latest revision, so one owner's older write can sort
@@ -776,7 +780,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
         },
         listRackDeviceIds: () => {
             // The same journals `lastPendingRackWrite` reads, so a device whose only rack is a pending
-            // write is listed from outside its owner's scope too.
+            // write is listed from outside its owner's scope too, and inside a transaction only its own.
             const writtenIds = writtenRackDeviceIds(pendingRackWrites());
             const firstDeviceId = resolveFirstYeastDeviceId();
             // A write to the first device, which holds no rack of its own, adopts the parked legacy rack
