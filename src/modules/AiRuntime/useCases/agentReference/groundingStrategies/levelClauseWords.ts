@@ -4,6 +4,20 @@
  */
 export const LEVEL_CARRIER_VERBS: readonly string[] = ['make'];
 
+/** Verbs that state a change by an amount, never a level: "decrease the volume 10% on Vocals". */
+export const RELATIVE_LEVEL_VERBS: readonly string[] = [
+    'increase',
+    'decrease',
+    'trim',
+    'bump',
+    'nudge',
+    'lift',
+    'dip',
+    'duck',
+    'add',
+    'subtract',
+];
+
 /** The prepositions that join a level noun to the object it belongs to: "the volume on the Drums". */
 export const LEVEL_NOUN_PREPOSITIONS: ReadonlySet<string> = new Set(['of', 'on', 'for']);
 

@@ -822,6 +822,29 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
             });
 
+            // A verb that states a change by an amount ("decrease the volume 10%") makes its figure a distance,
+            // never a level another track can share. The faders sit where both calls move the way the verb
+            // states, so only the head reader refuses the continuation.
+            it.each([
+                ['decrease the volume 10% on Vocals, 60% on Drums', 0.1, 0.8],
+                ['increase the volume 90% on Vocals, 60% on Drums', 0.9, 0.4],
+            ])('refuses a continuation after the relative verb head "%s"', (prompt, vocalsGain, faderGain) => {
+                const faderProject: ProjectContext = {
+                    ...projectContext,
+                    tracks: projectContext.tracks.map((track) =>
+                        track.id === vocals.id || track.id === drums.id ? { ...track, gain: faderGain } : track
+                    ),
+                };
+                const result = bridge(
+                    [gainCall(vocals.id, { gain: vocalsGain }), gainCall(drums.id, { gain: 0.6 })],
+                    prompt,
+                    faderProject
+                );
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+            });
+
             // A track-first head ends at its figure: a word after it ("of Drums", "like Drums") makes the figure
             // relative to another track, so it is no level another track can share.
             it.each([
