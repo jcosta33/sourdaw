@@ -462,6 +462,7 @@ describe('handleRemoveYeastProcessor', () => {
 
     it('is a noop when the processor is already gone from the rack it names', () => {
         seedRack([]);
+        useOneYeastDevice();
 
         expect(
             handleRemoveYeastProcessor.isNoop?.({

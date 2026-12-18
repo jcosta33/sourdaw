@@ -62,7 +62,8 @@ vi.mock('../../../stores/yeastStore', () => ({
     // Whichever device is pinned, the mocked store is the rack every dispatch reads and writes.
     getActiveYeastDeviceId: () => storeMock.activeDeviceId,
     nonActiveYeastDeviceId: () => null,
-    yeastDeviceIdsInProjectOrder: () => [storeMock.activeDeviceId],
+    // The panel's device stays in the project when a test moves the pin to another project device.
+    yeastDeviceIdsInProjectOrder: () => ['yeast-panel-device', storeMock.activeDeviceId],
     readAllYeastRacks: () => [storeMock.yeastState ?? { processors: [], uiLevel: 1 }],
 }));
 

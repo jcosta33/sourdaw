@@ -13,12 +13,15 @@ import {
  * stored rack, which no edit may write).
  */
 export function readYeastDeviceRack(deviceId: string | null): YeastState | null {
+    if (deviceId === null) {
+        return yeastStore.value;
+    }
+    if (!yeastStore.value || !yeastDeviceIdsInProjectOrder().includes(deviceId)) {
+        return null;
+    }
     const otherDeviceId = nonActiveYeastDeviceId(deviceId);
     if (otherDeviceId === null) {
         return yeastStore.value;
-    }
-    if (!yeastStore.value || !yeastDeviceIdsInProjectOrder().includes(otherDeviceId)) {
-        return null;
     }
     return readYeastRack(otherDeviceId);
 }

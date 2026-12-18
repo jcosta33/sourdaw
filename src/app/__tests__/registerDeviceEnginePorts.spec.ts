@@ -486,7 +486,23 @@ describe('registerDeviceEnginePorts after registration', () => {
     });
 
     it("authors a template's arpeggiator through Yeast's own rack writes and preserves its void port", async () => {
-        const { project, yeastStores } = modules;
+        const { arrangement, arrangementStores, project, yeastStores } = modules;
+        // Templates configure the rack once their tracks are committed, so the pinned device is in the project.
+        const track = arrangement.normalizeTrack({
+            id: 'template-arpeggiator-track',
+            name: 'Arp',
+            kind: 'midi',
+            devices: [
+                {
+                    id: 'template-arpeggiator-port',
+                    name: 'Yeast',
+                    type: 'yeast',
+                    bypassed: false,
+                    parameterValues: {},
+                },
+            ],
+        });
+        arrangementStores.trackStore.set({ ...arrangementStores.defaultTrackState, tracks: [track] });
         const authoring = project.templateArpeggiatorAuthoring.read('spec');
 
         expect(authoring.focusRack).toBe(yeastStores.setActiveYeastDevice);

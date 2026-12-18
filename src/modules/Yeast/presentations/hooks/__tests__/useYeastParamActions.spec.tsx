@@ -76,6 +76,11 @@ describe('useYeastParamActions knob settle coalescing (#2111)', () => {
                 document = change(document, (draft) => changeFn(draft as unknown as Record<string, unknown>));
             },
         });
+        trackStore.set({
+            tracks: [createYeastTrack('track-hook', DEVICE_ID)],
+            selectedTrackId: 'track-hook',
+            ghostClips: [],
+        });
         yeastStore.hydrate();
         setActiveYeastDevice(DEVICE_ID);
         yeastStore.set({

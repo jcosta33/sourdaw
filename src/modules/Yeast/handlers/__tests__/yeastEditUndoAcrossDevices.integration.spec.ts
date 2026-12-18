@@ -989,6 +989,54 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(readYeastRack(DEVICE_B).processors).toEqual([]);
     });
 
+    async function addNamedArpeggiatorOnPinnedA(): Promise<void> {
+        setActiveYeastDevice(DEVICE_A);
+        await executeAppAction({
+            type: 'addYeastProcessor',
+            payload: { processorId: PROCESSOR_ID, type: 'arpeggiator', name: 'Arpeggiator', deviceId: DEVICE_A },
+        });
+        flushAutomergeStorageWrites();
+    }
+
+    it('refuses a named undo on the pinned device while its track is deleted', async () => {
+        await addNamedArpeggiatorOnPinnedA();
+        await executeAppAction(setParamOn(DEVICE_A, 'rate_denom', EDITED_RATE));
+        flushAutomergeStorageWrites();
+        const entry = undoHistoryStore.value?.past.at(-1);
+        if (!entry) {
+            throw new Error('Expected the edit on top of the undo stack');
+        }
+        // Only the edit stays, so a refused undo has no older entry to step over to.
+        undoHistoryStore.set({ past: [entry], future: [] });
+        deleteYeastDeviceOnTrack(TRACK_A);
+        const slotBefore = yeastSlotSnapshot();
+        vi.mocked(notifyUser).mockClear();
+
+        const result = await undo();
+        flushAutomergeStorageWrites();
+
+        expect(yeastSlotSnapshot()).toEqual(slotBefore);
+        expect(result.headConsumed).toBe(false);
+        expect(undoHistoryStore.value?.past.map((past) => past.id)).toEqual([entry.id]);
+        expect(undoHistoryStore.value?.future).toEqual([]);
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('Cannot undo'), 'warning');
+    });
+
+    it('refuses a fresh named param edit on the pinned device while its track is deleted', async () => {
+        await addNamedArpeggiatorOnPinnedA();
+        deleteYeastDeviceOnTrack(TRACK_A);
+        const slotBefore = yeastSlotSnapshot();
+        const pastBefore = structuredClone(undoHistoryStore.value?.past);
+
+        await expect(executeAppAction(setParamOn(DEVICE_A, 'rate_denom', EDITED_RATE))).rejects.toThrow(
+            'Action conflicts with current project state: setYeastProcessorParam'
+        );
+        flushAutomergeStorageWrites();
+
+        expect(yeastSlotSnapshot()).toEqual(slotBefore);
+        expect(undoHistoryStore.value?.past).toEqual(pastBefore);
+    });
+
     it("refuses a legacy param edit while a deleted device's rack still holds the shared processor", async () => {
         setActiveYeastDevice(DEVICE_A);
         await addArpeggiator();
