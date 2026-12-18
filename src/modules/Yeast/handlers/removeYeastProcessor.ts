@@ -8,7 +8,7 @@ import {
     findRackProcessor,
     isSameProcessorSnapshot,
     resolveProcessorRack,
-    resolveRecordedProcessorRack,
+    resolveNoopProcessorRack,
     withRackDevice,
 } from './rackState';
 
@@ -45,8 +45,8 @@ export const handleRemoveYeastProcessor = createHandler<'removeYeastProcessor'>(
             afterAmbiguousCommit: markGrooveTemplateProjectWrite,
         };
     },
-    isNoop: (action) => {
-        const rack = resolveRecordedProcessorRack(action.payload);
+    isNoop: (action, context) => {
+        const rack = resolveNoopProcessorRack(action.payload, context);
         return rack ? findRackProcessor(rack, action.payload.processorId) === undefined : false;
     },
     describe: (action, context) => {

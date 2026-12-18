@@ -75,11 +75,15 @@ export type YeastGrooveAssignmentSnapshot = {
  * `deviceId` — the Yeast device whose rack a rack action edits. Every rack action carries it
  * optionally: when present the action reads and writes that device's rack whichever device is
  * active, and refuses as a conflict when the device is no longer in the project or its rack lacks
- * the processor. When absent, as in every entry recorded before the field existed, an action
- * naming a processor (parameter, arp pattern, bypass, remove, reorder) edits the one project rack
- * holding that processor, whichever device is active, and refuses as a conflict when no rack or
- * several racks hold it (racks duplicated before #7982 share processor ids) or when a deleted
- * device's leftover rack holds it too, since the edit may have been made on that device. An add
+ * the processor. When absent, an action naming a processor (parameter, arp pattern, bypass,
+ * remove, reorder) follows one of two rules. A fresh request edits the active project rack, and
+ * refuses as a conflict when that rack does not hold the processor. Recorded history (undo, redo,
+ * revert), as in every entry recorded before the field existed, edits the project's only rack,
+ * and refuses as a conflict unless the project has exactly one Yeast device whose rack holds the
+ * processor and no deleted device's rack is still stored, since the edit may have been made on
+ * that device or on another of several racks (racks duplicated before #7982 share processor ids).
+ * A fresh request that changes nothing on that rack is skipped by its handler's `isNoop`, which
+ * Command asks with the dispatch's replay flag, and records no history. An add
  * naming no device edits the active device's rack when it is a fresh add; a remove's restore leg
  * or an add replayed from history edits the project's only rack, and refuses when the project has
  * several racks, any rack already holds the processor, or a deleted device's rack is still

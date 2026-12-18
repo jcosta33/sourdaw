@@ -10,7 +10,7 @@ import {
     moveProcessorId,
     processorOrder,
     resolveProcessorRack,
-    resolveRecordedProcessorRack,
+    resolveNoopProcessorRack,
     withRackDevice,
 } from './rackState';
 
@@ -85,8 +85,8 @@ export const handleReorderYeastProcessor = createHandler<'reorderYeastProcessor'
             afterAmbiguousCommit: markGrooveTemplateProjectWrite,
         };
     },
-    isNoop: (action) => {
-        const rack = resolveRecordedProcessorRack(action.payload);
+    isNoop: (action, context) => {
+        const rack = resolveNoopProcessorRack(action.payload, context);
         if (!rack) {
             return false;
         }

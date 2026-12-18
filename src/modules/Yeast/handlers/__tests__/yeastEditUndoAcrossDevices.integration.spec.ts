@@ -776,8 +776,8 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         }
     );
 
-    // `isNoop` reads no context and stays strict, so it cannot report a fresh device-less edit as already done while
-    // the project holds two racks; the handler's execute reports it as no write instead, so nothing is recorded.
+    // A fresh dispatch's `isNoop` reads the active rack, so it reports a device-less edit that changes nothing as
+    // already done while the project holds two racks, and nothing is recorded.
     const UNCHANGING_FRESH_EDIT_ROWS: RackEditRow[] = [
         { name: 'setYeastProcessorParam', action: () => unnamedParamAction(INITIAL_RATE) },
         {
@@ -829,6 +829,89 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
 
             expect(yeastSlotSnapshot()).toEqual(slotBefore);
             expect(undoHistoryStore.value).toEqual(history);
+        }
+    );
+
+    function bypassPrimaryUnnamed(): AppAction {
+        return {
+            type: 'setYeastProcessorBypass',
+            payload: { processorId: PROCESSOR_ID, bypassed: true, expectedBypassed: false },
+        };
+    }
+
+    // In a batch the unchanged step is skipped by `isNoop` beside a step that writes, so the batch lands.
+    const UNCHANGING_STEP_IN_BATCH_ROWS: { name: string; unchanging: () => AppAction; changing: () => AppAction }[] = [
+        {
+            name: 'setYeastProcessorParam',
+            unchanging: () => unnamedParamAction(INITIAL_RATE),
+            changing: bypassPrimaryUnnamed,
+        },
+        {
+            name: 'setYeastProcessorBypass',
+            unchanging: () => ({
+                type: 'setYeastProcessorBypass',
+                payload: { processorId: PROCESSOR_ID, bypassed: false, expectedBypassed: false },
+            }),
+            changing: () => unnamedParamAction(EDITED_RATE),
+        },
+        {
+            name: 'setYeastArpPattern',
+            unchanging: () => ({
+                type: 'setYeastArpPattern',
+                payload: { processorId: PROCESSOR_ID, steps: patternWithFirstVelocity(99) },
+            }),
+            changing: bypassPrimaryUnnamed,
+        },
+        {
+            name: 'reorderYeastProcessor',
+            unchanging: () => ({
+                type: 'reorderYeastProcessor',
+                payload: {
+                    processorId: PROCESSOR_ID,
+                    toIndex: 0,
+                    expectedOrder: [PROCESSOR_ID, SECOND_PROCESSOR_ID],
+                },
+            }),
+            changing: bypassPrimaryUnnamed,
+        },
+    ];
+
+    it.each(UNCHANGING_STEP_IN_BATCH_ROWS)(
+        'skips an unchanged $name naming no device and writes the changing step beside it in a project with two Yeast devices',
+        async ({ unchanging, changing }) => {
+            await seedRackBThenActivateA();
+            await addArpeggiator();
+            await executeAppAction({
+                type: 'setYeastArpPattern',
+                payload: { processorId: PROCESSOR_ID, steps: patternWithFirstVelocity(99), deviceId: DEVICE_A },
+            });
+            await executeAppAction({
+                type: 'addYeastProcessor',
+                payload: { processorId: SECOND_PROCESSOR_ID, type: 'velocity', name: 'Velocity' },
+            });
+            flushAutomergeStorageWrites();
+            const rackABefore = structuredClone(readYeastRack(DEVICE_A));
+            const rackBBefore = structuredClone(readYeastRack(DEVICE_B));
+            const pastBefore = undoHistoryStore.value?.past.length ?? 0;
+
+            const result = await executeAppActionBatch([unchanging(), changing()], {
+                source: 'prompt',
+                requireCompensation: true,
+                groupId: 'unchanged-beside-changing',
+                groupLabel: 'Unchanged beside changing',
+            });
+            flushAutomergeStorageWrites();
+
+            expect(result.status).toBe('committed');
+            const rackAEdited = structuredClone(readYeastRack(DEVICE_A));
+            expect(rackAEdited).not.toEqual(rackABefore);
+            expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
+            expect(undoHistoryStore.value?.past.length).toBe(pastBefore + 1);
+
+            await undo();
+            flushAutomergeStorageWrites();
+            expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
+            expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
         }
     );
 

@@ -9,9 +9,8 @@ import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
 import {
     editsSameRack,
     findRackProcessor,
-    replaysRecordedHistory,
     resolveProcessorRack,
-    resolveRecordedProcessorRack,
+    resolveNoopProcessorRack,
     withRackDevice,
 } from './rackState';
 
@@ -101,13 +100,6 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
         if (!valueMatchesExpected(action.payload.expectedValue, liveParamValue(processor, action.payload.paramId))) {
             return { status: 'conflict' };
         }
-        // A fresh edit naming no device that `isNoop` could not resolve (several racks) may still change nothing here.
-        if (
-            !replaysRecordedHistory(context) &&
-            liveParamValue(processor, action.payload.paramId) === action.payload.value
-        ) {
-            return { status: 'no-write' };
-        }
         // The use case writes the store before its first await, so the write
         // lands inside the dispatch's storage transaction; the awaited tail
         // only pushes the runtime projection to the worker.
@@ -124,8 +116,11 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
             afterAmbiguousCommit: markGrooveTemplateProjectWrite,
         };
     },
-    isNoop: (action) => {
-        const processor = findRackProcessor(resolveRecordedProcessorRack(action.payload), action.payload.processorId);
+    isNoop: (action, context) => {
+        const processor = findRackProcessor(
+            resolveNoopProcessorRack(action.payload, context),
+            action.payload.processorId
+        );
         if (!processor) {
             return false;
         }

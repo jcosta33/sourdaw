@@ -1,4 +1,4 @@
-import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { type AppAction, type HandlerNoopContext, type HandlerValidationContext } from '#/utils/handlerContract';
 import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
 
 import { type YeastProcessorSnapshot } from '../events/yeastAppActions';
@@ -63,8 +63,11 @@ function holdsProcessor(rack: AddressedRack | null, processorId: string): rack i
     return rack !== null && findProcessor(rack.state, processorId) !== undefined;
 }
 
+/** The slice of a handler context that tells a replay of recorded history from a fresh request. */
+type ReplayContext = Pick<HandlerValidationContext, 'replaysRecordedHistory' | 'recordedRedo'>;
+
 /** Whether the command replays recorded history (undo, redo, revert) rather than running a fresh request. */
-export function replaysRecordedHistory(context: HandlerValidationContext | undefined): boolean {
+export function replaysRecordedHistory(context: ReplayContext | undefined): boolean {
     return context?.replaysRecordedHistory === true || context?.recordedRedo !== undefined;
 }
 
@@ -80,10 +83,9 @@ export function replaysRecordedHistory(context: HandlerValidationContext | undef
  * to another project rack. With no Yeast device in the project there is no such rack, so it
  * resolves to none rather than to the store's device-less rack.
  *
- * `isNoop` reads this rule too, whatever the action, so a legacy undo is never consumed as already done.
- * It reads no context, so it cannot decline a fresh device-less edit while several racks exist. That
- * edit, when it changes nothing on its active rack, is declined by the handler's `execute` as no write
- * (never for a replay), so it records no undo entry with no inverse.
+ * `isNoop` reads this rule for a replay, and when it is given no context, so a legacy undo is never
+ * consumed as already done. A fresh dispatch's `isNoop` reads the fresh rule instead
+ * ({@link resolveNoopProcessorRack}), so a fresh edit that changes nothing is skipped, never written.
  */
 export function resolveRecordedProcessorRack(payload: ProcessorAddress): AddressedRack | null {
     if (payload.deviceId !== undefined) {
@@ -108,13 +110,25 @@ export function resolveRecordedProcessorRack(payload: ProcessorAddress): Address
  */
 export function resolveProcessorRack(
     payload: ProcessorAddress,
-    context: HandlerValidationContext | undefined
+    context: ReplayContext | undefined
 ): AddressedRack | null {
     if (payload.deviceId !== undefined || replaysRecordedHistory(context)) {
         return resolveRecordedProcessorRack(payload);
     }
     const rack = readActiveProjectRack();
     return holdsProcessor(rack, payload.processorId) ? rack : null;
+}
+
+/**
+ * The rack `isNoop` judges. Command passes the dispatch's replay flag, so a fresh dispatch is judged on
+ * the rack it will edit and a batch skips an unchanged step. Without a context nothing says the
+ * dispatch is fresh, so it reads the strict recorded rule and a legacy undo is never consumed as done.
+ */
+export function resolveNoopProcessorRack(
+    payload: ProcessorAddress,
+    context: HandlerNoopContext | undefined
+): AddressedRack | null {
+    return context === undefined ? resolveRecordedProcessorRack(payload) : resolveProcessorRack(payload, context);
 }
 
 /** A remove's restore leg, or an add replayed by undo or redo, rather than a fresh add. */

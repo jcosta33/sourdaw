@@ -124,6 +124,13 @@ export type HandlerValidationContext = {
     };
 };
 
+/**
+ * What `isNoop` may read about its dispatch: whether it replays recorded history. A handler whose
+ * no-op answer depends on the rule that resolves its target (fresh request or replay) reads it here;
+ * a missing context means the stricter replay reading.
+ */
+export type HandlerNoopContext = Pick<HandlerValidationContext, 'replaysRecordedHistory'>;
+
 export type HandlerMaterializationContext = Pick<
     HandlerValidationContext,
     'actions' | 'actionIndex' | 'undoEntryId' | 'recordedRedo'
@@ -227,7 +234,7 @@ type ActionHandlerCommon<Action extends AppAction> = {
      */
     afterRedoReplay?: (action: Action) => void;
     /** True when the canonical action is already reflected in project truth. */
-    isNoop?: (action: Action) => boolean;
+    isNoop?: (action: Action, context?: HandlerNoopContext) => boolean;
     /** Owner-provided relationship validation for a persisted forward/inverse/redo entry. */
     validateSessionEntry?: (entry: HandlerSessionActionEntry) => boolean;
     /**

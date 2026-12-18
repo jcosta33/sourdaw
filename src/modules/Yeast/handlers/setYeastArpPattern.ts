@@ -10,9 +10,8 @@ import {
     editsSameRack,
     findRackProcessor,
     isSameSnapshot,
-    replaysRecordedHistory,
     resolveProcessorRack,
-    resolveRecordedProcessorRack,
+    resolveNoopProcessorRack,
     withRackDevice,
 } from './rackState';
 
@@ -71,13 +70,6 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
         if (expectedSteps !== undefined && !isSameSnapshot(decodeArpPatternParams(processor.params), expectedSteps)) {
             return { status: 'conflict' };
         }
-        // A fresh edit naming no device that `isNoop` could not resolve (several racks) may still change nothing here.
-        if (
-            !replaysRecordedHistory(context) &&
-            isSameSnapshot(decodeArpPatternParams(processor.params), action.payload.steps)
-        ) {
-            return { status: 'no-write' };
-        }
         // The use case writes the store before its first await, so the write
         // lands inside the dispatch's storage transaction; the awaited tail
         // only pushes the runtime projection to the worker.
@@ -91,8 +83,11 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
             afterAmbiguousCommit: markGrooveTemplateProjectWrite,
         };
     },
-    isNoop: (action) => {
-        const processor = findRackProcessor(resolveRecordedProcessorRack(action.payload), action.payload.processorId);
+    isNoop: (action, context) => {
+        const processor = findRackProcessor(
+            resolveNoopProcessorRack(action.payload, context),
+            action.payload.processorId
+        );
         if (processor?.type !== 'arpeggiator') {
             return false;
         }

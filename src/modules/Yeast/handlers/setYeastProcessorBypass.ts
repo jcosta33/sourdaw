@@ -8,9 +8,8 @@ import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
 import {
     editsSameRack,
     findRackProcessor,
-    replaysRecordedHistory,
     resolveProcessorRack,
-    resolveRecordedProcessorRack,
+    resolveNoopProcessorRack,
     withRackDevice,
 } from './rackState';
 
@@ -65,10 +64,6 @@ export const handleSetYeastProcessorBypass = createHandler<'setYeastProcessorByp
         if (processor.bypassed !== action.payload.expectedBypassed) {
             return { status: 'conflict' };
         }
-        // A fresh edit naming no device that `isNoop` could not resolve (several racks) may still change nothing here.
-        if (!replaysRecordedHistory(context) && processor.bypassed === action.payload.bypassed) {
-            return { status: 'no-write' };
-        }
         const grooveChanged = setYeastProcessorBypass(
             rack.deviceId,
             action.payload.processorId,
@@ -83,8 +78,11 @@ export const handleSetYeastProcessorBypass = createHandler<'setYeastProcessorByp
             afterAmbiguousCommit: markGrooveTemplateProjectWrite,
         };
     },
-    isNoop: (action) => {
-        const processor = findRackProcessor(resolveRecordedProcessorRack(action.payload), action.payload.processorId);
+    isNoop: (action, context) => {
+        const processor = findRackProcessor(
+            resolveNoopProcessorRack(action.payload, context),
+            action.payload.processorId
+        );
         return processor !== undefined && processor.bypassed === action.payload.bypassed;
     },
     canReapplyAfterDivergence: (action) => Object.hasOwn(action.payload, 'expectedBypassed'),
