@@ -13,7 +13,7 @@ import { namesChordOutright } from './namesChordOutright';
 import { opensAChordAdd } from './opensAChordAdd';
 import { readChordList } from './readChordList';
 import { splitChordClauses } from './splitChordClauses';
-import { splitChordSegmentSpans } from './splitChordSegments';
+import { splitChordSegmentSpans } from './splitChordSegmentSpans';
 
 /**
  * Whether a cancellation or a negation right before the segment's verb withdraws the chord it names. A
@@ -54,16 +54,18 @@ export function promptRequestsChords(
     // Masking keeps every character in place, so the masked glyphs can be written back as the prompt's own
     // characters: a track named "Chords" or "G" hides no chord request from the readers, while quotations
     // and MIDI transform phrases stay blanked.
+    if (prompt.length !== masked.length) {
+        throw new Error(`Chord prompt masking changed the prompt length from ${prompt.length} to ${masked.length}`);
+    }
     const unmasked = Array.from(masked, (character, index) =>
         character === PROJECT_REFERENCE_MASK_GLYPH ? (prompt[index] ?? character) : character
     ).join('');
-    const isAligned = prompt.length === masked.length;
     return splitChordSegmentSpans(masked).some((span) => {
         const segment = span.text;
         if (isWithdrawn(segment) || isOwnedByOtherCommand(segment, plannedActionNames)) {
             return false;
         }
-        const text = isAligned ? unmasked.slice(span.start, span.end) : segment;
+        const text = unmasked.slice(span.start, span.end);
         return namesChordOutright(text) || hasBareRootPosition(text) || (!plansAChord && opensAChordAdd(text));
     });
 }

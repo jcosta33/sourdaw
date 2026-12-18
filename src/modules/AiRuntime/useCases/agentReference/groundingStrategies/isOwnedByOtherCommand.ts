@@ -42,9 +42,12 @@ const NAME_ARTICLES: ReadonlySet<string> = new Set(['the', 'a', 'an']);
  * and a masked project reference is a token of its own, never split away.
  */
 function readTokens(text: string): string[] {
-    return (text.toLowerCase().replaceAll(QUOTED_REFERENCE, ' ').match(/□+|[\p{L}\p{N}%]+/gu) ?? []).filter(
-        (token) => token.length > 0
-    );
+    return (
+        text
+            .toLowerCase()
+            .replaceAll(QUOTED_REFERENCE, ' ')
+            .match(/□+|[\p{L}\p{N}%]+/gu) ?? []
+    ).filter((token) => token.length > 0);
 }
 
 /**
