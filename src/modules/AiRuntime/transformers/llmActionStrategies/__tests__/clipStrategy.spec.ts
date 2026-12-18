@@ -554,6 +554,13 @@ describe('clipStrategy', () => {
             name: 'setClipGain',
             reason: 'Expected an unlocked clipId and finite gain from 0 through 2',
         });
+        // A relative change has no level to start from on a missing clip; resolved from unity it
+        // would read as a 12 dB ceiling refusal that blames the level for a missing clip.
+        expect(reject({ clipId: 'missing', deltaDb: 12 })).toEqual({
+            index: 17,
+            name: 'setClipGain',
+            reason: 'Expected an unlocked clipId and finite gain from 0 through 2',
+        });
     });
 
     it('muteClip changes the muted state of an unlocked clip', () => {
