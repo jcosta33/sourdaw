@@ -8,10 +8,13 @@ export class HarnessError extends Error {}
  */
 export class RecoveryRefusal extends HarnessError {
     readonly outputHeld: boolean;
+    /** The output reads BlackHole with no record to restore from: only the user can set the real device. */
+    readonly noRecord: boolean;
 
-    constructor(message: string, outputHeld: boolean) {
+    constructor(message: string, outputHeld: boolean, noRecord = false) {
         super(message);
         this.outputHeld = outputHeld;
+        this.noRecord = noRecord;
     }
 }
 

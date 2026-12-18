@@ -103,7 +103,18 @@ describe('a run refused at recovery or preparation (#8651)', () => {
         }
 
         expect(caught.error).toBeInstanceOf(RecoveryRefusal);
-        expect(caught.error).toMatchObject({ outputHeld: true });
+        expect(caught.error).toMatchObject({ outputHeld: true, noRecord: true });
+    });
+
+    it('records that the refusal had no record, so the run reports a manual reset', () => {
+        const noRecord = newRecord();
+        const other = newRecord();
+
+        expect(wiringThatRefuses(noRecord, new RecoveryRefusal('no record', true, true))).toThrow('no record');
+        expect(wiringThatRefuses(other, new RecoveryRefusal('old app alive', true))).toThrow('old app alive');
+
+        expect(noRecord.refusedNoRecord).toBe(true);
+        expect(other.refusedNoRecord).toBe(false);
     });
 });
 
@@ -149,8 +160,19 @@ describe('a run whose hold failed or whose output is held (#8651)', () => {
             exitCode: 2,
             failure: 'held',
             outputHeld: true,
+            outputStop: 'held',
         });
-        expect(outcomeOf(failedHold, null)).toMatchObject({ runDir: null, exitCode: 2, outputHeld: true });
+        expect(outcomeOf(failedHold, null)).toMatchObject({
+            runDir: null,
+            exitCode: 2,
+            outputHeld: true,
+            outputStop: 'not-confirmed-held',
+        });
+        const noRecord = newRecord();
+        noRecord.refusedAtStart = true;
+        noRecord.outputHeld = true;
+        noRecord.refusedNoRecord = true;
+        expect(outcomeOf(noRecord, null)).toMatchObject({ outputHeld: true, outputStop: 'manual-reset' });
         const refusedFailedHold = newRecord();
         refusedFailedHold.refusedAtStart = true;
         refusedFailedHold.outputHeld = false;
@@ -201,6 +223,22 @@ describe('the summary names why the output is held and how to restore it (#8651)
         expect(describeProblems(record)).toContain('NOT confirmed held');
     });
 
+    it('tells the user to set the real output by hand, not to restore, when there was no record', () => {
+        const record = newRecord();
+        record.refusedAtStart = true;
+        record.outputHeld = true;
+        record.refusedNoRecord = true;
+
+        const line = renderSummary(record)
+            .split('\n')
+            .find((text) => text.startsWith('- Restore:'));
+
+        expect(line).toContain('no pending-restore record says what to restore');
+        expect(line).toContain('Set the real output by hand');
+        expect(line).toContain('has nothing to restore');
+        expect(line).not.toContain('HELD');
+    });
+
     it('says the app processes were not confirmed gone, and names the restore command', () => {
         const record = newRecord();
         record.outputHeld = true;
@@ -247,6 +285,54 @@ describe('a watchdog restore that a later settle overturns (#8651)', () => {
         expect(message).not.toContain('restored');
     });
 
+    it('reports the restore, citing the read-back, when the watchdog held and the settle then restored', () => {
+        const record = newRecord();
+        record.watchdog = {
+            trippedAt: '2026-01-01T00:00:00.000Z',
+            observedOutput: 'Mac mini Speakers',
+            expectedOutput: 'BlackHole 2ch',
+            tree: unconfirmed,
+            outputHeld: true,
+            restore: { ok: true, readBack: 'BlackHole 2ch', error: null },
+            inputReadBack: null,
+            inputError: null,
+            message: 'tripped and held on "BlackHole 2ch"',
+        };
+        record.appTree = { root: 4242, members: [4242], survivors: [], confirmed: true, error: null };
+        record.outputHeld = false;
+        record.deviceRestore = { ok: true, readBack: 'Built-in Speakers', error: null };
+
+        const message = describeProblems(record) ?? '';
+
+        expect(message).toContain('restored the default output (read back "Built-in Speakers")');
+        expect(message).toContain('Mac mini Speakers');
+        expect(message).not.toBe(record.watchdog.message);
+        expect(message).not.toContain('tripped and held');
+    });
+
+    it('does not claim a restore when the watchdog held and the later settle could not restore', () => {
+        const record = newRecord();
+        record.watchdog = {
+            trippedAt: '2026-01-01T00:00:00.000Z',
+            observedOutput: 'Mac mini Speakers',
+            expectedOutput: 'BlackHole 2ch',
+            tree: unconfirmed,
+            outputHeld: true,
+            restore: { ok: true, readBack: 'BlackHole 2ch', error: null },
+            inputReadBack: null,
+            inputError: null,
+            message: 'tripped and held',
+        };
+        record.appTree = unconfirmed;
+        record.outputHeld = false;
+        record.deviceRestore = { ok: false, readBack: 'Built-in Speakers', error: null };
+
+        const message = describeProblems(record) ?? '';
+
+        expect(message).toContain('hold on BlackHole 2ch FAILED');
+        expect(message).not.toContain('restored the default output');
+    });
+
     it('keeps the watchdog message when the watchdog itself held the output', () => {
         const record = newRecord();
         record.watchdog = {
@@ -272,16 +358,11 @@ describe('the batch stops on a held output (#8651)', () => {
         vi.resetAllMocks();
     });
 
-    const outcome = (id: string, outputHeld: boolean) => ({
-        scenarioId: id,
-        runDir: null,
-        exitCode: 2 as const,
-        failure: 'refused',
-        outputHeld,
-    });
-
-    it('does not start the remaining scenarios after one refused with the output held', async () => {
-        vi.mocked(runScenarioFile).mockResolvedValue(outcome('first', true));
+    /** The batch's console text after one run that ended as `record` says; asserts the batch stopped. */
+    async function runStoppedBy(record: ReturnType<typeof newRecord>): Promise<string> {
+        record.exitCode = 2;
+        record.failure = 'refused';
+        vi.mocked(runScenarioFile).mockResolvedValue(outcomeOf(record, null));
         vi.spyOn(console, 'log').mockImplementation(() => undefined);
         const errors: string[] = [];
         vi.spyOn(console, 'error').mockImplementation((line: string) => {
@@ -292,26 +373,60 @@ describe('the batch stops on a held output (#8651)', () => {
 
         expect(code).toBe(2);
         expect(runScenarioFile).toHaveBeenCalledTimes(1);
-        expect(errors.join('\n')).toContain('remaining scenarios were not run');
+        return errors.join('\n');
+    }
+
+    it('says the output is held, and to run the restore command, after one refused with the output held', async () => {
+        const record = newRecord();
+        record.refusedAtStart = true;
+        record.outputHeld = true;
+
+        const text = await runStoppedBy(record);
+
+        expect(text).toContain('The default output is held on BlackHole; the remaining scenarios were not run.');
+        expect(text).toContain('run `pnpm listen:restore`');
+        expect(text).not.toContain('may be audible');
     });
 
-    it('stops after a start refused with a failed hold, which leaves the output possibly audible', async () => {
-        const refused = newRecord();
-        refused.refusedAtStart = true;
-        refused.outputHeld = false;
-        refused.exitCode = 2;
-        refused.failure = 'refused; the output is NOT confirmed held on BlackHole 2ch: mute it by hand.';
-        vi.mocked(runScenarioFile).mockResolvedValue(outcomeOf(refused, null));
-        vi.spyOn(console, 'log').mockImplementation(() => undefined);
-        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    it('says to mute it after a start refused with a failed hold, which may be audible', async () => {
+        const record = newRecord();
+        record.refusedAtStart = true;
+        record.outputHeld = false;
 
-        await runListenRun(['a.json', 'b.json', '--out', '/out']);
+        const text = await runStoppedBy(record);
 
-        expect(runScenarioFile).toHaveBeenCalledTimes(1);
+        expect(text).toContain('not confirmed held on BlackHole and may be audible: mute it');
+        expect(text).toContain('run `pnpm listen:restore`');
+        expect(text).not.toContain('is held on BlackHole');
+    });
+
+    it('says to mute it after an app tree not confirmed gone whose hold did not read back', async () => {
+        const record = newRecord();
+        record.appTree = { root: 4242, members: [4242], survivors: [4243], confirmed: false, error: null };
+
+        const text = await runStoppedBy(record);
+
+        expect(text).toContain('may be audible: mute it');
+    });
+
+    it('says to set the real output by hand, not to restore, when it read BlackHole with no record', async () => {
+        const record = newRecord();
+        record.refusedAtStart = true;
+        record.outputHeld = true;
+        record.refusedNoRecord = true;
+
+        const text = await runStoppedBy(record);
+
+        expect(text).toContain('Set the real output by hand');
+        expect(text).toContain('has nothing to restore');
+        expect(text).not.toContain('Once the app');
+        expect(text).not.toContain('is held on BlackHole');
     });
 
     it('goes on to the next scenario when the output is not held', async () => {
-        vi.mocked(runScenarioFile).mockResolvedValue(outcome('first', false));
+        const clean = newRecord();
+        clean.exitCode = 0;
+        vi.mocked(runScenarioFile).mockResolvedValue(outcomeOf(clean, null));
         vi.spyOn(console, 'log').mockImplementation(() => undefined);
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
 

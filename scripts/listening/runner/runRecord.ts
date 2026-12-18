@@ -66,10 +66,16 @@ export type RunRecord = {
     recoveredRestore: RecoveredRestore | null;
     devices: { before: DeviceSnapshot | null; during: DeviceSnapshot | null; after: DeviceSnapshot | null };
     deviceRestore: { ok: boolean; readBack: string | null; error: string | null } | null;
-    /** True when the end-of-run settle left the output on BlackHole because app processes were not confirmed gone. */
+    /**
+     * True when the output is left on BlackHole and read back there: the end-of-run settle held it
+     * because app processes were not confirmed gone, a refused start found or left it held, an
+     * emergency cleanup held it, or `assembleLiveRun` preset it until a settle read back a restore.
+     */
     outputHeld: boolean;
     /** Recovery or preparation refused the run before anything was launched; `failure` holds the refusal. */
     refusedAtStart: boolean;
+    /** The refusal was an output already on BlackHole with no record: set the real device by hand. */
+    refusedNoRecord: boolean;
     /** The end-of-run stop of the launched app's whole process tree; null when no app was launched. */
     appTree: TreeStop | null;
     routingChecks: RoutingCheck[];
@@ -109,6 +115,27 @@ export type RunRecord = {
     analyses: AnalysisRecord[];
 };
 
+/**
+ * Why a finished run must stop the batch, or null when it need not:
+ * - `held`: the output reads BlackHole, silent; run `pnpm listen:restore` once the app is gone;
+ * - `not-confirmed-held`: a failed hold, or a refusal that attempted none, so it may be audible;
+ * - `manual-reset`: the output already read BlackHole with no record; only the user can fix it.
+ */
+export type OutputStop = 'held' | 'not-confirmed-held' | 'manual-reset';
+
+export function outputStopOf(record: RunRecord): OutputStop | null {
+    if (record.refusedAtStart && record.refusedNoRecord) {
+        return 'manual-reset';
+    }
+    if (record.outputHeld) {
+        return 'held';
+    }
+    if (record.refusedAtStart || (record.appTree !== null && !record.appTree.confirmed)) {
+        return 'not-confirmed-held';
+    }
+    return null;
+}
+
 export function createRunRecord(initial: {
     scenarioId: string;
     scenarioPath: string;
@@ -136,6 +163,7 @@ export function createRunRecord(initial: {
         deviceRestore: null,
         outputHeld: false,
         refusedAtStart: false,
+        refusedNoRecord: false,
         appTree: null,
         routingChecks: [],
         engines: {},

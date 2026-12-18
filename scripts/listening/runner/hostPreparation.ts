@@ -43,6 +43,7 @@ export function prepareHost(record: RunRecord, overrides: Partial<PreparationDep
         // The output reads BlackHole, so it is held already: later scenarios of the same run must not start.
         throw new RecoveryRefusal(
             `The default output is already ${BLACKHOLE_DEVICE} and no pending-restore record says what to restore. Set the real output device by hand (\`${RESTORE_COMMAND}\` has nothing to restore), then run again.`,
+            true,
             true
         );
     }

@@ -67,6 +67,7 @@ function prepareOrRecordRefusal(deps: WiringDependencies, record: RunRecord, res
         if (error instanceof RecoveryRefusal) {
             record.outputHeld = error.outputHeld;
             record.refusedAtStart = true;
+            record.refusedNoRecord = error.noRecord;
         }
         throw error;
     }

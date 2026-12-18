@@ -112,7 +112,7 @@ describe('pnpm listen:restore (#8651)', () => {
         expect(lines.join('\n')).toContain('could not be read (SwitchAudioSource timed out)');
     });
 
-    it('keeps a BlackHole warning that is not reached when a record was recovered', () => {
+    it('exits 0 without the "set the real output" warning when a record was recovered, whatever the output reads', () => {
         const { lines, deps } = harness({ readOutput: () => 'BlackHole 2ch' });
 
         expect(runListenRestore(deps)).toBe(0);

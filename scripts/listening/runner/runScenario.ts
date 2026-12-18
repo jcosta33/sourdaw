@@ -27,7 +27,14 @@ import {
     type LocationListing,
 } from './registryVerification';
 import { runDirectoryPath } from './runDirectory';
-import { createRunRecord, recordStep, writeRunRecord, type RunRecord } from './runRecord';
+import {
+    createRunRecord,
+    outputStopOf,
+    recordStep,
+    writeRunRecord,
+    type OutputStop,
+    type RunRecord,
+} from './runRecord';
 import { executeSteps } from './stepRunner';
 import { renderSummary } from './summary';
 import { createTripHandler, describeTreeStop } from './watchdogTrip';
@@ -44,8 +51,14 @@ export type ScenarioOutcome = {
     runDir: string | null;
     exitCode: 0 | 1 | 2;
     failure: string | null;
-    /** The output was left on BlackHole because the app tree was not confirmed gone; later scenarios must not run. */
+    /**
+     * Later scenarios must not run: the output was left on BlackHole (app tree not confirmed gone, a
+     * refused start that found it held, or a preset not yet cleared by a restore), or it may be
+     * audible (a failed hold, or a refusal that attempted none). Equals `outputStop !== null`.
+     */
     outputHeld: boolean;
+    /** Which of those cases it was, so the batch tells the user the right next step; null when it need not stop. */
+    outputStop: OutputStop | null;
 };
 
 type LoadedScenario = { scenario: Scenario; sha256: string };
@@ -294,13 +307,28 @@ function hasNoApplicableExpectations(results: readonly ExpectationResult[]): boo
 /** The output was left held, or the app tree was not confirmed gone: sound could follow the output. */
 function treeMayBeAlive(record: RunRecord): boolean {
     // A start refused with no hold read back leaves the output possibly audible: no later scenario may start.
-    return record.outputHeld || record.refusedAtStart || (record.appTree !== null && !record.appTree.confirmed);
+    return outputStopOf(record) !== null;
+}
+
+/** The watchdog held the output, then the end-of-run settle confirmed the app gone and restored it. */
+function describeSettleRestoredHeldTrip(record: RunRecord, observedOutput: string): string | null {
+    const restore = record.deviceRestore;
+    const treeGone = record.appTree === null || record.appTree.confirmed;
+    if (restore === null || !restore.ok || !treeGone) {
+        return null;
+    }
+    return `The output watchdog tripped on "${observedOutput}" and held the output on ${BLACKHOLE_DEVICE}, then the end-of-run settle confirmed the app gone and restored the default output (read back "${String(restore.readBack)}").`;
 }
 
 export function describeProblems(record: RunRecord): string | null {
     const trip = record.watchdog;
     if (trip === null) {
         return describeOtherProblems(record);
+    }
+    if (trip.outputHeld && !record.outputHeld) {
+        // The watchdog's "held" claim no longer stands: report what the later settle did.
+        const restored = describeSettleRestoredHeldTrip(record, trip.observedOutput);
+        return restored ?? describeOtherProblems(record) ?? trip.message;
     }
     if (!record.outputHeld || trip.outputHeld) {
         return trip.message;
@@ -395,5 +423,6 @@ export function outcomeOf(record: RunRecord, runDir: string | null): ScenarioOut
         exitCode: record.exitCode ?? 2,
         failure: record.failure,
         outputHeld: treeMayBeAlive(record),
+        outputStop: outputStopOf(record),
     };
 }

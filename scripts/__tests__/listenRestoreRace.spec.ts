@@ -2,8 +2,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { setDefaultOutput } from '../listening/runner/audioDevices.ts';
 import { HarnessError } from '../listening/runner/harnessError.ts';
 import { createLiveWiring } from '../listening/runner/liveSessionWiring.ts';
 import { readPendingRestore } from '../listening/runner/pendingRestore.ts';
@@ -12,6 +13,13 @@ import { createRunRecord } from '../listening/runner/runRecord.ts';
 
 import type { TreeStop } from '../listening/runner/appProcessTree.ts';
 import type { DeviceRestore } from '../listening/runner/deviceSession.ts';
+
+// The only real switch the command could make is `setDefaultOutput`; it is mocked so any call is observed
+// and nothing touches the host.
+vi.mock('../listening/runner/audioDevices.ts', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../listening/runner/audioDevices.ts')>()),
+    setDefaultOutput: vi.fn(),
+}));
 
 const SNAPSHOT = { output: 'Built-in Speakers', input: 'Built-in Microphone' };
 const CONFIRMED: TreeStop = { root: 4242, members: [4242], survivors: [], confirmed: true, error: null };
@@ -38,7 +46,7 @@ describe('pnpm listen:restore never switches the output while a live run holds t
         return { host, set };
     }
 
-    it('leaves the host on the real device after the live run settles, with no switch by the command', () => {
+    it('never switches the output when the lock is refused, even as the live run settles between its reads', () => {
         const restorePath = join(state.directory, 'restore.json');
         const { host, set } = fakeHost();
         const record = createRunRecord({
@@ -77,21 +85,22 @@ describe('pnpm listen:restore never switches the output while a live run holds t
             acquire: () => {
                 throw new HarnessError('Another live capture holds lock: pid 1');
             },
-            // The live run arms between the command's reads and settles right after: the command must not
-            // act on any state it saw, because the host belongs to the live run.
+            // The live run arms before the command reads the record and settles right after it: the
+            // command acts on a record that no longer stands, so it must not switch.
             readRecord: () => {
                 wiring.arm();
-                return readPendingRestore(restorePath);
+                const state = readPendingRestore(restorePath);
+                wiring.settle(CONFIRMED);
+                return state;
             },
             readOutput: () => {
-                wiring.settle(CONFIRMED);
-                return host.output;
+                throw new Error('the refused path must not read the output');
             },
             log: (line) => lines.push(line),
         });
 
         expect(code).toBe(2);
-        wiring.settle(CONFIRMED);
+        expect(setDefaultOutput).not.toHaveBeenCalled();
         expect(host.output).toBe('Built-in Speakers');
         expect(host.switches.filter((entry) => !entry.startsWith('live run:'))).toEqual([]);
         expect(lines).toHaveLength(1);

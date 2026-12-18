@@ -2,6 +2,7 @@ import { applicableResults, statusLabel } from '../checkExpectations';
 import { informationalLines } from '../renderReport';
 
 import { RESTORE_COMMAND } from './pendingRestore';
+import { outputStopOf } from './runRecord';
 import { describeTreeStop } from './watchdogTrip';
 
 import type { LocationSummary } from './registryVerification';
@@ -97,12 +98,21 @@ function heldCause(record: RunRecord): string {
     return "because the app's processes were not confirmed gone";
 }
 
-/** A refused start that did not hold leaves the output possibly audible; say so instead of "not attempted". */
-function notHeldRestore(record: RunRecord): string {
-    if (record.refusedAtStart) {
-        return `the start was refused and the output is not confirmed held on BlackHole 2ch (${describeRestore(record.deviceRestore)}), so it may be audible: mute it, then run \`${RESTORE_COMMAND}\` or reset it by hand`;
+/** The Restore line, worded for the same three cases the batch headline distinguishes. */
+function restoreLine(record: RunRecord): string {
+    const stop = outputStopOf(record);
+    const restore = describeRestore(record.deviceRestore);
+    if (stop === 'manual-reset') {
+        return `- Restore: none; the output already read BlackHole 2ch and no pending-restore record says what to restore. Set the real output by hand, then run again (\`${RESTORE_COMMAND}\` has nothing to restore)`;
     }
-    return describeRestore(record.deviceRestore);
+    if (stop === 'held') {
+        return `- Restore: HELD on BlackHole, ${heldCause(record)} (${restore}); run \`${RESTORE_COMMAND}\` once it is safe, or reset the output by hand`;
+    }
+    if (stop === 'not-confirmed-held') {
+        const why = record.refusedAtStart ? 'the start was refused and ' : '';
+        return `- Restore: ${why}the output is not confirmed held on BlackHole 2ch (${restore}), so it may be audible: mute it, then run \`${RESTORE_COMMAND}\` or reset it by hand`;
+    }
+    return `- Restore: ${restore}`;
 }
 
 function deviceLines(record: RunRecord): string[] {
@@ -113,9 +123,7 @@ function deviceLines(record: RunRecord): string[] {
         describe('Before', record.devices.before),
         describe('During', record.devices.during),
         describe('After', record.devices.after),
-        record.outputHeld
-            ? `- Restore: HELD on BlackHole, ${heldCause(record)} (${describeRestore(record.deviceRestore)}); run \`${RESTORE_COMMAND}\` once it is safe, or reset the output by hand`
-            : `- Restore: ${notHeldRestore(record)}`,
+        restoreLine(record),
         `- App processes: ${record.appTree === null ? 'no stop recorded' : describeTreeStop(record.appTree)}`,
     ];
 }
