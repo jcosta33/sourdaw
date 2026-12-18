@@ -2307,3 +2307,47 @@ describe('round 18: a guillemet and a percent sign in a chord clause are unread 
         }
     );
 });
+
+describe('round 19: the opening of an owned command is cut at its raw offset, not its normalized one', () => {
+    const named = (id: string, name: string) => ({ ...lead, id: `track-${id}`, name });
+    const contextOf = (...names: string[]): ProjectContext => ({
+        ...fourFour,
+        tracks: names.map((name) => named(name.toLowerCase(), name)),
+    });
+    const cAtZero = { beat: 0, root: 0, quality: 'major' };
+    const muteDrums = { name: 'muteTrack', arguments: { trackId: 'track-drums', muted: true } };
+
+    /** Whether the chord call grounded beside the mute, and every reason grounding gave for refusing. */
+    function observeChord(prompt: string, context: ProjectContext) {
+        const result = ground([call(cAtZero), muteDrums], prompt, context);
+
+        return {
+            chordAdded: result.actions.some((action) => action.type === 'addChordEvent'),
+            reasons: result.rejections.map((rejection) => rejection.reason),
+        };
+    }
+
+    it.each([
+        {
+            label: 'R19-1 one masked name',
+            prompt: 'Add a C major chord at beat 0 and G mute track Drums',
+            names: ['G', 'Drums'],
+        },
+        {
+            label: 'R19-2 two masked names',
+            prompt: 'Add a C major chord at beat 0 and G Dm mute track Drums',
+            names: ['G', 'Dm', 'Drums'],
+        },
+    ])('$label before the verb refuses the chord with the census reason', ({ prompt, names }) => {
+        expect(observeChord(prompt, contextOf(...names))).toMatchObject({
+            chordAdded: false,
+            reasons: expect.arrayContaining([OUTSIDE]),
+        });
+    });
+
+    it('R19-3 control: a comma and two spaces before the verb keep the chord, since "please" is courtesy', () => {
+        expect(
+            observeChord('Add a C major chord at beat 0 and please,  mute track Drums', contextOf('Lead', 'Drums'))
+        ).toMatchObject({ chordAdded: true });
+    });
+});
