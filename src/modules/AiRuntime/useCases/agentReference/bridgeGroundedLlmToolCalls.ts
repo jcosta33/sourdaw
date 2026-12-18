@@ -6779,6 +6779,36 @@ function withRefinement(
     return { ...bridged, refinement };
 }
 
+/** The question a refinement asks for a clause it cannot read: an unread mark first, then an unread held state. */
+function readUnreadRefinementClarification(
+    prompt: string,
+    context: BridgeGroundedLlmToolCallsInput['context'],
+    calls: BridgeGroundedLlmToolCallsInput['calls']
+): BridgeGroundedLlmToolCallsResult | null {
+    const unreadMark = refinementClauseReader.unreadMark({ text: prompt, context, statedNames: getStatedNames(calls) });
+    if (unreadMark !== null) {
+        return {
+            actions: [],
+            rejections: [],
+            clarification: { reason: unreadMark.reason, questions: [unreadMark.question] },
+        };
+    }
+    // A held-state clause the explicit reader cannot read is asked here, as the ordinary route refuses it:
+    // an addition clause would otherwise read it as an instruction and a call would answer it.
+    const unreadHeld = readExplicitProtections(prompt, context).unreadHeldClauses;
+    if (unreadHeld.length === 0) {
+        return null;
+    }
+    return {
+        actions: [],
+        rejections: [],
+        clarification: {
+            reason: unreadHeldClauses.describeRefusal(unreadHeld),
+            questions: ['Which tracks should stay unchanged? Restate it as, for example, "keep the Drums unchanged".'],
+        },
+    };
+}
+
 /**
  * Ground a batch that refines a pending card. A batch the refinement text grounds by itself is
  * admitted exactly as any request; otherwise each call continuing one pending command inherits that
@@ -6801,28 +6831,9 @@ function bridgeRefinedLlmToolCalls(
     if (repeated !== null) {
         return refuseRefinement(repeated);
     }
-    const unreadMark = refinementClauseReader.unreadMark({ text: prompt, context, statedNames: getStatedNames(calls) });
-    if (unreadMark !== null) {
-        return {
-            actions: [],
-            rejections: [],
-            clarification: { reason: unreadMark.reason, questions: [unreadMark.question] },
-        };
-    }
-    // A held-state clause the explicit reader cannot read is asked here, as the ordinary route refuses it:
-    // an addition clause would otherwise read it as an instruction and a call would answer it.
-    const unreadHeld = readExplicitProtections(prompt, context).unreadHeldClauses;
-    if (unreadHeld.length > 0) {
-        return {
-            actions: [],
-            rejections: [],
-            clarification: {
-                reason: unreadHeldClauses.describeRefusal(unreadHeld),
-                questions: [
-                    'Which tracks should stay unchanged? Restate it as, for example, "keep the Drums unchanged".',
-                ],
-            },
-        };
+    const unreadClarification = readUnreadRefinementClarification(prompt, context, calls);
+    if (unreadClarification !== null) {
+        return unreadClarification;
     }
     const removals = refinementClauseReader.removals({ text: prompt, basis, context });
     if (removals.status === 'refused') {
