@@ -158,7 +158,14 @@ export type ExecutableAppActionDirectionalIntent = {
     falsePhrases: readonly string[];
 };
 
-export type ExecutableAppActionDiscoverability = 'hidden' | 'visible';
+/**
+ * - `visible`: offered to providers.
+ * - `hidden`: not offered, but a provider-authored command list may still name it (retired or
+ *   application-composed commands).
+ * - `withheld`: not offered, and refused from every provider-authored command list and transform emit,
+ *   because the command cannot be grounded. It stays executable for the UI, undo and stored commands.
+ */
+export type ExecutableAppActionDiscoverability = 'hidden' | 'visible' | 'withheld';
 
 export type ExecutableAppActionDescriptor = {
     actionType: AppActionType;
