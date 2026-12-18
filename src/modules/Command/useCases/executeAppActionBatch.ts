@@ -847,7 +847,6 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                     actions: canonicalActions,
                     actionIndex: index,
                     signal,
-                    ...recordedHistoryExecutionContext(undoEntryIds),
                 };
                 const recordedRedo = recordedRedos.get(canonicalized.requestedAction);
                 if (recordedRedo) {

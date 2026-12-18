@@ -130,14 +130,15 @@ describe('telling a handler a dispatch replays recorded history', () => {
         }
     });
 
-    it('tells describe and every isNoop read a batch replaying recorded entries replays recorded history', async () => {
+    it('tells every isNoop read a batch replaying recorded entries replays recorded history, but not describe', async () => {
         const { handler, describeCalls, isNoopContexts } = createObservingHandler();
         registerHandlerMap({ setEditingTool: handler });
 
         await executeAppActionBatch([action], { undoEntryIds: [ENTRY_ID], skipUndo: true });
 
+        // Describes outside Yeast read the flag to change what they describe, so Command never sets it for them.
         expect(describeCalls).toHaveLength(1);
-        expect(describeCalls[0]?.context?.replaysRecordedHistory).toBe(true);
+        expect(describeCalls[0]?.context?.replaysRecordedHistory).toBeUndefined();
         expect(isNoopContexts.length).toBeGreaterThan(0);
         for (const context of isNoopContexts) {
             expect(context?.replaysRecordedHistory).toBe(true);
@@ -175,7 +176,7 @@ describe('telling a handler a dispatch replays recorded history', () => {
         }
     });
 
-    it('tells describe and isNoop each member of a multi-action replay batch replays recorded history', async () => {
+    it('tells isNoop, but not describe, that each member of a multi-action replay batch replays recorded history', async () => {
         const { handler, describeCalls, isNoopContexts } = createObservingHandler();
         registerHandlerMap({ setEditingTool: handler });
         const other: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'select' } };
@@ -184,7 +185,7 @@ describe('telling a handler a dispatch replays recorded history', () => {
 
         expect(describeCalls).toHaveLength(2);
         for (const call of describeCalls) {
-            expect(call.context?.replaysRecordedHistory).toBe(true);
+            expect(call.context?.replaysRecordedHistory).toBeUndefined();
         }
         expect(isNoopContexts.length).toBeGreaterThan(0);
         for (const context of isNoopContexts) {
