@@ -389,6 +389,18 @@ describe('track, routing, and device strategy guards (issue #4110)', () => {
         });
     });
 
+    it('setTrackGain names the ceiling for a linear gain one ulp above the fader maximum', () => {
+        const view = new DataView(new ArrayBuffer(8));
+        view.setFloat64(0, FADER_MAX_GAIN);
+        view.setBigUint64(0, view.getBigUint64(0) + 1n);
+        const name = 'setTrackGain';
+        expect(bridgeCall(name, { trackId: 'track-vox', gain: view.getFloat64(0) })).toEqual({
+            index: 0,
+            name,
+            reason: "A level just above this control's ceiling of 6.0 dB",
+        });
+    });
+
     it('setTrackGain keeps the generic text for a malformed call with an in-range or absent level', () => {
         const name = 'setTrackGain';
         const reason = `Expected an available trackId and finite gain from 0 through ${String(FADER_MAX_GAIN)}`;

@@ -7,6 +7,7 @@ import {
     clampFaderGain,
     CLIP_GAIN_LAW,
     dbToGain,
+    describeLinearCeilingRefusal,
     faderPositionToValue,
     faderValueToPosition,
     formatGainDb,
@@ -330,6 +331,36 @@ describe('refusal reason keeps the value and the bound distinct', () => {
     it('admits a level exactly at the ceiling or the floor', () => {
         expect(resolveLevelArgument({ absoluteDb: TRACK_FADER_LAW.ceilingDb }, 0.8, TRACK_FADER_LAW).ok).toBe(true);
         expect(resolveLevelArgument({ absoluteDb: TRACK_FADER_LAW.floorDb }, 0.8, TRACK_FADER_LAW).ok).toBe(true);
+    });
+});
+
+function nextUp(value: number): number {
+    const view = new DataView(new ArrayBuffer(8));
+    view.setFloat64(0, value);
+    view.setBigUint64(0, view.getBigUint64(0) + 1n);
+    return view.getFloat64(0);
+}
+
+describe('describeLinearCeilingRefusal', () => {
+    it.each([
+        {
+            name: 'one ulp above the fader maximum, whose decibels the law still admits',
+            linear: nextUp(FADER_MAX_GAIN),
+            reason: "A level just above this control's ceiling of 6.0 dB.",
+        },
+        {
+            name: 'a hundredth above the fader maximum',
+            linear: FADER_MAX_GAIN + 0.01,
+            reason: "6.04 dB is above this control's ceiling of 6.00 dB.",
+        },
+        {
+            name: 'a clear overshoot',
+            linear: 3,
+            reason: "9.5 dB is above this control's ceiling of 6.0 dB.",
+        },
+    ])('names the ceiling for $name', ({ linear, reason }) => {
+        expect(linear).toBeGreaterThan(FADER_MAX_GAIN);
+        expect(describeLinearCeilingRefusal(linear, TRACK_FADER_LAW)).toBe(reason);
     });
 });
 

@@ -349,6 +349,11 @@ function describeCeilingRefusal(db: number, ceilingDb: number): string {
     return `${distinct.value} is above this control's ceiling of ${distinct.bound}.`;
 }
 
+/** Why a linear level above its control's maximum is refused: it is above the ceiling, named at the decimals that keep the two apart. */
+export function describeLinearCeilingRefusal(linear: number, law: LevelLaw): string {
+    return describeCeilingRefusal(gainToDb(linear), law.ceilingDb);
+}
+
 function admitDb(db: number, law: LevelLaw): LevelResolution {
     if (!Number.isFinite(db)) {
         return { ok: false, reason: 'A level in decibels must be a finite number.' };

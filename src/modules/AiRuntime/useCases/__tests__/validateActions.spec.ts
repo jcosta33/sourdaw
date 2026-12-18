@@ -379,6 +379,13 @@ describe('validateActions', () => {
     });
 });
 
+function nextUp(value: number): number {
+    const view = new DataView(new ArrayBuffer(8));
+    view.setFloat64(0, value);
+    view.setBigUint64(0, view.getBigUint64(0) + 1n);
+    return view.getFloat64(0);
+}
+
 describe('naming why a level request was refused', () => {
     const CEILING_6 = "9.5 dB is above this control's ceiling of 6.0 dB.";
 
@@ -447,6 +454,11 @@ describe('naming why a level request was refused', () => {
             label: 'a linear metronome volume above unity',
             action: { type: 'setMetronomeVolume', payload: { volume: 1.1 } },
             reason: "0.8 dB is above this control's ceiling of 0.0 dB.",
+        },
+        {
+            label: 'a linear track gain one ulp above the fader maximum',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', gain: nextUp(FADER_MAX_GAIN) } },
+            reason: "A level just above this control's ceiling of 6.0 dB.",
         },
         {
             label: 'a linear track gain exactly at the fader maximum',

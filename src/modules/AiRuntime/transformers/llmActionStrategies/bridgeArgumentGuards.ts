@@ -1,5 +1,5 @@
 import {
-    gainToDb,
+    describeLinearCeilingRefusal,
     type LevelArgument,
     type LevelLaw,
     type LevelResolution,
@@ -121,7 +121,7 @@ export function describeLevelArgumentRefusal(
         if (argument.linear <= control.linearBounds.max) {
             return null;
         }
-        return refusalReason(resolveLevelArgument({ absoluteDb: gainToDb(argument.linear) }, 1, control.law));
+        return withoutTrailingPeriod(describeLinearCeilingRefusal(argument.linear, control.law));
     }
     if ('deltaDb' in argument && control.current === undefined) {
         return null;

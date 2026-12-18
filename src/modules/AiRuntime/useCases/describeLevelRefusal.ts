@@ -1,4 +1,4 @@
-import { gainToDb, resolveLevelArgument } from '#/utils/audioLevelLaw';
+import { describeLinearCeilingRefusal, resolveLevelArgument } from '#/utils/audioLevelLaw';
 
 import { type RuntimeAction, type RuntimeActionType } from '../models/RuntimeAction';
 
@@ -22,7 +22,9 @@ function refusalOf(resolution: ReturnType<typeof resolveLevelArgument>): string 
 }
 
 /**
- * Why the level law refuses a payload's level, in the law's own words. Another invalid field does
+ * Why the level law refuses a payload's level, in the law's own words. A linear value above its
+ * control's maximum is named as above the ceiling, whatever decibels the law would admit for it.
+ * Another invalid field does
  * not suppress the reason: an out-of-range level still returns it. Returns `null` when the action
  * has no level, states it twice or not at all, gives a non-finite or non-numeric value, has a
  * linear value at or below its maximum, or has an in-range level.
@@ -42,7 +44,7 @@ export function describeLevelRefusal(action: RuntimeAction): string | null {
     const linear = payload[fields.linearKey];
     const absolute = payload[fields.absoluteKey];
     if (typeof linear === 'number' && Number.isFinite(linear) && linear > fields.linearMax) {
-        return refusalOf(resolveLevelArgument({ absoluteDb: gainToDb(linear) }, 1, fields.law));
+        return describeLinearCeilingRefusal(linear, fields.law);
     }
     if (typeof absolute === 'number' && Number.isFinite(absolute)) {
         return refusalOf(resolveLevelArgument({ absoluteDb: absolute }, 1, fields.law));
