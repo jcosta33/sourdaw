@@ -1,6 +1,6 @@
 import { namesObject } from './namesProtectionObject';
 import { protectionObjectForms } from './protectionObjectForms';
-import { CAUSATIVE_VERB } from './readHeldCloserConsumption';
+import { CAUSATIVE_VERB, heldCloserConsumption } from './readHeldCloserConsumption';
 import { INSTRUCTION_VERB_WORDS, PROTECTION_VERB, protectionSlots, STAY_VERB, type Range } from './readProtectionSlots';
 import { refinementProtectionForms } from './refinementProtectionForms';
 
@@ -37,6 +37,7 @@ function widenOverCompound(masked: string, word: Range): Range {
  */
 const VERB_OR_STAY = new RegExp(String.raw`\b(?:${PROTECTION_VERB}|${STAY_VERB}|staying|remaining)\b`, 'giu');
 const HEAD_VERB = new RegExp(String.raw`^(?:${PROTECTION_VERB}|${STAY_VERB}|staying|remaining)$`, 'iu');
+const STAY_HEAD = new RegExp(String.raw`^(?:${STAY_VERB}|staying|remaining)$`, 'iu');
 /** A dot that is part of a run of two or more (an ellipsis, "Drums and Bass... locked") ends no sentence. */
 const SENTENCE_END = /;|(?<!\.)\.(?=\s|$)|[!?](?=\s|$)/gu;
 /**
@@ -232,7 +233,22 @@ function findClauseStart(prompt: string, masked: string, word: Range): number | 
     const leadsNoun = opensNounPhrase || LEAD_BEFORE.test(masked.slice(0, wordStart));
     const attributive = leadsNoun && !isVerbObject && NOUN_AFTER.test(prompt.slice(word.end));
     const exemptAttributive = attributive && !leavesNamedObjectUnread(masked, verb.end, wordStart);
-    return exemptAttributive || holdsOpeningActionVerb(masked, verb.end, wordStart) ? undefined : verb.start;
+    if (exemptAttributive || holdsOpeningActionVerb(masked, verb.end, wordStart)) {
+        return undefined;
+    }
+    return readQuoteStart(masked, verb);
+}
+
+/**
+ * Where the quote of a clause headed by `verb` starts. A protection verb opens its own clause ("keep Drums locked"), so
+ * the quote starts at it. A stay verb follows its subject ("Bass stays frozen"), so the quote starts where that clause
+ * does, after the last hard boundary before the verb, and the musician reads the track the clause names.
+ */
+function readQuoteStart(masked: string, verb: Range): number {
+    if (STAY_HEAD.test(masked.slice(verb.start, verb.end))) {
+        return heldCloserConsumption.leadStart(masked, verb.start);
+    }
+    return verb.start;
 }
 
 /**
@@ -283,7 +299,8 @@ function readUnreadHeldClauses(
         const word = widenOverCompound(masked, { start: held.index, end: held.index + held[0].length });
         if (withheld.some((range) => overlaps(range, word))) {
             const verb = findProtectionVerb(masked, word.start);
-            clauses.push(prompt.slice(verb?.start ?? sentenceStart(masked, word.start), word.end).trim());
+            const start = verb === undefined ? sentenceStart(masked, word.start) : readQuoteStart(masked, verb);
+            clauses.push(prompt.slice(start, word.end).trim());
             continue;
         }
         const before = masked.slice(0, word.start);
@@ -320,8 +337,17 @@ function dropNestedClauses(clauses: readonly string[]): string[] {
 function describeUnreadHeldRefusal(clauses: readonly string[]): string {
     const quoted = clauses.map((clause) => `"${clause}"`).join(', ');
     return clauses.length === 1
-        ? `Protection clause ${quoted} holds a word this reader could not read as a protection`
-        : `Protection clauses ${quoted} hold words this reader could not read as protections`;
+        ? `Could not tell which tracks the protection ${quoted} keeps unchanged`
+        : `Could not tell which tracks the protections ${quoted} keep unchanged`;
 }
 
-export const unreadHeldClauses = { read: readUnreadHeldClauses, describeRefusal: describeUnreadHeldRefusal } as const;
+/** How to restate a protection this reader could not read: name each track to leave alone. */
+function describeUnreadHeldRemedy(trackName?: string): string {
+    return `Name each track to leave alone, for example "keep ${trackName ?? '<track name>'} unchanged"`;
+}
+
+export const unreadHeldClauses = {
+    read: readUnreadHeldClauses,
+    describeRefusal: describeUnreadHeldRefusal,
+    describeRemedy: describeUnreadHeldRemedy,
+} as const;

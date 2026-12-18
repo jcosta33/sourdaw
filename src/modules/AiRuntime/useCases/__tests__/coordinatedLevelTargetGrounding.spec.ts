@@ -1668,7 +1668,7 @@ describe('an explicit protection naming a reference that binds to nothing refuse
         });
 
         const UNREAD_HELD_REASON =
-            /(?:holds a word|hold words) this reader could not read as (?:a protection|protections), so the request is refused$/u;
+            /Could not tell which tracks the protections? .* keeps? unchanged, so the request is refused\. Name each track to leave alone, for example "keep \S+ unchanged"$/u;
 
         it.each([
             ['turn the Drums down 3 dB and keep Bass locked yet mute Keys', drums],
@@ -1840,7 +1840,7 @@ describe('an explicit protection naming a reference that binds to nothing refuse
                 {
                     index: 0,
                     name: '<batch>',
-                    reason: `Protection clause "${clause}" holds a word this reader could not read as a protection, so the request is refused`,
+                    reason: `Could not tell which tracks the protection "${clause}" keeps unchanged, so the request is refused. Name each track to leave alone, for example "keep ${drums.name} unchanged"`,
                 },
             ]);
         });

@@ -1332,15 +1332,40 @@ describe('binding a terse refinement to the pending card it refines', () => {
 
         it.each([
             ['turn Drums down 2 dB and keep the Drums locked to the grid', 'keep the Drums locked'],
-            ['turn Drums down 2 dB and the Drums stay locked to the grid', 'stay locked'],
+            [
+                'turn Drums down 2 dB and the Drums stay locked to the grid',
+                'turn Drums down 2 dB and the Drums stay locked',
+            ],
         ])('asks about "%s" with no action', (refinement, clause) => {
             const result = refine(P0_CARD, refinement, [vocalsBy(-3), drumsBy(-2)], DRUMS_CONTEXT);
 
             expect(result.status).toBe('clarify');
             expect(result.status === 'clarify' ? result.planningOutcome.reason : null).toBe(
-                `Protection clause "${clause}" holds a word this reader could not read as a protection, so the request needs clarifying`
+                `Could not tell which tracks the protection "${clause}" keeps unchanged, so the request needs clarifying`
             );
-            expect(result.status === 'clarify' ? result.planningOutcome.questions.length : 0).toBeGreaterThan(0);
+            expect(result.status === 'clarify' ? result.planningOutcome.questions : []).toEqual([
+                'Which tracks should stay unchanged? Name each track to leave alone, for example "keep Vocals unchanged"',
+            ]);
+        });
+
+        it('names the first track of a project with no Drums track in the question', () => {
+            const leadContext = projectContext([projectTrack('track-lead', 'Lead'), ...BASE_TRACKS]);
+            const leadBy = (deltaDb: number): ProviderCall => ({
+                name: 'setTrackGain',
+                arguments: { trackId: 'track-lead', deltaDb },
+            });
+
+            const result = refine(
+                P0_CARD,
+                'turn Lead down 2 dB and keep the Lead locked to the grid',
+                [vocalsBy(-3), leadBy(-2)],
+                leadContext
+            );
+
+            expect(result.status).toBe('clarify');
+            expect(result.status === 'clarify' ? result.planningOutcome.questions : []).toEqual([
+                'Which tracks should stay unchanged? Name each track to leave alone, for example "keep Lead unchanged"',
+            ]);
         });
 
         it('still grounds a held state the explicit reader reads', () => {

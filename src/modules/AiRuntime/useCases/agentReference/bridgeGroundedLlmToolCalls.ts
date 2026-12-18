@@ -6804,7 +6804,9 @@ function readUnreadRefinementClarification(
         rejections: [],
         clarification: {
             reason: `${unreadHeldClauses.describeRefusal(unreadHeld)}, so the request needs clarifying`,
-            questions: ['Which tracks should stay unchanged? Restate it as, for example, "keep the Drums unchanged".'],
+            questions: [
+                `Which tracks should stay unchanged? ${unreadHeldClauses.describeRemedy(context.tracks[0]?.name)}`,
+            ],
         },
     };
 }
@@ -7301,13 +7303,17 @@ function reachesOutsideWorkflowSubjects(
 }
 
 /** Why a protection cannot be read, an unresolved reference before an unread held clause, or null when it reads. */
-function describeUnreadableProtection(protections: ReturnType<typeof readExplicitProtections>): string | null {
+function describeUnreadableProtection(
+    protections: ReturnType<typeof readExplicitProtections>,
+    context: BridgeGroundedLlmToolCallsInput['context']
+): string | null {
     if (protections.unresolved.length > 0) {
         const references = protections.unresolved.map((reference) => `"${reference}"`).join(', ');
         return `Protection names ${references}, which resolves to no track, clip, device or group, so the request is refused`;
     }
     if (protections.unreadHeldClauses.length > 0) {
-        return `${unreadHeldClauses.describeRefusal(protections.unreadHeldClauses)}, so the request is refused`;
+        const remedy = unreadHeldClauses.describeRemedy(context.tracks[0]?.name);
+        return `${unreadHeldClauses.describeRefusal(protections.unreadHeldClauses)}, so the request is refused. ${remedy}`;
     }
     return null;
 }
@@ -7337,7 +7343,7 @@ function refuseWhenProtectionIsUnresolved(
         return grounded;
     }
     const protections = readExplicitProtections(input.prompt, context);
-    const unreadable = describeUnreadableProtection(protections);
+    const unreadable = describeUnreadableProtection(protections, context);
     if (unreadable !== null) {
         return refuseProtectedRequest(unreadable);
     }
@@ -7588,7 +7594,7 @@ function bridgeUnrefinedLlmToolCalls(
         let protectedObjects = requestProtections?.facts.protectedUnchanged;
         if (requestProtections === undefined) {
             const trackProtections = readExplicitProtections(prompt, context);
-            const unreadable = describeUnreadableProtection(trackProtections);
+            const unreadable = describeUnreadableProtection(trackProtections, context);
             if (unreadable !== null) {
                 return refuseProtectedRequest(unreadable);
             }

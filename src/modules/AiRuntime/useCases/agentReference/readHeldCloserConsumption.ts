@@ -6,9 +6,11 @@ import { refinementProtectionForms } from './refinementProtectionForms';
 const HELD_STATE_WORD = new RegExp(String.raw`\b(?:${refinementProtectionForms.heldStatePhrase})\b`, 'iu');
 
 /**
- * The closers a slot consumes once held-state closers are held back: when a member of the slot names a project
- * track yet reads nothing ("the loud Vocals", "Vocals at -3 dB"), the held word closes that member as much as
- * any other, so consuming it would drop that member's protection silently. No held closer of the slot is then
+ * The closers a slot consumes once held-state closers are held back: when `namedMemberUnread` is set, the held word
+ * may close a member nobody read, so consuming it would drop that member's protection silently. The flag is set by a
+ * member naming a project track yet reading nothing ("the loud Vocals", "Vocals at -3 dB"), a content-word member, a
+ * role family member that reads nothing, a member led by a control word, and the leading-control, skipped-stretch and
+ * lead-stretch rules. No held closer of the slot is then
  * consumed and the backstop refuses; a closer that is no held word ("alone", "unchanged") is consumed as before. The
  * withheld closers are returned too: each closes a protection clause that names a track, so the backstop reports it
  * with no exemption applying.
@@ -334,5 +336,6 @@ export const heldCloserConsumption = {
     followsInstructionVerb,
     leavesHeldCloserUnread,
     leavesHeldCloserUnreadForLeadingControl,
+    leadStart: readLeadStart,
     skippedStretches: createSkippedStretchReader,
 } as const;

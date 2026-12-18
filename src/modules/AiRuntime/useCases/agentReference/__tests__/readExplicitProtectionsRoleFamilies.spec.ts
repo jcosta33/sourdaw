@@ -382,25 +382,26 @@ describe('readExplicitProtections over a held word whose protection names a role
     });
 
     // The slot reader starts a stay clause's subjects after `then` or a causative verb, so an earlier family member
-    // is left out; its held closer is withheld rather than read as closing the later member alone.
+    // is left out; its held closer is withheld rather than read as closing the later member alone. A stay clause is
+    // quoted from its subject, which here is the whole request, as no hard boundary stands in it.
     it.each([
-        ['the drums then Bass stay locked', 'stay locked'],
-        ['let the drums and the Keys stay locked', 'stay locked'],
-        ['let all the drums and the Keys stay locked', 'stay locked'],
-        ['have all the drums, and the Keys stay frozen', 'stay frozen'],
-        ['let drums or the Keys remain frozen', 'remain frozen'],
-        ['make the mix warmer, have the drums, Keys stay fixed', 'stay fixed'],
-        ['lower the guitars but the Keys then the drums stay locked', 'stay locked'],
+        'the drums then Bass stay locked',
+        'let the drums and the Keys stay locked',
+        'let all the drums and the Keys stay locked',
+        'have all the drums, and the Keys stay frozen',
+        'let drums or the Keys remain frozen',
+        'make the mix warmer, have the drums, Keys stay fixed',
+        'lower the guitars but the Keys then the drums stay locked',
         // No `then` cut and no causative: the family word in the lead alone makes it no ordinary instruction.
-        ['lower the guitars and lower Keys and Bass stays locked', 'stays locked'],
-        ['lower the guitars 3 dB and lower Keys, Bass stays locked', 'stays locked'],
+        'lower the guitars and lower Keys and Bass stays locked',
+        'lower the guitars 3 dB and lower Keys, Bass stays locked',
         // The unread tail after an earlier closer ("alone") is skipped content, never exempt.
-        ['keep the drums alone, the vocals then Keys stay locked', 'stay locked'],
+        'keep the drums alone, the vocals then Keys stay locked',
         // A member behind a courtesy word and a causative is the stay verb's subject, never an instruction's object.
-        ['raise Guitar and please make sure the drums and Bass stay locked', 'stay locked'],
-        ['raise Guitar and please make sure Keys and the drums stay locked', 'stay locked'],
-    ])('"%s" refuses the held closer of a stay clause whose subject list starts mid-list', (prompt, clause) => {
-        expect(readExplicitProtections(prompt, context).unreadHeldClauses).toEqual([clause]);
+        'raise Guitar and please make sure the drums and Bass stay locked',
+        'raise Guitar and please make sure Keys and the drums stay locked',
+    ])('"%s" refuses the held closer of a stay clause whose subject list starts mid-list', (prompt) => {
+        expect(readExplicitProtections(prompt, context).unreadHeldClauses).toEqual([prompt]);
     });
 
     it.each(['keep the drums locked', 'keep the drums alone'])('"%s" protects the drums family', (prompt) => {
@@ -433,7 +434,10 @@ describe('readExplicitProtections over a role family member that reads nothing b
         ['keep the loud vocals and Keys frozen', 'keep the loud vocals and Keys frozen'],
         ['leave the loud drums and Keys safe', 'leave the loud drums and Keys safe'],
         ['keep the whole vocals and Keys as they were', 'keep the whole vocals and Keys as they were'],
-        ['lower Guitar and the whole drums and Keys stay locked', 'stay locked'],
+        [
+            'lower Guitar and the whole drums and Keys stay locked',
+            'lower Guitar and the whole drums and Keys stay locked',
+        ],
     ])('"%s" refuses the held closer of a family member that reads nothing', (prompt, clause) => {
         const read = readExplicitProtections(prompt, context);
 
