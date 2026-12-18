@@ -44,6 +44,13 @@ function list(title: string, total: number, lines: string[]): string[] {
 function eventLists(report: ListenReport): string[] {
     return [
         ...list(
+            'Non-finite samples',
+            report.nonFinite.count,
+            report.nonFinite.events.map(
+                (e) => `${formatTimestamp(e.timeSeconds)} for ${(e.durationSeconds * 1000).toFixed(3)} ms`
+            )
+        ),
+        ...list(
             'Clicks',
             report.clicks.count,
             report.clicks.events.map(

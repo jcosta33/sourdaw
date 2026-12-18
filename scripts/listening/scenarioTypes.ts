@@ -29,7 +29,7 @@ export const THRESHOLD_METRICS = [
 ] as const;
 export type ThresholdMetric = (typeof THRESHOLD_METRICS)[number];
 
-export const ABSENT_EVENTS = ['clicks', 'discontinuities', 'silenceGaps', 'clipping'] as const;
+export const ABSENT_EVENTS = ['clicks', 'discontinuities', 'silenceGaps', 'clipping', 'nonFinite'] as const;
 export type AbsentEvent = (typeof ABSENT_EVENTS)[number];
 
 export type ScenarioFixture = { kind: 'template'; template: string };

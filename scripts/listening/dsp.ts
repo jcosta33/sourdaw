@@ -8,7 +8,15 @@ export const DB_FLOOR = -200;
 /** Lists of events in a report are capped; the `count` beside them stays exact. */
 export const MAX_LISTED_EVENTS = 1000;
 
+/**
+ * Level of a linear amplitude. Digital silence (zero or negative input) is the floor.
+ * NaN stays NaN and +Infinity stays +Infinity so a broken measurement can never read as
+ * silence or as a perfect null.
+ */
 export function amplitudeToDb(amplitude: number): number {
+    if (Number.isNaN(amplitude)) {
+        return Number.NaN;
+    }
     if (!(amplitude > 0)) {
         return DB_FLOOR;
     }

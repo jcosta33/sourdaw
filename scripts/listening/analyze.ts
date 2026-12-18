@@ -2,6 +2,7 @@ import { measureClicks, measureDiscontinuities, type ClickMetrics, type Disconti
 import { mixToMono, type Channels } from './dsp';
 import { measureLevels } from './levelMetrics';
 import { measureLoudnessMetrics, type ShortTermPoint } from './loudnessMetrics';
+import { measureNonFinite, replaceNonFinite, type NonFiniteMetrics } from './nonFiniteMetrics';
 import { measureOnsets, type OnsetMetrics } from './onsetMetrics';
 import {
     measureClipping,
@@ -31,6 +32,8 @@ export type ListenReport = {
     truePeakDbtp: number;
     samplePeakDbfs: number;
     shortTermSeries: ShortTermPoint[];
+    /** NaN or infinite samples in the capture; any is a failure, see `nonFiniteResult`. */
+    nonFinite: NonFiniteMetrics;
     clipping: ClippingMetrics;
     dcOffset: DcOffsetMetrics;
     dcOffsetDbfs: number;
@@ -55,7 +58,9 @@ export type SignalInput = {
 };
 
 export function analyzeSignal(input: SignalInput): ListenReport {
-    const { channels, length, sampleRate } = input;
+    const { length, sampleRate } = input;
+    const nonFinite = measureNonFinite(input.channels, length, sampleRate);
+    const channels = replaceNonFinite(input.channels, length);
     const mid = mixToMono(channels, length);
     const loudness = measureLoudnessMetrics(channels, length, sampleRate);
     const levels = measureLevels(mid, sampleRate);
@@ -68,6 +73,7 @@ export function analyzeSignal(input: SignalInput): ListenReport {
         sampleRate,
         channels: channels.length,
         durationSeconds: length / sampleRate,
+        nonFinite,
         ...loudness,
         samplePeakDbfs: measureSamplePeakDbfs(channels, length),
         clipping: measureClipping(channels, length, sampleRate),

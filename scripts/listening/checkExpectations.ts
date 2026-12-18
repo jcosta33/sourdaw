@@ -67,7 +67,28 @@ const EVENT_LABELS: Record<AbsentEvent, string> = {
     discontinuities: 'discontinuities',
     silenceGaps: 'silence gaps',
     clipping: 'clipping runs',
+    nonFinite: 'non-finite sample runs',
 };
+
+/**
+ * Built-in verdict for broken audio: NaN or infinite samples fail every capture, with or
+ * without a scenario, because no level, null or click measure of such a capture can be trusted.
+ */
+export function nonFiniteResult(report: ListenReport): ExpectationResult | null {
+    const { count, samples, events } = report.nonFinite;
+    if (count === 0) {
+        return null;
+    }
+    const listed = events.map((entry) => entry.timeSeconds);
+    return {
+        id: 'no-non-finite-samples',
+        kind: 'absent',
+        status: 'fail',
+        passed: false,
+        message: `no-non-finite-samples: ${samples} non-finite sample(s) in ${count} run(s) at ${describeTimes(listed)}`,
+        timestamps: listed,
+    };
+}
 
 export function readMetric(report: ListenReport, path: string): number | null {
     let current: unknown = report;
@@ -118,6 +139,9 @@ function eventTimes(report: ListenReport, event: AbsentEvent): number[] {
     if (event === 'silenceGaps') {
         return report.silenceGaps.events.map((entry) => entry.startSeconds);
     }
+    if (event === 'nonFinite') {
+        return report.nonFinite.events.map((entry) => entry.timeSeconds);
+    }
     return report.clipping.events.map((entry) => entry.timeSeconds);
 }
 
@@ -131,6 +155,9 @@ function totalCount(report: ListenReport, event: AbsentEvent): number {
     }
     if (event === 'silenceGaps') {
         return report.silenceGaps.count;
+    }
+    if (event === 'nonFinite') {
+        return report.nonFinite.count;
     }
     return report.clipping.count;
 }
@@ -236,7 +263,8 @@ function checkNull(
     const gainMatched = expectation.gainMatched === true;
     const observed = gainMatched ? comparison.gainMatchedResidualDb : comparison.nullResidualDb;
     const kind = gainMatched ? 'gain-matched residual' : 'null residual';
-    if (observed > expectation.maxResidualDb) {
+    // Negated so a NaN residual (non-finite samples) fails instead of comparing false.
+    if (!(observed <= expectation.maxResidualDb)) {
         const worst = comparison.worstWindow;
         const where = worst === null ? '' : `; worst window at ${formatTimestamp(worst.startSeconds)}`;
         return {
@@ -260,7 +288,7 @@ function checkPeriodic(expectation: Extract<ScenarioExpectation, { kind: 'period
     if (result.iterations.length === 0) {
         return { passed: false, message: `${expectation.id}: capture is shorter than two periods`, timestamps: [] };
     }
-    const failing = result.iterations.filter((entry) => entry.residualDb > expectation.maxResidualDb);
+    const failing = result.iterations.filter((entry) => !(entry.residualDb <= expectation.maxResidualDb));
     if (failing.length === 0) {
         return {
             passed: true,

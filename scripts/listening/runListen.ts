@@ -8,6 +8,7 @@ import { analyzeSignal, type ListenReport } from './analyze';
 import {
     checkExpectations,
     noApplicableMessage,
+    nonFiniteResult,
     statusLabel,
     verdictExitCode,
     type ExpectationResult,
@@ -166,7 +167,8 @@ export function analyzeCaptureFile(args: ListenArgs, context: CaptureContext = {
         report.comparison = { ...comparison, referencePath: args.reference };
         images.set('difference-spectrogram.png', renderDifferencePng(capture, reference, comparison));
     }
-    const results = evaluate(args, scenario, report, capture, context);
+    const broken = nonFiniteResult(report);
+    const results = [...evaluate(args, scenario, report, capture, context), ...(broken === null ? [] : [broken])];
     writeOutputs(out, report, results, images);
     return {
         report,
