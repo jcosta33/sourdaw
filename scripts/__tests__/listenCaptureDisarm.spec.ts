@@ -64,7 +64,10 @@ describe('disarming the output watch after a loopback capture', () => {
     it('keeps the watch armed when the transport still rolls after Stop', async () => {
         const { state, watch } = armedState();
 
-        await disarmWhenStopped({ state }, { isPlaying: () => Promise.resolve(true), pressStop: () => Promise.resolve() });
+        await disarmWhenStopped(
+            { state },
+            { isPlaying: () => Promise.resolve(true), pressStop: () => Promise.resolve() }
+        );
 
         expect(watch.stopped).toBe(false);
     });

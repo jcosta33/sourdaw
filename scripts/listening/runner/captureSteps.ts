@@ -36,9 +36,38 @@ export function startOutputWatch(context: RunContext): void {
     context.state.watch = watchOutput(context.tripOutput);
 }
 
-export function stopOutputWatch(context: RunContext): void {
+export function stopOutputWatch(context: Pick<RunContext, 'state'>): void {
     context.state.watch?.stop();
     context.state.watch = null;
+}
+
+export type TransportControl = {
+    isPlaying: () => Promise<boolean>;
+    pressStop: () => Promise<void>;
+};
+
+/**
+ * After a loopback capture, stops the transport if it still rolls and disarms the output
+ * watch only once the transport reads as stopped. When that cannot be confirmed (a wedged
+ * page, a failed Stop, a transport that keeps rolling) the watch stays armed, and
+ * teardownLive disarms it only after the app's tree is stopped.
+ */
+export async function disarmWhenStopped(
+    context: Pick<RunContext, 'state'>,
+    transport: TransportControl
+): Promise<void> {
+    try {
+        if (await transport.isPlaying()) {
+            await transport.pressStop();
+        }
+        if (await transport.isPlaying()) {
+            return;
+        }
+    } catch (error) {
+        logIgnored('Stop after the capture; the output watch stays armed')(error);
+        return;
+    }
+    stopOutputWatch(context);
 }
 
 export async function captureExport(
@@ -104,10 +133,7 @@ export async function captureLoopback(
         });
     } finally {
         await stopSampler(live);
-        stopOutputWatch(context);
-        if (await isPlaying(page).catch(() => false)) {
-            await pressStop(page).catch(logIgnored('Stop after the capture'));
-        }
+        await disarmWhenStopped(context, { isPlaying: () => isPlaying(page), pressStop: () => pressStop(page) });
     }
 }
 
