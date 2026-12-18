@@ -68,8 +68,10 @@ of its V8 samples idle, meaning native graph work. The worklet and wasm DSP was 
 
 - Wall time for a range still grows with its end beat, but now at a rate above real time.
   Measured figures are in the pull request that introduced this record.
-- The creation grid sits half a second off the whole-second checkpoints of `renderInSegments`, so
-  a creation suspend never takes a checkpoint's render quantum.
+- The creation grid's window is one `renderInSegments` checkpoint segment (`checkpointSegmentFrames`,
+  a whole number of 128-frame quanta: 44 160 frames at 44.1 kHz, 48 000 at 48 kHz) and the grid sits
+  half a window off the checkpoints, so a creation suspend never takes a checkpoint's render quantum
+  at any sample rate. A grid of whole seconds drifted onto checkpoints at 44.1 kHz.
 - The null between a range and a cropped full render also needs every noise source to repeat.
   Built-in drum and synth noise is still drawn from `Math.random()` per render; seeding it is
   [#8653](https://github.com/jcosta33/sourdaw/issues/8653).

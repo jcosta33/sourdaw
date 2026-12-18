@@ -722,7 +722,7 @@ export async function scheduleTrackClips({
     // Built-in voices are whole Web Audio graphs, and the context processes every connected one on every
     // render quantum, started or not. They are built just ahead of their start, at their original absolute
     // times, rather than all at once before the render.
-    const createVoiceNear = deferOfflineVoiceCreation(scheduleFrame);
+    const createVoiceNear = deferOfflineVoiceCreation(scheduleFrame, offlineCtx.sampleRate);
 
     async function scheduleMidiNoteBatch(notes: readonly ScheduledMidiNote[]): Promise<void> {
         // A bypassed receiver plays nothing, as it does live; no note is handed

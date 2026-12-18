@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { resolveOfflineSuspendPoint } from '../../../repositories/offlineScheduler/resolveOfflineSuspendPoint';
 import { deferOfflineVoiceCreation } from '../deferOfflineVoiceCreation';
-import { planCheckpointSeconds } from '../renderInSegments';
+import { planCheckpointSeconds } from '../planCheckpointSeconds';
 
 const SAMPLE_RATE = 48_000;
 
