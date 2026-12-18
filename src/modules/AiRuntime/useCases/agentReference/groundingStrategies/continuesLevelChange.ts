@@ -4,6 +4,7 @@ import { LEVEL_DIRECTION_WORDS, LOUDER_SCOPE_PHRASES, QUIETER_SCOPE_PHRASES } fr
 import { escapeRegExp } from './escapeRegExp';
 import { getNamedReferenceSpans } from './getNamedReferenceSpans';
 import { isLevelContinuationClause } from './isLevelContinuationClause';
+import { EFFECT_LEVEL_QUALIFIER_WORDS } from './levelClauseWords';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { type ActionPromptScope, type PromptClause } from './promptScope';
 
@@ -58,9 +59,17 @@ const WORD_START = String.raw`(?<![\p{L}\p{N}])`;
 const WORD_END = String.raw`(?![\p{L}\p{N}])`;
 const FIGURE_AFTER_TO_OR_AT = new RegExp(String.raw`${WORD_START}(?:to|at)\s*$`, 'iu');
 
-/** Every word and phrase that makes a head's figure a distance or a direction rather than a level. */
+/**
+ * Every word and phrase that makes a head's figure a distance, a direction or an effect's level rather
+ * than a track fader's level.
+ */
 const RELATIVE_MARKER_PATTERN = new RegExp(
-    `${WORD_START}(?:${[...LEVEL_DIRECTION_WORDS, ...QUIETER_SCOPE_PHRASES, ...LOUDER_SCOPE_PHRASES]
+    `${WORD_START}(?:${[
+        ...LEVEL_DIRECTION_WORDS,
+        ...QUIETER_SCOPE_PHRASES,
+        ...LOUDER_SCOPE_PHRASES,
+        ...EFFECT_LEVEL_QUALIFIER_WORDS,
+    ]
         .map((phrase) => escapeRegExp(phrase).replaceAll(' ', String.raw`\s+`))
         .join('|')})${WORD_END}`,
     'iu'

@@ -850,6 +850,18 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
             });
 
+            // A head that states an effect's level ("the fx volume") levels no track fader for another track to
+            // continue.
+            it('refuses a Drums level after the effect head "set the fx volume to 75% on Vocals"', () => {
+                const result = bridge(
+                    [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
+                    'set the fx volume to 75% on Vocals, 60% on Drums'
+                );
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+            });
+
             // A figure with no "to" or "at" before it may state an amount to move the level by, whatever verb
             // opens the head, so no other track continues it.
             it.each([
