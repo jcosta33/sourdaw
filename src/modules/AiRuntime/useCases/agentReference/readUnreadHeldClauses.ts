@@ -32,13 +32,38 @@ function verbForms(word: string): string {
     const last = word.slice(-1);
     return `${word}s?|${word}d|${stem}ed|${stem}ing|${word}${last}ed|${word}${last}ing`;
 }
-/** Every form of the one list of words that opens an instruction, the list that also ends a protection clause. */
-const ACTION_VERB = new RegExp(String.raw`\b(?:${INSTRUCTION_VERB_WORDS.map(verbForms).join('|')})\b`, 'giu');
+/**
+ * The words that open an instruction beyond the ones that end a protection clause. This wider list only decides
+ * whether a held word belongs to a later instruction. It never ends a protection clause, because a word in it can be
+ * a noun member of the protection list ("the return bus").
+ */
+const BACKSTOP_ONLY_VERB_WORDS: readonly string[] = [
+    'change',
+    'undo',
+    'swap',
+    'return',
+    'restore',
+    'revert',
+    'reset',
+    'put',
+    'have',
+    'play',
+    'save',
+    'use',
+    'print',
+    'loop',
+    'record',
+    'freeze',
+];
+/** Every form of the clause-ending verbs and the backstop-only verbs. */
+const ACTION_VERB = new RegExp(
+    String.raw`\b(?:${[...INSTRUCTION_VERB_WORDS, ...BACKSTOP_ONLY_VERB_WORDS].map(verbForms).join('|')})\b`,
+    'giu'
+);
 
 /**
  * Whether the text from `offset` on in `masked` holds an action verb that opens an instruction (a clause start, after
- * a conjunction or after a comma) and takes an object, judged by the reader's own `opensInstructionWithObject`, the
- * check that also ends a protection clause, so the two cannot drift apart. A verb form that is a control noun
+ * a conjunction or after a comma) and takes an object, judged by the reader's own `opensInstructionWithObject`. A verb form that is a control noun
  * ("setting", "pan", "send") names what a protection keeps, `trim` names a track's trim control as readily as it opens
  * an instruction, a verb inside a noun phrase ("the vocals I recorded", "the drum set") opens nothing, and a listed
  * word that a closer, a joiner or punctuation follows ("keep the drums and loop locked") is a member, not a verb.

@@ -7,9 +7,10 @@ import { refinementProtectionForms } from './refinementProtectionForms';
 /** The one definition of a protection verb, shared with the clip reader so the two cannot drift apart. */
 export const PROTECTION_VERB = String.raw`(?:leave|leaving|keep|keeping|preserve|preserving|retain|retaining)`;
 /**
- * The words that open an instruction, in their plain form. This one list both ends a protection clause (a bare `and`
- * before one closes the slot) and exempts a held word in the backstop that reads held words (which reads their other
- * forms too), so a word that exempts a held word always ends the clause that holds it.
+ * The words that end a protection clause where an instruction opens (a bare `and` before one closes the slot). The
+ * list is kept narrow on purpose: a word such as `return`, `loop` or `record` can be a noun member of a protection
+ * list ("keep the drums and return bus unchanged"), and a word that cuts the clause drops the members before it. The
+ * backstop that reads held words widens this list for its own, separate question and never ends a clause with it.
  */
 export const INSTRUCTION_VERB_WORDS: readonly string[] = [
     'turn',
@@ -42,22 +43,6 @@ export const INSTRUCTION_VERB_WORDS: readonly string[] = [
     'export',
     'bounce',
     'render',
-    'change',
-    'undo',
-    'swap',
-    'return',
-    'restore',
-    'revert',
-    'reset',
-    'put',
-    'have',
-    'play',
-    'save',
-    'use',
-    'print',
-    'loop',
-    'record',
-    'freeze',
 ];
 const INSTRUCTION_VERBS = String.raw`(?:${INSTRUCTION_VERB_WORDS.join('|')})`;
 
@@ -203,8 +188,8 @@ function isSentenceInitial(masked: string, index: number): boolean {
 }
 
 /**
- * A position where a new instruction can start, never inside its owner's name. An instruction verb cuts a clause
- * only where it opens one here and takes an object (`opensInstructionWithObject`).
+ * A position where a new instruction can start, never inside its owner's name. An instruction verb cuts a protection
+ * clause wherever it opens one here.
  */
 function opensInstruction(masked: string, index: number): boolean {
     return (
@@ -225,7 +210,10 @@ function takesObject(masked: string, verbEnd: number): boolean {
     return objectStartPattern.test(rest) && !closerAtStartPattern.test(rest) && !listJoinerAtStartPattern.test(rest);
 }
 
-/** Whether an instruction verb at `start`..`end` opens an instruction that goes on to take an object. */
+/**
+ * Whether a verb at `start`..`end` opens an instruction that goes on to take an object. The backstop that reads held
+ * words asks it of its own wider verb list; it never decides where a protection clause ends.
+ */
 function opensInstructionWithObject(masked: string, start: number, end: number): boolean {
     return opensInstruction(masked, start) && takesObject(masked, end);
 }
@@ -290,7 +278,7 @@ function collectEvents(masked: string, names: readonly Range[]): Event[] {
         end: match.index + match[0].length,
         kind: 'instruction' as const,
         cutAt: joiningAndStart(masked, match.index),
-    })).filter((cut) => !insideStart(cut.index) && opensInstructionWithObject(masked, cut.index, cut.end));
+    })).filter((cut) => !insideStart(cut.index) && opensInstruction(masked, cut.index));
     return [...starts, ...cuts, ...instructions].toSorted(
         (left, right) => left.index - right.index || right.end - left.end
     );
@@ -609,7 +597,6 @@ function readSlots(masked: string, names: readonly Range[] = []): Slot[] {
 export const protectionSlots = {
     read: readSlots,
     startRanges: readProtectionStartRanges,
-    opensInstruction,
     opensInstructionWithObject,
     startsInstruction: (text: string) => instructionStartPattern.test(` ${text.trimStart()}`),
 } as const;
