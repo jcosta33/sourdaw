@@ -52,7 +52,8 @@ vi.mock('../../engine/yeastRuntime', async (importOriginal) => ({
     getYeastRuntimeError: () => undefined,
 }));
 
-type RootDocument = { yeast?: unknown };
+type StoredYeastSlot = { schemaVersion: number; racks: Record<string, unknown> };
+type RootDocument = { yeast?: StoredYeastSlot };
 
 const DEVICE_A = 'yeast-device-a';
 const DEVICE_B = 'yeast-device-b';
@@ -913,13 +914,16 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
     }
 
     /** The stored CRDT slot, which refusals must leave untouched even where the visible racks would hide a write. */
-    function yeastSlotSnapshot(): unknown {
+    function yeastSlotSnapshot(): StoredYeastSlot | null {
         return structuredClone(document.yeast ?? null);
     }
 
     /** Every stored rack and slot field except one device's rack, for rows where that rack is the only legitimate write. */
-    function yeastSlotExcept(slot: unknown, deviceId: string): unknown {
-        const { racks, ...rest } = slot as { racks: Record<string, unknown> };
+    function yeastSlotExcept(slot: StoredYeastSlot | null, deviceId: string): StoredYeastSlot | null {
+        if (slot === null) {
+            return null;
+        }
+        const { racks, ...rest } = slot;
         const { [deviceId]: _omitted, ...otherRacks } = racks;
         return { ...rest, racks: otherRacks };
     }
@@ -1128,10 +1132,17 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
             legacyParamAction(EDITED_RATE, INITIAL_RATE)
         );
         // A project saved before racks were device-keyed: the rack is parked and the device has none of its own.
-        const slotRacks = (document.yeast as { racks: Record<string, unknown> }).racks;
-        const parked = structuredClone(slotRacks[DEVICE_B]);
+        expect(document.yeast).toBeDefined();
+        const storedSlot = document.yeast;
+        if (storedSlot === undefined) {
+            throw new Error('expected a stored Yeast slot before the legacy rewrite');
+        }
+        const parked = structuredClone(storedSlot.racks[DEVICE_B]);
         document = change(document, (draft) => {
-            const slot = draft.yeast as { racks: Record<string, unknown> };
+            const slot = draft.yeast;
+            if (slot === undefined) {
+                throw new Error('expected a stored Yeast slot inside the legacy rewrite');
+            }
             delete slot.racks[DEVICE_B];
             slot.racks[LEGACY_SHARED_RACK_DEVICE_ID] = parked;
         });
