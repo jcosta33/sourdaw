@@ -309,13 +309,14 @@ export type AutomergeStorageAdapter<TData, TWriteMetadata = never> = StorageAdap
      */
     readOwnPendingWriteMetadata(): TWriteMetadata | null;
     /**
-     * The write metadata of the pending write the adapter's visible value belongs to, whichever owner
-     * holds it and whether or not the caller is inside that owner's scope — the journal behind what
-     * `get()` returns. A reader outside an open action's scope (a notification during its `await`) sees
-     * the edit it is showing. `null` when the visible value is committed or its write has rolled back;
-     * `setProjected` replaces the visible value but keeps the write, and so its journal.
+     * The write metadata of every pending write, whichever owner holds it and whether or not the caller
+     * is inside that owner's scope, oldest revision first, with writes that recorded none omitted. A
+     * reader outside an open action's scope (a notification during its `await`) sees the edits that are
+     * pending, even when a later write by another owner is the visible one. An entry is gone once its
+     * write commits or rolls back; `setProjected` replaces the visible value but keeps the write, and so
+     * its journal. Inside a preview, only that preview's journal.
      */
-    readVisiblePendingWriteMetadata(): TWriteMetadata | null;
+    readPendingWriteMetadata(): readonly TWriteMetadata[];
     prepareSet?(
         scope: object | undefined,
         value: TData,
@@ -2993,14 +2994,15 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             return pendingWritesByOwner.get(owner)?.metadata ?? null;
         },
 
-        readVisiblePendingWriteMetadata(): TWriteMetadata | null {
+        readPendingWriteMetadata(): readonly TWriteMetadata[] {
             if (activeAutomergeStoragePreview) {
-                return (activeAutomergeStoragePreview.metadata.get(previewIdentity) ?? null) as TWriteMetadata | null;
+                const previewJournal = (activeAutomergeStoragePreview.metadata.get(previewIdentity) ??
+                    null) as TWriteMetadata | null;
+                return previewJournal === null ? [] : [previewJournal];
             }
-            const visiblePending = [...pendingWritesByOwner.values()].find(
-                (pending) => pending.revision === cachedRevision
-            );
-            return visiblePending?.metadata ?? null;
+            return [...pendingWritesByOwner.values()]
+                .toSorted((left, right) => left.revision - right.revision)
+                .flatMap((pending) => (pending.metadata === null ? [] : [pending.metadata]));
         },
 
         registerInboundSanitizer(sanitize): void {

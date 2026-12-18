@@ -695,17 +695,19 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
     }
 
     /**
-     * The rack the last pending write put under `deviceId`, if one is still pending. A write reaches
-     * `decodedRacks` only at commit, and a rollback drops it from its journal. The current owner's journal
-     * answers first, for a read inside an owner whose write is not the visible one. The visible write's
-     * journal answers a read outside the owner's scope, such as a selection change during an action's
-     * `await`, which the owner-scoped reader cannot see.
+     * Every pending rack write, whichever owner holds it, oldest first. A write reaches `decodedRacks`
+     * only at commit, and a rollback drops it from its journal. Reading every owner's journal, not the
+     * current owner's or the visible write's alone, serves a read from outside the owner's scope (a
+     * selection change during an action's `await`) and survives a later write that journals nothing
+     * becoming the visible one.
      */
+    function pendingRackWrites(): readonly RackWriteIntent[] {
+        return storage.readPendingWriteMetadata().flat();
+    }
+
+    /** The rack the newest pending write put under `deviceId`, if one is still pending. */
     function lastPendingRackWrite(deviceId: string): readonly YeastProcessorInfo[] | undefined {
-        return (
-            lastDeviceRackWrite(storage.readOwnPendingWriteMetadata(), deviceId) ??
-            lastDeviceRackWrite(storage.readVisiblePendingWriteMetadata(), deviceId)
-        );
+        return lastDeviceRackWrite(pendingRackWrites(), deviceId);
     }
 
     /** A device's rack as stored, with its still-pending write laid over it. */
@@ -754,12 +756,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
         listRackDeviceIds: () => {
             // The same journals `lastPendingRackWrite` reads, so a device whose only rack is a pending
             // write is listed from outside its owner's scope too.
-            const writtenIds = [
-                ...new Set([
-                    ...writtenRackDeviceIds(storage.readOwnPendingWriteMetadata()),
-                    ...writtenRackDeviceIds(storage.readVisiblePendingWriteMetadata()),
-                ]),
-            ];
+            const writtenIds = writtenRackDeviceIds(pendingRackWrites());
             const firstDeviceId = resolveFirstYeastDeviceId();
             // A write to the first device, which holds no rack of its own, adopts the parked legacy rack
             // when it commits, so that rack is the device's and is not listed beside it.
