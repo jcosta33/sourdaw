@@ -399,9 +399,12 @@ export const LISTED_MOVE = String.raw`(?:${DIRECTION}|${UNMEASURED_COMPARATIVE})
 /**
  * "any" before a measured move says the limit the musician hit. Before an unmeasured one it does so only
  * where no measured move stands between the ability and "any" and none follows in the list ("can't get any
- * punchier", never "on any speaker" or "any punchier or louder"): the list is then wholly unmeasured.
+ * punchier", never "on any speaker" or "any punchier or louder"): the list is then wholly unmeasured. A
+ * later object with a measured move of its own and no "any" ("or the vocal louder") is no part of the limit.
  */
-const ANY_MOVE_LIMIT = String.raw`(?:(?:\p{L}+\s+){0,3}?${ANY}\s+${DIRECTION}|(?:(?!${DIRECTION})\p{L}+\s+){0,3}?${ANY}\s+${UNMEASURED_COMPARATIVE}(?:${MOVE_JOIN}${UNMEASURED_COMPARATIVE})*(?!${MOVE_JOIN}${LISTED_MOVE}))`;
+const ANY_UNMEASURED_MOVE = String.raw`(?!${STRESSING_ADVERB}${WORD_END})${UNMEASURED_COMPARATIVE}`;
+const LATER_OBJECT_MOVE = String.raw`${LIST_JOIN}(?:(?!${ANY}${WORD_END}|${DIRECTION})(?:\p{L}|${MASK_GLYPH})+\s+){1,3}?${DIRECTION}`;
+const ANY_MOVE_LIMIT = String.raw`(?:(?:\p{L}+\s+){0,3}?${ANY}\s+${DIRECTION}|(?:(?!${DIRECTION})\p{L}+\s+){0,3}?${ANY}\s+${ANY_UNMEASURED_MOVE}(?:${MOVE_JOIN}${ANY_UNMEASURED_MOVE})*(?!${MOVE_JOIN}${LISTED_MOVE})(?!${LATER_OBJECT_MOVE}))`;
 const ABILITY_NEGATION = String.raw`${ABILITY_WORD}(?!\s+${ANY_MOVE_LIMIT})`;
 /**
  * The negations a person subject asks through: "you shouldn't make it louder", "you must not". Never "will",

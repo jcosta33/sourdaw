@@ -5475,6 +5475,106 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ['keep the intro from getting longer', [], []],
     ])('reads "%s"', readsAs);
 
+    // G1: a later object's own measured move is bounded beside an ability's limit on an unmeasured one
+    it.each<ReadingRow>([
+        [
+            "the drums can't get any punchier or the vocal louder",
+            louderOn("the drums can't get any punchier or the vocal louder", 'vocal'),
+            [unread("the drums can't get any punchier or the vocal louder", unmeasured('punchier'))],
+        ],
+        [
+            "the drums can't get any punchier and the bass wider",
+            [
+                measured(
+                    'stereo-width-not-widened-v1',
+                    "the drums can't get any punchier and the bass wider",
+                    onTracks('bass')
+                ),
+            ],
+            [unread("the drums can't get any punchier and the bass wider", unmeasured('punchier'))],
+        ],
+        [
+            "the drums can't get any harsher and the vocal louder",
+            louderOn("the drums can't get any harsher and the vocal louder", 'vocal'),
+            [unread("the drums can't get any harsher and the vocal louder", unmeasured('harsher'))],
+        ],
+        // a later object with its own "any" is the same limit
+        ["the drums can't get any harsher or the vocal any louder", [], []],
+        // G2: a stressing adverb inside the exempt run
+        [
+            "the drums can't get any punchier or ever louder",
+            louderOn("the drums can't get any punchier or ever louder", 'drums'),
+            [unread("the drums can't get any punchier or ever louder", unmeasured('punchier'))],
+        ],
+    ])('reads "%s"', readsAs);
+
+    // G3: a kept quality beside a lone unmeasured kept move records nothing for that move
+    it.each<ReadingRow>([
+        [
+            'keep the vocal bright and the drums from getting harsher',
+            [
+                measured(
+                    'brightness-held-v1',
+                    'keep the vocal bright and the drums from getting harsher',
+                    onTracks('vocal')
+                ),
+            ],
+            [],
+        ],
+        [
+            'keep the drums bright, the vocal from getting punchier',
+            [
+                measured(
+                    'brightness-held-v1',
+                    'keep the drums bright, the vocal from getting punchier',
+                    onTracks('drums')
+                ),
+            ],
+            [],
+        ],
+        [
+            'keep the mix wide and the drums from getting harsher',
+            [measured('stereo-width-held-v1', 'keep the mix wide and the drums from getting harsher', MIX)],
+            [],
+        ],
+    ])('reads "%s"', readsAs);
+
+    // G4: unmeasured moves anywhere in a kept move's list
+    it.each<ReadingRow>([
+        [
+            'keep the mix from getting wider, harsher or louder',
+            [
+                measured('stereo-width-not-widened-v1', 'keep the mix from getting wider, harsher or louder', MIX),
+                measured('loudness-not-raised-v1', 'keep the mix from getting wider, harsher or louder', MIX),
+            ],
+            [unread('keep the mix from getting wider, harsher or louder', unmeasured('harsher'))],
+        ],
+        [
+            'stop the mix from getting wider, harsher, louder',
+            [
+                measured('stereo-width-not-widened-v1', 'stop the mix from getting wider, harsher, louder', MIX),
+                measured('loudness-not-raised-v1', 'stop the mix from getting wider, harsher, louder', MIX),
+            ],
+            [unread('stop the mix from getting wider, harsher, louder', unmeasured('harsher'))],
+        ],
+        [
+            'keep the vocal from getting wider, punchier and louder',
+            [
+                measured(
+                    'stereo-width-not-widened-v1',
+                    'keep the vocal from getting wider, punchier and louder',
+                    onTracks('vocal')
+                ),
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting wider, punchier and louder',
+                    onTracks('vocal')
+                ),
+            ],
+            [unread('keep the vocal from getting wider, punchier and louder', unmeasured('punchier'))],
+        ],
+    ])('reads "%s"', readsAs);
+
     // F: a keep chain records its unmeasured terms once, naming every one
     it.each<ReadingRow>([
         [

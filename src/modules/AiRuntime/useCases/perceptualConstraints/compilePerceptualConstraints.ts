@@ -14,7 +14,6 @@ import {
     CLAUSE_END,
     CLAUSE_STOP,
     DIRECTION_LEAD,
-    DIRECTION_LIST,
     FROM,
     holdingKeep,
     IN_CLAUSE_CHARACTER,
@@ -25,9 +24,11 @@ import {
     LEFT_STATE,
     LINKING_VERB,
     LIST_JOIN,
+    LISTED_MOVE,
     LOW_END,
     MASK_GLYPH,
     MIX_PRONOUNS,
+    MOVE_JOIN,
     NEGATION,
     NO,
     NOT_PERMITTED,
@@ -378,18 +379,20 @@ type KeepPart =
     | { kind: 'move'; part: MovePart };
 
 /**
- * The unmeasured moves a kept move's list opens on, which must end on a measured one: the "punchier or" of
- * "keep the drums from getting punchier or louder". A lone unmeasured move is a prevented quality instead.
+ * A kept move's list: any mix of measured and unmeasured moves that ends on a measured one ("punchier or
+ * louder", "wider, harsher or louder"). The `direction` group holds the measured words for their
+ * constraints and the unmeasured ones for the terms recorded beside them. A lone unmeasured move is a
+ * prevented quality instead.
  */
-const LEADING_UNMEASURED = String.raw`(?<lead>${UNMEASURED_RUN})`;
+const KEPT_MOVES = String.raw`(?<direction>(?:${LISTED_MOVE}${MOVE_JOIN})*${DIRECTION})`;
 /** "keep the mix from getting louder": a keep, stop or prevent naming the move it prevents. */
 const KEPT_MOVE = new RegExp(
-    String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}${STRESSED}\s+${DIRECTION_LEAD}${LEADING_UNMEASURED}${DIRECTION_LIST}(?:${UNMEASURED_MEMBER_TAIL}|${JOINED_CLAUSE_END})`,
+    String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}${STRESSED}\s+${DIRECTION_LEAD}${KEPT_MOVES}(?:${UNMEASURED_MEMBER_TAIL}|${JOINED_CLAUSE_END})`,
     'dgiu'
 );
 /** A later move under the same keep, its object its own or the one before: "and the drums from getting louder", ", from getting brighter". */
 const KEPT_MOVE_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?:${OBJECT_LIST}\s+)?${FROM}${STRESSED}\s+${DIRECTION_LEAD}${LEADING_UNMEASURED}${DIRECTION_LIST}(?:${UNMEASURED_MEMBER_TAIL}|${JOINED_CLAUSE_END})`,
+    String.raw`${LIST_JOIN}(?:${OBJECT_LIST}\s+)?${FROM}${STRESSED}\s+${DIRECTION_LEAD}${KEPT_MOVES}(?:${UNMEASURED_MEMBER_TAIL}|${JOINED_CLAUSE_END})`,
     'dyiu'
 );
 
@@ -423,6 +426,7 @@ function readMovePart(match: RegExpExecArray, prompt: string, before: KeepPart |
     const terms = [
         ...new Set([
             ...readUnmeasuredWords(match.groups?.lead ?? ''),
+            ...readUnmeasuredWords(match.groups?.direction ?? ''),
             ...readUnmeasuredTerms(match.groups?.skipped ?? ''),
         ]),
     ];
@@ -571,7 +575,11 @@ function pushKeepChain(
         pushKeepPart(reader, clause, part, descriptorOf);
     }
     const unmeasuredTerms = [...new Set(parts.flatMap((part) => (part.kind === 'move' ? part.part.unmeasured : [])))];
-    if (unmeasuredTerms.length > 0 && reader.unsupported.length === before) {
+    const moveParts = parts.flatMap((part) => (part.kind === 'move' ? [part.part] : []));
+    // A kept quality beside one lone unmeasured move makes no list: that move records nothing, as alone.
+    const makesList =
+        moveParts.length >= 2 || unmeasuredTerms.length >= 2 || moveParts.some((move) => move.constraintIds.length > 0);
+    if (makesList && unmeasuredTerms.length > 0 && reader.unsupported.length === before) {
         pushUnsupported(reader, clause, describeUnmeasuredTerms(unmeasuredTerms));
     }
 }
