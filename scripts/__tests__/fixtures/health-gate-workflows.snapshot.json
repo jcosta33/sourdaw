@@ -1890,6 +1890,13 @@
           {
             "name": "Health gate infrastructure",
             "run": "pnpm test:health-gates"
+          },
+          {
+            "name": "Export conformance",
+            "env": {
+              "SOURDAW_EXPORT_CONFORMANCE": "1"
+            },
+            "run": "pnpm test:run src/modules/AudioRendering/useCases/audioExport/__tests__/exportConformance"
           }
         ]
       },

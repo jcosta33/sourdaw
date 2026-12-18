@@ -149,7 +149,7 @@ const VALIDATION_STATIC_SUITE_STEPS = [
     ...STATIC_SUITE_STEPS.slice(1),
     'List surviving processes',
 ] as const;
-const NIGHTLY_STATIC_SUITE_STEPS = STATIC_SUITE_STEPS;
+const NIGHTLY_STATIC_SUITE_STEPS = [...STATIC_SUITE_STEPS, 'Export conformance'] as const;
 
 // Every job in every gate workflow, pinned to its exact ordered step names —
 // or `null` for a reusable-workflow caller that must never grow steps. A

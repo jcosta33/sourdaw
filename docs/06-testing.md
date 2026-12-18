@@ -1128,3 +1128,16 @@ as well as the changed-line minimum.
 The nightly keeps the full E2E matrix, Browser AI hardware admission, platform and desktop proofs,
 full-history secret scan and security analysis. Production deployment remains downstream of that
 full successful train. Scoped PR coverage supplements rather than replaces this full-load gate.
+
+The export conformance suites
+(`src/modules/AudioRendering/useCases/audioExport/__tests__/exportConformance.*.spec.ts`) are
+nightly-only. They sit behind `describe.runIf(process.env.SOURDAW_EXPORT_CONFORMANCE === '1')` and
+load their product imports dynamically inside that gate, so PR CI collects and skips them. The
+nightly `static` job runs them in its `Export conformance` step. Run them locally with:
+
+```sh
+SOURDAW_EXPORT_CONFORMANCE=1 node scripts/resourceGuard.ts --profile focused -- pnpm test:run src/modules/AudioRendering/useCases/audioExport/__tests__/exportConformance
+```
+
+They prove dither, sample-rate conversion, Vorbis alignment and gapless loops, loudness
+normalisation on the written file, and headers, channel layout and length.
