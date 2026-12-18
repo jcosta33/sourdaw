@@ -602,26 +602,27 @@ function readUnmeasuredMembers(
     masked: string
 ): SkippedMembers | null {
     const terms: string[] = [];
-    // A part's term is keyed by its object, so one term restated on one object is one member; a trailing
-    // member names an object of its own that no part carries, so each is a member of its own.
-    const members = new Set<string>();
+    // A part's term counts once per object, so one term restated on one object is one member; each trailing
+    // member names an object of its own that no part carries, so each counts on its own.
+    const partMembers = new Set<string>();
+    let trailingMembers = 0;
     let end = 0;
     for (const [index, match] of matches.entries()) {
         const part = parts[index];
         if (part !== undefined) {
             terms.push(...part.unmeasured);
             for (const term of part.unmeasured) {
-                members.add(`${part.object ?? ''}\u0000${term}`);
+                partMembers.add(`${part.object ?? ''}\u0000${term}`);
             }
         }
         end = match.index + match[0].length;
         const following = matches[index + 1]?.index ?? skipUnmeasuredMembers(masked, end);
         for (const term of readUnmeasuredTerms(masked.slice(end, following))) {
             terms.push(term);
-            members.add(`trailing\u0000${members.size}\u0000${term}`);
+            trailingMembers += 1;
         }
     }
-    const listsMoreThanOne = members.size > 1;
+    const listsMoreThanOne = partMembers.size + trailingMembers > 1;
     const statesMeasuredMove = parts.some((part) => part.unmeasured.length === 0 || part.constraintIds.length > 0);
     if (terms.length === 0 || !(listsMoreThanOne || statesMeasuredMove)) {
         return null;
