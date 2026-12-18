@@ -1477,6 +1477,36 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             expect(result.rejections).toEqual([ungrounded(0)]);
         });
 
+        // A clause that resolves no action and states a figure or names a track whole may state another track's
+        // level, however a separator splits the two or however the figure is written, so a lone head is refused.
+        it.each([
+            'set Vocals volume to 75%, Drums, 60%',
+            'set Vocals volume to 75%, Drums; 60%',
+            'set Vocals volume to 75% and Drums to, 60%',
+            'set Vocals volume to 75%,\nDrums\n60%',
+            'set the volume to 75% on Vocals, 60%, on Drums',
+            'set Vocals volume to 75%, Bass, -3 dB',
+            'set the volume to 75% on Vocals, 60% on Drum',
+            'set the volume to 75% on Vocals, 60%',
+            'set Vocals volume to 75%, Bass to ⁵⁰%',
+        ])('refuses a lone percent head beside the unread clause in "%s"', (prompt) => {
+            const result = bridge([gainCall(vocals.id, { gain: 0.75 })], prompt);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([ungrounded(0)]);
+        });
+
+        it('refuses a lone percent head beside a VCA group level', () => {
+            const result = bridge(
+                [gainCall(vocals.id, { gain: 0.75 })],
+                'set Vocals volume to 75%, Strings to 60%',
+                projectWithStringsGroup
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([ungrounded(0)]);
+        });
+
         // A percent written other than as "75%" is no percent continuation, but it is still a figure that may
         // state another track's level, so a lone head beside it is refused rather than read.
         const writtenPercentPrompts = [
