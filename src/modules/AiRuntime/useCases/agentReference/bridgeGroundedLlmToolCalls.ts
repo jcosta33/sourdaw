@@ -209,7 +209,7 @@ import { LEVEL_CONTROL_WORDS, protectionObjectForms } from './protectionObjectFo
 import { inertProtectionClauses, readExplicitProtections } from './readExplicitProtections';
 import { readStoredCardRemoval } from './readStoredCardRemoval';
 import { readUngroundedReason } from './readUngroundedReason';
-import { unreadHeldClauses } from './readUnreadHeldClauses';
+import { unreadableProtection } from './readUnreadableProtection';
 import { recordLevelRanges } from './recordInlineLevelRange';
 import { refinementCardCommands } from './refinementCardCommands';
 import { refinementClauseReader } from './refinementClauseReader';
@@ -6906,36 +6906,6 @@ function withRefinement(
     return { ...bridged, refinement };
 }
 
-/** The question a refinement asks for a clause it cannot read: an unread mark first, then an unread held state. */
-function readUnreadRefinementClarification(
-    prompt: string,
-    context: BridgeGroundedLlmToolCallsInput['context'],
-    calls: BridgeGroundedLlmToolCallsInput['calls']
-): BridgeGroundedLlmToolCallsResult | null {
-    const unreadMark = refinementClauseReader.unreadMark({ text: prompt, context, statedNames: getStatedNames(calls) });
-    if (unreadMark !== null) {
-        return {
-            actions: [],
-            rejections: [],
-            clarification: { reason: unreadMark.reason, questions: [unreadMark.question] },
-        };
-    }
-    // A held-state clause the explicit reader cannot read is asked here, as the ordinary route refuses it:
-    // an addition clause would otherwise read it as an instruction and a call would answer it.
-    const unreadHeld = readExplicitProtections(prompt, context).unreadHeldClauses;
-    if (unreadHeld.length === 0) {
-        return null;
-    }
-    return {
-        actions: [],
-        rejections: [],
-        clarification: {
-            reason: `${unreadHeldClauses.describeRefusal(unreadHeld)}, so the request needs clarifying`,
-            questions: [`Which tracks should stay unchanged? ${unreadHeldClauses.describeRemedy()}`],
-        },
-    };
-}
-
 /**
  * Ground a batch that refines a pending card. A batch the refinement text grounds by itself is
  * admitted exactly as any request; otherwise each call continuing one pending command inherits that
@@ -6958,9 +6928,9 @@ function bridgeRefinedLlmToolCalls(
     if (repeated !== null) {
         return refuseRefinement(repeated);
     }
-    const unreadClarification = readUnreadRefinementClarification(prompt, context, calls);
+    const unreadClarification = unreadableProtection.readRefinementClarification(prompt, context, calls);
     if (unreadClarification !== null) {
-        return unreadClarification;
+        return { actions: [], rejections: [], clarification: unreadClarification };
     }
     const removals = refinementClauseReader.removals({ text: prompt, basis, context });
     if (removals.status === 'refused') {
@@ -7427,18 +7397,6 @@ function reachesOutsideWorkflowSubjects(
     });
 }
 
-/** Why a protection cannot be read, an unresolved reference before an unread held clause, or null when it reads. */
-function describeUnreadableProtection(protections: ReturnType<typeof readExplicitProtections>): string | null {
-    if (protections.unresolved.length > 0) {
-        const references = protections.unresolved.map((reference) => `"${reference}"`).join(', ');
-        return `Protection names ${references}, which resolves to no track, clip, device or group, so the request is refused`;
-    }
-    if (protections.unreadHeldClauses.length > 0) {
-        return `${unreadHeldClauses.describeRefusal(protections.unreadHeldClauses)}, so the request is refused. ${unreadHeldClauses.describeRemedy()}`;
-    }
-    return null;
-}
-
 /**
  * An explicit protection holding a concrete reference that binds to no object (a quoted or
  * capitalized name nothing carries, a position, a selection phrase with nothing selected) cannot be
@@ -7464,7 +7422,7 @@ function refuseWhenProtectionIsUnresolved(
         return grounded;
     }
     const protections = readExplicitProtections(input.prompt, context);
-    const unreadable = describeUnreadableProtection(protections);
+    const unreadable = unreadableProtection.describe(protections);
     if (unreadable !== null) {
         return refuseProtectedRequest(unreadable);
     }
@@ -7715,7 +7673,7 @@ function bridgeUnrefinedLlmToolCalls(
         let protectedObjects = requestProtections?.facts.protectedUnchanged;
         if (requestProtections === undefined) {
             const trackProtections = readExplicitProtections(prompt, context);
-            const unreadable = describeUnreadableProtection(trackProtections);
+            const unreadable = unreadableProtection.describe(trackProtections);
             if (unreadable !== null) {
                 return refuseProtectedRequest(unreadable);
             }
