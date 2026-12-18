@@ -5,6 +5,7 @@ import {
     FADER_HEADROOM_DB,
     FADER_MAX_GAIN,
     clampFaderGain,
+    CLIP_GAIN_LAW,
     dbToGain,
     faderPositionToValue,
     faderValueToPosition,
@@ -17,6 +18,7 @@ import {
     PAN_SCALE_MAX,
     resolveLevelArgument,
     resolveLevelFields,
+    SEND_LEVEL_LAW,
     TRACK_FADER_LAW,
     sendPositionToLevel,
     toStereoPan,
@@ -268,6 +270,54 @@ describe('METER_FLOOR_DB', () => {
         // deliberate future divergence is a conscious edit, not drift.
         expect(METER_FLOOR_DB).toBe(-60);
         expect(METER_FLOOR_DB).toBe(SEND_MIN_DB);
+    });
+});
+
+describe('refusal reason keeps the value and the bound distinct', () => {
+    it.each([
+        {
+            name: 'a clear overshoot reads at one decimal',
+            argument: { absoluteDb: 9.5 },
+            law: TRACK_FADER_LAW,
+            reason: "9.5 dB is above this control's ceiling of 6.0 dB.",
+        },
+        {
+            name: 'a fader gain of 2 shows two decimals',
+            argument: { absoluteDb: gainToDb(2) },
+            law: TRACK_FADER_LAW,
+            reason: "6.02 dB is above this control's ceiling of 6.00 dB.",
+        },
+        {
+            name: 'a clip gain just past 2 shows three decimals',
+            argument: { absoluteDb: gainToDb(2.001) },
+            law: CLIP_GAIN_LAW,
+            reason: "6.025 dB is above this control's ceiling of 6.021 dB.",
+        },
+        {
+            name: 'a send just past unity shows three decimals',
+            argument: { absoluteDb: gainToDb(1.0001) },
+            law: SEND_LEVEL_LAW,
+            reason: "0.001 dB is above this control's ceiling of 0.000 dB.",
+        },
+        {
+            name: 'a send indistinguishable from the ceiling names it as just above',
+            argument: { absoluteDb: 0.0003 },
+            law: SEND_LEVEL_LAW,
+            reason: "A level just above this control's ceiling of 0.0 dB.",
+        },
+        {
+            name: 'a fader indistinguishable from the floor names it as just below',
+            argument: { absoluteDb: -60.0003 },
+            law: TRACK_FADER_LAW,
+            reason: "A level just below this control's floor of -60.0 dB.",
+        },
+    ])('$name', ({ argument, law, reason }) => {
+        expect(resolveLevelArgument(argument, 0.8, law)).toEqual({ ok: false, reason });
+    });
+
+    it('admits a level exactly at the ceiling or the floor', () => {
+        expect(resolveLevelArgument({ absoluteDb: TRACK_FADER_LAW.ceilingDb }, 0.8, TRACK_FADER_LAW).ok).toBe(true);
+        expect(resolveLevelArgument({ absoluteDb: TRACK_FADER_LAW.floorDb }, 0.8, TRACK_FADER_LAW).ok).toBe(true);
     });
 });
 

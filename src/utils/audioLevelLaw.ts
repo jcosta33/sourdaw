@@ -315,18 +315,49 @@ function describeDb(db: number): string {
     return `${db.toFixed(1)} dB`;
 }
 
+const MAX_REFUSAL_FRACTION_DIGITS = 3;
+
+/**
+ * A refused value and the bound it crossed, at the fewest decimals (1 to 3)
+ * that keep their text different, so a level just past a bound never reads as
+ * equal to it. `null` when even three decimals cannot tell them apart.
+ */
+function describeDistinctDb(db: number, bound: number): { value: string; bound: string } | null {
+    for (let digits = 1; digits <= MAX_REFUSAL_FRACTION_DIGITS; digits++) {
+        const value = db.toFixed(digits);
+        const boundText = bound.toFixed(digits);
+        if (value !== boundText) {
+            return { value: `${value} dB`, bound: `${boundText} dB` };
+        }
+    }
+    return null;
+}
+
+function describeFloorRefusal(db: number, floorDb: number): string {
+    const distinct = describeDistinctDb(db, floorDb);
+    if (distinct === null) {
+        return `A level just below this control's floor of ${describeDb(floorDb)}.`;
+    }
+    return `${distinct.value} is below this control's floor of ${distinct.bound}.`;
+}
+
+function describeCeilingRefusal(db: number, ceilingDb: number): string {
+    const distinct = describeDistinctDb(db, ceilingDb);
+    if (distinct === null) {
+        return `A level just above this control's ceiling of ${describeDb(ceilingDb)}.`;
+    }
+    return `${distinct.value} is above this control's ceiling of ${distinct.bound}.`;
+}
+
 function admitDb(db: number, law: LevelLaw): LevelResolution {
     if (!Number.isFinite(db)) {
         return { ok: false, reason: 'A level in decibels must be a finite number.' };
     }
     if (db < law.floorDb) {
-        return { ok: false, reason: `${describeDb(db)} is below this control's floor of ${describeDb(law.floorDb)}.` };
+        return { ok: false, reason: describeFloorRefusal(db, law.floorDb) };
     }
     if (db > law.ceilingDb) {
-        return {
-            ok: false,
-            reason: `${describeDb(db)} is above this control's ceiling of ${describeDb(law.ceilingDb)}.`,
-        };
+        return { ok: false, reason: describeCeilingRefusal(db, law.ceilingDb) };
     }
     return { ok: true, linear: dbToGain(db) };
 }
