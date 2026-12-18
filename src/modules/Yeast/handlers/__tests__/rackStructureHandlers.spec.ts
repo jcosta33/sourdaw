@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
     commitProjection: vi.fn(),
     readGrooveAssignments: vi.fn(),
     restoreGrooveAssignments: vi.fn(),
+    projectDeviceIds: { value: [] as string[] },
 }));
 vi.mock('../../stores/yeastStore', () => ({
     yeastStore: {
@@ -28,10 +29,11 @@ vi.mock('../../stores/yeastStore', () => ({
         }),
     },
     setActiveYeastDevice: vi.fn(),
-    // No Yeast device in the project: every action edits the store's rack, unbound.
+    // By default no Yeast device is in the project: every action edits the store's rack, unbound.
+    // A test that replays recorded history names one with `useOneYeastDevice`, whose rack is the store's.
     getActiveYeastDeviceId: () => null,
     nonActiveYeastDeviceId: () => null,
-    yeastDeviceIdsInProjectOrder: () => [],
+    yeastDeviceIdsInProjectOrder: () => mocks.projectDeviceIds.value,
     // The real commitYeastProjection's groove reconcile reads the rack union.
     readAllYeastRacks: () => [mocks.storeValue.value ?? { processors: [], uiLevel: 1 }],
     // No device racks are stored, so no deleted device left a rack behind.
@@ -69,6 +71,10 @@ function seedRack(processors: YeastProcessorInfo[]): void {
     mocks.storeValue.value = { processors, uiLevel: 3 };
 }
 
+function useOneYeastDevice(): void {
+    mocks.projectDeviceIds.value = ['yeast-1'];
+}
+
 function rack(): YeastProcessorInfo[] {
     return [
         { id: 'arp-1', type: 'arpeggiator', name: 'Arp', bypassed: false, params: {} },
@@ -103,6 +109,7 @@ const invalidCapturedAddCases: Array<
 describe('handleAddYeastProcessor', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.projectDeviceIds.value = [];
         undoHistoryStore.set({ past: [], future: [] });
         setActiveYeastDevice(null);
     });
@@ -191,6 +198,7 @@ describe('handleAddYeastProcessor', () => {
     });
 
     it('rejects a capture retired after description before a write', () => {
+        useOneYeastDevice();
         seedRack(rack());
         const action = newArpAction();
         const inverseAction = oldArpInverse(2);
@@ -238,7 +246,8 @@ describe('handleAddYeastProcessor', () => {
     });
 
     it('re-inserts a removed processor at its old index on the restore leg', () => {
-        seedRack([{ ...rack()[0]! }]);
+        useOneYeastDevice();
+        seedRack([rack()[0]!]);
         const restored = rack()[1]!;
 
         const result = handleAddYeastProcessor.execute({
@@ -323,6 +332,7 @@ describe('handleAddYeastProcessor', () => {
 describe('handleRemoveYeastProcessor', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.projectDeviceIds.value = [];
         mocks.readGrooveAssignments.mockReturnValue([]);
     });
 
@@ -401,7 +411,8 @@ describe('handleRemoveYeastProcessor', () => {
     });
 
     it('re-binds the captured groove assignments on the restore leg (#4124)', () => {
-        seedRack([{ ...rack()[0]! }]);
+        useOneYeastDevice();
+        seedRack([rack()[0]!]);
         const restored = rack()[1]!;
         const assignment = {
             consumerType: 'yeast-processor' as const,
@@ -423,6 +434,25 @@ describe('handleRemoveYeastProcessor', () => {
         expect(result).toEqual({ status: 'written' });
         expect(mocks.commitProjection).toHaveBeenCalledWith([rack()[0]!, restored]);
         expect(mocks.restoreGrooveAssignments).toHaveBeenCalledWith([assignment]);
+    });
+
+    it('refuses the restore leg of a legacy remove naming no device when the project has no Yeast device', () => {
+        seedRack([rack()[0]!]);
+        const restored = rack()[1]!;
+
+        const result = handleAddYeastProcessor.execute({
+            type: 'addYeastProcessor',
+            payload: {
+                processorId: restored.id,
+                type: restored.type,
+                name: restored.name,
+                restore: { processor: restored, atIndex: 1, grooveAssignments: [] },
+            },
+        });
+
+        expect(result).toEqual({ status: 'conflict' });
+        expect(mocks.commitProjection).not.toHaveBeenCalled();
+        expect(mocks.restoreGrooveAssignments).not.toHaveBeenCalled();
     });
 
     it('is a noop when the processor is already gone from the rack it names', () => {

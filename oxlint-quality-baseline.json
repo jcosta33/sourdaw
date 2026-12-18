@@ -18310,11 +18310,6 @@
             "count": 2
         }
     },
-    "src/modules/Yeast/handlers/__tests__/rackStructureHandlers.spec.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 2
-        }
-    },
     "src/modules/Yeast/handlers/__tests__/yeastUndoSessionMirror.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 1

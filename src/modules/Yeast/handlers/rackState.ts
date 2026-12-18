@@ -79,8 +79,8 @@ function replaysRecordedAdd(payload: AddAddress, context: HandlerValidationConte
 /**
  * The rack an add edits: the device it names; else, for a fresh add, the active device; else, for
  * recorded history naming no device, the project's only rack while no rack holds the processor.
- * With several racks, or with a deleted device's rack still stored, such history cannot prove
- * which device it came from, so it resolves to no rack.
+ * With several racks, with no Yeast device, or with a deleted device's rack still stored, such
+ * history cannot prove which device it came from, so it resolves to no rack.
  */
 export function resolveAddRack(payload: AddAddress, context?: HandlerValidationContext): AddressedRack | null {
     if (payload.deviceId !== undefined) {
@@ -94,6 +94,10 @@ export function resolveAddRack(payload: AddAddress, context?: HandlerValidationC
     }
     // The parked legacy rack is adopted by the project's first device, so it is not another device's.
     if (leftoverRacks().some((entry) => entry.deviceId !== LEGACY_SHARED_RACK_DEVICE_ID)) {
+        return null;
+    }
+    // With no Yeast device the store's rack is device-less and not stored, so a replay onto it would be lost.
+    if (yeastDeviceIdsInProjectOrder().length === 0) {
         return null;
     }
     return onlyRack(projectRacks());

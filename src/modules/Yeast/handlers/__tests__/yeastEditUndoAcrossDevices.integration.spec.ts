@@ -26,6 +26,7 @@ import { applyYeastRuntimeProjection, setYeastRuntimeProjection } from '../../en
 import { createDefaultPattern, defaultStep } from '../../models/ArpPattern';
 import {
     getActiveYeastDeviceId,
+    LEGACY_SHARED_RACK_DEVICE_ID,
     readYeastRack,
     setActiveYeastDevice,
     writeYeastRackForDevice,
@@ -715,6 +716,65 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         flushAutomergeStorageWrites();
 
         expect(readYeastRack(DEVICE_B).processors.some((entry) => entry.id === PROCESSOR_ID)).toBe(false);
+    });
+
+    function yeastSlotSnapshot(): unknown {
+        return structuredClone(document.yeast ?? null);
+    }
+
+    it('refuses a legacy restore naming no device in a project with no Yeast device and no stored rack', async () => {
+        trackStore.set({ tracks: [createYeastTrack(TRACK_B, DEVICE_B)], selectedTrackId: TRACK_B, ghostClips: [] });
+        setActiveYeastDevice(DEVICE_B);
+        await addArpeggiator();
+        flushAutomergeStorageWrites();
+        const removed = processorOnB(PROCESSOR_ID);
+        await executeAppAction(removeArpeggiatorOnB(removed));
+        flushAutomergeStorageWrites();
+        const legacyEntryId = replaceHistoryWithLegacyEntry(legacyRestoreAction(removed), legacyRemoveAction(removed));
+        // The device is deleted and no rack is stored, so the store's device-less rack is the only candidate.
+        document = change(document, (draft) => {
+            delete draft.yeast;
+        });
+        deleteYeastDeviceOnTrack(TRACK_B);
+        setActiveYeastDevice(null);
+        yeastStore.hydrate();
+        const slotBefore = yeastSlotSnapshot();
+        expect(slotBefore).toBeNull();
+
+        await expectLegacyUndoRefused(legacyEntryId);
+
+        expect(yeastSlotSnapshot()).toEqual(slotBefore);
+    });
+
+    it("replays a legacy param edit onto the one device's rack while only the parked legacy rack is stored", async () => {
+        trackStore.set({ tracks: [createYeastTrack(TRACK_B, DEVICE_B)], selectedTrackId: TRACK_B, ghostClips: [] });
+        setActiveYeastDevice(DEVICE_B);
+        await addArpeggiator();
+        await executeAppAction(setParamOnB('rate_denom', EDITED_RATE));
+        flushAutomergeStorageWrites();
+        replaceHistoryWithLegacyEntry(
+            legacyParamAction(INITIAL_RATE, EDITED_RATE),
+            legacyParamAction(EDITED_RATE, INITIAL_RATE)
+        );
+        // A project saved before racks were device-keyed: the rack is parked and the device has none of its own.
+        const slotRacks = (document.yeast as { racks: Record<string, unknown> }).racks;
+        const parked = structuredClone(slotRacks[DEVICE_B]);
+        document = change(document, (draft) => {
+            const slot = draft.yeast as { racks: Record<string, unknown> };
+            delete slot.racks[DEVICE_B];
+            slot.racks[LEGACY_SHARED_RACK_DEVICE_ID] = parked;
+        });
+        yeastStore.hydrate();
+        expect(rateOnB()).toBe(EDITED_RATE);
+
+        const result = await undo();
+        flushAutomergeStorageWrites();
+        expect(result.headConsumed).toBe(true);
+        expect(rateOnB()).toBe(INITIAL_RATE);
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(rateOnB()).toBe(EDITED_RATE);
     });
 
     describe('inside a command preview', () => {
