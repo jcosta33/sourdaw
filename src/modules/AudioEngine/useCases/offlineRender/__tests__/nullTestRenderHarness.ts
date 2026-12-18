@@ -778,6 +778,7 @@ export type HarnessRenderContext = {
     createWaveShaper: () => unknown;
     createAnalyser: () => unknown;
     createBufferSource: () => unknown;
+    createBuffer: (numberOfChannels: number, length: number, sampleRate: number) => HarnessAudioBuffer;
     /** A fixed, pre-computed stereo signal. Not part of Web Audio; see `createSignalSource`. */
     createSignalSource: (samples: { left: Float32Array; right: Float32Array }) => HarnessAudioNode;
     startRendering: () => Promise<RenderedBuffer>;
@@ -1045,6 +1046,20 @@ export function createNullTestRenderHarness(): NullTestRenderHarness {
             const rate = new HarnessPlaybackRateParam(1, this.automation);
             this.params.push(rate);
             return new HarnessAudioBufferSourceNode(rate, this.sampleRate);
+        }
+        /**
+         * A zero-filled buffer a `createBufferSource` node can play. The caller
+         * writes the samples through `getChannelData`, as with the DOM method.
+         */
+        createBuffer(numberOfChannels: number, length: number, sampleRate: number): HarnessAudioBuffer {
+            const channels = Array.from({ length: numberOfChannels }, () => new Float32Array(length));
+            return {
+                sampleRate,
+                length,
+                duration: length / sampleRate,
+                numberOfChannels,
+                getChannelData: (channel: number) => channels[channel] ?? channels[0]!,
+            };
         }
         createWaveShaper(): HarnessWaveShaperNode {
             return new HarnessWaveShaperNode();
