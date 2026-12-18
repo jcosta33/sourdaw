@@ -1554,6 +1554,76 @@ describe('readExplicitProtections', () => {
             expect(read.unreadHeldClauses).toEqual(clauses);
         });
 
+        it.each([
+            ['make Vocals louder, Bass locked yet mute Keys', ['Bass locked']],
+            ['make Vocals louder, Bass locked so mute Keys', ['Bass locked']],
+            ['make Vocals louder, Bass locked while muting Keys', ['Bass locked']],
+            ['make Vocals louder, Bass locked as well', ['Bass locked']],
+            ['make Vocals louder, Bass locked throughout', ['Bass locked']],
+            ['make Vocals louder, Bass locked for the whole song', ['Bass locked']],
+            ['make Vocals louder, Bass locked though', ['Bass locked']],
+            ['make Vocals louder, Bass locked also mute Keys', ['Bass locked']],
+            ['make Vocals louder, Bass locked plus mute Keys', ['Bass locked']],
+            ['make Vocals louder, Bass locked or Keys', ['Bass locked']],
+            ['make Vocals louder, Bass locked because it is thin', ['Bass locked']],
+            ['make Vocals louder, Bass locked at all times', ['Bass locked']],
+            ['make Vocals louder, Bass locked (Keys too)', ['Bass locked']],
+            ['make Vocals louder, Keys, Bass locked yet mute Drums', ['Bass locked']],
+            ['make Vocals louder, Bass frozen yet mute Keys', ['Bass frozen']],
+            ['make Vocals louder, Bass as it was yet mute Keys', ['Bass as it was']],
+            ['revert the Keys and Drums locked', ['Drums locked']],
+            ['revert the Keys and Bass locked', ['Bass locked']],
+        ])('names the verbless held word of its own list member in "%s"', (prompt, clauses) => {
+            expect(readExplicitProtections(prompt, context).unreadHeldClauses).toEqual(clauses);
+        });
+
+        it.each([
+            'set the delay to fixed',
+            'make the click safe',
+            'make the master safe',
+            'set pan to fixed',
+            'make the Bass fixed',
+            'set the Bass to locked',
+            'record the Keys fixed',
+            'quantize the Drums to fixed',
+            'render it as it was',
+            'export the mix as it was',
+            'duplicate the Bass as it was',
+            'bounce Drums as they were',
+            'make the Vocals sound as they were',
+            'turn the Bass down 3 dB so it sounds as it was',
+            'bring Vocals up so it feels as it was',
+            'play the Drums and make them safe',
+            'add a fixed delay',
+            'bounce the drums so the timing is locked',
+            "freeze the Keys so they're frozen",
+            'put the Drums back as it was',
+            'use a fixed gain on Vocals',
+            'restore the Drums as they were',
+            'set Bass back as it was',
+            "turn the Bass down so it's safe",
+            'apply EQ to all frozen tracks',
+            'mute the Keys on locked clips',
+        ])('refuses nothing and protects nothing in the ordinary request "%s"', (prompt) => {
+            const project = {
+                ...context,
+                tracks: [...context.tracks, createTrack('track-delay', 'Delay'), createTrack('track-master', 'Master')],
+            };
+            const read = readExplicitProtections(prompt, project);
+
+            expect(read.unreadHeldClauses).toEqual([]);
+            expect(read.unresolved).toEqual([]);
+        });
+
+        it('reads a held word an exclusion word selects as no unread clause beside a real protection', () => {
+            const read = readExplicitProtections(
+                'Insert a compressor after EQ on every bass track, excluding frozen tracks, and keep Guitar unchanged',
+                context
+            );
+
+            expect(read.unreadHeldClauses).toEqual([]);
+        });
+
         it('still protects Bass beside an unread Overall Level clause', () => {
             const read = readExplicitProtections(
                 'lower Vocals 3 dB and keep the Overall Level locked and Bass locked',

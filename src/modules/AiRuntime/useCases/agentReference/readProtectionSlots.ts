@@ -5,7 +5,39 @@ import { refinementProtectionForms } from './refinementProtectionForms';
 
 /** The one definition of a protection verb, shared with the clip reader so the two cannot drift apart. */
 export const PROTECTION_VERB = String.raw`(?:leave|leaving|keep|keeping|preserve|preserving|retain|retaining)`;
-const INSTRUCTION_VERBS = String.raw`(?:turn|set|make|raise|lower|boost|cut|reduce|increase|decrease|add|create|remove|delete|rename|insert|copy|duplicate|trim|split|quantize|transpose|normalize|bring|apply|load|import|export|bounce|render)`;
+export const INSTRUCTION_VERB_WORDS = [
+    'turn',
+    'set',
+    'make',
+    'raise',
+    'lower',
+    'boost',
+    'cut',
+    'reduce',
+    'increase',
+    'decrease',
+    'add',
+    'create',
+    'remove',
+    'delete',
+    'rename',
+    'insert',
+    'copy',
+    'duplicate',
+    'trim',
+    'split',
+    'quantize',
+    'transpose',
+    'normalize',
+    'bring',
+    'apply',
+    'load',
+    'import',
+    'export',
+    'bounce',
+    'render',
+] as const;
+const INSTRUCTION_VERBS = String.raw`(?:${INSTRUCTION_VERB_WORDS.join('|')})`;
 
 /**
  * A negation directly before a verb, with at most one adverb between ("do not ever", "don't even"): `not`, `never`,

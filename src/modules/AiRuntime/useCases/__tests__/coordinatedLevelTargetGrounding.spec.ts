@@ -1707,6 +1707,7 @@ describe('an explicit protection naming a reference that binds to nothing refuse
         it.each([
             ['lower Bass 3 dB, with Bass locked', bass],
             ['lower Bass 3 dB, Bass locked', bass],
+            ['lower Bass 3 dB, Bass locked yet mute Keys', bass],
         ])('refuses on every route a clause-final held word with no verb before it in "%s"', (prompt, target) => {
             const outcome = readRouteOutcomes(prompt, target, bassSelected);
 
