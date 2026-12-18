@@ -73,7 +73,10 @@ function opensClauseOfItsOwn(member: string): boolean {
  * Vocals 3 dB and Bass stays locked": the slot starts after `lower`, so its first member is the verb's object). That
  * member is an instruction clause, never a protection member, so reading nothing of it leaves no closer unread. The
  * slot reader's own action test reads the verb together with the member it takes, so the text it reads is real. A member
- * that itself opens with a causative or states an action ("please make sure Keys") is no such object.
+ * that itself opens with a causative or states an action ("please make sure Keys") is no such object. A member right
+ * after a causative verb is the stay verb's subject, never its object ("make the loud Vocals and Bass stay locked"),
+ * and that check is a backstop: the causative word in the stay clause's lead already refuses through
+ * `leadStretchUnread`, and no prompt reaches this check alone.
  */
 function followsInstructionVerb(masked: string, memberStart: number, memberEnd: number): boolean {
     const lastWord = LAST_WORD.exec(masked.slice(0, memberStart));
@@ -151,11 +154,13 @@ const THEN_WORD = /^then$/iu;
 
 /**
  * Whether `lead` is an ordinary instruction whose own objects the stay slot's first member follows: a non-causative
- * first verb and no list start inside it. The slot reader skips a member only after a `then` joiner or a causative
- * verb, so a `then` or any causative word in the lead ("lower Guitar 2 dB but Keys then Bass stay locked", "lower
- * Guitar 2 dB and let Keys then Bass stay locked") marks a skipped named member. A role family word is no exemption
- * either: a family cannot be counted as the instruction's single object ("lower the guitars but the Keys then the
- * drums stay locked").
+ * first verb and no list start inside it. The slot reader starts its subject list after the last instruction verb or
+ * causative, so a `then` or any causative word before that point stays in the lead and marks a named member the list
+ * left out ("lower Guitar then raise Keys and Bass stays locked", "lower Guitar and make Keys and Bass stay locked").
+ * A role family word is no exemption either: a family cannot be counted as the instruction's single object ("lower
+ * the guitars and lower Keys and Bass stays locked"). A `then` cut inside the slot itself is no such case: it reports
+ * a skipped stretch, which `skippedStretchUnread` judges before this runs ("lower Guitar 2 dB but Keys then Bass stay
+ * locked"), so only the examples above reach this function.
  */
 function isOrdinaryInstruction(lead: string): boolean {
     const verb = FIRST_WORD.exec(lead)?.[1] ?? '';

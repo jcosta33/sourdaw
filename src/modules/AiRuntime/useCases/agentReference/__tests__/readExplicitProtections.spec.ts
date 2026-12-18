@@ -1929,6 +1929,22 @@ describe('readExplicitProtections', () => {
                 expect(read.unreadHeldClauses).toEqual(['keep the energy and return the drums as they were']);
                 expect(read.unresolved).toEqual([]);
             });
+
+            // The withheld closer is reported from its verb whatever exemption the word would otherwise meet: here
+            // `return` opens an instruction after the member that reads nothing, which would exempt the word.
+            it.each([
+                'keep the energy and return the drums locked',
+                'keep the energy and return Drums locked',
+                'keep the loud vibe and return Keys safe',
+                'keep the energy and return the Keys as it was',
+                'keep the energy and return the vocals as they were',
+                'keep the energy and return Vocals and Drums as they were',
+            ])('refuses "%s" through the withheld closer', (prompt) => {
+                const read = readExplicitProtections(prompt, context);
+
+                expect(read.unreadHeldClauses).toEqual([prompt]);
+                expect(read.unresolved).toEqual([]);
+            });
         });
 
         it.each(['keep the drums and return track locked'])(
@@ -2148,7 +2164,8 @@ describe('readExplicitProtections', () => {
                 ['keep Vocals alone and set Drums locked', ['keep Vocals alone and set Drums locked']],
                 ['keep Vocals alone and let Drums be locked', ['keep Vocals alone and let Drums be locked']],
                 ['keep Vocals alone and get Drums locked', ['keep Vocals alone and get Drums locked']],
-                // A withheld held closer always refuses: no exemption applies to a word the slot reader closed.
+                // These refuse through their own forms; the withheld-closer rows above pin the one branch that decides
+                // a word an exemption would otherwise silence.
                 ['keep the loud Vocals and reset Drums locked', ['keep the loud Vocals and reset Drums locked']],
                 ['keep the loud Vocals and play Drums locked', ['keep the loud Vocals and play Drums locked']],
                 ['keep Vocals at -3 dB and save Drums locked', ['keep Vocals at -3 dB and save Drums locked']],
@@ -2457,6 +2474,24 @@ describe('readExplicitProtections', () => {
                 const read = readExplicitProtections(prompt, context);
 
                 expect(read.unreadHeldClauses).toEqual(['stay locked']);
+                expect(read.unresolved).toEqual([]);
+            });
+
+            // A `then` or causative word before the last instruction verb stays in the lead, with no stretch skipped
+            // by the slot itself, so only the ordinary-instruction test decides these: the lead is no ordinary
+            // instruction, and the Keys it leaves out of the subject list would be dropped silently otherwise.
+            it.each([
+                ['lower Guitar then raise Keys and Bass stays locked', 'stays locked'],
+                ['lower Guitar then raise Keys, Bass stays locked', 'stays locked'],
+                ['lower Guitar 2 dB then raise Keys 1 dB and Bass stays locked', 'stays locked'],
+                ['lower Guitar and make Keys and Bass stay locked', 'stay locked'],
+                ['lower Guitar and set Keys and Bass to stay locked', 'stay locked'],
+                ['lower Guitar and make Keys, Bass stays locked', 'stays locked'],
+                ['lower Guitar and make Keys louder but Bass stays locked', 'stays locked'],
+            ])('refuses "%s", whose lead holds a then or causative word the slot did not skip', (prompt, clause) => {
+                const read = readExplicitProtections(prompt, context);
+
+                expect(read.unreadHeldClauses).toEqual([clause]);
                 expect(read.unresolved).toEqual([]);
             });
 

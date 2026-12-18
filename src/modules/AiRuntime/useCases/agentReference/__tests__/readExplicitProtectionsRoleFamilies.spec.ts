@@ -391,6 +391,9 @@ describe('readExplicitProtections over a held word whose protection names a role
         ['let drums or the Keys remain frozen', 'remain frozen'],
         ['make the mix warmer, have the drums, Keys stay fixed', 'stay fixed'],
         ['lower the guitars but the Keys then the drums stay locked', 'stay locked'],
+        // No `then` cut and no causative: the family word in the lead alone makes it no ordinary instruction.
+        ['lower the guitars and lower Keys and Bass stays locked', 'stays locked'],
+        ['lower the guitars 3 dB and lower Keys, Bass stays locked', 'stays locked'],
         // The unread tail after an earlier closer ("alone") is skipped content, never exempt.
         ['keep the drums alone, the vocals then Keys stay locked', 'stay locked'],
         // A member behind a courtesy word and a causative is the stay verb's subject, never an instruction's object.
