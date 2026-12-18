@@ -2030,6 +2030,19 @@ describe('section references beside a section whose name the other contains', ()
                     ).toEqual(refusal(call, NAME_MISMATCH));
                 });
 
+                it('grounds a cut label whose next clause commands a track the project holds', () => {
+                    const drums = createTrack({ id: 'track-drums', name: 'Drums' });
+
+                    expect(
+                        groundSectionCall(
+                            removal('Chorus'),
+                            'From beat 16 to beat 32 remove the section Chorus and mute Drums',
+                            [CHORUS, VERSE],
+                            [drums]
+                        )
+                    ).toEqual({ actions: [removalOf('section-chorus')], rejections: [] });
+                });
+
                 it('refuses a cut label when a track name spans the cut', () => {
                     const call = removal('Chorus');
                     const spanningTrack = createTrack({ id: 'track-chorus-and-lead', name: 'Chorus and Lead' });
