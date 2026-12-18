@@ -1206,10 +1206,7 @@ function continuesActionFaderLevel(input: {
         continuesLevelChange(
             clause,
             input.decibelLevelForms,
-            {
-                percentScope: input.skippedSincePreviousScope ? undefined : input.previousScope,
-                previousScope: input.previousScope,
-            },
+            input.skippedSincePreviousScope ? undefined : input.previousScope,
             context
         ) &&
         !namesLevelOutsideActionFader(actionName, clause, context) &&
