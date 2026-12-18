@@ -41,6 +41,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
 import {
+    getChordTrackHandlers,
     getMidiGrooveHandlers,
     getChordTrackHandlers,
     getMidiNoteTransformHandlers,

@@ -38,6 +38,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import {
+    getChordTrackHandlers,
     getMidiGrooveHandlers,
     getChordTrackHandlers,
     getMidiNoteTransformHandlers,

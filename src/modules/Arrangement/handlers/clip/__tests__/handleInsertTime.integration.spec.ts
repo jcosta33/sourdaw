@@ -34,6 +34,7 @@ import {
     setupProjectionBridge,
 } from '#/modules/CrdtDocument/useCases';
 import {
+    getChordTrackHandlers,
     getMidiGrooveHandlers,
     getChordTrackHandlers,
     getMidiNoteTransformHandlers,

@@ -32,6 +32,7 @@ describe('command registry completeness', () => {
             getMidiNoteTransformHandlers(),
             getChordTrackHandlers(),
             getMidiGrooveHandlers(),
+            getChordTrackHandlers(),
             getProjectHandlers(),
             getTransportHandlers(),
             getYeastHandlers(),

@@ -73,7 +73,6 @@ function createCapturedDeviceReplayContract(
 /** A forward command whose own handler validates the whole undo entry it recorded. */
 function createOwnerEntryReplayContract(
     actionType:
-        | 'addTimeSignatureChange'
         | 'clearChordTrack'
         | 'commitRecording'
         | 'createPatternInstance'
@@ -83,7 +82,6 @@ function createOwnerEntryReplayContract(
         | 'editTempoMap'
         | 'humanizeNotes'
         | 'insertTime'
-        | 'removeTimeSignatureChange'
         | 'reverseClip'
         | 'scaleVelocities'
         | 'toggleChordTrack'
@@ -199,13 +197,11 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         // each handler's entry validator binds the result it wrote to the source it read.
         createOwnerEntryReplayContract('humanizeNotes'),
         createOwnerEntryReplayContract('scaleVelocities'),
-        // Not agent commands either: a person's time edits, meter changes, chord-track edits, pattern
-        // instance edits, clip reversal and unfreeze undo across a reload through their own entry validators.
+        // Not agent commands either: a person's time edits, chord-track edits, pattern instance edits, clip
+        // reversal and unfreeze undo across a reload through their own entry validators.
         createOwnerEntryReplayContract('deleteTime'),
         createOwnerEntryReplayContract('insertTime'),
         createOwnerEntryReplayContract('duplicateTimeRange'),
-        createOwnerEntryReplayContract('addTimeSignatureChange'),
-        createOwnerEntryReplayContract('removeTimeSignatureChange'),
         createOwnerEntryReplayContract('clearChordTrack'),
         createOwnerEntryReplayContract('toggleChordTrack'),
         createOwnerEntryReplayContract('createPatternInstance'),

@@ -163,8 +163,9 @@ describe('masterVcaStrategy', () => {
             { gain: '0.7' },
             { gain: true },
             { gain: -0.01 },
-            { gain: FADER_MAX_GAIN + 0.01 },
             { gain: 0.8 },
+            { gainDb: 3, gain: 0.7 },
+            { gainDb: 3, extra: true },
         ];
         for (const argumentsPayload of masterRejections) {
             expect(bridge({ name: 'setMasterGain', arguments: argumentsPayload })).toEqual({
@@ -180,7 +181,6 @@ describe('masterVcaStrategy', () => {
             { vcaGroupId: 'vca-drums', gain: '0.7' },
             { vcaGroupId: 'vca-drums', gain: true },
             { vcaGroupId: 'vca-drums', gain: -0.01 },
-            { vcaGroupId: 'vca-drums', gain: VCA_MAX_GAIN + 0.01 },
             { vcaGroupId: 'vca-drums', gain: 0.75 },
         ];
         for (const argumentsPayload of vcaRejections) {
@@ -190,6 +190,41 @@ describe('masterVcaStrategy', () => {
                 reason: `Expected an existing VCA group and a changed finite gain from 0 through ${VCA_MAX_GAIN}`,
             });
         }
+    });
+
+    it('names the level law reason when a master or VCA level is above the control ceiling', () => {
+        const refusals = [
+            {
+                name: 'setMasterGain',
+                arguments: { gainDb: 9.5 },
+                reason: "9.5 dB is above this control's ceiling of 6.0 dB",
+            },
+            {
+                name: 'setMasterGain',
+                arguments: { gain: FADER_MAX_GAIN + 0.01 },
+                reason: "6.04 dB is above this control's ceiling of 6.0 dB",
+            },
+            {
+                name: 'setVcaGain',
+                arguments: { vcaGroupId: 'vca-drums', gainDb: 9.5 },
+                reason: "9.5 dB is above this control's ceiling of 6.02 dB",
+            },
+            {
+                name: 'setVcaGain',
+                arguments: { vcaGroupId: 'vca-drums', gain: VCA_MAX_GAIN + 0.01 },
+                reason: "6.1 dB is above this control's ceiling of 6.02 dB",
+            },
+        ];
+        for (const { name, arguments: argumentsPayload, reason } of refusals) {
+            expect(bridge({ name, arguments: argumentsPayload })).toEqual({ index: 7, name, reason });
+        }
+    });
+
+    it('admits an in-range decibel level on master and VCA', () => {
+        expect(bridge({ name: 'setMasterGain', arguments: { gainDb: 3 } })).toMatchObject({ type: 'setMasterGain' });
+        expect(bridge({ name: 'setVcaGain', arguments: { vcaGroupId: 'vca-drums', gainDb: 3 } })).toMatchObject({
+            type: 'setVcaGain',
+        });
     });
 
     it('grounds only unique named VCA groups with non-empty unique eligible member lists', () => {
