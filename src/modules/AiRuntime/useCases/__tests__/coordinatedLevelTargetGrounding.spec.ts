@@ -2647,6 +2647,35 @@ describe('a pure percent list states one figure per track', () => {
         ]);
     });
 
+    describe('a list naming Bass DI beside a track called Bass', () => {
+        const prompt = 'set the volume to 75% on Vocals and 60% on Drums and 50% on Bass DI';
+        const gains: Record<string, number> = { [vocals.id]: 0.75, [drums.id]: 0.6, [bassDi.id]: 0.5 };
+
+        it('refuses every call on the direct route when one call is ungrounded', () => {
+            const result = bridge(
+                [
+                    gainCall(vocals.id, { gain: 0.75 }),
+                    gainCall(drums.id, { gain: 0.6 }),
+                    gainCall(bassDi.id, { gain: 0.5 }),
+                ],
+                prompt
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections.map((rejection) => rejection.index)).toEqual([0, 1, 2]);
+        });
+
+        it('grounds all three calls on the compiled route', () => {
+            const tracks = [vocals, drums, bassDi];
+            const result = bridgeCompiledGainList(prompt, tracks, projectContext, (track) => ({
+                gain: gains[track.id] ?? 0,
+            }));
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual(tracks.map((track) => gainAction(track.id, { gain: gains[track.id] ?? 0 })));
+        });
+    });
+
     it('refuses every call when a pure list is answered in decibels', () => {
         const result = bridge(
             [gainCall(vocals.id, { gainDb: -2.5 }), gainCall(drums.id, { gainDb: -4.4 })],
