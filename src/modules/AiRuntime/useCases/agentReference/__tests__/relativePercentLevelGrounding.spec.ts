@@ -208,6 +208,21 @@ describe('level requests the relative percent refusal leaves alone', () => {
         ]);
     });
 
+    it('still grounds a send level stated as a landing before a trailing phrase', () => {
+        const result = bridge(
+            [{ name: 'addSend', arguments: { trackId: 'track-vocals', busId: 'bus-reverb', level: 0.6 } }],
+            'send Vocals to Reverb at 60% up front'
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([
+            {
+                type: 'addSend',
+                payload: { trackId: 'track-vocals', busId: 'bus-reverb', level: 0.6, expectedAbsent: true },
+            },
+        ]);
+    });
+
     it('still grounds a relative decibel change', () => {
         const result = bridge(
             [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -3 } }],
@@ -241,6 +256,8 @@ describe('an absolute percent level request', () => {
         ['lower Vocals to 60%', 0.6],
         ['turn Vocals down to 60%', 0.6],
         ['lower Vocals down to 60%', 0.6],
+        ['set Vocals volume to 60% up front', 0.6],
+        ['set Vocals volume to 60% cut through the mix', 0.6],
         ['lower Vocals from 80% to 60%', 0.6],
         ['set the gain at 60% on Vocals', 0.6],
         ['set Vocals volume to 60% now', 0.6],

@@ -1,5 +1,6 @@
 import { findPromptNumbers } from './findPromptNumbers';
 import {
+    ABSOLUTE_CONNECTORS,
     LEVEL_LANDING_WORDS,
     LOUDER_RANGE_VERBS,
     LOUDER_SCOPE_PHRASES,
@@ -60,6 +61,9 @@ const MORE_OR_LESS_PATTERN = /^\s+or\s+(?:less|more)\b/iu;
  */
 const LANDING_AFTER_DIRECTION_PATTERN = /^\s+(?:to|into|onto|until|till)\b/iu;
 
+/** "60% up front" means forward in the mix: "up" before "front" never states a change. */
+const FRONT_AFTER_UP_PATTERN = /^\s+front\b/iu;
+
 const DIRECTION_WORDS: ReadonlySet<string> = new Set(['down', 'up']);
 
 const CHANGE_SUFFIXES: ReadonlySet<string> = new Set([
@@ -92,11 +96,44 @@ function endsWithWords(words: readonly string[], phrase: readonly string[]): boo
     return phrase.every((word, position) => tail[position] === word);
 }
 
+/** The words before the figure, each masked reference standing as one word. */
+function readWordsBefore(maskedScope: string, number: PromptNumber): string[] {
+    const preceding = maskedScope.slice(0, number.index).replaceAll(MASK_RUN_PATTERN, ` ${REFERENCE_WORD} `);
+    return normalizePromptText(preceding).split(' ');
+}
+
+/**
+ * Whether "to" or "at" directly precedes the figure, so the figure is where the level lands. The
+ * normalizer may leave a trailing empty word, which is skipped.
+ */
+function isLandedOnDirectly(maskedScope: string, number: PromptNumber): boolean {
+    const lastWord = readWordsBefore(maskedScope, number).findLast((word) => word !== '') ?? '';
+    return ABSOLUTE_CONNECTORS.has(lastWord);
+}
+
+/**
+ * Whether the suffix word reads as part of a landing rather than a change:
+ * - "from 80% down to 60%" names a path to a landing, and "60% up front" means forward in the mix;
+ * - a direction or change-noun word after "to 60%" or "at 60%" trails a landing ("to 60% up
+ *   front", "at 60% cut through the mix"). The quieter and louder comparatives are not exempt,
+ *   since "to 5% quieter" still states a change.
+ */
+function isTrailingLanding(maskedScope: string, number: PromptNumber, word: string, afterWord: string): boolean {
+    if (DIRECTION_WORDS.has(word) && LANDING_AFTER_DIRECTION_PATTERN.test(afterWord)) {
+        return true;
+    }
+    if (word === 'up' && FRONT_AFTER_UP_PATTERN.test(afterWord)) {
+        return true;
+    }
+    return PERCENT_CHANGE_SUFFIXES.has(word) && isLandedOnDirectly(maskedScope, number);
+}
+
 /**
  * Whether a quieter, louder or direction word follows the unit directly ("5% quieter", "5% down",
- * "10% extra level"). That states a change whatever precedes the figure.
+ * "10% extra level"). That states a change whatever precedes the figure, unless the word only
+ * trails a landing.
  */
-function isFollowedByChangeWord(maskedScope: string, unitEnd: number): boolean {
+function isFollowedByChangeWord(maskedScope: string, number: PromptNumber, unitEnd: number): boolean {
     const rest = maskedScope.slice(unitEnd);
     const match = FOLLOWING_WORD_PATTERN.exec(rest);
     const word = match?.[1]?.toLowerCase() ?? '';
@@ -104,16 +141,10 @@ function isFollowedByChangeWord(maskedScope: string, unitEnd: number): boolean {
         return false;
     }
     const afterWord = rest.slice((match?.[0] ?? '').length);
-    if (DIRECTION_WORDS.has(word) && LANDING_AFTER_DIRECTION_PATTERN.test(afterWord)) {
+    if (isTrailingLanding(maskedScope, number, word, afterWord)) {
         return false;
     }
     return !((word === 'more' || word === 'less') && MORE_OR_LESS_PATTERN.test(afterWord));
-}
-
-/** The words before the figure, each masked reference standing as one word. */
-function readWordsBefore(maskedScope: string, number: PromptNumber): string[] {
-    const preceding = maskedScope.slice(0, number.index).replaceAll(MASK_RUN_PATTERN, ` ${REFERENCE_WORD} `);
-    return normalizePromptText(preceding).split(' ');
 }
 
 /**
@@ -156,7 +187,7 @@ function isGovernedByChangeWord(maskedScope: string, number: PromptNumber): bool
 
 function statesChange(maskedScope: string, number: PromptNumber, unitEnd: number): boolean {
     return (
-        isFollowedByChangeWord(maskedScope, unitEnd) ||
+        isFollowedByChangeWord(maskedScope, number, unitEnd) ||
         number.raw.startsWith('+') ||
         isGovernedByChangeWord(maskedScope, number)
     );
