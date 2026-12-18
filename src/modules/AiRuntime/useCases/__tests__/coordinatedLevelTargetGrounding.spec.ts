@@ -2561,4 +2561,103 @@ describe('a pure percent list states one figure per track', () => {
             { index: 1, name: 'setTrackGain', reason: 'Provider action is not grounded in the user request' },
         ]);
     });
+
+    describe.each([
+        { joiner: ' and ', prompt: 'set the volume to 75% on Vocals, 60% on Drums and 50% on Bass' },
+        { joiner: ', and ', prompt: 'set the volume to 75% on Vocals, 60% on Drums, and 50% on Bass' },
+        { joiner: ' then ', prompt: 'set the volume to 75% on Vocals, 60% on Drums then 50% on Bass' },
+        { joiner: ' and then ', prompt: 'set the volume to 75% on Vocals, 60% on Drums and then 50% on Bass' },
+    ])('a three member list joined by "$joiner"', ({ prompt }) => {
+        const tracks = [vocals, drums, bass];
+
+        it('grounds each track at its own figure on the direct route', () => {
+            const result = bridge(
+                [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 }), gainCall(bass.id, { gain: 0.5 })],
+                prompt
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual([
+                gainAction(vocals.id, { gain: 0.75 }),
+                gainAction(drums.id, { gain: 0.6 }),
+                gainAction(bass.id, { gain: 0.5 }),
+            ]);
+        });
+
+        it('refuses every call when the first two figures are swapped', () => {
+            const result = bridge(
+                [gainCall(vocals.id, { gain: 0.6 }), gainCall(drums.id, { gain: 0.75 }), gainCall(bass.id, { gain: 0.5 })],
+                prompt
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections.map((rejection) => rejection.index)).toEqual([0, 1, 2]);
+        });
+
+        it('refuses every call when the head figure is repeated for Drums', () => {
+            const result = bridge(
+                [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.75 }), gainCall(bass.id, { gain: 0.5 })],
+                prompt
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections.map((rejection) => rejection.index)).toEqual([0, 1, 2]);
+        });
+
+        it('grounds each track at its own figure on the compiled route', () => {
+            const gains: Record<string, number> = { [vocals.id]: 0.75, [drums.id]: 0.6, [bass.id]: 0.5 };
+            const result = bridgeCompiledGainList(prompt, tracks, projectContext, (track) => ({
+                gain: gains[track.id] ?? 0,
+            }));
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual(tracks.map((track) => gainAction(track.id, { gain: gains[track.id] ?? 0 })));
+        });
+
+        it('grounds no track on the compiled route when the first two figures are swapped', () => {
+            const gains: Record<string, number> = { [vocals.id]: 0.6, [drums.id]: 0.75, [bass.id]: 0.5 };
+            const result = bridgeCompiledGainList(prompt, tracks, projectContext, (track) => ({
+                gain: gains[track.id] ?? 0,
+            }));
+
+            expect(result.actions).toEqual([]);
+        });
+    });
+
+    describe.each([
+        { prompt: 'set the volume to 75% on Vocals, 60% on Drums, the Bass track to 50%' },
+        { prompt: 'set the volume to 75 % on Vocals, 60 % on Drums, Bass to 50 %' },
+        { prompt: 'set the volume to 75% on Vocals, 60% on Drums, Bass at 50 %' },
+    ])('a name-first member no call answers in "$prompt"', ({ prompt }) => {
+        it('refuses every call when the Bass call is omitted', () => {
+            const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })], prompt);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections.map((rejection) => rejection.index)).toEqual([0, 1]);
+        });
+    });
+
+    it('takes main reading when the master is a member of the list', () => {
+        const result = bridge(
+            [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
+            'set the volume to 75% on Vocals, 60% on Drums, 90% on the master'
+        );
+
+        // Main refuses both calls: the master's own level has no call, so the list is no pure percent list.
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([
+            { index: 0, name: 'setTrackGain', reason: 'Provider action is not grounded in the user request' },
+            { index: 1, name: 'setTrackGain', reason: 'Provider action is not grounded in the user request' },
+        ]);
+    });
+
+    it('refuses every call when a pure list is answered in decibels', () => {
+        const result = bridge(
+            [gainCall(vocals.id, { gainDb: -2.5 }), gainCall(drums.id, { gainDb: -4.4 })],
+            twoMemberPrompt
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections.map((rejection) => rejection.index)).toEqual([0, 1]);
+    });
 });
