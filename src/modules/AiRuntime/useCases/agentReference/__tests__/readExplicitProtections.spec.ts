@@ -2356,6 +2356,32 @@ describe('readExplicitProtections', () => {
                 expect(read.unresolved).toEqual([]);
             });
 
+            // An earlier closed protection exempts a skipped stretch only up to its closer: the unread tail after a
+            // non-held closer ("alone", "unchanged", "as is") is skipped content, so a track named there is refused.
+            it.each([
+                ['keep Drums alone, Keys then Bass stay locked', 'stay locked'],
+                ['keep Drums alone and Keys then Bass stay locked', 'stay locked'],
+                ['keep Drums unchanged, Keys then Bass stay locked', 'stay locked'],
+                ['leave Drums as is, Keys then Bass stay locked', 'stay locked'],
+                ['keep Keys unchanged, Vocals and Guitar then Bass stays locked', 'stays locked'],
+                ['raise Keys 2 dB, keep Drums alone and Vocals then Bass stay locked', 'stay locked'],
+                ["don't touch Drums alone, Keys then Bass stay locked", 'stay locked'],
+                ['keep Drums alone, the fader of Keys then Bass stay locked', 'stay locked'],
+            ])('refuses "%s", whose unread tail after a closer names a track', (prompt, clause) => {
+                const read = readExplicitProtections(prompt, context);
+
+                expect(read.unreadHeldClauses).toEqual([clause]);
+                expect(read.unresolved).toEqual([]);
+            });
+
+            // Fail-safe: an instruction after the closer ("mute Keys") is unread tail, so the request is refused.
+            it('refuses "keep Drums alone, mute Keys then Bass stay locked" as a fail-safe', () => {
+                const read = readExplicitProtections('keep Drums alone, mute Keys then Bass stay locked', context);
+
+                expect(read.unreadHeldClauses).toEqual(['stay locked']);
+                expect(read.unresolved).toEqual([]);
+            });
+
             it('protects Keys and Bass in "don\'t touch Keys then Bass stays locked"', () => {
                 const read = readExplicitProtections("don't touch Keys then Bass stays locked", context);
 

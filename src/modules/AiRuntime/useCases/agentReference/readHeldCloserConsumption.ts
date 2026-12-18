@@ -222,20 +222,31 @@ function skippedStretchUnread(
  * outside the clauses of the slots before it, then keeps the clause of the slot when it read something and is a closed
  * protection (`strict`: a closing word closed it, or it is a prohibition or carve-out). An unclosed "keep Keys" protects
  * nothing, so exempting it would drop Keys silently. The whole clause is kept, not only its member ranges: its
- * protection verb and held word ("keep Drums locked") are no content either, and `clause` covers verb, members and
- * closer whether or not unread text follows (`completeRange` does not).
+ * protection verb and held word ("keep Drums locked") are no content either. The kept range runs from the clause
+ * start through the slot's closer (a carve-out or prohibition with no closer keeps its clause end), never the whole
+ * clause: unread text after a non-held closer ("keep Drums alone, Keys") stays content.
  */
 function createSkippedStretchReader(prompt: string, scanned: string, masked: string) {
     const quoted = readQuotedRanges(prompt, scanned);
     const readByEarlierSlots: Range[] = [];
     return {
         record(
-            slot: { lead: unknown; skipped: Range | null; clause: Range; strict: boolean },
+            slot: {
+                lead: unknown;
+                skipped: Range | null;
+                clause: Range;
+                closerRange: Range | null;
+                strict: boolean;
+            },
             reading: { namedMemberUnread: boolean; readRanges: readonly Range[] }
         ): void {
             reading.namedMemberUnread ||= skippedStretchUnread({ slot, masked }, quoted, readByEarlierSlots);
             if (slot.strict && reading.readRanges.length > 0) {
-                readByEarlierSlots.push(slot.clause);
+                // Only up to the closer: text after a non-held closer ("alone, Keys") is unread, never exempt.
+                readByEarlierSlots.push({
+                    start: slot.clause.start,
+                    end: slot.closerRange?.end ?? slot.clause.end,
+                });
             }
         },
     };

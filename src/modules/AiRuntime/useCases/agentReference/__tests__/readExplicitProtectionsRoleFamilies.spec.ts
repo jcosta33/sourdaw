@@ -391,6 +391,8 @@ describe('readExplicitProtections over a held word whose protection names a role
         ['let drums or the Keys remain frozen', 'remain frozen'],
         ['make the mix warmer, have the drums, Keys stay fixed', 'stay fixed'],
         ['lower the guitars but the Keys then the drums stay locked', 'stay locked'],
+        // The unread tail after an earlier closer ("alone") is skipped content, never exempt.
+        ['keep the drums alone, the vocals then Keys stay locked', 'stay locked'],
     ])('"%s" refuses the held closer of a stay clause whose subject list starts mid-list', (prompt, clause) => {
         expect(readExplicitProtections(prompt, context).unreadHeldClauses).toEqual([clause]);
     });
