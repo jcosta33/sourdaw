@@ -2,7 +2,12 @@ import { spawn } from 'node:child_process';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { findSpawnedChild, stopLaunchedApp, watchForSpawn } from '../listening/runner/appProcessTree.ts';
+import {
+    findSpawnedChild,
+    findSpawnedChildAsync,
+    stopLaunchedApp,
+    watchForSpawn,
+} from '../listening/runner/appProcessTree.ts';
 import { settleOutput } from '../listening/runner/deviceSession.ts';
 import { createRunRecord } from '../listening/runner/runRecord.ts';
 import { finalExitCode } from '../listening/runner/runScenario.ts';
@@ -95,14 +100,14 @@ describe('learning the pid before the launch resolves', () => {
     it('reports a child spawned after the watch started', async () => {
         const marker = `/tmp/listen-watch-${String(process.pid)}/electron/out/main.js`;
         const found: number[] = [];
-        const stop = watchForSpawn(marker, (pid) => found.push(pid), findSpawnedChild, 20);
+        const stop = watchForSpawn(marker, (pid) => found.push(pid), findSpawnedChildAsync, 20);
         const pid = spawnMarked(marker);
 
         await expect.poll(() => found, { timeout: 2000, interval: 20 }).toEqual([pid]);
         stop();
     });
 
-    it('stops polling after the first find, so the pid is reported once', () => {
+    it('stops polling after the first find, so the pid is reported once', async () => {
         vi.useFakeTimers();
         try {
             // Not found on the first two polls, found on the third and every later one.
@@ -114,16 +119,46 @@ describe('learning the pid before the launch resolves', () => {
                 (pid) => found.push(pid),
                 () => {
                     calls++;
-                    return calls <= misses ? null : 4242;
+                    return Promise.resolve(calls <= misses ? null : 4242);
                 },
                 20
             );
 
-            vi.advanceTimersByTime(200);
+            await vi.advanceTimersByTimeAsync(200);
             stop();
 
             expect(found).toEqual([4242]);
             expect(calls).toBe(3);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    // A blocking pgrep every 100 ms stalled the runner's event loop during Playwright's launch
+    // handshake; the poll runs pgrep asynchronously and never overlaps it.
+    it('polls without blocking: a slow find is awaited, not stacked, and one settling after stop is dropped', async () => {
+        vi.useFakeTimers();
+        try {
+            const pending: ((pid: number | null) => void)[] = [];
+            const found: number[] = [];
+            const stop = watchForSpawn(
+                'main.js',
+                (pid) => found.push(pid),
+                () =>
+                    new Promise<number | null>((resolve) => {
+                        pending.push(resolve);
+                    }),
+                20
+            );
+
+            await vi.advanceTimersByTimeAsync(200);
+            expect(pending).toHaveLength(1);
+
+            stop();
+            pending[0]?.(4242);
+            await vi.advanceTimersByTimeAsync(100);
+
+            expect(found).toEqual([]);
         } finally {
             vi.useRealTimers();
         }
