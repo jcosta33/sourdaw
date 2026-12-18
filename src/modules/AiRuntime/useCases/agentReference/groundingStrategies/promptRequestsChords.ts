@@ -2,7 +2,7 @@ import { type ProjectContext } from '../../../models/ProjectContext';
 
 import { REQUEST_VERB } from './chordRequestVerbs';
 import { CHORD_WITHDRAWN_REASON } from './chordResidue';
-import { getRetractionCues } from './getRetractionCues';
+import { getCancellationCues } from './getCancellationCues';
 import { hasBareRootPosition } from './hasBareRootPosition';
 import { isNegatedBefore } from './isNegatedBefore';
 import { isOwnedByOtherCommand } from './isOwnedByOtherCommand';
@@ -14,9 +14,13 @@ import { readChordList } from './readChordList';
 import { splitChordClauses } from './splitChordClauses';
 import { splitChordSegments } from './splitChordSegments';
 
-/** Whether a retraction or a negation right before the segment's verb withdraws the chord it names. */
+/**
+ * Whether a cancellation or a negation right before the segment's verb withdraws the chord it names. A
+ * correction cue ("oops", "no wait", "just kidding") may replace the chord's place but withdraws nothing, so
+ * the request stands and the plan must answer it.
+ */
 function isWithdrawn(segment: string): boolean {
-    if (getRetractionCues(segment.toLowerCase()).length > 0) {
+    if (getCancellationCues(segment.toLowerCase()).length > 0) {
         return true;
     }
     const verb = REQUEST_VERB.exec(segment);

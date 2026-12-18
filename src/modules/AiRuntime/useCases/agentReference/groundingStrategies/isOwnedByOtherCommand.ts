@@ -17,6 +17,17 @@ function withoutNames(text: string): string {
 /** A figure: a number, optionally followed by a unit of the vocabulary ("100", "6db", "50%"). */
 const FIGURE = /^\p{N}+(?:db|%|percent|hz|khz|ms|bpm)?$/u;
 
+/**
+ * A chord shorthand in either case: a root letter and an accidental, a digit or a worded suffix ("am7",
+ * "Cmaj7", "g7", "f#", "dm"). A bare letter ("B") is no shorthand, since it may be a name.
+ */
+const CHORD_SHORTHAND = /^[a-g](?:[#♯♭]\d*|\d+|(?:maj|min|dim|aug|sus|add|m)\d*)$/iu;
+
+/** Whether the token is a word of the chord vocabulary, so it is never dropped as a name. */
+function isChordWord(token: string): boolean {
+    return CHORD_SHORTHAND.test(token) || hasChordVocabulary(token);
+}
+
 /** The tokens of the text, lower-cased, in order. A token that mixes letters and digits ("Am7") stays one. */
 function readTokens(text: string): string[] {
     return text
@@ -43,7 +54,7 @@ function withoutNameWords(tokens: readonly string[]): string[] {
                 governor !== undefined &&
                 NAMED_KIND_NOUNS.has(governor) &&
                 !OWNED_ARGUMENT_WORDS.has(token) &&
-                !hasChordVocabulary(token);
+                !isChordWord(token);
             return !isName;
         })
         .filter((token) => !FIGURE.test(token));

@@ -1,5 +1,6 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
 
+import { CHORD_POSITION_PREPOSITION } from './chordPositionPreposition';
 import { getChordVocabulary, NUMBER_WORDS, STRAY_QUANTITY } from './chordReaderParts';
 import { CHORD_WITHDRAWN_REASON } from './chordResidue';
 import { escapeRegExp } from './escapeRegExp';
@@ -51,6 +52,8 @@ const LENGTH = new RegExp(
     String.raw`\b(?:for|lasting|lasts|spanning)\s+(${NUMBER})\s+(${UNIT})\b|\b(${NUMBER})\s+(${UNIT})\s+long\b`,
     'giu'
 );
+/** The word directly before a position figure must be a point preposition: "for bar 3" places nothing. */
+const POINT_BEFORE_END = new RegExp(String.raw`(?:^|\s)${CHORD_POSITION_PREPOSITION}\s+$`, 'iu');
 const BASS_PHRASE = /\b(?:over|bass|inversion|slash)\b|[A-G][#b♯♭]?\s*\/\s*[A-G]/u;
 const POSITION_EPSILON = 1e-9;
 const LETTER_OR_ACCIDENTAL = String.raw`\p{L}\p{N}#♯♭`;
@@ -107,10 +110,6 @@ function blank(text: string, spans: readonly Span[]): string {
     );
 }
 
-function distinct<Value>(values: readonly Value[]): Value[] {
-    return [...new Set(values)];
-}
-
 function readNumber(raw: string): number {
     return NUMBER_WORDS[raw.toLowerCase()] ?? Number(raw);
 }
@@ -151,7 +150,7 @@ function readBeat(text: string, context: ProjectContext): number | null {
         end: only.index + only[0].length,
         text: only[0],
     } as const;
-    if (!isTimePositionFigure(text, stated)) {
+    if (!isTimePositionFigure(text, stated) || !POINT_BEFORE_END.test(text.slice(0, only.index))) {
         return null;
     }
     const value = Number(figure);
@@ -207,8 +206,9 @@ export function readChordClause(
         readsWhole: readsWholeRequest && !negated && !hasUnreadWords(unread),
         refusal: negated ? CHORD_WITHDRAWN_REASON : null,
         beat,
-        roots: distinct(roots.map((root) => root.pitchClass)),
-        qualities: distinct(qualities.map((quality) => quality.quality)),
+        // Every mention counts, so a root or a quality the clause names twice is no single value to match.
+        roots: roots.map((root) => root.pitchClass),
+        qualities: qualities.map((quality) => quality.quality),
         namesBassNote: BASS_PHRASE.test(text),
         length: readLength(remaining, beat, context),
     };

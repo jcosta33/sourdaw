@@ -19,7 +19,6 @@ export const OWNED_ARGUMENT_WORDS: ReadonlySet<string> = new Set([
     'a',
     'an',
     'and',
-    'its',
     'track',
     'tracks',
     'bus',

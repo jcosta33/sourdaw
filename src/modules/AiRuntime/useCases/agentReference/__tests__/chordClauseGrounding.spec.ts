@@ -1672,7 +1672,7 @@ describe('round 11: a chord shorthand is a word, a symbol or a loose length word
         );
 
         expect(result).toMatchObject({ status: 'rejected' });
-        expect(JSON.stringify(result)).toContain('Provider value beat does not match the user request');
+        expect(JSON.stringify(result)).toContain(OMITTED);
     });
 
     it('R11-4 refuses a chord followed by a symbol', () => {
@@ -1701,5 +1701,95 @@ describe('round 11: a chord shorthand is a word, a symbol or a loose length word
 
         expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
         expect(result.rejections.map((rejection) => rejection.reason)).toContain(OUTSIDE);
+    });
+});
+
+describe('round 12: a repeated root or quality, a loose position word and a correction are unread', () => {
+    const drums = { ...lead, id: 'track-drums', name: 'Drums' };
+    const setTempo = { name: 'setTempo', arguments: { bpm: 100 } };
+    const OMITTED = 'The request asks for chords the plan does not add';
+
+    function groundBatch(toolCalls: readonly PlannedCall[], prompt: string) {
+        return groundCompiledCommandBatch({
+            toolCalls,
+            context: { ...fourFour, tracks: [lead, drums] },
+            prompt,
+            projectRevision: undefined,
+            workflowCapabilityId: undefined,
+            compilerEvidence: undefined,
+            selectedCompilations: [],
+            transformCommands: [],
+            transformTargetIds: [],
+            creativeAuthority: undefined,
+            providerProposal: null,
+        });
+    }
+
+    it.each([
+        { prompt: 'Add a C major chord at beat 4 and C major', args: { beat: 4, root: 0, quality: 'major' } },
+        { prompt: 'Add a C major chord at beat 4 and add C major', args: { beat: 4, root: 0, quality: 'major' } },
+        { prompt: 'Add a C major chord at bar 1 and then C', args: { beat: 0, root: 0, quality: 'major' } },
+    ])('R12-1 refuses a chord the request names a second time: $prompt', ({ prompt, args }) => {
+        const observed = observe([args], prompt);
+
+        expect(observed.actions).toEqual([]);
+        expect(observed.rejected).toBe(1);
+    });
+
+    it('R12-2 refuses a position that "for" introduces and states no length', () => {
+        const observed = observe([{ beat: 8, root: 0, quality: 'major' }], 'Add a C major chord for bar 3');
+
+        expect(observed.actions).toEqual([]);
+        expect(observed.rejected).toBe(1);
+    });
+
+    it('R12-2 control: a chord at bar 3 for 2 beats still grounds with its length', () => {
+        const args = { beat: 8, root: 0, quality: 'major', duration: 2 };
+
+        expect(observe([args], 'Add a C major chord at bar 3 for 2 beats')).toMatchObject(admittedAs(args));
+    });
+
+    it.each(['Set tempo to 100 and add Dm at bar 3 oops bar 4', 'Set tempo to 100 and add Dm at bar 3 no wait bar 4'])(
+        'R12-3 rejects the batch when a correction leaves the chord request standing: %s',
+        (prompt) => {
+            const result = groundBatch([setTempo], prompt);
+
+            expect(result).toMatchObject({ status: 'rejected' });
+            expect(JSON.stringify(result)).toContain(OMITTED);
+        }
+    );
+
+    it('R12-3 control: "never mind the chord" keeps its outcome, the omission rejection', () => {
+        const result = groundBatch([setTempo], 'Set tempo to 100 and add Dm at bar 3, never mind the chord');
+
+        expect(result).toMatchObject({ status: 'rejected' });
+        expect(JSON.stringify(result)).toContain(OMITTED);
+    });
+
+    it('R12-4 refuses a chord when a volume change for it stands beside it', () => {
+        const result = ground(
+            [
+                call({ beat: 4, root: 0, quality: 'major' }),
+                { name: 'setTrackGain', arguments: { trackId: 'track-lead', gain: 0.5 } },
+            ],
+            'Add a C major chord at beat 4 and set its volume to 50%'
+        );
+
+        expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
+    });
+
+    it('R12-5 refuses a chord when a marker is named by a bare chord shorthand', () => {
+        const result = ground(
+            [
+                call({ beat: 0, root: 0, quality: 'major' }),
+                { name: 'addMarker', arguments: { beat: 8, name: 'Am7' } },
+            ],
+            'Add a C major chord at beat 0 and add marker Am7 at bar 3'
+        );
+
+        expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
+        expect(result.rejections.map((rejection) => rejection.reason)).toContain(
+            'The request mentions a chord outside the part read for this call'
+        );
     });
 });
