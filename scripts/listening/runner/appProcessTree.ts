@@ -193,8 +193,10 @@ export function watchForSpawn(
 
 /**
  * SIGKILLs the app's whole tree and waits, bounded, until `ps` shows none of it alive.
- * Lists first so helpers outside the group are known before the leader dies, then kills
- * the group and each member, re-killing anything still listed on every poll. Never throws.
+ * Lists before killing, so when the leader is still alive (a trip, an interrupt) helpers
+ * outside the group are found through it; after a normal quit the leader is already gone,
+ * and a helper that left the group is no longer reachable. Then kills the group and each
+ * member, re-killing anything still listed on every poll. Never throws.
  */
 export function stopAppTree(
     root: number,

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readdirSync, readFileSync, type Stats } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, type Stats } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -11,7 +11,9 @@ import { HarnessError } from './harnessError';
  * the app wrote.
  *
  * The proof is stat-only and read-only. It lists each location recursively with `lstat`
- * (a symlink is recorded, never followed), opens no real file except
+ * (a symlink inside a location is recorded, never followed; a location whose root is itself
+ * a symlink is resolved once and its target walked, and the root's own stat and target are
+ * compared like an entry), opens no real file except
  * `plugin-registry.json`, which it reads to hash, and writes nothing. It fails closed:
  * more than {@link ENTRY_CAP} entries in total means the locations cannot be proved
  * unchanged.
@@ -54,6 +56,8 @@ export type EntryStat = { kind: EntryKind; size: number; mtimeMs: number; ino: n
 export type ReadOnlyFs = {
     /** `lstat`: null when the path is missing. */
     lstat: (path: string) => EntryStat | null;
+    /** Resolves a location root that is a symlink; called for nothing else. Null when dangling. */
+    realpath: (path: string) => string | null;
     readdir: (path: string) => string[];
     /** Called only for files named `plugin-registry.json`. */
     readFile: (path: string) => Uint8Array;
@@ -76,6 +80,16 @@ export const realFs: ReadOnlyFs = {
             return null;
         }
         return { kind: kindOf(stats), size: stats.size, mtimeMs: stats.mtimeMs, ino: stats.ino };
+    },
+    realpath: (path) => {
+        try {
+            return realpathSync(path);
+        } catch (error) {
+            if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+                return null;
+            }
+            throw error;
+        }
     },
     readdir: (path) => readdirSync(path),
     readFile: (path) => readFileSync(path),
@@ -101,6 +115,11 @@ export type ListedEntry = EntryStat & {
 export type LocationListing = {
     path: string;
     exists: boolean;
+    /**
+     * The location itself: its own lstat and, for a symlink root, the resolved target and its
+     * lstat. Compared like an entry, so a replaced, retargeted or modified root is a difference.
+     */
+    root: { stat: EntryStat; target: string | null; targetStat: EntryStat | null } | null;
     /** Relative path to entry. */
     entries: Map<string, ListedEntry>;
 };
@@ -158,14 +177,34 @@ function walk(
 
 export function listLocation(path: string, fs: ReadOnlyFs, budget: Budget, cap: number): LocationListing {
     const entries = new Map<string, ListedEntry>();
-    const root = fs.lstat(path);
-    if (root === null) {
-        return { path, exists: false, entries };
+    const stat = fs.lstat(path);
+    if (stat === null) {
+        return { path, exists: false, root: null, entries };
     }
-    if (root.kind === 'directory') {
+    if (stat.kind === 'directory') {
         walk(fs, path, '', entries, budget, cap);
+        return { path, exists: true, root: { stat, target: null, targetStat: null }, entries };
     }
-    return { path, exists: true, entries };
+    if (stat.kind !== 'symlink') {
+        return { path, exists: true, root: { stat, target: null, targetStat: null }, entries };
+    }
+    // A symlinked root (for example a projects folder on another drive) is followed once, so
+    // its contents are proved too; symlinks inside the tree are still never followed.
+    const target = fs.realpath(path);
+    const targetStat = target === null ? null : fs.lstat(target);
+    if (target !== null && targetStat?.kind === 'directory') {
+        walk(fs, target, '', entries, budget, cap);
+    }
+    return { path, exists: true, root: { stat, target, targetStat }, entries };
+}
+
+function rootLine(listing: LocationListing): string {
+    const { root } = listing;
+    if (root === null) {
+        return 'absent';
+    }
+    const targetStat = root.targetStat === null ? 'none' : canonicalLine('', root.targetStat);
+    return [canonicalLine('', root.stat), root.target ?? 'none', targetStat].join('\t');
 }
 
 /** Lists every location against one shared entry cap; throws `HarnessError` past the cap. */
@@ -190,7 +229,9 @@ export function summarizeLocation(listing: LocationListing): LocationSummary {
         path: listing.path,
         exists: listing.exists,
         entryCount: listing.entries.size,
-        listingSha256: createHash('sha256').update(lines.join('\n')).digest('hex'),
+        listingSha256: createHash('sha256')
+            .update([rootLine(listing), ...lines].join('\n'))
+            .digest('hex'),
         registryFiles: Array.from(listing.entries.values()).filter((entry) => entry.sha256 !== undefined).length,
     };
 }
@@ -211,6 +252,9 @@ function diffLocation(earlier: LocationListing, later: LocationListing, found: s
         const what = earlier.exists ? 'removed' : 'created';
         found.push(`${earlier.path}: location was ${what}`);
         return;
+    }
+    if (rootLine(earlier) !== rootLine(later)) {
+        found.push(`${earlier.path}: the location itself changed`);
     }
     for (const [path, entry] of earlier.entries) {
         const current = later.entries.get(path);

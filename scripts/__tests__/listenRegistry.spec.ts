@@ -18,11 +18,12 @@ function node(kind: EntryKind, extra: Partial<Node> = {}): Node {
 }
 
 /** An in-memory filesystem that records what the check listed and read. */
-function fakeFs(tree: Record<string, Node>) {
+function fakeFs(tree: Record<string, Node>, links: Record<string, string> = {}) {
     const listed: string[] = [];
     const read: string[] = [];
     const fs: ReadOnlyFs = {
         lstat: (path) => tree[path] ?? null,
+        realpath: (path) => links[path] ?? path,
         readdir: (path) => {
             listed.push(path);
             const prefix = `${path}/`;
@@ -167,6 +168,62 @@ describe('real location verification', () => {
         snapshotLocations([ROOT], fs);
 
         expect(read).toEqual([`${ROOT}/Song/plugin-registry.json`]);
+    });
+
+    it('walks a location whose root is a symlink through its target, once', () => {
+        const target = '/Volumes/Projects Drive/Sourdaw Projects';
+        const linked = (mtimeMs: number): Record<string, Node> => ({
+            [ROOT]: node('symlink', { ino: 40 }),
+            [target]: node('directory', { ino: 41 }),
+            [`${target}/Song.sdaw`]: node('file', { size: 100, mtimeMs, ino: 42 }),
+            [`${target}/nested-link`]: node('symlink', { ino: 43 }),
+            [`${target}/nested-link/inside`]: node('file'),
+        });
+        const before = fakeFs(linked(5), { [ROOT]: target });
+
+        const listingBefore = snapshotLocations([ROOT], before.fs);
+        const after = snapshotLocations([ROOT], fakeFs(linked(6), { [ROOT]: target }).fs);
+
+        expect([...listingBefore[0]!.entries.keys()].sort()).toEqual(['Song.sdaw', 'nested-link']);
+        expect(before.listed).toEqual([target]);
+        expect(diffSnapshots(listingBefore, after)).toEqual({
+            total: 1,
+            changed: [`${ROOT}: Song.sdaw changed`],
+        });
+    });
+
+    it('reports a location whose root was replaced or retargeted', () => {
+        const target = '/Volumes/Projects Drive/Sourdaw Projects';
+        const other = '/Volumes/Other/Sourdaw Projects';
+        const asDirectory = snapshotLocations([ROOT], fakeFs({ [ROOT]: node('directory', { ino: 40 }) }).fs);
+        const asLink = snapshotLocations(
+            [ROOT],
+            fakeFs(
+                { [ROOT]: node('symlink', { ino: 50 }), [target]: node('directory', { ino: 51 }) },
+                { [ROOT]: target }
+            ).fs
+        );
+        const retargeted = snapshotLocations(
+            [ROOT],
+            fakeFs({ [ROOT]: node('symlink', { ino: 50 }), [other]: node('directory', { ino: 52 }) }, { [ROOT]: other })
+                .fs
+        );
+
+        expect(diffSnapshots(asDirectory, asLink)).toEqual({
+            total: 1,
+            changed: [`${ROOT}: the location itself changed`],
+        });
+        expect(diffSnapshots(asLink, retargeted)).toEqual({
+            total: 1,
+            changed: [`${ROOT}: the location itself changed`],
+        });
+    });
+
+    it('reports a location whose root is a file and records its stat', () => {
+        const before = snapshotLocations([ROOT], fakeFs({ [ROOT]: node('file', { mtimeMs: 1 }) }).fs);
+        const after = snapshotLocations([ROOT], fakeFs({ [ROOT]: node('file', { mtimeMs: 2 }) }).fs);
+
+        expect(diffSnapshots(before, after).total).toBe(1);
     });
 
     it('reports a missing location as absent and a created one as a difference', () => {
