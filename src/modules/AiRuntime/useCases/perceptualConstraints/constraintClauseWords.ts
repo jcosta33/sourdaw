@@ -277,7 +277,7 @@ export const CHANGING_VERB = words([
     'becomes',
 ]);
 /** The verbs a quality shows as a level through beside the linking verbs: "from looking brighter". */
-export const APPEARING_VERB = words([
+const APPEARING_VERB = words([
     'look',
     'looks',
     'looking',
@@ -344,7 +344,7 @@ const WITHOUT = 'without';
 const NOT = 'not';
 const NEVER = 'never';
 /** "do not" and "don't", the negation of a plain verb, which a stressing adverb may follow. */
-export const DO_NOT = String.raw`(?:${words([`do ${NOT}`])}|${words(['don t'], CONTRACTION)})`;
+const DO_NOT = String.raw`(?:${words([`do ${NOT}`])}|${words(['don t'], CONTRACTION)})`;
 export const NEGATION = String.raw`(?:${words([NEVER, WITHOUT])}|${DO_NOT})${STRESSED}`;
 /** "without" alone, which may name the subject of the move it rules out: "without the mix getting louder". */
 export const WITHOUT_WORD = words([WITHOUT]);
@@ -412,11 +412,6 @@ const ABILITY_LEAD_TO_ANY = String.raw`(?:(?!${ANY}${WORD_END})\p{L}+\s+){0,3}?(
  * clause is read as any other.
  */
 const ABILITY_NEGATION = String.raw`${ABILITY_WORD}(?!\s+${ABILITY_LEAD_TO_ANY}\s+${DIRECTION})`;
-/**
- * An ability's limit stated as a restated negation: an ability word followed within its clause by "any",
- * after up to three words or any listed move, which a restated continuation never continues through.
- */
-export const ABILITY_LIMIT_AHEAD = String.raw`(?=${ABILITY_WORD}\s+${ABILITY_LEAD_TO_ANY}${WORD_END})`;
 /**
  * The negations a person subject asks through: "you shouldn't make it louder", "you must not". Never "will",
  * which a person's "you won't make it louder" states as a prediction, not a request.

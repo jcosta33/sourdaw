@@ -5122,27 +5122,17 @@ describe('bounding measured members after unmeasured ones and reading restated p
             ],
             [unread("don't make it louder, punchier or brighter", unmeasured('punchier'))],
         ],
+        // main reads it so (#8656)
         [
             "the vocal mustn't get louder and the drums mustn't get punchier",
-            [
-                measured(
-                    'loudness-not-raised-v1',
-                    "the vocal mustn't get louder and the drums mustn't get punchier",
-                    onTracks('vocal')
-                ),
-            ],
-            [unread("the vocal mustn't get louder and the drums mustn't get punchier", unmeasured('punchier'))],
+            [measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal'))],
+            [],
         ],
+        // main reads it so (#8656)
         [
             "add warmth so the vocal doesn't get louder and the drums don't get punchier",
-            [
-                measured(
-                    'loudness-not-raised-v1',
-                    "the vocal doesn't get louder and the drums don't get punchier",
-                    onTracks('vocal')
-                ),
-            ],
-            [unread("the vocal doesn't get louder and the drums don't get punchier", unmeasured('punchier'))],
+            [measured('loudness-not-raised-v1', "the vocal doesn't get louder", onTracks('vocal'))],
+            [],
         ],
         // neighbours that already read as stated
         [
@@ -5221,7 +5211,47 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ],
     ])('reads "%s"', readsAs);
 
-    // a restated modal negation takes one object and its lead verb, so a list or a bare "-er" word never restates it
+    // a later object restating a negation continues nothing after a modal or a purpose; each clause reads alone
+    it.each<ReadingRow>([
+        // main reads it so (#8656)
+        ["the vocal mustn't get punchier and the vocals mustn't get punchier", [], []],
+        // main reads it so (#8656)
+        ["the drums mustn't get punchier and the drums mustn't get Punchier", [], []],
+        // main reads it so (#8656)
+        ["the drum mustn't get punchier and the drums mustn't get punchier", [], []],
+        // main reads it so (#8656)
+        ["so the vocal doesn't get punchier and the vocals doesn't get punchier", [], []],
+        // main reads it so (#8656)
+        [
+            "the vocal mustn't get louder and the drums mustn't get wider, except in the chorus",
+            [measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal'))],
+            [unread("the drums mustn't get wider, except in the chorus", exceptionReason('except in the chorus'))],
+        ],
+    ])('reads "%s"', readsAs);
+
+    // after "make sure" a later object restating the negation continues the clause, and a move restated on one
+    // object counts as a member of its own
+    it.each<ReadingRow>([
+        // main reads it so (#8656)
+        [
+            "make sure the drums doesn't get punchier and the drums doesn't get punchier",
+            [],
+            [
+                unread(
+                    "make sure the drums doesn't get punchier and the drums doesn't get punchier",
+                    unmeasured('punchier')
+                ),
+            ],
+        ],
+        // main reads it so (#8656)
+        [
+            "make sure the drums isn't punchier and the drums isn't punchier",
+            [],
+            [unread("make sure the drums isn't punchier and the drums isn't punchier", unmeasured('punchier'))],
+        ],
+    ])('reads "%s"', readsAs);
+
+    // a later modal negation continues nothing, so a list or a bare "-er" word after it never joins the clause
     // (the unsupported "harsher" is the list rule: a second object beside a bound clause records it once)
     it.each<ReadingRow>([
         [
@@ -5250,8 +5280,7 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ],
     ])('reads "%s" as main reads it', readsAs);
 
-    // a restated negation follows only the opening part or another restated part, so after a shared part
-    // the chain ends and the rest reads as main reads it
+    // a later negation ends the chain, so the rest reads as main reads it
     it.each<ReadingRow>([
         // main reads it so
         [
@@ -5285,7 +5314,7 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ],
     ])('reads "%s"', readsAs);
 
-    // a shared object before a restated negation keeps the bass inside the first bound
+    // a shared object keeps the bass inside the first bound
     it.each([
         "the vocal mustn't get louder, nor the bass, and the drums mustn't get harsher",
         "so the vocal doesn't get louder, nor the bass, and the drums don't get harsher",
@@ -5441,21 +5470,15 @@ describe('bounding measured members after unmeasured ones and reading restated p
                 ),
             ],
         ],
-        [
-            "the vocal mustn't get punchier and the drums mustn't get punchier",
-            [],
-            [unread("the vocal mustn't get punchier and the drums mustn't get punchier", unmeasured('punchier'))],
-        ],
+        // main reads it so (#8656)
+        ["the vocal mustn't get punchier and the drums mustn't get punchier", [], []],
         [
             "don't make the vocal punchier, nor the drums",
             [],
             [unread("don't make the vocal punchier, nor the drums", unmeasured('punchier'))],
         ],
-        [
-            "the drums mustn't get punchier and the drums mustn't get harsher",
-            [],
-            [unread("the drums mustn't get punchier and the drums mustn't get harsher", punchierHarsher)],
-        ],
+        // main reads it so (#8656)
+        ["the drums mustn't get punchier and the drums mustn't get harsher", [], []],
         [
             "don't make the drums punchier, the bass punchier",
             [],
@@ -5645,27 +5668,25 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ],
         // main reads it so: the purpose opening takes no adverb after "doesn't" (filed as a follow-up)
         ["add warmth so the vocal doesn't ever get louder", [], []],
+        // main reads it so (#8656): the restated "don't ever" opens a clause of its own on the mix
         [
             "add warmth so the vocal doesn't get louder and the drums don't ever get louder",
-            louderOn("the vocal doesn't get louder and the drums don't ever get louder", 'vocal', 'drums'),
+            [
+                ...louderOn("the vocal doesn't get louder", 'vocal'),
+                measured('loudness-not-raised-v1', "don't ever get louder", MIX),
+            ],
             [],
         ],
+        // main reads it so (#8656)
         [
             "the vocal mustn't get louder and the drums mustn't ever get punchier",
-            louderOn("the vocal mustn't get louder and the drums mustn't ever get punchier", 'vocal'),
-            [unread("the vocal mustn't get louder and the drums mustn't ever get punchier", unmeasured('punchier'))],
-        ],
-        // two unmeasured moves on two objects are a list, which records once
-        [
-            "the vocal mustn't get punchier and the drums mustn't get harsher",
+            louderOn("the vocal mustn't get louder", 'vocal'),
             [],
-            [unread("the vocal mustn't get punchier and the drums mustn't get harsher", punchierHarsher)],
         ],
-        [
-            "add warmth so the vocal doesn't get punchier and the drums don't get harsher",
-            [],
-            [unread("the vocal doesn't get punchier and the drums don't get harsher", punchierHarsher)],
-        ],
+        // main reads it so (#8656): each clause holds one unmeasured move and records nothing
+        ["the vocal mustn't get punchier and the drums mustn't get harsher", [], []],
+        // main reads it so (#8656)
+        ["add warmth so the vocal doesn't get punchier and the drums don't get harsher", [], []],
     ])('reads "%s"', readsAs);
 
     // A measured move after unmeasured ones in a keep or stop list is still bounded.
@@ -5764,70 +5785,55 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ],
     ])('reads "%s"', readsAs);
 
-    // E2: a stressing adverb before a restated negation
+    // E2: a stressing adverb before a later negation, which no restatement continues; each reads as main reads it
     it.each<ReadingRow>([
+        // main reads it so (#8656): the stressed "don't" opens a clause of its own on the mix
         [
             "the vocal mustn't get louder and the drums really don't get wider",
             [
-                measured(
-                    'loudness-not-raised-v1',
-                    "the vocal mustn't get louder and the drums really don't get wider",
-                    onTracks('vocal')
-                ),
-                measured(
-                    'stereo-width-not-widened-v1',
-                    "the vocal mustn't get louder and the drums really don't get wider",
-                    onTracks('drums')
-                ),
+                measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal')),
+                measured('stereo-width-not-widened-v1', "don't get wider", MIX),
             ],
             [],
         ],
+        // main reads it so (#8656): the drums' bound is recorded unsupported, as "the drums really" names no track
         [
             "the vocal mustn't get louder and the drums really mustn't get wider",
+            louderOn("the vocal mustn't get louder", 'vocal'),
             [
-                measured(
-                    'loudness-not-raised-v1',
-                    "the vocal mustn't get louder and the drums really mustn't get wider",
-                    onTracks('vocal')
+                unread(
+                    "the drums really mustn't get wider",
+                    '“the drums really” names no track or mix whose stereo width can be measured.'
                 ),
-                measured(
-                    'stereo-width-not-widened-v1',
-                    "the vocal mustn't get louder and the drums really mustn't get wider",
-                    onTracks('drums')
-                ),
+            ],
+        ],
+        // main reads it so (#8656)
+        [
+            "the vocal mustn't get louder and the drums don't ever get louder",
+            [
+                ...louderOn("the vocal mustn't get louder", 'vocal'),
+                measured('loudness-not-raised-v1', "don't ever get louder", MIX),
             ],
             [],
         ],
-        [
-            "the vocal mustn't get louder and the drums don't ever get louder",
-            louderOn("the vocal mustn't get louder and the drums don't ever get louder", 'vocal', 'drums'),
-            [],
-        ],
+        // main reads it so (#8656)
         [
             "the vocal mustn't get louder and the drums don't really get wider",
             [
-                measured(
-                    'loudness-not-raised-v1',
-                    "the vocal mustn't get louder and the drums don't really get wider",
-                    onTracks('vocal')
-                ),
-                measured(
-                    'stereo-width-not-widened-v1',
-                    "the vocal mustn't get louder and the drums don't really get wider",
-                    onTracks('drums')
-                ),
+                measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal')),
+                measured('stereo-width-not-widened-v1', "don't really get wider", MIX),
             ],
             [],
         ],
+        // main reads it so (#8656): the bass bound is recorded unsupported with the whole prompt
         [
             "the vocal mustn't get louder and the bass doesn't ever get louder",
-            louderOn("the vocal mustn't get louder and the bass doesn't ever get louder", 'vocal', 'bass'),
-            [],
+            louderOn("the vocal mustn't get louder", 'vocal'),
+            [unread("the vocal mustn't get louder and the bass doesn't ever get louder", NET_REASON)],
         ],
     ])('reads "%s"', readsAs);
 
-    // A modal's later "don't" restates a bound only through a verb that moves its object: after a linking
-    // or appearing verb it describes the sound, which states no bound without a purpose or "make sure".
+    // A modal's or a purpose's later "don't" continues nothing; it reads as main reads it, on its own.
     it.each<ReadingRow>([
         [
             "the vocal mustn't get louder and the drums don't sound louder",
@@ -5859,27 +5865,32 @@ describe('bounding measured members after unmeasured ones and reading restated p
             [measured('loudness-not-raised-v1', "the vocal shouldn't get louder", onTracks('vocal'))],
             [unread("the vocal shouldn't get louder and the drums don't feel wider", NET_REASON)],
         ],
-        // a plain "don't" through a verb that moves its object restates the bound; a purpose's chain keeps
-        // its linking verbs
+        // main reads it so (#8656): a plain "don't" opens a clause of its own on the mix
         [
             "the vocal mustn't get louder and the drums don't get louder",
-            louderOn("the vocal mustn't get louder and the drums don't get louder", 'vocal', 'drums'),
+            [
+                ...louderOn("the vocal mustn't get louder", 'vocal'),
+                measured('loudness-not-raised-v1', "don't get louder", MIX),
+            ],
             [],
         ],
+        // main reads it so (#8656)
         [
             "the vocal mustn't get louder and the drums don't get punchier",
-            louderOn("the vocal mustn't get louder and the drums don't get punchier", 'vocal'),
-            [unread("the vocal mustn't get louder and the drums don't get punchier", unmeasured('punchier'))],
-        ],
-        [
-            "so the vocal doesn't get louder and the drums don't sound louder",
-            louderOn("the vocal doesn't get louder and the drums don't sound louder", 'vocal', 'drums'),
+            louderOn("the vocal mustn't get louder", 'vocal'),
             [],
         ],
+        // main reads it so (#8656): the drums' bound is recorded unsupported
+        [
+            "so the vocal doesn't get louder and the drums don't sound louder",
+            louderOn("the vocal doesn't get louder", 'vocal'),
+            [unread("the drums don't sound louder", NET_REASON)],
+        ],
+        // main reads it so (#8656)
         [
             "add warmth so the vocal doesn't get louder and the drums don't sound punchier",
-            louderOn("the vocal doesn't get louder and the drums don't sound punchier", 'vocal'),
-            [unread("the vocal doesn't get louder and the drums don't sound punchier", unmeasured('punchier'))],
+            louderOn("the vocal doesn't get louder", 'vocal'),
+            [],
         ],
     ])('reads "%s"', readsAs);
 
@@ -6302,7 +6313,7 @@ describe('bounding measured members after unmeasured ones and reading restated p
     ])('reads "%s"', readsAs);
 
     // The reader must stay linear in the prompt: a request may be 65,536 characters long.
-    it('reads a restated modal continuation repeated to the longest request in linear time', () => {
+    it('reads a modal clause repeated to the longest request in linear time', () => {
         const first = "the vocal mustn't get louder";
         const repeat = " and the drums mustn't get punchier";
         const prompt = first + repeat.repeat(Math.floor((65_536 - first.length) / repeat.length));
@@ -6312,15 +6323,16 @@ describe('bounding measured members after unmeasured ones and reading restated p
         const reading = readOnFixture(prompt);
         const elapsed = performance.now() - startedAt;
 
+        // main reads it so (#8656): only the opening clause is bound, and each repetition holds one lone move
         expect(reading).toEqual({
-            constraints: [measured('loudness-not-raised-v1', prompt, onTracks('vocal'))],
-            unsupported: [unread(prompt, unmeasured('punchier'))],
+            constraints: [measured('loudness-not-raised-v1', first, onTracks('vocal'))],
+            unsupported: [],
         });
         expect(elapsed).toBeLessThan(6000);
     }, 60_000);
 
-    // A restated object shares the list before it, so counting its terms again per restatement is quadratic.
-    it('reads a long unmeasured list restated on a later object in linear time', () => {
+    // A shared object takes the list before it, so counting its terms again per object is quadratic.
+    it('reads a long unmeasured list shared by later objects in linear time', () => {
         const first = "the vocal mustn't get ";
         const last = ' louder';
         const repeat = ', nor the drums';

@@ -1,9 +1,7 @@
 import {
-    ABILITY_LIMIT_AHEAD,
     AFTER_NON_AND_JOINER,
     AND_JOIN,
     ANY,
-    APPEARING_VERB,
     ASSURED_NEGATION,
     ASSURING_LEAD,
     AT,
@@ -16,7 +14,6 @@ import {
     DIRECTION_CLAUSE_STOP,
     DIRECTION_LEAD,
     DIRECTION_LIST,
-    DO_NOT,
     DOES_NOT,
     HELD_STATE,
     IN_CLAUSE_CHARACTER,
@@ -25,7 +22,6 @@ import {
     LEADING_THAT,
     LEAVE_VERB,
     LEFT_STATE,
-    LINKING_VERB,
     LIST_JOIN,
     LIST_JOINER,
     LISTED_MOVE,
@@ -36,7 +32,6 @@ import {
     NEGATION,
     NOT_PERMITTED,
     OBJECT_LIST,
-    OBJECT_MEMBER,
     OBJECT_MEMBERS,
     OBJECT_PREPOSITION,
     OPENING_NEGATION,
@@ -166,8 +161,7 @@ const MEASURED_DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${DIRECTION_LIST}$
 const DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${OPENING_MOVES}${DIRECTION_CLAUSE_END}`;
 /**
  * The direction clause straight after the negation a modal or a purpose opens a clause with ("the vocal
- * mustn't get louder"). A later object restating the negation reads `RESTATED_DIRECTION_CLAUSE` instead.
- * No causing verb stands before it, so a bare "-er" word right after the negation is a verb or noun
+ * mustn't get louder"). No causing verb stands before it, so a bare "-er" word right after the negation is a verb or noun
  * ("the drums don't matter"), never a move: an unmeasured move opens only through its lead verb. After
  * "make sure" a copula is the move's own verb ("isn't punchier"), so those patterns keep the plain
  * direction clause. A bare "-er" word still opens a list that goes on to a measured move ("the vocal
@@ -190,63 +184,13 @@ const DIRECTION_CONTINUATION = new RegExp(
 );
 /**
  * A later object that restates the request's negation: "make sure the vocal doesn't get louder and the
- * drums don't get punchier".
+ * drums don't get punchier". The empty `assured` group marks the part, which names a move of its own: a
+ * move restated on one object after "make sure" is a member beside the first, as main reads it.
  */
 const RESTATED_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}\s+${ASSURED_NEGATION}\s+${DIRECTION_CLAUSE}`,
+    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}\s+${ASSURED_NEGATION}\s+${DIRECTION_CLAUSE}(?<assured>)`,
     'dyiu'
 );
-/**
- * The object a restated negation names: one object, never a list ("the bass and the drums"), so a shared
- * member before the restatement ("nor the bass, and the drums mustn't get harsher") stays beside the move
- * it shares.
- */
-const RESTATED_OBJECT = String.raw`(?<object>${OBJECT_MEMBER})`;
-/**
- * The direction clause after a restated modal or purpose negation: it opens through a move lead verb
- * ("mustn't get louder", "don't get punchier"), never through a bare "-er" word, a verb or noun there
- * ("the drums don't matter or louder"), and never through a causing verb, which a later member of the
- * list carries ("don't matter, or make the bass punchier").
- */
-const RESTATED_DIRECTION_CLAUSE = String.raw`(?=${MOVE_LEAD_VERB}\s)${DIRECTION_CLAUSE}`;
-/**
- * A later object that restates a modal negation on one object through a move lead verb: "the vocal
- * mustn't get louder and the drums mustn't get punchier".
- */
-const MODAL_RESTATED_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?!${ANY}\b)${RESTATED_OBJECT}${STRESSED}\s+(?!${ABILITY_LIMIT_AHEAD})${MODAL_NEGATION}\s+${RESTATED_DIRECTION_CLAUSE}(?<restated>)`,
-    'dyiu'
-);
-/**
- * A later object that restates a purpose's negation on one object through a move lead verb: "so the
- * vocal doesn't get louder and the drums don't get punchier". The purpose's own "doesn't" is no assured
- * negation, so it is restated as either.
- */
-const PURPOSE_RESTATED_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?!${ANY}\b)${RESTATED_OBJECT}${STRESSED}\s+(?:${DOES_NOT}|${DO_NOT})${STRESSED}\s+${RESTATED_DIRECTION_CLAUSE}(?<restated>)`,
-    'dyiu'
-);
-/**
- * A later object that restates a modal negation as a plain "don't", on one object through a move lead
- * verb: "the vocal mustn't get louder and the drums don't get punchier". Without a purpose or "make sure"
- * before it, a "don't" through a linking or appearing verb describes the sound ("the drums don't sound
- * louder") and states no bound.
- */
-const MODAL_PLAIN_RESTATED_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?!${ANY}\b)${RESTATED_OBJECT}${STRESSED}\s+(?:${DOES_NOT}|${DO_NOT})${STRESSED}\s+(?!(?:${LINKING_VERB}|${APPEARING_VERB})\b)${RESTATED_DIRECTION_CLAUSE}(?<restated>)`,
-    'dyiu'
-);
-/**
- * The restated continuations, which carry an empty `restated` group. A restatement follows only the
- * opening part or another restated part: once a chain has taken any other continuation ("nor the bass"),
- * the restated ones are no longer tried, so "mustn't get louder, and the drums and the bass mustn't appear
- * brighter" ends at "the drums" and the text after it reads as main reads it.
- */
-const RESTATED_CONTINUATIONS: ReadonlySet<RegExp> = new Set([
-    MODAL_RESTATED_CONTINUATION,
-    PURPOSE_RESTATED_CONTINUATION,
-    MODAL_PLAIN_RESTATED_CONTINUATION,
-]);
 /** A later move under the same negation that names its own level verb: "don't raise the vocal and lower the bass". */
 const VERB_CONTINUATION = new RegExp(
     String.raw`${LIST_JOIN}${QUALITY_VERB}(?:\s+(?!${ANY}\b)${OBJECT_LIST})?${MOVE_CLAUSE_END}`,
@@ -294,23 +238,6 @@ function holdPattern(source: string, continuations: readonly RegExp[]): HoldPatt
 const DIRECTION_CONTINUATIONS = [DIRECTION_CONTINUATION, SHARED_CONTINUATION];
 /** What may follow a request asked for through "make sure": a later object restating the negation, or any direction continuation. */
 const ASSURED_CONTINUATIONS = [RESTATED_CONTINUATION, ...DIRECTION_CONTINUATIONS];
-/**
- * What may follow a modal negation: a later object restating it, in its own modal or as a plain "don't"
- * (a "doesn't" the modal pattern reads on the same span as the purpose's) through no linking or
- * appearing verb, or any direction continuation.
- */
-const MODAL_CONTINUATIONS = [
-    MODAL_RESTATED_CONTINUATION,
-    MODAL_PLAIN_RESTATED_CONTINUATION,
-    ...DIRECTION_CONTINUATIONS,
-];
-/** What may follow a purpose's negation: a later object restating it, or any direction continuation. */
-const PURPOSE_CONTINUATIONS = [PURPOSE_RESTATED_CONTINUATION, ...DIRECTION_CONTINUATIONS];
-/**
- * What may follow a purpose's "doesn't": a later object restating a modal negation, or the purpose's own
- * continuations, whose plain "don't" may go through a linking verb.
- */
-const PURPOSE_LED_CONTINUATIONS = [MODAL_RESTATED_CONTINUATION, ...PURPOSE_CONTINUATIONS];
 /** What may follow a level verb: another verb, or an object that takes the move before it. */
 const VERB_CONTINUATIONS = [VERB_CONTINUATION, SHARED_CONTINUATION];
 /** What may follow a split level verb: its own verb, an object with only its particle, or an object that takes the move. */
@@ -354,30 +281,20 @@ const HOLD_PATTERNS: readonly HoldPattern[] = [
         DIRECTION_CONTINUATIONS
     ),
     // "add some warmth so it doesn't sound louder": a purpose's "doesn't" bounds, even through a linking verb.
-    // It stands before the modal reading, which opens on the same span when no linking verb follows, so a
-    // purpose's chain keeps its linking verbs, which a modal's does not. The opening takes no stressing
-    // adverb after "doesn't" ("so the vocal doesn't ever get louder"), as main reads it
+    // It stands before the modal reading, which opens on the same span when no linking verb follows. The
+    // opening takes no stressing adverb after "doesn't" ("so the vocal doesn't ever get louder"), as main reads it
     holdPattern(
         String.raw`${PURPOSE_HEAD}${OBJECT_LIST}\s+${DOES_NOT}\s+${SUBJECT_DIRECTION_CLAUSE}`,
-        PURPOSE_LED_CONTINUATIONS
+        DIRECTION_CONTINUATIONS
     ),
     // "the mix must not get louder", "the vocal shouldn't be louder", "the drums should never get wider"
     holdPattern(
-        String.raw`${CLAUSE_HEAD}${OBJECT_LIST}\s+(?!${ABILITY_LIMIT_AHEAD})${MODAL_NEGATION}\s+${SUBJECT_DIRECTION_CLAUSE}`,
-        MODAL_CONTINUATIONS
-    ),
-    // "the vocal can't get any punchier and the drums can't get louder": an ability's limit neither restates nor is restated
-    holdPattern(
-        String.raw`${CLAUSE_HEAD}${OBJECT_LIST}\s+${ABILITY_LIMIT_AHEAD}${MODAL_NEGATION}\s+${SUBJECT_DIRECTION_CLAUSE}`,
+        String.raw`${CLAUSE_HEAD}${OBJECT_LIST}\s+${MODAL_NEGATION}\s+${SUBJECT_DIRECTION_CLAUSE}`,
         DIRECTION_CONTINUATIONS
     ),
     // "make sure the vocal isn't any louder": after "make sure" a copula negation asks for a bound
     holdPattern(
-        String.raw`\b${ASSURING_LEAD}\s+${OBJECT_LIST}\s+(?!${ABILITY_LIMIT_AHEAD})${ASSURED_NEGATION}\s+${DIRECTION_CLAUSE}`,
-        ASSURED_CONTINUATIONS
-    ),
-    holdPattern(
-        String.raw`\b${ASSURING_LEAD}\s+${OBJECT_LIST}\s+${ABILITY_LIMIT_AHEAD}${ASSURED_NEGATION}\s+${DIRECTION_CLAUSE}`,
+        String.raw`\b${ASSURING_LEAD}\s+${OBJECT_LIST}\s+${ASSURED_NEGATION}\s+${DIRECTION_CLAUSE}`,
         ASSURED_CONTINUATIONS
     ),
     // "without the mix getting louder", "without the drums really getting louder": "without" may name the
@@ -567,43 +484,28 @@ function readPart(match: RegExpExecArray, lead: PartLead, previous: HoldPart | u
     return readDirectionPart(match, lead, previous);
 }
 
-/** The continuation reading after `end`; `restatedOnly` holds while the chain has taken no continuation but restated ones. */
-type NextContinuation = (end: number, restatedOnly: boolean) => RegExpExecArray | null;
-
-/** Whether a chain that has taken only restated continuations still has, after `next`. */
-function staysRestatedOnly(restatedOnly: boolean, next: RegExpExecArray): boolean {
-    return restatedOnly && next.groups?.restated !== undefined;
-}
+/** The continuation reading after `end`. */
+type NextContinuation = (end: number) => RegExpExecArray | null;
 
 /** The match and every continuation that follows it under the same verb or negation. */
 function withContinuations(match: RegExpExecArray, nextAfter: NextContinuation): RegExpExecArray[] {
     const matches = [match];
-    let end = match.index + match[0].length;
-    let restatedOnly = true;
-    let next = nextAfter(end, restatedOnly);
+    let next = nextAfter(match.index + match[0].length);
     while (next !== null) {
         matches.push(next);
-        restatedOnly = staysRestatedOnly(restatedOnly, next);
-        end = next.index + next[0].length;
-        next = nextAfter(end, restatedOnly);
+        next = nextAfter(next.index + next[0].length);
     }
     return matches;
 }
 
-/** A position and whether the chain at it is restated-only, as one memo key. */
-function chainKey(end: number, restatedOnly: boolean): number {
-    return end * 2 + (restatedOnly ? 1 : 0);
-}
-
-/** The continuation reading after `end`, remembered per position and chain state: chains opened inside one another share their tails. */
+/** The continuation reading after `end`, remembered per position: chains opened inside one another share their tails. */
 function rememberNextContinuation(continuations: readonly RegExp[], masked: string): NextContinuation {
     const known = new Map<number, RegExpExecArray | null>();
-    return (end, restatedOnly) => {
-        const key = chainKey(end, restatedOnly);
-        if (!known.has(key)) {
-            known.set(key, nextContinuation(continuations, end, masked, restatedOnly));
+    return (end) => {
+        if (!known.has(end)) {
+            known.set(end, nextContinuation(continuations, end, masked));
         }
-        return known.get(key) ?? null;
+        return known.get(end) ?? null;
     };
 }
 
@@ -614,16 +516,8 @@ function skipUnmeasuredMembers(masked: string, end: number): number {
     return tail === null ? end : end + tail[0].length;
 }
 
-function continuationAt(
-    continuations: readonly RegExp[],
-    at: number,
-    masked: string,
-    restatedOnly: boolean
-): RegExpExecArray | null {
+function continuationAt(continuations: readonly RegExp[], at: number, masked: string): RegExpExecArray | null {
     for (const continuation of continuations) {
-        if (!restatedOnly && RESTATED_CONTINUATIONS.has(continuation)) {
-            continue;
-        }
         continuation.lastIndex = at;
         const next = continuation.exec(masked);
         if (next !== null) {
@@ -637,50 +531,54 @@ function continuationAt(
  * The first continuation, in the order they are listed, that reads right after the unmeasured members
  * standing at `end` ("or harsher and the drums don't get punchier"), else right at `end`. The members
  * come first because an object member holds words no measurement reads, so read at `end` the object of
- * "the drums punchier or the bass louder" would run on through "punchier or the bass". Restated
- * continuations are tried only while `restatedOnly` holds.
+ * "the drums punchier or the bass louder" would run on through "punchier or the bass".
  */
-function nextContinuation(
-    continuations: readonly RegExp[],
-    end: number,
-    masked: string,
-    restatedOnly: boolean
-): RegExpExecArray | null {
+function nextContinuation(continuations: readonly RegExp[], end: number, masked: string): RegExpExecArray | null {
     const afterTail = skipUnmeasuredMembers(masked, end);
-    const afterMembers = afterTail === end ? null : continuationAt(continuations, afterTail, masked, restatedOnly);
-    return afterMembers ?? continuationAt(continuations, end, masked, restatedOnly);
+    const afterMembers = afterTail === end ? null : continuationAt(continuations, afterTail, masked);
+    return afterMembers ?? continuationAt(continuations, end, masked);
 }
 
 /**
  * A member's object as members are compared: its name as tracks are matched, with the "that" a "so that"
- * opening leaves on the first part's object read off that normalized name (#8619), for every member alike,
- * so "so that the drums mustn't ..." and its restatement on "the drums" name one object.
+ * opening leaves on the first part's object read off that normalized name (#8619), so "so that the drums
+ * mustn't get punchier, nor the drums" names one object. A first part keeps a stressing adverb written
+ * before its negation ("the drums really"), which the shared part's object lacks.
  */
 function memberObjectKey(object: string): string {
-    // The second pass drops the determiner the "that" stood before ("that the drums"). A first part keeps
-    // a stressing adverb written before its negation ("the drums really"), which a restated object drops.
+    // The second pass drops the determiner the "that" stood before ("that the drums").
     const named = normalizeObjectName(object).replace(LEADING_THAT, '').replace(TRAILING_STRESSED, '');
     return normalizeObjectName(named);
 }
 
 /**
- * Adds a part's terms to the clause's terms and its members to `partMembers`. A part sharing the previous
- * part's list ("nor the drums") adds no term. A member is a term on one object, compared by its name as
- * tracks are matched, so one term restated on one object is one member. Only more than one member is
- * read, so counting stops there, which keeps a long shared list linear.
+ * Where a part's members are counted: a part restating the negation after "make sure" is a member of its
+ * own, keyed by its position; any other part by its object.
  */
-function addPartMembers(part: HoldPart, previous: HoldPart | undefined, terms: Set<string>, partMembers: Set<string>) {
+function memberKeyOf(match: RegExpExecArray, index: number, part: HoldPart): string {
+    return match.groups?.assured === undefined ? memberObjectKey(part.object ?? '') : `\u0001${index}`;
+}
+
+/** The unmeasured terms of a clause, and the members (a term on one place) its parts name. */
+type MemberTally = { terms: Set<string>; partMembers: Set<string> };
+
+/**
+ * Adds a part's terms to the clause's terms and its members to the tally. A part sharing the previous
+ * part's list ("nor the drums") adds no term. A member is a term on one object, compared by its name as
+ * tracks are matched, so a term a shared part repeats on one object is one member. Only more than one
+ * member is read, so counting stops there, which keeps a long shared list linear.
+ */
+function addPartMembers(part: HoldPart, previous: HoldPart | undefined, memberKey: string, tally: MemberTally) {
     if (part.unmeasured !== previous?.unmeasured) {
         for (const term of part.unmeasured) {
-            terms.add(term);
+            tally.terms.add(term);
         }
     }
-    const objectKey = memberObjectKey(part.object ?? '');
     for (const term of part.unmeasured) {
-        if (partMembers.size > 1) {
+        if (tally.partMembers.size > 1) {
             return;
         }
-        partMembers.add(`${objectKey}\u0000${term}`);
+        tally.partMembers.add(`${memberKey}\u0000${term}`);
     }
 }
 
@@ -702,41 +600,40 @@ function hasMemberAfterShared(matches: readonly RegExpExecArray[], masked: strin
  * vocal harsher"): any "-er" word counts as unmeasured, and an unsupported goal blocks Confirm, so
  * recording a lone one would block ordinary edits. A clause that lists them records once, quoting the
  * clause through its end: more than one unmeasured term, a later part or object ("punchier, nor the
- * vocal"), or a measured move beside the unmeasured one ("punchier or louder"). One term restated on the
- * same object ("the drums mustn't get punchier and the drums mustn't get punchier") is still one lone move.
+ * vocal"), or a measured move beside the unmeasured one ("punchier or louder"). A shared part naming the
+ * same object repeats its move, so it adds no member.
  */
 function readUnmeasuredMembers(
     matches: readonly RegExpExecArray[],
     parts: readonly HoldPart[],
     masked: string
 ): SkippedMembers | null {
-    // Terms in first-appearance order.
-    const terms = new Set<string>();
-    // A trailing member names an object that no part carries, so with any part beside it the clause lists
-    // more than one. The list only decides when no part states a measured move, and then every part
-    // carries a term.
-    const partMembers = new Set<string>();
+    // Terms in first-appearance order. A trailing member names an object that no part carries, so with any
+    // part beside it the clause lists more than one. The list only decides when no part states a measured
+    // move, and then every part carries a term.
+    const tally: MemberTally = { terms: new Set<string>(), partMembers: new Set<string>() };
     let hasTrailingMember = false;
     let end = 0;
     for (const [index, match] of matches.entries()) {
         const part = parts[index];
         if (part !== undefined) {
-            addPartMembers(part, parts[index - 1], terms, partMembers);
+            addPartMembers(part, parts[index - 1], memberKeyOf(match, index, part), tally);
         }
         end = match.index + match[0].length;
         const following = matches[index + 1]?.index ?? skipUnmeasuredMembers(masked, end);
         for (const term of readUnmeasuredTerms(masked.slice(end, following))) {
-            terms.add(term);
+            tally.terms.add(term);
             hasTrailingMember = true;
         }
     }
-    const listsMoreThanOne = partMembers.size > 1 || hasTrailingMember || hasMemberAfterShared(matches, masked, end);
+    const listsMoreThanOne =
+        tally.partMembers.size > 1 || hasTrailingMember || hasMemberAfterShared(matches, masked, end);
     const statesMeasuredMove = parts.some((part) => part.unmeasured.length === 0 || part.constraintIds.length > 0);
-    if (terms.size === 0 || !(listsMoreThanOne || statesMeasuredMove)) {
+    if (tally.terms.size === 0 || !(listsMoreThanOne || statesMeasuredMove)) {
         return null;
     }
     // A later object that takes the move before it repeats that move's term.
-    return { reason: describeUnmeasuredTerms([...terms]), end: skipUnmeasuredMembers(masked, end) };
+    return { reason: describeUnmeasuredTerms([...tally.terms]), end: skipUnmeasuredMembers(masked, end) };
 }
 
 /**
@@ -791,24 +688,22 @@ type ClauseCandidate = { start: number; end: number; read: () => HoldClause };
 
 /**
  * The end of the continuation chain that opens at `from`, remembered along the path walked: chains that
- * open inside one another end together, so each position and chain state is walked once.
+ * open inside one another end together, so each position is walked once.
  */
 function rememberChainEnd(nextAfter: NextContinuation): (from: number) => number {
     const chainEnds = new Map<number, number>();
     return (from) => {
         const path: number[] = [];
         let end = from;
-        let restatedOnly = true;
-        let known = chainEnds.get(chainKey(end, restatedOnly));
+        let known = chainEnds.get(end);
         while (known === undefined) {
-            path.push(chainKey(end, restatedOnly));
-            const next = nextAfter(end, restatedOnly);
+            path.push(end);
+            const next = nextAfter(end);
             if (next === null) {
                 known = end;
             } else {
-                restatedOnly = staysRestatedOnly(restatedOnly, next);
                 end = next.index + next[0].length;
-                known = chainEnds.get(chainKey(end, restatedOnly));
+                known = chainEnds.get(end);
             }
         }
         for (const visited of path) {
