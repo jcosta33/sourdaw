@@ -202,8 +202,12 @@ describe.runIf(process.env.SOURDAW_EXPORT_CONFORMANCE === '1')('export conforman
                     cross += converted[frame]! * reference;
                     energy += reference * reference;
                 }
-                const deviationDb = 20 * Math.log10(cross / energy);
                 const centreHz = sweep.frequencyAt((start + PASSBAND_WINDOW / 2) / output);
+                // A zero or negative projection (inverted polarity, a phase fault) has no decibel value;
+                // log10 would return NaN, which never wins the worst-window comparison below.
+                const gain = cross / energy;
+                expect(gain, `${input}->${output}: gain at ${centreHz.toFixed(0)} Hz`).toBeGreaterThan(0);
+                const deviationDb = 20 * Math.log10(gain);
                 highestCentreHz = Math.max(highestCentreHz, centreHz);
                 if (Math.abs(deviationDb) > Math.abs(worstDb)) {
                     worstDb = deviationDb;
