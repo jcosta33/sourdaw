@@ -9,6 +9,7 @@ import {
     applyRackWriteIntents,
     deviceRackWriteIntents,
     lastDeviceRackWrite,
+    rebaseDeviceRackWriteIntents,
     type RackWriteIntent,
 } from './yeastRackWriteIntents';
 
@@ -696,7 +697,30 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             });
         },
         rebasePending: rebasePendingYeastState,
+        // A device write holds its own rack, authored against the document as it was. The decoded mirror
+        // is already the merged document by the time storage rebases, so the write's own edits replay
+        // over it and a peer's processors on that rack survive the commit.
+        rebaseMetadata: ({ metadata }) =>
+            rebaseDeviceRackWriteIntents(metadata, (deviceId) => {
+                const rack = resolveRackFor(deviceId);
+                return rack ? decodeProcessors(rack) : [];
+            }),
     });
+
+    /**
+     * A device's rack as the view reads it now. The viewed device's live view — including any write still
+     * pending in the store — IS that device's rack; the decoded mirror alone would lag every edit since
+     * the last hydrate (audit CC-1 skips this slot's projection on local writes).
+     */
+    function readCurrentRack(deviceId: string): YeastState {
+        if (deviceId === authoringDeviceId()) {
+            return getLocalState() ?? buildViewState(resolveRackFor(deviceId));
+        }
+        // A device write reaches `decodedRacks` only at commit; until then, and never after a
+        // rollback drops it, the current owner's pending journal holds it.
+        const pending = lastDeviceRackWrite(storage.readOwnPendingWriteMetadata(), deviceId);
+        return buildViewState(pending ? encodeRack(pending) : resolveRackFor(deviceId));
+    }
 
     return {
         storage,
@@ -719,21 +743,14 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             storage.setProjected?.(buildViewState(resolveRackFor(deviceId)));
         },
         viewedDeviceId: authoringDeviceId,
-        readRack: (deviceId) => {
-            // The viewed device's live view — including any write still
-            // pending in the store — IS that device's rack; the decoded
-            // mirror alone would lag every edit since the last hydrate
-            // (audit CC-1 skips this slot's projection on local writes).
-            if (deviceId === authoringDeviceId()) {
-                return getLocalState() ?? buildViewState(resolveRackFor(deviceId));
-            }
-            // A device write reaches `decodedRacks` only at commit; until then, and never after a
-            // rollback drops it, the current owner's pending journal holds it.
-            const pending = lastDeviceRackWrite(storage.readOwnPendingWriteMetadata(), deviceId);
-            return buildViewState(pending ? encodeRack(pending) : resolveRackFor(deviceId));
-        },
+        readRack: readCurrentRack,
         withRackWrittenForDevice: (deviceId, processors, write) => {
-            deviceRackWriteInProgress = { kind: 'device', deviceId, processors };
+            deviceRackWriteInProgress = {
+                kind: 'device',
+                deviceId,
+                processors,
+                baseProcessors: readCurrentRack(deviceId).processors,
+            };
             try {
                 write();
             } finally {

@@ -1,4 +1,4 @@
-import { change, from, type Doc } from '@automerge/automerge';
+import { change, clone, from, merge, type Doc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
@@ -1303,6 +1303,46 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
 
         expect(yeastSlotSnapshot()).toEqual(slotBefore);
         expect(undoHistoryStore.value?.past).toEqual(pastBefore);
+    });
+
+    it('keeps a processor a peer adds to rack B while a batch holds a pending write to rack B across an await', async () => {
+        await seedSharedIdRacksThenActivateA();
+        const peerProcessorId = 'peer-added-on-b';
+        let releaseProjection: () => void = () => undefined;
+        const projectionGate = new Promise<void>((resolve) => {
+            releaseProjection = resolve;
+        });
+        vi.mocked(applyYeastRuntimeProjection).mockImplementationOnce(() => projectionGate);
+
+        const batch = executeAppActionBatch(
+            [setParamOn(DEVICE_B, 'rate_denom', EDITED_RATE), setParamOn(DEVICE_A, 'rate_denom', 12)],
+            { source: 'prompt', requireCompensation: true, groupId: 'peer-merge-batch', groupLabel: 'Peer merge batch' }
+        );
+        await vi.waitFor(() => expect(applyYeastRuntimeProjection).toHaveBeenCalled());
+
+        // A peer adds a processor to rack B while the batch still awaits the runtime.
+        const peerDocument = change(clone(document), (draft) => {
+            const racks = draft.yeast?.racks;
+            const rackB = racks?.[DEVICE_B] as { processors: Record<string, unknown> };
+            rackB.processors[peerProcessorId] = {
+                deleted: false,
+                order: 99,
+                value: { id: peerProcessorId, type: 'velocity', name: 'Peer', bypassed: false, params: {} },
+            };
+        });
+        document = merge(document, peerDocument);
+        yeastStore.hydrate();
+
+        releaseProjection();
+        await batch;
+        flushAutomergeStorageWrites();
+
+        const storedB = readStoredProcessors(yeastSlotSnapshot() as StoredYeastSlot, DEVICE_B);
+        expect(Object.keys(storedB)).toContain(peerProcessorId);
+        expect((storedB[peerProcessorId] as { deleted: boolean }).deleted).toBe(false);
+        expect(rateOnB()).toBe(EDITED_RATE);
+        expect(readYeastRack(DEVICE_B).processors.map((entry) => entry.id)).toContain(peerProcessorId);
+        expect(rateOn(DEVICE_A)).toBe(12);
     });
 
     it('lands a write naming device A in rack A when selection moves to A in the same batch the write runs in', async () => {

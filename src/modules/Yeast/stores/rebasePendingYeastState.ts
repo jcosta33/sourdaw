@@ -10,7 +10,8 @@ function hasSameProcessorIdSequence(
     return left.every((processor, index) => processor.id === right[index]?.id);
 }
 
-function rebaseProcessors({
+/** The pending processors replayed over a newly hydrated rack: the edits since `base` win, peers' other entries survive. */
+export function rebaseProcessors({
     base,
     pending,
     hydrated,

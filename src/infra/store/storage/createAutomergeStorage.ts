@@ -281,6 +281,12 @@ type AutomergeStorageOptions<TData, TWriteMetadata = never> = {
         /** Read-only authority paired with hydratedValue, including sibling slots. */
         document: AutomergeStorageReadableDoc | undefined;
     }) => TData | null;
+    /** Rebase a pending write's metadata wherever `rebasePending` replays it, for metadata holding values of its own. */
+    rebaseMetadata?: (input: {
+        metadata: TWriteMetadata;
+        hydratedValue: TData;
+        document: AutomergeStorageReadableDoc | undefined;
+    }) => TWriteMetadata;
     /** Re-evaluate a pending journal when document heads change but this slot does not. */
     rebasePendingOnDocumentChange?: true;
     /** Opt in to immutable owner-local metadata captured at each actual set or clear. */
@@ -1610,6 +1616,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     const rebasePending = options?.rebasePending;
     const rebasePendingOnDocumentChange = options?.rebasePendingOnDocumentChange;
     const writeMetadata = options?.writeMetadata;
+    const rebaseMetadata = options?.rebaseMetadata;
     const mutateCrdtWithMetadata = options?.mutateCrdtWithMetadata;
     const validateBeforeMutation = options?.validateBeforeMutation;
     const projectCommittedLocalState = options?.projectCommittedLocalState;
@@ -1810,6 +1817,19 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
 
     const toDocSafe = <TValue>(value: TValue): TValue => JSON.parse(JSON.stringify(value)) as TValue;
     const metadataJournal = createAutomergeStorageWriteMetadataJournal<TData, TWriteMetadata>(writeMetadata, toDocSafe);
+
+    const rebaseWriteMetadata = (
+        metadata: TWriteMetadata | null,
+        hydratedValue: TData,
+        document: AutomergeStorageReadableDoc | undefined
+    ): TWriteMetadata | null => {
+        if (metadata === null || !rebaseMetadata) {
+            return metadata;
+        }
+        return metadataJournal.freeze(
+            rebaseMetadata({ metadata: metadataJournal.freeze(metadata), hydratedValue, document })
+        );
+    };
 
     /**
      * What the document itself holds in this slot right now, detached from the
@@ -2346,6 +2366,9 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 continue;
             }
             if (rebasePending || fieldRebase) {
+                if (projectedValue !== null) {
+                    successor.metadata = rebaseWriteMetadata(successor.metadata, projectedValue, document);
+                }
                 successor.baseValue = projectedValue;
                 successor.baseDocumentPresence = captureBaseDocumentPresence();
                 successor.flushBaseUnknown = false;
@@ -2691,34 +2714,38 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         intendedValue: TData | null,
         intentBase: TData | null,
         metadata: TWriteMetadata | null
-    ): TData | null => {
+    ): { value: TData | null; metadata: TWriteMetadata | null } => {
+        const unchanged = { value: intendedValue, metadata };
         if (!context.scoped) {
-            return intendedValue;
+            return unchanged;
         }
         if (pendingWritesByOwner.has(context.commitOwner)) {
-            return intendedValue;
+            return unchanged;
         }
         const predecessorOwner = unscopedCommitOwner;
         if (!predecessorOwner || !pendingWritesByOwner.has(predecessorOwner)) {
-            return intendedValue;
+            return unchanged;
         }
         settleUnscopedPredecessor(context.commitOwner);
         if (!writeMetadata || !rebasePending) {
-            return intendedValue;
+            return unchanged;
         }
         if (cachedValue === null) {
-            return intendedValue;
+            return unchanged;
         }
-        return guardInboundValue(
-            rebasePending({
-                baseValue: intentBase,
-                pendingValue: intendedValue,
-                hydratedValue: cachedValue,
-                document: committedAuthorityDocument,
-                metadata,
-            }),
-            'visible'
-        );
+        return {
+            value: guardInboundValue(
+                rebasePending({
+                    baseValue: intentBase,
+                    pendingValue: intendedValue,
+                    hydratedValue: cachedValue,
+                    document: committedAuthorityDocument,
+                    metadata,
+                }),
+                'visible'
+            ),
+            metadata: rebaseWriteMetadata(metadata, cachedValue, committedAuthorityDocument),
+        };
     };
 
     const assertWriteAdmissionCurrent = (
@@ -3051,16 +3078,16 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 return;
             }
             const capturedMetadata = metadataJournal.capture(intentBase, value, 'set');
-            const scopedValue = prepareScopedValueAfterPredecessor(context, value, intentBase, capturedMetadata);
+            const scoped = prepareScopedValueAfterPredecessor(context, value, intentBase, capturedMetadata);
             assertWriteAdmissionCurrent(context, admittedProjectionGeneration);
             const existingPending = pendingWritesByOwner.get(context.commitOwner);
-            const pending = existingPending ?? createPendingWrite(context, capturedMetadata);
+            const pending = existingPending ?? createPendingWrite(context, scoped.metadata);
             if (existingPending) {
-                pending.metadata = metadataJournal.reduce(pending.metadata, capturedMetadata);
+                pending.metadata = metadataJournal.reduce(pending.metadata, scoped.metadata);
             }
-            cachedValue = scopedValue;
+            cachedValue = scoped.value;
             cachedRevision = ++nextRevision;
-            pending.value = scopedValue;
+            pending.value = scoped.value;
             pending.revision = cachedRevision;
         },
 
@@ -3073,16 +3100,16 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             const admittedProjectionGeneration = projectionGeneration;
             const intentBase = cachedValue;
             const capturedMetadata = metadataJournal.capture(intentBase, null, 'clear');
-            const scopedValue = prepareScopedValueAfterPredecessor(context, null, intentBase, capturedMetadata);
+            const scoped = prepareScopedValueAfterPredecessor(context, null, intentBase, capturedMetadata);
             assertWriteAdmissionCurrent(context, admittedProjectionGeneration);
             const existingPending = pendingWritesByOwner.get(context.commitOwner);
-            const pending = existingPending ?? createPendingWrite(context, capturedMetadata);
+            const pending = existingPending ?? createPendingWrite(context, scoped.metadata);
             if (existingPending) {
-                pending.metadata = metadataJournal.reduce(pending.metadata, capturedMetadata);
+                pending.metadata = metadataJournal.reduce(pending.metadata, scoped.metadata);
             }
-            cachedValue = scopedValue;
+            cachedValue = scoped.value;
             cachedRevision = ++nextRevision;
-            pending.value = scopedValue;
+            pending.value = scoped.value;
             pending.revision = cachedRevision;
         },
 
@@ -3314,6 +3341,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                         // field rebase needs it too: against the old base the
                         // flush would restate every field the document changed
                         // as if this writer had.
+                        visiblePending.metadata = rebaseWriteMetadata(visiblePending.metadata, crdtData, doc);
                         visiblePending.baseValue = crdtData;
                         visiblePending.baseDocumentPresence = captureBaseDocumentPresence();
                         visiblePending.flushBaseUnknown = false;
