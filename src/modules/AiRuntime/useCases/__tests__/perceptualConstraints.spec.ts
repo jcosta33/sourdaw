@@ -5306,6 +5306,25 @@ describe('bounding measured members after unmeasured ones and reading restated p
     it.each<ReadingRow>([
         ["the drums mustn't get punchier and the drums mustn't get punchier", [], []],
         ["the drums mustn't get punchier, the drums mustn't get punchier, the drums mustn't get punchier", [], []],
+        ['keep the drums from getting harsher and the drums from getting harsher', [], []],
+        ['stop the vocal from getting harsher, the vocal from getting harsher', [], []],
+        ['prevent it from getting harsher or it from getting harsher', [], []],
+        ['keep the mix from getting harsher and the mix from getting harsher and the mix from getting harsher', [], []],
+        [
+            'keep the drums from getting harsher and the vocal from getting harsher',
+            [],
+            [unread('keep the drums from getting harsher and the vocal from getting harsher', unmeasured('harsher'))],
+        ],
+        [
+            'keep the drums from getting harsher and the drums from getting dimmer',
+            [],
+            [
+                unread(
+                    'keep the drums from getting harsher and the drums from getting dimmer',
+                    'No measurement the application takes shows that “harsher” and “dimmer” holds.'
+                ),
+            ],
+        ],
         [
             "the vocal mustn't get punchier and the drums mustn't get punchier",
             [],

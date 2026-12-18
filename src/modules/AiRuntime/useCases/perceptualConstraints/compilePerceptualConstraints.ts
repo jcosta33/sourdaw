@@ -574,9 +574,14 @@ function pushKeepChain(
     }
     const unmeasuredTerms = [...new Set(parts.flatMap((part) => (part.kind === 'move' ? part.part.unmeasured : [])))];
     const moveParts = parts.flatMap((part) => (part.kind === 'move' ? [part.part] : []));
-    // A kept quality beside one lone unmeasured move makes no list: that move records nothing, as alone.
-    const makesList =
-        moveParts.length >= 2 || unmeasuredTerms.length >= 2 || moveParts.some((move) => move.constraintIds.length > 0);
+    // One term restated on one object is one member, as the hold readers count it, so it makes no list. A kept
+    // quality beside one lone unmeasured move makes no list either: that move records nothing, as alone.
+    const distinctMembers = new Set(
+        moveParts.flatMap((move) =>
+            move.unmeasured.map((term) => `${(move.object ?? '').trim().toLowerCase()}\u0000${term}`)
+        )
+    );
+    const makesList = distinctMembers.size >= 2 || moveParts.some((move) => move.constraintIds.length > 0);
     if (makesList && unmeasuredTerms.length > 0 && reader.unsupported.length === before) {
         pushUnsupported(reader, clause, describeUnmeasuredTerms(unmeasuredTerms));
     }
