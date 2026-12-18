@@ -2225,6 +2225,28 @@ describe('readExplicitProtections', () => {
                 expect(read.unreadHeldClauses).toEqual([]);
             });
 
+            // A headless stay slot's lead runs from the start of the earliest piece reachable behind it (across `then`,
+            // `but`, `so` and `because` cuts and blank pieces, never a hard boundary) to its first member that reads
+            // something. An instruction verb or causative between an earlier named member and the slot leaves that member
+            // out of the subject list, so the lead's uncovered text refuses unless it is an ordinary instruction.
+            it.each([
+                'Bass and lower Keys stay locked',
+                'Bass and raise Keys stay locked',
+                'Bass, lower Keys stay locked',
+                'Bass and make Keys stay locked',
+                'Bass then make Keys stay locked',
+                'Bass but lower Keys stay locked',
+                'Bass, Guitar and raise Keys stay locked',
+                'Bass fader and raise Keys stay locked',
+                'Bass alone and raise Keys stay locked',
+                'keep Bass and lower Keys and Guitar stay locked',
+            ])('refuses "%s", whose lead names a member the stay slot left out', (prompt) => {
+                const read = readExplicitProtections(prompt, context);
+
+                expect(read.unreadHeldClauses).toEqual(['stay locked']);
+                expect(read.unresolved).toEqual([]);
+            });
+
             // A slot whose every member fell away (the one member read as an action) has no reading, so its held closer
             // would count as read by default; a member range that names an object refuses it instead.
             it.each([
@@ -2383,13 +2405,22 @@ describe('readExplicitProtections', () => {
 
             it.each([
                 ['keep Drums locked then Bass stays locked', [drums.id, bass.id]],
-                ['keep Drums alone then make Keys and Bass stay locked', [drums.id, keys.id, bass.id]],
                 ['lower Vocals 3 dB and Bass stays locked', [bass.id]],
             ])('keeps protecting "%s" beside the skipped-stretch rule', (prompt, protectedIds) => {
                 const read = readExplicitProtections(prompt, context);
 
                 expect(read.protectedTrackIds.toSorted()).toEqual(protectedIds.toSorted());
                 expect(read.unreadHeldClauses).toEqual([]);
+            });
+
+            // Fail-safe: the lead's `then make` is an instruction's own words, no exemption, so the request is refused
+            // though the causative's list is read whole. It protected Drums, Keys and Bass with nothing refused before.
+            it('refuses "keep Drums alone then make Keys and Bass stay locked" as a fail-safe', () => {
+                const read = readExplicitProtections('keep Drums alone then make Keys and Bass stay locked', context);
+
+                expect(read.unreadHeldClauses).toEqual(['stay locked']);
+                expect(read.protectedTrackIds.toSorted()).toEqual([drums.id, keys.id, bass.id].toSorted());
+                expect(read.unresolved).toEqual([]);
             });
 
             it.each([
@@ -2400,6 +2431,24 @@ describe('readExplicitProtections', () => {
 
                 expect(read.unreadHeldClauses).toEqual([clause]);
                 expect(read.protectedTrackIds).toEqual(protectedIds);
+                expect(read.unresolved).toEqual([]);
+            });
+
+            // The lead stretch reads past an earlier closed protection and an ordinary instruction, never past text an
+            // earlier slot did not read, and a slot with a reported skip keeps the skipped-stretch rule alone.
+            it.each([
+                // The Guitar after `lower` is read as a member beside Bass, as `lower the Guitar, Bass` reads it.
+                ['keep Drums locked and lower Guitar and Bass stays locked', [drums.id, bass.id, guitar.id], []],
+                ['lower Guitar but Bass stays locked', [bass.id], []],
+                ['keep Drums alone, Bass stays locked', [drums.id, bass.id], []],
+                ['keep Drums locked and Bass stays locked', [drums.id, bass.id], []],
+                ['lower Vocals, Bass stays locked', [bass.id, vocals.id], []],
+                ['raise Drums with Vocals staying locked', [], ['staying locked']],
+            ])('reads "%s" through the lead stretch', (prompt, protectedIds, clauses) => {
+                const read = readExplicitProtections(prompt, context);
+
+                expect(read.protectedTrackIds.toSorted()).toEqual(protectedIds.toSorted());
+                expect(read.unreadHeldClauses).toEqual(clauses);
                 expect(read.unresolved).toEqual([]);
             });
 

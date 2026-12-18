@@ -182,8 +182,6 @@ type SlotMemberState = {
     namedBefore: boolean;
     pendingControls: string[];
     lastOwner: { controls: string[] } | null;
-    /** Whether an earlier member of the slot read something. */
-    readAnyMember: boolean;
 };
 
 /** Whether every token belongs to one track owner and its controls, or to a control waiting for its owner. */
@@ -363,7 +361,6 @@ function statesNonTrackReference(reading: SlotReading, range: Range): boolean {
 /** What one member leaves for the held closers: the closer it shed, and whether its list leaves a named member unread. */
 function recordMemberClosers(input: {
     state: SlotMemberState;
-    slot: Slot;
     masked: string;
     range: MemberRange;
     references: readonly NamedRange[];
@@ -371,7 +368,7 @@ function recordMemberClosers(input: {
     readSomething: boolean;
     parked: boolean;
 }): void {
-    const { state, slot, masked, range, readSomething, parked } = input;
+    const { state, masked, range, readSomething, parked } = input;
     const { reading } = state;
     // A closer a member shed counts as read only when that member read something.
     reading.lastMemberRead = readSomething || statesNonTrackReference(reading, range);
@@ -385,13 +382,9 @@ function recordMemberClosers(input: {
         references: input.references,
         readNothing: !readSomething || parked,
     });
-    // A stay slot's list may start after a member it never read: the first member that reads something decides.
     // A member parked after `then` changes the signature but protects nothing.
     if (readSomething && !parked) {
         reading.readRanges.push({ start: range.start, end: range.end });
-        reading.namedMemberUnread ||=
-            !state.readAnyMember && heldCloserConsumption.startsMidList(masked, slot, range.start);
-        state.readAnyMember = true;
     }
 }
 
@@ -429,7 +422,6 @@ function readSlotMembers(input: {
         namedBefore: false,
         pendingControls: [],
         lastOwner: null,
-        readAnyMember: false,
     };
     for (const range of bounds) {
         if (range.resetsOwner) {
@@ -445,7 +437,6 @@ function readSlotMembers(input: {
         const parked = reading.unreadContinuations.length > parkedBefore;
         recordMemberClosers({
             state,
-            slot,
             masked,
             range,
             references,

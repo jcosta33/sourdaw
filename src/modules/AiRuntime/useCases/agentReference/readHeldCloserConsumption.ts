@@ -128,9 +128,6 @@ function leavesHeldCloserUnreadForLeadingControl(
     return leadsWithControl && namesObject(masked, range.start, range.end);
 }
 
-/** The marks that end a clause before a stay slot; a comma that goes on into a list joiner ("Keys, then") does not. */
-const CLAUSE_BOUNDARY = /[;:\n]|[.!?](?=\s|$)|,(?!\s*(?:and|or|then|plus|as\s+well\s+as|along\s+with)\b)/giu;
-const ENDS_IN_LIST_JOINER = /(?:\b(?:and|or|then|plus|as\s+well\s+as|along\s+with)|[,&])\s*$/iu;
 const FIRST_WORD = /^\s*(\p{L}+)/u;
 
 const LEAD_WORD = /\p{L}+/gu;
@@ -153,31 +150,18 @@ function isOrdinaryInstruction(lead: string): boolean {
     return !ROLE_FAMILY_NAME.test(lead) && !words.some((word) => THEN_WORD.test(word) || CAUSATIVE_VERB.test(word));
 }
 
-/**
- * Whether a stay slot's subject list starts mid-list: the slot reader starts it after a `then` joiner or a causative
- * verb, so a member named earlier in the clause ("Keys then Bass stay locked", "let the drums and the Keys stay
- * locked") is left out while the held closer counts as read. That is so when the text from the clause start up to the
- * first member that read something names a protection object and ends in a list joiner, unless it is an ordinary
- * instruction with a non-causative verb and no `then`, causative or role family word ("lower Vocals 3 dB and Bass
- * stays locked"), whose object is the instruction's own.
- */
-function startsMidList(
-    masked: string,
-    slot: { lead: unknown; start: number; skipped: Range | null },
-    memberStart: number
-): boolean {
-    // A slot that skipped a stretch is judged by what that stretch names (`skippedStretchUnread`), which exempts an
-    // object an earlier slot read ("keep Drums locked then Bass stays locked") where this reading cannot.
-    if (slot.lead !== null || slot.skipped !== null) {
-        return false;
-    }
-    const boundary = Array.from(masked.slice(0, slot.start).matchAll(CLAUSE_BOUNDARY)).at(-1);
-    const clauseStart = boundary === undefined ? 0 : boundary.index + boundary[0].length;
-    const lead = masked.slice(clauseStart, memberStart);
-    if (!ENDS_IN_LIST_JOINER.test(lead) || !namesObject(masked, clauseStart, memberStart)) {
-        return false;
-    }
-    return !isOrdinaryInstruction(lead);
+/** The marks that end a sentence: a lead never reaches back past one, and an ellipsis ends none. */
+const HARD_BOUNDARY = /[;:\n]|[!?](?=\s|$)|(?<!\.)\.(?=\s|$)/gu;
+/** The joiners and courtesy words an instruction may open with; unlike the action test's, it leaves a masked name be. */
+const LEADING_JOINERS = /^[\s,]*(?:(?:and|or|then|plus|but|so|because|please|ok|okay|also|now|just)\b[\s,]*)*/iu;
+
+/** Where the lead of a clause opening at `clauseStart` begins: right after the last hard boundary before it. */
+function readLeadStart(masked: string, clauseStart: number): number {
+    const boundaries = Array.from(masked.matchAll(HARD_BOUNDARY)).filter(
+        (match) => match.index + match[0].length <= clauseStart
+    );
+    const last = boundaries.at(-1);
+    return last === undefined ? 0 : last.index + last[0].length;
 }
 
 /**
@@ -211,6 +195,18 @@ function isCoveredBy(inner: Range, outer: readonly Range[]): boolean {
     return outer.some((range) => range.start <= inner.start && inner.end <= range.end);
 }
 
+/** The stretch's text with every character an earlier slot read blanked, so offsets keep their place. */
+function blankReadRanges(masked: string, stretch: Range, readByEarlierSlots: readonly Range[]): string {
+    // Split by UTF16 unit, as every offset here is one.
+    const characters = masked.slice(stretch.start, stretch.end).split('');
+    for (const range of readByEarlierSlots) {
+        for (let index = Math.max(range.start, stretch.start); index < Math.min(range.end, stretch.end); index += 1) {
+            characters[index - stretch.start] = ' ';
+        }
+    }
+    return characters.join('');
+}
+
 /**
  * Whether the stretch holds a content word: any word outside the closed list, a masked project name, a quotation
  * (its text is blanked in `masked`) or a number. What an earlier slot read is blanked first, so it holds none.
@@ -227,14 +223,7 @@ function holdsContent(
     if (hasUnreadQuotation) {
         return true;
     }
-    // Split by UTF16 unit, as every offset here is one.
-    const characters = masked.slice(stretch.start, stretch.end).split('');
-    for (const range of readByEarlierSlots) {
-        for (let index = Math.max(range.start, stretch.start); index < Math.min(range.end, stretch.end); index += 1) {
-            characters[index - stretch.start] = ' ';
-        }
-    }
-    return CONTENT_CHARACTER.test(characters.join('').replaceAll(NO_CONTENT, ' '));
+    return CONTENT_CHARACTER.test(blankReadRanges(masked, stretch, readByEarlierSlots).replaceAll(NO_CONTENT, ' '));
 }
 
 /**
@@ -253,6 +242,36 @@ function skippedStretchUnread(
         return false;
     }
     return holdsContent(masked, slot.skipped, quoted, readByEarlierSlots);
+}
+
+/**
+ * Whether the lead of a headless stay slot that reported no skip leaves a named member out of its subject list. The slot
+ * reader starts the list after an instruction verb, a causative or a `then`, so text there ("Bass and lower Keys stay
+ * locked") is no subject while the held closer counts as read. The lead runs from the start of the earliest piece
+ * reachable behind the slot (across `then`, `but`, `so` and `because` cuts and blank pieces, never a hard boundary) up
+ * to the slot's first member that read something. It refuses when it holds a content word outside what earlier slots
+ * read, unless what remains is an ordinary instruction whose own objects those words are ("lower Vocals 3 dB and Bass
+ * stays locked"). A slot that skipped a stretch is judged by `skippedStretchUnread`, with no such exemption.
+ */
+function leadStretchUnread(
+    input: {
+        slot: { lead: unknown; skipped: Range | null; clause: Range };
+        masked: string;
+        firstMemberStart: number | undefined;
+    },
+    quoted: readonly Range[],
+    readByEarlierSlots: readonly Range[]
+): boolean {
+    const { slot, masked, firstMemberStart } = input;
+    if (slot.lead !== null || slot.skipped !== null || firstMemberStart === undefined) {
+        return false;
+    }
+    const lead = { start: readLeadStart(masked, slot.clause.start), end: firstMemberStart };
+    if (!holdsContent(masked, lead, quoted, readByEarlierSlots)) {
+        return false;
+    }
+    const remainder = blankReadRanges(masked, lead, readByEarlierSlots).replace(LEADING_JOINERS, '');
+    return !isOrdinaryInstruction(remainder);
 }
 
 /**
@@ -278,7 +297,10 @@ function createSkippedStretchReader(prompt: string, scanned: string, masked: str
             },
             reading: { namedMemberUnread: boolean; readRanges: readonly Range[] }
         ): void {
-            reading.namedMemberUnread ||= skippedStretchUnread({ slot, masked }, quoted, readByEarlierSlots);
+            const firstMemberStart = reading.readRanges[0]?.start;
+            reading.namedMemberUnread ||=
+                skippedStretchUnread({ slot, masked }, quoted, readByEarlierSlots) ||
+                leadStretchUnread({ slot, masked, firstMemberStart }, quoted, readByEarlierSlots);
             // A carve-out member is exempted from protection, not protected, so it exempts nothing.
             if (slot.lead === 'carve-out' || !slot.strict || reading.readRanges.length === 0) {
                 return;
@@ -301,5 +323,4 @@ export const heldCloserConsumption = {
     leavesHeldCloserUnread,
     leavesHeldCloserUnreadForLeadingControl,
     skippedStretches: createSkippedStretchReader,
-    startsMidList,
 } as const;
