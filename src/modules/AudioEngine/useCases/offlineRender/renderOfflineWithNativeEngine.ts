@@ -128,6 +128,12 @@ export type NativeOfflineRenderInput = Readonly<{
     frameCount: number;
     durationSeconds: number;
     /**
+     * Render-time seconds after which no event starts: the musical end of the
+     * region, before the tail the render runs on. Before each strip's latency
+     * compensation, which the projections add.
+     */
+    regionEndSeconds: number;
+    /**
      * The project master level, already bounded by the caller to the fader
      * law's own range — `0` up to `FADER_MAX_GAIN`, not `0…1`. The master fader
      * reaches the same `+6 dB` of headroom every other fader does, so a render
@@ -225,6 +231,7 @@ export async function renderOfflineWithNativeEngine(
         sampleRate,
         frameCount,
         durationSeconds,
+        regionEndSeconds,
         masterGainValue,
         defaultTempo,
         changes,
@@ -333,7 +340,7 @@ export async function renderOfflineWithNativeEngine(
                 track,
                 hostedRuntime,
                 source,
-                durationSeconds: frameCount / sampleRate,
+                regionEndSeconds,
                 compensationDelaySeconds: compensationDelay,
             }),
         };
@@ -448,6 +455,7 @@ export async function renderOfflineWithNativeEngine(
                 regionStartBeat,
                 regionStartSec,
                 durationSeconds,
+                regionEndSeconds,
                 compensationDelay,
                 projectBeatToSeconds,
                 resolveTempoAtBeat: resolveClipTempo,

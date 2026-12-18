@@ -34,6 +34,7 @@ import { type NativeGraphWireCommand } from '../../../repositories/nativeGraph/s
 import { offlineDeviceParameterLawState } from '../../../repositories/offlineScheduler/offlineDeviceParameterLawState';
 import { offlineMidiEventProjectorState } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { offlinePpqEndpointProjectorState } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import { audioBufferCache } from '../../../stores/audioBufferCache';
 import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
 import { getCompensationDelay } from '../../latencyCompensation/compensation/getCompensationDelay';
 import { captureOfflineRenderInput } from '../captureOfflineRenderInput';
@@ -111,13 +112,22 @@ function createTrack(overrides?: Partial<Track>): Track {
     };
 }
 
-function capturingTransport(frames: number): {
+/** `acceptsSamples` lets a render upload the decoded material of its audio clips; the default refuses it. */
+function capturingTransport(
+    frames: number,
+    { acceptsSamples = false }: { acceptsSamples?: boolean } = {}
+): {
     transport: NativeGraphTransport;
     commands: NativeGraphWireCommand[];
 } {
     const commands: NativeGraphWireCommand[] = [];
     const transport: NativeGraphTransport = {
-        registerTimelineSample: () => Promise.reject(new Error('routing spec registers no sample')),
+        registerTimelineSample: () => {
+            if (acceptsSamples) {
+                return Promise.resolve({ frames });
+            }
+            return Promise.reject(new Error('routing spec registers no sample'));
+        },
         beginLevainBank: () => Promise.reject(new Error('routing spec stages no levain bank')),
         registerLevainSample: () => Promise.reject(new Error('routing spec stages no levain bank')),
         commitLevainBank: () => Promise.reject(new Error('routing spec stages no levain bank')),
@@ -165,6 +175,7 @@ describe('renderOfflineWithNativeEngine — routing', () => {
             sampleRate: 48_000,
             frameCount: frames,
             durationSeconds: frames / 48_000,
+            regionEndSeconds: frames / 48_000,
             masterGainValue: 1,
             defaultTempo: 120,
             changes: [],
@@ -210,6 +221,7 @@ describe('renderOfflineWithNativeEngine — routing', () => {
             sampleRate: 48_000,
             frameCount: frames,
             durationSeconds: frames / 48_000,
+            regionEndSeconds: frames / 48_000,
             masterGainValue: 1,
             defaultTempo: 120,
             changes: [],
@@ -274,6 +286,7 @@ describe('renderOfflineWithNativeEngine — routing', () => {
             sampleRate: 48_000,
             frameCount: frames,
             durationSeconds: frames / 48_000,
+            regionEndSeconds: frames / 48_000,
             masterGainValue: 1,
             defaultTempo: 120,
             changes: [],
@@ -350,6 +363,7 @@ describe('renderOfflineWithNativeEngine — device projection', () => {
             sampleRate: 48_000,
             frameCount: frames,
             durationSeconds: frames / 48_000,
+            regionEndSeconds: frames / 48_000,
             masterGainValue: 1,
             defaultTempo: 120,
             changes: [],
@@ -397,6 +411,7 @@ describe('renderOfflineWithNativeEngine — device projection', () => {
             sampleRate: 48_000,
             frameCount: frames,
             durationSeconds: frames / 48_000,
+            regionEndSeconds: frames / 48_000,
             masterGainValue: 1,
             defaultTempo: 120,
             changes: [],
@@ -472,6 +487,7 @@ describe('renderOfflineWithNativeEngine — device parameter automation (#3776)'
             sampleRate: 48_000,
             frameCount: frames,
             durationSeconds: frames / 48_000,
+            regionEndSeconds: frames / 48_000,
             masterGainValue: 1,
             defaultTempo: 120,
             changes: [],
@@ -639,6 +655,7 @@ describe('renderOfflineWithNativeEngine — device parameter automation (#3776)'
             sampleRate: 48_000,
             frameCount: frames,
             durationSeconds: frames / 48_000,
+            regionEndSeconds: frames / 48_000,
             masterGainValue: 1,
             defaultTempo: 120,
             changes: [],
@@ -789,6 +806,7 @@ function renderOneTrack(input: {
         sampleRate: 48_000,
         frameCount: input.frames,
         durationSeconds: input.frames / 48_000,
+        regionEndSeconds: input.frames / 48_000,
         masterGainValue: 1,
         defaultTempo: 120,
         changes: [],
@@ -1103,6 +1121,8 @@ describe('renderOfflineWithNativeEngine — a loaded hosted instrument plays the
         clips: Clip[];
         devices?: Device[];
         captured?: NativeOfflineRenderInput['captured'];
+        /** Seconds after which no event starts; defaults to the whole render. */
+        regionEndSeconds?: number;
     }) {
         const keys = createTrack({
             id: 'midi-1',
@@ -1116,6 +1136,7 @@ describe('renderOfflineWithNativeEngine — a loaded hosted instrument plays the
             sampleRate: 48_000,
             frameCount: FRAMES,
             durationSeconds: FRAMES / 48_000,
+            regionEndSeconds: input.regionEndSeconds ?? FRAMES / 48_000,
             masterGainValue: 1,
             defaultTempo: 120,
             changes: [],
@@ -1170,6 +1191,25 @@ describe('renderOfflineWithNativeEngine — a loaded hosted instrument plays the
         ]);
         const kinds = commands.map((command) => command.kind);
         expect(kinds.indexOf('schedule-midi')).toBeGreaterThan(kinds.indexOf('create-track-strip'));
+    });
+
+    it('sends no note that starts after the region end and releases a held one at it', async () => {
+        const { transport, commands } = capturingTransport(FRAMES);
+
+        // 120 BPM: the notes sound 0-0.5 s and 1-1.5 s; the region ends at 1.25 s, inside the second note.
+        await renderKeys({
+            transport,
+            clips: [midiClip({ id: 'clip-a', startBeat: 0, endBeat: 4 })],
+            regionEndSeconds: 1.25,
+        });
+
+        const scheduled = commands.find((command) => command.kind === 'schedule-midi');
+        expect(scheduled?.kind === 'schedule-midi' ? scheduled.notes : null).toEqual([
+            noteEvent(0, 60, 100, true),
+            noteEvent(0.5, 60, 0, false),
+            noteEvent(1, 64, 64, true),
+            noteEvent(1.25, 64, 0, false),
+        ]);
     });
 
     it('prints the notes of the comp the render captured, not the live comp edited since', async () => {
@@ -1319,6 +1359,7 @@ describe('renderOfflineWithNativeEngine — a loaded hosted instrument plays the
             sampleRate: 48_000,
             frameCount: FRAMES,
             durationSeconds: FRAMES / 48_000,
+            regionEndSeconds: FRAMES / 48_000,
             masterGainValue: 1,
             defaultTempo: 120,
             changes: [{ id: 'tempo-change-1', beat: 2, tempo: 60, curve: 'instant' }],
@@ -1534,5 +1575,86 @@ describe('renderOfflineWithNativeEngine — Cancel during the native render (#45
         }
 
         expect(new Set(renderIds).size).toBe(2);
+    });
+});
+
+describe('renderOfflineWithNativeEngine — audio clips end at the region end', () => {
+    const BUFFER_ID = 'region-end-buffer';
+    const FRAMES = 48_000 * 8;
+
+    beforeEach(() => {
+        vi.stubGlobal('AudioBuffer', StubAudioBuffer);
+        audioBufferCache.set(
+            BUFFER_ID,
+            new StubAudioBuffer({
+                length: 48_000 * 10,
+                numberOfChannels: 2,
+                sampleRate: 48_000,
+            }) as unknown as AudioBuffer
+        );
+    });
+
+    afterEach(() => {
+        audioBufferCache.remove(BUFFER_ID);
+        vi.unstubAllGlobals();
+    });
+
+    /** The [start, length] of every clip sent for one audio clip over beats 2-4 (1 s to 2 s at 120 BPM), rendered over 8 s. */
+    async function scheduledClips(regionEndSeconds: number) {
+        const { transport, commands } = capturingTransport(FRAMES, { acceptsSamples: true });
+        const audio = createTrack({
+            id: 'audio-1',
+            name: 'Vocals',
+            clips: [
+                {
+                    id: 'clip-audio',
+                    trackId: 'audio-1',
+                    name: 'clip-audio',
+                    type: 'audio',
+                    audioBufferId: BUFFER_ID,
+                    startBeat: 2,
+                    endBeat: 4,
+                    fadeInBeats: 0,
+                    fadeOutBeats: 0,
+                    gain: 1,
+                    color: '#00ff00',
+                    locked: false,
+                    muted: false,
+                },
+            ],
+        });
+        const result = await renderOfflineWithNativeEngine({
+            transport,
+            sampleRate: 48_000,
+            frameCount: FRAMES,
+            durationSeconds: FRAMES / 48_000,
+            regionEndSeconds,
+            masterGainValue: 1,
+            defaultTempo: 120,
+            changes: [],
+            projectPpqEndpoints: halfSecondPerBeat,
+            resolveTempoAtBeat: ({ defaultTempo }) => defaultTempo,
+            renderableTracks: [audio],
+            scheduledTracks: [audio],
+            contributingTrackIds: new Set(['audio-1']),
+            soloGatedByTrackId: new Map(),
+            vcaMultiplierByTrackId: new Map(),
+        });
+        expect(result.outcome === 'declined' ? result.reason : result.outcome).toBe('rendered');
+        return commands.flatMap((command) =>
+            command.kind === 'schedule-clip' ? [[command.playback.startTime, command.playback.durationSeconds]] : []
+        );
+    }
+
+    it('plays a clip that ends inside the region whole', async () => {
+        expect(await scheduledClips(4)).toEqual([[1, 1]]);
+    });
+
+    it('stops a clip that straddles the region end at the region end', async () => {
+        expect(await scheduledClips(1.5)).toEqual([[1, 0.5]]);
+    });
+
+    it('sends no clip that starts at or after the region end', async () => {
+        expect(await scheduledClips(1)).toEqual([]);
     });
 });

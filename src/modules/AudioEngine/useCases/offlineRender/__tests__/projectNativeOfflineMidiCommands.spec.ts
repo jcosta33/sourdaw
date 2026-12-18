@@ -114,7 +114,7 @@ describe('projectNativeOfflineMidiCommands — a hosted instrument’s stored co
         const [command] = projectNativeOfflineMidiCommands({
             track: keys,
             hostedRuntime,
-            durationSeconds: 4,
+            regionEndSeconds: 4,
             compensationDelaySeconds: COMPENSATION_SECONDS,
             source: {
                 notesByClipId: { 'clip-a': [{ id: 'n1', pitch: 60, startBeat: 1, duration: 1, velocity: 100 }] },
@@ -187,7 +187,7 @@ describe('projectNativeOfflineMidiCommands — a hosted instrument’s stored co
         const [command] = projectNativeOfflineMidiCommands({
             track: keys,
             hostedRuntime,
-            durationSeconds: 4,
+            regionEndSeconds: 4,
             compensationDelaySeconds: 0,
             source: {
                 notesByClipId: {},
@@ -224,6 +224,67 @@ describe('projectNativeOfflineMidiCommands — a hosted instrument’s stored co
         expect(command?.notes).toEqual([
             { time: 0.5, channel: 0, message: { kind: 'control-change', controller: 64, value: 127 } },
             { time: 1.5, channel: 0, message: { kind: 'control-change', controller: 64, value: 0 } },
+        ]);
+    });
+});
+
+describe('projectNativeOfflineMidiCommands — the region end', () => {
+    // 120 BPM: a beat is 0.5 s. The notes sound 0.5-1 s and 1.5-2 s; the pedal goes down at 1.5 s.
+    const source = {
+        notesByClipId: {
+            'clip-a': [
+                { id: 'n1', pitch: 60, startBeat: 1, duration: 1, velocity: 100 },
+                { id: 'n2', pitch: 64, startBeat: 3, duration: 1, velocity: 100 },
+            ],
+        },
+        takeLanes: null,
+        tempoTimeline: liveTempoTimeline,
+        probabilitySeed: 1,
+        defaultTempo: 120,
+        sampleRate: SAMPLE_RATE,
+        changes: [],
+        projectPpqEndpoints,
+        projectMidiEvents,
+        selectProbability: shouldPlayMidiEvent,
+        projectChordPitch: null,
+        resolveArticulationId: null,
+        hostedChannelMessages: {
+            ccByClipId: { 'clip-a': [{ id: 'down', controller: 64, value: 127, beat: 3, channel: 0 }] },
+            pitchBendByClipId: {},
+            projectClipControllers: projectClipControllerEvents,
+            projectChannelBend,
+        },
+    };
+
+    function project(regionEndSeconds: number, compensationDelaySeconds = 0) {
+        const [command] = projectNativeOfflineMidiCommands({
+            track: keys,
+            hostedRuntime,
+            regionEndSeconds,
+            compensationDelaySeconds,
+            source,
+        });
+        return command?.notes;
+    }
+
+    it('sends no note or controller that starts after the region end', () => {
+        expect(project(1.25)).toEqual([
+            { time: 0.5, note: 60, velocity: 100, channel: 0, isNoteOn: true },
+            { time: 1, note: 60, velocity: 0, channel: 0, isNoteOn: false },
+        ]);
+    });
+
+    it('releases a note held across the region end at the region end', () => {
+        expect(project(0.75)).toEqual([
+            { time: 0.5, note: 60, velocity: 100, channel: 0, isNoteOn: true },
+            { time: 0.75, note: 60, velocity: 0, channel: 0, isNoteOn: false },
+        ]);
+    });
+
+    it('moves the clamped release with the strip’s compensation, like every other event', () => {
+        expect(project(0.75, COMPENSATION_SECONDS)).toEqual([
+            { time: 0.5 + COMPENSATION_SECONDS, note: 60, velocity: 100, channel: 0, isNoteOn: true },
+            { time: 0.75 + COMPENSATION_SECONDS, note: 60, velocity: 0, channel: 0, isNoteOn: false },
         ]);
     });
 });

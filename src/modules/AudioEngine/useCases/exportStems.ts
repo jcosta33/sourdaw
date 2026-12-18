@@ -192,6 +192,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
             defaultTempo,
             changes,
             durationSeconds,
+            regionEndSeconds,
             projectMidiEvents,
             selectMidiEventProbability,
             projectPpqEndpoints,
@@ -421,6 +422,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                         trackPanNode: groupedStrip.panNode,
                         destination: offlineCtx.destination,
                         durationSeconds: stemDurationSeconds,
+                        regionEndSeconds,
                         defaultTempo,
                         changes,
                         projections: {
@@ -463,6 +465,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                         trackPanNode: keyStrip.panNode,
                         destination: offlineCtx.destination,
                         durationSeconds: stemDurationSeconds,
+                        regionEndSeconds,
                         defaultTempo,
                         changes,
                         projections: {

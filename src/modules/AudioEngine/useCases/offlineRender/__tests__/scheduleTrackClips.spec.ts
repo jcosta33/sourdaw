@@ -406,6 +406,8 @@ type RunScheduleInput = {
     productionProjection?: boolean;
     /** The track's MIDI FX chain. */
     midiFx?: Track['midiFx'];
+    /** Render seconds after which no event starts; the render itself runs 60 s. Defaults to the render's end. */
+    regionEndSeconds?: number;
 };
 
 async function runSchedule({
@@ -433,6 +435,7 @@ async function runSchedule({
     abortSignal,
     productionProjection = false,
     midiFx,
+    regionEndSeconds = 60,
 }: RunScheduleInput = {}): Promise<PendingWorkletEvent[]> {
     const offlineCtx = makeOfflineCtx();
     const track = makeMidiTrack();
@@ -540,6 +543,7 @@ async function runSchedule({
         trackPanNode: panNode,
         destination,
         durationSeconds: 60,
+        regionEndSeconds,
         defaultTempo: 120,
         changes: [],
         projections,
@@ -564,6 +568,94 @@ function getModulatedParamRange() {
 function quantiseIdentity({ value }: { value: number }): number {
     return value;
 }
+
+describe('scheduleTrackClips — no event starts after the region end', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.getDrumKitDefByIndex.mockReturnValue(null);
+        mocks.getSynthParamsFromDevices.mockReturnValue(null);
+        mocks.resolveDrumKit.mockReturnValue(null);
+    });
+
+    afterEach(() => {
+        mocks.getCompensationDelay.mockReturnValue(0);
+    });
+
+    // At 120 BPM a beat is 0.5 s, so the fixture note (beat 1, one beat long) sounds from 0.5 s to 1 s.
+    // Every case renders 60 s, standing in for a region plus a long tail.
+    function noteEvents(events: readonly PendingWorkletEvent[]) {
+        return events.filter(isPendingNoteWorkletEvent).map(({ type, time, pitch }) => ({ type, time, pitch }));
+    }
+
+    it('drops a note that starts after the region end', async () => {
+        const events = await runSchedule({ regionEndSeconds: 0.4 });
+
+        expect(noteEvents(events)).toEqual([]);
+    });
+
+    it('drops a note that starts exactly at the region end', async () => {
+        const events = await runSchedule({ regionEndSeconds: 0.5 });
+
+        expect(noteEvents(events)).toEqual([]);
+    });
+
+    it('releases a note held across the region end at the region end', async () => {
+        const events = await runSchedule({ regionEndSeconds: 0.75 });
+
+        expect(noteEvents(events)).toEqual([
+            { type: 'on', time: 0.5, pitch: 60 },
+            { type: 'off', time: 0.75, pitch: 60 },
+        ]);
+    });
+
+    it('keeps the whole note when it ends inside the region', async () => {
+        const events = await runSchedule({ regionEndSeconds: 2 });
+
+        expect(noteEvents(events)).toEqual([
+            { type: 'on', time: 0.5, pitch: 60 },
+            { type: 'off', time: 1, pitch: 60 },
+        ]);
+    });
+
+    it('moves the region end with a strip delayed by latency compensation', async () => {
+        // The strip sounds 0.25 s late, so the note starts at 0.75 s and the region ends there too: the note
+        // started inside the region before the delay and keeps sounding.
+        mocks.getCompensationDelay.mockReturnValue(0.25);
+
+        const events = await runSchedule({ regionEndSeconds: 0.6 });
+
+        expect(noteEvents(events)).toEqual([
+            { type: 'on', time: 0.75, pitch: 60 },
+            { type: 'off', time: 0.85, pitch: 60 },
+        ]);
+    });
+
+    it('bounds the notes a Yeast chain generates by the region end as well', async () => {
+        mocks.projection.yeastGenerated = [
+            {
+                timeSamples: 72_000,
+                timePpq: 3,
+                trackId: 'offline-yeast:track-inst:0',
+                noteInstanceId: 'arp-late',
+                kind: { type: 'noteOn', channel: 0, note: 72, velocity: 100 },
+            },
+            {
+                timeSamples: 84_000,
+                timePpq: 3.5,
+                trackId: 'offline-yeast:track-inst:0',
+                noteInstanceId: 'arp-late',
+                kind: { type: 'noteOff', channel: 0, note: 72 },
+            },
+        ];
+        try {
+            const events = await runSchedule({ withYeast: true, regionEndSeconds: 0.75 });
+
+            expect(noteEvents(events).filter((event) => event.pitch === 72)).toEqual([]);
+        } finally {
+            mocks.projection.yeastGenerated = [];
+        }
+    });
+});
 
 describe('scheduleTrackClips — legacy instrument parity', () => {
     beforeEach(() => {
@@ -680,6 +772,7 @@ describe('scheduleTrackClips — legacy instrument parity', () => {
                 trackPanNode: {} as StereoPannerNode,
                 destination: {} as AudioNode,
                 durationSeconds: 10,
+                regionEndSeconds: 10,
                 defaultTempo: 120,
                 changes,
                 regionStartBeat: 4,
@@ -1161,6 +1254,7 @@ describe('scheduleTrackClips — MIDI plugin-delay compensation', () => {
             trackPanNode: {} as StereoPannerNode,
             destination: {} as AudioNode,
             durationSeconds: 60,
+            regionEndSeconds: 60,
             defaultTempo: 120,
             changes: [],
             projections: {
@@ -1215,6 +1309,7 @@ describe('scheduleTrackClips — MIDI plugin-delay compensation', () => {
             trackPanNode: {} as StereoPannerNode,
             destination: {} as AudioNode,
             durationSeconds: 60,
+            regionEndSeconds: 60,
             defaultTempo: 120,
             changes: [],
             projections: {
@@ -1259,6 +1354,7 @@ describe('scheduleTrackClips — MIDI plugin-delay compensation', () => {
             trackPanNode: {} as StereoPannerNode,
             destination: {} as AudioNode,
             durationSeconds: 60,
+            regionEndSeconds: 60,
             defaultTempo: 120,
             changes: [],
             projections: {
@@ -1343,6 +1439,7 @@ describe('scheduleTrackClips — MIDI plugin-delay compensation', () => {
             trackPanNode: {} as StereoPannerNode,
             destination: {} as AudioNode,
             durationSeconds: 60,
+            regionEndSeconds: 60,
             defaultTempo: 120,
             changes: [],
             projections: {
@@ -1401,6 +1498,7 @@ describe('scheduleTrackClips — MIDI plugin-delay compensation', () => {
             trackPanNode: {} as StereoPannerNode,
             destination: {} as AudioNode,
             durationSeconds: 60,
+            regionEndSeconds: 60,
             defaultTempo: 120,
             changes: [],
             projections: {
@@ -1433,6 +1531,7 @@ describe('scheduleTrackClips — MIDI plugin-delay compensation', () => {
             trackPanNode: {} as StereoPannerNode,
             destination: {} as AudioNode,
             durationSeconds: 60,
+            regionEndSeconds: 60,
             defaultTempo: 120,
             changes: [],
             projections: {
@@ -1518,6 +1617,7 @@ describe('scheduleTrackClips — MIDI plugin-delay compensation', () => {
             trackPanNode: {} as StereoPannerNode,
             destination: {} as AudioNode,
             durationSeconds: 60,
+            regionEndSeconds: 60,
             defaultTempo: 120,
             changes: [],
             projections: {
@@ -1637,6 +1737,7 @@ describe('scheduleTrackClips — MIDI plugin-delay compensation', () => {
             trackPanNode: {} as StereoPannerNode,
             destination: {} as AudioNode,
             durationSeconds: 60,
+            regionEndSeconds: 60,
             defaultTempo: 120,
             changes: [],
             projections: {
@@ -1853,6 +1954,7 @@ describe('scheduleTrackClips — offline automation reads the same laws live doe
                 trackPanNode: { pan: param } as StereoPannerNode,
                 destination: {} as AudioNode,
                 durationSeconds: tickSeconds * 1.5,
+                regionEndSeconds: tickSeconds * 1.5,
                 defaultTempo: 120,
                 changes,
                 regionStartBeat: 4,
@@ -2136,6 +2238,7 @@ describe('scheduleTrackClips — a frame-addressed ceiling lane (#4437)', () => 
             trackPanNode: {} as StereoPannerNode,
             destination: {} as AudioNode,
             durationSeconds: 60,
+            regionEndSeconds: 60,
             defaultTempo: 120,
             changes: [],
             projections: {
@@ -2331,6 +2434,7 @@ describe('scheduleTrackClips — per-note MPE for offline worklet instruments', 
             trackPanNode: {} as StereoPannerNode,
             destination: {} as AudioNode,
             durationSeconds: 60,
+            regionEndSeconds: 60,
             defaultTempo: 120,
             changes: changes ?? [],
             projections: {
@@ -3395,11 +3499,14 @@ describe('scheduleTrackClips — stored controllers for offline worklet instrume
             regionStartBeat?: number;
             /** Reshapes the fixture (clips, notes, lanes) before it is scheduled. */
             shape?: (fixtures: { track: Track; midi: NonNullable<MidiStoreState> }) => void;
+            /** Render seconds after which no controller is placed; defaults to the render's end. */
+            regionEndSeconds?: number;
         } = {}
     ): Promise<Schedule> {
         const {
             controlChanges = [storedController('down', 64, 127, 1), storedController('up', 64, 0, 2)],
             regionStartBeat = 0,
+            regionEndSeconds = 60,
             shape,
         } = options;
         const arrivals: string[] = [];
@@ -3445,6 +3552,7 @@ describe('scheduleTrackClips — stored controllers for offline worklet instrume
             trackPanNode: {} as StereoPannerNode,
             destination: {} as AudioNode,
             durationSeconds: 60,
+            regionEndSeconds,
             defaultTempo: 120,
             changes: [],
             projections: {
@@ -3466,6 +3574,17 @@ describe('scheduleTrackClips — stored controllers for offline worklet instrume
         schedulePendingSuspends(offlineCtx, events, 60);
         return { arrivals, events };
     }
+
+    it('drops a stored controller at or after the region end, however much tail the render carries', async () => {
+        // The pedal goes down at 0.5 s and lifts at 1 s; the region ends at 0.75 s inside a 60 s render.
+        const { events } = await scheduleWithPedalLane({ regionEndSeconds: 0.75 });
+
+        expect(
+            events
+                .filter(isPendingControlWorkletEvent)
+                .map(({ time, controller, value }) => ({ time, controller, value }))
+        ).toEqual([{ time: 0.5, controller: 64, value: 127 }]);
+    });
 
     it('queues each pedal move as a control event at the frame a note on that beat gets', async () => {
         const { events } = await scheduleWithPedalLane();
@@ -3730,6 +3849,7 @@ describe('scheduleTrackClips — stored controllers for offline worklet instrume
             trackPanNode: {} as StereoPannerNode,
             destination: {} as AudioNode,
             durationSeconds: 60,
+            regionEndSeconds: 60,
             defaultTempo: 120,
             changes: [],
             projections: {
@@ -3824,6 +3944,7 @@ describe('scheduleTrackClips — the anchored loop window through the real proje
             trackPanNode: {} as StereoPannerNode,
             destination: {} as AudioNode,
             durationSeconds: 60,
+            regionEndSeconds: 60,
             defaultTempo: 120,
             changes: [],
             projections: {
@@ -3990,6 +4111,7 @@ describe.each([
                 trackPanNode: {} as StereoPannerNode,
                 destination: {} as AudioNode,
                 durationSeconds: 60,
+                regionEndSeconds: 60,
                 defaultTempo: 120,
                 changes: [],
                 projections: {
@@ -4166,6 +4288,7 @@ describe('scheduleTrackClips — the receiving instrument', () => {
             trackPanNode: {} as StereoPannerNode,
             destination: {} as AudioNode,
             durationSeconds: 60,
+            regionEndSeconds: 60,
             defaultTempo: 120,
             changes: [],
             projections: {

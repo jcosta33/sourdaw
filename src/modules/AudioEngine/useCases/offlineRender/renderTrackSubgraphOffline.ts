@@ -22,6 +22,7 @@ import { createOfflineTrackStrip } from './createOfflineTrackStrip';
 import { createScheduleTally } from './createScheduleTally';
 import { cropHistoryFromRenderedBuffer } from './cropHistoryFromRenderedBuffer';
 import { destroyOfflineDeviceStrategies } from './destroyOfflineDeviceStrategies';
+import { EMPTY_MIDI_STATE } from './emptyOfflineMidiState';
 import { resolveTrackAdjustmentComposition } from './offlineAdjustmentLayers';
 import { planSubgraphPrintedLatency } from './planSubgraphPrintedLatency';
 import { prepareOfflineContext } from './prepareOfflineContext';
@@ -38,14 +39,6 @@ import { scheduleTrackClips } from './scheduleTrackClips';
 import { type OfflineScheduleTally, type OfflineTrackStrip, type PendingWorkletEvent } from './types';
 import { wireAdjustmentBusChain } from './wireAdjustmentBusChain';
 import { yieldToMain } from './yieldToMain';
-
-/** Stand-in note tables for a render started before the MIDI store is hydrated. */
-const EMPTY_MIDI_STATE = {
-    probabilitySeed: 0,
-    notesByClipId: {},
-    ccByClipId: {},
-    pitchBendByClipId: {},
-} as const;
 
 type CapturedAdjustmentLayers = Pick<NonNullable<ReturnType<typeof captureOfflineSubgraphInput>>, 'adjustmentLayers'>;
 
@@ -179,6 +172,7 @@ export async function renderTrackSubgraphOffline({
         defaultTempo,
         changes,
         durationSeconds: baseDurationSeconds,
+        regionEndSeconds,
         startBeat: renderStartBeat,
         ...projections
     } = renderContext;
@@ -514,6 +508,9 @@ export async function renderTrackSubgraphOffline({
                 trackPanNode: strip.panNode,
                 destination: offlineCtx.destination,
                 durationSeconds,
+                // The printed-latency shift only lengthens the render: every strip's own delay is
+                // added by the scheduler, so the region end stays where the musical region ends.
+                regionEndSeconds,
                 defaultTempo,
                 changes,
                 projections: {

@@ -29,22 +29,30 @@ export function projectNativeOfflineMidiCommands(input: {
     track: Track;
     hostedRuntime: NativeOfflineHostedRuntime;
     source: NativeOfflineMidiSource;
-    durationSeconds: number;
+    /**
+     * Render-time seconds after which no note or controller starts, before
+     * `compensationDelaySeconds`. A note held across it is released at it, so
+     * the instrument's release stage rings into the tail.
+     */
+    regionEndSeconds: number;
     compensationDelaySeconds: number;
 }): readonly AudioGraphScheduleMidiCommand[] {
-    const { track, hostedRuntime, source, durationSeconds, compensationDelaySeconds } = input;
+    const { track, hostedRuntime, source, regionEndSeconds, compensationDelaySeconds } = input;
     const programme = projectLiveMidiProgramme({
         ...source,
         stripTracks: [track],
         attachedInstanceIds: hostedRuntime.loadedInstanceIds,
         bakedStripIds: new Set(),
         carriedStripIds: new Set([track.id]),
-        span: { startSeconds: 0, endSeconds: durationSeconds },
+        span: { startSeconds: 0, endSeconds: regionEndSeconds },
     });
     return programme.targets.map(({ target, events }): AudioGraphScheduleMidiCommand => ({
         kind: 'schedule-midi',
         target,
         probabilitySeed: source.probabilitySeed,
-        notes: events.map((event) => ({ ...event, time: event.time + compensationDelaySeconds })),
+        notes: events.map((event) => ({
+            ...event,
+            time: Math.min(event.time, regionEndSeconds) + compensationDelaySeconds,
+        })),
     }));
 }

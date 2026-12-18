@@ -44,6 +44,14 @@ export type ProjectOfflineAudioClipPlaybacksInput = Readonly<{
     /** `projectBeatToSeconds(regionStartBeat)`, resolved once by the caller. */
     regionStartSec: number;
     durationSeconds: number;
+    /**
+     * Render-time seconds after which no segment starts and a straddling one
+     * stops, before `compensationDelay` moves the strip's material (which this
+     * projection adds, as it does to every time it places). Cut with no added
+     * fade, as the live loop seam cuts. Absent, nothing bounds the clips but
+     * `durationSeconds`: a live session has no region.
+     */
+    regionEndSeconds?: number;
     compensationDelay: number;
     projectBeatToSeconds: (beat: number) => number;
     /**
@@ -126,11 +134,16 @@ export function projectOfflineAudioClipPlaybacks(
         regionStartBeat,
         regionStartSec,
         durationSeconds,
+        regionEndSeconds,
         compensationDelay,
         projectBeatToSeconds,
         resolveTempoAtBeat,
         readGainEnvelopeSeries,
     } = input;
+    const delayedRegionEndSeconds =
+        regionEndSeconds === undefined ? Number.POSITIVE_INFINITY : regionEndSeconds + compensationDelay;
+    // Segments start inside the render and, when a region bounds it, inside the region.
+    const startBoundSeconds = Math.min(durationSeconds, delayedRegionEndSeconds);
 
     const clipVisualLength = clip.endBeat - clip.startBeat;
     if (clipVisualLength <= 0) {
@@ -222,7 +235,7 @@ export function projectOfflineAudioClipPlaybacks(
             const segmentSourceStartSec = segment.sourceStartSeconds;
             const segmentPreRollSec = Math.max(0, -segmentSourceStartSec) / safeStretchRatio;
             const segmentStartTime = rawSegmentStartSec - regionStartSec + segmentPreRollSec;
-            if (segmentStartTime >= durationSeconds) {
+            if (segmentStartTime >= startBoundSeconds) {
                 if (segmentIndex === 0) {
                     return playbacks;
                 }
@@ -251,7 +264,11 @@ export function projectOfflineAudioClipPlaybacks(
             }
 
             const startSec = Math.max(0, segmentStartTime);
-            const playDuration = Math.max(0, availableSec - trimBeforeSec);
+            // A segment straddling the region end stops there.
+            const playDuration = Math.max(
+                0,
+                Math.min(availableSec - trimBeforeSec, delayedRegionEndSeconds - startSec)
+            );
 
             if (playDuration <= 0) {
                 continue;
