@@ -77,6 +77,8 @@ export function readCheckoutDiff(
         if (git(root, ['status', '--porcelain', '--untracked-files=no']) !== '') {
             throw new Error('Selection checkout has dirty tracked inputs');
         }
+        // Kept as a fail-closed integrity check: an integration checkout with untracked product, test or
+        // config inputs is refused for every `readCheckoutDiff` caller, whatever consumes the diff.
         if (git(root, ['status', '--porcelain', '--untracked-files=all', '--', ...SELECTION_INPUTS]) !== '') {
             throw new Error('Selection checkout has uncommitted inventory or graph inputs');
         }

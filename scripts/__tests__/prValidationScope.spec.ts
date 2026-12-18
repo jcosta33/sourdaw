@@ -120,9 +120,7 @@ const SHARED_SCRIPTS = [
     'offlineAudioWorkletTrace',
 ];
 const TOOLING_REASON = 'known review tooling; security/static checks without end-to-end execution';
-const REPOSITORY_TOOLING_REASON = 'repository tooling; broad validation';
 const PRODUCT_REASON = 'product, shared, deleted, renamed, or unclassified path; broad validation';
-const UNIT_SPEC_REASON = 'unit test source; broad validation';
 const RELATIVE_IMPORT = /(?:\bfrom|\bimport|\bvi\.mock)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g;
 
 function resolveRelativeImport(importer: string, specifier: string): string {
@@ -615,7 +613,7 @@ describe('required validation plan classification', () => {
         '.gitleaksignore',
         '.gitleaks.toml',
     ])('keeps repository tooling %s on broad validation with its reason', (path) => {
-        broadWithReason(path, REPOSITORY_TOOLING_REASON);
+        broadWithReason(path, PRODUCT_REASON);
     });
 
     it('keeps both sides of the dependency-cruiser CJS config move on broad validation', () => {
@@ -676,7 +674,7 @@ describe('required validation plan classification', () => {
         'src/app/KIMI.md',
         'tests/e2e/AGENTS.md',
     ])('keeps per-vendor agent guidance %s on broad validation with its reason', (path) => {
-        broadWithReason(path, REPOSITORY_TOOLING_REASON);
+        broadWithReason(path, PRODUCT_REASON);
     });
 
     it.each([
@@ -733,7 +731,7 @@ describe('required validation plan classification', () => {
         'tsconfig.eslint.json',
         'tsconfig.eslint-config.json',
     ])('keeps repository tooling %s on broad validation with its reason', (path) => {
-        broadWithReason(path, REPOSITORY_TOOLING_REASON);
+        broadWithReason(path, PRODUCT_REASON);
     });
 
     it.each([
@@ -770,7 +768,7 @@ describe('required validation plan classification', () => {
         'src/modules/Tuner/presentations/views/__tests__/TunerPanel.integration.spec.tsx',
         'src/modules/Tuner/useCases/detectPitch.test.ts',
     ])('keeps a lone unit spec %s on broad validation with its reason', (path) => {
-        broadWithReason(path, UNIT_SPEC_REASON);
+        broadWithReason(path, PRODUCT_REASON);
         expect(selectValidationPlan([path]).codeql).toBe(true);
     });
 

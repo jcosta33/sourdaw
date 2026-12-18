@@ -6,9 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { planPrLint } from './prLintPlan.ts';
 import { parseChangedPaths, readCheckoutDiff } from './prValidationScopeCheckout.ts';
-import { isRepositoryTooling } from './repositoryToolingPaths.ts';
 import { REVIEW_TOOLING } from './reviewToolingScope.ts';
-import { isVitestCollected } from './vitestCollectionPatterns.ts';
 
 export { parseChangedPaths } from './prValidationScopeCheckout.ts';
 
@@ -42,15 +40,6 @@ function isDocumentation(path: string): boolean {
     const docs = path.startsWith('docs/');
     const markdownDoc = path.endsWith('.md') && (docs || path.startsWith('.agents/') || !path.includes('/'));
     return markdownDoc || (docs && path.endsWith('.png'));
-}
-
-/**
- * Vitest specs under src/ never reach the browser: the production dependency graph excludes them and
- * Playwright ignores them. Non-spec files under `__tests__/` are not matched, because a browser
- * harness page may load them.
- */
-function isProductUnitSpec(path: string): boolean {
-    return path.startsWith('src/') && isVitestCollected(path);
 }
 
 function needsCodeql(path: string): boolean {
@@ -187,12 +176,6 @@ function pathSelection(path: string, packageScriptOnly: boolean): PathSelection 
     const reason = toolingReason(path, packageScriptOnly);
     if (reason !== null) {
         return { profile: 'tooling', reason };
-    }
-    if (isRepositoryTooling(path)) {
-        return { profile: 'broad', reason: 'repository tooling; broad validation' };
-    }
-    if (isProductUnitSpec(path)) {
-        return { profile: 'broad', reason: 'unit test source; broad validation' };
     }
     return { profile: 'broad', reason: 'product, shared, deleted, renamed, or unclassified path; broad validation' };
 }

@@ -2,7 +2,7 @@ import { isAbsolute, resolve } from 'node:path';
 
 import ts from 'typescript';
 
-export type SourceNode = {
+type SourceNode = {
     source: string;
     dependencies: { resolved: string; module?: string; couldNotResolve?: boolean }[];
 };
