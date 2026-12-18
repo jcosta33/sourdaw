@@ -1,14 +1,12 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
 import { refinementCourtesy } from '../refinementCourtesy';
 
-import { getNamedReferenceSpans } from './getNamedReferenceSpans';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { normalizePromptText } from './normalizePromptText';
 import { PERCENT_FIGURE_SOURCE } from './percentFigureSource';
 import { type PromptClause } from './promptScope';
 import { readPercentListMember } from './readPercentListMember';
-
-const PERCENT_FIGURE = new RegExp(PERCENT_FIGURE_SOURCE, 'gu');
+import { readWholeNamedTrackId } from './readWholeNamedTrackId';
 
 function isStrictCourtesy(clause: PromptClause): boolean {
     return (
@@ -17,17 +15,33 @@ function isStrictCourtesy(clause: PromptClause): boolean {
     );
 }
 
-/** The one track the first clause levels at exactly one percent figure, and that figure, or null. */
+const FIGURE = PERCENT_FIGURE_SOURCE;
+const REFERENCE = `${PROJECT_REFERENCE_MASK_GLYPH}+`;
+const LEVEL_NOUN = '(?:volume|level|gain|fader)';
+
+/** "[please] set the <level noun> to N% on|for [the] <Track> [track]". */
+const NOUN_FIRST_HEAD = new RegExp(
+    String.raw`^\s*(?:please\s+)?set\s+the\s+${LEVEL_NOUN}\s+to\s+${FIGURE}\s+(?:on|for)\s+(?:the\s+)?(${REFERENCE})(?:\s+track)?\s*$`,
+    'iu'
+);
+
+/** "[please] set [the] <Track>['s] [track] <level noun> to N%". */
+const TRACK_FIRST_HEAD = new RegExp(
+    String.raw`^\s*(?:please\s+)?set\s+(?:the\s+)?(${REFERENCE})(?:['’]s|['’])?(?:\s+track)?\s+${LEVEL_NOUN}\s+to\s+${FIGURE}\s*$`,
+    'iu'
+);
+
+/**
+ * The track the first clause levels and the one percent figure it states, or null. The clause must be exactly
+ * one of two plain statements of an absolute level, so a relative, comparative, bounded, ranged, clip or
+ * otherwise qualified head ("turn Vocals down 30%", "at least 75%") never turns the members into absolute levels.
+ */
 function readHead(clause: PromptClause, context: ProjectContext): { percent: number; trackId: string } | null {
-    const spans = getNamedReferenceSpans(clause.text, context.tracks);
-    const figures = clause.masked.match(PERCENT_FIGURE) ?? [];
-    const trackId = spans[0]?.id;
-    const figure = figures[0];
-    if (spans.length !== 1 || figures.length !== 1 || trackId === undefined || figure === undefined) {
-        return null;
-    }
-    // The master's level is its own fader, never a track a percent list counts.
-    if (context.tracks.find((track) => track.id === trackId)?.kind === 'master') {
+    const trackId =
+        readWholeNamedTrackId(clause, NOUN_FIRST_HEAD, context) ??
+        readWholeNamedTrackId(clause, TRACK_FIRST_HEAD, context);
+    const figure = new RegExp(FIGURE, 'u').exec(clause.masked)?.[0];
+    if (trackId === null || figure === undefined) {
         return null;
     }
     return { percent: Number.parseFloat(figure), trackId };

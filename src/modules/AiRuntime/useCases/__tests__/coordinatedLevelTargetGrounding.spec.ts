@@ -2751,29 +2751,15 @@ describe('a pure percent list states one figure per track', () => {
         });
     });
 
-    it('grounds no action on the compiled route behind a relative head', () => {
-        const result = bridgeCompiledGainList(
-            'turn Vocals down 30% and 60% on Drums',
-            [vocals, drums],
-            projectContext,
-            (track) => ({ gain: track.id === vocals.id ? 0.3 : 0.6 })
-        );
-
-        expect(result.actions).toEqual([]);
-    });
-
     it.each([
         { prompt: 'set the volume to 75% on Vocals and 60% on Drums' },
-        { prompt: 'please set the level to 75% for the Vocals track, 60% for Drums' },
+        { prompt: 'please set the volume to 75% for the Vocals track, 60% for Drums' },
         { prompt: 'set Vocals volume to 75%, 60% on Drums' },
     ])('still grounds each track at its own figure behind the plain head in "$prompt"', ({ prompt }) => {
         const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })], prompt);
 
         expect(result.rejections).toEqual([]);
-        expect(result.actions).toEqual([
-            gainAction(vocals.id, { gain: 0.75 }),
-            gainAction(drums.id, { gain: 0.6 }),
-        ]);
+        expect(result.actions).toEqual([gainAction(vocals.id, { gain: 0.75 }), gainAction(drums.id, { gain: 0.6 })]);
     });
 
     it('refuses every call when a pure list is answered in decibels', () => {

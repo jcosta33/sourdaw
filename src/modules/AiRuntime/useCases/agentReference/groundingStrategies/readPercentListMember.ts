@@ -1,9 +1,9 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
 
-import { getNamedReferenceSpans } from './getNamedReferenceSpans';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { PERCENT_FIGURE_SOURCE } from './percentFigureSource';
 import { type PromptClause } from './promptScope';
+import { readWholeNamedTrackId } from './readWholeNamedTrackId';
 
 const FIGURE = PERCENT_FIGURE_SOURCE;
 const REFERENCE = `${PROJECT_REFERENCE_MASK_GLYPH}+`;
@@ -20,23 +20,6 @@ const NAME_FIRST_MEMBER = new RegExp(
     'iu'
 );
 
-/** The one project track a member clause names by whole name, or null when the clause is not exactly that member. */
-function readNamedTrackId(clause: PromptClause, pattern: RegExp, context: ProjectContext): string | null {
-    const match = pattern.exec(clause.masked);
-    const reference = match?.[1];
-    if (match === null || reference === undefined) {
-        return null;
-    }
-    const start = match.index + match[0].indexOf(reference);
-    const spans = getNamedReferenceSpans(clause.text, context.tracks);
-    const span = spans.find((candidate) => candidate.start === start && candidate.end === start + reference.length);
-    if (spans.length !== 1 || span === undefined) {
-        return null;
-    }
-    // The master's level is its own fader, never a track a percent list counts.
-    return context.tracks.find((track) => track.id === span.id)?.kind === 'master' ? null : span.id;
-}
-
 /** The percent figure a member clause states, as the number before its percent sign ("60 %" is 60). */
 function readStatedPercent(clause: PromptClause): number {
     return Number.parseFloat(new RegExp(PERCENT_FIGURE_SOURCE, 'u').exec(clause.masked)?.[0] ?? '');
@@ -51,11 +34,11 @@ export function readPercentListMember(
     clause: PromptClause,
     context: ProjectContext
 ): { figureFirst: boolean; percent: number; trackId: string } | null {
-    const figureFirstTrackId = readNamedTrackId(clause, FIGURE_FIRST_MEMBER, context);
+    const figureFirstTrackId = readWholeNamedTrackId(clause, FIGURE_FIRST_MEMBER, context);
     if (figureFirstTrackId !== null) {
         return { figureFirst: true, percent: readStatedPercent(clause), trackId: figureFirstTrackId };
     }
-    const nameFirstTrackId = readNamedTrackId(clause, NAME_FIRST_MEMBER, context);
+    const nameFirstTrackId = readWholeNamedTrackId(clause, NAME_FIRST_MEMBER, context);
     if (nameFirstTrackId === null) {
         return null;
     }
