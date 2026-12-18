@@ -499,7 +499,9 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         });
         flushAutomergeStorageWrites();
 
-        expect(result.status).toBe('conflicted');
+        if (result.status !== 'conflicted') {
+            throw new Error(`Expected the batch to be conflicted, got ${result.status}`);
+        }
         // The edit is the one refused, as the unresolved removal could change its rack's processors.
         expect(result.reason).toContain('setYeastProcessorParam');
         expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
@@ -733,7 +735,11 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(readYeastRack(DEVICE_A).processors.map((entry) => entry.id)).toEqual([PROCESSOR_ID]);
         expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
         const entry = undoHistoryStore.value?.past.at(-1);
-        if (entry?.kind !== 'action' || entry.inverseAction.type !== 'removeYeastProcessor') {
+        if (
+            entry?.kind !== 'action' ||
+            entry.inverseAction === null ||
+            entry.inverseAction.type !== 'removeYeastProcessor'
+        ) {
             throw new Error('Expected the add to record a remove as its inverse');
         }
         expect(entry.inverseAction.payload.deviceId).toBe(DEVICE_A);

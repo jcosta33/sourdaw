@@ -84,7 +84,7 @@ const writeTrackSequence = (promote: () => void) => (): void => {
 describe('track writes inside a command preview over a store with write metadata', () => {
     beforeEach(() => {
         Container.clear();
-        live = from<RootDocument>({});
+        live = from<RootDocument>({ tracks: { tracks: [] } });
         configureAutomergeStoragePort({
             getDoc: () => live,
             hasDoc: () => true,
