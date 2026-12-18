@@ -17,7 +17,9 @@
  * A musician who exports a loop or a take needs the file to land where the project put it:
  *   - sample-aligned start: a transient exported at frame N decodes at frame N;
  *   - exact length: the file holds the project's frames, no codec padding added or trimmed;
- *   - gapless looping: a loop that is exactly periodic repeats without a click at the seam.
+ *   - gapless looping: a loop that is exactly periodic repeats with no inserted or missing frames
+ *     at the seam (lag 0), and its seam error stays within 20 dB of mid-loop error (the codec's own
+ *     start-up and end-of-stream error, measured near 11 to 13 dB), in each channel against its own ideal.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 
@@ -98,18 +100,34 @@ describe.runIf(process.env.SOURDAW_EXPORT_CONFORMANCE === '1')('export conforman
                 for (let index = 0; index < BURST_FRAMES; index++) {
                     left[burstStart + index] = 0.5 * window[index]! * Math.sin((2 * Math.PI * 1000 * index) / rate);
                 }
-                // The right channel carries the same burst, scaled, so a channel swap would still not hide a delay.
-                const right = Float32Array.from(left, (value) => 0.5 * value);
+                // The right channel carries a different burst (2.5 kHz, at another frame), so each channel is
+                // measured against its own reference and a channel swap fails.
+                const rightStart = Math.round(0.6 * rate);
+                const right = new Float32Array(frames);
+                for (let index = 0; index < BURST_FRAMES; index++) {
+                    right[rightStart + index] = 0.5 * window[index]! * Math.sin((2 * Math.PI * 2500 * index) / rate);
+                }
                 const decoded = await exportVorbis([left, right], rate);
-                const lag = correlationLag({
+                const leftLag = correlationLag({
                     reference: left,
                     measured: decoded.planar[0]!,
                     start: burstStart,
                     length: BURST_FRAMES,
                     maxLag: MAX_LAG,
                 });
-                reportMeasurement(`vorbis alignment ${rate}`, `lag of maximum cross-correlation=${lag} frames`);
-                expect(lag).toBe(0);
+                const rightLag = correlationLag({
+                    reference: right,
+                    measured: decoded.planar[1]!,
+                    start: rightStart,
+                    length: BURST_FRAMES,
+                    maxLag: MAX_LAG,
+                });
+                reportMeasurement(
+                    `vorbis alignment ${rate}`,
+                    `lag of maximum cross-correlation: left=${leftLag} right=${rightLag} frames`
+                );
+                expect(leftLag).toBe(0);
+                expect(rightLag).toBe(0);
             }
         );
     });
@@ -145,35 +163,44 @@ describe.runIf(process.env.SOURDAW_EXPORT_CONFORMANCE === '1')('export conforman
             { hz: 2500, amplitude: 0.15, phase: 1.7 },
         ];
 
-        it.each(RATES)(
-            'repeats a decoded one-second loop with no inserted or missing frames at the seam, %i Hz',
+        // Seam error bound. Measured baseline at the head: the seam error is 10.86 / 12.68 / 11.15 dB above
+        // mid-loop at 44.1 / 48 / 96 kHz, and the largest 512-frame block of the profile is 15.8 dB. That
+        // excess is Vorbis start-up and end-of-stream coding error (the encoder has no history at the first
+        // block and a truncated last block), not a gap: a gap moves the lag. A 256-frame dropout at the end
+        // of the loop measured +28 to +31 dB, so 20 dB separates the codec's own error from a real defect.
+        const MAX_SEAM_EXCESS_DB = 20;
+
+        it.each(RATES.flatMap((rate) => [0, 1].map((channel) => ({ rate, channel }))))(
+            'keeps the seam of a decoded one-second loop gapless and within 20 dB of mid-loop error, $rate Hz channel $channel',
             { timeout: TIMEOUT },
-            async (rate) => {
+            async ({ rate, channel }) => {
                 const left = tones({ rate, frames: rate, parts: LOOP_PARTS_LEFT });
                 const right = tones({ rate, frames: rate, parts: LOOP_PARTS_RIGHT });
                 const decoded = await exportVorbis([left, right], rate);
                 expect(decoded.frames).toBe(rate);
+                const own = channel === 0 ? left : right;
                 // Play the decoded loop twice. The ideal signal is continuous across the seam because
                 // the loop is exactly periodic, so the doubled decode lines up with it only if the
-                // file holds exactly the loop's frames.
+                // file holds exactly the loop's frames. Each channel is judged against its own ideal,
+                // so a channel swap fails.
                 const played = new Float64Array(2 * rate);
-                played.set(decoded.planar[0]!, 0);
-                played.set(decoded.planar[0]!, rate);
+                played.set(decoded.planar[channel]!, 0);
+                played.set(decoded.planar[channel]!, rate);
                 const ideal = new Float64Array(2 * rate);
-                ideal.set(left, 0);
-                ideal.set(left, rate);
+                ideal.set(own, 0);
+                ideal.set(own, rate);
                 const errorRms = (start: number, length: number) =>
                     rms(Float64Array.from({ length }, (_, index) => played[start + index]! - ideal[start + index]!));
                 const mid = Math.round(rate / 2) - SEAM_HALF_WIDTH;
                 const seamRms = errorRms(rate - SEAM_HALF_WIDTH, 2 * SEAM_HALF_WIDTH);
                 const midRms = errorRms(mid, 2 * SEAM_HALF_WIDTH);
                 // Which side of the seam carries the error: the end of the first loop or the start of the second.
-                const profile = [-2048, -1536, -1024, -512, 0, 512, 1024, 1536].map((offset) =>
-                    toDb(errorRms(rate + offset, 512) ** 2 / midRms ** 2).toFixed(1)
+                const profileDb = [-2048, -1536, -1024, -512, 0, 512, 1024, 1536].map((offset) =>
+                    toDb(errorRms(rate + offset, 512) ** 2 / midRms ** 2)
                 );
                 reportMeasurement(
-                    `vorbis seam profile ${rate}`,
-                    `error of 512-frame blocks from -2048 around the seam, re mid-loop (dB)=${profile.join(', ')}`
+                    `vorbis seam profile ${rate} channel ${channel}`,
+                    `error of 512-frame blocks from -2048 around the seam, re mid-loop (dB)=${profileDb.map((value) => value.toFixed(1)).join(', ')}`
                 );
                 const excessDb = toDb((seamRms * seamRms) / (midRms * midRms));
                 // Gaplessness is "no inserted or missing frames at the seam", which a lag measures:
@@ -196,13 +223,18 @@ describe.runIf(process.env.SOURDAW_EXPORT_CONFORMANCE === '1')('export conforman
                     maxLag: MAX_LAG,
                 });
                 reportMeasurement(
-                    `vorbis gapless loop ${rate}`,
+                    `vorbis gapless loop ${rate} channel ${channel}`,
                     `decoded length=${decoded.frames} seam lag=${seamLag} start-of-second-copy lag=${startLag} ` +
-                        `(measurement only: seam rms=${dbFromAmplitude(seamRms).toFixed(2)} dBFS, ` +
-                        `mid rms=${dbFromAmplitude(midRms).toFixed(2)} dBFS, seam minus mid=${excessDb.toFixed(2)} dB)`
+                        `seam rms=${dbFromAmplitude(seamRms).toFixed(2)} dBFS, ` +
+                        `mid rms=${dbFromAmplitude(midRms).toFixed(2)} dBFS, seam minus mid=${excessDb.toFixed(2)} dB, ` +
+                        `largest block=${Math.max(...profileDb).toFixed(2)} dB`
                 );
                 expect(seamLag).toBe(0);
                 expect(startLag).toBe(0);
+                expect(excessDb).toBeLessThanOrEqual(MAX_SEAM_EXCESS_DB);
+                for (const blockDb of profileDb) {
+                    expect(blockDb).toBeLessThanOrEqual(MAX_SEAM_EXCESS_DB);
+                }
             }
         );
     });

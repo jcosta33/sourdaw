@@ -21,8 +21,10 @@
  *   - EBU Tech 3341, "Loudness Metering: EBU Mode metering to supplement EBU R 128": the meter
  *     reads to within +-0.1 LU, and the true-peak meter to within +0.2/-0.4 dB (section 2.6).
  *     Its test case 1 (stereo 1 kHz sine, -23 dBFS per channel, 20 s) must read -23.0 LUFS and
- *     case 2 (the same at -33 dBFS) -33.0 LUFS, both +-0.1 LU. They anchor the meter used here,
- *     so a normalisation result can be trusted to the same +-0.1 LU.
+ *     case 2 (the same at -33 dBFS) -33.0 LUFS; cases 3 to 5 are level-stepped programmes that
+ *     must read -23.0 LUFS (cases 3 and 4 exercise the relative gate, case 4 also the absolute
+ *     gate), all +-0.1 LU. They anchor the meter used here, so a normalisation result can be
+ *     trusted to the same +-0.1 LU.
  *
  * Every export measurement reads the WRITTEN file: the bytes `streamExport` committed, decoded
  * with the shipped symphonia decoder and metered with the product's own BS.1770 implementation
@@ -37,6 +39,7 @@ import {
     decodeBytes,
     deliveryTarget,
     exportBytes,
+    hann,
     loadShippedDecoder,
     pcmSource,
     pinkNoise,
@@ -77,6 +80,22 @@ function stereoSine(input: { dbfs: number; seconds: number }) {
         rate: RATE,
         frames: Math.round(input.seconds * RATE),
     });
+    return [channel, channel.slice()];
+}
+
+/** Stereo 1 kHz sine whose level steps between segments, with one phase-continuous frame counter. */
+function steppedStereoSine(segments: readonly { dbfs: number; seconds: number }[]) {
+    const total = segments.reduce((sum, segment) => sum + Math.round(segment.seconds * RATE), 0);
+    const channel = new Float32Array(total);
+    let frame = 0;
+    for (const segment of segments) {
+        const amplitude = amplitudeFromDb(segment.dbfs);
+        const frames = Math.round(segment.seconds * RATE);
+        for (let index = 0; index < frames; index++) {
+            channel[frame] = amplitude * Math.sin((2 * Math.PI * 1000 * frame) / RATE);
+            frame++;
+        }
+    }
     return [channel, channel.slice()];
 }
 
@@ -150,16 +169,56 @@ describe.runIf(process.env.SOURDAW_EXPORT_CONFORMANCE === '1')('export conforman
         return { limited, decoded, ...measure(decoded) };
     }
 
-    describe('meter anchor (EBU Tech 3341 cases 1 and 2)', () => {
-        // The published 20 s duration is kept; the meter is cheap enough at this length.
-        it.each([
-            { testCase: 1, dbfs: -23, expectedLufs: -23 },
-            { testCase: 2, dbfs: -33, expectedLufs: -33 },
-        ])(
-            'reads a stereo 1 kHz sine at $dbfs dBFS per channel as $expectedLufs LUFS +-0.1 (case $testCase)',
+    describe('meter anchor (EBU Tech 3341 cases 1 to 5)', () => {
+        // The published durations are kept; the meter is cheap enough at these lengths.
+        // Cases 1 and 2 are steady tones and exercise neither gate. Cases 3 to 5 are level-stepped
+        // programmes whose integrated loudness is only right if the gates remove the quiet parts:
+        //   - case 3: the two -36 dBFS sections are above the -70 LUFS absolute gate but more than 10 LU
+        //     below the -23 dBFS section, so only the -10 LU relative gate removes them;
+        //   - case 4: as case 3, plus -72 dBFS sections that fall below the -70 LUFS absolute gate, so it
+        //     exercises the absolute gate as well as the relative gate;
+        //   - case 5: steps of only 6 dB, inside the relative gate window, so nothing is removed and the
+        //     gated mean of the three levels must still read -23 LUFS.
+        // Phase is continuous across level steps (one global frame counter).
+        const anchorCases = [
+            { testCase: 1, expectedLufs: -23, segments: [{ dbfs: -23, seconds: 20 }] },
+            { testCase: 2, expectedLufs: -33, segments: [{ dbfs: -33, seconds: 20 }] },
+            {
+                testCase: 3,
+                expectedLufs: -23,
+                segments: [
+                    { dbfs: -36, seconds: 10 },
+                    { dbfs: -23, seconds: 60 },
+                    { dbfs: -36, seconds: 10 },
+                ],
+            },
+            {
+                testCase: 4,
+                expectedLufs: -23,
+                segments: [
+                    { dbfs: -72, seconds: 10 },
+                    { dbfs: -36, seconds: 10 },
+                    { dbfs: -23, seconds: 60 },
+                    { dbfs: -36, seconds: 10 },
+                    { dbfs: -72, seconds: 10 },
+                ],
+            },
+            {
+                testCase: 5,
+                expectedLufs: -23,
+                segments: [
+                    { dbfs: -26, seconds: 20 },
+                    { dbfs: -20, seconds: 20.1 },
+                    { dbfs: -26, seconds: 20 },
+                ],
+            },
+        ];
+
+        it.each(anchorCases)(
+            'reads the stereo 1 kHz Tech 3341 case $testCase programme as $expectedLufs LUFS +-0.1',
             { timeout: TIMEOUT },
-            ({ dbfs, expectedLufs }) => {
-                const channels = stereoSine({ dbfs, seconds: 20 });
+            ({ testCase, expectedLufs, segments }) => {
+                const channels = steppedStereoSine(segments);
                 const lufs = product.measureIntegratedLoudness({
                     channels,
                     length: channels[0]!.length,
@@ -168,7 +227,7 @@ describe.runIf(process.env.SOURDAW_EXPORT_CONFORMANCE === '1')('export conforman
                 if (lufs === null) {
                     throw new Error('The anchor tone is below the loudness gate.');
                 }
-                reportMeasurement(`meter anchor ${dbfs} dBFS`, `${lufs.toFixed(3)} LUFS`);
+                reportMeasurement(`meter anchor case ${testCase}`, `${lufs.toFixed(3)} LUFS`);
                 expect(Math.abs(lufs - expectedLufs)).toBeLessThanOrEqual(LOUDNESS_TOLERANCE_LU);
             }
         );
@@ -262,6 +321,61 @@ describe.runIf(process.env.SOURDAW_EXPORT_CONFORMANCE === '1')('export conforman
                 expect(result.truePeakDb).toBeLessThanOrEqual(CEILING_DB_TP + TRUE_PEAK_SLACK_DB);
                 expect(result.truePeakDb).toBeGreaterThanOrEqual(CEILING_DB_TP - 0.1);
                 expect(result.lufs).toBeLessThan(-9);
+            }
+        );
+
+        it(
+            'holds the true peak of a fs/4 burst train, whose samples sit 3 dB under it, at -1 dBTP by an analytic reference',
+            { timeout: TIMEOUT },
+            async () => {
+                // Analytic reference, independent of the product's true-peak meter. A sine at exactly fs/4
+                // (12 kHz at 48 kHz) with phase pi/4 advances pi/2 per sample, so every sample is
+                // +-A*sqrt(2)/2 while the continuous waveform peaks at A, midway between samples. Its true
+                // peak is therefore the sample peak times sqrt(2) (+3.01 dB). A Hann envelope over each
+                // 10 ms burst avoids the edge overshoot of a hard-gated tone. The envelope lowers the sample
+                // nearest each continuous peak, so sqrt(2) * max sample under-reads the true peak by a few
+                // hundredths of a dB (measured -1.044 against the product's -1.000 dBTP). The lower bound
+                // (ceiling - 0.1 dB) allows for that; the upper bound stays a strict check, since the
+                // under-read only lowers the analytic figure. The bursts repeat every 100 ms (duty about 4%
+                // in power), which puts the programme near -14 LUFS, so a -6 LUFS target needs more gain
+                // than the -1 dBTP ceiling allows and the ceiling must win. There is no bed to perturb the
+                // maximum sample. The 24-bit write changes each sample by at most one LSB of dither and
+                // quantisation (about 1e-6 dB at -1 dBFS), so the written samples keep the sqrt(2) relation
+                // apart from gain.
+                const burstFrames = 480;
+                const period = 4800;
+                const burstCount = 100;
+                const envelope = hann(burstFrames);
+                const amplitude = amplitudeFromDb(-6);
+                const programme = [0, 1].map(() => {
+                    const channel = new Float32Array(period * burstCount);
+                    for (let burst = 0; burst < burstCount; burst++) {
+                        const start = burst * period + 1000;
+                        for (let index = 0; index < burstFrames; index++) {
+                            channel[start + index] =
+                                amplitude * envelope[index]! * Math.sin((Math.PI * index) / 2 + Math.PI / 4);
+                        }
+                    }
+                    return channel;
+                });
+                const result = await exportAndMeasure({ programme, format: 'wav', bitDepth: 24, targetLufs: -6 });
+                let maxSample = 0;
+                for (const channel of result.decoded.planar) {
+                    for (const value of channel) {
+                        maxSample = Math.max(maxSample, Math.abs(value));
+                    }
+                }
+                const analyticTruePeakDb = dbFromAmplitude(maxSample * Math.SQRT2);
+                reportMeasurement(
+                    'ceiling wins, fs/4 bursts',
+                    `integrated=${result.lufs.toFixed(3)} LUFS analytic true peak=${analyticTruePeakDb.toFixed(3)} dBTP ` +
+                        `sample peak=${dbFromAmplitude(maxSample).toFixed(3)} dBFS product true peak=${result.truePeakDb.toFixed(3)} dBTP ` +
+                        `limited=${result.limited}`
+                );
+                expect(result.limited).toBe(true);
+                expect(result.lufs).toBeLessThan(-6);
+                expect(analyticTruePeakDb).toBeLessThanOrEqual(CEILING_DB_TP + TRUE_PEAK_SLACK_DB);
+                expect(analyticTruePeakDb).toBeGreaterThanOrEqual(CEILING_DB_TP - 0.1);
             }
         );
     });
