@@ -1212,6 +1212,7 @@ describe('readExplicitProtections', () => {
 
             expect(read.protectedTrackIds).toEqual([bass.id]);
             expect(read.unresolved).toEqual([]);
+            expect(read.unreadHeldClauses).toEqual(['keep Drums locked to the grid and Bass locked']);
         });
 
         it.each([
@@ -1236,6 +1237,7 @@ describe('readExplicitProtections', () => {
 
             expect(read.protectedTrackIds).toEqual([]);
             expect(read.unresolved).toEqual([]);
+            expect(read.unreadHeldClauses).toEqual(['keep the Vocals locked']);
         });
 
         it.each([
@@ -1546,8 +1548,14 @@ describe('readExplicitProtections', () => {
         it.each([
             [
                 'lower Vocals 3 dB and keep the Overall Level locked and Bass locked',
-                ['keep the Overall Level locked', 'keep the Overall Level locked and Bass locked'],
+                // One list's nested prefixes quote the same words, so only the longest clause is reported.
+                ['keep the Overall Level locked and Bass locked'],
             ],
+            [
+                'lower Vocals 3 dB and keep the loud Vocals and Drums locked and Bass locked',
+                ['keep the loud Vocals and Drums locked and Bass locked'],
+            ],
+            ['lower Vocals 3 dB and keep Bass locked and Lead locked', ['keep Bass locked and Lead locked']],
             ['lower Vocals 3 dB and keep Bass and the mix level locked', ['keep Bass and the mix level locked']],
         ])('names a clause-final or member-unread held word in "%s"', (prompt, clauses) => {
             const read = readExplicitProtections(prompt, context);
@@ -2013,6 +2021,100 @@ describe('readExplicitProtections', () => {
             expect(read.protectedTrackIds.toSorted()).toEqual(protectedIds.toSorted());
             expect(read.unreadHeldClauses).toEqual([]);
             expect(read.unresolved).toEqual([]);
+        });
+
+        // Each verb of the backstop-only list opens an instruction that takes its own object, so the held word that
+        // follows belongs to that instruction and reads nothing; without the verb in the list the word refuses.
+        it.each([
+            'keep going and play the click locked',
+            'keep going and save the click locked',
+            'keep going and loop the click locked',
+            'keep going and freeze the click locked',
+        ])('reads the held word of the instruction "%s" as that instruction\u2019s own', (prompt) => {
+            const read = readExplicitProtections(prompt, context);
+
+            expect(read.unreadHeldClauses).toEqual([]);
+            expect(read.protectedTrackIds).toEqual([]);
+            expect(read.unresolved).toEqual([]);
+        });
+
+        it.each([
+            'keep going until the groove get locked',
+            'keep going until the groove gets locked',
+            'keep going until the groove got locked',
+            'keep going until the sound look fixed',
+            'keep going until the sound looks fixed',
+        ])('reads the held word after the linking verb of "%s" as a description', (prompt) => {
+            const read = readExplicitProtections(prompt, context);
+
+            expect(read.unreadHeldClauses).toEqual([]);
+            expect(read.protectedTrackIds).toEqual([]);
+        });
+
+        it.each([
+            ['keep either of those locked tonight', ['keep either of those locked']],
+            ['keep neither of those locked tonight', ['keep neither of those locked']],
+        ])('refuses a quantifier object whose word is held in "%s"', (prompt, clauses) => {
+            expect(readExplicitProtections(prompt, context).unreadHeldClauses).toEqual(clauses);
+        });
+
+        it.each(['please', 'thanks', 'now', 'too', 'again'])(
+            'refuses a held word that a closing "%s" follows rather than a noun',
+            (closing) => {
+                const read = readExplicitProtections(`keep a locked ${closing}`, context);
+
+                expect(read.unreadHeldClauses).toEqual(['keep a locked']);
+            }
+        );
+
+        it('reads a held word after "without" as attributive when a noun follows', () => {
+            const read = readExplicitProtections('keep the kick punchy without fixed attack', context);
+
+            expect(read.unreadHeldClauses).toEqual([]);
+            expect(read.protectedTrackIds).toEqual([]);
+        });
+
+        it.each(['my', 'our', 'your'])(
+            'refuses a held word after the possessive "%s", which makes none attributive',
+            (word) => {
+                const read = readExplicitProtections(`keep Keys with ${word} fixed attack`, context);
+
+                expect(read.unreadHeldClauses).toEqual([`keep Keys with ${word} fixed`]);
+            }
+        );
+
+        it('refuses a held word after a trim form that names a track control rather than an instruction', () => {
+            const read = readExplicitProtections('keep the Bass trimmed locked to the grid', context);
+
+            expect(read.unreadHeldClauses).toEqual(['keep the Bass trimmed locked']);
+        });
+
+        it('refuses one clause once when the same held clause stands in two sentences', () => {
+            const read = readExplicitProtections('keep the loud Keys locked. keep the loud Keys locked', context);
+
+            expect(read.unreadHeldClauses).toEqual(['keep the loud Keys locked']);
+        });
+
+        it('keeps a full stop between a lead and its stay clause as a sentence end', () => {
+            const read = readExplicitProtections('lower Guitar. But then Bass stay locked', context);
+
+            expect(read.unreadHeldClauses).toEqual([]);
+            expect(read.protectedTrackIds).toEqual([bass.id]);
+        });
+
+        it.each([
+            'keep Lead locked',
+            'keep the Glue locked',
+            'keep the Glue device locked',
+            'keep Bass and Glue locked',
+            'keep Bass and Lead locked',
+            'keep Strings locked',
+            'keep Bass and Strings locked',
+            'keep Bass and the Glue locked',
+        ])('refuses "%s", whose member names a clip, device or group and no track', (prompt) => {
+            const read = readExplicitProtections(prompt, context);
+
+            expect(read.unreadHeldClauses).toEqual([prompt]);
         });
 
         describe('a held closer is read only when no member that names a track reads nothing', () => {

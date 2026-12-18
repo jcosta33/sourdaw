@@ -544,6 +544,24 @@ describe('a single selection whose characters oppose', () => {
         expect(result.mixIntent?.requestedDescriptors).toEqual(OPPOSING_CHARACTERS);
     });
 
+    it('derives no readings when a held-state word the protection reader cannot read stands in the request', () => {
+        const prompt = `${OPPOSING_PROMPT}, and keep the Overall Level locked`;
+        const result = compileOpposing(OPPOSING_CHARACTERS, prompt, createLiveRun());
+
+        expect(result.mixAlternatives).toBeUndefined();
+        expect(result.mixIntent?.requestedDescriptors).toEqual(OPPOSING_CHARACTERS);
+    });
+
+    it('schedules no batch, saying the held-state protection is unread, for a request holding one', () => {
+        const prompt = `${OPPOSING_PROMPT}, and keep the Overall Level locked`;
+        const runId = createLiveRun();
+        const result = compileOpposing(['warm'], prompt, runId);
+
+        expect(refusalOfPooledRun(result, ['warm'], prompt, runId)).toBe(
+            'No batches were scheduled after the brief: unread held-state original-request protection: "keep the Overall Level locked".'
+        );
+    });
+
     it('plans only the chosen character when a reading is chosen', async () => {
         const { card } = await ask(OPPOSING_SELECTION, OPPOSING_PROMPT);
 

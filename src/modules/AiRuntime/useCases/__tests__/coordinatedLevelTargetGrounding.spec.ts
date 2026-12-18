@@ -1667,7 +1667,8 @@ describe('an explicit protection naming a reference that binds to nothing refuse
             expect(cut.rejections[0]?.reason).toMatch(PROTECTION_REASON);
         });
 
-        const UNREAD_HELD_REASON = /holds a word this reader could not read as a protection/u;
+        const UNREAD_HELD_REASON =
+            /(?:holds a word|hold words) this reader could not read as (?:a protection|protections), so the request is refused$/u;
 
         it.each([
             ['turn the Drums down 3 dB and keep Bass locked yet mute Keys', drums],
@@ -1839,7 +1840,7 @@ describe('an explicit protection naming a reference that binds to nothing refuse
                 {
                     index: 0,
                     name: '<batch>',
-                    reason: expect.stringContaining(`Protection clause "${clause}" holds a word`),
+                    reason: `Protection clause "${clause}" holds a word this reader could not read as a protection, so the request is refused`,
                 },
             ]);
         });

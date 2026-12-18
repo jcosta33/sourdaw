@@ -1337,7 +1337,9 @@ describe('binding a terse refinement to the pending card it refines', () => {
             const result = refine(P0_CARD, refinement, [vocalsBy(-3), drumsBy(-2)], DRUMS_CONTEXT);
 
             expect(result.status).toBe('clarify');
-            expect(result.status === 'clarify' ? result.planningOutcome.reason : null).toContain(clause);
+            expect(result.status === 'clarify' ? result.planningOutcome.reason : null).toBe(
+                `Protection clause "${clause}" holds a word this reader could not read as a protection, so the request needs clarifying`
+            );
             expect(result.status === 'clarify' ? result.planningOutcome.questions.length : 0).toBeGreaterThan(0);
         });
 

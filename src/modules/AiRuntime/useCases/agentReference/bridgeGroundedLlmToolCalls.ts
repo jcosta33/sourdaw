@@ -6803,7 +6803,7 @@ function readUnreadRefinementClarification(
         actions: [],
         rejections: [],
         clarification: {
-            reason: unreadHeldClauses.describeRefusal(unreadHeld),
+            reason: `${unreadHeldClauses.describeRefusal(unreadHeld)}, so the request needs clarifying`,
             questions: ['Which tracks should stay unchanged? Restate it as, for example, "keep the Drums unchanged".'],
         },
     };
@@ -7307,7 +7307,7 @@ function describeUnreadableProtection(protections: ReturnType<typeof readExplici
         return `Protection names ${references}, which resolves to no track, clip, device or group, so the request is refused`;
     }
     if (protections.unreadHeldClauses.length > 0) {
-        return unreadHeldClauses.describeRefusal(protections.unreadHeldClauses);
+        return `${unreadHeldClauses.describeRefusal(protections.unreadHeldClauses)}, so the request is refused`;
     }
     return null;
 }

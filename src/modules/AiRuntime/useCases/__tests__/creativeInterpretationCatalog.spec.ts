@@ -200,6 +200,21 @@ describe('prepareCreativeInterpretationCatalog', () => {
         expect(catalog.unresolvedExplicitReferences.length).toBeGreaterThan(0);
     });
 
+    it('keeps a held-state protection the reader cannot read from selecting another object', () => {
+        const project = createContext({
+            tracks: [track('drums', 'Drums'), track('bass', 'Bass')],
+            selectedTrackId: 'drums',
+        });
+        const catalog = prepareCreativeInterpretationCatalog({
+            prompt: 'Make Drums warmer; keep the Overall Level locked',
+            context: project,
+            projectRevision: REVISION,
+        });
+        expect(catalog.modes).toEqual(['unresolved']);
+        expect(catalog.targets).toEqual([]);
+        expect(catalog.unresolvedExplicitReferences).toEqual(['keep the Overall Level locked']);
+    });
+
     it('retains positive named clips and UTF16 references outside resolved protection clauses', () => {
         const context = createContext({
             tracks: [track('drums', '🥁 Drums', [clip('phrase', 'Lead Phrase')]), track('bass', 'Bass')],

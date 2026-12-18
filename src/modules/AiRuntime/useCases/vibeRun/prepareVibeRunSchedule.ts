@@ -6,7 +6,6 @@ import { type PerceptualConstraintReading } from '../../models/PerceptualConstra
 import { type ProjectContext, type ProjectContextProductionBrief } from '../../models/ProjectContext';
 import { type ScheduledVibeRunBatch, type VibeRunVerificationRange } from '../../models/VibeRunPlan';
 import { readExplicitProtections } from '../agentReference/readExplicitProtections';
-import { unreadHeldClauses } from '../agentReference/readUnreadHeldClauses';
 import { planMetricMeasurementRequests } from '../planMetricMeasurementRequests';
 import { readArrangementRange } from '../readArrangementRange';
 import { type CatalogBriefMixIntent } from '../readBriefMixIntent';
@@ -67,7 +66,8 @@ function describeProtectionRefusal(protections: ReturnType<typeof readExplicitPr
         return `unresolved original-request protection: ${protections.unresolved.join(', ')}`;
     }
     if (protections.unreadHeldClauses.length > 0) {
-        return unreadHeldClauses.describeRefusal(protections.unreadHeldClauses);
+        const clauses = protections.unreadHeldClauses.map((clause) => `"${clause}"`).join(', ');
+        return `unread held-state original-request protection: ${clauses}`;
     }
     return null;
 }

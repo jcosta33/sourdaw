@@ -52,7 +52,7 @@ const COPULA_BEFORE =
 const DETERMINER_BEFORE = /\b(?:a|an|the|this|that|these|those|some|its|their|every|each|any|no)\s+$/iu;
 
 /** An article or possessive determiner right before the word: the only determiners that make it attributive. */
-const ARTICLE_BEFORE = /\b(?:a|an|the|its|their|my|our|your)\s+$/iu;
+const ARTICLE_BEFORE = /\b(?:a|an|the|its|their)\s+$/iu;
 
 /**
  * The words a protection or stay verb's own object can be made of when it is a pronoun or a quantifier ("keep these
@@ -299,13 +299,29 @@ function readUnreadHeldClauses(
             clauses.push(prompt.slice(clauseStart, word.end).trim());
         }
     }
-    return [...new Set(clauses)];
+    return dropNestedClauses([...new Set(clauses)]);
 }
 
-/** The refusal a caller states for held-state clauses the reader could not read as a protection. */
+/**
+ * A clause that is a strict prefix of another reported clause quotes the same words twice ("keep the Overall Level
+ * locked" inside "keep the Overall Level locked and Bass locked"), so only the longest is reported. The longest
+ * clause is never dropped, so a request that reported clauses still reports at least one.
+ */
+function dropNestedClauses(clauses: readonly string[]): string[] {
+    return clauses.filter(
+        (clause) => !clauses.some((other) => other.length > clause.length && other.startsWith(clause))
+    );
+}
+
+/**
+ * The clause problem a caller states for held-state clauses the reader could not read as a protection. It says
+ * nothing of the consequence, which each caller appends for its own route.
+ */
 function describeUnreadHeldRefusal(clauses: readonly string[]): string {
     const quoted = clauses.map((clause) => `"${clause}"`).join(', ');
-    return `Protection clause ${quoted} holds a word this reader could not read as a protection, so the request is refused`;
+    return clauses.length === 1
+        ? `Protection clause ${quoted} holds a word this reader could not read as a protection`
+        : `Protection clauses ${quoted} hold words this reader could not read as protections`;
 }
 
 export const unreadHeldClauses = { read: readUnreadHeldClauses, describeRefusal: describeUnreadHeldRefusal } as const;
