@@ -1,10 +1,13 @@
 import { getValueMismatchReason } from './getValueMismatchReason';
+import { type ChordValueRule } from './isChordValueRule';
 import { type ActionPromptScope } from './promptScope';
 import { type ChordClauseReading } from './readChordClause';
 
-type ChordValueRule = { argument: string; kind: 'pitch-class' | 'chord-quality' | 'chord-beat' | 'chord-length' };
-
 const BEAT_EPSILON = 1e-9;
+
+function isSameBeat(readBeat: number | null, assertedValue: unknown): boolean {
+    return readBeat !== null && typeof assertedValue === 'number' && Math.abs(readBeat - assertedValue) <= BEAT_EPSILON;
+}
 
 function holdsValue(rule: ChordValueRule, assertedValue: unknown, reading: ChordClauseReading): boolean {
     switch (rule.kind) {
@@ -13,20 +16,12 @@ function holdsValue(rule: ChordValueRule, assertedValue: unknown, reading: Chord
         case 'chord-quality':
             return reading.qualities.length === 1 && reading.qualities[0] === assertedValue;
         case 'chord-beat':
-            return (
-                reading.beat !== null &&
-                typeof assertedValue === 'number' &&
-                Math.abs(reading.beat - assertedValue) <= BEAT_EPSILON
-            );
+            return isSameBeat(reading.beat, assertedValue);
         case 'chord-length': {
             if (!reading.length.stated) {
                 return assertedValue === undefined;
             }
-            return (
-                reading.length.beats !== null &&
-                typeof assertedValue === 'number' &&
-                Math.abs(reading.length.beats - assertedValue) <= BEAT_EPSILON
-            );
+            return isSameBeat(reading.length.beats, assertedValue);
         }
         default: {
             const _unhandledKind: never = rule.kind;

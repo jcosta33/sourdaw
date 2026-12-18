@@ -5,25 +5,22 @@ import { getBulkDeviceInsertionTrackScope } from '../getBulkDeviceInsertionTrack
 import { getDeviceParameterPromptScope } from '../getDeviceParameterPromptScope';
 import { getMutedEmptyTrackDeletionScope } from '../getMutedEmptyTrackDeletionScope';
 
-import {
-    CHORD_LIST_REASON,
-    CHORD_WITHDRAWN_REASON,
-    isNegatedBefore,
-    maskChordPrompt,
-    readChordTalkOutside,
-} from './chordResidue';
+import { CHORD_LIST_REASON, CHORD_WITHDRAWN_REASON, readChordTalkOutside } from './chordResidue';
 import {
     createGroundingAdmissionStrategyRegistry,
     type GroundingAdmissionStrategyDefinition,
 } from './createGroundingAdmissionStrategyRegistry';
 import { getPromptClauses } from './getPromptClauses';
+import { isNegatedBefore } from './isNegatedBefore';
 import { isNegatedIntent } from './isNegatedIntent';
+import { maskChordPrompt } from './maskChordPrompt';
 import { maskProjectReferences } from './maskProjectReferences';
 import { maskQuotedLabels } from './maskQuotedLabels';
 import { normalizePromptText } from './normalizePromptText';
 import { type ActionPromptScope, type PromptClause } from './promptScope';
-import { type ChordClauseReading, readChordClause, splitChordClauses } from './readChordClause';
+import { type ChordClauseReading, readChordClause } from './readChordClause';
 import { readChordList } from './readChordList';
+import { splitChordClauses } from './splitChordClauses';
 
 export const commandScopeOverrideActionNames = [
     'setDeviceParameter',

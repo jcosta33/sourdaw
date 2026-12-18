@@ -1,19 +1,16 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
 
-import { getChordVocabulary, longestFirst, SENTENCE_END, STRAY_QUANTITY } from './chordReaderParts';
+import { getChordVocabulary, SENTENCE_END, STRAY_QUANTITY } from './chordReaderParts';
+import { CHORD_LIST_REASON, CHORD_OUTSIDE_REASON, CHORD_WITHDRAWN_REASON, readChordTalkOutside } from './chordResidue';
 import { escapeRegExp } from './escapeRegExp';
+import { findCommandBoundary } from './findCommandBoundary';
+import { hasUnreadWords } from './hasUnreadWords';
+import { isNegatedBefore } from './isNegatedBefore';
+import { longestFirst } from './longestFirst';
+import { maskChordPrompt } from './maskChordPrompt';
 import { maskQuotedLabels } from './maskQuotedLabels';
-import {
-    CHORD_LIST_REASON,
-    CHORD_OUTSIDE_REASON,
-    CHORD_WITHDRAWN_REASON,
-    findCommandBoundary,
-    hasUnreadWords,
-    isNegatedBefore,
-    maskChordPrompt,
-    readChordTalkOutside,
-} from './chordResidue';
-import { readBarPositionBeat, splitChordClauses } from './readChordClause';
+import { readBarPositionBeat } from './readBarPositionBeat';
+import { splitChordClauses } from './splitChordClauses';
 
 export type ChordListMember = { beat: number; root: number; quality: string };
 
@@ -117,7 +114,10 @@ function pairMembers(
     }
     return {
         kind: 'list',
-        members: roots.map(([root, quality], index) => ({ root, quality, beat: beats[index]! })),
+        members: beats.flatMap((beat, index) => {
+            const named = roots[index];
+            return named === undefined ? [] : [{ root: named[0], quality: named[1], beat }];
+        }),
     };
 }
 
@@ -138,15 +138,21 @@ function readRootsThenPositions(prompt: string, context: ProjectContext): ChordL
     if (refusal !== null) {
         return { kind: 'refused', reason: refusal };
     }
-    const rootSpellings = match[1]!.split(new RegExp(JOINER, 'u'));
-    const pitchClasses = rootSpellings.map((spelling) => readRootPitchClass(spelling.trim(), names));
-    const figures = match[3]!.split(new RegExp(JOINER, 'u')).map((figure) => Number(figure));
-    if (pitchClasses.includes(null)) {
+    const [, rootList, unit, figureList] = match;
+    if (rootList === undefined || unit === undefined || figureList === undefined) {
+        return UNPAIRED;
+    }
+    const rootSpellings = rootList.split(new RegExp(JOINER, 'u'));
+    const pitchClasses = rootSpellings
+        .map((spelling) => readRootPitchClass(spelling.trim(), names))
+        .filter((pitchClass): pitchClass is number => pitchClass !== null);
+    const figures = figureList.split(new RegExp(JOINER, 'u')).map((figure) => Number(figure));
+    if (pitchClasses.length !== rootSpellings.length) {
         return UNPAIRED;
     }
     return pairMembers(
-        pitchClasses.map((pitchClass) => [pitchClass!, 'major'] as const),
-        figures.map((figure) => resolvePosition(match[2]!, figure, context))
+        pitchClasses.map((pitchClass) => [pitchClass, 'major'] as const),
+        figures.map((figure) => resolvePosition(unit, figure, context))
     );
 }
 
@@ -167,18 +173,21 @@ function readNamedMembers(prompt: string, context: ProjectContext): ChordListRea
         return { kind: 'refused', reason: refusal };
     }
     const itemPattern = new RegExp(item, 'gu');
-    const members = Array.from(match[0].matchAll(itemPattern), (found) => ({
-        root: readRootPitchClass(found[1]!, names),
-        quality: readQualityName(found[2]!, phrases),
-        unit: found[3]!,
-        figure: Number(found[4]),
-    }));
+    const found = Array.from(match[0].matchAll(itemPattern));
+    const members = found.flatMap(([, rootText, qualityText, unit, figure]) => {
+        if (rootText === undefined || qualityText === undefined || unit === undefined) {
+            return [];
+        }
+        const root = readRootPitchClass(rootText, names);
+        const quality = readQualityName(qualityText, phrases);
+        return root === null || quality === null ? [] : [{ root, quality, unit, figure: Number(figure) }];
+    });
     const unitCount = new Set(members.map((member) => member.unit)).size;
-    if (unitCount !== 1 || members.some((member) => member.root === null || member.quality === null)) {
+    if (unitCount !== 1 || members.length !== found.length) {
         return UNPAIRED;
     }
     return pairMembers(
-        members.map((member) => [member.root!, member.quality!] as const),
+        members.map((member) => [member.root, member.quality] as const),
         members.map((member) => resolvePosition(member.unit, member.figure, context))
     );
 }

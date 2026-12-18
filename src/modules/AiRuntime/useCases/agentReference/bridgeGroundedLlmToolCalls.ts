@@ -152,6 +152,7 @@ import { getSendLaneBusId } from './groundingStrategies/getSendLaneBusId';
 import { getTargetPromptScope } from './groundingStrategies/getTargetPromptScope';
 import { getValueMismatchReason } from './groundingStrategies/getValueMismatchReason';
 import { hasTrailingIntentCancellation } from './groundingStrategies/hasTrailingIntentCancellation';
+import { isChordValueRule } from './groundingStrategies/isChordValueRule';
 import { isDirectGlueClipPairScope } from './groundingStrategies/isDirectGlueClipPairScope';
 import { isExplicitClipLoopLengthPrompt } from './groundingStrategies/isExplicitClipLoopLengthPrompt';
 import { isLevelContinuationClause } from './groundingStrategies/isLevelContinuationClause';
@@ -3877,6 +3878,23 @@ function validateCreativeValue(
     return 'defer';
 }
 
+function validateMarkerColorValue(
+    argument: string,
+    values: readonly string[],
+    assertedValue: unknown,
+    actionScope: ActionPromptScope
+): string | null {
+    const expectedValue = getMarkerColorFromPrompt(actionScope.text, values);
+    if (
+        expectedValue === null ||
+        typeof assertedValue !== 'string' ||
+        normalizePromptText(assertedValue) !== expectedValue
+    ) {
+        return getValueMismatchReason(argument);
+    }
+    return null;
+}
+
 function validateGroundedValue(
     valueRule: GroundingValueRule,
     assertedValue: unknown,
@@ -3893,6 +3911,9 @@ function validateGroundedValue(
         validateCreativeValue(valueRule, assertedValue, actionScope, groundedArguments, context) === 'accepted'
     ) {
         return null;
+    }
+    if (isChordValueRule(valueRule)) {
+        return validateChordValue(valueRule, assertedValue, actionScope);
     }
     switch (valueRule.kind) {
         case 'boolean-intent':
@@ -3934,17 +3955,8 @@ function validateGroundedValue(
                 assertedValue,
                 getMarkerReferenceNameFromPrompt(actionScope.text)
             );
-        case 'marker-color': {
-            const expectedValue = getMarkerColorFromPrompt(actionScope.text, valueRule.values);
-            if (
-                expectedValue === null ||
-                typeof assertedValue !== 'string' ||
-                normalizePromptText(assertedValue) !== expectedValue
-            ) {
-                return getValueMismatchReason(valueRule.argument);
-            }
-            return null;
-        }
+        case 'marker-color':
+            return validateMarkerColorValue(valueRule.argument, valueRule.values, assertedValue, actionScope);
         case 'section-name':
         case 'section-reference': {
             let expectedValue = getSectionNameFromPrompt(actionScope.text);
@@ -3958,8 +3970,7 @@ function validateGroundedValue(
         case 'text-after-connector':
             return validateTextAfterConnectorValue(valueRule, assertedValue, actionScope);
         default:
-            // The kinds left are the chord rules, which `validateChordValue`'s parameter type pins exactly.
-            return validateChordValue(valueRule, assertedValue, actionScope);
+            return valueRule;
     }
 }
 
@@ -7513,6 +7524,22 @@ function bridgeApplicationExpandedBatch({
     return null;
 }
 
+/** Why the batch leaves out a command or a chord the request explicitly asks for, or null when it omits none. */
+function getOmittedRequestedCommandReason(
+    calls: readonly ToolCallResult[],
+    requiresCompoundLoop: boolean,
+    promptRequestsChordEvents: () => boolean
+): string | null {
+    const names = new Set(calls.map((call) => call.name));
+    if (requiresCompoundLoop && !(names.has('setLoopRegion') && names.has('setLoopEnabled'))) {
+        return 'Provider omitted an explicit loop command from the compound request';
+    }
+    if (calls.length > 0 && !names.has('addChordEvent') && promptRequestsChordEvents()) {
+        return 'The request asks for chords the plan does not add';
+    }
+    return null;
+}
+
 function bridgeUnrefinedLlmToolCalls(
     input: BridgeGroundedLlmToolCallsInput,
     catalog: GroundingCatalog
@@ -8043,27 +8070,11 @@ function bridgeUnrefinedLlmToolCalls(
     const promptRequestsLoopRegion = hasExplicitPromptIntent(prompt, catalog, 'setLoopRegion');
     const promptRequestsLoopEnabled = hasExplicitPromptIntent(prompt, catalog, 'setLoopEnabled');
     const requiresCompoundLoop = promptRequestsLoopRegion && promptRequestsLoopEnabled;
-    if (requiresCompoundLoop) {
-        const hasLoopRegionCall = effectiveCalls.some((call) => call.name === 'setLoopRegion');
-        const hasLoopEnabledCall = effectiveCalls.some((call) => call.name === 'setLoopEnabled');
-        if (!hasLoopRegionCall || !hasLoopEnabledCall) {
-            return {
-                actions: [],
-                rejections: [
-                    rejection(0, '<batch>', 'Provider omitted an explicit loop command from the compound request'),
-                ],
-            };
-        }
-    }
-    if (
-        effectiveCalls.length > 0 &&
-        !effectiveCalls.some((call) => call.name === 'addChordEvent') &&
+    const omittedCommandReason = getOmittedRequestedCommandReason(effectiveCalls, requiresCompoundLoop, () =>
         promptRequestsChords(prompt, context)
-    ) {
-        return {
-            actions: [],
-            rejections: [rejection(0, '<batch>', 'The request asks for chords the plan does not add')],
-        };
+    );
+    if (omittedCommandReason !== null) {
+        return { actions: [], rejections: [rejection(0, '<batch>', omittedCommandReason)] };
     }
     if (
         (compilerActionCommandGraph !== undefined || transformCalls.length > 0) &&

@@ -1,18 +1,12 @@
-import { timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
-import { getBarStartBeat } from '#/modules/Transport/useCases';
-
 import { type ProjectContext } from '../../../models/ProjectContext';
 
-import {
-    CHORD_WITHDRAWN_REASON,
-    findCommandBoundary,
-    hasUnreadWords,
-    isNegatedBefore,
-    maskChordPrompt,
-} from './chordResidue';
-import { getChordVocabulary, longestFirst, NUMBER_WORDS, SENTENCE_END, STRAY_QUANTITY } from './chordReaderParts';
+import { getChordVocabulary, NUMBER_WORDS, STRAY_QUANTITY } from './chordReaderParts';
+import { CHORD_WITHDRAWN_REASON } from './chordResidue';
 import { escapeRegExp } from './escapeRegExp';
-import { maskQuotedLabels } from './maskQuotedLabels';
+import { hasUnreadWords } from './hasUnreadWords';
+import { isNegatedBefore } from './isNegatedBefore';
+import { readBarPositionBeat } from './readBarPositionBeat';
+import { readChordMeter } from './readChordMeter';
 
 /** What a chord's length reads as: stated in beats, stated in a way no unit here resolves, or not stated. */
 export type ChordLengthReading = { stated: false } | { stated: true; beats: number | null };
@@ -45,17 +39,8 @@ export type ChordClauseReading = {
 export type ChordClause = { text: string; masked: string; prefix: string; start: number; end: number };
 
 type Span = { start: number; end: number };
-type Meter = {
-    numerator: number;
-    denominator: number;
-    changes: readonly { beat: number; numerator: number; denominator: number }[];
-};
 
-const TRAILING_CONNECTIVE = /[\s,]*(?:\b(?:and|then)\b)?[\s,]*$/iu;
 const LEADING_INTENT = /^[\s,]*(?:(?:and|then)\s+)?(?:(?:add|insert|place)\s+(?:an?\s+)?)?chords?\b/iu;
-
-/** An elided chord ("an F minor chord") continues the request only straight after a bare coordinator. */
-const BARE_COORDINATOR = /(?:,|\b(?:and|then))[\s,]*$/iu;
 
 const NUMBER = String.raw`\d+(?:\.\d+)?|${Object.keys(NUMBER_WORDS).join('|')}`;
 const UNIT = String.raw`beats?|bars?`;
@@ -80,7 +65,7 @@ function isEnclosedByLonger(span: Span, all: readonly Span[]): boolean {
     );
 }
 
-function dropEnclosed<T extends { span: Span }>(items: readonly T[]): T[] {
+function dropEnclosed<Item extends { span: Span }>(items: readonly Item[]): Item[] {
     return items.filter(
         (item) =>
             !isEnclosedByLonger(
@@ -121,7 +106,7 @@ function blank(text: string, spans: readonly Span[]): string {
     );
 }
 
-function distinct<T>(values: readonly T[]): T[] {
+function distinct<Value>(values: readonly Value[]): Value[] {
     return [...new Set(values)];
 }
 
@@ -129,30 +114,9 @@ function readNumber(raw: string): number {
     return NUMBER_WORDS[raw.toLowerCase()] ?? Number(raw);
 }
 
-function readMeter(context: ProjectContext): Meter | null {
-    const transport = transportStore.value;
-    const [numerator, denominator] = context.timeSignature;
-    if (
-        !transport ||
-        transport.timeSignatureNumerator !== numerator ||
-        transport.timeSignatureDenominator !== denominator
-    ) {
-        return null;
-    }
-    return { numerator, denominator, changes: timeSignatureMapStore.value?.changes ?? [] };
-}
-
-/** A bar position is the meter map's own bar start, so it holds across every meter change. */
-export function readBarPositionBeat(bar: number, context: ProjectContext): number | null {
-    if (readMeter(context) === null) {
-        return null;
-    }
-    return getBarStartBeat(bar);
-}
-
 /** Bars count as beats only where exactly one meter holds from the chord's beat to its end. */
 function readBarsAsBeats(bars: number, atBeat: number, context: ProjectContext): number | null {
-    const meter = readMeter(context);
+    const meter = readChordMeter(context);
     if (meter === null) {
         return null;
     }
@@ -176,8 +140,12 @@ function readBeat(text: string, context: ProjectContext): number | null {
     if (positions.length !== 1 || only === undefined) {
         return null;
     }
-    const value = Number(only[2]);
-    if (only[1]!.toLowerCase() === 'beat') {
+    const [, positionUnit, figure] = only;
+    if (positionUnit === undefined) {
+        return null;
+    }
+    const value = Number(figure);
+    if (positionUnit.toLowerCase() === 'beat') {
         return value;
     }
     return Number.isInteger(value) && value >= 1 ? readBarPositionBeat(value, context) : null;
@@ -195,78 +163,17 @@ function readLength(text: string, beat: number | null, context: ProjectContext):
     if (lengths.length !== 1 || only === undefined || stray) {
         return { stated: true, beats: null };
     }
-    const amount = readNumber(only[1] ?? only[3]!);
-    const unit = (only[2] ?? only[4]!).toLowerCase();
+    const amountText = only[1] ?? only[3];
+    const unitText = only[2] ?? only[4];
+    if (amountText === undefined || unitText === undefined) {
+        return { stated: true, beats: null };
+    }
+    const amount = readNumber(amountText);
+    const unit = unitText.toLowerCase();
     if (unit.startsWith('beat')) {
         return { stated: true, beats: amount };
     }
     return { stated: true, beats: beat === null ? null : readBarsAsBeats(amount, beat, context) };
-}
-
-/**
- * A chord clause starts at its intent phrase ("add a chord", "add chords"), at an elided repeat ("a chord",
- * "an F minor chord"), or at an intent that names the chord in its own words ("add a C major chord").
- */
-function buildChordStart(): RegExp {
-    const { names, phrases } = getChordVocabulary();
-    const roots = longestFirst(names.flat()).map(escapeRegExp).join('|');
-    const qualities = longestFirst(Object.values(phrases).flat())
-        .map((phrase) =>
-            phrase
-                .split(' ')
-                .map(escapeRegExp)
-                .join(String.raw`\s+`)
-        )
-        .join('|');
-    const namedChord = String.raw`an?\s+(?:${roots})(?:\s+(?:${qualities}))?\s+chords?`;
-    return new RegExp(
-        String.raw`\b(?:(?:add|insert|place)\s+(?:an?\s+)?chords?|a\s+chord|(?:(?:add|insert|place)\s+)?${namedChord})\b`,
-        'giu'
-    );
-}
-
-/**
- * Where each chord clause of the request runs: from its chord phrase to the next chord, the sentence
- * end, or the coordinator before another action's command.
- */
-export function splitChordClauses(prompt: string, context: ProjectContext): ChordClause[] {
-    const masked = maskQuotedLabels(prompt);
-    const projectMasked = maskChordPrompt(prompt, context);
-    const clauses: ChordClause[] = [];
-    let previousStart: number | null = null;
-    const starts: number[] = [];
-    for (const match of masked.matchAll(buildChordStart())) {
-        const elided = /^an?\s/iu.test(match[0]);
-        const continuesSentence =
-            previousStart !== null &&
-            !SENTENCE_END.test(masked.slice(previousStart, match.index)) &&
-            BARE_COORDINATOR.test(masked.slice(0, match.index));
-        if (elided && !continuesSentence) {
-            continue;
-        }
-        previousStart = match.index;
-        starts.push(match.index);
-    }
-    for (const [index, start] of starts.entries()) {
-        const nextStart = starts[index + 1] ?? masked.length;
-        const sentence = SENTENCE_END.exec(masked.slice(start));
-        const sentenceEnd = Math.min(nextStart, sentence === null ? masked.length : start + sentence.index);
-        const end = findCommandBoundary(projectMasked, start, sentenceEnd);
-        const body = masked.slice(start, end);
-        const trimmedEnd = start + body.search(TRAILING_CONNECTIVE);
-        const sentenceStart = Math.max(
-            ...Array.from(masked.slice(0, start).matchAll(new RegExp(SENTENCE_END, 'gu')), (end) => end.index + 1),
-            0
-        );
-        clauses.push({
-            text: prompt.slice(start, trimmedEnd),
-            masked: masked.slice(start, trimmedEnd),
-            prefix: masked.slice(sentenceStart, start),
-            start,
-            end: trimmedEnd,
-        });
-    }
-    return clauses;
 }
 
 /** Reads one chord clause. Nothing is defaulted: a part the clause does not state reads as absent. */

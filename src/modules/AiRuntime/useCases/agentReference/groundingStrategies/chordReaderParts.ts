@@ -25,11 +25,6 @@ export const STRAY_QUANTITY = new RegExp(
     'iu'
 );
 
-/** Longest first, so an alternation prefers "major 7" over "major". */
-export function longestFirst(values: readonly string[]): string[] {
-    return [...values].toSorted((left, right) => right.length - left.length);
-}
-
 /** The root and quality vocabulary the `addChordEvent` descriptor publishes, the one source both readers match. */
 export function getChordVocabulary() {
     const rules = getExecutableAppActionGroundingRules('addChordEvent')?.valueRules ?? [];
