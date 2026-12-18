@@ -171,11 +171,21 @@ function lastMemberStart(masked: string, verbEnd: number, wordStart: number): nu
 }
 
 /**
- * Whether a determiner floats on the project name right before it ("keep Drums and Bass each locked"). Such a
- * determiner quantifies that member and opens no noun phrase, so the word after it is never attributive.
+ * Whether a determiner floats on the member it follows ("keep Drums and Bass each locked"). Such a determiner
+ * quantifies that member and opens no noun phrase, so the word after it is never attributive. The member's stretch runs
+ * from the last list joiner before the determiner, or from the protection verb's end when none stands, up to the
+ * determiner; the determiner floats when that stretch names a project object, whatever follows the name (a kind noun,
+ * a possessive, a control or a figure: "keep the Keys track and the Drums track each locked", "keep Keys and Drums at
+ * -3 dB each locked"). One exception: `with`, `using` or `without` right before the determiner leads the noun phrase it
+ * opens ("keep the vocals loud with a fixed limiter"), so it never floats.
  */
-function floatsOnNamedMember(masked: string, determinerStart: number): boolean {
-    return masked.slice(0, determinerStart).trimEnd().endsWith(PROJECT_REFERENCE_MASK_GLYPH);
+function floatsOnNamedMember(masked: string, verbEnd: number, determinerStart: number): boolean {
+    return (
+        !LEAD_BEFORE.test(masked.slice(0, determinerStart)) &&
+        masked
+            .slice(lastMemberStart(masked, verbEnd, determinerStart), determinerStart)
+            .includes(PROJECT_REFERENCE_MASK_GLYPH)
+    );
 }
 
 function overlaps(left: Range, right: Range): boolean {
@@ -215,7 +225,7 @@ function findClauseStart(prompt: string, masked: string, word: Range): number | 
     const isVerbObject =
         determiner !== null &&
         QUANTIFIER_OBJECT.test(masked.slice(lastMemberStart(masked, verb.end, wordStart), wordStart));
-    const opensNounPhrase = determiner !== null && !floatsOnNamedMember(masked, determiner.index);
+    const opensNounPhrase = determiner !== null && !floatsOnNamedMember(masked, verb.end, determiner.index);
     const leadsNoun = opensNounPhrase || LEAD_BEFORE.test(masked.slice(0, wordStart));
     const attributive = leadsNoun && !isVerbObject && NOUN_AFTER.test(prompt.slice(word.end));
     return attributive || holdsOpeningActionVerb(masked, verb.end, wordStart) ? undefined : verb.start;

@@ -2069,6 +2069,19 @@ describe('readExplicitProtections', () => {
                     ['keep the Drums and the Bass each locked'],
                 ],
                 ['keep Drums each locked tonight', ['keep Drums each locked']],
+                // The determiner floats on a member that names a track even after its kind noun, control or figure.
+                [
+                    'keep the Keys track and the Drums track each locked tonight',
+                    ['keep the Keys track and the Drums track each locked'],
+                ],
+                ['keep Keys and Drums track each safe during the chorus', ['keep Keys and Drums track each safe']],
+                [
+                    'keep Keys, Bass and Drums track each safe since the intro',
+                    ['keep Keys, Bass and Drums track each safe'],
+                ],
+                ['keep Keys and Drums channel each locked tonight', ['keep Keys and Drums channel each locked']],
+                ['keep Keys and Drums at -3 dB each locked tonight', ['keep Keys and Drums at -3 dB each locked']],
+                ['keep the Keys and Bass faders each locked tonight', ['keep the Keys and Bass faders each locked']],
                 // An ellipsis ends no sentence, so its held word keeps the verb before it.
                 ['keep Drums and Bass... locked', ['keep Drums and Bass... locked']],
                 ['keep Drums and Bass ... locked', ['keep Drums and Bass ... locked']],
@@ -2121,6 +2134,18 @@ describe('readExplicitProtections', () => {
                 const read = readExplicitProtections(prompt, context);
 
                 expect(read.unreadHeldClauses).toEqual(clauses);
+            });
+
+            it('refuses a floating determiner after a kind noun beside a request naming another track', () => {
+                const pads = createTrack('track-pads', 'Pads');
+                const project = { ...context, tracks: [...context.tracks, pads] };
+
+                const read = readExplicitProtections(
+                    'raise Pads 3 dB, keep the Keys track and the Drums track each locked during the chorus',
+                    project
+                );
+
+                expect(read.unreadHeldClauses).toEqual(['keep the Keys track and the Drums track each locked']);
             });
 
             it.each([
