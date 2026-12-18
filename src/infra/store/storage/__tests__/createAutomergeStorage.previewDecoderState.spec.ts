@@ -1,4 +1,4 @@
-import { change, from, type Doc } from '@automerge/automerge';
+import { change, clone, from, type Doc } from '@automerge/automerge';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -6,6 +6,7 @@ import {
     createAutomergeStorage,
     createAutomergeStoragePreview,
     flushAutomergeStorageWrites,
+    runWithAutomergeStorageTransaction,
 } from '../createAutomergeStorage';
 
 type RootDocument = Record<string, unknown>;
@@ -137,5 +138,208 @@ describe('createAutomergeStorage preview scope decoder state', () => {
         flushAutomergeStorageWrites();
 
         expect(liveDocument[slotKey]).toEqual({ label: 'written', mirror: 'decoded:live' });
+    });
+
+    it('restores decoderState when a committed transaction rolls back and refreshes it on valid publish', () => {
+        const slotKey = 'decoder-state-transaction-rollback';
+        const { decoder, storage } = createStatefulAdapter(slotKey);
+        let liveDocument = documentWith(slotKey, 'live');
+        configureAutomergeStoragePort({
+            getDoc: () => liveDocument,
+            getSemanticMessage: () => undefined,
+            hasDoc: () => true,
+            mutateDoc: ({ changeFn }) => {
+                liveDocument = change(liveDocument, (draft) => changeFn(draft));
+            },
+        });
+        storage.hydrate?.();
+        expect(decoder.remembered).toBe('decoded:live');
+
+        const rejected = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ label: 'rejected' });
+        });
+        rejected.validateDocument('root', () => {
+            decoder.remembered = 'mutated-during-change';
+            return 'reject commit';
+        });
+
+        expect(() => rejected.commit()).toThrow('reject commit');
+        expect(decoder.remembered).toBe('decoded:live');
+        rejected.abort();
+        expect(decoder.remembered).toBe('decoded:live');
+        expect(liveDocument[slotKey]).toEqual({ label: 'live' });
+
+        const accepted = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ label: 'published' });
+        });
+        accepted.validateDocument('root', () => null);
+        accepted.commit();
+
+        expect(liveDocument[slotKey]).toEqual({ label: 'published', mirror: 'decoded:live' });
+        expect(decoder.remembered).toBe('decoded:published');
+    });
+
+    it('refreshes preview decoderState via onPublished without leaking to live', () => {
+        const slotKey = 'decoder-state-preview-write-on-published';
+        const { decoder, storage } = createStatefulAdapter(slotKey);
+        let liveDocument = documentWith(slotKey, 'live');
+        configureAutomergeStoragePort({
+            getDoc: () => liveDocument,
+            getSemanticMessage: () => undefined,
+            hasDoc: () => true,
+            mutateDoc: ({ changeFn }) => {
+                liveDocument = change(liveDocument, (draft) => changeFn(draft));
+            },
+        });
+        storage.hydrate?.();
+        expect(decoder.remembered).toBe('decoded:live');
+
+        const preview = createAutomergeStoragePreview(new Map([['root', documentWith(slotKey, 'p1')]]));
+        preview.scope(() => {
+            expect(storage.get()).toEqual({ label: 'p1' });
+            expect(decoder.remembered).toBe('decoded:p1');
+            storage.set({ label: 'p2' });
+            expect(decoder.remembered).toBe('decoded:p2');
+        });
+
+        expect(decoder.remembered).toBe('decoded:live');
+        expect(liveDocument[slotKey]).toEqual({ label: 'live' });
+        expect(preview.scope(() => decoder.remembered)).toBe('decoded:p2');
+        preview.release();
+    });
+
+    it('restores preview decoderState when a preview write throws', () => {
+        const slotKey = 'decoder-state-preview-write-throw';
+        const decoder = { remembered: 'live-initial' };
+        const storage = createAutomergeStorage<Slot>('root', slotKey, {
+            mutateCrdt: () => {
+                decoder.remembered = 'dirty-during-preview-write';
+                throw new Error('preview write failed');
+            },
+            decoderState: {
+                capture: () => decoder.remembered,
+                restore: (state: string) => {
+                    decoder.remembered = state;
+                },
+            },
+            fromCrdt: (value) => {
+                decoder.remembered = `decoded:${value.label}`;
+                return value;
+            },
+        });
+        let liveDocument = documentWith(slotKey, 'live');
+        configureAutomergeStoragePort({
+            getDoc: () => liveDocument,
+            getSemanticMessage: () => undefined,
+            hasDoc: () => true,
+            mutateDoc: ({ changeFn }) => {
+                liveDocument = change(liveDocument, (draft) => changeFn(draft));
+            },
+        });
+        storage.hydrate?.();
+        expect(decoder.remembered).toBe('decoded:live');
+
+        const preview = createAutomergeStoragePreview(new Map([['root', documentWith(slotKey, 'p1')]]));
+        preview.scope(() => {
+            expect(storage.get()).toEqual({ label: 'p1' });
+            expect(decoder.remembered).toBe('decoded:p1');
+            expect(() => storage.set({ label: 'boom' })).toThrow('preview write failed');
+            expect(decoder.remembered).toBe('decoded:p1');
+        });
+
+        expect(decoder.remembered).toBe('decoded:live');
+        preview.release();
+    });
+
+    it('refreshes preview decoderState via hydrateMissing when preview clears the slot', () => {
+        const slotKey = 'decoder-state-preview-clear';
+        const decoder = { remembered: 'live-initial' };
+        const storage = createAutomergeStorage<Slot>('root', slotKey, {
+            decoderState: {
+                capture: () => decoder.remembered,
+                restore: (state: string) => {
+                    decoder.remembered = state;
+                },
+            },
+            fromCrdt: (value) => {
+                decoder.remembered = `decoded:${value.label}`;
+                return value;
+            },
+            hydrateMissing: () => {
+                decoder.remembered = 'hydrated-missing';
+                return { label: 'missing' };
+            },
+        });
+        let liveDocument = documentWith(slotKey, 'live');
+        configureAutomergeStoragePort({
+            getDoc: () => liveDocument,
+            getSemanticMessage: () => undefined,
+            hasDoc: () => true,
+            mutateDoc: ({ changeFn }) => {
+                liveDocument = change(liveDocument, (draft) => changeFn(draft));
+            },
+        });
+        storage.hydrate?.();
+        expect(decoder.remembered).toBe('decoded:live');
+
+        const preview = createAutomergeStoragePreview(new Map([['root', documentWith(slotKey, 'p1')]]));
+        preview.scope(() => {
+            expect(storage.get()).toEqual({ label: 'p1' });
+            expect(decoder.remembered).toBe('decoded:p1');
+            storage.set(null);
+            expect(decoder.remembered).toBe('hydrated-missing');
+            expect(preview.getDocument('root')?.[slotKey]).toBeUndefined();
+        });
+
+        expect(decoder.remembered).toBe('decoded:live');
+        expect(liveDocument[slotKey]).toEqual({ label: 'live' });
+        preview.release();
+    });
+
+    it('refreshes decoderState during mutateDocValidated at onPublished and not beforePublication', () => {
+        const slotKey = 'decoder-state-validated-timing';
+        const { decoder, storage } = createStatefulAdapter(slotKey);
+        let liveDocument = documentWith(slotKey, 'live');
+        let activeDoc = liveDocument;
+        let sawOnPublished = false;
+        type TestPort = NonNullable<Parameters<typeof configureAutomergeStoragePort>[0]>;
+        const port: TestPort = {
+            getDoc: () => activeDoc,
+            getSemanticMessage: () => undefined,
+            hasDoc: () => true,
+            mutateDoc: ({ changeFn }) => {
+                liveDocument = change(liveDocument, (draft) => changeFn(draft));
+                activeDoc = liveDocument;
+            },
+            mutateDocValidated: ({ changeFn, validateDocument, beforePublication, onPublished }) => {
+                const candidate = change(clone(liveDocument), (draft) => changeFn(draft));
+                validateDocument(candidate);
+                activeDoc = candidate;
+                try {
+                    beforePublication();
+                    expect(decoder.remembered).toBe('decoded:live');
+                } finally {
+                    activeDoc = liveDocument;
+                }
+                liveDocument = candidate;
+                activeDoc = candidate;
+                onPublished();
+                sawOnPublished = true;
+                expect(decoder.remembered).toBe('decoded:validated');
+            },
+        };
+        configureAutomergeStoragePort(port);
+        storage.hydrate?.();
+        expect(decoder.remembered).toBe('decoded:live');
+
+        const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ label: 'validated' });
+        });
+        transaction.validateDocument('root', () => null);
+        transaction.commit();
+
+        expect(sawOnPublished).toBe(true);
+        expect(decoder.remembered).toBe('decoded:validated');
+        expect(liveDocument[slotKey]).toEqual({ label: 'validated', mirror: 'decoded:live' });
     });
 });

@@ -629,20 +629,23 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
         key,
         deviceId,
         processors,
+        reconciledSlot,
     }: {
         doc: MutableRecord;
         key: string;
         deviceId: string;
         processors: readonly YeastProcessorInfo[];
-    }): void {
+        reconciledSlot: YeastSlotCrdtState | null;
+    }): YeastSlotCrdtState | null {
         const current = doc[key];
         assertSupportedSlotSchema(current);
 
         let slot: YeastSlotCrdtState;
         let isMutableInPlace = false;
-        if (reconciledSlotState) {
-            slot = structuredClone(reconciledSlotState);
-            reconciledSlotState = null;
+        let nextReconciledSlot = reconciledSlot;
+        if (reconciledSlot) {
+            slot = structuredClone(reconciledSlot);
+            nextReconciledSlot = null;
         } else if (isSlotCrdtState(current)) {
             slot = current;
             isMutableInPlace = true;
@@ -658,7 +661,6 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
         // so syncing entities through it mutates document state; a rack built
         // locally must instead be completed BEFORE it is attached — mutating
         // it afterwards would write nothing to the document.
-        let adoptedParkedRack = false;
         const existingRack = isRackCrdtState(slot.racks[deviceId]) ? slot.racks[deviceId] : undefined;
         if (existingRack) {
             if (!isRecord(existingRack.processors)) {
@@ -685,7 +687,6 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
                 if (isRackCrdtState(adopted)) {
                     syncProcessorEntities(adopted.processors, processors);
                 }
-                adoptedParkedRack = true;
             } else {
                 const fresh: RackCrdtState = { schemaVersion: YEAST_RACK_SCHEMA_VERSION, processors: {} };
                 syncProcessorEntities(fresh.processors, processors);
@@ -695,19 +696,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
         if (!isMutableInPlace) {
             doc[key] = slot;
         }
-        // Refresh the decode mirror from what this write just authored: the
-        // slot's own projection does NOT re-run after a local-store write
-        // (audit CC-1), so `fromCrdt` will not fire again until the next
-        // document-origin change — without this, `readRack` and the next
-        // `setActiveDevice` projection would serve the rack as of the last
-        // hydrate, dropping every edit since. Other devices' racks cannot
-        // have changed under this write (it touches only the active key), so
-        // keeping their mirror entries is exact.
-        decodedRacks = new Map(decodedRacks);
-        decodedRacks.set(deviceId, encodeRack(processors));
-        if (adoptedParkedRack) {
-            decodedRacks.delete(LEGACY_SHARED_RACK_DEVICE_ID);
-        }
+        return nextReconciledSlot;
     }
 
     // The slot stays a literal: the projection-completeness guard finds CRDT root slots by scanning
@@ -763,8 +752,15 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             // A value with no recorded intent is a write nothing authored through `set` (no capture ran):
             // it keeps the previous behaviour of belonging to the device the view reflects.
             const intents = metadata ?? [{ kind: 'active', deviceId: authoringDeviceId() } as const];
+            let pendingReconciledSlot = reconciledSlotState;
             applyRackWriteIntents(intents, value.processors, (deviceId, processors) => {
-                mutateRackSlot({ doc, key, deviceId, processors });
+                pendingReconciledSlot = mutateRackSlot({
+                    doc,
+                    key,
+                    deviceId,
+                    processors,
+                    reconciledSlot: pendingReconciledSlot,
+                });
             });
         },
         rebasePending: rebasePendingYeastState,

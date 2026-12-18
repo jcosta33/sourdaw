@@ -6,6 +6,7 @@ import {
     createAutomergeStorage,
     createAutomergeStoragePreview,
     flushAutomergeStorageWrites,
+    runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
@@ -22,6 +23,7 @@ import {
     readAllYeastRacks,
     readYeastRack,
     setActiveYeastDevice,
+    writeYeastRackForDevice,
     yeastStore,
     type YeastProcessorInfo,
 } from '../yeastStore';
@@ -595,5 +597,258 @@ describe('yeastStore', () => {
             },
         });
         expect(document.yeast).not.toHaveProperty('uiLevel');
+    });
+
+    describe('decoded rack mirror rollback on aborted commits', () => {
+        it('rolls back decoded rack mirror state when a document validator rejects a transaction commit', () => {
+            seedYeastDevices(DEVICE_ID, SECOND_DEVICE_ID);
+            setActiveYeastDevice(DEVICE_ID);
+            yeastStore.set({ processors: [processor('active')], uiLevel: 1 });
+            setActiveYeastDevice(SECOND_DEVICE_ID);
+            yeastStore.set({ processors: [processor('saved')], uiLevel: 1 });
+            flushAutomergeStorageWrites();
+
+            setActiveYeastDevice(DEVICE_ID);
+            expect(yeastStore.value?.processors.map((entry) => entry.id)).toEqual(['active']);
+
+            const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+                writeYeastRackForDevice(SECOND_DEVICE_ID, [processor('rejected')]);
+            });
+            transaction.validateDocument('root', () => {
+                expect(readYeastRack(SECOND_DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['saved']);
+                return 'reject commit';
+            });
+
+            expect(() => transaction.commit()).toThrow('reject commit');
+            expect(readYeastRack(SECOND_DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['saved']);
+            transaction.abort();
+
+            expect(Object.keys(persistedRack(SECOND_DEVICE_ID))).toEqual(['saved']);
+            expect(Object.keys(persistedRack(DEVICE_ID))).toEqual(['active']);
+            expect(readYeastRack(SECOND_DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['saved']);
+            expect(readYeastRack(DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['active']);
+
+            setActiveYeastDevice(SECOND_DEVICE_ID);
+            expect(yeastStore.value?.processors.map((entry) => entry.id)).toEqual(['saved']);
+
+            // Successful write control
+            setActiveYeastDevice(DEVICE_ID);
+            const successTransaction = runWithAutomergeStorageTransaction(undefined, () => {
+                writeYeastRackForDevice(SECOND_DEVICE_ID, [processor('updated')]);
+            });
+            successTransaction.validateDocument('root', () => null);
+            successTransaction.commit();
+
+            expect(persistedRack(SECOND_DEVICE_ID)).toMatchObject({
+                saved: { deleted: true },
+                updated: { deleted: false },
+            });
+            expect(readYeastRack(SECOND_DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['updated']);
+            setActiveYeastDevice(SECOND_DEVICE_ID);
+            expect(yeastStore.value?.processors.map((entry) => entry.id)).toEqual(['updated']);
+        });
+
+        it('rolls back decoded rack mirror state when a later mutation in the same batch throws', () => {
+            seedYeastDevices(DEVICE_ID, SECOND_DEVICE_ID);
+            setActiveYeastDevice(DEVICE_ID);
+            yeastStore.set({ processors: [processor('active')], uiLevel: 1 });
+            setActiveYeastDevice(SECOND_DEVICE_ID);
+            yeastStore.set({ processors: [processor('saved')], uiLevel: 1 });
+            flushAutomergeStorageWrites();
+
+            setActiveYeastDevice(DEVICE_ID);
+
+            let foreignMutateRan = false;
+            const failingForeign = createAutomergeStorage<{ marker: string }>('root', 'foreign', {
+                mutateCrdt: () => {
+                    foreignMutateRan = true;
+                    expect(readYeastRack(SECOND_DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['saved']);
+                    throw new Error('batch boom');
+                },
+            });
+
+            const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+                writeYeastRackForDevice(SECOND_DEVICE_ID, [processor('rejected-batch')]);
+                failingForeign.set({ marker: 'x' });
+            });
+
+            expect(() => transaction.commit()).toThrow('batch boom');
+            expect(foreignMutateRan).toBe(true);
+            expect(readYeastRack(SECOND_DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['saved']);
+            transaction.abort();
+
+            expect(Object.keys(persistedRack(SECOND_DEVICE_ID))).toEqual(['saved']);
+            expect(readYeastRack(SECOND_DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['saved']);
+            setActiveYeastDevice(SECOND_DEVICE_ID);
+            expect(yeastStore.value?.processors.map((entry) => entry.id)).toEqual(['saved']);
+        });
+
+        it('rolls back decoded rack mirror state when publication guard throws in mutateDocValidated before onPublished', () => {
+            seedYeastDevices(DEVICE_ID, SECOND_DEVICE_ID);
+            setActiveYeastDevice(DEVICE_ID);
+            yeastStore.set({ processors: [processor('active')], uiLevel: 1 });
+            setActiveYeastDevice(SECOND_DEVICE_ID);
+            yeastStore.set({ processors: [processor('saved')], uiLevel: 1 });
+            flushAutomergeStorageWrites();
+
+            setActiveYeastDevice(DEVICE_ID);
+
+            let activeDoc = document;
+            type TestPort = NonNullable<Parameters<typeof configureAutomergeStoragePort>[0]>;
+            const basePort: TestPort = {
+                getDoc: () => activeDoc,
+                getSemanticMessage: () => undefined,
+                hasDoc: () => true,
+                mutateDoc: ({ changeFn }) => {
+                    document = change(document, (draft) => changeFn(draft as unknown as Record<string, unknown>));
+                    activeDoc = document;
+                },
+                mutateDocValidated: ({ changeFn, validateDocument, beforePublication }) => {
+                    const candidate = change(clone(document), (draft) =>
+                        changeFn(draft as unknown as Record<string, unknown>)
+                    );
+                    validateDocument(candidate);
+                    expect(readYeastRack(SECOND_DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['saved']);
+                    activeDoc = candidate;
+                    try {
+                        beforePublication();
+                        expect(readYeastRack(SECOND_DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['saved']);
+                    } finally {
+                        activeDoc = document;
+                    }
+                    throw new Error('publication guard refused');
+                },
+            };
+            configureAutomergeStoragePort(basePort);
+
+            const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+                writeYeastRackForDevice(SECOND_DEVICE_ID, [processor('rejected-guard')]);
+            });
+            transaction.validateDocument('root', () => null);
+
+            expect(() => transaction.commit()).toThrow('publication guard refused');
+            expect(readYeastRack(SECOND_DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['saved']);
+            transaction.abort();
+
+            expect(Object.keys(persistedRack(SECOND_DEVICE_ID))).toEqual(['saved']);
+            expect(readYeastRack(SECOND_DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['saved']);
+            setActiveYeastDevice(SECOND_DEVICE_ID);
+            expect(yeastStore.value?.processors.map((entry) => entry.id)).toEqual(['saved']);
+        });
+
+        it('refreshes decoded rack mirror state during mutateDocValidated at onPublished and not beforePublication', () => {
+            seedYeastDevices(DEVICE_ID, SECOND_DEVICE_ID);
+            setActiveYeastDevice(DEVICE_ID);
+            yeastStore.set({ processors: [processor('active')], uiLevel: 1 });
+            setActiveYeastDevice(SECOND_DEVICE_ID);
+            yeastStore.set({ processors: [processor('saved')], uiLevel: 1 });
+            flushAutomergeStorageWrites();
+
+            setActiveYeastDevice(DEVICE_ID);
+
+            let activeDoc = document;
+            let sawOnPublished = false;
+            type TestPort = NonNullable<Parameters<typeof configureAutomergeStoragePort>[0]>;
+            const basePort: TestPort = {
+                getDoc: () => activeDoc,
+                getSemanticMessage: () => undefined,
+                hasDoc: () => true,
+                mutateDoc: ({ changeFn }) => {
+                    document = change(document, (draft) => changeFn(draft as unknown as Record<string, unknown>));
+                    activeDoc = document;
+                },
+                mutateDocValidated: ({ changeFn, validateDocument, beforePublication, onPublished }) => {
+                    const candidate = change(clone(document), (draft) =>
+                        changeFn(draft as unknown as Record<string, unknown>)
+                    );
+                    validateDocument(candidate);
+                    activeDoc = candidate;
+                    try {
+                        beforePublication();
+                        expect(readYeastRack(SECOND_DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['saved']);
+                    } finally {
+                        activeDoc = document;
+                    }
+                    document = candidate;
+                    activeDoc = candidate;
+                    onPublished();
+                    sawOnPublished = true;
+                    expect(readYeastRack(SECOND_DEVICE_ID).processors.map((entry) => entry.id)).toEqual([
+                        'updated-validated',
+                    ]);
+                },
+            };
+            configureAutomergeStoragePort(basePort);
+
+            const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+                writeYeastRackForDevice(SECOND_DEVICE_ID, [processor('updated-validated')]);
+            });
+            transaction.validateDocument('root', () => null);
+            transaction.commit();
+
+            expect(sawOnPublished).toBe(true);
+            expect(readYeastRack(SECOND_DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['updated-validated']);
+            setActiveYeastDevice(SECOND_DEVICE_ID);
+            expect(yeastStore.value?.processors.map((entry) => entry.id)).toEqual(['updated-validated']);
+        });
+
+        it('preserves reconciledSlotState when a transaction over a conflicted slot rolls back', () => {
+            function slotWithRack(deviceId: string, processorId: string): TestDocument['yeast'] {
+                return {
+                    schemaVersion: 2,
+                    racks: {
+                        [deviceId]: {
+                            schemaVersion: 1,
+                            processors: {
+                                [processorId]: { deleted: false, order: 0, value: processor(processorId) },
+                            },
+                        },
+                    },
+                };
+            }
+
+            seedYeastDevices(DEVICE_ID, SECOND_DEVICE_ID);
+            setActiveYeastDevice(null);
+            flushAutomergeStorageWrites();
+
+            const left = change(clone(document), (draft) => {
+                draft.yeast = slotWithRack(DEVICE_ID, 'active-a');
+            });
+            const right = change(clone(document), (draft) => {
+                draft.yeast = slotWithRack(SECOND_DEVICE_ID, 'saved-b');
+            });
+            document = merge(left, right);
+            expect(getConflicts(document, 'yeast')).toBeDefined();
+            yeastStore.hydrate();
+
+            expect(readYeastRack(DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['active-a']);
+            expect(readYeastRack(SECOND_DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['saved-b']);
+
+            const rejected = runWithAutomergeStorageTransaction(undefined, () => {
+                writeYeastRackForDevice(SECOND_DEVICE_ID, [processor('rejected-conflict')]);
+            });
+            rejected.validateDocument('root', () => 'reject conflict');
+
+            expect(() => rejected.commit()).toThrow('reject conflict');
+            expect(readYeastRack(SECOND_DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['saved-b']);
+            rejected.abort();
+
+            expect(getConflicts(document, 'yeast')).toBeDefined();
+            expect(readYeastRack(SECOND_DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['saved-b']);
+            expect(readYeastRack(DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['active-a']);
+            setActiveYeastDevice(SECOND_DEVICE_ID);
+            expect(yeastStore.value?.processors.map((entry) => entry.id)).toEqual(['saved-b']);
+
+            setActiveYeastDevice(DEVICE_ID);
+            const accepted = runWithAutomergeStorageTransaction(undefined, () => {
+                writeYeastRackForDevice(SECOND_DEVICE_ID, [processor('updated-b')]);
+            });
+            accepted.validateDocument('root', () => null);
+            accepted.commit();
+
+            expect(getConflicts(document, 'yeast')).toBeUndefined();
+            expect(readYeastRack(SECOND_DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['updated-b']);
+            expect(readYeastRack(DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['active-a']);
+        });
     });
 });
