@@ -2392,3 +2392,41 @@ describe('round 20: a word that joins the chord to another command must be a neu
         expect(observeChord(prompt)).toMatchObject({ chordAdded: true });
     });
 });
+
+describe('round 21: a quotation after a naming word is a label only for a command that takes a name', () => {
+    const drums: ProjectContext = { ...fourFour, tracks: [{ ...lead, id: 'track-drums', name: 'Drums' }] };
+    const cAtZero = { beat: 0, root: 0, quality: 'major' };
+    const setTempo = { name: 'setTempo', arguments: { bpm: 100 } };
+    const muteDrums = { name: 'muteTrack', arguments: { trackId: 'track-drums', muted: true } };
+
+    /** Whether the chord call grounded beside the calls, and every reason grounding gave for refusing. */
+    function observeChord(calls: readonly PlannedCall[], prompt: string, context: ProjectContext) {
+        const result = ground([call(cAtZero), ...calls], prompt, context);
+
+        return {
+            chordAdded: result.actions.some((action) => action.type === 'addChordEvent'),
+            reasons: result.rejections.map((rejection) => rejection.reason),
+        };
+    }
+
+    const refusedAsOutside = { chordAdded: false, reasons: expect.arrayContaining([OUTSIDE]) };
+
+    it.each([
+        'Add a C major chord at beat 0 and set the tempo to 100 titled "also add an F major chord at beat 4"',
+        'Add a C major chord at beat 0 and set the tempo to 100 called "also add an F major chord at beat 4"',
+        'Add a C major chord at beat 0 and set tempo to 100 titled "also add an F major chord at beat 4"',
+        'Add a C major chord at beat 0 and set tempo to 100 called "also add an F major chord at beat 4"',
+    ])('R21-1 refuses a chord when a tempo carries a quotation that hides a chord: %s', (prompt) => {
+        expect(observeChord([setTempo], prompt, fourFour)).toMatchObject(refusedAsOutside);
+    });
+
+    it('R21-3 refuses a chord when a mute is named with a quotation that hides a chord', () => {
+        expect(
+            observeChord(
+                [muteDrums],
+                'Add a C major chord at beat 0 and mute track Drums named "add F major at beat 4"',
+                drums
+            )
+        ).toMatchObject(refusedAsOutside);
+    });
+});

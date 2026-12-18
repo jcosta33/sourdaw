@@ -1,4 +1,5 @@
 import { hasChordVocabulary } from './hasChordVocabulary';
+import { hasMaskedQuotation } from './hasMaskedQuotation';
 import { hasUnlabelledQuotation } from './hasUnlabelledQuotation';
 import { hasUnreadMark } from './hasUnreadMark';
 import {
@@ -9,6 +10,7 @@ import {
     WORDS_AFTER_ROOT,
 } from './ownedArgumentVocabulary';
 import { type PlannedCommandOpening, readPlannedCommandOpening } from './readPlannedCommandOpening';
+import { takesNameArgument } from './takesNameArgument';
 
 /** The name a command gives what it creates ("named Chords") is a label, never a chord request. */
 function withoutNames(text: string): string {
@@ -167,6 +169,14 @@ function withoutFigureMarks(segment: string): string {
 }
 
 /**
+ * Whether the segment holds a quotation its owning command cannot read: one no naming word introduces, or,
+ * for a command that takes no name argument, any quotation at all, since its quoted words are free text.
+ */
+function hasDisallowedQuotation(segment: string, actionType: string): boolean {
+    return takesNameArgument(actionType) ? hasUnlabelledQuotation(segment) : hasMaskedQuotation(segment);
+}
+
+/**
  * Whether another command owns the whole segment: it resolves to a command other than a chord add, the
  * batch holds a call of that command, no quotation is unlabelled, and every word after the opening words
  * belongs to the closed argument vocabulary. Any other word may carry a chord, so it leaves the segment
@@ -178,7 +188,7 @@ export function isOwnedByOtherCommand(segment: string, plannedActionNames: reado
     const opening = readPlannedCommandOpening(segment, plannedActionNames);
     return (
         opening !== null &&
-        !hasUnlabelledQuotation(segment) &&
+        !hasDisallowedQuotation(segment, opening.actionType) &&
         !hasUnreadMark(withoutFigureMarks(segment)) &&
         hasOnlyOwnedWords(opening)
     );
