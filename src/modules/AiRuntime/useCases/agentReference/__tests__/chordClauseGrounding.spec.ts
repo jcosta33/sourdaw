@@ -2351,3 +2351,44 @@ describe('round 19: the opening of an owned command is cut at its raw offset, no
         ).toMatchObject({ chordAdded: true });
     });
 });
+
+describe('round 20: a word that joins the chord to another command must be a neutral joiner', () => {
+    const drums: ProjectContext = { ...fourFour, tracks: [{ ...lead, id: 'track-drums', name: 'Drums' }] };
+    const cAtZero = { beat: 0, root: 0, quality: 'major' };
+    const muteDrums = { name: 'muteTrack', arguments: { trackId: 'track-drums', muted: true } };
+
+    /** Whether the chord call grounded beside the mute, and every reason grounding gave for refusing. */
+    function observeChord(prompt: string) {
+        const result = ground([muteDrums, call(cAtZero)], prompt, drums);
+
+        return {
+            chordAdded: result.actions.some((action) => action.type === 'addChordEvent'),
+            reasons: result.rejections.map((rejection) => rejection.reason),
+        };
+    }
+
+    it.each([
+        'Mute Drums, or add a C major chord at bar 1',
+        'Mute Drums, unless you add a C major chord at bar 1',
+        'Mute Drums, instead of add a C major chord at bar 1',
+        'Mute Drums, except add a C major chord at bar 1',
+        'Mute Drums, but add a C major chord at bar 1',
+        'Mute Drums, so add a C major chord at bar 1',
+        'Mute Drums / add a C major chord at bar 1',
+    ])('R20-1 refuses the chord with the census reason: %s', (prompt) => {
+        expect(observeChord(prompt)).toMatchObject({
+            chordAdded: false,
+            reasons: expect.arrayContaining([OUTSIDE]),
+        });
+    });
+
+    it.each([
+        'Mute Drums and add a C major chord at bar 1',
+        'Mute Drums, then add a C major chord at bar 1',
+        'Mute Drums; add a C major chord at bar 1',
+        'Mute Drums - add a C major chord at bar 1',
+        'Mute Drums & add a C major chord at bar 1',
+    ])('controls keep the chord beside a neutral joiner: %s', (prompt) => {
+        expect(observeChord(prompt)).toMatchObject({ chordAdded: true });
+    });
+});

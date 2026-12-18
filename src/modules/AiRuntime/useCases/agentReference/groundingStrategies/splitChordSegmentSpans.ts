@@ -4,7 +4,7 @@ import { SENTENCE_END } from './chordReaderParts';
 const CONJUNCTIONS = String.raw`(?:and then|then|and|but|while|so|plus|also|after|before|with|for|or|instead of|except|unless|although|as well as)`;
 
 /** Where a segment ends: a sentence end, a comma, a joining word or mark, a colon, a dash or a bracket. */
-const SEGMENT_SEPARATOR = new RegExp(
+export const SEGMENT_SEPARATOR = new RegExp(
     [
         SENTENCE_END.source,
         String.raw`\s*[,，]\s*(?:${CONJUNCTIONS}\s+)?`,

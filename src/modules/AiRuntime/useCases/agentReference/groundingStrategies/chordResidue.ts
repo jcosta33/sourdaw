@@ -7,6 +7,7 @@ import { hasMaskedQuotation } from './hasMaskedQuotation';
 import { hasUnreadMark } from './hasUnreadMark';
 import { isOwnedByOtherCommand } from './isOwnedByOtherCommand';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
+import { readChordSegmentSeparators } from './readChordSegmentSeparators';
 import { splitChordSegments } from './splitChordSegments';
 
 export type Span = { start: number; end: number };
@@ -96,6 +97,16 @@ function isOwnedSegment(segment: string, plannedActionNames: readonly string[]):
 }
 
 /**
+ * The separators (trimmed, lowercased) that only list or sequence the parts of a request: nothing, sentence
+ * ends, commas, semicolons, colons, brackets, dashes and an ampersand, each alone or before one of the plain
+ * joining words "and", "then", "and then", "also", "plus" and "as well as", or one of those words alone. The set
+ * is closed because every other joiner ("or", "but", "unless", "instead of", "except", "so", "while", "after",
+ * "before", "with", "for", and the marks "/" and "|", which read as "or") makes a part conditional on, an
+ * alternative to or an exception of its neighbour, and a chord beside it would be added unconditionally.
+ */
+const NEUTRAL_SEPARATOR = /^[\s.;!?。；,，:()[\]{}\-–—&]*(?:(?:and then|then|and|also|plus|as well as)[\s,，]*)?$/u;
+
+/**
  * Why the prompt outside the read chord spans is not owned, or null when it is. A retraction names the
  * withdrawal. With chord spans read, every segment outside them (quotations and project names masked)
  * must be politeness or the words of a command the batch holds a call for; anything else may correct,
@@ -117,6 +128,9 @@ export function readChordTalkOutside(
     if (spans.length === 0) {
         const talksOfChords = hasChordVocabulary(rest) || hasBareRootPosition(rest) || changesWhatWasAdded(rest);
         return talksOfChords ? CHORD_OUTSIDE_REASON : null;
+    }
+    if (!readChordSegmentSeparators(rest).every((separator) => NEUTRAL_SEPARATOR.test(separator))) {
+        return CHORD_OUTSIDE_REASON;
     }
     return splitChordSegments(rest).every((segment) => isOwnedSegment(segment, plannedActionNames))
         ? null
