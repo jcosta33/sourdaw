@@ -827,6 +827,34 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             });
         });
 
+        describe('a percent level list written with a space before the percent sign', () => {
+            const prompts = [
+                'set the volume to 75 % on Vocals, 60 % on Drums',
+                'set Vocals volume to 75 %, Drums to 60 %',
+            ];
+
+            it.each(prompts)('grounds each track its own figure for "%s"', (prompt) => {
+                const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })], prompt);
+
+                expect(result.rejections).toEqual([]);
+                expect(result.actions).toEqual([
+                    gainAction(vocals.id, { gain: 0.75 }),
+                    gainAction(drums.id, { gain: 0.6 }),
+                ]);
+            });
+
+            it.each([
+                ...prompts,
+                'set the volume to 75% on Vocals, 60% on Drums',
+                'set Vocals volume to 75%, Drums to 60%',
+            ])('grounds no Vocals-only call that leaves the Drums level out for "%s"', (prompt) => {
+                const result = bridge([gainCall(vocals.id, { gain: 0.75 })], prompt);
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([ungrounded(0)]);
+            });
+        });
+
         describe('a percent level list that ends in a bare track name', () => {
             // "60% on Drums and Vocals" could be read as Vocals at 60%, so the level is ambiguous: refuse.
             it.each([

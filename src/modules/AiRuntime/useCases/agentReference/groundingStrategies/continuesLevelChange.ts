@@ -17,7 +17,7 @@ function isPercentLevelContinuationClause(
     previousScope: ActionPromptScope | undefined,
     context: ProjectContext
 ): boolean {
-    if (previousScope === undefined || !/\d%/u.test(previousScope.masked)) {
+    if (previousScope === undefined || !/\d\s*%/u.test(previousScope.masked)) {
         return false;
     }
     const percent = String.raw`(?:\d+(?:\.\d+)?|\.\d+)\s*%`;
