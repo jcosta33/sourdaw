@@ -1,8 +1,12 @@
+import { SEMANTIC_COMMAND_LIST_ROLE_FAMILIES } from '../../models/SemanticCommandList';
+
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
+import { PHRASED_ROLES } from './phrasedRoles';
 import { protectionObjectForms } from './protectionObjectForms';
 import { CAUSATIVE_VERB } from './readHeldCloserConsumption';
 import { INSTRUCTION_VERB_WORDS, PROTECTION_VERB, protectionSlots, STAY_VERB, type Range } from './readProtectionSlots';
 import { refinementProtectionForms } from './refinementProtectionForms';
+import { readRoleFamilyWords } from './roleFamilyWords';
 
 /**
  * The structural backstop for held-state words. A held-state word after a protection verb or a stay verb closes a
@@ -101,6 +105,33 @@ const ACTION_VERB = new RegExp(
     'giu'
 );
 
+function escapeForPattern(text: string): string {
+    return text.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`).replaceAll(/\s+/gu, String.raw`\s+`);
+}
+
+/**
+ * A role family word in either number, or one canonical role phrase, as the role-family protection reader owns them
+ * (`readRoleFamilyWords`, `PHRASED_ROLES`). The match is lexical: a stretch naming a family names a protection object
+ * whether or not a track resolves, since over-refusing a held word is the accepted fail-safe.
+ */
+const ROLE_FAMILY_NAME = new RegExp(
+    String.raw`\b(?:${[
+        ...SEMANTIC_COMMAND_LIST_ROLE_FAMILIES.flatMap(readRoleFamilyWords).map(escapeForPattern),
+        ...PHRASED_ROLES.map((role) => `${escapeForPattern(role)}s?`),
+    ].join('|')})\b`,
+    'iu'
+);
+
+/**
+ * Whether `masked` from `start` to `end` names a protection object: a project name the masking blanked, or a role
+ * family member ("the drums", "all the drum tracks", "the backing vocals"). Every exemption asks this one question, so
+ * none silences a held word whose protection names an object.
+ */
+function namesObject(masked: string, start: number, end: number): boolean {
+    const stretch = masked.slice(start, end);
+    return stretch.includes(PROJECT_REFERENCE_MASK_GLYPH) || ROLE_FAMILY_NAME.test(stretch);
+}
+
 /**
  * A preposition right before a bare word (whitespace only between) that leads the noun phrase it opens. An action verb
  * is no lead: "keep the drum set locked" and "keep Vocals and print safe" name a protected object, so a verb before a
@@ -124,9 +155,8 @@ function holdsOpeningActionVerb(masked: string, offset: number, end: number): bo
             !protectionObjectForms.isControl(match[0].toLowerCase()) &&
             !/^trim/iu.test(match[0]) &&
             !(
-                masked.slice(offset + match.index + match[0].length, end).includes(PROJECT_REFERENCE_MASK_GLYPH) &&
-                (CAUSATIVE_VERB.test(match[0]) ||
-                    masked.slice(offset, offset + match.index).includes(PROJECT_REFERENCE_MASK_GLYPH))
+                namesObject(masked, offset + match.index + match[0].length, end) &&
+                (CAUSATIVE_VERB.test(match[0]) || namesObject(masked, offset, offset + match.index))
             ) &&
             protectionSlots.opensInstructionWithObject(
                 masked,
@@ -156,13 +186,15 @@ function linksCausativeObject(beforeCopula: string): boolean {
     if (head === undefined) {
         return false;
     }
-    const object = beforeCopula.slice(head.index + head[0].length);
+    const objectStart = head.index + head[0].length;
     const objectEnd = HEAD_VERB.test(head[0]) ? LIST_OBJECT_END : OBJECT_END;
-    return !objectEnd.test(object) && object.includes(PROJECT_REFERENCE_MASK_GLYPH);
+    return (
+        !objectEnd.test(beforeCopula.slice(objectStart)) && namesObject(beforeCopula, objectStart, beforeCopula.length)
+    );
 }
 
 /** The list joiners between members of a protection list. */
-const LIST_JOINER = /\b(?:and|or)\b|[,&]/giu;
+const LIST_JOINER = /\b(?:and|or|then|plus|as well as|along with)\b|[,&]/giu;
 
 /** Where the stretch from the last list joiner before the word starts, or the verb end when no joiner stands. */
 function lastMemberStart(masked: string, verbEnd: number, wordStart: number): number {
@@ -182,9 +214,7 @@ function lastMemberStart(masked: string, verbEnd: number, wordStart: number): nu
 function floatsOnNamedMember(masked: string, verbEnd: number, determinerStart: number): boolean {
     return (
         !LEAD_BEFORE.test(masked.slice(0, determinerStart)) &&
-        masked
-            .slice(lastMemberStart(masked, verbEnd, determinerStart), determinerStart)
-            .includes(PROJECT_REFERENCE_MASK_GLYPH)
+        namesObject(masked, lastMemberStart(masked, verbEnd, determinerStart), determinerStart)
     );
 }
 

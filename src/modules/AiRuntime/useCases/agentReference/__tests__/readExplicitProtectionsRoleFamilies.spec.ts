@@ -365,6 +365,42 @@ describe('readExplicitProtections over a role phrase no track name states', () =
     });
 });
 
+describe('readExplicitProtections over a held word whose protection names a role family', () => {
+    it.each([
+        ['keep the drums be locked', 'keep the drums be locked'],
+        ['keep the drums to be locked', 'keep the drums to be locked'],
+        ['keep the backing vocals be locked', 'keep the backing vocals be locked'],
+        ['keep Kick and the drums each locked tonight', 'keep Kick and the drums each locked'],
+        ['keep the Keys track and the drums each locked tonight', 'keep the Keys track and the drums each locked'],
+        ['keep the drums each locked tonight', 'keep the drums each locked'],
+        ['keep the drum tracks each locked during the chorus', 'keep the drum tracks each locked'],
+        ['keep the drums, then the vocals each locked tonight', 'keep the drums, then the vocals each locked'],
+        ['keep Overheads, then these locked tonight', 'keep Overheads, then these locked'],
+        ['keep Overheads, then these locked since I like them!', 'keep Overheads, then these locked'],
+    ])('"%s" refuses the held word and never exempts a family member', (prompt, clause) => {
+        expect(readExplicitProtections(prompt, context).unreadHeldClauses).toEqual([clause]);
+    });
+
+    it.each(['keep the drums locked', 'keep the drums alone'])('"%s" protects the drums family', (prompt) => {
+        expect(readExplicitProtections(prompt, context)).toEqual({ ...NOTHING, protectedTrackIds: DRUM_IDS });
+    });
+
+    it.each([
+        'keep the vocals loud with a fixed limiter',
+        'keep the kick punchy with fixed attack',
+        'set the delay to fixed',
+    ])('"%s" reads nothing', (prompt) => {
+        expect(readExplicitProtections(prompt, context)).toEqual(NOTHING);
+    });
+
+    it('keeps "keep Overheads, these locked during the chorus" refusing as it did without a joiner word', () => {
+        expect(readExplicitProtections('keep Overheads, these locked during the chorus', context)).toEqual({
+            ...NOTHING,
+            unreadHeldClauses: ['keep Overheads, these locked'],
+        });
+    });
+});
+
 describe('readExplicitProtections leaves "not including" to the track-control restriction', () => {
     it('reads nothing from "clear all solos, not including Keys, and mute Guitar"', () => {
         expect(readExplicitProtections('clear all solos, not including Keys, and mute Guitar', context)).toEqual(

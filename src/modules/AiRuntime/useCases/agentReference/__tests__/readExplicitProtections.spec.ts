@@ -1919,7 +1919,7 @@ describe('readExplicitProtections', () => {
             });
         });
 
-        it.each(['keep the drums and return bus locked', 'keep the drums and return track locked'])(
+        it.each(['keep the drums and return track locked'])(
             'protects every named track and refuses nothing in the noun-led "%s"',
             (prompt) => {
                 const read = readExplicitProtections(prompt, context);
@@ -1929,6 +1929,16 @@ describe('readExplicitProtections', () => {
                 expect(read.unresolved).toEqual([]);
             }
         );
+
+        // Follow-up: "bus" is a role family word, so a verb-shaped noun before it names a protection object and
+        // no exemption silences the held word. It protected the Drums and refused nothing before; refusing is the
+        // accepted fail-safe.
+        it('refuses the held clause in "keep the drums and return bus locked", a family word after the verb', () => {
+            const read = readExplicitProtections('keep the drums and return bus locked', context);
+
+            expect(read.unreadHeldClauses).toEqual(['keep the drums and return bus locked']);
+            expect(read.unresolved).toEqual([]);
+        });
 
         it.each([
             'keep the energy and change the drums back to as it was',
