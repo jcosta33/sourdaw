@@ -184,6 +184,21 @@ commit identity without using a credential. Run `pnpm lane:identity` to restamp 
 
 ## Issue filing and reconciliation
 
+Use GitHub issues for planning handed to future agents. Never use a plan file.
+Leave assigned legacy files in `.agents/specs/` until their work is done and add
+nothing there. The public issue body is authoritative. Delete the local copy after filing.
+
+Use the schema in `.github/ISSUE_TEMPLATE/*.yml`. Preview the fields before adding
+`--create` to publish.
+
+```sh
+pnpm issue:file <template> --title "…" --fields <json> [--milestone <m>] [--project <p>] [--create]
+```
+
+Attach parent and child issues as GitHub sub-issues after creation. Bound PRs close
+their issue by default. Publish an individual slice with `lane:publish --relates`
+to leave the umbrella issue open.
+
 Every issue needs priority, status, and descriptive labels. On `issue:file`, set an applicable
 milestone by title, never UI number (validation against **open** milestones rejects it before filing),
 and roadmap project membership when applicable; leave either empty rather than force a fit.
@@ -195,9 +210,8 @@ Selecting Bugs or Refactors removes the Features route, and Bug or Change plan f
 Features.
 The native tracker routes include claim, handback, and reconciliation — `pnpm issue:claim
 <issue>` swaps the status labels, posts its claim comment and moves the boards, and `pnpm issue:reconcile` applies
-digest-guarded body edits and closures at delivery; later corrections require manual `gh`, as does
-backfilling a pull request's own labels, milestone, or project membership when it predates
-`lane:publish`'s metadata assertion. Read live metadata
+digest-guarded body edits and closures at delivery. Limit manual `gh` writes to
+[operator corrections and eligible PR backfills](trust-boundary.md#identities-and-permissions). Read live metadata
 with `gh label list`, `gh api repos/:owner/:repo/milestones`, and `gh project list --owner <owner>`,
 never a recorded list.
 
@@ -225,8 +239,7 @@ its cause and replay the exact same arguments only when that intent and state re
 modes: replacing exact text in an open issue's body (an `--edits-file` JSON array of 1–64
 `{ "from", "to" }` entries, each `from` matching exactly once), or closing an issue as not planned
 with one `Superseded by #<n>.` comment naming an open replacement issue. Both refuse unless
-`--expected-body-sha256` equals the SHA-256 of the issue's current body. Later corrections to an
-issue use manual `gh` under AGENTS.md [Artifacts](../../../../AGENTS.md#artifacts).
+`--expected-body-sha256` equals the SHA-256 of the issue's current body. Follow the [operator limits](trust-boundary.md#identities-and-permissions) for later corrections.
 
 ## Stack synchronization
 
