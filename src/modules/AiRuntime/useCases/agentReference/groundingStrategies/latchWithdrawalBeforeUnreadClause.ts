@@ -1,3 +1,5 @@
+import { getExecutableAppActionGroundingRules } from '#/modules/Command/useCases';
+
 import { type ProjectContext } from '../../../models/ProjectContext';
 import { isStrictCourtesyClause } from '../isStrictCourtesyClause';
 
@@ -24,6 +26,14 @@ function statesFigure(maskedText: string): boolean {
 /** Whether the text states a decibel figure, read by the shared decibel figure classifier. */
 function statesDecibel(maskedText: string): boolean {
     return classifyPromptDecibelFigures(maskedText, findPromptNumbers(maskedText)).length > 0;
+}
+
+/**
+ * Whether the text states a figure that is a level: a percent in any spelling or a decibel figure. A bar
+ * number, a count or a tempo beside a track states no level, so it withdraws nothing.
+ */
+function statesLevelFigure(maskedText: string): boolean {
+    return PERCENT_FIGURE.test(maskedText) || statesDecibel(maskedText);
 }
 
 /**
@@ -72,9 +82,9 @@ function withdrawsOnOtherAction(input: {
     // A pan states a percent that is a position in the stereo field, never a level, and its own call owns it.
     // A clause only labelled a pan ("right now Bass to 60%") states no position and is read as any other.
     if (input.actionName === PAN_ACTION_NAME) {
-        return !PAN_POSITION.test(input.clause.masked) && namesTrackBesideFigure(input.clause, input.tracks);
+        return !PAN_POSITION.test(input.clause.masked) && namesTrackBesideFigure(input, input.tracks);
     }
-    return namesTrackBesideFigure(input.clause, input.tracks) || statesOwnerlessLevel(input.clause.masked);
+    return namesTrackBesideFigure(input, input.tracks) || statesOwnerlessLevel(input.clause.masked);
 }
 
 /**
@@ -97,7 +107,7 @@ function namesTrack(clause: PromptClause, tracks: readonly { id: string; name: s
  */
 function statesOwnerlessOrTrackFigure(clause: PromptClause, tracks: readonly { id: string; name: string }[]): boolean {
     return (
-        statesFigure(clause.masked) &&
+        statesLevelFigure(clause.masked) &&
         (namesTrack(clause, tracks) || !clause.masked.includes(PROJECT_REFERENCE_MASK_GLYPH))
     );
 }
@@ -106,8 +116,23 @@ function statesOwnerlessOrTrackFigure(clause: PromptClause, tracks: readonly { i
  * Whether the clause names a track whole and states a figure, in any unit. A device or other object it
  * names ("Reverb to 30%") is no track, so its figure states no track's level.
  */
-function namesTrackBesideFigure(clause: PromptClause, tracks: readonly { id: string; name: string }[]): boolean {
-    return statesFigure(clause.masked) && namesTrack(clause, tracks);
+function namesTrackBesideFigure(
+    input: { actionName: string; clause: PromptClause },
+    tracks: readonly { id: string; name: string }[]
+): boolean {
+    return statesOtherActionFigure(input.actionName, input.clause.masked) && namesTrack(input.clause, tracks);
+}
+
+/**
+ * Whether a clause that opens another action states a figure that may be a level: a percent or decibel
+ * figure, or any figure when the action takes a number of its own ("set Bass to 0.5"). The figure of an
+ * action that takes none ("mute Drums at bar 5") is a position or a length, never a level.
+ */
+function statesOtherActionFigure(actionName: string, maskedText: string): boolean {
+    const takesNumber = getExecutableAppActionGroundingRules(actionName)?.valueRules.some(
+        (rule) => rule.kind === 'number-if-present'
+    );
+    return statesLevelFigure(maskedText) || (takesNumber === true && statesFigure(maskedText));
 }
 
 /**
@@ -249,5 +274,5 @@ function withdrawsList(input: {
     if (input.continuesScope) {
         return !isStrictCourtesyClause(input.clause.masked);
     }
-    return statesFigure(input.clause.masked);
+    return statesLevelFigure(input.clause.masked);
 }
