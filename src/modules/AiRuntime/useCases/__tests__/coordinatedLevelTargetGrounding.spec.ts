@@ -2265,6 +2265,48 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             expect(result.actions[0]).toEqual(gainAction(vocals.id, { gain: 0.75 }));
         });
 
+        // A bar number or another bare number beside a track is no level, so another action's clause naming a
+        // track beside one withdraws no percent head: main grounds every gain below. The compiled route cannot
+        // express a mute or a tempo beside its gain list, so these rows read the direct route.
+        const muteDrums = { name: 'muteTrack', arguments: { trackId: drums.id, muted: true } };
+        const muteBass = { name: 'muteTrack', arguments: { trackId: bass.id, muted: true } };
+        const setTempo = { name: 'setTempo', arguments: { bpm: 120 } };
+        it.each([
+            ['set Vocals volume to 75% and mute Drums at bar 5', [muteDrums], [[vocals, 0.75]]],
+            ['set Vocals volume to 75% and mute Drums for 2 bars', [muteDrums], [[vocals, 0.75]]],
+            [
+                'set Vocals volume to 75% and Drums to 60% and mute Bass at bar 9',
+                [muteBass],
+                [
+                    [vocals, 0.75],
+                    [drums, 0.6],
+                ],
+            ],
+            [
+                'set Vocals volume to 75%, mute Drums at bar 5, set Bass volume to 60%',
+                [muteDrums],
+                [
+                    [vocals, 0.75],
+                    [bass, 0.6],
+                ],
+            ],
+            [
+                'set Vocals volume to 75% and set tempo to 120 and mute Drums 2 bars',
+                [setTempo, muteDrums],
+                [[vocals, 0.75]],
+            ],
+        ])('grounds the gains beside a bare number on another action in "%s"', (prompt, otherCalls, levels) => {
+            const result = bridge(
+                [...levels.map(([track, gain]) => gainCall(track.id, { gain })), ...otherCalls],
+                prompt
+            );
+
+            expect(result.rejections.filter((entry) => entry.name === 'setTrackGain')).toEqual([]);
+            expect(result.actions.filter((action) => action.type === 'setTrackGain')).toEqual(
+                levels.map(([track, gain]) => gainAction(track.id, { gain }))
+            );
+        });
+
         // A skipped clause (a send or master level that opens no scope) between a figure-first percent head and
         // a decibel continuation does not let the continuation merge into that head either.
         it('refuses every pairing when a skipped master level separates the head from the continuation', () => {
