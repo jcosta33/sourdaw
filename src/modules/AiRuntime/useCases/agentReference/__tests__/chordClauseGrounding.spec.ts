@@ -2293,3 +2293,17 @@ describe('round 17: a mark is read only from a closed set, a quality sits after 
         });
     });
 });
+
+describe('round 18: a guillemet and a percent sign in a chord clause are unread marks', () => {
+    const cMajorAtFour = { beat: 4, root: 0, quality: 'major' };
+
+    it.each(['Add a chord «C major» at beat 4', 'Add a C major chord at beat 4 %'])(
+        'refuses the chord: %s',
+        (prompt) => {
+            const result = ground([call(cMajorAtFour)], prompt);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toHaveLength(1);
+        }
+    );
+});
