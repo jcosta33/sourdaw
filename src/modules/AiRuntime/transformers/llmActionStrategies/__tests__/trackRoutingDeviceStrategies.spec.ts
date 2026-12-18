@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { nextUp } from '#/helpers/__tests__/floatSteps';
 import { getBuiltinPlugins } from '#/modules/Arrangement/useCases';
 import { acceptsSidechainInput } from '#/modules/AudioEngine/useCases';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
@@ -390,11 +391,8 @@ describe('track, routing, and device strategy guards (issue #4110)', () => {
     });
 
     it('setTrackGain names the ceiling for a linear gain one ulp above the fader maximum', () => {
-        const view = new DataView(new ArrayBuffer(8));
-        view.setFloat64(0, FADER_MAX_GAIN);
-        view.setBigUint64(0, view.getBigUint64(0) + 1n);
         const name = 'setTrackGain';
-        expect(bridgeCall(name, { trackId: 'track-vox', gain: view.getFloat64(0) })).toEqual({
+        expect(bridgeCall(name, { trackId: 'track-vox', gain: nextUp(FADER_MAX_GAIN) })).toEqual({
             index: 0,
             name,
             reason: "A level just above this control's ceiling of 6.0 dB",

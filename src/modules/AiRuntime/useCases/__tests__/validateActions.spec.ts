@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { nextUp } from '#/helpers/__tests__/floatSteps';
 import { CLIP_MAX_GAIN, FADER_MAX_GAIN, VCA_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import {
@@ -378,13 +379,6 @@ describe('validateActions', () => {
         expect(validateActions(actions)).toEqual(actions);
     });
 });
-
-function nextUp(value: number): number {
-    const view = new DataView(new ArrayBuffer(8));
-    view.setFloat64(0, value);
-    view.setBigUint64(0, view.getBigUint64(0) + 1n);
-    return view.getFloat64(0);
-}
 
 describe('naming why a level request was refused', () => {
     const CEILING_6 = "9.5 dB is above this control's ceiling of 6.0 dB.";

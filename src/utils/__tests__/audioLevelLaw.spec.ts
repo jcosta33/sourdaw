@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 
+import { nextUp } from '#/helpers/__tests__/floatSteps';
+
 import {
     SEND_MIN_DB,
     FADER_HEADROOM_DB,
@@ -333,13 +335,6 @@ describe('refusal reason keeps the value and the bound distinct', () => {
         expect(resolveLevelArgument({ absoluteDb: TRACK_FADER_LAW.floorDb }, 0.8, TRACK_FADER_LAW).ok).toBe(true);
     });
 });
-
-function nextUp(value: number): number {
-    const view = new DataView(new ArrayBuffer(8));
-    view.setFloat64(0, value);
-    view.setBigUint64(0, view.getBigUint64(0) + 1n);
-    return view.getFloat64(0);
-}
 
 describe('describeLinearCeilingRefusal', () => {
     it.each([
