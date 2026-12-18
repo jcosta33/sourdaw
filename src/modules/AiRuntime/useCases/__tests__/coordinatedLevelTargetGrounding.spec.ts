@@ -2728,6 +2728,54 @@ describe('a pure percent list states one figure per track', () => {
         expect(result.rejections.map((rejection) => rejection.index)).toEqual([0, 1]);
     });
 
+    describe.each([
+        { prompt: 'turn Vocals down 30% and 60% on Drums', gains: [0.3, 0.6] },
+        { prompt: 'increase the volume 30% on Vocals and 60% on Drums', gains: [0.3, 0.6] },
+        { prompt: 'set the volume to at least 75% on Vocals and 60% on Drums', gains: [0.75, 0.6] },
+        { prompt: 'set the clip volume to 30% on Vocals and 60% on Drums', gains: [0.3, 0.6] },
+        { prompt: 'set the volume to 30% on Vocals when it plays, 60% on Drums', gains: [0.3, 0.6] },
+        { prompt: 'set the volume to 70 to 80% on Vocals and 60% on Drums', gains: [0.8, 0.6] },
+    ])('a head that is no plain level statement in "$prompt"', ({ prompt, gains }) => {
+        it('takes main reading and refuses both calls', () => {
+            const result = bridge(
+                [gainCall(vocals.id, { gain: gains[0] ?? 0 }), gainCall(drums.id, { gain: gains[1] ?? 0 })],
+                prompt
+            );
+
+            // Main refuses both calls as ungrounded: the head is no plain level statement, so no list is read.
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([
+                { index: 0, name: 'setTrackGain', reason: 'Provider action is not grounded in the user request' },
+                { index: 1, name: 'setTrackGain', reason: 'Provider action is not grounded in the user request' },
+            ]);
+        });
+    });
+
+    it('grounds no action on the compiled route behind a relative head', () => {
+        const result = bridgeCompiledGainList(
+            'turn Vocals down 30% and 60% on Drums',
+            [vocals, drums],
+            projectContext,
+            (track) => ({ gain: track.id === vocals.id ? 0.3 : 0.6 })
+        );
+
+        expect(result.actions).toEqual([]);
+    });
+
+    it.each([
+        { prompt: 'set the volume to 75% on Vocals and 60% on Drums' },
+        { prompt: 'please set the level to 75% for the Vocals track, 60% for Drums' },
+        { prompt: 'set Vocals volume to 75%, 60% on Drums' },
+    ])('still grounds each track at its own figure behind the plain head in "$prompt"', ({ prompt }) => {
+        const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })], prompt);
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([
+            gainAction(vocals.id, { gain: 0.75 }),
+            gainAction(drums.id, { gain: 0.6 }),
+        ]);
+    });
+
     it('refuses every call when a pure list is answered in decibels', () => {
         const result = bridge(
             [gainCall(vocals.id, { gainDb: -2.5 }), gainCall(drums.id, { gainDb: -4.4 })],
