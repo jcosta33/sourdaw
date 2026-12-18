@@ -275,7 +275,7 @@ export const CHANGING_VERB = words([
     'becomes',
 ]);
 /** The verbs a quality shows as a level through beside the linking verbs: "from looking brighter". */
-const APPEARING_VERB = words([
+export const APPEARING_VERB = words([
     'look',
     'looks',
     'looking',

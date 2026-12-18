@@ -5417,6 +5417,54 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ],
     ])('reads "%s"', readsAs);
 
+    // A modal's later "don't" restates a bound only through a verb that moves its object: after a linking
+    // or appearing verb it describes the sound, which states no bound without a purpose or "make sure".
+    const vocalBoundOnly = (prompt: string, unsupported: UnsupportedPerceptualConstraint[]): ReadingRow => [
+        prompt,
+        [measured('loudness-not-raised-v1', prompt.slice(0, prompt.indexOf(' and ')), onTracks('vocal'))],
+        unsupported,
+    ];
+    it.each<ReadingRow>([
+        vocalBoundOnly("the vocal mustn't get louder and the drums don't sound louder", [
+            unread("the vocal mustn't get louder and the drums don't sound louder", NET_REASON),
+        ]),
+        vocalBoundOnly("the vocal mustn't get louder and the drums don't sound punchier", []),
+        vocalBoundOnly("the vocal mustn't get louder and the drums don't seem louder", [
+            unread("the vocal mustn't get louder and the drums don't seem louder", NET_REASON),
+        ]),
+        vocalBoundOnly("the vocal mustn't get louder and the drums don't look wider", [
+            unread("the vocal mustn't get louder and the drums don't look wider", NET_REASON),
+        ]),
+        vocalBoundOnly("the vocal mustn't get louder and the drums don't come across louder", [
+            unread("the vocal mustn't get louder and the drums don't come across louder", NET_REASON),
+        ]),
+        vocalBoundOnly("the vocal shouldn't get louder and the drums don't feel wider", [
+            unread("the vocal shouldn't get louder and the drums don't feel wider", NET_REASON),
+        ]),
+        // a plain "don't" through a verb that moves its object restates the bound; a purpose's chain keeps
+        // its linking verbs
+        [
+            "the vocal mustn't get louder and the drums don't get louder",
+            louderOn("the vocal mustn't get louder and the drums don't get louder", 'vocal', 'drums'),
+            [],
+        ],
+        [
+            "the vocal mustn't get louder and the drums don't get punchier",
+            louderOn("the vocal mustn't get louder and the drums don't get punchier", 'vocal'),
+            [unread("the vocal mustn't get louder and the drums don't get punchier", unmeasured('punchier'))],
+        ],
+        [
+            "so the vocal doesn't get louder and the drums don't sound louder",
+            louderOn("the vocal doesn't get louder and the drums don't sound louder", 'vocal', 'drums'),
+            [],
+        ],
+        [
+            "add warmth so the vocal doesn't get louder and the drums don't sound punchier",
+            louderOn("the vocal doesn't get louder and the drums don't sound punchier", 'vocal'),
+            [unread("the vocal doesn't get louder and the drums don't sound punchier", unmeasured('punchier'))],
+        ],
+    ])('reads "%s"', readsAs);
+
     // E3: one clause yields one entry, the wider exception entry standing alone
     it.each<ReadingRow>([
         [

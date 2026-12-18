@@ -3,6 +3,7 @@ import {
     AFTER_NON_AND_JOINER,
     AND_JOIN,
     ANY,
+    APPEARING_VERB,
     ASSURED_NEGATION,
     ASSURING_LEAD,
     AT,
@@ -23,6 +24,7 @@ import {
     KEEP_VERBS,
     LEAVE_VERB,
     LEFT_STATE,
+    LINKING_VERB,
     LIST_JOIN,
     LIST_JOINER,
     MASK_GLYPH,
@@ -186,6 +188,15 @@ const PURPOSE_RESTATED_CONTINUATION = new RegExp(
     String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}${STRESSED}\s+(?:${DOES_NOT}|${DO_NOT})${STRESSED}\s+${DIRECTION_CLAUSE}`,
     'dyiu'
 );
+/**
+ * A later object that restates a modal negation as a plain "don't": "the vocal mustn't get louder and
+ * the drums don't get punchier". Without a purpose or "make sure" before it, a "don't" through a linking
+ * or appearing verb describes the sound ("the drums don't sound louder") and states no bound.
+ */
+const MODAL_PLAIN_RESTATED_CONTINUATION = new RegExp(
+    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}${STRESSED}\s+(?:${DOES_NOT}|${DO_NOT})${STRESSED}\s+(?!(?:${LINKING_VERB}|${APPEARING_VERB})\b)${DIRECTION_CLAUSE}`,
+    'dyiu'
+);
 /** A later move under the same negation that names its own level verb: "don't raise the vocal and lower the bass". */
 const VERB_CONTINUATION = new RegExp(
     String.raw`${LIST_JOIN}${QUALITY_VERB}(?:\s+(?!${ANY}\b)${OBJECT_LIST})?${MOVE_CLAUSE_END}`,
@@ -230,11 +241,21 @@ const DIRECTION_CONTINUATIONS = [DIRECTION_CONTINUATION, SHARED_CONTINUATION];
 const ASSURED_CONTINUATIONS = [RESTATED_CONTINUATION, ...DIRECTION_CONTINUATIONS];
 /**
  * What may follow a modal negation: a later object restating it, in its own modal or as a plain "don't"
- * (a "doesn't" the modal pattern reads on the same span as the purpose's), or any direction continuation.
+ * (a "doesn't" the modal pattern reads on the same span as the purpose's) through no linking or
+ * appearing verb, or any direction continuation.
  */
-const MODAL_CONTINUATIONS = [MODAL_RESTATED_CONTINUATION, PURPOSE_RESTATED_CONTINUATION, ...DIRECTION_CONTINUATIONS];
+const MODAL_CONTINUATIONS = [
+    MODAL_RESTATED_CONTINUATION,
+    MODAL_PLAIN_RESTATED_CONTINUATION,
+    ...DIRECTION_CONTINUATIONS,
+];
 /** What may follow a purpose's negation: a later object restating it, or any direction continuation. */
 const PURPOSE_CONTINUATIONS = [PURPOSE_RESTATED_CONTINUATION, ...DIRECTION_CONTINUATIONS];
+/**
+ * What may follow a purpose's "doesn't" that the modal reading would also open: its own modal restated,
+ * or the purpose's continuations, whose plain "don't" may go through a linking verb.
+ */
+const PURPOSE_LED_CONTINUATIONS = [MODAL_RESTATED_CONTINUATION, ...PURPOSE_CONTINUATIONS];
 /** What may follow a level verb: another verb, or an object that takes the move before it. */
 const VERB_CONTINUATIONS = [VERB_CONTINUATION, SHARED_CONTINUATION];
 /** What may follow a split level verb: its own verb, an object with only its particle, or an object that takes the move. */
@@ -276,6 +297,12 @@ const HOLD_PATTERNS: readonly HoldPattern[] = [
     holdPattern(
         String.raw`\b${WANT_NEGATION}\s+${WANTING_VERB}\s+(?!${ANY}\b)${OBJECT_LIST}\s+${PASSIVE_MOVE}${MOVE_CLAUSE_END}`,
         DIRECTION_CONTINUATIONS
+    ),
+    // "add warmth so the vocal doesn't get louder and the drums don't sound louder": the modal reading below
+    // opens on the same span, but a purpose's chain keeps its linking verbs, which a modal's does not
+    holdPattern(
+        String.raw`${PURPOSE_HEAD}${OBJECT_LIST}\s+(?!${ABILITY_LIMIT_AHEAD})${DOES_NOT}(?!\s+${LINKING_VERB}\b)\s+${DIRECTION_CLAUSE}`,
+        PURPOSE_LED_CONTINUATIONS
     ),
     // "the mix must not get louder", "the vocal shouldn't be louder", "the drums should never get wider"
     holdPattern(
