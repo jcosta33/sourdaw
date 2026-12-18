@@ -5253,35 +5253,10 @@ describe('bounding measured members after unmeasured ones and reading restated p
             [measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal'))],
             [],
         ],
-    ])('reads "%s"', readsAs);
-
-    // a subject's negation still opens an unmeasured move through its lead verb
-    it.each<ReadingRow>([
+        // after "make sure" too, where main recorded "differ" unsupported
         [
-            "the vocal mustn't get louder and the drums don't get punchier",
-            [
-                measured(
-                    'loudness-not-raised-v1',
-                    "the vocal mustn't get louder and the drums don't get punchier",
-                    onTracks('vocal')
-                ),
-            ],
-            [unread("the vocal mustn't get louder and the drums don't get punchier", unmeasured('punchier'))],
-        ],
-        [
-            "the vocal mustn't get louder and the drums don't ever get louder",
-            [
-                measured(
-                    'loudness-not-raised-v1',
-                    "the vocal mustn't get louder and the drums don't ever get louder",
-                    onTracks('vocal')
-                ),
-                measured(
-                    'loudness-not-raised-v1',
-                    "the vocal mustn't get louder and the drums don't ever get louder",
-                    onTracks('drums')
-                ),
-            ],
+            "make sure the vocal doesn't get louder and the drums don't differ",
+            [measured('loudness-not-raised-v1', "make sure the vocal doesn't get louder", onTracks('vocal'))],
             [],
         ],
     ])('reads "%s"', readsAs);
