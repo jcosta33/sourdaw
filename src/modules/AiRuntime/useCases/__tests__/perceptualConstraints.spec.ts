@@ -5253,6 +5253,32 @@ describe('bounding measured members after unmeasured ones and reading restated p
             [measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal'))],
             [],
         ],
+        [
+            "the vocal mustn't matter or louder",
+            [measured('loudness-not-raised-v1', "the vocal mustn't matter or louder", onTracks('vocal'))],
+            [unread("the vocal mustn't matter or louder", unmeasured('matter'))],
+        ],
+        [
+            'the drums should never matter or louder',
+            [measured('loudness-not-raised-v1', 'the drums should never matter or louder', onTracks('drums'))],
+            [unread('the drums should never matter or louder', unmeasured('matter'))],
+        ],
+        [
+            "the vocal mustn't get louder and the drums don't matter or louder",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "the vocal mustn't get louder and the drums don't matter or louder",
+                    onTracks('vocal')
+                ),
+                measured(
+                    'loudness-not-raised-v1',
+                    "the vocal mustn't get louder and the drums don't matter or louder",
+                    onTracks('drums')
+                ),
+            ],
+            [unread("the vocal mustn't get louder and the drums don't matter or louder", unmeasured('matter'))],
+        ],
     ])('reads "%s"', readsAs);
 
     // after "make sure" the copula is the move's own verb, so the clause reads as main reads it

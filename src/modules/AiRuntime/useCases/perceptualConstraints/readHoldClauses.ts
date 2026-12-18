@@ -27,8 +27,10 @@ import {
     LINKING_VERB,
     LIST_JOIN,
     LIST_JOINER,
+    LISTED_MOVE,
     MASK_GLYPH,
     MODAL_NEGATION,
+    MOVE_JOIN,
     MOVE_LEAD_VERB,
     NEGATION,
     NOT_PERMITTED,
@@ -161,9 +163,10 @@ const DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${OPENING_MOVES}${DIRECTION
  * No causing verb stands before it, so a bare "-er" word right after the negation is a verb or noun
  * ("the drums don't matter"), never a move: an unmeasured move opens only through its lead verb. After
  * "make sure" a copula is the move's own verb ("isn't punchier"), so those patterns keep the plain
- * direction clause.
+ * direction clause. A bare "-er" word still opens a list that goes on to a measured move ("the vocal
+ * mustn't matter or louder" bounds the vocal and records the clause once, as main reads it).
  */
-const SUBJECT_DIRECTION_CLAUSE = String.raw`(?=${MOVE_LEAD_VERB}\s|(?:${ANY}\s+)?(?!${UNMEASURED_COMPARATIVE}))${DIRECTION_CLAUSE}`;
+const SUBJECT_DIRECTION_CLAUSE = String.raw`(?=${MOVE_LEAD_VERB}\s|(?:${ANY}\s+)?(?:(?!${UNMEASURED_COMPARATIVE})|(?:${LISTED_MOVE}${MOVE_JOIN})+${DIRECTION}))${DIRECTION_CLAUSE}`;
 /** The direction clause a later object continues with: any mix of moves holding at least one measured move. */
 const CONTINUATION_DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${CONTINUATION_MOVES}${DIRECTION_CLAUSE_END}`;
 /**
