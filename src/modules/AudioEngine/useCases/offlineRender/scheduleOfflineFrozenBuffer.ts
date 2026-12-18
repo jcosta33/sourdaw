@@ -14,9 +14,11 @@ import { type OfflineScheduleTally } from './types';
  * same way: region exports start (regionStart - trackStart) into the buffer;
  * regions starting before the track content start the buffer later at offset 0.
  *
- * The bake is arrangement material, so it is cut at the region end like an
- * audio clip: not started when it begins at or after it, stopped there when it
- * straddles it, with no added fade.
+ * The bake is not cut at an export's region end. A freeze keeps its printed
+ * latency at the bake's head and bakes the decay of its content past that
+ * content, so cutting at the region end would clip a tail that belongs to the
+ * material, or shift the cut by the latency. A correct cut needs the printed
+ * shift recorded when the track was frozen.
  */
 export function scheduleOfflineFrozenBuffer(input: {
     offlineCtx: OfflineAudioContext;
@@ -31,8 +33,6 @@ export function scheduleOfflineFrozenBuffer(input: {
      */
     destinationNode: AudioNode;
     regionStartSec: number;
-    /** Render-time seconds after which no material starts, on the clock the buffer's start time is stated on. */
-    regionEndSeconds: number;
     defaultTempo: number;
     changes: TempoMapStoreState['changes'];
     projectPpqEndpoints: OfflinePpqEndpointProjector;
@@ -45,7 +45,6 @@ export function scheduleOfflineFrozenBuffer(input: {
         frozenBuffer,
         destinationNode,
         regionStartSec,
-        regionEndSeconds,
         defaultTempo,
         changes,
         projectPpqEndpoints,
@@ -62,7 +61,7 @@ export function scheduleOfflineFrozenBuffer(input: {
     }).startSeconds;
     const when = Math.max(0, trackStartSec - regionStartSec);
     const bufferOffset = Math.max(0, regionStartSec - trackStartSec);
-    const remaining = Math.min(frozenBuffer.duration - bufferOffset, regionEndSeconds - when);
+    const remaining = frozenBuffer.duration - bufferOffset;
     if (remaining <= 0) {
         return;
     }

@@ -47,9 +47,12 @@ export type ProjectOfflineAudioClipPlaybacksInput = Readonly<{
     /**
      * Render-time seconds after which no segment starts and a straddling one
      * stops, before `compensationDelay` moves the strip's material (which this
-     * projection adds, as it does to every time it places). Cut with no added
-     * fade, as the live loop seam cuts. Absent, nothing bounds the clips but
-     * `durationSeconds`: a live session has no region.
+     * projection adds, as it does to every time it places). The playback that
+     * is the clip's last (the one carrying its fade-out) keeps that fade, and
+     * the ramp, the drawn fade or the anti-click micro-fade, ends at the region
+     * end, where it is cut. A looped clip cut in a middle pass carries no
+     * fade-out and stops with none, as at the live loop seam. Absent, nothing
+     * bounds the clips but `durationSeconds`: a live session has no region.
      */
     regionEndSeconds?: number;
     compensationDelay: number;

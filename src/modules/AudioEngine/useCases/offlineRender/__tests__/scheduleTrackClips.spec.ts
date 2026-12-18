@@ -3624,6 +3624,31 @@ describe('scheduleTrackClips — stored controllers for offline worklet instrume
         }
     });
 
+    it('reads the pedal in the order dispatch plays it, whatever order the clip list holds', async () => {
+        // A (beats 0-8) presses at beat 2 and its closing line lifts at beat 8; B (beats 8-24) presses at
+        // beat 8. Dispatch plays the closing lift first, so the pedal is down at the region end (beat 16)
+        // although B is listed ahead of A.
+        const { events } = await scheduleWithPedalLane({
+            controlChanges: [],
+            regionEndSeconds: 8,
+            shape: ({ track, midi }) => {
+                const [template] = track.clips;
+                const clipA = { ...template!, id: 'clip-a', startBeat: 0, endBeat: 8 };
+                const clipB = { ...template!, id: 'clip-b', startBeat: 8, endBeat: 24 };
+                track.clips = [clipB, clipA];
+                midi.notesByClipId = {};
+                midi.ccByClipId = {
+                    'clip-a': [storedController('a-down', 64, 127, 2), storedController('a-lift', 64, 0, 8)],
+                    'clip-b': [storedController('b-down', 64, 127, 0)],
+                };
+            },
+        });
+
+        expect(pedalMoves(events).filter((move) => move.value === 0 && move.time === 8)).toEqual([
+            { time: 8, controller: 64, value: 0 },
+        ]);
+    });
+
     it('adds no lift for a pedal already up at the region end', async () => {
         const { events } = await scheduleWithPedalLane({ regionEndSeconds: 1.5 });
 

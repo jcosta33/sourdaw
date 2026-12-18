@@ -56,7 +56,7 @@ import { type captureOfflineSchedulingInput } from './captureOfflineSchedulingIn
 import { YIELD_EVERY_N_NOTES } from './constants';
 import { drivesTrackMixer } from './drivesTrackMixer';
 import { getSourceOccurrenceOffset } from './getSourceOccurrenceOffset';
-import { listHeldPedalLifts } from './heldPedalLifts';
+import { liftPedalsHeldAt } from './liftPedalsHeldAt';
 import { type OfflineRenderSessionSource } from './OfflineRenderSource';
 import { projectOfflineAudioClipPlaybacks } from './projectOfflineAudioClipPlaybacks';
 import { projectOfflineYeastTrackNotes } from './projectOfflineYeastTrackNotes';
@@ -66,7 +66,12 @@ import { resolveTrackClipsWithComping, type ResolvedClip } from './resolveTrackC
 import { scheduleOfflineClipSource } from './scheduleOfflineClipSource';
 import { scheduleOfflineFrozenBuffer } from './scheduleOfflineFrozenBuffer';
 import { selectOfflineNoteReceiver } from './selectOfflineNoteReceiver';
-import { type OfflineScheduleTally, type PendingNoteWorkletEvent, type PendingWorkletEvent } from './types';
+import {
+    type OfflineScheduleTally,
+    type PendingControlWorkletEvent,
+    type PendingNoteWorkletEvent,
+    type PendingWorkletEvent,
+} from './types';
 import { yieldToMain } from './yieldToMain';
 
 function selectedMidiWindows(clip: ResolvedClip) {
@@ -340,7 +345,6 @@ export async function scheduleTrackClips({
                 frozenBuffer: frozenBuf,
                 destinationNode: trackPreFaderTap ?? trackGainNode,
                 regionStartSec,
-                regionEndSeconds,
                 defaultTempo,
                 changes,
                 projectPpqEndpoints,
@@ -1284,19 +1288,13 @@ export async function scheduleTrackClips({
     }
 
     if (dispatchControl && pendingWorkletEvents) {
-        // A pedal still down at the region end is lifted there: its stored lift, past the end, never plays.
+        const controlEvents = workletControlEvents.map(({ atClipClose, ...event }): PendingControlWorkletEvent => {
+            return { type: atClipClose ? 'closing-control' : 'control', dispatch: dispatchControl, ...event };
+        });
         if (delayedRegionEndSeconds < durationSeconds) {
-            for (const { controller } of listHeldPedalLifts(workletControlEvents, delayedRegionEndSeconds)) {
-                workletControlEvents.push({ time: delayedRegionEndSeconds, controller, value: 0, atClipClose: false });
-            }
+            controlEvents.push(...liftPedalsHeldAt(controlEvents, delayedRegionEndSeconds, dispatchControl));
         }
-        for (const { atClipClose, ...event } of workletControlEvents) {
-            pendingWorkletEvents.push({
-                type: atClipClose ? 'closing-control' : 'control',
-                dispatch: dispatchControl,
-                ...event,
-            });
-        }
+        pendingWorkletEvents.push(...controlEvents);
     }
 
     if (instrumentControls && workletEvents.length > 0 && pendingWorkletEvents) {

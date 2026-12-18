@@ -684,7 +684,7 @@ describe('scheduleTrackClips — frozen tracks', () => {
         expect(mocks.buildDeviceChain).not.toHaveBeenCalled();
     });
 
-    it('stops a frozen buffer that runs past the region end at the region end, whatever tail the render carries', async () => {
+    it('plays a frozen buffer that runs past the region end for its whole remaining length', async () => {
         const frozenBuffer = makeBuffer(3);
         mocks.audioBufferCache.get.mockImplementation((id) => (id === 'frozen-buf' ? frozenBuffer : undefined));
         const { ctx, sources } = makeRecordingOfflineCtx();
@@ -693,25 +693,27 @@ describe('scheduleTrackClips — frozen tracks', () => {
             clips: [makeAudioClip({ audioBufferId: 'other-buf' })],
         });
 
-        // The buffer starts at 1 s (the clip at beat 2); the region ends at 2.5 s inside a 60 s render.
+        // The buffer starts at 1 s (the clip at beat 2) and runs to 4 s; the region ends at 2.5 s inside a 60 s render.
         await run({ track, ctx, regionEndSeconds: 2.5 });
 
         expect(sources).toHaveLength(1);
-        expect(sources[0]!.start).toHaveBeenCalledWith(1, 0, 1.5);
+        expect(sources[0]!.start).toHaveBeenCalledWith(1, 0, 3);
     });
 
-    it('starts no frozen buffer whose material begins at or after the region end', async () => {
+    it('keeps the tail a frozen bake carries past the track content when the region ends with the content', async () => {
         const frozenBuffer = makeBuffer(3);
         mocks.audioBufferCache.get.mockImplementation((id) => (id === 'frozen-buf' ? frozenBuffer : undefined));
         const { ctx, sources } = makeRecordingOfflineCtx();
+        // The content is beats 2-4 (1 s to 2 s); the bake runs a second past it.
         const track = TrackDummy.create({
             freezeState: { status: 'frozen', frozenBufferId: 'frozen-buf' },
-            clips: [makeAudioClip({ audioBufferId: 'other-buf' })],
+            clips: [makeAudioClip({ startBeat: 2, endBeat: 4 })],
         });
 
-        await run({ track, ctx, regionEndSeconds: 1 });
+        await run({ track, ctx, regionEndSeconds: 2 });
 
-        expect(sources).toHaveLength(0);
+        expect(sources).toHaveLength(1);
+        expect(sources[0]!.start).toHaveBeenCalledWith(1, 0, 3);
     });
 
     /// Regression (M-036): a frozen buffer is rendered from timeline 0, so
