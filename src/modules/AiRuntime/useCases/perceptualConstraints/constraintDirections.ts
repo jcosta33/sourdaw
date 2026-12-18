@@ -339,13 +339,17 @@ function familyOfConstraint(id: MeasuredConstraintId): QualityFamily | undefined
     return FAMILIES.find((family) => Object.values(FAMILY_IDS[family]).includes(id));
 }
 
+const MEASURED_DIRECTION = new RegExp(DIRECTION, 'giu');
+
 /**
  * The constraints a list of directions states, in the order it states them, once each. Both bounds of
  * one family in one list ("louder and quieter") state its hold, exactly as the either-way pair does.
+ * A list of moves, which may mix measured comparatives with ones no measurement reads, states only the
+ * measured ones: the level verb "lower" is no move of "lower or louder".
  */
-export function directionConstraintIds(directions: string): MeasuredConstraintId[] {
+export function directionConstraintIds(directions: string, listOfMoves = false): MeasuredConstraintId[] {
     const ids: MeasuredConstraintId[] = [];
-    for (const [phrase] of directions.matchAll(DIRECTION_IN_LIST)) {
+    for (const [phrase] of directions.matchAll(listOfMoves ? MEASURED_DIRECTION : DIRECTION_IN_LIST)) {
         const id = CONSTRAINT_OF_PHRASE.get(normalizePhrase(phrase));
         const family = id === undefined ? undefined : familyOfConstraint(id);
         if (id === undefined || family === undefined) {

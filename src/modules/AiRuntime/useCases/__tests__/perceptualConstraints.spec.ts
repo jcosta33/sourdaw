@@ -5552,24 +5552,39 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ],
         [
             "the drums can't get any lower or louder",
-            [measured('loudness-held-v1', "the drums can't get any lower or louder", onTracks('drums'))],
+            louderOn("the drums can't get any lower or louder", 'drums'),
             [unread("the drums can't get any lower or louder", unmeasured('lower'))],
         ],
         [
             "the drums can't get any lower or the vocal louder",
-            [
-                measured(
-                    'loudness-not-lowered-v1',
-                    "the drums can't get any lower or the vocal louder",
-                    onTracks('drums')
-                ),
-                measured(
-                    'loudness-not-raised-v1',
-                    "the drums can't get any lower or the vocal louder",
-                    onTracks('vocal')
-                ),
-            ],
+            louderOn("the drums can't get any lower or the vocal louder", 'vocal'),
             [unread("the drums can't get any lower or the vocal louder", unmeasured('lower'))],
+        ],
+        [
+            "don't make the drums lower or louder",
+            louderOn("don't make the drums lower or louder", 'drums'),
+            [unread("don't make the drums lower or louder", unmeasured('lower'))],
+        ],
+        [
+            'keep the drums from getting lower or louder',
+            louderOn('keep the drums from getting lower or louder', 'drums'),
+            [unread('keep the drums from getting lower or louder', unmeasured('lower'))],
+        ],
+        // a level verb and a two-way pair of measured comparatives read as they did
+        [
+            "don't lower the vocal",
+            [measured('loudness-not-lowered-v1', "don't lower the vocal", onTracks('vocal'))],
+            [],
+        ],
+        [
+            "don't make the vocal quieter or louder",
+            [measured('loudness-held-v1', "don't make the vocal quieter or louder", onTracks('vocal'))],
+            [],
+        ],
+        [
+            "don't make the drums louder or quieter",
+            [measured('loudness-held-v1', "don't make the drums louder or quieter", onTracks('drums'))],
+            [],
         ],
         [
             "the drums can't get any punchier or any louder",

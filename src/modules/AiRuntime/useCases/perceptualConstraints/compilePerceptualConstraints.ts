@@ -422,7 +422,7 @@ function moveObjectOf(match: RegExpExecArray, prompt: string, before: KeepPart |
 
 function readMovePart(match: RegExpExecArray, prompt: string, before: KeepPart | undefined): KeepPart {
     const object = moveObjectOf(match, prompt, before);
-    const constraintIds = directionConstraintIds(match.groups?.direction ?? '');
+    const constraintIds = directionConstraintIds(match.groups?.direction ?? '', true);
     const terms = [
         ...new Set([
             ...readUnmeasuredWords(match.groups?.lead ?? ''),

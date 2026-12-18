@@ -423,6 +423,10 @@ function readNounPart(match: RegExpExecArray, verb: string | undefined, prompt: 
  * ("turn … up"), or else the level it keeps ("keep the Keys at the same level").
  */
 function directionPartIds(match: RegExpExecArray, head: string | undefined): MeasuredConstraintId[] {
+    const moves = match.groups?.moves;
+    if (moves !== undefined) {
+        return directionConstraintIds(moves, true);
+    }
     const direction = match.groups?.direction ?? verbOf(match) ?? gappedVerbOf(match, head);
     return direction === undefined ? [FAMILY_IDS.loudness.held] : directionConstraintIds(direction);
 }
