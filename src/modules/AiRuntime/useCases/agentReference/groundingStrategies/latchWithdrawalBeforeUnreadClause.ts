@@ -6,6 +6,9 @@ import { getNamedReferenceSpans } from './getNamedReferenceSpans';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { type ActionPromptScope, type PromptClause } from './promptScope';
 
+/** Whether a clause stated a level no call answers; once set it stays set for the whole request. */
+export type WithdrawalLatch = { withdrawn: boolean };
+
 /** Whether the text states a figure: any Unicode number character. */
 function statesFigure(maskedText: string): boolean {
     return /\p{N}/u.test(maskedText);
@@ -107,7 +110,7 @@ function withdrawsLoneHead(input: {
 }
 
 /**
- * Withdraws the scopes of the action when an unread clause after its percent list may state a level of its own: the
+ * Latches a withdrawal of the action's calls when an unread clause after its percent list may state a level of its own: the
  * list is ambiguous, so a read list refuses before it and grounds no call. The caller reaches here only
  * for a clause that opens no action of this kind and continues nothing, so no reader owns it ("and Bass
  * please", "50% on the guitars", "everything else to 50%").
@@ -138,17 +141,20 @@ function withdrawsLoneHead(input: {
  * The rule applies when any scope of the action is such a read scope, wherever it stands among them, so a
  * decibel scope after a percent head does not hide the head. The lone-head rules apply when none of the
  * read scopes took in a continuation, the list rules as soon as one did (the stricter set, since a list
- * is ambiguous). When the rule withdraws it clears every scope of the action, not only the last: a call
- * the earlier scopes would ground is then refused too, so no stated level is dropped beside another that
- * is only partly grounded. A scope a later clause opens still stands.
+ * is ambiguous). When the rule withdraws it sets the request's latch and leaves the scopes as they are.
+ * The latch holds for the rest of the request: the caller refuses every call of the action once it is set,
+ * whatever scopes the later clauses open, so a later scope never grounds beside a level that no call
+ * answers, and a stated level is never dropped beside another that is only partly grounded.
  */
-export function withdrawScopesBeforeUnreadClause(
-    scopes: ActionPromptScope[],
+export function latchWithdrawalBeforeUnreadClause(
+    scopes: readonly ActionPromptScope[],
     input: {
         /** The action the scopes ground; only a fader level (`setTrackGain`) is read here. */
         actionName: string;
         clause: PromptClause;
         continuesScope: boolean;
+        /** Set when the clause withdraws; the request's one latch, shared by every reader of its clauses. */
+        latch: WithdrawalLatch;
         /** The action another clause opens ("set Bass to 50%" reads as a device parameter), when it opens one. */
         otherActionName: string | undefined;
         tracks: readonly { id: string; name: string }[];
@@ -164,11 +170,11 @@ export function withdrawScopesBeforeUnreadClause(
     const tracks = [...input.tracks, ...vcaGroups];
     const tookContinuation = readScopes.some((scope) => scope.continuationStarts !== undefined);
     if (tookContinuation && withdrawsList({ ...input, tracks })) {
-        scopes.length = 0;
+        input.latch.withdrawn = true;
         return;
     }
     if (!tookContinuation && withdrawsLoneHead({ ...input, tracks })) {
-        scopes.length = 0;
+        input.latch.withdrawn = true;
     }
 }
 

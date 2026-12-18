@@ -2,10 +2,13 @@ import { type getExecutableAppActionGroundingCatalog } from '#/modules/Command/u
 
 import { type ProjectContext } from '../../models/ProjectContext';
 
+import {
+    latchWithdrawalBeforeUnreadClause,
+    type WithdrawalLatch,
+} from './groundingStrategies/latchWithdrawalBeforeUnreadClause';
 import { type ActionPromptScope, type PromptClause } from './groundingStrategies/promptScope';
 import { statesLevelQualifier } from './groundingStrategies/statesLevelQualifier';
 import { statesLevelRange } from './groundingStrategies/statesLevelRange';
-import { withdrawScopesBeforeUnreadClause } from './groundingStrategies/withdrawScopesBeforeUnreadClause';
 
 /**
  * Pops the last level scope off the caller's `scopes` list when the clause cut off right after it
@@ -22,6 +25,8 @@ export function popQualifiedLevelScope(
         clause: PromptClause;
         context: ProjectContext;
         continuesScope: boolean;
+        /** The request's withdrawal latch, set when the qualified level leaves a read head beside it. */
+        latch: WithdrawalLatch;
         ranges: string[];
     }
 ): void {
@@ -33,11 +38,13 @@ export function popQualifiedLevelScope(
     }
     const qualified = scopes.pop();
     if (qualified !== undefined) {
-        // The qualified level is left unread, so a read head beside it no longer stands alone.
-        withdrawScopesBeforeUnreadClause(scopes, {
+        // The qualified level is left unread, so it and any read head beside it no longer stand alone. The
+        // qualified scope is itself read, since it may be the percent head the qualifier follows.
+        latchWithdrawalBeforeUnreadClause([...scopes, qualified], {
             actionName,
             clause: qualified,
             continuesScope: true,
+            latch: input.latch,
             otherActionName: undefined,
             tracks: context.tracks,
             vcaGroups: context.vcaGroups,

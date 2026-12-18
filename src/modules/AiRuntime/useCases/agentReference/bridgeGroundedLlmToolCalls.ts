@@ -156,6 +156,10 @@ import { isDirectGlueClipPairScope } from './groundingStrategies/isDirectGlueCli
 import { isExplicitClipLoopLengthPrompt } from './groundingStrategies/isExplicitClipLoopLengthPrompt';
 import { isLevelContinuationClause } from './groundingStrategies/isLevelContinuationClause';
 import { isTrackLevelStatedInSeveralClauses } from './groundingStrategies/isTrackLevelStatedInSeveralClauses';
+import {
+    latchWithdrawalBeforeUnreadClause,
+    type WithdrawalLatch,
+} from './groundingStrategies/latchWithdrawalBeforeUnreadClause';
 import { maskActionPrompt } from './groundingStrategies/maskActionPrompt';
 import { maskGlueClipPairConjunction } from './groundingStrategies/maskGlueClipPairConjunction';
 import { maskGlueQuotedLabels } from './groundingStrategies/maskGlueQuotedLabels';
@@ -184,7 +188,6 @@ import { type PromptClauseSpan, splitAttachedSourceClauses } from './groundingSt
 import { stripPoliteGlueCommandCarrier } from './groundingStrategies/stripPoliteGlueCommandCarrier';
 import { validateStatedName } from './groundingStrategies/validateStatedName';
 import { validateTimeSignatureValue } from './groundingStrategies/validateTimeSignatureValue';
-import { withdrawScopesBeforeUnreadClause } from './groundingStrategies/withdrawScopesBeforeUnreadClause';
 import { withoutReferencedLevelPhrases } from './groundingStrategies/withoutReferencedLevelPhrases';
 import { resolveWorkflowShortcutScope } from './groundingStrategies/workflowShortcutScopeStrategy';
 import { hasCompiledSelectionNumericTrackConflict } from './hasCompiledSelectionNumericTrackConflict';
@@ -1678,8 +1681,18 @@ function resolveCompiledClauseGroup(input: {
 }
 
 /**
+ * Drops every scope once a clause latched a withdrawal, so no call of the action grounds against a scope a
+ * later clause opened: the request states a level no call answers, and it is refused whole.
+ */
+function clearScopesWhenWithdrawn(scopes: PromptClauseScope[], latch: WithdrawalLatch): void {
+    if (latch.withdrawn) {
+        scopes.length = 0;
+    }
+}
+
+/**
  * Applies one clause of a coordinated level list. A list that grounds nothing (`scope` null) opens no
- * scope, yet it still states a level no call answers, so it withdraws a read head like any unread clause.
+ * scope, yet it still states a level no call answers, so it latches a withdrawal like any unread clause.
  */
 function applyCoordinatedLevelClause(
     scopes: PromptClauseScope[],
@@ -1690,15 +1703,17 @@ function applyCoordinatedLevelClause(
         context: ProjectContext;
         continuesScope: boolean;
         coordinatedList: CoordinatedLevelList;
+        latch: WithdrawalLatch;
         decibelLevelForms: readonly string[];
     }
 ): boolean {
     const { coordinatedList, clauseIndex, decibelLevelForms } = input;
     if (coordinatedList.scope === null) {
-        withdrawScopesBeforeUnreadClause(scopes, {
+        latchWithdrawalBeforeUnreadClause(scopes, {
             actionName: input.actionName,
             clause: input.clause,
             continuesScope: input.continuesScope,
+            latch: input.latch,
             otherActionName: undefined,
             tracks: input.context.tracks,
             vcaGroups: input.context.vcaGroups,
@@ -1791,6 +1806,7 @@ function resolveActionPromptScope({
         ranges,
     });
     const matchingScopes: PromptClauseScope[] = [];
+    const withdrawal: WithdrawalLatch = { withdrawn: false };
     let takesContinuation = false;
     let skippedSincePreviousScope = false;
     for (const [clauseIndex, clause] of clauses.entries()) {
@@ -1808,6 +1824,7 @@ function resolveActionPromptScope({
                 continuesScope,
                 coordinatedList,
                 decibelLevelForms,
+                latch: withdrawal,
             });
             continue;
         }
@@ -1829,10 +1846,11 @@ function resolveActionPromptScope({
                     })
                 ) {
                     // A conditional level ("only if it is loud") is left unread, so it withdraws a read head.
-                    withdrawScopesBeforeUnreadClause(matchingScopes, {
+                    latchWithdrawalBeforeUnreadClause(matchingScopes, {
                         actionName,
                         clause,
                         continuesScope,
+                        latch: withdrawal,
                         otherActionName: undefined,
                         tracks: context.tracks,
                         vcaGroups: context.vcaGroups,
@@ -1843,10 +1861,11 @@ function resolveActionPromptScope({
                     // The clause carries the level verb even though another fader owns its level,
                     // so the next clause may still continue that verb onto this action's fader. No call
                     // answers that level, so it still withdraws a read head.
-                    withdrawScopesBeforeUnreadClause(matchingScopes, {
+                    latchWithdrawalBeforeUnreadClause(matchingScopes, {
                         actionName,
                         clause,
                         continuesScope,
+                        latch: withdrawal,
                         otherActionName: undefined,
                         tracks: context.tracks,
                         vcaGroups: context.vcaGroups,
@@ -1857,10 +1876,11 @@ function resolveActionPromptScope({
                 }
                 if (!readsAsTrackLevelClause(actionName, clause, catalog, context)) {
                     // A level no call answers ("set Drums volume to 60% at bar 5") still withdraws a read head.
-                    withdrawScopesBeforeUnreadClause(matchingScopes, {
+                    latchWithdrawalBeforeUnreadClause(matchingScopes, {
                         actionName,
                         clause,
                         continuesScope,
+                        latch: withdrawal,
                         otherActionName: undefined,
                         tracks: context.tracks,
                         vcaGroups: context.vcaGroups,
@@ -1893,10 +1913,11 @@ function resolveActionPromptScope({
             } else {
                 // Another action's clause that names a track beside a percent figure ("set Bass to 50%") may
                 // state that track's level, which no call of this list answers.
-                withdrawScopesBeforeUnreadClause(matchingScopes, {
+                latchWithdrawalBeforeUnreadClause(matchingScopes, {
                     clause,
                     continuesScope,
                     actionName,
+                    latch: withdrawal,
                     otherActionName: intent.actionType,
                     tracks: context.tracks,
                     vcaGroups: context.vcaGroups,
@@ -1933,11 +1954,20 @@ function resolveActionPromptScope({
             takesContinuation = true;
             continue;
         }
-        popQualifiedLevelScope(matchingScopes, { actionName, catalog, clause, context, continuesScope, ranges });
-        withdrawScopesBeforeUnreadClause(matchingScopes, {
+        popQualifiedLevelScope(matchingScopes, {
+            actionName,
+            catalog,
+            clause,
+            context,
+            continuesScope,
+            latch: withdrawal,
+            ranges,
+        });
+        latchWithdrawalBeforeUnreadClause(matchingScopes, {
             clause,
             continuesScope,
             actionName,
+            latch: withdrawal,
             otherActionName: undefined,
             tracks: context.tracks,
             vcaGroups: context.vcaGroups,
@@ -1953,6 +1983,7 @@ function resolveActionPromptScope({
         }
         takesContinuation = retainsCourtesyLevelContinuation(continuesScope, clause.masked, decibelLevelForms);
     }
+    clearScopesWhenWithdrawn(matchingScopes, withdrawal);
     const appliesOneExplicitScopeToCompilerExpansion = compilerExpandedTargets && matchingScopes.length === 1;
     const referenceSlotCount = matchingScopes.reduce((count, scope) => count + (scope.referenceSlots ?? 1), 0);
     const compiledGroup =

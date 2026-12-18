@@ -1657,15 +1657,30 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             ]);
         });
 
-        it('refuses the later scope after a withdrawal and still grounds the mute between them', () => {
+        it('refuses the later scope after a withdrawal and still grounds a mute that is no gain scope', () => {
             const result = bridge(
                 [gainCall(bass.id, { gain: 0.5 }), { name: 'muteTrack', arguments: { trackId: keys.id, muted: true } }],
-                'set Vocals volume to 75%, mute Keys, Drums at 60%, set Bass volume to 50%'
+                'set Vocals volume to 75%, Drums at 60%, set Bass volume to 50%, mute Keys'
             );
 
             expect(result.actions).toEqual([{ type: 'muteTrack', payload: { trackId: keys.id, muted: true } }]);
             expect(result.rejections.map(({ index, name }) => ({ index, name }))).toEqual([
                 { index: 0, name: 'setTrackGain' },
+            ]);
+        });
+
+        // With the mute written between the levels, its own grounding finds the target ambiguous (the clauses
+        // around it name other tracks); that refusal is the mute's and does not come from the latch.
+        it('pins the mute written between the levels as ambiguous, beside the refused gain', () => {
+            const result = bridge(
+                [gainCall(bass.id, { gain: 0.5 }), { name: 'muteTrack', arguments: { trackId: keys.id, muted: true } }],
+                'set Vocals volume to 75%, mute Keys, Drums at 60%, set Bass volume to 50%'
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections.map(({ index, name, reason }) => ({ index, name, reason }))).toEqual([
+                { index: 0, name: 'setTrackGain', reason: 'Provider action is not grounded in the user request' },
+                { index: 1, name: 'muteTrack', reason: 'Target trackId is ambiguous in the user request' },
             ]);
         });
 
