@@ -1980,8 +1980,8 @@ function resolveActionPromptScope({
         takesContinuation = retainsCourtesyLevelContinuation(continuesScope, clause.masked, decibelLevelForms);
     }
     clearScopesWhenWithdrawn(matchingScopes, withdrawal);
-    const appliesOneExplicitScopeToCompilerExpansion = appliesOneExplicitScope(compilerExpandedTargets, matchingScopes);
-    const referenceSlotCount = countReferenceSlots(matchingScopes, compilerExpandedTargets, actionName);
+    const appliesOneScope = appliesOneExplicitScope(compilerExpandedTargets, matchingScopes, actionName);
+    const referenceSlotCount = countReferenceSlots(matchingScopes, actionName);
     const compiledGroup =
         compilerExpandedTargets &&
         compilerSameActionCalls &&
@@ -1998,14 +1998,12 @@ function resolveActionPromptScope({
                   sameActionAssertedArguments,
               })
             : null;
-    if (!appliesOneExplicitScopeToCompilerExpansion && referenceSlotCount !== sameActionCallCount && !compiledGroup) {
+    if (!appliesOneScope && referenceSlotCount !== sameActionCallCount && !compiledGroup) {
         return null;
     }
     let selectedScope =
         compiledGroup?.scope ??
-        (appliesOneExplicitScopeToCompilerExpansion
-            ? matchingScopes[0]
-            : getScopeAtOrdinal(matchingScopes, actionOrdinal));
+        (appliesOneScope ? matchingScopes[0] : getScopeAtOrdinal(matchingScopes, actionOrdinal));
     if (!selectedScope) {
         return null;
     }
@@ -2015,7 +2013,7 @@ function resolveActionPromptScope({
         const firstOrdinal = matchingScopes
             .slice(0, scopeIndex)
             .reduce((count, scope) => count + (scope.referenceSlots ?? 1), 0);
-        const assignedArguments = appliesOneExplicitScopeToCompilerExpansion
+        const assignedArguments = appliesOneScope
             ? sameActionAssertedArguments
             : sameActionAssertedArguments.slice(firstOrdinal, firstOrdinal + coordinatedTargets.memberIds.length);
         if (
