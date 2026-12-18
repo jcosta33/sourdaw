@@ -21,8 +21,6 @@ describe('findRelativePercentFigure', () => {
         [`lower ${TRACK} send to ${REVERB} 5%`],
         [`lower ${TRACK} 5%`],
         [`turn down ${TRACK} 5%`],
-        ['set master volume 5% down'],
-        [`set ${TRACK} volume 5% down`],
         [`${TRACK} volume lowered 5%`],
     ])('reads "%s" as a change of 5%%', (scope) => {
         expect(findRelativePercentFigure(scope)?.raw).toBe('5%');
@@ -39,6 +37,7 @@ describe('findRelativePercentFigure', () => {
         [`set ${TRACK} volume to 60% up front`],
         [`set ${TRACK} volume to 60% cut through the mix`],
         [`set ${TRACK} volume 60% up front`],
+        [`set ${TRACK} volume to roughly 60% cut through the mix`],
     ])('reads "%s" as no change', (scope) => {
         expect(findRelativePercentFigure(scope)).toBeNull();
     });

@@ -140,25 +140,6 @@ export const PERCENT_CHANGE_WORDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Words that state a change when they directly follow a percent unit: "5% down", "10% extra
- * level". Only the percent reader reads this table, beside the quieter and louder suffixes.
- */
-export const PERCENT_CHANGE_SUFFIXES: ReadonlySet<string> = new Set([
-    'down',
-    'up',
-    'extra',
-    'additional',
-    'increase',
-    'decrease',
-    'reduction',
-    'boost',
-    'cut',
-    'drop',
-    'lift',
-    'dip',
-]);
-
-/**
  * Phrases that contain a landing word yet still state a distance: "by up to 5%" and "by at least
  * 5%" move the level by the figure, they do not land on it. Normalized lowercase, space-joined.
  */
