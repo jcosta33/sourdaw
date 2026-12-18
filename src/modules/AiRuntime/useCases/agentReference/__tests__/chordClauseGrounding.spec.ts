@@ -2183,3 +2183,113 @@ describe('round 16: a quotation in a chord span, a position preposition and a ki
         });
     });
 });
+
+describe('round 17: a mark is read only from a closed set, a quality sits after its root, a position is contiguous', () => {
+    const named = (id: string, name: string) => ({ ...lead, id: `track-${id}`, name });
+    const drums: ProjectContext = { ...fourFour, tracks: [named('drums', 'Drums')] };
+    const muteDrums = { name: 'muteTrack', arguments: { trackId: 'track-drums', muted: true } };
+
+    /** Whether the chord call grounded beside the calls, and every reason grounding gave for refusing. */
+    function observeChord(
+        chord: ChordArguments,
+        calls: readonly PlannedCall[],
+        prompt: string,
+        context: ProjectContext = fourFour
+    ) {
+        const result = ground([call(chord), ...calls], prompt, context);
+
+        return {
+            chordAdded: result.actions.some((action) => action.type === 'addChordEvent'),
+            reasons: result.rejections.map((rejection) => rejection.reason),
+        };
+    }
+
+    const refused = { chordAdded: false };
+
+    describe('R17-1 refuses a chord clause that holds a mark no reader consumes', () => {
+        it.each([
+            { prompt: 'Add a chord in F # minor at beat 4', chord: { beat: 4, root: 5, quality: 'minor' } },
+            { prompt: 'Add a chord in F # minor at beat 4', chord: { beat: 4, root: 6, quality: 'minor' } },
+            { prompt: 'Add a chord in F ＃ minor at beat 4', chord: { beat: 4, root: 5, quality: 'minor' } },
+            { prompt: 'Add a C major chord at beat 4 *', chord: { beat: 4, root: 0, quality: 'major' } },
+            { prompt: 'Add a C major chord @ beat 4', chord: { beat: 4, root: 0, quality: 'major' } },
+            { prompt: 'Add a C/E major chord at beat 4', chord: { beat: 4, root: 0, quality: 'major' } },
+        ])('refuses: $prompt with root $chord.root', ({ prompt, chord }) => {
+            expect(observeChord(chord, [], prompt)).toMatchObject(refused);
+        });
+    });
+
+    it('R17-2 refuses a chord when a mark follows the mute target in an outside segment', () => {
+        expect(
+            observeChord(
+                { beat: 0, root: 0, quality: 'major' },
+                [muteDrums],
+                'Add a C major chord at beat 0 and mute Drums #',
+                drums
+            )
+        ).toMatchObject(refused);
+    });
+
+    it('R17-3 refuses a quality that is not next to the root: "on the ninth"', () => {
+        expect(
+            observeChord({ beat: 4, root: 0, quality: '9' }, [], 'Add a C chord at beat 4 on the ninth')
+        ).toMatchObject(refused);
+    });
+
+    it('R17-4 refuses a quality phrase whose parts a comma separates', () => {
+        expect(observeChord({ beat: 4, root: 0, quality: 'min7' }, [], 'Add a C min, 7 chord at beat 4')).toMatchObject(
+            refused
+        );
+    });
+
+    it('R17-5 refuses a position whose word and figure a root or quality separates', () => {
+        expect(observeChord({ beat: 4, root: 0, quality: 'major' }, [], 'Add a chord at beat C major 4')).toMatchObject(
+            refused
+        );
+    });
+
+    it('R17-6 refuses a spaced slash in the meter a command states beside the chord', () => {
+        expect(
+            observeChord(
+                { beat: 4, root: 0, quality: 'major' },
+                [{ name: 'addTimeSignatureChange', arguments: { beat: 8, numerator: 3, denominator: 4 } }],
+                'Add a C major chord at beat 4 and set the time signature to 3 / 4'
+            )
+        ).toMatchObject(refused);
+    });
+
+    it('R17-7 refuses a slash inside the chord clause: Add a C major chord at bar 3/4', () => {
+        expect(
+            observeChord({ beat: 8, root: 0, quality: 'major' }, [], 'Add a C major chord at bar 3/4')
+        ).toMatchObject(refused);
+    });
+
+    describe('controls keep the outcome they had before round 17', () => {
+        it.each([
+            { prompt: 'Add an F# minor chord at beat 4', chord: { beat: 4, root: 6, quality: 'minor' } },
+            { prompt: 'Add an F♯ minor chord at beat 4', chord: { beat: 4, root: 6, quality: 'minor' } },
+            { prompt: 'Add a Gb major chord at beat 4', chord: { beat: 4, root: 6, quality: 'major' } },
+            { prompt: 'Could you add a C major chord at beat 4?', chord: { beat: 4, root: 0, quality: 'major' } },
+            { prompt: 'Add a C major chord at beat 4, please.', chord: { beat: 4, root: 0, quality: 'major' } },
+            { prompt: 'Add a C minor seventh chord at bar 2', chord: { beat: 4, root: 0, quality: 'min7' } },
+        ])('grounds: $prompt', ({ prompt, chord }) => {
+            expect(observeChord(chord, [], prompt)).toEqual({ chordAdded: true, reasons: [] });
+        });
+
+        it('refuses a shorthand: Add a Cm7 chord at bar 2', () => {
+            expect(observeChord({ beat: 4, root: 0, quality: 'min7' }, [], 'Add a Cm7 chord at bar 2')).toMatchObject(
+                refused
+            );
+        });
+
+        it('grounds the chord beside a tempo whose figure carries a percent sign', () => {
+            expect(
+                observeChord(
+                    { beat: 4, root: 0, quality: 'major' },
+                    [{ name: 'setTempo', arguments: { bpm: 50 } }],
+                    'Add a C major chord at beat 4 and set tempo to 50%'
+                )
+            ).toMatchObject({ chordAdded: true });
+        });
+    });
+});

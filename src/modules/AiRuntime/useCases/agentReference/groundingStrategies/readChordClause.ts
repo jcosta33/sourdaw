@@ -117,7 +117,10 @@ function readLowercaseRoots(text: string, known: readonly { span: Span }[]) {
 function readQualities(text: string, phrases: Readonly<Record<string, readonly string[]>>) {
     const qualities = Object.entries(phrases).flatMap(([quality, qualityPhrases]) =>
         qualityPhrases.flatMap((phrase) => {
-            const words = phrase.split(' ').map(escapeRegExp).join(`[^${LETTER_OR_DIGIT}]+`);
+            const words = phrase
+                .split(' ')
+                .map(escapeRegExp)
+                .join(String.raw`\s+`);
             const pattern = new RegExp(`(?<![${LETTER_OR_DIGIT}])${words}(?![${LETTER_OR_DIGIT}])`, 'giu');
             return findSpans(text, pattern).map((span) => ({ quality, span }));
         })
@@ -226,6 +229,18 @@ function readLength(text: string, written: string, beat: number | null, context:
     return { stated: true, beats: beat === null ? null : readBarsAsBeats(amount, beat, context) };
 }
 
+/** Whether only whitespace, or nothing, lies between the end of a root and the start of the quality span. */
+function isDirectlyAfterRoot(text: string, quality: Span, roots: readonly { span: Span }[]): boolean {
+    return roots.some(
+        ({ span }) => span.end <= quality.start && text.slice(span.end, quality.start).trim().length === 0
+    );
+}
+
+/** How many positions ("beat 4", "bar 2", "beat 3 of bar 2") the text states. */
+function countPositions(text: string): number {
+    return (BEAT_OF_BAR.test(text) ? 1 : 0) + Array.from(text.matchAll(POSITION)).length;
+}
+
 /** Reads one chord clause. Nothing is defaulted: a part the clause does not state reads as absent. */
 export function readChordClause(
     clause: ChordClause,
@@ -235,20 +250,25 @@ export function readChordClause(
     const { names, phrases } = getChordVocabulary();
     const text = clause.masked.replace(LEADING_INTENT, (intent) => ' '.repeat(intent.length));
     const roots = readRoots(text, names);
-    const qualities = readQualities(text, phrases);
+    const lowercaseRoots = readLowercaseRoots(text, roots);
+    // A quality counts only straight after a root; one anywhere else stays in the clause as an unread word.
+    const qualities = readQualities(text, phrases).filter((quality) =>
+        isDirectlyAfterRoot(text, quality.span, [...roots, ...lowercaseRoots])
+    );
     const remaining = blank(
         text,
         [...roots, ...qualities].map((part) => part.span)
     );
-    const beat = readBeat(remaining, text, context);
+    const isContiguous = countPositions(text) === countPositions(remaining);
+    const beat = isContiguous ? readBeat(remaining, text, context) : null;
     const unread = remaining.replace(BEAT_OF_BAR, ' ').replaceAll(POSITION, ' ').replaceAll(LENGTH, ' ');
     const negated = isNegatedBefore(clause.prefix);
     return {
-        readsWhole: readsWholeRequest && !negated && !hasUnreadWords(unread),
+        readsWhole: readsWholeRequest && !negated && isContiguous && !hasUnreadWords(unread),
         refusal: negated ? CHORD_WITHDRAWN_REASON : null,
         beat,
         // Every mention counts, so a root or a quality the clause names twice is no single value to match.
-        roots: [...roots.map((root) => root.pitchClass), ...readLowercaseRoots(text, roots).map(() => -1)],
+        roots: [...roots.map((root) => root.pitchClass), ...lowercaseRoots.map(() => -1)],
         qualities: qualities.map((quality) => quality.quality),
         namesBassNote: BASS_PHRASE.test(text),
         length: readLength(remaining, text, beat, context),

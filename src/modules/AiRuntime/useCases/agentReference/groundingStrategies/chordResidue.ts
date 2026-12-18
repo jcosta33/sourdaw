@@ -4,7 +4,7 @@ import { getRetractionCues } from './getRetractionCues';
 import { hasBareRootPosition } from './hasBareRootPosition';
 import { hasChordVocabulary } from './hasChordVocabulary';
 import { hasMaskedQuotation } from './hasMaskedQuotation';
-import { hasUnreadSymbol } from './hasUnreadSymbol';
+import { hasUnreadMark } from './hasUnreadMark';
 import { isOwnedByOtherCommand } from './isOwnedByOtherCommand';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { splitChordSegments } from './splitChordSegments';
@@ -21,8 +21,6 @@ const CHANGE_VERB =
     /\b(?:make|turn|change|set|move|shift|transpose|raise|lower|extend|shorten|lengthen|double|swap|replace)\b/iu;
 /** Quote marks and the project-name mask: what a masked quotation or name leaves of a segment. */
 const MASKED_TEXT = /["'“”‘’□]/u;
-/** What a wordless segment may hold and still be filler: nothing a symbol could say. */
-const WHITESPACE_OR_PUNCTUATION = /^[\s\p{P}]*$/u;
 export const CLAUSE_COORDINATOR = /\s*[,，]\s*(?:(?:and then|then|and)\s+)?|\s+(?:and then|then|and)\s+/giu;
 
 function blank(text: string, spans: readonly Span[]): string {
@@ -85,15 +83,15 @@ function isClosingCourtesy(words: readonly string[]): boolean {
 function isOwnedSegment(segment: string, plannedActionNames: readonly string[]): boolean {
     const words = (segment.match(WORD) ?? []).map((word) => word.toLowerCase());
     if (words.length === 0) {
-        return !MASKED_TEXT.test(segment) && WHITESPACE_OR_PUNCTUATION.test(segment);
-    }
-    if (hasUnreadSymbol(segment)) {
-        return false;
+        return !MASKED_TEXT.test(segment) && !hasUnreadMark(segment);
     }
     if (words.every((word) => POLITE_WORDS.has(word)) || isClosingCourtesy(words)) {
         // A masked project name here may be a chord root the masking hid ("Also G"), so it never counts as filler.
-        return !hasMaskedQuotation(segment) && !segment.includes(PROJECT_REFERENCE_MASK_GLYPH);
+        return (
+            !hasUnreadMark(segment) && !hasMaskedQuotation(segment) && !segment.includes(PROJECT_REFERENCE_MASK_GLYPH)
+        );
     }
+    // The command's own mark check runs there, where a percent sign is judged as the unit of a figure.
     return isOwnedByOtherCommand(segment, plannedActionNames);
 }
 

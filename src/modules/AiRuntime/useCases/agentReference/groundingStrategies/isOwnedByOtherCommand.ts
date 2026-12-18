@@ -1,6 +1,6 @@
 import { hasChordVocabulary } from './hasChordVocabulary';
 import { hasUnlabelledQuotation } from './hasUnlabelledQuotation';
-import { hasUnreadSymbol } from './hasUnreadSymbol';
+import { hasUnreadMark } from './hasUnreadMark';
 import {
     NAMED_KIND_NOUNS,
     OWNED_ARGUMENT_WORDS,
@@ -161,15 +161,25 @@ function hasOnlyOwnedWords({ text, phrase, index }: PlannedCommandOpening): bool
     );
 }
 
+/** The segment without the marks a figure carries: a percent sign and a slash directly between two digits. */
+function withoutFigureMarks(segment: string): string {
+    return segment.replaceAll('%', '').replaceAll(/(?<=\p{N})\/(?=\p{N})/gu, '');
+}
+
 /**
  * Whether another command owns the whole segment: it resolves to a command other than a chord add, the
  * batch holds a call of that command, no quotation is unlabelled, and every word after the opening words
  * belongs to the closed argument vocabulary. Any other word may carry a chord, so it leaves the segment
- * unowned.
+ * unowned. A percent sign is the unit of a figure ("50%") and a slash directly between two digits joins the
+ * figures of a time signature ("3/4"); the token reader judges each figure, so both are taken out before the
+ * mark check here and nowhere else.
  */
 export function isOwnedByOtherCommand(segment: string, plannedActionNames: readonly string[]): boolean {
     const opening = readPlannedCommandOpening(segment, plannedActionNames);
     return (
-        opening !== null && !hasUnlabelledQuotation(segment) && !hasUnreadSymbol(segment) && hasOnlyOwnedWords(opening)
+        opening !== null &&
+        !hasUnlabelledQuotation(segment) &&
+        !hasUnreadMark(withoutFigureMarks(segment)) &&
+        hasOnlyOwnedWords(opening)
     );
 }

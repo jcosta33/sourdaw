@@ -1,6 +1,6 @@
 import { STRAY_QUANTITY } from './chordReaderParts';
 import { WORD } from './chordResidue';
-import { hasUnreadSymbol } from './hasUnreadSymbol';
+import { hasUnreadMark } from './hasUnreadMark';
 
 /**
  * The only words a chord clause may keep once its intent, roots, qualities, positions and lengths are
@@ -31,12 +31,12 @@ const FILLER_WORDS = new Set([
 ]);
 
 /**
- * Whether the text holds a symbol, or a word that is neither filler nor a quantity the length reader
+ * Whether the text holds a mark outside the read set, or a word that is neither filler nor a quantity the length reader
  * already judges.
  */
 export function hasUnreadWords(text: string): boolean {
     return (
-        hasUnreadSymbol(text) ||
+        hasUnreadMark(text) ||
         (text.match(WORD) ?? []).some((word) => !FILLER_WORDS.has(word.toLowerCase()) && !STRAY_QUANTITY.test(word))
     );
 }
