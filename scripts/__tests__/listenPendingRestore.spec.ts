@@ -17,6 +17,9 @@ import {
 
 import type { RecoveryDependencies } from '../listening/runner/pendingRecovery.ts';
 
+/** A listing always contains this running process; recovery refuses one that does not. */
+const SELF_ROW = { pid: process.pid, ppid: 1, pgid: process.pid, zombie: false };
+
 const PENDING: PendingRestore = {
     runnerPid: 70_001,
     startedAt: '2026-01-01T00:00:00.000Z',
@@ -50,7 +53,7 @@ describe('the pending-restore record and the next run recovering from it (#8651)
         const restores: string[] = [];
         const deps: Partial<RecoveryDependencies> = {
             isAlive: () => false,
-            list: () => [],
+            list: () => [SELF_ROW],
             findByMarker: () => [],
             readOutput: () => current.output,
             readInput: () => current.input,
@@ -184,6 +187,20 @@ describe('the pending-restore record and the next run recovering from it (#8651)
             const { deps, restores } = host({ isAlive: (pid) => pid === PENDING.runnerPid });
 
             expect(() => recoverPendingRestore(recordPath(), deps)).toThrow(HarnessError);
+            expect(() => recoverPendingRestore(recordPath(), deps)).toThrow(
+                /pid 70001\)\. A listed pid may be an unrelated process.*ps -p <pid> -o command/su
+            );
+            expect(restores).toEqual([]);
+            expect(readPendingRestore(recordPath()).kind).toBe('pending');
+        });
+
+        it('refuses a process listing that does not contain this process', () => {
+            writePendingRestore(recordPath(), PENDING);
+            const { deps, restores } = host({ list: () => [{ pid: 1, ppid: 0, pgid: 1, zombie: false }] });
+
+            expect(() => recoverPendingRestore(recordPath(), deps)).toThrow(
+                /cannot be proved gone \(the process listing does not contain this process\)/u
+            );
             expect(restores).toEqual([]);
             expect(readPendingRestore(recordPath()).kind).toBe('pending');
         });
@@ -191,10 +208,10 @@ describe('the pending-restore record and the next run recovering from it (#8651)
         it('refuses while a recorded app process is alive, naming it', () => {
             writePendingRestore(recordPath(), PENDING);
             const { deps, restores } = host({
-                list: () => [{ pid: 70_050, ppid: 1, pgid: 70_002, zombie: false }],
+                list: () => [SELF_ROW, { pid: 70_050, ppid: 1, pgid: 70_002, zombie: false }],
             });
 
-            expect(() => recoverPendingRestore(recordPath(), deps)).toThrow(/70050/u);
+            expect(() => recoverPendingRestore(recordPath(), deps)).toThrow(/70050.*ps -p <pid> -o command/su);
             expect(restores).toEqual([]);
             expect(readPendingRestore(recordPath()).kind).toBe('pending');
         });
@@ -228,7 +245,7 @@ describe('the pending-restore record and the next run recovering from it (#8651)
 
         it('ignores a zombie member', () => {
             writePendingRestore(recordPath(), PENDING);
-            const { deps } = host({ list: () => [{ pid: 70_002, ppid: 1, pgid: 70_002, zombie: true }] });
+            const { deps } = host({ list: () => [SELF_ROW, { pid: 70_002, ppid: 1, pgid: 70_002, zombie: true }] });
 
             expect(recoverPendingRestore(recordPath(), deps)).toMatchObject({ action: 'restored' });
         });

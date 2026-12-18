@@ -10,7 +10,7 @@ import { readPendingRestore } from '../listening/runner/pendingRestore.ts';
 import { createRunRecord } from '../listening/runner/runRecord.ts';
 
 import type { TreeStop } from '../listening/runner/appProcessTree.ts';
-import type { EmergencyDependencies, EmergencyOutcome } from '../listening/runner/deviceSession.ts';
+import type { EmergencyDependencies, EmergencyOutcome, EmergencyState } from '../listening/runner/deviceSession.ts';
 
 const SNAPSHOT = { output: 'Built-in Speakers', input: 'Built-in Microphone' };
 const CONFIRMED: TreeStop = { root: 4242, members: [4242], survivors: [], confirmed: true, error: null };
@@ -44,11 +44,13 @@ describe('the live session wiring a killed run depends on (#8651)', () => {
     /** The wiring over doubles: handlers are captured, not installed, and the output is a list of switches. */
     function build(overrides: Partial<WiringDependencies> = {}, restorePath: string = recordPath()) {
         const record = newRecord();
-        const seen: { overrides: Partial<EmergencyDependencies> | undefined; installs: number; removes: number } = {
-            overrides: undefined,
-            installs: 0,
-            removes: 0,
-        };
+        const seen: {
+            overrides: Partial<EmergencyDependencies> | undefined;
+            state: EmergencyState | undefined;
+            installs: number;
+            removes: number;
+        } = { overrides: undefined, state: undefined, installs: 0, removes: 0 };
+        const outputs: string[] = [];
         const switched: Array<{ name: string; recordExisted: boolean }> = [];
         const wiring = createLiveWiring(
             {
@@ -61,7 +63,8 @@ describe('the live session wiring a killed run depends on (#8651)', () => {
             },
             {
                 prepare: () => SNAPSHOT,
-                install: (_state, handlerOverrides) => {
+                install: (handlerState, handlerOverrides) => {
+                    seen.state = handlerState;
                     seen.installs += 1;
                     seen.overrides = handlerOverrides;
                     return () => {
@@ -72,12 +75,19 @@ describe('the live session wiring a killed run depends on (#8651)', () => {
                     switched.push({ name, recordExisted: existsSync(restorePath) });
                     return name;
                 },
-                settleOutput: () => ({ restore: OK, held: false }),
+                restore: (snapshot) => {
+                    outputs.push(`restore ${snapshot.output}`);
+                    return OK;
+                },
+                hold: () => {
+                    outputs.push('hold');
+                    return { ok: true, readBack: 'BlackHole 2ch', error: null };
+                },
                 log: () => undefined,
                 ...overrides,
             }
         );
-        return { record, wiring, seen, switched };
+        return { record, wiring, seen, switched, outputs };
     }
 
     it('writes the pending record, with the input at the start, before it switches to BlackHole', () => {
@@ -164,6 +174,17 @@ describe('the live session wiring a killed run depends on (#8651)', () => {
         });
     });
 
+    it('hands the handlers the very state the run keeps updating', () => {
+        const { wiring, seen } = build();
+
+        wiring.onAppPid(4242);
+        wiring.emergency.launchStarted = true;
+
+        expect(seen.state).toBe(wiring.emergency);
+        expect(seen.state?.appPid).toBe(4242);
+        expect(seen.state?.launchStarted).toBe(true);
+    });
+
     it('removes the handlers it installed', () => {
         const { wiring, seen } = build();
 
@@ -184,15 +205,35 @@ describe('the live session wiring a killed run depends on (#8651)', () => {
             expect(readPendingRestore(recordPath())).toEqual({ kind: 'none' });
         });
 
-        it('keeps the pending record while the output is held', () => {
-            const held = { restore: { ok: true, readBack: 'BlackHole 2ch', error: null }, held: true };
-            const { record, wiring } = build({ settleOutput: () => held });
+        it('holds the output and keeps the pending record when the tree is not confirmed gone', () => {
+            const { record, wiring, outputs } = build();
             wiring.arm();
 
-            wiring.settle({ ...CONFIRMED, confirmed: false });
+            wiring.settle({ ...CONFIRMED, survivors: [4243], confirmed: false });
 
+            expect(outputs).toEqual(['hold']);
             expect(record.outputHeld).toBe(true);
             expect(readPendingRestore(recordPath()).kind).toBe('pending');
+        });
+
+        it('restores and retires the record when no launch was started', () => {
+            const { record, wiring, outputs } = build();
+            wiring.arm();
+
+            wiring.settle(null);
+
+            expect(outputs).toEqual(['restore Built-in Speakers']);
+            expect(record.outputHeld).toBe(false);
+            expect(readPendingRestore(recordPath())).toEqual({ kind: 'none' });
+        });
+
+        it('restores the snapshot output when the tree is confirmed gone', () => {
+            const { wiring, outputs } = build();
+            wiring.arm();
+
+            wiring.settle(CONFIRMED);
+
+            expect(outputs).toEqual(['restore Built-in Speakers']);
         });
     });
 });

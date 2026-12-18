@@ -41,6 +41,9 @@ const PENDING = {
     appPid: 70_002,
 };
 
+/** What `ps` prints for this running process; recovery refuses a listing without it. */
+const SELF_LISTING = `${String(process.pid)} 1 ${String(process.pid)} S\n`;
+
 type Spawned = { error?: Error; status: number | null; stdout: string };
 
 /** The `ps` listing and the `pgrep` search answer from one table; the real child process never starts. */
@@ -90,7 +93,7 @@ describe('the recovery defaults reach the real seams', () => {
     beforeEach(() => {
         state.directory = mkdtempSync(join(tmpdir(), 'listen-recovery-defaults-'));
         vi.mocked(isProcessAlive).mockReturnValue(false);
-        answerSpawns({ status: 0, stdout: '  1 0 1 S\n' }, { status: 1, stdout: '' });
+        answerSpawns({ status: 0, stdout: SELF_LISTING }, { status: 1, stdout: '' });
         vi.mocked(readDefaultDevice).mockImplementation((kind) =>
             kind === 'output' ? 'BlackHole 2ch' : 'Built-in Microphone'
         );
@@ -121,7 +124,7 @@ describe('the recovery defaults reach the real seams', () => {
     it('refuses through the real marker search when it finds a survivor', () => {
         const path = join(state.directory, 'restore.json');
         writePendingRestore(path, PENDING);
-        answerSpawns({ status: 0, stdout: '' }, { status: 0, stdout: '70099\n' });
+        answerSpawns({ status: 0, stdout: SELF_LISTING }, { status: 0, stdout: '70099\n' });
 
         expect(() => recoverPendingRestore(path)).toThrow(/70099/u);
         expect(setDefaultOutput).not.toHaveBeenCalled();

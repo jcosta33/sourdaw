@@ -95,7 +95,7 @@ describe('a live run killed the way the resource guard kills it (#8651)', () => 
 
         const restores: string[] = [];
         const recovered = recoverPendingRestore(recordFile(), {
-            list: () => [],
+            list: () => [{ pid: process.pid, ppid: 1, pgid: process.pid, zombie: false }],
             findByMarker: () => [],
             readOutput,
             readInput: () => 'Built-in Microphone',

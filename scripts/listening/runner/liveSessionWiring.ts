@@ -1,11 +1,13 @@
 import { BLACKHOLE_DEVICE, setDefaultOutput, type DeviceSnapshot } from './audioDevices';
 import {
+    holdOnBlackHole,
     installEmergencyHandlers,
+    restoreOutput,
     settleOutput,
     switchToCapture,
     writeStderrSync,
+    type DeviceRestore,
     type EmergencyState,
-    type OutputSettlement,
 } from './deviceSession';
 import { recordEmergency } from './emergencyRecord';
 import { describeError, HarnessError } from './harnessError';
@@ -31,7 +33,9 @@ export type WiringDependencies = {
     prepare: (record: RunRecord) => DeviceSnapshot;
     install: (state: EmergencyState, overrides: Parameters<typeof installEmergencyHandlers>[1]) => () => void;
     switchOutput: (name: string) => string;
-    settleOutput: (snapshot: DeviceSnapshot, tree: TreeStop | null) => OutputSettlement;
+    /** The settle's two outcomes: the real `settleOutput` chooses between them from the tree. */
+    restore: (snapshot: DeviceSnapshot) => DeviceRestore;
+    hold: () => DeviceRestore;
     log: (line: string) => void;
 };
 
@@ -39,7 +43,8 @@ const DEFAULT_WIRING: WiringDependencies = {
     prepare: (record) => prepareHost(record),
     install: installEmergencyHandlers,
     switchOutput: setDefaultOutput,
-    settleOutput: (snapshot, tree) => settleOutput(snapshot, tree),
+    restore: (snapshot) => restoreOutput(snapshot),
+    hold: () => holdOnBlackHole(),
     log: writeStderrSync,
 };
 
@@ -103,7 +108,7 @@ export function createLiveWiring(init: WiringInit, overrides: Partial<WiringDepe
             }
         },
         settle: (tree) => {
-            const settled = deps.settleOutput(snapshot, tree);
+            const settled = settleOutput(snapshot, tree, deps.restore, deps.hold, deps.log);
             init.record.deviceRestore = settled.restore;
             init.record.outputHeld = settled.held;
             const clearFailure = clearAfterRestore(init.restorePath, settled, deps.log);

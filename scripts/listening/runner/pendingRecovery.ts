@@ -87,6 +87,10 @@ export function survivingMembers(
     return [...survivors].sort((left, right) => left - right);
 }
 
+/** A pid in a record can have been reused by an unrelated process since the run died. */
+const PID_REUSE_NOTE =
+    'A listed pid may be an unrelated process that reused it: check each with `ps -p <pid> -o command` before killing anything.';
+
 function refuse(pending: PendingRestore, reason: string): never {
     throw new HarnessError(
         `A previous live run (pid ${String(pending.runnerPid)}, scenario "${pending.scenario}", ${pending.runDir}) left the default output on ${BLACKHOLE_DEVICE}; ${reason} The output stays held on ${BLACKHOLE_DEVICE} and the record stays. Once that is fixed run \`${RESTORE_COMMAND}\`, or reset the output to "${pending.restoreTo}" by hand and delete the pending-restore record.`
@@ -96,7 +100,12 @@ function refuse(pending: PendingRestore, reason: string): never {
 function confirmAppGone(pending: PendingRestore, deps: RecoveryDependencies): void {
     let survivors: number[];
     try {
-        survivors = survivingMembers(deps.list(), pending.appPid, deps.findByMarker(pending.appMarker));
+        const rows = deps.list();
+        // This process is running, so a listing without it is truncated or wrong, and proves nothing.
+        if (!rows.some((row) => row.pid === process.pid)) {
+            throw new Error('the process listing does not contain this process');
+        }
+        survivors = survivingMembers(rows, pending.appPid, deps.findByMarker(pending.appMarker));
     } catch (error) {
         refuse(
             pending,
@@ -106,7 +115,7 @@ function confirmAppGone(pending: PendingRestore, deps: RecoveryDependencies): vo
     if (survivors.length > 0) {
         refuse(
             pending,
-            `its app processes are still alive (${survivors.join(', ')}), so the output is not restored. Kill them first.`
+            `its app processes are still alive (${survivors.join(', ')}), so the output is not restored. ${PID_REUSE_NOTE} Kill them first.`
         );
     }
 }
@@ -135,7 +144,7 @@ export function recoverPendingRestore(
     const { pending } = state;
     // This process is running now, so a record naming its pid is from a dead run whose pid was reused.
     if (pending.runnerPid !== process.pid && deps.isAlive(pending.runnerPid)) {
-        refuse(pending, 'that run is still alive.');
+        refuse(pending, `that run is still alive (pid ${String(pending.runnerPid)}). ${PID_REUSE_NOTE}`);
     }
     confirmAppGone(pending, deps);
     let found: string;

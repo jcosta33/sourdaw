@@ -78,11 +78,31 @@ describe('pnpm listen:restore (#8651)', () => {
         expect(events).toEqual(['acquire', 'release']);
     });
 
-    it('warns when there is no record but the output reads BlackHole', () => {
-        const { lines, deps } = harness({ recover: () => null, readOutput: () => 'BlackHole 2ch' });
+    it('exits 2 when there is no record but the output reads BlackHole', () => {
+        const { events, lines, deps } = harness({ recover: () => null, readOutput: () => 'BlackHole 2ch' });
+
+        expect(runListenRestore(deps)).toBe(2);
+        expect(lines.join('\n')).toContain('Set the real output device by hand');
+        expect(events).toEqual(['acquire', 'release']);
+    });
+
+    it('exits 2 when there is no record and the output cannot be read', () => {
+        const { lines, deps } = harness({
+            recover: () => null,
+            readOutput: () => {
+                throw new Error('SwitchAudioSource timed out');
+            },
+        });
+
+        expect(runListenRestore(deps)).toBe(2);
+        expect(lines.join('\n')).toContain('could not be read (SwitchAudioSource timed out)');
+    });
+
+    it('keeps a BlackHole warning that is not reached when a record was recovered', () => {
+        const { lines, deps } = harness({ readOutput: () => 'BlackHole 2ch' });
 
         expect(runListenRestore(deps)).toBe(0);
-        expect(lines.join('\n')).toContain('Set the real output device by hand');
+        expect(lines.join('\n')).not.toContain('Set the real output device');
     });
 
     it('exits 2 with the refusal and still releases the lock', () => {
