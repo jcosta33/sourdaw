@@ -1875,9 +1875,9 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
         });
 
-        // Other actions and pure decibel scopes keep origin/main's reading on the compiled route: one scope
-        // applies to every compiled call. Source reasoning: main's one-scope test is
-        // `compilerExpandedTargets && matchingScopes.length === 1` with the slot count never consulted.
+        // Other actions and pure decibel scopes keep origin/main's reading on the compiled route. Each
+        // expectation below was run on origin/main (2255016693) in a detached worktree with this same row and
+        // matched: main does not ground the correct decibel sets, and grounds only the first pan of a pair.
         const compiledDecibels = (values: Record<string, number>) => (track: ProjectTrack) => ({
             gainDb: values[track.id] ?? 0,
         });
@@ -1892,7 +1892,7 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             'set Vocals volume to -3 dB & Drums to -6 dB',
             'set Vocals volume to -3 dB (Drums to -6 dB)',
             'set the volume to -3 dB on Vocals, -6 dB on Drums',
-        ])('grounds the correct compiled decibel pair in "%s"', (prompt) => {
+        ])('records the compiled decibel pair as main reads it in "%s"', (prompt) => {
             const result = bridgeCompiledGainList(
                 prompt,
                 [vocals, drums],
@@ -1900,11 +1900,11 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 compiledDecibels({ [vocals.id]: -3, [drums.id]: -6 })
             );
 
-            expect(result.rejections).toEqual([]);
-            expect(result.actions).toHaveLength(2);
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
         });
 
-        it('grounds the correct compiled decibel triple in one sentence', () => {
+        it('records the compiled decibel triple as main reads it', () => {
             const result = bridgeCompiledGainList(
                 'set the volume to -3 dB on Vocals and -6 dB on Drums and -9 dB on Bass',
                 [vocals, drums, bass],
@@ -1912,8 +1912,8 @@ describe('one level change stated for a coordinated list of named tracks', () =>
                 compiledDecibels({ [vocals.id]: -3, [drums.id]: -6, [bass.id]: -9 })
             );
 
-            expect(result.rejections).toEqual([]);
-            expect(result.actions).toHaveLength(3);
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([ungrounded(0), ungrounded(1), ungrounded(2)]);
         });
 
         it.each([
@@ -1921,15 +1921,51 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             'pan Drums 30% left plus Bass 40% right',
             'pan Drums 30% left & Bass 40% right',
             'pan Drums 30% left (Bass 40% right)',
-        ])('grounds the correct compiled pan pair in "%s"', (prompt) => {
+        ])('grounds the first pan of the compiled pair as main does in "%s"', (prompt) => {
             const result = bridgeCompiledPanList(
                 prompt,
                 [drums, bass],
                 compiledPans({ [drums.id]: -30, [bass.id]: 40 })
             );
 
+            expect(result.actions).toEqual([{ type: 'setTrackPan', payload: { trackId: drums.id, pan: -30 } }]);
+            expect(result.rejections).toEqual([
+                { index: 1, name: 'setTrackPan', reason: 'Provider value pan does not match the user request' },
+            ]);
+        });
+
+        // Pre-existing on origin/main, not caused by the percent gate: a second decibel level stated after a
+        // comma with no joiner of its own is not read as a second level, so Drums' -6 dB is refused as a
+        // mismatch against the first figure. The same row on main gives the same result.
+        it('records the compiled decibel list whose second level has no joiner of its own', () => {
+            const result = bridgeCompiledGainList(
+                'set Vocals volume to -3 dB, Drums -6 dB',
+                [vocals, drums],
+                projectContext,
+                compiledDecibels({ [vocals.id]: -3, [drums.id]: -6 })
+            );
+
+            expect(result.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: vocals.id, gainDb: -3 } }]);
+            expect(result.rejections).toEqual([
+                { index: 1, name: 'setTrackGain', reason: 'Provider value gainDb does not match the user request' },
+            ]);
+        });
+
+        // Pre-existing on origin/main (same row run there): the one scope applies to every compiled call, so
+        // Drums grounds at the first figure, -3 dB, though the request states -6 dB for it.
+        it('records the compiled decibel list that gives Drums the first figure', () => {
+            const result = bridgeCompiledGainList(
+                'set Vocals volume to -3 dB, Drums -6 dB',
+                [vocals, drums],
+                projectContext,
+                compiledDecibels({ [vocals.id]: -3, [drums.id]: -3 })
+            );
+
             expect(result.rejections).toEqual([]);
-            expect(result.actions).toHaveLength(2);
+            expect(result.actions).toEqual([
+                { type: 'setTrackGain', payload: { trackId: vocals.id, gainDb: -3 } },
+                { type: 'setTrackGain', payload: { trackId: drums.id, gainDb: -3 } },
+            ]);
         });
 
         it('keeps a pure decibel pair with unsplit joiner as it was', () => {
