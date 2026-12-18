@@ -5622,8 +5622,13 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ],
         [
             "make sure the vocal can't get any punchier and the drums can't get louder",
-            louderOn("the drums can't get louder", 'drums'),
-            [],
+            louderOn("make sure the vocal can't get any punchier and the drums can't get louder", 'drums'),
+            [
+                unread(
+                    "make sure the vocal can't get any punchier and the drums can't get louder",
+                    unmeasured('punchier')
+                ),
+            ],
         ],
         [
             "the vocal can't get any harsher or punchier and the bass can't get louder",
@@ -5641,6 +5646,21 @@ describe('bounding measured members after unmeasured ones and reading restated p
             [],
         ],
     ])('reads "%s"', readsAs);
+
+    // J: "make sure" restates its negation through an ability's limit as on main
+    it.each<ReadingRow>(
+        [
+            ["make sure the vocal can't get any punchier and the drums don't get louder", 'punchier'],
+            ["make sure the vocal can't get any harsher and the drums don't get louder", 'harsher'],
+            ["ensure the vocal can't get any punchier and the drums don't get louder", 'punchier'],
+            ["make sure the vocal can't get any punchier and the drums don't get any louder", 'punchier'],
+            ["make sure the vocal can't get any punchier and the drums aren't louder", 'punchier'],
+        ].map(([prompt = '', term = '']): ReadingRow => [
+            prompt,
+            louderOn(prompt, 'drums'),
+            [unread(prompt, unmeasured(term))],
+        ])
+    )('reads "%s"', readsAs);
 
     // I2: a lone unmeasured kept move is left to the net, as on main
     it.each<ReadingRow>([

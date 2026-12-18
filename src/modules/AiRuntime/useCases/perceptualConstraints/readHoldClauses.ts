@@ -294,7 +294,7 @@ const HOLD_PATTERNS: readonly HoldPattern[] = [
     ),
     holdPattern(
         String.raw`\b${ASSURING_LEAD}\s+${OBJECT_LIST}\s+${ABILITY_LIMIT_AHEAD}${ASSURED_NEGATION}\s+${DIRECTION_CLAUSE}`,
-        DIRECTION_CONTINUATIONS
+        ASSURED_CONTINUATIONS
     ),
     // "without the mix getting louder", "without the drums really getting louder": "without" may name the
     // subject of the move it rules out
