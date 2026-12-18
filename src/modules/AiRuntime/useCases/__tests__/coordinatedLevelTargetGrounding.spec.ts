@@ -1527,6 +1527,45 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             expect(result.rejections).toEqual([ungrounded(0)]);
         });
 
+        // A gain clause that reads as no track level clause (a qualifier follows its figure) still states a
+        // level no call answers, so it withdraws the read head like any other unread figure clause.
+        it.each([
+            'set Vocals volume to 75%, set Drums volume to 60% at bar 5',
+            'set Vocals volume to 75%, set Drums volume to 60% only if it is loud',
+            'set Vocals volume to 75%, set Drums volume to 60% instead',
+            'set Vocals volume to 75% and set Drums volume to 60% on the Reverb send',
+            'set Vocals volume to 75%, set Drums volume to 60% until bar 9',
+            'set the volume to 75% on Vocals, set the volume to 60% on Drums only if loud',
+        ])('refuses the lone head beside the qualified gain clause in "%s"', (prompt) => {
+            const result = bridge([gainCall(vocals.id, { gain: 0.75 })], prompt);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([ungrounded(0)]);
+        });
+
+        it('refuses the list beside a qualified gain clause', () => {
+            const result = bridge(
+                [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
+                'set Vocals volume to 75%, Drums to 60%, set Bass volume to 40% at bar 5'
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+        });
+
+        it('refuses the head beside a qualified gain clause and still grounds the mute after it', () => {
+            const result = bridge(
+                [
+                    gainCall(vocals.id, { gain: 0.75 }),
+                    { name: 'muteTrack', arguments: { trackId: bass.id, muted: true } },
+                ],
+                'set Vocals volume to 75%, set Drums volume to 60% at bar 5, mute Bass'
+            );
+
+            expect(result.actions).toEqual([{ type: 'muteTrack', payload: { trackId: bass.id, muted: true } }]);
+            expect(result.rejections).toEqual([ungrounded(0)]);
+        });
+
         // The withdrawal belongs to a fader-level scope: a mute scope stating a track position is no level.
         it('keeps the mute of track 1 beside a later figure clause, and refuses the verbless Drums gain', () => {
             // Track 1 is Drums in the fixture. "Drums to 60%" states no gain verb, so its call is not grounded.
