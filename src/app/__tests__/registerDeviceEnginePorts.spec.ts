@@ -491,13 +491,13 @@ describe('registerDeviceEnginePorts after registration', () => {
 
         expect(authoring.focusRack).toBe(yeastStores.setActiveYeastDevice);
         authoring.focusRack('template-arpeggiator-port');
-        authoring.addProcessor('arpeggiator', 'template-arp', 'Template arp');
+        authoring.addProcessor('template-arpeggiator-port', 'arpeggiator', 'template-arp', 'Template arp');
         const created = yeastStores.yeastStore.value?.processors.find((processor) => processor.id === 'template-arp');
         if (!created) {
             throw new Error('Expected the template Arpeggiator to be added');
         }
         const initialParams = structuredClone(created.params);
-        const result = await authoring.setProcessorParam('template-arp', 'rate_denom', 16);
+        const result = await authoring.setProcessorParam('template-arpeggiator-port', 'template-arp', 'rate_denom', 16);
         expect(result).toBeUndefined();
         expect(
             yeastStores.yeastStore.value?.processors.find((processor) => processor.id === 'template-arp')?.params

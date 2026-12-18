@@ -50,12 +50,14 @@ function leftoverRacks(): { deviceId: string; state: YeastState }[] {
 }
 
 /**
- * The rack a processor-addressed action edits: the device it names, else the one stored rack
- * holding the processor, provided it is a project rack. An action naming no device was recorded
- * before edits named their device. Racks duplicated before #7982 share processor ids, and a
- * deleted device's leftover rack may be the one that edit was made on, so an id held by no rack,
- * by several, or by a leftover rack resolves to no rack, which the handlers refuse as a conflict,
- * rather than to the active rack or to another project rack.
+ * The rack a processor-addressed action edits: the device it names, else the project's single
+ * rack, provided it holds the processor. An action naming no device was recorded before edits
+ * named their device, so such history cannot prove which device it came from once the project
+ * holds several racks. Racks duplicated before #7982 share processor ids, a deleted device's
+ * leftover rack may be the one that edit was made on, and the rack that edit was made on may have
+ * lost the processor since. With several project racks, a leftover rack holding the processor, or
+ * a rack without the processor, such history resolves to no rack, which the handlers refuse as a
+ * conflict, rather than to the active rack or to another project rack.
  */
 export function resolveProcessorRack(payload: ProcessorAddress): AddressedRack | null {
     if (payload.deviceId !== undefined) {
@@ -66,7 +68,8 @@ export function resolveProcessorRack(payload: ProcessorAddress): AddressedRack |
     if (leftoverRacks().some(holdsProcessor)) {
         return null;
     }
-    return onlyRack(projectRacks().filter(holdsProcessor));
+    const rack = onlyRack(projectRacks());
+    return rack !== null && holdsProcessor(rack) ? rack : null;
 }
 
 /** A remove's restore leg, or an add replayed by undo or redo, rather than a fresh add. */

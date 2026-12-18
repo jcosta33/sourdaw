@@ -110,7 +110,7 @@ async function seedRackBThenActivateA(): Promise<void> {
     await addArpeggiator();
     await executeAppAction({
         type: 'setYeastArpPattern',
-        payload: { processorId: PROCESSOR_ID, steps: patternWithFirstVelocity(99) },
+        payload: { processorId: PROCESSOR_ID, steps: patternWithFirstVelocity(99), deviceId: DEVICE_B },
     });
     await executeAppAction({
         type: 'addYeastProcessor',
@@ -358,7 +358,7 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
             expect(rateOnB()).toBe(INITIAL_RATE);
             await executeAppAction({
                 type: 'setYeastProcessorParam',
-                payload: { processorId: PROCESSOR_ID, paramId: 'rate_denom', value: EDITED_RATE },
+                payload: { processorId: PROCESSOR_ID, paramId: 'rate_denom', value: EDITED_RATE, deviceId: DEVICE_B },
             });
             flushAutomergeStorageWrites();
             expect(rateOnB()).toBe(EDITED_RATE);
@@ -549,27 +549,20 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
     });
 
-    it('replays a legacy inverse naming no device on the one rack holding its processor', async () => {
+    it('refuses a legacy inverse naming no device in a project with two Yeast devices although one rack holds its processor', async () => {
         await seedRackBThenActivateA();
         const rackABefore = structuredClone(readYeastRack(DEVICE_A));
         await executeAppAction(setParamOnB('rate_denom', EDITED_RATE));
         flushAutomergeStorageWrites();
-        replaceHistoryWithLegacyEntry(
+        const legacyEntryId = replaceHistoryWithLegacyEntry(
             legacyParamAction(INITIAL_RATE, EDITED_RATE),
             legacyParamAction(EDITED_RATE, INITIAL_RATE)
         );
 
-        const result = await undo();
-        flushAutomergeStorageWrites();
-        expect(result.headConsumed).toBe(true);
-        expect(rateOnB()).toBe(INITIAL_RATE);
-        expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
+        await expectLegacyUndoRefused(legacyEntryId);
 
-        await redo();
-        flushAutomergeStorageWrites();
         expect(rateOnB()).toBe(EDITED_RATE);
         expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
-        expect(getActiveYeastDeviceId()).toBe(DEVICE_A);
     });
 
     it('refuses a legacy restore naming no device in a project with two Yeast devices', async () => {
@@ -588,6 +581,45 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(undoHistoryStore.value?.past.map((entry) => entry.id)).toEqual([legacyEntryId]);
         expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
         expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
+    });
+
+    it('refuses a legacy param edit naming no device once its own rack lost the shared processor to a peer', async () => {
+        setActiveYeastDevice(DEVICE_A);
+        await addArpeggiator();
+        await executeAppAction(setParamOn(DEVICE_A, 'rate_denom', EDITED_RATE));
+        setActiveYeastDevice(DEVICE_B);
+        await addArpeggiator();
+        await executeAppAction(setParamOnB('rate_denom', EDITED_RATE));
+        const removedFromA = structuredClone(
+            readYeastRack(DEVICE_A).processors.find((entry) => entry.id === PROCESSOR_ID)
+        );
+        if (!removedFromA) {
+            throw new Error('Expected the Arpeggiator on device A');
+        }
+        // The remove stands in for a peer's stamped remove, which is not on this session's undo stack; the legacy
+        // param entry recorded on rack A is the only one left.
+        await executeAppAction({
+            type: 'removeYeastProcessor',
+            payload: {
+                processorId: PROCESSOR_ID,
+                expectedProcessor: removedFromA,
+                expectedIndex: 0,
+                deviceId: DEVICE_A,
+            },
+        });
+        flushAutomergeStorageWrites();
+        const legacyEntryId = replaceHistoryWithLegacyEntry(
+            legacyParamAction(INITIAL_RATE, EDITED_RATE),
+            legacyParamAction(EDITED_RATE, INITIAL_RATE)
+        );
+        expect(rateOn(DEVICE_A)).toBeUndefined();
+        expect(rateOnB()).toBe(EDITED_RATE);
+
+        // Rack B holds the id at the edited value, so resolving to it would pass the inverse's guard.
+        await expectLegacyUndoRefused(legacyEntryId);
+
+        expect(rateOnB()).toBe(EDITED_RATE);
+        expect(readYeastRack(DEVICE_A).processors.some((entry) => entry.id === PROCESSOR_ID)).toBe(false);
     });
 
     function deleteYeastDeviceOnTrack(trackId: string): void {
