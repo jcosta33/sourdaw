@@ -9,9 +9,9 @@ import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS, setupWorkspace, wait_for_workspac
 import { expectNebulaMixQuality, watchExportRun } from './exportAudioEvidenceHarness';
 import { installFilePickerCapture } from './exportFilePickerCapture';
 
-// #5960: the whole 301 s project renders in minutes on one Web Audio offline thread, far past what
-// a PR browser shard should pay. exportAudioEvidence.spec.ts proves the same quality bounds on a
-// 30 s loop region there; this file keeps the full-length proof on the nightly and local runs,
+// #5960: a PR browser shard should not pay for a 301 s project render, however fast it is.
+// exportAudioEvidence.spec.ts proves the same quality bounds on a 30 s loop region there; this file
+// keeps the full-length proof, and the real-time-factor floor below, on the nightly and local runs,
 // which never set CI together with E2E_SPECS.
 test.skip(
     isBuiltE2eShardRun(process.env),
@@ -19,6 +19,9 @@ test.skip(
 );
 
 const EXPORT_COMPLETION_TIMEOUT_MS = 900_000;
+
+/** An export that renders slower than the music plays makes a whole-project bounce slower than listening to it. */
+const MIN_EXPORT_REAL_TIME_FACTOR = 1;
 
 test('exports the complete Nebula Drift mix as a stereo WAV', async ({ page }, testInfo) => {
     test.setTimeout(EXPORT_COMPLETION_TIMEOUT_MS + 60_000);
@@ -63,10 +66,12 @@ test('exports the complete Nebula Drift mix as a stereo WAV', async ({ page }, t
         await expect(tailInput).toHaveValue('2');
 
         const pickerFilename = capture.pickerFilename;
+        const exportStartedAtMs = performance.now();
         await dialog.getByRole('button', { name: 'Export mixdown' }).click();
         await expect(dialog.getByRole('button', { name: 'Close' })).toBeVisible({
             timeout: EXPORT_COMPLETION_TIMEOUT_MS,
         });
+        const exportWallSeconds = (performance.now() - exportStartedAtMs) / 1000;
         await capture.waitForClose();
 
         expect(await pickerFilename).toMatch(/^Sourdaw_Mixdown_\d+\.wav$/);
@@ -90,6 +95,20 @@ test('exports the complete Nebula Drift mix as a stereo WAV', async ({ page }, t
             contentType: 'audio/wav',
         });
         findings.expectClean();
+
+        // Rendered seconds of audio per wall second, from the click that starts the export to the
+        // completion this test waits on. The numbers are recorded before the floor is asserted so a
+        // slow run still reports how slow.
+        const realTimeFactor = wav.durationSeconds / exportWallSeconds;
+        testInfo.annotations.push(
+            { type: 'export-wall-seconds', description: exportWallSeconds.toFixed(1) },
+            { type: 'export-rendered-seconds', description: wav.durationSeconds.toFixed(1) },
+            { type: 'export-real-time-factor', description: realTimeFactor.toFixed(2) }
+        );
+        expect(
+            realTimeFactor,
+            `the whole-project export rendered ${wav.durationSeconds.toFixed(1)} s of audio in ${exportWallSeconds.toFixed(1)} s of wall time (${realTimeFactor.toFixed(2)}x real time); it must be at least ${MIN_EXPORT_REAL_TIME_FACTOR}x`
+        ).toBeGreaterThanOrEqual(MIN_EXPORT_REAL_TIME_FACTOR);
     } finally {
         if (!page.isClosed()) {
             await page.close();
