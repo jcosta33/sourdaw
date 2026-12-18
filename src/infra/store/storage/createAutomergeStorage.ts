@@ -15,6 +15,8 @@ import {
 } from './automergeStorageErrors';
 import {
     createAutomergeStorageWriteMetadataJournal,
+    type AutomergeStorageReadableDoc,
+    type AutomergeStorageRebaseMetadataHook,
     type AutomergeStorageWriteMetadataHooks,
 } from './automergeStorageWriteMetadata';
 import { projectPendingFlush } from './projectPendingFlush';
@@ -24,10 +26,6 @@ import { type StorageAdapter, type StorageHydrateOptions } from './types';
 
 type AutomergeStorageDocId = string;
 export const AUTOMERGE_STORAGE_PUBLICATION_EVIDENCE_KEY = '_storagePublicationEvidence';
-
-type AutomergeStorageReadableDoc = {
-    readonly [key: string]: unknown;
-};
 
 type AutomergeStorageMutableDoc = {
     [key: string]: unknown;
@@ -282,11 +280,7 @@ type AutomergeStorageOptions<TData, TWriteMetadata = never> = {
         document: AutomergeStorageReadableDoc | undefined;
     }) => TData | null;
     /** Rebase a pending write's metadata wherever `rebasePending` replays it, for metadata holding values of its own. */
-    rebaseMetadata?: (input: {
-        metadata: TWriteMetadata;
-        hydratedValue: TData;
-        document: AutomergeStorageReadableDoc | undefined;
-    }) => TWriteMetadata;
+    rebaseMetadata?: AutomergeStorageRebaseMetadataHook<TData, TWriteMetadata>;
     /** Re-evaluate a pending journal when document heads change but this slot does not. */
     rebasePendingOnDocumentChange?: true;
     /** Opt in to immutable owner-local metadata captured at each actual set or clear. */
@@ -1616,7 +1610,6 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     const rebasePending = options?.rebasePending;
     const rebasePendingOnDocumentChange = options?.rebasePendingOnDocumentChange;
     const writeMetadata = options?.writeMetadata;
-    const rebaseMetadata = options?.rebaseMetadata;
     const mutateCrdtWithMetadata = options?.mutateCrdtWithMetadata;
     const validateBeforeMutation = options?.validateBeforeMutation;
     const projectCommittedLocalState = options?.projectCommittedLocalState;
@@ -1816,20 +1809,11 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     };
 
     const toDocSafe = <TValue>(value: TValue): TValue => JSON.parse(JSON.stringify(value)) as TValue;
-    const metadataJournal = createAutomergeStorageWriteMetadataJournal<TData, TWriteMetadata>(writeMetadata, toDocSafe);
-
-    const rebaseWriteMetadata = (
-        metadata: TWriteMetadata | null,
-        hydratedValue: TData,
-        document: AutomergeStorageReadableDoc | undefined
-    ): TWriteMetadata | null => {
-        if (metadata === null || !rebaseMetadata) {
-            return metadata;
-        }
-        return metadataJournal.freeze(
-            rebaseMetadata({ metadata: metadataJournal.freeze(metadata), hydratedValue, document })
-        );
-    };
+    const metadataJournal = createAutomergeStorageWriteMetadataJournal<TData, TWriteMetadata>(
+        writeMetadata,
+        toDocSafe,
+        options
+    );
 
     /**
      * What the document itself holds in this slot right now, detached from the
@@ -2366,9 +2350,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 continue;
             }
             if (rebasePending || fieldRebase) {
-                if (projectedValue !== null) {
-                    successor.metadata = rebaseWriteMetadata(successor.metadata, projectedValue, document);
-                }
+                successor.metadata = metadataJournal.rebase(successor.metadata, projectedValue, document);
                 successor.baseValue = projectedValue;
                 successor.baseDocumentPresence = captureBaseDocumentPresence();
                 successor.flushBaseUnknown = false;
@@ -2744,7 +2726,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 }),
                 'visible'
             ),
-            metadata: rebaseWriteMetadata(metadata, cachedValue, committedAuthorityDocument),
+            metadata: metadataJournal.rebase(metadata, cachedValue, committedAuthorityDocument),
         };
     };
 
@@ -3341,7 +3323,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                         // field rebase needs it too: against the old base the
                         // flush would restate every field the document changed
                         // as if this writer had.
-                        visiblePending.metadata = rebaseWriteMetadata(visiblePending.metadata, crdtData, doc);
+                        visiblePending.metadata = metadataJournal.rebase(visiblePending.metadata, crdtData, doc);
                         visiblePending.baseValue = crdtData;
                         visiblePending.baseDocumentPresence = captureBaseDocumentPresence();
                         visiblePending.flushBaseUnknown = false;
