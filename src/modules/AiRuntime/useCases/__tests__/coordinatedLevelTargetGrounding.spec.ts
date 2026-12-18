@@ -2676,6 +2676,58 @@ describe('a pure percent list states one figure per track', () => {
         });
     });
 
+    describe.each([
+        {
+            prompt: 'set the volume to 75% on Vocals and 1000% on Drums',
+            tracks: [vocals, drums],
+            gains: [0.75, 10],
+        },
+        {
+            prompt: 'set the volume to 200% on Vocals and 60% on Drums',
+            tracks: [vocals, drums],
+            gains: [2, 0.6],
+        },
+        {
+            prompt: 'set the volume to 75% on Vocals, 1000% on Drums, 50% on Keys',
+            tracks: [vocals, drums, keys],
+            gains: [0.75, 10, 0.5],
+        },
+    ])('a figure past the fader range in "$prompt"', ({ prompt, tracks, gains }) => {
+        it('refuses every call on the direct route', () => {
+            const result = bridge(
+                tracks.map((track, index) => gainCall(track.id, { gain: gains[index] ?? 0 })),
+                prompt
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections.map((rejection) => rejection.index)).toEqual(tracks.map((_, index) => index));
+        });
+
+        it('grounds no action on the compiled route', () => {
+            const result = bridgeCompiledGainList(prompt, tracks, projectContext, (track) => ({
+                gain: gains[tracks.indexOf(track)] ?? 0,
+            }));
+
+            expect(result.actions).toEqual([]);
+        });
+    });
+
+    it('refuses every call when one call carries a key the track gain validator refuses', () => {
+        const result = bridge(
+            [
+                gainCall(vocals.id, { gain: 0.75 }),
+                {
+                    name: 'setTrackGain',
+                    arguments: { trackId: drums.id, gain: 0.6, automationRecordingPolicy: 'suppressed' },
+                },
+            ],
+            twoMemberPrompt
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections.map((rejection) => rejection.index)).toEqual([0, 1]);
+    });
+
     it('refuses every call when a pure list is answered in decibels', () => {
         const result = bridge(
             [gainCall(vocals.id, { gainDb: -2.5 }), gainCall(drums.id, { gainDb: -4.4 })],
