@@ -1811,6 +1811,34 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             expect(result.rejections).toHaveLength(refused);
         });
 
+        // The direct route holds a percent scope to its levels as the compiled route does: a level stated for a
+        // VCA group no call answers is a dropped change, never a Vocals change alone.
+        const directJoiners = ['-', '–', '—', '/', '+', '&', '|', ':', '=', 'with', 'while', 'as well as', 'plus'];
+        const directStringsPrompts = (joiner: string) => [
+            `set the volume to 75% on Vocals ${joiner} 60% on Strings`,
+            `set Strings volume to 60% ${joiner} Vocals to 75%`,
+        ];
+
+        it.each(directJoiners.flatMap(directStringsPrompts))(
+            'refuses the direct Vocals call that drops the Strings level in "%s"',
+            (prompt) => {
+                const result = bridge([gainCall(vocals.id, { gain: 0.75 })], prompt, projectWithStringsGroup);
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toHaveLength(1);
+            }
+        );
+
+        it('keeps a pure decibel pair with unsplit joiner as it was', () => {
+            const result = bridge(
+                [gainCall(drums.id, { gainDb: -6 }), gainCall(bass.id, { gainDb: -3 })],
+                'set Drums to -6 dB - Bass to -3 dB'
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+        });
+
         it('refuses the list beside a qualified gain clause', () => {
             const result = bridge(
                 [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
