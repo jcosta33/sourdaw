@@ -1477,6 +1477,44 @@ describe('one level change stated for a coordinated list of named tracks', () =>
             expect(result.rejections).toEqual([ungrounded(0)]);
         });
 
+        // A percent written other than as "75%" is no percent continuation, but it is still a figure that may
+        // state another track's level, so a lone head beside it is refused rather than read.
+        const writtenPercentPrompts = [
+            'set Vocals volume to 75 percent, Drums to 60 percent',
+            'set Vocals volume to 75 percent, Drums to 60%',
+            'set the volume to 75 percent on Vocals and 60% on Drums',
+            'set Vocals volume to ٧٥%, Drums to ٦٠%',
+            'set Vocals volume to ７５%, Drums to ６０%',
+            'set Vocals volume to 75％, Drums to 60％',
+            'set the volume to 75％ on Vocals, 60％ on Drums',
+            'set the volume to 75 per cent on Vocals, 60 per cent on Drums',
+        ];
+        it.each(writtenPercentPrompts)('refuses the Vocals-only call of "%s"', (prompt) => {
+            const result = bridge([gainCall(vocals.id, { gain: 0.75 })], prompt);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([ungrounded(0)]);
+        });
+
+        // The correct two-call set is read by no continuation reader either, so it refuses as well: no level is
+        // bound to a wrong track.
+        it.each(writtenPercentPrompts)('refuses the correct two calls of "%s"', (prompt) => {
+            const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })], prompt);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([ungrounded(0), ungrounded(1)]);
+        });
+
+        it.each(['set Vocals volume to 75 percent', 'set Vocals volume to 75 percent, thanks a lot'])(
+            'still grounds the lone head of "%s"',
+            (prompt) => {
+                const result = bridge([gainCall(vocals.id, { gain: 0.75 })], prompt);
+
+                expect(result.rejections).toEqual([]);
+                expect(result.actions).toEqual([gainAction(vocals.id, { gain: 0.75 })]);
+            }
+        );
+
         it('refuses the list beside a bare figure on a third track', () => {
             const result = bridge(
                 [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
