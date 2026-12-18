@@ -367,7 +367,11 @@ export type YeastAutomergeStorageView = {
      * it. For a device the view is not showing, inside a transaction that is the transaction's own writes
      * and the unscoped write's, never another open transaction's; outside every transaction it is every
      * pending write. The viewed device is the exception: its rack is the store's live value, which every
-     * owner shares, so it can include another open transaction's uncommitted edit.
+     * owner shares, so it can include another open transaction's uncommitted edit. Outside every
+     * transaction a view switch to a device therefore shows that device's newest pending write from another
+     * open transaction; if the musician then edits a processor only that write holds and that transaction
+     * rolls back, the processor persists through the edit, because the rebase compares whole processors
+     * (#8671).
      */
     readRack(deviceId: string): YeastState;
     /**
