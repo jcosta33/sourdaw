@@ -37,7 +37,8 @@ function widenOverCompound(masked: string, word: Range): Range {
  */
 const VERB_OR_STAY = new RegExp(String.raw`\b(?:${PROTECTION_VERB}|${STAY_VERB}|staying|remaining)\b`, 'giu');
 const HEAD_VERB = new RegExp(String.raw`^(?:${PROTECTION_VERB}|${STAY_VERB}|staying|remaining)$`, 'iu');
-const SENTENCE_END = /;|[.!?](?=\s|$)/gu;
+/** A dot that is part of a run of two or more (an ellipsis, "Drums and Bass... locked") ends no sentence. */
+const SENTENCE_END = /;|(?<!\.)\.(?=\s|$)|[!?](?=\s|$)/gu;
 /**
  * A finite copula (a contracted `'s`/`'re` included), becoming or linking verb right before a word makes it a
  * description ("it sounds as it was"), which no closer closes after. An -ing form (`being`, `getting`, `sounding`,
@@ -164,6 +165,14 @@ function lastMemberStart(masked: string, verbEnd: number, wordStart: number): nu
     return joiner === undefined ? verbEnd : verbEnd + joiner.index + joiner[0].length;
 }
 
+/**
+ * Whether a determiner floats on the project name right before it ("keep Drums and Bass each locked"). Such a
+ * determiner quantifies that member and opens no noun phrase, so the word after it is never attributive.
+ */
+function floatsOnNamedMember(masked: string, determinerStart: number): boolean {
+    return masked.slice(0, determinerStart).trimEnd().endsWith(PROJECT_REFERENCE_MASK_GLYPH);
+}
+
 function overlaps(left: Range, right: Range): boolean {
     return left.start < right.end && left.end > right.start;
 }
@@ -201,7 +210,8 @@ function findClauseStart(prompt: string, masked: string, word: Range): number | 
     const isVerbObject =
         determiner !== null &&
         QUANTIFIER_OBJECT.test(masked.slice(lastMemberStart(masked, verb.end, wordStart), wordStart));
-    const leadsNoun = determiner !== null || LEAD_BEFORE.test(masked.slice(0, wordStart));
+    const opensNounPhrase = determiner !== null && !floatsOnNamedMember(masked, determiner.index);
+    const leadsNoun = opensNounPhrase || LEAD_BEFORE.test(masked.slice(0, wordStart));
     const attributive = leadsNoun && !isVerbObject && NOUN_AFTER.test(prompt.slice(word.end));
     return attributive || holdsOpeningActionVerb(masked, verb.end, wordStart) ? undefined : verb.start;
 }

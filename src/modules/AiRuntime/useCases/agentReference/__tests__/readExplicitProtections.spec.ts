@@ -1815,6 +1815,7 @@ describe('readExplicitProtections', () => {
             ['keep the kick punchy and set fixed attack and release times', ['keep the kick punchy and set fixed']],
             ['keep the vocal natural and apply safe limiting', ['keep the vocal natural and apply safe']],
             ['keep the vocal clean and add safe headroom', ['keep the vocal clean and add safe']],
+            ['keep the Vocals up because the tempo is fixed', ['keep the Vocals up because the tempo is fixed']],
         ])(
             'refuses "%s" as a fail-safe follow-up rather than reading an action verb as attributive',
             (prompt, clauses) => {
@@ -2046,6 +2047,31 @@ describe('readExplicitProtections', () => {
                 ],
                 ['keep Vocals and Drums and those locked tonight', ['keep Vocals and Drums and those locked']],
                 ['keep Drums and each of these locked during the chorus', ['keep Drums and each of these locked']],
+                // A determiner right after a named member floats on it and opens no noun phrase.
+                [
+                    'turn Vocals down 3 dB and keep Drums and Bass each locked during the chorus',
+                    ['keep Drums and Bass each locked'],
+                ],
+                [
+                    'turn Vocals down 3 dB and keep Drums and Bass each locked tonight',
+                    ['keep Drums and Bass each locked'],
+                ],
+                [
+                    'turn Vocals down 3 dB and keep Drums and Bass each as they were during the chorus',
+                    ['keep Drums and Bass each as they were'],
+                ],
+                [
+                    'turn Vocals down 3 dB and keep Drums, Bass and Keys each locked during the chorus',
+                    ['keep Drums, Bass and Keys each locked'],
+                ],
+                [
+                    'turn Vocals down 3 dB and keep the Drums and the Bass each locked during the chorus',
+                    ['keep the Drums and the Bass each locked'],
+                ],
+                ['keep Drums each locked tonight', ['keep Drums each locked']],
+                // An ellipsis ends no sentence, so its held word keeps the verb before it.
+                ['keep Drums and Bass... locked', ['keep Drums and Bass... locked']],
+                ['keep Drums and Bass ... locked', ['keep Drums and Bass ... locked']],
                 [
                     'keep Bass alone and Drums and all of those locked tonight',
                     ['keep Bass alone and Drums and all of those locked'],
@@ -2116,6 +2142,7 @@ describe('readExplicitProtections', () => {
             it.each([
                 'set the delay to fixed',
                 'keep the kick punchy with fixed attack',
+                'keep the Bass punchy with fixed attack',
                 'keep the vocals loud with a fixed limiter',
                 'the Bass is locked',
             ])('still reads nothing in "%s"', (prompt) => {
