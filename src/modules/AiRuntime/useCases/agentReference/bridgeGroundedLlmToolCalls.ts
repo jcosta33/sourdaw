@@ -209,6 +209,7 @@ import { LEVEL_CONTROL_WORDS, protectionObjectForms } from './protectionObjectFo
 import { inertProtectionClauses, readExplicitProtections } from './readExplicitProtections';
 import { readStoredCardRemoval } from './readStoredCardRemoval';
 import { readUngroundedReason } from './readUngroundedReason';
+import { unreadableProtection } from './readUnreadableProtection';
 import { recordLevelRanges } from './recordInlineLevelRange';
 import { refinementCardCommands } from './refinementCardCommands';
 import { refinementClauseReader } from './refinementClauseReader';
@@ -6927,13 +6928,9 @@ function bridgeRefinedLlmToolCalls(
     if (repeated !== null) {
         return refuseRefinement(repeated);
     }
-    const unreadMark = refinementClauseReader.unreadMark({ text: prompt, context, statedNames: getStatedNames(calls) });
-    if (unreadMark !== null) {
-        return {
-            actions: [],
-            rejections: [],
-            clarification: { reason: unreadMark.reason, questions: [unreadMark.question] },
-        };
+    const unreadClarification = unreadableProtection.readRefinementClarification(prompt, context, calls);
+    if (unreadClarification !== null) {
+        return { actions: [], rejections: [], clarification: unreadClarification };
     }
     const removals = refinementClauseReader.removals({ text: prompt, basis, context });
     if (removals.status === 'refused') {
@@ -7406,7 +7403,8 @@ function reachesOutsideWorkflowSubjects(
  * enforced, so a request holding one grounds nothing: an incomplete protection is a rejection, never
  * an empty permission set. A protection that names a VCA group keeps its member tracks, and one that
  * resolves through the selected track keeps that track, or only the control it names. A refinement
- * reads its protections in its own closed grammar, which asks about any it cannot bind.
+ * reads its protections in its own closed grammar, which asks about any it cannot bind, and asks about a
+ * held-state clause the explicit reader cannot read, as it refuses one here.
  */
 function refuseWhenProtectionIsUnresolved(
     input: BridgeGroundedLlmToolCallsInput,
@@ -7424,11 +7422,9 @@ function refuseWhenProtectionIsUnresolved(
         return grounded;
     }
     const protections = readExplicitProtections(input.prompt, context);
-    if (protections.unresolved.length > 0) {
-        const references = protections.unresolved.map((reference) => `"${reference}"`).join(', ');
-        return refuseProtectedRequest(
-            `Protection names ${references}, which resolves to no track, clip, device or group, so the request is refused`
-        );
+    const unreadable = unreadableProtection.describe(protections);
+    if (unreadable !== null) {
+        return refuseProtectedRequest(unreadable);
     }
     // A protection binding any clip is a clip protection, so every member it lists must name an object.
     // Without clip evidence the track reader alone decides, since a bare name there may be a quality.
@@ -7677,11 +7673,9 @@ function bridgeUnrefinedLlmToolCalls(
         let protectedObjects = requestProtections?.facts.protectedUnchanged;
         if (requestProtections === undefined) {
             const trackProtections = readExplicitProtections(prompt, context);
-            if (trackProtections.unresolved.length > 0) {
-                const references = trackProtections.unresolved.map((reference) => `"${reference}"`).join(', ');
-                return refuseProtectedRequest(
-                    `Protection names ${references}, which resolves to no track, clip, device or group, so the request is refused`
-                );
+            const unreadable = unreadableProtection.describe(trackProtections);
+            if (unreadable !== null) {
+                return refuseProtectedRequest(unreadable);
             }
             complete = readClipProtection(input, trackProtections).complete;
             protectedObjects = getApplicationProtectedObjects({ actions: [], context, prompt });
