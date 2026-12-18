@@ -1596,3 +1596,86 @@ describe('round 10: a time word in the chord clause the reader does not read mak
         });
     });
 });
+
+describe('round 11: a chord shorthand is a word, a symbol or a loose length word is unread', () => {
+    const drums = { ...lead, id: 'track-drums', name: 'Drums' };
+    const cAtZero = { beat: 0, root: 0, quality: 'major' };
+    const setTempo = { name: 'setTempo', arguments: { bpm: 100 } };
+    const muteTrack = { name: 'muteTrack', arguments: { trackId: 'track-drums', muted: true } };
+    const OMITTED = 'The request asks for chords the plan does not add';
+
+    function groundBatch(toolCalls: readonly PlannedCall[], prompt: string) {
+        return groundCompiledCommandBatch({
+            toolCalls,
+            context: { ...fourFour, tracks: [lead, drums] },
+            prompt,
+            projectRevision: undefined,
+            workflowCapabilityId: undefined,
+            compilerEvidence: undefined,
+            selectedCompilations: [],
+            transformCommands: [],
+            transformTargetIds: [],
+            creativeAuthority: undefined,
+            providerProposal: null,
+        });
+    }
+
+    function groundWith(toolCalls: readonly PlannedCall[], prompt: string) {
+        return ground(toolCalls, prompt, { ...fourFour, tracks: [lead, drums] });
+    }
+
+    it('R11-1 refuses a chord when a tempo segment hides Am7 after its figure', () => {
+        const result = groundWith(
+            [call(cAtZero), setTempo],
+            'Add a C major chord at beat 0 and set the tempo to 100 Am7'
+        );
+
+        expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
+        expect(result.rejections.map((rejection) => rejection.reason)).toContain(OUTSIDE);
+    });
+
+    it('R11-2 rejects the whole batch for the Dm7 a tempo-only plan omits', () => {
+        const result = groundBatch([setTempo], 'Set tempo to 100 Dm7 at bar 3');
+
+        expect(result).toMatchObject({ status: 'rejected' });
+        expect(JSON.stringify(result)).toContain(OMITTED);
+    });
+
+    it('R11-3 does not ground a batch whose marker name carries Am7 beside an omitted chord', () => {
+        const result = groundBatch(
+            [{ name: 'addMarker', arguments: { beat: 8, name: 'Verse' } }],
+            'Add a marker named Verse Am7 at bar 3'
+        );
+
+        expect(result).toMatchObject({ status: 'rejected' });
+        expect(JSON.stringify(result)).toContain('Provider value beat does not match the user request');
+    });
+
+    it('R11-4 refuses a chord followed by a symbol', () => {
+        const observed = observe([{ beat: 4, root: 0, quality: 'major' }], 'Add a C major chord at beat 4 ❌');
+
+        expect(observed.actions).toEqual([]);
+        expect(observed.rejected).toBe(1);
+    });
+
+    it('R11-5 refuses a chord with a loose length word and no stated duration', () => {
+        const observed = observe([{ beat: 4, root: 0, quality: 'major' }], 'Add a C major chord at beat 4, long');
+
+        expect(observed.actions).toEqual([]);
+        expect(observed.rejected).toBe(1);
+    });
+
+    it.each(['put', 'write', 'create'])('R11-6 rejects the whole batch for the chord "%s d minor" omits', (verb) => {
+        const result = groundBatch([setTempo], `Set tempo to 100 and ${verb} d minor at bar 3`);
+
+        expect(result).toMatchObject({ status: 'rejected' });
+        expect(JSON.stringify(result)).toContain(OMITTED);
+    });
+
+    it('R11-7 refuses a chord when a mute segment hides a chord word after a track number', () => {
+        const result = groundWith([call(cAtZero), muteTrack], 'Add a C major chord at beat 0 and mute track 3 chord');
+
+        expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
+        expect(result.rejections.map((rejection) => rejection.reason)).toContain(OUTSIDE);
+    });
+});

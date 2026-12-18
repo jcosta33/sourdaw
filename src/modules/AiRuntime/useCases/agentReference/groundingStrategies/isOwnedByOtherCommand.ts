@@ -1,4 +1,6 @@
+import { hasChordVocabulary } from './hasChordVocabulary';
 import { hasUnlabelledQuotation } from './hasUnlabelledQuotation';
+import { hasUnreadSymbol } from './hasUnreadSymbol';
 import {
     NAMED_KIND_NOUNS,
     OWNED_ARGUMENT_WORDS,
@@ -12,20 +14,39 @@ function withoutNames(text: string): string {
     return text.replaceAll(/\b(?:named|called|titled)\s+\S+/giu, ' ');
 }
 
-/** The words of the text, lower-cased; a token holding a digit is a figure, which states no word. */
-function readWords(text: string): string[] {
+/** A figure: a number, optionally followed by a unit of the vocabulary ("100", "6db", "50%"). */
+const FIGURE = /^\p{N}+(?:db|%|percent|hz|khz|ms|bpm)?$/u;
+
+/** The tokens of the text, lower-cased, in order. A token that mixes letters and digits ("Am7") stays one. */
+function readTokens(text: string): string[] {
     return text
         .toLowerCase()
         .split(/[^\p{L}\p{N}%]+/u)
-        .filter((token) => token.length > 0 && !/\p{N}/u.test(token));
+        .filter((token) => token.length > 0);
 }
 
-/** The words of the text with each unquoted name dropped: the one word a kind noun directly governs ("marker B"). */
-function withoutNameWords(words: readonly string[]): string[] {
-    return words.filter((word, position) => {
-        const governor = words[position - 1];
-        return !(governor !== undefined && NAMED_KIND_NOUNS.has(governor) && !OWNED_ARGUMENT_WORDS.has(word));
-    });
+/** The words of the text: its tokens without the figures, which state no word. */
+function readWords(text: string): string[] {
+    return readTokens(text).filter((token) => !FIGURE.test(token));
+}
+
+/**
+ * The words of the tokens with each unquoted name dropped: the one token a kind noun directly governs
+ * ("marker B"), read in the original order before any figure is removed, so a figure between the noun and a
+ * word ("track 3 chord") never lets that word pass as a name. A word of the chord vocabulary is never a name.
+ */
+function withoutNameWords(tokens: readonly string[]): string[] {
+    return tokens
+        .filter((token, position) => {
+            const governor = tokens[position - 1];
+            const isName =
+                governor !== undefined &&
+                NAMED_KIND_NOUNS.has(governor) &&
+                !OWNED_ARGUMENT_WORDS.has(token) &&
+                !hasChordVocabulary(token);
+            return !isName;
+        })
+        .filter((token) => !FIGURE.test(token));
 }
 
 /** Whether an article stands as one: the word after "a" or "an" is no preposition that a chord root takes. */
@@ -47,7 +68,7 @@ function hasOnlyOwnedWords({ text, phrase, index }: PlannedCommandOpening): bool
         return false;
     }
     const phraseWords = new Set(readWords(phrase));
-    const words = withoutNameWords(readWords(withoutNames(text.slice(index))));
+    const words = withoutNameWords(readTokens(withoutNames(text.slice(index))));
     return words.every(
         (word, position) => (OWNED_ARGUMENT_WORDS.has(word) || phraseWords.has(word)) && isArticleAt(words, position)
     );
@@ -61,5 +82,10 @@ function hasOnlyOwnedWords({ text, phrase, index }: PlannedCommandOpening): bool
  */
 export function isOwnedByOtherCommand(segment: string, plannedActionNames: readonly string[]): boolean {
     const opening = readPlannedCommandOpening(segment, plannedActionNames);
-    return opening !== null && !hasUnlabelledQuotation(segment) && hasOnlyOwnedWords(opening);
+    return (
+        opening !== null &&
+        !hasUnlabelledQuotation(segment) &&
+        !hasUnreadSymbol(segment) &&
+        hasOnlyOwnedWords(opening)
+    );
 }

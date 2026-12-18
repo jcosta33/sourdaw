@@ -1,5 +1,6 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
 
+import { REQUEST_VERB } from './chordRequestVerbs';
 import { CHORD_WITHDRAWN_REASON } from './chordResidue';
 import { getRetractionCues } from './getRetractionCues';
 import { hasBareRootPosition } from './hasBareRootPosition';
@@ -12,8 +13,6 @@ import { opensAChordAdd } from './opensAChordAdd';
 import { readChordList } from './readChordList';
 import { splitChordClauses } from './splitChordClauses';
 import { splitChordSegments } from './splitChordSegments';
-
-const REQUEST_VERB = /\b(?:add|insert|put|place|write|create|give|make)\b/iu;
 
 /** Whether a retraction or a negation right before the segment's verb withdraws the chord it names. */
 function isWithdrawn(segment: string): boolean {

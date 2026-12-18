@@ -1,8 +1,8 @@
 import { CHORD_POSITION_PREPOSITION } from './chordPositionPreposition';
+import { OPENING_REQUEST_VERB } from './chordRequestVerbs';
 import { getChordVocabularyPatterns } from './getChordVocabularyPatterns';
 
 const LEADING_WORDS = /^(?:(?:and then|then|and|also|now|next|ok|okay|please|can you|could you|would you)\s+)*/iu;
-const ADD_VERB = /^(?:add|insert|place)\s+/iu;
 /**
  * The first word of the object: a root letter in either case past one article, with an optional accidental
  * and an optional attached worded chord suffix such as m or maj7. A bare digit suffix (G7) is also a note
@@ -21,7 +21,7 @@ function isBareA(groups: Readonly<Record<string, string | undefined>>): boolean 
 }
 
 /**
- * Whether the segment opens with add, insert or place and then names a chord by its root letter, in either
+ * Whether the segment opens with a request verb (add, insert, put, place, write ...) and then names a chord by its root letter, in either
  * case: the letter is the first word of the object (past one article), and a quality word, a chord suffix or
  * a position at or on a bar or beat directly follows it. The letter "a" with no article before it is
  * ambiguous with the article itself, so it counts only with a quality word and a position both. A root
@@ -29,7 +29,7 @@ function isBareA(groups: Readonly<Record<string, string | undefined>>): boolean 
  */
 export function opensAChordAdd(segment: string): boolean {
     const afterLeading = segment.replace(LEADING_WORDS, '');
-    const verb = ADD_VERB.exec(afterLeading);
+    const verb = OPENING_REQUEST_VERB.exec(afterLeading);
     if (verb === null) {
         return false;
     }
