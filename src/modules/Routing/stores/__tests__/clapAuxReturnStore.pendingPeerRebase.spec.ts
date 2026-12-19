@@ -79,7 +79,7 @@ describe('clapAuxReturnStore pending rebase over a peer change', () => {
         if (!localSecond) {
             throw new Error('Expected the second route');
         }
-        localSecond.portId = 82;
+        localRoutes['return-b'] = { ...localSecond, portId: 82 };
         clapAuxReturnStore.set({ ...state, routesByBusId: localRoutes });
         expect(countPendingAutomergeStorageWrites()).toBe(1);
 
@@ -89,7 +89,7 @@ describe('clapAuxReturnStore pending rebase over a peer change', () => {
             if (!peerFirst) {
                 throw new Error('Expected the first route');
             }
-            peerFirst.portId = 13;
+            slot.routesByBusId.return = { ...peerFirst, portId: 13 };
         });
         clapAuxReturnStore.hydrate({ keepLocalRuntimeState: true });
 
