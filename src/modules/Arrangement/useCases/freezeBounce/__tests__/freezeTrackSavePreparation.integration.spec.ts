@@ -42,6 +42,7 @@ import {
 } from '#/modules/Project/useCases';
 import { getWorkspaceHandlers } from '#/modules/WorkspaceShell/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { isRecord } from '#/utils/structuralEquality';
 
 import { trackStore } from '../../../stores';
 import { renderTrackOffline } from '../renderOffline';
@@ -117,24 +118,76 @@ async function readNamedProjectJson(key: string): Promise<string> {
     }
 }
 
-type SavedTrack = {
+type SavedTrackView = {
     id: string;
     name: string;
-    freezeState?: { status?: string; renderProgress?: number };
+    freezeState: { status: string; renderProgress?: number };
 };
 
-type SavedProject = {
+type SavedArrangementRow = { id: string; tracks: { tracks: readonly unknown[] } };
+
+type SavedProjectSnapshot = {
     activeArrangementId: string;
-    arrangement: { tracks: SavedTrack[] };
-    arrangements: Array<{ id: string; tracks: { tracks: SavedTrack[] } }>;
+    arrangement: { tracks: readonly unknown[] };
+    arrangements: readonly SavedArrangementRow[];
 };
 
-function parseSavedProject(json: string): SavedProject {
-    return JSON.parse(json) as SavedProject;
+function parseSavedProject(json: string): SavedProjectSnapshot {
+    const raw: unknown = JSON.parse(json);
+    if (
+        !isRecord(raw) ||
+        typeof raw.activeArrangementId !== 'string' ||
+        !isRecord(raw.arrangement) ||
+        !Array.isArray(raw.arrangement.tracks) ||
+        !Array.isArray(raw.arrangements)
+    ) {
+        throw new TypeError('Expected a saved project snapshot');
+    }
+    const arrangements = raw.arrangements.map((row): SavedArrangementRow => {
+        if (
+            !isRecord(row) ||
+            typeof row.id !== 'string' ||
+            !isRecord(row.tracks) ||
+            !Array.isArray(row.tracks.tracks)
+        ) {
+            throw new TypeError('Expected a saved arrangement snapshot');
+        }
+        return { id: row.id, tracks: { tracks: row.tracks.tracks } };
+    });
+    return {
+        activeArrangementId: raw.activeArrangementId,
+        arrangement: { tracks: raw.arrangement.tracks },
+        arrangements,
+    };
 }
 
-function activeArrangementTracks(saved: SavedProject): SavedTrack[] | undefined {
+function activeArrangementTracks(saved: SavedProjectSnapshot): readonly unknown[] | undefined {
     return saved.arrangements.find((row) => row.id === saved.activeArrangementId)?.tracks.tracks;
+}
+
+function savedTrack(tracks: readonly unknown[], trackId: string): SavedTrackView {
+    const track = tracks.find((candidate) => isRecord(candidate) && candidate.id === trackId);
+    if (!isRecord(track)) {
+        throw new TypeError('Expected the saved track');
+    }
+    if (typeof track.name !== 'string') {
+        throw new TypeError('Expected the saved track name');
+    }
+    const freezeState = track.freezeState;
+    if (!isRecord(freezeState) || typeof freezeState.status !== 'string') {
+        throw new TypeError('Expected the saved track freeze status');
+    }
+    if (freezeState.renderProgress === undefined) {
+        return { id: trackId, name: track.name, freezeState: { status: freezeState.status } };
+    }
+    if (typeof freezeState.renderProgress !== 'number') {
+        throw new TypeError('Expected the saved track render progress');
+    }
+    return {
+        id: trackId,
+        name: track.name,
+        freezeState: { status: freezeState.status, renderProgress: freezeState.renderProgress },
+    };
 }
 
 function saveProjectRejectionMessages(mock: {
@@ -273,8 +326,8 @@ describe('a save whose preparation overlaps a freeze that is reporting progress'
 
             const snapshotKey = getProjectSnapshotKey(CREATED_AT);
             const midFreeze = parseSavedProject(await readNamedProjectJson(snapshotKey));
-            const midFreezeTrack = midFreeze.arrangement.tracks.find((track) => track.id === TRACK_ID);
-            expect(midFreezeTrack?.freezeState?.status).toBe('freezing');
+            const midFreezeTrack = savedTrack(midFreeze.arrangement.tracks, TRACK_ID);
+            expect(midFreezeTrack.freezeState.status).toBe('freezing');
             // The top-level live arrangement and the saved active arrangement are one snapshot.
             expect(midFreeze.arrangement.tracks).toEqual(activeArrangementTracks(midFreeze));
 
@@ -291,9 +344,9 @@ describe('a save whose preparation overlaps a freeze that is reporting progress'
             expect(notifications.filter((note) => note.level === 'error')).toEqual([]);
 
             const savedAfterFreeze = parseSavedProject(await readNamedProjectJson(snapshotKey));
-            const savedFrozenTrack = savedAfterFreeze.arrangement.tracks.find((track) => track.id === TRACK_ID);
-            expect(savedFrozenTrack?.freezeState?.status).toBe('frozen');
-            expect(savedFrozenTrack?.freezeState?.renderProgress).toBeUndefined();
+            const savedFrozenTrack = savedTrack(savedAfterFreeze.arrangement.tracks, TRACK_ID);
+            expect(savedFrozenTrack.freezeState.status).toBe('frozen');
+            expect(savedFrozenTrack.freezeState.renderProgress).toBeUndefined();
             expect(savedAfterFreeze.arrangement.tracks).toEqual(activeArrangementTracks(savedAfterFreeze));
             loggerError.mockRestore();
         },
@@ -339,9 +392,7 @@ describe('a save whose preparation overlaps a freeze that is reporting progress'
 
             const snapshotKey = getProjectSnapshotKey(CREATED_AT);
             const saved = parseSavedProject(await readNamedProjectJson(snapshotKey));
-            expect(saved.arrangement.tracks.find((track) => track.id === TRACK_ID)?.name).toBe(
-                'Renamed during the freeze'
-            );
+            expect(savedTrack(saved.arrangement.tracks, TRACK_ID).name).toBe('Renamed during the freeze');
             expect(saved.arrangement.tracks).toEqual(activeArrangementTracks(saved));
 
             renderRelease.resolve(renderedBuffer());
