@@ -331,6 +331,44 @@ describe('projectNativeOfflineMidiCommands — the region end', () => {
         ]);
     });
 
+    it('leaves a pedal down when the only later move is another press', () => {
+        const laterPress = { ...pedalDown, id: 'press-again', beat: 3.75 };
+
+        expect(pedalLifts(project(1.75, 0, [pedalDown, laterPress]))).toEqual([]);
+    });
+
+    it('lifts a pedal whose later press is followed by a later release', () => {
+        const laterPress = { ...pedalDown, id: 'press-again', beat: 3.5 };
+        const laterRelease = { ...pedalUp, beat: 3.75 };
+
+        expect(pedalLifts(project(1.75, 0, [pedalDown, laterPress, laterRelease]))).toEqual([
+            { time: 1.75, channel: 0, message: { kind: 'control-change', controller: 64, value: 0 } },
+        ]);
+    });
+
+    it.each([0, COMPENSATION_SECONDS])(
+        'plays one lift at the region end of a whole-song range whose clip lifts the pedal on its end (compensation %s)',
+        (compensation) => {
+            // The region ends exactly on the clip end (2 s). The closing-line lift on that frame is the
+            // only lift, where main played it at that same time: the region end stands in for it.
+            const closingLift = { id: 'close', controller: 64, value: 0, beat: 4, channel: 0 };
+            const events = project(2, compensation, [pedalDown, closingLift]) ?? [];
+
+            expect(pedalLifts(events)).toEqual([
+                { time: 2 + compensation, channel: 0, message: { kind: 'control-change', controller: 64, value: 0 } },
+            ]);
+            // The pedal moves are what main sent for this input: the press, then the lift on the clip end.
+            expect(events.filter((event) => 'message' in event && event.message.kind === 'control-change')).toEqual([
+                {
+                    time: 1.5 + compensation,
+                    channel: 0,
+                    message: { kind: 'control-change', controller: 64, value: 127 },
+                },
+                { time: 2 + compensation, channel: 0, message: { kind: 'control-change', controller: 64, value: 0 } },
+            ]);
+        }
+    );
+
     it('moves that lift with the strip’s compensation, like every other event', () => {
         const lifts = pedalLifts(project(1.75, COMPENSATION_SECONDS));
 

@@ -3698,6 +3698,53 @@ describe('scheduleTrackClips — stored controllers for offline worklet instrume
         ]);
     });
 
+    it('leaves a pedal down when the only later move is another press', async () => {
+        const { events } = await scheduleWithPedalLane({
+            controlChanges: [storedController('down', 64, 127, 1), storedController('again', 64, 127, 3)],
+            regionEndSeconds: 0.75,
+        });
+
+        expect(pedalMoves(events)).toEqual([{ time: 0.5, controller: 64, value: 127 }]);
+    });
+
+    it('lifts a pedal whose later press is followed by a later release', async () => {
+        const { events } = await scheduleWithPedalLane({
+            controlChanges: [
+                storedController('down', 64, 127, 1),
+                storedController('again', 64, 127, 3),
+                storedController('up', 64, 0, 3.5),
+            ],
+            regionEndSeconds: 0.75,
+        });
+
+        expect(pedalMoves(events)).toEqual([
+            { time: 0.5, controller: 64, value: 127 },
+            { time: 0.75, controller: 64, value: 0 },
+        ]);
+    });
+
+    it.each([0, 0.25])(
+        'plays one lift at the region end of a whole-song range whose clip lifts the pedal on its end (compensation %s)',
+        async (compensation) => {
+            // The region ends exactly on the clip end (2 s) where the closing-line lift sits: that lift is
+            // the only one, at the time main played it, so the region end stands in for it.
+            mocks.getCompensationDelay.mockReturnValue(compensation);
+            try {
+                const { events } = await scheduleWithPedalLane({
+                    controlChanges: [storedController('down', 64, 127, 1), storedController('close', 64, 0, 4)],
+                    regionEndSeconds: 2,
+                });
+
+                expect(pedalMoves(events)).toEqual([
+                    { time: 0.5 + compensation, controller: 64, value: 127 },
+                    { time: 2 + compensation, controller: 64, value: 0 },
+                ]);
+            } finally {
+                mocks.getCompensationDelay.mockReturnValue(0);
+            }
+        }
+    );
+
     it('reads a half-pressed sustain as down, since only zero lifts it', async () => {
         const { events } = await scheduleWithPedalLane({
             controlChanges: [storedController('half', 64, 40, 1), storedController('up', 64, 0, 2)],

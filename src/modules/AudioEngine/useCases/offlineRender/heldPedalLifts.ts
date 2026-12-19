@@ -34,14 +34,16 @@ function isPedalDown(controller: number, value: number): boolean {
  *
  * Nothing starts after the region end, so a stored lift past it never plays;
  * left alone, the pedal would hold the notes' decay for the whole tail. The
- * region end then stands in for that dropped move, as a held note's off moves
- * to the end. A pedal with no later move is left as it is, as main leaves it:
- * a whole-song range ends with its content and its last chord keeps its pedal.
+ * region end then stands in for that dropped release, as a held note's off moves
+ * to the end. A pedal with no later release is left as it is, as main leaves
+ * it: a whole-song range ends with its content and its last chord keeps its
+ * pedal, and a later press alone is no release.
  *
  * A pedal is down when the last move that took effect before `endSeconds` set
  * it down; moves at or after `endSeconds` are not read there. `laterMoves` are
- * the moves of that range the region gate dropped, a clip's closing-line lift
- * included: only a pedal with one (same controller and channel) is listed. A
+ * the moves of that range the region gate dropped: only a pedal with a release
+ * among them (same controller and channel; a clip's closing-line lift counts)
+ * is listed. A
  * pedal already up, or never touched, owes nothing, and neither does any other
  * controller. When moves share a time the later one in `moves` holds, as the
  * carriers post them.
@@ -51,7 +53,7 @@ export function listHeldPedalLifts(
     endSeconds: number,
     laterMoves: readonly PedalMove[]
 ): PedalLift[] {
-    const liftedLater = new Set(laterMoves.map(pedalKey));
+    const releasedLater = new Set(laterMoves.filter((move) => !isPedalDown(move.controller, move.value)).map(pedalKey));
     const lastValueByPedal = new Map<string, { lift: PedalLift; time: number; value: number }>();
     for (const move of moves) {
         if (!PEDAL_CONTROLLERS.has(move.controller) || move.time >= endSeconds) {
@@ -70,7 +72,7 @@ export function listHeldPedalLifts(
     }
     const lifts: PedalLift[] = [];
     for (const [key, { lift, value }] of lastValueByPedal) {
-        if (liftedLater.has(key) && isPedalDown(lift.controller, value)) {
+        if (releasedLater.has(key) && isPedalDown(lift.controller, value)) {
             lifts.push(lift);
         }
     }

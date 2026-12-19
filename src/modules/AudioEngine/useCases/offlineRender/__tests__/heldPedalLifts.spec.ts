@@ -15,6 +15,26 @@ describe('listHeldPedalLifts', () => {
         expect(listHeldPedalLifts([{ time: 1, controller: 64, value: 127 }], 2, [])).toEqual([]);
     });
 
+    it('lifts only for a later release: a later press alone leaves the pedal down', () => {
+        const down: PedalMove = { time: 1, controller: 64, value: 127 };
+        const laterPress: PedalMove = { time: 3, controller: 64, value: 127 };
+
+        expect(listHeldPedalLifts([down], 2, [laterPress])).toEqual([]);
+        expect(listHeldPedalLifts([down], 2, [{ ...laterPress, value: 40 }])).toEqual([]);
+        expect(listHeldPedalLifts([{ ...down, controller: 66 }], 2, [{ ...laterPress, controller: 66 }])).toEqual([]);
+    });
+
+    it('lifts for a later press that is followed by a later release', () => {
+        const down: PedalMove = { time: 1, controller: 64, value: 127 };
+
+        expect(
+            listHeldPedalLifts([down], 2, [
+                { ...down, time: 3 },
+                { ...LATER_LIFT, time: 4 },
+            ])
+        ).toEqual([{ controller: 64, channel: 0 }]);
+    });
+
     it('counts only a later move of that same pedal on that same channel', () => {
         const down: PedalMove = { time: 1, controller: 64, value: 127, channel: 2 };
 

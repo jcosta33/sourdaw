@@ -179,6 +179,34 @@ describe('projectOfflineAudioClipPlaybacks at the region end with a pre-rolled h
     });
 });
 
+describe('projectOfflineAudioClipPlaybacks without a region end, as live playback calls it', () => {
+    it("plays the wrapped segment live playback dropped when the head's pre-roll pushed it past the span end", () => {
+        // Fixes a miss that predates the region end: the same looped clip, with only the 2.5 s span
+        // bound. The head is placed at 0.5 s but sounds from 3.5 s; the early exit read that as the
+        // pass being over and dropped the wrapped segment placed at 2 s, which starts inside the span.
+        const playbacks = projectOfflineAudioClipPlaybacks({
+            clip: {
+                ...CLIP_BASE,
+                loopOriginBeat: 0,
+                audioOffsetSeconds: -3,
+                audioLoopStartSeconds: 0,
+                audioLoopPassEntrySeconds: -3,
+                audioLoopPassOriginBeat: 1,
+            },
+            bufferDurationSeconds: 4,
+            regionStartBeat: 0,
+            regionStartSec: 0,
+            durationSeconds: 2.5,
+            compensationDelay: 0,
+            projectBeatToSeconds: (beat) => beat * 0.5,
+            resolveTempoAtBeat: () => 120,
+        });
+
+        expect(playbacks).toHaveLength(1);
+        expect(playbacks[0]).toMatchObject({ startSec: 2, bufferOffsetSec: 0, playDuration: 0.5 });
+    });
+});
+
 describe('projectOfflineAudioClipPlaybacks without a loop anchor (legacy projects)', () => {
     it('keeps the pre-anchor sliding window exactly', () => {
         // The same trimmed state as the anchored case: offset 1, no anchor.
