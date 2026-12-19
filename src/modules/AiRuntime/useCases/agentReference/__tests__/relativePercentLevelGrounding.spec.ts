@@ -98,7 +98,7 @@ describe('a relative percent level request', () => {
         ['turn Vocals down 5%', 'track-vocals', 0.05, '5%'],
         ['lower Vocals 5%', 'track-vocals', 0.05, '5%'],
         ['make Vocals 5% quieter', 'track-vocals', 0.05, '5%'],
-        ['lower Vocals by 5 percent', 'track-vocals', 0.05, '5'],
+        ['lower Vocals by 5 percent', 'track-vocals', 0.05, '5 percent'],
         ['raise Pad by 5%', 'track-pad', 0.05, '5%'],
         ['turn Pad up 5%', 'track-pad', 0.05, '5%'],
         ['make Pad 5% louder', 'track-pad', 0.05, '5%'],
@@ -114,8 +114,8 @@ describe('a relative percent level request', () => {
         ['lower Vocals another 5%', 'track-vocals', 0.05, '5%'],
         ['lower Vocals by a good 5%', 'track-vocals', 0.05, '5%'],
         ['lower Vocals by at least 5%', 'track-vocals', 0.05, '5%'],
-        ['lower Vocals by 5 %', 'track-vocals', 0.05, '5'],
-        ['lower Vocals by 5 pct', 'track-vocals', 0.05, '5'],
+        ['lower Vocals by 5 %', 'track-vocals', 0.05, '5 %'],
+        ['lower Vocals by 5 pct', 'track-vocals', 0.05, '5 pct'],
         ['Vocals volume minus 5%', 'track-vocals', 0.05, '5%'],
         ['lower Vocals by up to 5%', 'track-vocals', 0.05, '5%'],
         ['Vocals volume lowered 5%', 'track-vocals', 0.05, '5%'],
@@ -151,9 +151,20 @@ describe('a relative percent level request', () => {
         ['turn down Vocals 3 to 5%', 'track-vocals', 0.05, '5%'],
         ['lower Vocals about 3 to 5%', 'track-vocals', 0.05, '5%'],
         ['lower Vocals 3 up to 5%', 'track-vocals', 0.05, '5%'],
-        ['lower Vocals 5 to 10 percent', 'track-vocals', 0.1, '10'],
+        ['lower Vocals 5 to 10 percent', 'track-vocals', 0.1, '10 percent'],
         ['Vocals volume lowered 3 to 5%', 'track-vocals', 0.05, '5%'],
         ['raise Pad 10 to 15%', 'track-pad', 0.15, '15%'],
+        ['lower Vocals by 3 to 5% right now', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals 3 to 5% right away', 'track-vocals', 0.05, '5%'],
+        ['turn down Vocals 3 to 5 percent right from the start', 'track-vocals', 0.05, '5 percent'],
+        ['lower Vocals by 5 to 10% right now', 'track-vocals', 0.1, '10%'],
+        ['lower Vocals by 3 to 5% left', 'track-vocals', 0.05, '5%'],
+        ['Vocals volume plus 5%', 'track-vocals', 0.05, '5%'],
+        ['lower our Vocals 5%', 'track-vocals', 0.05, '5%'],
+        ['lower your Vocals 5%', 'track-vocals', 0.05, '5%'],
+        ['lower his Vocals 5%', 'track-vocals', 0.05, '5%'],
+        ['lower her Vocals 5%', 'track-vocals', 0.05, '5%'],
+        ['lower their Vocals 5%', 'track-vocals', 0.05, '5%'],
     ])('refuses "%s" grounded as the absolute level the figure names', (prompt, trackId, gain, raw) => {
         const result = bridge(setTrackGain(trackId, gain), prompt);
 
@@ -297,11 +308,25 @@ describe('a percent pan request', () => {
     it.each([
         ['pan Vocals right 20%', 20],
         ['pan Vocals 20% left', -20],
+        ['pan Vocals 30% right', 30],
     ])('grounds the pan call for "%s"', (prompt, pan) => {
         const result = bridge([{ name: 'setTrackPan', arguments: { trackId: 'track-vocals', pan } }], prompt);
 
         expect(result.rejections).toEqual([]);
         expect(result.actions).toEqual([{ type: 'setTrackPan', payload: { trackId: 'track-vocals', pan } }]);
+    });
+
+    // Main's binder takes the last connector-bound figure (30%) as the level, the known class tracked
+    // on #8580. The rejection is main's own mismatch, never the relative-percent refusal, which shows
+    // the pan range is not read as a change.
+    it('rejects a level beside a pan range with main mismatch, not the relative percent refusal', () => {
+        const result = bridge(setTrackGain('track-vocals', 0.6), 'set Vocals volume to 60% panned 20 to 30% right');
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([
+            { index: 0, name: 'setTrackGain', reason: 'Provider value gain does not match the user request' },
+        ]);
+        expect(result.rejections[0]?.reason).not.toContain('percent change names no single level');
     });
 
     it('leaves a pan call without a pan verb ungrounded, as it was', () => {
@@ -465,5 +490,75 @@ describe('an absolute percent level request', () => {
 
         expect(result.rejections).toEqual([]);
         expect(result.actions).toEqual([{ type: 'setTrackGain', payload: { trackId, gain } }]);
+    });
+});
+
+/**
+ * Every action that takes a linear level argument refuses a percent change, not only the track
+ * fader and the add-send form. The project below adds the clip, send, VCA group and automation
+ * lane those actions target.
+ */
+describe('a relative percent level request on every linear-level action', () => {
+    const otherTracks = projectContext.tracks.filter((track) => track.id !== 'track-vocals');
+    const richContext: ProjectContext = {
+        ...projectContext,
+        tracks: [
+            {
+                ...createTrack({ id: 'track-vocals', name: 'Vocals', gain: 0.8 }),
+                clipCount: 1,
+                clips: [{ id: 'clip-verse', name: 'Verse', type: 'audio', startBeat: 0, endBeat: 16, noteCount: 0 }],
+                sends: [{ busId: 'bus-reverb', level: 0.5, preFader: false }],
+            },
+            ...otherTracks,
+        ],
+        vcaGroups: [{ id: 'vca-drums', name: 'Drum VCA', gain: 1, muted: false, trackIds: ['track-drums'] }],
+        automationLanes: [
+            {
+                id: 'lane-vocals-volume',
+                trackId: 'track-vocals',
+                parameterId: 'gain',
+                name: 'Gain',
+                enabled: true,
+                minValue: 0,
+                maxValue: 1,
+                points: [],
+            },
+        ],
+    };
+
+    it.each([
+        ['change master volume by 5%', { name: 'setMasterGain', arguments: { gain: 0.05 } }, 'gain'],
+        ['change metronome volume by 5%', { name: 'setMetronomeVolume', arguments: { volume: 0.05 } }, 'volume'],
+        [
+            'change vca volume on the Drum VCA by 5%',
+            { name: 'setVcaGain', arguments: { vcaGroupId: 'vca-drums', gain: 0.05 } },
+            'gain',
+        ],
+        [
+            'change send on Vocals to Reverb by 5%',
+            { name: 'setSend', arguments: { trackId: 'track-vocals', busId: 'bus-reverb', level: 0.05 } },
+            'level',
+        ],
+        [
+            'set clip gain on Verse by 5%',
+            { name: 'setClipGain', arguments: { clipId: 'clip-verse', gain: 0.05 } },
+            'gain',
+        ],
+        [
+            'add automation point to Gain on Vocals at beat 4 by 5%',
+            { name: 'addAutomationPoint', arguments: { laneId: 'lane-vocals-volume', beat: 4, value: 0.05 } },
+            'value',
+        ],
+    ])('refuses "%s" as the absolute level the figure names', (prompt, call, argument) => {
+        const result = bridgeGroundedLlmToolCalls({
+            calls: [call],
+            prompt,
+            context: richContext,
+            markerSignatures: [],
+            sectionSignatures: [],
+        });
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: call.name, reason: refusalReason(argument, '5%') }]);
     });
 });

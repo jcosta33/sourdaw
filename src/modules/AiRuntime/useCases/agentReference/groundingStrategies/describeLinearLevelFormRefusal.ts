@@ -2,6 +2,8 @@ import { classifyPromptDecibelFigures } from './classifyPromptDecibelFigures';
 import { describeRelativePercentLevelRefusal } from './describeRelativePercentLevelRefusal';
 import { findPromptNumbers } from './findPromptNumbers';
 import { findRelativePercentFigure } from './findRelativePercentFigure';
+import { getPercentUnitEnd } from './getPercentUnitEnd';
+import { type PromptNumber } from './levelFigureWords';
 
 /**
  * Whether the request put a decibel figure on this action at all.
@@ -12,6 +14,14 @@ import { findRelativePercentFigure } from './findRelativePercentFigure';
  */
 function statesDecibelFigure(maskedScope: string): boolean {
     return classifyPromptDecibelFigures(maskedScope, findPromptNumbers(maskedScope)).length > 0;
+}
+
+/**
+ * The figure with its percent unit as the request wrote it ("5 percent", "5 %", "5%"), read from
+ * the masked scope by the figure's index to the end of its unit.
+ */
+function quoteFigureWithUnit(maskedScope: string, number: PromptNumber): string {
+    return maskedScope.slice(number.index, getPercentUnitEnd(maskedScope, number) ?? number.end);
 }
 
 /**
@@ -34,7 +44,7 @@ export function describeLinearLevelFormRefusal(
     }
     const relativePercent = findRelativePercentFigure(maskedScope);
     if (relativePercent !== null) {
-        return describeRelativePercentLevelRefusal(argument, relativePercent);
+        return describeRelativePercentLevelRefusal(argument, quoteFigureWithUnit(maskedScope, relativePercent));
     }
     return null;
 }

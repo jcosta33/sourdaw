@@ -41,6 +41,15 @@ describe('findRelativePercentFigure', () => {
         [`lower ${TRACK} by close to 5%`],
         [`lower ${TRACK} by 5% right from the start`],
         [`lower ${TRACK} by 5% (to 10%)`],
+        [`lower ${TRACK} by 3 to 5% right now`],
+        [`lower ${TRACK} 3 to 5% right away`],
+        [`lower ${TRACK} by 3 to 5% left`],
+        [`${TRACK} volume plus 5%`],
+        [`lower our ${TRACK} 5%`],
+        [`lower your ${TRACK} 5%`],
+        [`lower his ${TRACK} 5%`],
+        [`lower her ${TRACK} 5%`],
+        [`lower their ${TRACK} 5%`],
     ])('reads "%s" as a change of 5%%', (scope) => {
         expect(findRelativePercentFigure(scope)?.raw).toBe('5%');
     });
@@ -51,6 +60,7 @@ describe('findRelativePercentFigure', () => {
         [`raise ${TRACK} by 5 to 10%`, '10%'],
         [`lower ${TRACK} 3 to 5%`, '5%'],
         [`raise ${TRACK} 10 to 15%`, '15%'],
+        [`lower ${TRACK} by 5 to 10% right now`, '10%'],
     ])('reads "%s" as a change of %s, a narrow word reaching before the landing', (scope, raw) => {
         expect(findRelativePercentFigure(scope)?.raw).toBe(raw);
     });
@@ -97,6 +107,8 @@ describe('findRelativePercentFigure', () => {
         [`pan it 20% left`],
         [`pan ${TRACK} 20% right`],
         [`pan ${TRACK} right 20%`],
+        [`pan ${TRACK} 30% right`],
+        [`set ${TRACK} volume to 60% panned 20 to 30% right`],
         [`move ${TRACK} right 20%`],
     ])('reads "%s" as no change', (scope) => {
         expect(findRelativePercentFigure(scope)).toBeNull();

@@ -1,5 +1,6 @@
 import { findConnectorBoundNumber } from './findConnectorBoundNumber';
 import { findPromptNumbers } from './findPromptNumbers';
+import { getPercentUnitEnd } from './getPercentUnitEnd';
 import {
     LEVEL_LANDING_PHRASES,
     LOUDER_RANGE_VERBS,
@@ -19,27 +20,12 @@ import {
 } from './levelFigureWords';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 
-/** `%` (or the full-width form) after optional whitespace, then the words that name a percent. */
-const PERCENT_SIGN_PATTERN = /^\s*[%％]/u;
-
-const PERCENT_WORD_PATTERN = /^\s*(?:percentage\s+points?|per[\s-]?cent|pct)\b/iu;
-
 const PAN_SIDE_BEFORE_PATTERN = /\b(?:left|right)\s*$/iu;
 
 const PAN_SIDE_AFTER_PATTERN = /^\s*(?:left|right)\b/iu;
 
 /** Between a figure and the figure that ends its range: optional "down" or "up", then "to". */
 const RANGE_JOIN_PATTERN = new RegExp(`^\\s*(?:(?:${RANGE_JOIN_DIRECTION_WORDS.join('|')})\\s+)?to\\s+$`, 'iu');
-
-/** Where the figure's percent unit ends, or `null` when it states no percent. */
-function getPercentUnitEnd(maskedScope: string, number: PromptNumber): number | null {
-    if (number.raw.endsWith('%')) {
-        return number.end;
-    }
-    const rest = maskedScope.slice(number.end);
-    const unit = PERCENT_SIGN_PATTERN.exec(rest) ?? PERCENT_WORD_PATTERN.exec(rest);
-    return unit ? number.end + unit[0].length : null;
-}
 
 /** "pan it 20% left" and "pan Drums left 20%" place a pan, which is not a level. */
 function isPanFigure(maskedScope: string, number: PromptNumber, unitEnd: number): boolean {
@@ -251,11 +237,12 @@ function statesPercentLanding(maskedScope: string): boolean {
 }
 
 /**
- * Whether the percent figure states a level change. A figure a change word governs does, even
- * with a side word after it ("by 5% right now"); any other figure counts only when it is no pan.
+ * Whether the percent figure states a level change. A figure a change word governs does, and so
+ * does the end of a range one opens ("by 3 to 5% right now"), even with a side word after it;
+ * any other figure counts only when it is no pan.
  */
 function statesLevelChange(maskedScope: string, number: PromptNumber, unitEnd: number): boolean {
-    if (isGovernedByChangeWord(maskedScope, number)) {
+    if (isGovernedByChangeWord(maskedScope, number) || isRangeEnd(maskedScope, number)) {
         return true;
     }
     return !isPanFigure(maskedScope, number, unitEnd) && statesChange(maskedScope, number, unitEnd);
