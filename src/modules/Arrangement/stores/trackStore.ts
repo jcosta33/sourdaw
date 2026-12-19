@@ -4,8 +4,7 @@ import {
     createAutomergeStorage,
     getCurrentAutomergeStorageMutationOwner,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { projectPendingFlush } from '#/infra/store/storage/projectPendingFlush';
-import { type CrdtEntityIdentityByField, type CrdtSlotPresence } from '#/infra/store/storage/reconcileCrdtSlot';
+import { type CrdtEntityIdentityByField } from '#/infra/store/storage/reconcileCrdtSlot';
 import { hasValidAudioSourceState } from '#/utils/audioSourceTime';
 import { valuesEqual } from '#/utils/structuralEquality';
 import { breakTrackParentCycles } from '#/utils/trackParentCycles';
@@ -22,6 +21,8 @@ import {
     tempoAudioSourceTrackIntentMatches,
     type TempoAudioSourceWriteIntent,
 } from './tempoAudioSourceWriteIntent';
+
+import { rebasePendingTracks } from './trackPendingRebase';
 
 import type {
     AutomationMode,
@@ -961,45 +962,6 @@ export const trackCrdtEntityIdentity: CrdtEntityIdentityByField = {
     sends: (row) => (typeof row.busId === 'string' && row.busId.length > 0 ? row.busId : null),
 };
 
-/**
- * The pending tracks rebased over the document's authority by the flush's own
- * three-way reconcile (issue 5521): a track the peer changed and another the
- * write changed both survive, and two edits inside the same track merge by
- * row identity (`id`, or a send's busId) instead of the document's row
- * replacing the write's.
- */
-function rebasePendingTracks(input: {
-    baseValue: TrackStoreState | null;
-    pendingValue: TrackStoreState | null;
-    hydratedValue: TrackStoreState;
-    flushBaseUnknown: boolean;
-    baseDocumentPresence: CrdtSlotPresence | undefined;
-}): TrackStoreState | null {
-    if (input.pendingValue === null) {
-        return null;
-    }
-    if (input.baseValue === null || input.flushBaseUnknown) {
-        return input.hydratedValue;
-    }
-    const merged = projectPendingFlush({
-        key: 'tracks',
-        baseValue: input.baseValue,
-        pendingValue: input.pendingValue,
-        authorityValue: input.hydratedValue,
-        replayable: true,
-        toDurable: ({ tracks }) => ({ tracks: encodeTracksForCrdt(tracks) }),
-        identityByField: trackCrdtEntityIdentity,
-        documentPresence: input.baseDocumentPresence,
-    });
-    if (merged === null) {
-        return input.hydratedValue;
-    }
-    // The merge runs on the document's stored encoding: `toCrdt` drops a
-    // legacy-value fill key that absence already reads as. Decode the merged
-    // tracks back to the store shape, as `fromCrdt` does for a plain hydrate.
-    return { ...merged, tracks: sanitizeTrackSnapshot(merged).tracks };
-}
-
 export const trackStore = createStore<TrackStoreState>({
     storage: createAutomergeStorage<TrackStoreState, readonly TempoAudioSourceWriteIntent[]>(
         DOC_PREFIX_ROOT,
@@ -1038,7 +1000,12 @@ export const trackStore = createStore<TrackStoreState>({
                     reconcile(value, baseValue);
                 },
             },
-            rebasePending: rebasePendingTracks,
+            rebasePending: (input) =>
+                rebasePendingTracks(input, {
+                    encodeTracks: encodeTracksForCrdt,
+                    decodeTracks: (value) => sanitizeTrackSnapshot(value).tracks,
+                    identityByField: trackCrdtEntityIdentity,
+                }),
             // Tracks, clips, devices, midiFx and alternatives all carry an `id`, so
             // the slot reconciles row by row on its own. Sends are the one
             // collection here without one: a send is identified by the bus it

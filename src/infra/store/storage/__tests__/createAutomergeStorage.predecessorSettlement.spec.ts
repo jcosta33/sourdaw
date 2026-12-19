@@ -612,4 +612,33 @@ describe('createAutomergeStorage metadata predecessor settlement', () => {
         expect(mutateDoc).not.toHaveBeenCalled();
         expect(countPendingAutomergeStorageWrites()).toBe(0);
     });
+
+    it('trusts the intent base when a scoped successor follows a deferred-baseline predecessor', () => {
+        const rebasePending = vi.fn(
+            ({ pendingValue, flushBaseUnknown }: { pendingValue: State | null; flushBaseUnknown: boolean }) =>
+                flushBaseUnknown ? null : pendingValue
+        );
+        const storage = createAutomergeStorage<State, State>('root', 'state', {
+            writeMetadata: {
+                captureMode: 'values',
+                capture: ({ nextValue }) => nextValue,
+                reduce: ({ captured }) => captured,
+            },
+            rebasePending,
+        });
+        storage.set({ items: ['a'], selected: null });
+        frames.shift()?.(0);
+        storage.set({ items: ['a', 'pending'], selected: null });
+        const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ items: ['a', 'scoped'], selected: null });
+        });
+        expect(rebasePending).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                flushBaseUnknown: false,
+                pendingValue: { items: ['a', 'scoped'], selected: null },
+            })
+        );
+        expect(storage.get()).toEqual({ items: ['a', 'scoped'], selected: null });
+        transaction.abort();
+    });
 });

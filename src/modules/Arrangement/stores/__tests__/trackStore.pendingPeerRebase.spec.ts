@@ -6,6 +6,7 @@ import {
     countPendingAutomergeStorageWrites,
     flushAutomergeStorageWrites,
     resetAutomergeStorageProjections,
+    runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
 
 import { createTrack, type Clip, type Track } from '../../models/Track';
@@ -252,5 +253,77 @@ describe('trackStore pending rebase over a peer change', () => {
         expect(document.readTrack('track-drums')?.devices[0]?.parameterValues).toEqual(legacyCompressorValues);
         expect(drumsSwitch()).toBe(1);
         expect(trackById('track-drums').gain).toBe(0.25);
+    });
+
+    it('keeps the document value when a peer changed the same clip field', () => {
+        const baseline = baselineDoc();
+        const drums = baseline.tracks?.tracks.find((track) => track.id === 'track-drums');
+        if (!drums) {
+            throw new Error('Expected the drums track');
+        }
+        drums.clips = [{ ...audioClip('clip-shared'), name: 'Before' }];
+        const document = createDocumentPort(baseline);
+        configureAutomergeStoragePort(document.port);
+        resetAutomergeStorageProjections('root');
+        trackStore.hydrate();
+
+        const state = readTracks();
+        const tracks = structuredClone(state.tracks);
+        const localDrums = tracks.find((track) => track.id === 'track-drums');
+        if (!localDrums) {
+            throw new Error('Expected the drums track');
+        }
+        localDrums.clips = localDrums.clips.map((clip) =>
+            clip.id === 'clip-shared' ? { ...clip, name: 'Local name' } : clip
+        );
+        trackStore.set({ ...state, tracks });
+
+        document.applyPeerChange((draft) => {
+            const peerClip = draft.tracks?.tracks.find((track) => track.id === 'track-drums')?.clips[0];
+            if (!peerClip) {
+                throw new Error('Expected the shared clip');
+            }
+            peerClip.name = 'Peer name';
+        });
+        trackStore.hydrate({ keepLocalRuntimeState: true });
+
+        expect(trackById('track-drums').clips.find((clip) => clip.id === 'clip-shared')?.name).toBe('Peer name');
+
+        flushAutomergeStorageWrites();
+        expect(document.readTrack('track-drums')?.clips.find((clip) => clip.id === 'clip-shared')?.name).toBe(
+            'Peer name'
+        );
+        expect(trackById('track-drums').clips.find((clip) => clip.id === 'clip-shared')?.name).toBe('Peer name');
+    });
+
+    it('keeps the written state reference when the settled rebase changes nothing', () => {
+        const document = createDocumentPort(baselineDoc());
+        configureAutomergeStoragePort(document.port);
+        resetAutomergeStorageProjections('root');
+        trackStore.hydrate();
+
+        const state = readTracks();
+        const pendingTracks = structuredClone(state.tracks);
+        const pendingDrums = pendingTracks.find((track) => track.id === 'track-drums');
+        if (!pendingDrums) {
+            throw new Error('Expected the drums track');
+        }
+        pendingDrums.gain = 0.5;
+        trackStore.set({ ...state, tracks: pendingTracks });
+
+        let written: TrackStoreState | null = null;
+        const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+            const current = readTracks();
+            const nextTracks = structuredClone(current.tracks);
+            const nextDrums = nextTracks.find((track) => track.id === 'track-drums');
+            if (!nextDrums) {
+                throw new Error('Expected the drums track');
+            }
+            nextDrums.name = 'Drums Scoped';
+            written = { ...current, tracks: nextTracks };
+            trackStore.set(written);
+            expect(trackStore.value).toBe(written);
+        });
+        transaction.abort();
     });
 });

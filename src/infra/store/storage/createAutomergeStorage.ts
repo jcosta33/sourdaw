@@ -21,7 +21,7 @@ import { projectPendingFlush } from './projectPendingFlush';
 import { rebaseDurableFields } from './rebaseDurableFields';
 import { reconcileCrdtSlot, type CrdtEntityIdentityByField, type CrdtSlotPresence } from './reconcileCrdtSlot';
 import { runMetadataMutation, type MetadataMutation } from './runMetadataMutation';
-import { type StorageAdapter, type StorageHydrateOptions } from './types';
+import { type AutomergeStorageRebasePendingInput, type StorageAdapter, type StorageHydrateOptions } from './types';
 
 type AutomergeStorageDocId = string;
 export const AUTOMERGE_STORAGE_PUBLICATION_EVIDENCE_KEY = '_storagePublicationEvidence';
@@ -263,18 +263,9 @@ type AutomergeStorageOptions<TData, TWriteMetadata = never> = {
      */
     crdtEntityIdentity?: CrdtEntityIdentityByField;
     /** Rebase a deferred local value over a newer hydrated value. */
-    rebasePending?: (input: {
-        baseValue: TData | null;
-        pendingValue: TData | null;
-        hydratedValue: TData;
-        metadata: TWriteMetadata | null;
-        /** Read-only authority paired with hydratedValue, including sibling slots. */
-        document: AutomergeStorageReadableDoc | undefined;
-        /** The write's base no longer describes this document: a deferred baseline or a port change. */
-        flushBaseUnknown: boolean;
-        /** The raw document slot captured with the write's base, when a snapshot was taken. */
-        baseDocumentPresence: CrdtSlotPresence | undefined;
-    }) => TData | null;
+    rebasePending?: (
+        input: AutomergeStorageRebasePendingInput<TData, TWriteMetadata, AutomergeStorageReadableDoc>
+    ) => TData | null;
     /** Re-evaluate a pending journal when document heads change but this slot does not. */
     rebasePendingOnDocumentChange?: true;
     /** Opt in to immutable owner-local metadata captured at each actual set or clear. */
@@ -2713,7 +2704,6 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         if (!predecessorOwner || !pendingWritesByOwner.has(predecessorOwner)) {
             return intendedValue;
         }
-        const intentBaseFlushUnknown = committedCacheIsDeferred;
         const intentBaseDocumentPresence = captureBaseDocumentPresence();
         settleUnscopedPredecessor(context.commitOwner);
         if (!writeMetadata || !rebasePending) {
@@ -2729,7 +2719,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 hydratedValue: cachedValue,
                 document: committedAuthorityDocument,
                 metadata,
-                flushBaseUnknown: intentBaseFlushUnknown,
+                flushBaseUnknown: false, // the new intent's base is this settled visible value
                 baseDocumentPresence: intentBaseDocumentPresence,
             }),
             'visible'
