@@ -753,6 +753,12 @@ describe('pruneRemoteBranches', () => {
             branchHoldsRevision: () => false,
             openPullRequestHeads: () => expect.fail('no ledger-measurement branch is listed'),
             liveLedgerMeasurementBranches: () => expect.fail('no ledger-measurement branch is listed'),
+            supersession: {
+                comments: () => expect.fail('supersession is not consulted for an unlisted branch'),
+                reopenedAt: () => expect.fail('supersession is not consulted for an unlisted branch'),
+                replacement: () => expect.fail('supersession is not consulted for an unlisted branch'),
+                retainedPullHead: () => expect.fail('supersession is not consulted for an unlisted branch'),
+            },
         };
         const { log, lines } = collectingLog();
         const code = pruneRemoteBranches(dryArgs(), port, log);
@@ -1776,6 +1782,26 @@ describe('superseded branches', () => {
         expect(pruneRemoteBranches(applyArgs(), port, log)).toBe(0);
         expect(deleteCalls).toEqual([]);
         expect(lines).toContain(`kept ${NAME}: unmerged at re-check`);
+    });
+
+    it('keeps it at re-check when the receipt that proved it at plan time is gone', () => {
+        let reads = 0;
+        const { port, deleteCalls } = world(evidence({ comments: () => (reads++ === 0 ? [receiptComment()] : []) }));
+        const { log, lines } = collectingLog();
+
+        expect(pruneRemoteBranches(applyArgs(), port, log)).toBe(0);
+        expect(deleteCalls).toEqual([]);
+        expect(lines).toContain(`kept ${NAME}: unmerged at re-check`);
+    });
+
+    it('still proves and deletes the branch when an author-bot lookalike sits beside the one canonical receipt', () => {
+        // A lookalike must not be counted, or it would read as a second receipt and keep the branch.
+        const lookalike = receiptComment(8552, { body: 'Superseded by #8552' });
+        const { port, deletedBranches } = world(evidence({ comments: () => [receiptComment(), lookalike] }));
+        const { log } = collectingLog();
+
+        expect(pruneRemoteBranches(applyArgs(), port, log)).toBe(0);
+        expect(deletedBranches).toEqual([{ name: NAME, tip: TIP }]);
     });
 
     it('keeps it when an open pull request is based on it, at plan time and at re-check', () => {

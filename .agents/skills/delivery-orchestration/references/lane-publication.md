@@ -79,15 +79,17 @@ dry run and deletes only branches whose work reached `main`: every PR on the
 branch is closed and one merged into `main`. A branch whose PR closed unmerged,
 or merged into another base, is kept, with one exception: the head of a pull
 request that `pr:supersede` closed is deleted as superseded when all three hold.
-First, exactly one closed pull request on `main` heads the branch at its tip and
-carries exactly one author-bot comment that parses as the canonical receipt, with
-a replacement that differs from it, is merged into `main`, and was not reopened
-at or after the receipt. A comment from any other account, or an author-bot
-comment that does not parse exactly, is not counted. Second, GitHub's retained
-`refs/pull/<n>/head` equals the branch tip. Third, the delete is the same
-compare-and-swap below, preceded by a fresh re-read of the tip, listing and
-evidence. Evidence that cannot be read keeps the branch and is reported as
-`supersession unproven`; it never stops the run. A superseded branch follows the
+First, exactly one closed pull request on `main` heads the branch at its tip, and
+that pull request carries exactly one author-bot comment that parses as the
+canonical receipt. The receipt names a replacement that differs from the pull
+request and is merged into `main`. The pull request itself, not the replacement,
+must not have been reopened at or after the receipt. A comment from any other
+account, or an author-bot comment that does not parse exactly, is not counted.
+Second, GitHub's retained `refs/pull/<n>/head` equals the branch tip. Third, the
+delete is the same compare-and-swap below, preceded by a fresh re-read of the
+tip, listing and evidence. Evidence that is missing, fails the proof or cannot be
+read keeps the branch and is logged as `supersession unproven` with its reason;
+it never stops the run. A superseded branch follows the
 same open base-dependent, measurement-holder, `--branch` and `--limit` rules as a
 spent one. Deletion is a compare-and-swap on the
 branch tip, so a branch that moved since the read is kept. Each
