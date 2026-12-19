@@ -31,6 +31,16 @@ import { useTracks } from '../../hooks/useTracks';
 
 type KneadHotspot = 'BODY' | 'TOP' | 'BOTTOM' | 'LEFT' | 'RIGHT' | 'CENTER_UPPER' | 'CENTER_LOWER';
 
+type KneadDragState = {
+    x: number;
+    y: number;
+    blobId: string;
+    hotspot: KneadHotspot;
+    startCents: number;
+    startTime: number;
+    endTime: number;
+};
+
 const defaultTempoMapState = { changes: [] };
 
 const sourceSecondsToX = (sourceSeconds: number, windowStartSeconds: number, pixelsPerSecond: number): number =>
@@ -92,15 +102,7 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
     const [isDragging, setIsDragging] = useState(false);
     const [hoveredBlobId, setHoveredBlobId] = useState<string | null>(null);
 
-    const dragStart = useRef<{
-        x: number;
-        y: number;
-        blobId: string;
-        hotspot: KneadHotspot;
-        startCents: number;
-        startTime: number;
-        endTime: number;
-    } | null>(null);
+    const dragStart = useRef<KneadDragState | null>(null);
 
     const track = tracks.find((time) => time.id === trackId);
     const clip = track?.clips.find((candidate) => candidate.id === clipId);
@@ -129,9 +131,13 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
         clock: { tempo: transportState.tempo, changes: tempoChanges },
     });
     const windowStartSeconds = clip ? resolveAudioSourceOffsetSeconds(clip, tempoAtClipStart) : 0;
-    const windowDurationSeconds = clip
-        ? Math.max(0, secondsBetweenBeats(tempoChanges, clipStartBeat, clipEndBeat, transportState.tempo))
-        : 0;
+    let windowDurationSeconds = 0;
+    if (clip) {
+        windowDurationSeconds = Math.max(
+            0,
+            secondsBetweenBeats(tempoChanges, clipStartBeat, clipEndBeat, transportState.tempo)
+        );
+    }
     const windowEndSeconds = windowStartSeconds + windowDurationSeconds;
     const visibleSourceWindow: SourceWindow = {
         startSeconds: windowStartSeconds,
@@ -765,6 +771,46 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
         }
     };
 
+    const applyBlobDrag = (drag: KneadDragState, x: number, y: number): void => {
+        const dx = x - drag.x;
+        const dy = y - drag.y;
+
+        if (drag.hotspot === 'CENTER_UPPER' || drag.hotspot === 'CENTER_LOWER') {
+            const centsOffset = Math.round((-dy / rowHeight) * 100);
+            // Upper center is quantized to semitones, lower center is free drag
+            const finalOffset = drag.hotspot === 'CENTER_UPPER' ? Math.round(centsOffset / 100) * 100 : centsOffset;
+
+            if (finalOffset !== 0) {
+                updateClipKneadState(clipId, (state) => ({
+                    ...state,
+                    blobs: state.blobs.map((b) =>
+                        b.id === drag.blobId ? { ...b, pitchCenterCents: drag.startCents + finalOffset } : b
+                    ),
+                }));
+            }
+        } else if (drag.hotspot === 'LEFT') {
+            const timeOffset = dx / pixelsPerSecond;
+            updateClipKneadState(clipId, (state) => ({
+                ...state,
+                blobs: state.blobs.map((b) =>
+                    b.id === drag.blobId
+                        ? { ...b, startTime: Math.min(b.endTime - 0.05, drag.startTime + timeOffset) }
+                        : b
+                ),
+            }));
+        } else if (drag.hotspot === 'RIGHT') {
+            const timeOffset = dx / pixelsPerSecond;
+            updateClipKneadState(clipId, (state) => ({
+                ...state,
+                blobs: state.blobs.map((b) =>
+                    b.id === drag.blobId
+                        ? { ...b, endTime: Math.max(b.startTime + 0.05, drag.endTime + timeOffset) }
+                        : b
+                ),
+            }));
+        }
+    };
+
     const handlePointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
         const rect = canvasRef.current!.getBoundingClientRect();
         const x = event.clientX - rect.left;
@@ -817,56 +863,12 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
             return;
         }
 
-        if (!dragStart.current || !kneadState) {
+        const drag = dragStart.current;
+        if (!drag || !kneadState) {
             return;
         }
 
-        const dx = x - dragStart.current.x;
-        const dy = y - dragStart.current.y;
-        const hotspot = dragStart.current.hotspot;
-
-        if (hotspot === 'CENTER_UPPER' || hotspot === 'CENTER_LOWER') {
-            const centsOffset = Math.round((-dy / rowHeight) * 100);
-            // Upper center is quantized to semitones, lower center is free drag
-            const finalOffset = hotspot === 'CENTER_UPPER' ? Math.round(centsOffset / 100) * 100 : centsOffset;
-
-            if (finalOffset !== 0) {
-                updateClipKneadState(clipId, (state) => ({
-                    ...state,
-                    blobs: state.blobs.map((b) =>
-                        b.id === dragStart.current!.blobId
-                            ? { ...b, pitchCenterCents: dragStart.current!.startCents + finalOffset }
-                            : b
-                    ),
-                }));
-            }
-        } else if (hotspot === 'LEFT') {
-            const timeOffset = dx / pixelsPerSecond;
-            updateClipKneadState(clipId, (state) => ({
-                ...state,
-                blobs: state.blobs.map((b) =>
-                    b.id === dragStart.current!.blobId
-                        ? {
-                              ...b,
-                              startTime: Math.min(b.endTime - 0.05, dragStart.current!.startTime + timeOffset),
-                          }
-                        : b
-                ),
-            }));
-        } else if (hotspot === 'RIGHT') {
-            const timeOffset = dx / pixelsPerSecond;
-            updateClipKneadState(clipId, (state) => ({
-                ...state,
-                blobs: state.blobs.map((b) =>
-                    b.id === dragStart.current!.blobId
-                        ? {
-                              ...b,
-                              endTime: Math.max(b.startTime + 0.05, dragStart.current!.endTime + timeOffset),
-                          }
-                        : b
-                ),
-            }));
-        }
+        applyBlobDrag(drag, x, y);
     };
 
     const handlePointerUp = () => {
