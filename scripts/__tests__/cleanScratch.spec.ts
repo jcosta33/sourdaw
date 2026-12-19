@@ -98,12 +98,21 @@ function stubLstat(overrides: ReadonlyMap<string, StatOverride>): (path: string)
     };
 }
 
+// Reuses a default root's name rule and directory policy at a test path.
+function defaultRootAt(index: number, dir: string): ScratchRoot {
+    const root = defaultScratchRoots('/unused')[index];
+    if (root === undefined) {
+        throw new Error(`no default scratch root at index ${index}`);
+    }
+    return { matches: root.matches, allowsDirectories: root.allowsDirectories, path: dir };
+}
+
 function tmpRoot(dir: string): ScratchRoot {
-    return { ...defaultScratchRoots('/unused')[0], path: dir };
+    return defaultRootAt(0, dir);
 }
 
 function ghRoot(dir: string): ScratchRoot {
-    return { ...defaultScratchRoots('/unused')[1], path: dir };
+    return defaultRootAt(1, dir);
 }
 
 function plan(roots: ScratchRoot[], openPaths: string[] = [], now = staleNow()) {
