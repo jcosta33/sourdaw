@@ -425,8 +425,8 @@ describe('recording production session mirror', () => {
         await redo();
         flushAutomergeStorageWrites();
         expect(snapshot()).toEqual(recorded);
-        expect(takeLaneStore.value?.lanes?.[0]?.takes.map((take) => take.id)).toEqual([recordedTakeId, peerTake.id]);
-        expect(takeLaneStore.value?.lanes?.[0]?.activeCompRegions).toEqual(editedLane.activeCompRegions);
+        expect(takeLaneStore.value?.lanes[0]?.takes.map((take) => take.id)).toEqual([recordedTakeId, peerTake.id]);
+        expect(takeLaneStore.value?.lanes[0]?.activeCompRegions).toEqual(editedLane.activeCompRegions);
         expect(undoHistoryStore.value?.past).toHaveLength(1);
         expect(undoHistoryStore.value?.future).toEqual([]);
         const [entry] = undoHistoryStore.value?.past ?? [];
