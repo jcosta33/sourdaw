@@ -6365,11 +6365,11 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
         if (input === 'malformed text') {
             writeFileSync(cursorPath, 'not-a-recovery-token\n');
         } else if (input === 'symlinked UUID content') {
-            writeFileSync(targetPath, nextToken);
             symlinkSync(targetPath, cursorPath);
         } else {
             writeFileSync(cursorPath, nextToken.repeat(256));
         }
+        writeFileSync(targetPath, nextToken);
         const visited: string[] = [];
         expect(() =>
             recoverGuardStorage(
@@ -6389,9 +6389,7 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
         expect(tokens.every((token) => existsSync(join(root, token, 'tmp')))).toBe(true);
         expect(readFileSync(cursorPath, 'utf8')).toBe(fallbackToken);
         expect(lstatSync(cursorPath).isSymbolicLink()).toBe(false);
-        if (input === 'symlinked UUID content') {
-            expect(readFileSync(targetPath, 'utf8')).toBe(nextToken);
-        }
+        expect(readFileSync(targetPath, 'utf8')).toBe(nextToken);
     });
 
     it('reclaims a dead candidate within three session censuses and does not start the next candidate', () => {
@@ -6605,13 +6603,13 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
         }
         const sortedDirect = [...directTokens].sort();
         const rotatedDirect = [...sortedDirect.slice(fallback), ...sortedDirect.slice(0, fallback)];
-        const orderedClaimPayloads = claimPayloads(root)
+        const orderedClaimPairs = claimPayloads(root)
             .map((payload) => ({
                 claimToken: basename(dirname(payload)),
                 payloadToken: basename(payload),
             }))
-            .sort((left, right) => left.claimToken.localeCompare(right.claimToken))
-            .map((pair) => pair.payloadToken);
+            .sort((left, right) => left.claimToken.localeCompare(right.claimToken));
+        const orderedClaimPayloads = orderedClaimPairs.map((pair) => pair.payloadToken);
         expect(orderedClaimPayloads).toHaveLength(claimTokens.length);
         const rotatedClaims = [...orderedClaimPayloads.slice(fallback), ...orderedClaimPayloads.slice(0, fallback)];
         expect(visitedDirect).toEqual(rotatedDirect);
@@ -6653,13 +6651,13 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
             mkdirSync(path);
             writeFileSync(join(path, 'keep'), 'foreign content');
         }
-        const orderedClaimPayloads = claimPayloads(root)
+        const orderedClaimPairs = claimPayloads(root)
             .map((payload) => ({
                 claimToken: basename(dirname(payload)),
                 payloadToken: basename(payload),
             }))
-            .sort((left, right) => left.claimToken.localeCompare(right.claimToken))
-            .map((pair) => pair.payloadToken);
+            .sort((left, right) => left.claimToken.localeCompare(right.claimToken));
+        const orderedClaimPayloads = orderedClaimPairs.map((pair) => pair.payloadToken);
         expect(orderedClaimPayloads).toHaveLength(4);
         let clock = 0;
         const visitedDirect: string[] = [];
@@ -6781,13 +6779,13 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
             mkdirSync(path);
             writeFileSync(join(path, 'keep'), 'foreign content');
         }
-        const orderedClaimPayloads = claimPayloads(root)
+        const orderedClaimPairs = claimPayloads(root)
             .map((payload) => ({
                 claimToken: basename(dirname(payload)),
                 payloadToken: basename(payload),
             }))
-            .sort((left, right) => left.claimToken.localeCompare(right.claimToken))
-            .map((pair) => pair.payloadToken);
+            .sort((left, right) => left.claimToken.localeCompare(right.claimToken));
+        const orderedClaimPayloads = orderedClaimPairs.map((pair) => pair.payloadToken);
         expect(orderedClaimPayloads).toHaveLength(6);
         let clock = 0;
         const visitedDirect: string[] = [];
