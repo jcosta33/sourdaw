@@ -1816,6 +1816,35 @@ describe('an explicit protection naming a reference that binds to nothing refuse
             expect(withBass.rejections).not.toEqual([]);
         });
 
+        describe('the verbs protect, maintain, hold and preserve (#8631)', () => {
+            const stated = 'turn the Drums down 3 dB and turn the Kick down 2 dB';
+            const drumsCall = gainCall(drums.id, { deltaDb: -3 });
+            const kickCall = gainCall(kick.id, { deltaDb: -2 });
+
+            it.each([
+                'maintain the Kick as it was',
+                'hold the Kick unchanged',
+                'protect the Kick',
+                'preserve the Kick',
+            ])('keeps the Kick call, which the request words itself, out of the batch in "%s"', (closing) => {
+                const prompt = `${stated} and ${closing}`;
+
+                const withKick = bridge([drumsCall, kickCall], prompt, bassSelected);
+                expect(withKick.actions).toEqual([]);
+                expect(withKick.rejections).not.toEqual([]);
+            });
+
+            it('admits the Kick call when a neutral word stands in place of the verb', () => {
+                const withKick = bridge([drumsCall, kickCall], `${stated} and help the Kick`, bassSelected);
+
+                expect(withKick.rejections).toEqual([]);
+                expect(withKick.actions).toEqual([
+                    gainAction(drums.id, { deltaDb: -3 }),
+                    gainAction(kick.id, { deltaDb: -2 }),
+                ]);
+            });
+        });
+
         it('refuses an unbound selection phrase closed by a held state', () => {
             const result = bridge(
                 [gainCall(drums.id, { deltaDb: -3 })],

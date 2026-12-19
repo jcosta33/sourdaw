@@ -99,6 +99,25 @@ describe('getExplicitlyProtectedClips', () => {
         });
     });
 
+    describe('a self-closing protection verb', () => {
+        it('protects the clip a preserve with no closing word names', () => {
+            expect(getExplicitClipProtection('preserve Lead and rename Verse', context)).toEqual({
+                clips: [{ id: lead.id, name: lead.name }],
+                complete: true,
+            });
+            expect(getExplicitClipProtection('rename Verse while protecting Lead', context).clips).toEqual([
+                { id: lead.id, name: lead.name },
+            ]);
+        });
+
+        it('reads hold as it reads keep when no closing word follows', () => {
+            const held = getExplicitClipProtection('hold the note for two bars', context);
+
+            expect(held).toEqual(getExplicitClipProtection('keep the note for two bars', context));
+            expect(held.clips).toEqual([]);
+        });
+    });
+
     describe('a protection joined to the next instruction by a bare and', () => {
         const alpha = createClip('clip-alpha', 'Alpha');
         const beta = createClip('clip-beta', 'Beta');

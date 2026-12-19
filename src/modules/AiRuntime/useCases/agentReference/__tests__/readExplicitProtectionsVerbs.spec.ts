@@ -1,0 +1,212 @@
+import { describe, expect, it } from 'vitest';
+
+import { getCanonicalTrackRole } from '#/modules/Project/useCases';
+
+import { type ProjectContext, type ProjectContextTrack } from '../../../models/ProjectContext';
+import { readExplicitProtections } from '../readExplicitProtections';
+
+function createTrack(id: string, name: string, kind: 'audio' | 'bus' = 'audio'): ProjectContextTrack {
+    return {
+        id,
+        name,
+        kind,
+        canonicalRole: getCanonicalTrackRole({ track: { id, name, kind, clips: [], devices: [] } }),
+        muted: false,
+        soloed: false,
+        soloSafe: false,
+        armed: false,
+        frozen: false,
+        gain: 0.8,
+        pan: 0,
+        automationMode: 'read',
+        outputId: 'master',
+        clipCount: 0,
+        deviceCount: 0,
+        clips: [],
+        devices: [],
+        sends: [],
+    };
+}
+
+function buildProject(tracks: ProjectContextTrack[]): ProjectContext {
+    return {
+        tempo: 120,
+        timeSignature: [4, 4],
+        isPlaying: false,
+        isRecording: false,
+        isLooping: false,
+        loopStart: 0,
+        loopEnd: 16,
+        punchInEnabled: false,
+        punchInBeat: 0,
+        punchOutBeat: 16,
+        metronomeEnabled: false,
+        metronomeVolume: 0.5,
+        masterGain: 0.8,
+        tracks,
+        markers: [],
+        sections: [],
+        selectedTrackId: null,
+        selectedClipId: null,
+        selectedClipIds: [],
+        activeView: 'mix',
+        playheadPosition: 0,
+    };
+}
+
+const guitar = createTrack('track-guitar', 'Guitar');
+const vocals = createTrack('track-vocals', 'Vocals');
+const drums = createTrack('track-drums', 'Drums');
+const bass = createTrack('track-bass', 'Bass');
+const keys = createTrack('track-keys', 'Keys');
+const context = buildProject([guitar, vocals, drums, bass, keys]);
+
+const NOTHING = {
+    resolvedTrackClauses: expect.any(Array),
+    unresolved: [],
+    unreadHeldClauses: [],
+    protectedTrackIds: [],
+    namedTrackIds: expect.any(Array),
+    protectedControls: [],
+};
+
+describe('readExplicitProtections over protect, maintain, hold and preserve', () => {
+    it.each([
+        ['keep Vocals unchanged and lower Guitar', [vocals.id]],
+        ['protect the Vocals while you lower Guitar', [vocals.id]],
+        ['maintain Bass as it was and lower Guitar', [bass.id]],
+        ['hold Drums unchanged and lower Guitar', [drums.id]],
+        ['please preserve the Keys and lower Guitar', [keys.id]],
+    ])('"%s" protects exactly the object the verb names', (prompt, protectedTrackIds) => {
+        const reading = readExplicitProtections(prompt, context);
+
+        expect(reading.protectedTrackIds).toEqual(protectedTrackIds);
+        expect(reading.unresolved).toEqual([]);
+        expect(reading.unreadHeldClauses).toEqual([]);
+    });
+
+    it.each([
+        ['lower Guitar while protecting the Vocals', [vocals.id]],
+        ['lower Guitar while preserving the Keys', [keys.id]],
+        ['lower Guitar, maintaining Bass unchanged', [bass.id]],
+        ['lower Guitar, holding Drums as it was', [drums.id]],
+    ])('"%s" reads the gerund as its verb', (prompt, protectedTrackIds) => {
+        const reading = readExplicitProtections(prompt, context);
+
+        expect(reading.protectedTrackIds).toEqual(protectedTrackIds);
+        expect(reading.unresolved).toEqual([]);
+        expect(reading.unreadHeldClauses).toEqual([]);
+    });
+
+    it.each([
+        ['hold Drums locked and lower Guitar', [drums.id]],
+        ['maintain Keys and Bass as they were', [keys.id, bass.id]],
+        ['protect Vocals and Drums', [vocals.id, drums.id]],
+        ['protect the Vocals, lower Guitar', [vocals.id]],
+    ])('"%s" closes through held states and lists', (prompt, protectedTrackIds) => {
+        const reading = readExplicitProtections(prompt, context);
+
+        expect(reading.protectedTrackIds).toEqual(protectedTrackIds);
+        expect(reading.unresolved).toEqual([]);
+        expect(reading.unreadHeldClauses).toEqual([]);
+    });
+
+    it.each([
+        'protect the Vocals whilst you lower Guitar',
+        'protect the Vocals when you lower Guitar',
+        'protect the Vocals as you lower Guitar',
+        'protect the Vocals as we lower Guitar',
+        'protect the Vocals as I lower Guitar',
+        'protect the Vocals by lowering Guitar',
+    ])('"%s" ends the self-closing object where the other clause opens', (prompt) => {
+        const reading = readExplicitProtections(prompt, context);
+
+        expect(reading.protectedTrackIds).toEqual([vocals.id]);
+        expect(reading.unresolved).toEqual([]);
+        expect(reading.unreadHeldClauses).toEqual([]);
+    });
+
+    it('keeps a member separator "as well as" inside a self-closing object', () => {
+        const reading = readExplicitProtections('preserve Keys as well as Bass', context);
+
+        expect(reading.protectedTrackIds).toEqual([keys.id, bass.id]);
+        expect(reading.unresolved).toEqual([]);
+        expect(reading.unreadHeldClauses).toEqual([]);
+    });
+
+    it.each(['maintain the Vocals level', 'hold the Drums fader'])('"%s" protects nothing', (prompt) => {
+        expect(readExplicitProtections(prompt, context)).toEqual(NOTHING);
+    });
+
+    it('refuses a held word closing a protection main would drop silently', () => {
+        const reading = readExplicitProtections('hold the delay fixed and lower Guitar', context);
+
+        expect(reading.protectedTrackIds).toEqual([]);
+        expect(reading.unreadHeldClauses).toEqual(['hold the delay fixed']);
+    });
+
+    it('reads "hold ... locked to the grid" exactly as "keep ... locked to the grid"', () => {
+        const held = readExplicitProtections('hold the snare locked to the grid', context);
+        const kept = readExplicitProtections('keep the snare locked to the grid', context);
+
+        expect(held.unreadHeldClauses).toEqual(['hold the snare locked']);
+        expect(kept.unreadHeldClauses).toEqual(['keep the snare locked']);
+        expect({ ...held, unreadHeldClauses: [] }).toEqual({ ...kept, unreadHeldClauses: [] });
+    });
+
+    it('protects only the control a self-closing protection names', () => {
+        expect(readExplicitProtections('protect the Vocals fader and lower Guitar', context)).toEqual({
+            ...NOTHING,
+            protectedControls: [{ trackId: vocals.id, actionTypes: ['setTrackGain'] }],
+        });
+    });
+
+    it('protects the tracks of a role family a self-closing protection names', () => {
+        const kick = createTrack('track-kick', 'Kick');
+        const snare = createTrack('track-snare', 'Snare');
+        const project = buildProject([kick, snare, guitar, vocals]);
+
+        const reading = readExplicitProtections('preserve the drums and lower Guitar', project);
+
+        expect(reading.protectedTrackIds).toEqual([kick.id, snare.id]);
+        expect(reading.unresolved).toEqual([]);
+        expect(reading.unreadHeldClauses).toEqual([]);
+    });
+
+    it.each([
+        'hold the note for two bars',
+        'maintain 120 bpm',
+        'maintain the groove',
+        'hold the Drums for two bars',
+        'preserve transients',
+        'preserve the transients on the Drums',
+        'brighten Vocals while preserving its warmth',
+        'protect the Vocals from clipping',
+        'keep the hold time unchanged',
+        'maintain the Vocals and lower Guitar',
+    ])('"%s" protects nothing and refuses nothing', (prompt) => {
+        expect(readExplicitProtections(prompt, context)).toEqual(NOTHING);
+    });
+
+    it('reads a hold setting beside a real protection', () => {
+        const reading = readExplicitProtections('set the hold to 20 ms and keep Drums unchanged', context);
+
+        expect(reading.protectedTrackIds).toEqual([drums.id]);
+        expect(reading.unresolved).toEqual([]);
+        expect(reading.unreadHeldClauses).toEqual([]);
+    });
+
+    it('refuses a self-closing protection of a track that does not exist', () => {
+        const reading = readExplicitProtections('preserve the Ghost track and lower Guitar', context);
+
+        expect(reading.protectedTrackIds).toEqual([]);
+        expect(reading.unresolved).toEqual(['Ghost']);
+    });
+
+    it('refuses a held state it cannot read after hold', () => {
+        const reading = readExplicitProtections('hold the Overall Level locked and lower Guitar', context);
+
+        expect(reading.protectedTrackIds).toEqual([]);
+        expect(reading.unreadHeldClauses).toEqual(['hold the Overall Level locked']);
+    });
+});

@@ -116,10 +116,14 @@ function opensProtectionClause(slot: Slot, maskedPrompt: string, range: Range): 
 
 const trailingClauseSeparatorPattern = /\s*[,;]\s*(?:(?:and|but|then)\s*)?$/iu;
 
-/** A prohibition has no closing word, so its slot runs to the next clause: drop the separator that joins them. */
+/**
+ * A prohibition, like a self-closing verb slot, has no closing word, so its slot runs to the next clause: drop the
+ * separator that joins them.
+ */
 function readSlotReference(prompt: string, slot: Slot): string {
     const reference = prompt.slice(slot.start, slot.end);
-    return slot.lead === 'prohibition' ? reference.replace(trailingClauseSeparatorPattern, '') : reference;
+    const hasNoCloser = slot.lead === 'prohibition' || (slot.lead === 'verb' && slot.strict && slot.closer === null);
+    return hasNoCloser ? reference.replace(trailingClauseSeparatorPattern, '') : reference;
 }
 
 type NameBlanking = { text: string; names: Range[]; ambiguous: boolean };
