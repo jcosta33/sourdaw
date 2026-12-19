@@ -6098,6 +6098,99 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
         expect(readFileSync(join(foreign, 'keep'), 'utf8')).toBe('foreign');
         expect(claimPayloads(root)).toEqual([]);
     });
+
+    it('bounds startup recovery proof work across many retained directories', () => {
+        const root = fixture();
+        const retainedPorts: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: () => 'unknown',
+        };
+        const tokens: string[] = [];
+        for (let index = 0; index < 12; index += 1) {
+            tokens.push(basename(dirname(ownedStorage(root, retainedPorts).tempDirectory)));
+        }
+        let clock = 0;
+        const proved: string[] = [];
+        const ports: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: (owner) => {
+                clock += 400;
+                proved.push(owner.token);
+                return 'unknown';
+            },
+        };
+        recoverGuardStorage(root, ports, fakeReclaimer, { now: () => clock, budgetMs: 1_000 });
+        expect(proved.length).toBeGreaterThan(0);
+        // Three 400 ms proofs fit the one second budget; the proof in flight may overrun it.
+        expect(proved.length).toBeLessThanOrEqual(3);
+        expect(proved.length).toBeLessThan(tokens.length);
+        expect(tokens.every((token) => existsSync(join(root, token, 'tmp')))).toBe(true);
+    });
+
+    it('bounds startup recovery proof work in the claimed-payload pass', () => {
+        const root = fixture();
+        const retainedPorts: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: () => 'unknown',
+        };
+        for (let index = 0; index < 12; index += 1) {
+            const storage = ownedStorage(root, retainedPorts);
+            let checks = 0;
+            expect(
+                reclaimGuardStorage({
+                    root,
+                    owner: readOwner(storage.tempDirectory),
+                    reclaimer: fakeReclaimer,
+                    canRemove: () => checks++ === 0,
+                })
+            ).toBe(false);
+        }
+        const payloads = claimPayloads(root);
+        expect(payloads).toHaveLength(12);
+        let clock = 0;
+        const proved: string[] = [];
+        const ports: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: (owner) => {
+                clock += 400;
+                proved.push(owner.token);
+                return 'unknown';
+            },
+        };
+        recoverGuardStorage(root, ports, fakeReclaimer, { now: () => clock, budgetMs: 1_000 });
+        expect(proved.length).toBeGreaterThan(0);
+        expect(proved.length).toBeLessThanOrEqual(3);
+        expect(proved.length).toBeLessThan(payloads.length);
+        expect(payloads.every((payload) => existsSync(join(payload, 'tmp')))).toBe(true);
+    });
+
+    it('rotates the bounded recovery window across repeated starts', () => {
+        const root = fixture();
+        const retainedPorts: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: () => 'unknown',
+        };
+        const tokens = Array.from({ length: 7 }, () =>
+            basename(dirname(ownedStorage(root, retainedPorts).tempDirectory))
+        );
+        const visited = new Set<string>();
+        for (let attempt = 0; attempt < tokens.length; attempt += 1) {
+            recoverGuardStorage(
+                root,
+                {
+                    identityState: () => 'dead',
+                    sessionState: (owner) => {
+                        visited.add(owner.token);
+                        return 'unknown';
+                    },
+                },
+                { pid: fakeReclaimer.pid + attempt, startedAt: fakeReclaimer.startedAt },
+                { now: () => 0, budgetMs: 0 }
+            );
+        }
+        expect(visited).toEqual(new Set(tokens));
+        expect(tokens.every((token) => existsSync(join(root, token, 'tmp')))).toBe(true);
+    });
 });
 
 describe('disk reserve contract', () => {

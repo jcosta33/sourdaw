@@ -373,19 +373,53 @@ export function reclaimGuardStorage(input: {
     return true;
 }
 
+// Startup recovery must not spend a whole-account census on every retained directory:
+// accumulated storage would make every guarded lane wait for the entire scan. A pass
+// therefore stops after a short wall-clock window of candidates and leaves the rest for
+// later starts. The proof of the candidate in flight can overrun the window by its own
+// five-second census deadline, so startup stays bounded by the budget plus one proof.
+export const GUARD_STORAGE_RECOVERY_BUDGET_MS = 1_000;
+
+export type GuardStorageRecoveryOptions = {
+    budgetMs?: number;
+    now?: () => number;
+};
+
+// A fresh guard supervisor has a fresh PID, so starting at its remainder rotates the
+// bounded window across starts and a directory that can never be proved free cannot
+// starve the others.
+function recoveryCandidates(tokens: string[], reclaimer: StorageProcessIdentity): string[] {
+    const start = tokens.length === 0 ? 0 : reclaimer.pid % tokens.length;
+    return [...tokens.slice(start), ...tokens.slice(0, start)];
+}
+
 export function recoverGuardStorage(
     root: string,
     ports: StorageRecoveryPorts,
-    reclaimer: StorageProcessIdentity
+    reclaimer: StorageProcessIdentity,
+    options: GuardStorageRecoveryOptions = {}
 ): void {
     ensureStorageRoot(root);
+    const budgetMs = options.budgetMs ?? GUARD_STORAGE_RECOVERY_BUDGET_MS;
+    if (!Number.isSafeInteger(budgetMs) || budgetMs < 0) {
+        throw new Error('guard storage recovery needs a non-negative safe integer millisecond budget');
+    }
+    const now = options.now ?? Date.now;
+    const deadline = now() + budgetMs;
+    let attempted = 0;
+    const budgetExhausted = () => attempted > 0 && now() >= deadline;
     const isDead = (owner: StorageOwner, currentTempDirectory = join(root, owner.token, 'tmp')) =>
         ports.identityState(owner.owner) === 'dead' &&
         ports.sessionState(owner, join(root, owner.token, 'tmp'), currentTempDirectory) === 'dead';
-    for (const token of readdirSync(root)) {
-        if (!uuidPattern.test(token)) {
-            continue;
+    const direct = recoveryCandidates(
+        readdirSync(root).filter((token) => uuidPattern.test(token)),
+        reclaimer
+    );
+    for (const token of direct) {
+        if (budgetExhausted()) {
+            break;
         }
+        attempted += 1;
         try {
             const owner = readStorageOwner(join(root, token), token);
             if (owner !== undefined && isDead(owner)) {
@@ -402,10 +436,15 @@ export function recoverGuardStorage(
     }
     const claimsRoot = join(root, '.claims');
     ensureStorageRoot(claimsRoot);
-    for (const token of readdirSync(claimsRoot)) {
-        if (!uuidPattern.test(token)) {
-            continue;
+    const claimed = recoveryCandidates(
+        readdirSync(claimsRoot).filter((token) => uuidPattern.test(token)),
+        reclaimer
+    );
+    for (const token of claimed) {
+        if (budgetExhausted()) {
+            break;
         }
+        attempted += 1;
         try {
             const path = join(claimsRoot, token);
             const claim = readClaim(path, token);
