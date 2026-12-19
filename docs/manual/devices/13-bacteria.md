@@ -280,13 +280,15 @@ Heading **Crossover controls**.
 | **12 dB** **24 dB** **36 dB** **48 dB** | those four | **24 dB** | Crossover slope         |
 | **LR4** / **Linear**                    | those two  | **LR4**   | Crossover flavour       |
 
-Corners used as the count grows: 200 Hz, 800 Hz, 2500 Hz, 6000 Hz, 12 000 Hz. Each is 20 Hz to
-20 000 Hz. Band count and those corners do change the split.
+To use the crossover, select **Parallel** in **Route** → **Routing mode** and choose at least two
+bands here. The slope chips select a setting of 12, 24, 36, or 48 dB per octave. **LR4** selects
+a minimum-phase crossover. **Linear** selects a linear-phase crossover. In Parallel, Linear adds
+63 samples of crossover delay for each split. Its short filters can give weak separation at low
+cutoff frequencies. Content can also appear in an unexpected band. For example, low-frequency
+content can land predominantly in the higher band.
 
-> [!WARNING]
-> **Not yet active.** **12 dB**–**48 dB** and **LR4** / **Linear** remember their values and do not
-> change the split. The card LED still prints `lr4` or `linear-phase`.
-> [#2400](https://github.com/jcosta33/sourdaw/issues/2400)
+Corners used as the count grows: 200 Hz, 800 Hz, 2500 Hz, 6000 Hz, 12 000 Hz. Each is 20 Hz to
+20 000 Hz.
 
 ### Source dock
 
