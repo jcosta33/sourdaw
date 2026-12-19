@@ -6843,8 +6843,10 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
         );
         removeRecoveryCursors(root);
         const sorted = [...tokens].sort();
+        const cursorToken = sorted[0] ?? '';
+        expect(cursorToken).not.toBe('');
         const cursorPath = join(root, recoveryCursorFiles.direct);
-        writeFileSync(cursorPath, sorted[0]);
+        writeFileSync(cursorPath, cursorToken);
         const visited: string[] = [];
         let clock = 0;
         try {
