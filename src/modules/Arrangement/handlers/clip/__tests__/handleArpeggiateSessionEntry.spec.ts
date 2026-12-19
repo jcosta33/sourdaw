@@ -1,0 +1,265 @@
+import { describe, expect, it } from 'vitest';
+
+import { type MidiClipNoteSnapshot } from '#/modules/MIDI/events';
+import { type AppAction, type HandlerDescribeResult, type HandlerSessionActionEntry } from '#/utils/handlerContract';
+
+import { handleArpeggiate } from '../handleArpeggiate';
+
+const CLIP_ID = 'clip-chords';
+const TRACK_ID = 'track-chords';
+
+const SOURCE_NOTES: MidiClipNoteSnapshot[] = [
+    { id: 'source', pitch: 60, startBeat: 0, duration: 2, velocity: 100, channel: 0 },
+];
+const ADDED_NOTES: MidiClipNoteSnapshot[] = [
+    { id: 'arp-1', pitch: 60, startBeat: 0.25, duration: 0.25, velocity: 100, channel: 0 },
+];
+
+type ArpeggiateAction = Extract<AppAction, { type: 'arpeggiate' }>;
+type OptionalGuardKey =
+    | 'expectedTrackId'
+    | 'trackName'
+    | 'expectedTrackFrozen'
+    | 'clipName'
+    | 'expectedClipLocked'
+    | 'expectedNotes'
+    | 'addedNotes';
+
+function arpeggiateAction(overrides: Partial<ArpeggiateAction['payload']> = {}): ArpeggiateAction {
+    return {
+        type: 'arpeggiate',
+        payload: {
+            clipId: CLIP_ID,
+            pattern: 'up',
+            rate: 8,
+            octaves: 1,
+            gate: 50,
+            expectedTrackId: TRACK_ID,
+            trackName: 'Chords',
+            expectedTrackFrozen: false,
+            clipName: 'Chords Phrase',
+            expectedClipLocked: false,
+            expectedNotes: structuredClone(SOURCE_NOTES),
+            addedNotes: structuredClone(ADDED_NOTES),
+            ...overrides,
+        },
+    };
+}
+
+function actionWithout(key: OptionalGuardKey): ArpeggiateAction {
+    const action = arpeggiateAction();
+    delete action.payload[key];
+    return action;
+}
+
+function validateWith(entry: HandlerSessionActionEntry): boolean {
+    const validate = handleArpeggiate.validateSessionEntry;
+    if (!validate) {
+        throw new Error('Expected handleArpeggiate to validate its saved session entries');
+    }
+    return validate(entry);
+}
+
+function describedEntry(action: ArpeggiateAction = arpeggiateAction()): HandlerSessionActionEntry {
+    const description: HandlerDescribeResult = handleArpeggiate.describe(action);
+    return { action, inverseAction: description.inverseAction ?? null, redoAction: description.redoAction };
+}
+
+function requireRestore(
+    action: AppAction | null | undefined,
+    label: string
+): Extract<AppAction, { type: 'restoreMidiClipNotes' }> {
+    if (action?.type !== 'restoreMidiClipNotes') {
+        throw new Error(`Expected a restoreMidiClipNotes ${label}`);
+    }
+    return action;
+}
+
+function restorePair(entry: HandlerSessionActionEntry) {
+    return {
+        inverse: requireRestore(entry.inverseAction, 'inverse').payload,
+        redo: requireRestore(entry.redoAction, 'redo').payload,
+    };
+}
+
+function cloneEntry(entry: HandlerSessionActionEntry): HandlerSessionActionEntry {
+    return structuredClone(entry);
+}
+
+describe('arpeggiate saved session entries', () => {
+    it('accepts the guarded expected-to-expected-plus-added pair its handler described', () => {
+        const entry = describedEntry();
+        const pair = restorePair(entry);
+        expect(pair.inverse.notes).toEqual(SOURCE_NOTES);
+        expect(pair.inverse.expectedNotes).toEqual([...SOURCE_NOTES, ...ADDED_NOTES]);
+        expect(pair.redo.notes).toEqual([...SOURCE_NOTES, ...ADDED_NOTES]);
+        expect(pair.redo.expectedNotes).toEqual(SOURCE_NOTES);
+        expect(validateWith(entry)).toBe(true);
+    });
+
+    it('refuses forged and tampered restore pairs and guards', () => {
+        const entry = describedEntry();
+        const firstSource = SOURCE_NOTES[0];
+        const firstAdded = ADDED_NOTES[0];
+        if (!firstSource || !firstAdded) {
+            throw new Error('Expected arpeggio fixture notes');
+        }
+
+        const wrongForward = cloneEntry(entry);
+        wrongForward.action = { type: 'invertNotes', payload: { clipId: CLIP_ID } };
+
+        const unguarded = cloneEntry(entry);
+        unguarded.action = { type: 'arpeggiate', payload: { clipId: CLIP_ID, pattern: 'up' } };
+
+        const partialWithoutAdded = cloneEntry(entry);
+        partialWithoutAdded.action = actionWithout('addedNotes');
+
+        const partialWithoutExpected = cloneEntry(entry);
+        partialWithoutExpected.action = actionWithout('expectedNotes');
+
+        const partialWithoutTrackName = cloneEntry(entry);
+        partialWithoutTrackName.action = actionWithout('trackName');
+
+        const wrongForwardClip = cloneEntry(entry);
+        wrongForwardClip.action = arpeggiateAction({ clipId: 'other-clip' });
+
+        const wrongRestoreClip = cloneEntry(entry);
+        const wrongRestoreClipPair = restorePair(wrongRestoreClip);
+        wrongRestoreClipPair.inverse.clipId = 'other-clip';
+        wrongRestoreClipPair.redo.clipId = 'other-clip';
+
+        const unguardedRestore = cloneEntry(entry);
+        const unguardedRestorePair = restorePair(unguardedRestore);
+        delete unguardedRestorePair.inverse.noteTransformReplayGuard;
+        delete unguardedRestorePair.redo.noteTransformReplayGuard;
+
+        const foreignTrack = cloneEntry(entry);
+        const foreignTrackPair = restorePair(foreignTrack);
+        if (!foreignTrackPair.inverse.noteTransformReplayGuard || !foreignTrackPair.redo.noteTransformReplayGuard) {
+            throw new Error('Expected arpeggio replay guards');
+        }
+        foreignTrackPair.inverse.noteTransformReplayGuard = {
+            ...foreignTrackPair.inverse.noteTransformReplayGuard,
+            trackId: 'other-track',
+        };
+        foreignTrackPair.redo.noteTransformReplayGuard = {
+            ...foreignTrackPair.redo.noteTransformReplayGuard,
+            trackId: 'other-track',
+        };
+
+        const frozenGuard = cloneEntry(entry);
+        const frozenGuardPair = restorePair(frozenGuard);
+        if (!frozenGuardPair.inverse.noteTransformReplayGuard || !frozenGuardPair.redo.noteTransformReplayGuard) {
+            throw new Error('Expected arpeggio replay guards');
+        }
+        frozenGuardPair.inverse.noteTransformReplayGuard = {
+            ...frozenGuardPair.inverse.noteTransformReplayGuard,
+            expectedTrackFrozen: true,
+        };
+        frozenGuardPair.redo.noteTransformReplayGuard = {
+            ...frozenGuardPair.redo.noteTransformReplayGuard,
+            expectedTrackFrozen: true,
+        };
+
+        const foreignExpectedTempo = cloneEntry(entry);
+        const foreignExpectedTempoPair = restorePair(foreignExpectedTempo);
+        if (
+            !foreignExpectedTempoPair.inverse.noteTransformReplayGuard ||
+            !foreignExpectedTempoPair.redo.noteTransformReplayGuard
+        ) {
+            throw new Error('Expected arpeggio replay guards');
+        }
+        const tempoGuard = { ...foreignExpectedTempoPair.inverse.noteTransformReplayGuard, expectedTempo: 120 };
+        foreignExpectedTempoPair.inverse.noteTransformReplayGuard = tempoGuard;
+        foreignExpectedTempoPair.redo.noteTransformReplayGuard = structuredClone(tempoGuard);
+
+        const foreignSourceClip = cloneEntry(entry);
+        const foreignSourceClipPair = restorePair(foreignSourceClip);
+        if (
+            !foreignSourceClipPair.inverse.noteTransformReplayGuard ||
+            !foreignSourceClipPair.redo.noteTransformReplayGuard
+        ) {
+            throw new Error('Expected arpeggio replay guards');
+        }
+        const sourceGuard = {
+            ...foreignSourceClipPair.inverse.noteTransformReplayGuard,
+            sourceClipId: 'other-source',
+        };
+        foreignSourceClipPair.inverse.noteTransformReplayGuard = sourceGuard;
+        foreignSourceClipPair.redo.noteTransformReplayGuard = structuredClone(sourceGuard);
+
+        const unswapped = cloneEntry(entry);
+        const unswappedPair = restorePair(unswapped);
+        unswappedPair.redo.notes = structuredClone(unswappedPair.inverse.notes);
+
+        const missingAddedResult = cloneEntry(entry);
+        const missingAddedResultPair = restorePair(missingAddedResult);
+        missingAddedResultPair.inverse.expectedNotes = structuredClone(SOURCE_NOTES);
+        missingAddedResultPair.redo.notes = structuredClone(SOURCE_NOTES);
+
+        const wrongInverseNotes = cloneEntry(entry);
+        const wrongInverseNotesPair = restorePair(wrongInverseNotes);
+        wrongInverseNotesPair.inverse.notes = structuredClone(wrongInverseNotesPair.inverse.expectedNotes);
+
+        const malformedRestoreSnapshot = cloneEntry(entry);
+        const malformedRestoreSnapshotPair = restorePair(malformedRestoreSnapshot);
+        malformedRestoreSnapshotPair.inverse.expectedNotes = [firstSource, structuredClone(firstSource)];
+
+        const malformedForwardExpected = cloneEntry(entry);
+        malformedForwardExpected.action = arpeggiateAction({
+            expectedNotes: [firstSource, structuredClone(firstSource)],
+        });
+
+        const malformedForwardAdded = cloneEntry(entry);
+        malformedForwardAdded.action = arpeggiateAction({
+            addedNotes: [{ ...firstAdded, id: '' }],
+        });
+
+        const staleForwardAdded = cloneEntry(entry);
+        staleForwardAdded.action = arpeggiateAction({
+            addedNotes: [...structuredClone(ADDED_NOTES), { ...firstAdded, id: 'arp-extra', startBeat: 1.25 }],
+        });
+
+        const wrongInverseType = cloneEntry(entry);
+        wrongInverseType.inverseAction = { type: 'invertNotes', payload: { clipId: CLIP_ID } };
+
+        const withoutRedo = cloneEntry(entry);
+        delete withoutRedo.redoAction;
+
+        const refused: Record<string, HandlerSessionActionEntry> = {
+            'a forward action of another type': wrongForward,
+            'an unguarded legacy action paired with a guarded restore': unguarded,
+            'a partially guarded action without added notes': partialWithoutAdded,
+            'a partially guarded action without expected notes': partialWithoutExpected,
+            'a partially guarded action without a track name': partialWithoutTrackName,
+            'a forward action for another clip': wrongForwardClip,
+            'restores naming another clip': wrongRestoreClip,
+            'restores without a replay guard': unguardedRestore,
+            'guards for a foreign track': foreignTrack,
+            'guards for a frozen track': frozenGuard,
+            'guards carrying a foreign expected tempo': foreignExpectedTempo,
+            'guards carrying a foreign source clip': foreignSourceClip,
+            'a redo that does not swap the inverse': unswapped,
+            'a restore that drops the added notes': missingAddedResult,
+            'an inverse that does not restore the expected notes': wrongInverseNotes,
+            'a malformed restored note snapshot': malformedRestoreSnapshot,
+            'a forward payload with a malformed expected snapshot': malformedForwardExpected,
+            'a forward payload with a malformed added snapshot': malformedForwardAdded,
+            'a forward payload whose added notes are stale': staleForwardAdded,
+            'an undo that is not restoreMidiClipNotes': wrongInverseType,
+            'an entry without a redo': withoutRedo,
+        };
+
+        expect(validateWith(entry)).toBe(true);
+        for (const [reason, forged] of Object.entries(refused)) {
+            expect(validateWith(forged), reason).toBe(false);
+        }
+    });
+
+    it('refuses a forward payload whose eligibility flags are not writable', () => {
+        for (const flags of [{ expectedTrackFrozen: true }, { expectedClipLocked: true }]) {
+            const entry = describedEntry(arpeggiateAction(flags));
+            expect(validateWith(entry), JSON.stringify(flags)).toBe(false);
+        }
+    });
+});
