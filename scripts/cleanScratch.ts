@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { lstatSync, readdirSync, realpathSync, rmSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { userInfo } from 'node:os';
 import { join } from 'node:path';
 
 import type { Stats } from 'node:fs';
@@ -14,6 +14,7 @@ import type { Stats } from 'node:fs';
 
 const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
 const LSOF_MAX_BUFFER = 512 * 1024 * 1024;
+const LSOF_TIMEOUT_MS = 60_000;
 const USAGE = 'Usage: node scripts/cleanScratch.ts [--apply]\n';
 
 export type ScratchRoot = {
@@ -40,7 +41,16 @@ export type OpenPathCensus = { ok: true; paths: string[] } | { ok: false; reason
 
 export type ApplyResult = { deleted: PlannedDeletion[]; freedBytes: number; failures: ScratchSkip[] };
 
-type TreeScan = { newestMtimeMs: number; hasGit: boolean; bytes: number; crossesFilesystem: boolean };
+type TreeScan = { newestChangeMs: number; hasGit: boolean; bytes: number; crossesFilesystem: boolean };
+
+/**
+ * Content extracted or copied with preserved timestamps (`unzip`, `tar x`, `cp -p`) carries an
+ * old mtime. Status-change and creation time cannot be set backwards by ordinary tools, so the
+ * newest of the three is when the node really last changed.
+ */
+function newestChangeMs(stats: Stats): number {
+    return Math.max(stats.mtimeMs, stats.ctimeMs, stats.birthtimeMs);
+}
 
 export function defaultScratchRoots(home: string): ScratchRoot[] {
     return [
@@ -99,9 +109,13 @@ export function readOpenPathCensus(platform: NodeJS.Platform = process.platform)
     const result = spawnSync('lsof', ['-n', '-P', '-w', '-F', 'n'], {
         encoding: 'utf8',
         maxBuffer: LSOF_MAX_BUFFER,
+        timeout: LSOF_TIMEOUT_MS,
     });
     if (result.error !== undefined) {
         return { ok: false, reason: `lsof could not run: ${result.error.message}` };
+    }
+    if (result.signal !== null) {
+        return { ok: false, reason: `lsof was stopped by ${result.signal}` };
     }
     // lsof exits 1 when it could not read some process; trust that only when it still produced output.
     if (result.status !== 0 && result.stdout.length === 0) {
@@ -125,7 +139,7 @@ function isInUse(entryPath: string, openPaths: readonly string[]): boolean {
  */
 function scanTree(path: string, stats: Stats, rootDev: number): TreeScan {
     const scan: TreeScan = {
-        newestMtimeMs: stats.mtimeMs,
+        newestChangeMs: newestChangeMs(stats),
         hasGit: false,
         bytes: stats.size,
         crossesFilesystem: stats.dev !== rootDev,
@@ -139,7 +153,7 @@ function scanTree(path: string, stats: Stats, rootDev: number): TreeScan {
         }
         const child = join(path, name);
         const childScan = scanTree(child, lstatSync(child), rootDev);
-        scan.newestMtimeMs = Math.max(scan.newestMtimeMs, childScan.newestMtimeMs);
+        scan.newestChangeMs = Math.max(scan.newestChangeMs, childScan.newestChangeMs);
         scan.hasGit = scan.hasGit || childScan.hasGit;
         scan.bytes += childScan.bytes;
         if (childScan.crossesFilesystem) {
@@ -184,7 +198,7 @@ function planEntry(
     if (scan.hasGit) {
         return skip('contains a git checkout');
     }
-    if (context.now - scan.newestMtimeMs <= STALE_AFTER_MS) {
+    if (context.now - scan.newestChangeMs <= STALE_AFTER_MS) {
         return skip('modified within the last 24 hours');
     }
     if (isInUse(entryPath, context.openPaths)) {
@@ -195,6 +209,16 @@ function planEntry(
 
 function isDeletion(outcome: PlannedDeletion | ScratchSkip): outcome is PlannedDeletion {
     return 'bytes' in outcome;
+}
+
+function hasControlCharacter(name: string): boolean {
+    for (let index = 0; index < name.length; index += 1) {
+        const code = name.charCodeAt(index);
+        if (code < 0x20 || code === 0x7f) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /**
@@ -219,14 +243,24 @@ export function planScratchCleanup(options: {
                 plan.skips.push({ path: root.path, reason: 'root is not a real directory' });
                 continue;
             }
-            rootDev = options.rootDev ?? rootStats.dev;
             realRoot = realpathSync(root.path);
+            // A symlinked parent (for example ~/.cache) would redirect the whole root elsewhere.
+            if (realRoot !== root.path) {
+                plan.skips.push({ path: root.path, reason: 'root path passes through a symlink' });
+                continue;
+            }
+            rootDev = options.rootDev ?? rootStats.dev;
             names = readdirSync(realRoot);
         } catch (error) {
             plan.skips.push({ path: root.path, reason: `root unavailable: ${describeError(error)}` });
             continue;
         }
         for (const name of names.filter((candidate) => root.matches(candidate))) {
+            // lsof escapes or splits such names, so the open-handle census cannot be trusted for them.
+            if (hasControlCharacter(name)) {
+                plan.skips.push({ path: join(realRoot, name), reason: 'name contains a control character' });
+                continue;
+            }
             const outcome = planEntry(join(realRoot, name), root, { ...options, rootDev });
             if (isDeletion(outcome)) {
                 plan.deletions.push(outcome);
@@ -249,7 +283,20 @@ function recheck(deletion: PlannedDeletion, now: number, uid: number): string | 
     if (stats.uid !== uid) {
         return 'owner changed since planning';
     }
-    if (now - stats.mtimeMs <= STALE_AFTER_MS) {
+    // The whole tree is rescanned: content may have appeared anywhere below the entry since planning.
+    let scan: TreeScan;
+    try {
+        scan = scanTree(deletion.path, stats, deletion.dev);
+    } catch (error) {
+        return `cannot rescan tree: ${describeError(error)}`;
+    }
+    if (scan.crossesFilesystem) {
+        return 'filesystem changed since planning';
+    }
+    if (scan.hasGit) {
+        return 'git checkout appeared since planning';
+    }
+    if (now - scan.newestChangeMs <= STALE_AFTER_MS) {
         return 'modified since planning';
     }
     return undefined;
@@ -339,8 +386,9 @@ export function runCleanScratch(argv: readonly string[], env: CleanScratchEnviro
 }
 
 if (import.meta.main) {
+    // The account database, not $HOME, names the home directory: an environment override must not move the roots.
     process.exitCode = runCleanScratch(process.argv.slice(2), {
-        roots: defaultScratchRoots(homedir()),
+        roots: defaultScratchRoots(userInfo().homedir),
         now: Date.now(),
         uid: process.getuid?.() ?? -1,
         readCensus: () => readOpenPathCensus(),

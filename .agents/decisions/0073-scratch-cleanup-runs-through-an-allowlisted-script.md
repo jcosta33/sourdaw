@@ -20,10 +20,13 @@ Accepted 2026-12-17. Supersedes nothing.
 Keep every `.claude/settings.json` deny rule, including the recursive-delete,
 `find -delete`, `find -exec` and `xargs` denies. Stale scratch under the fixed roots
 is removed only by `node scripts/cleanScratch.ts`. The script has fixed roots, name
-rules and a 24-hour age threshold, and takes no path argument. It skips symlinks,
-git checkouts, entries owned by others, entries with open handles and entries that
-cross a filesystem boundary (a mounted volume is never deleted), and it fails
-closed. Agents use it instead of rewording a delete to evade the deny rules. The
+rules and a 24-hour age threshold, and takes no path argument. Roots come from the
+account's home directory, not `$HOME`. It skips roots reached through a symlink,
+symlinks, git checkouts, entries owned by others, names with control characters,
+entries with open handles and entries that cross a filesystem boundary (a mounted
+volume is never deleted). Age is the newest of modification, status-change and
+creation time, and the whole tree is rescanned just before each deletion. It fails
+closed, including when the open-handle census times out. Agents use it instead of rewording a delete to evade the deny rules. The
 contract lives in [agent artifacts](../../docs/agent-artifacts.md#clean-stale-scratch).
 
 ## Rejected alternative
@@ -38,3 +41,7 @@ weakens an agent safety control.
 
 The script can remove an idle scratch entry older than 24 hours that another agent
 still wanted. Deny rules match command text and are not a security boundary.
+
+Between the final rescan and removal, a mount or new content can still appear. The
+open-handle census is taken once per run and sees only processes visible to the
+current user.

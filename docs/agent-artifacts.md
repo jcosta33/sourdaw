@@ -42,20 +42,30 @@ The script touches only direct children of two fixed roots:
 - `/private/tmp`: files or directories whose name starts with `sourdaw-` or `lanes-`.
 - `~/.cache/gh`: regular files named `run-log-<number>-<number>.zip`.
 
+`~` is the account's home directory from the account database, not `$HOME`.
+
 An entry is deleted only when all of these hold. Otherwise it is skipped with a
 reason, and any doubt skips it.
 
-- The root is a real directory, not a symlink.
+- The root is a real directory and no component of its path is a symlink.
 - The entry is a regular file or directory, not a symlink, owned by the current user.
-- Nothing in its tree changed in the last 24 hours. The walk never follows symlinks,
-  and a read error skips the entry.
+- Its name has no control characters, because `lsof` escapes or splits such names.
+- Nothing in its tree changed in the last 24 hours. Change time is the newest of
+  modification, status-change and creation time, so content extracted with preserved
+  old timestamps still counts as new. The walk never follows symlinks, and a read
+  error skips the entry.
 - It stays on the root's filesystem. A mount point at or below the entry skips it,
   and the walk never reads the mounted volume.
 - No `.git` file or directory exists anywhere in its tree.
 - No process holds an open path equal to or under it, from one `lsof` census taken
-  per run. If the census cannot run, nothing is deleted and `--apply` exits 1.
-- It is unchanged just before deletion. A failed deletion is reported and the run
-  continues.
+  per run. The census sees only processes visible to the current user. If it cannot
+  run or times out, nothing is deleted and `--apply` exits 1.
+- Just before deletion the whole tree is rescanned and must still pass the
+  filesystem, `.git` and age checks, with the same type and owner. A failed
+  deletion is reported and the run continues.
+
+A mount or new content can still appear between the final rescan and the removal,
+and the open-handle census is not repeated per entry.
 
 The `.claude/settings.json` deny rules for recursive deletes, `find -delete`,
 `find -exec` and `xargs` stay as they are. Claude Code evaluates deny rules before
