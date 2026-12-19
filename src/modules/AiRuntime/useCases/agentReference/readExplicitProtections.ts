@@ -18,7 +18,7 @@ import {
 import { protectsNothing } from './protectsNothing';
 import { heldCloserConsumption } from './readHeldCloserConsumption';
 import { protectionMemberRanges, type MemberRange } from './readProtectionMemberEnd';
-import { protectionSlots, type Range, type Slot } from './readProtectionSlots';
+import { PROTECTION_VERB, protectionSlots, type Range, type Slot } from './readProtectionSlots';
 import { readRequestTargetTrackIds } from './readRequestTargetTrackIds';
 import { readRoleFamilyProtection, type RoleTrackIds } from './readRoleFamilyProtection';
 import { slotReferences, type NamedRange } from './readSlotReferences';
@@ -96,7 +96,7 @@ const RESERVED_SELECTION = new RegExp(
     `\\b(?:${[...SELECTION_PHRASES.keys()].toSorted((left, right) => right.length - left.length).join('|')})\\b`,
     'giu'
 );
-const PROTECTION_VERB_WORD = /^(?:leave|leaving|keep|keeping|preserve|preserving|retain|retaining)$/u;
+const PROTECTION_VERB_WORD = new RegExp(String.raw`^${PROTECTION_VERB}$`, 'u');
 
 type MemberReading =
     | { kind: 'ignore' }

@@ -1,12 +1,13 @@
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import { protectionObjectForms, SKIP_VERBS } from './protectionObjectForms';
 import { protectionSlotContext } from './readProtectionSlotContext';
+import { selfClosingProtection } from './readSelfClosingProtection';
 import { refinementProtectionForms } from './refinementProtectionForms';
 
 /** Where an explicit protection clause sits in a request: the references it protects and how it was closed. */
 
 /** The one definition of a protection verb, shared with the clip reader so the two cannot drift apart. */
-export const PROTECTION_VERB = String.raw`(?:leave|leaving|keep|keeping|preserve|preserving|retain|retaining)`;
+export const PROTECTION_VERB = String.raw`(?:leave|leaving|keep|keeping|preserve|preserving|retain|retaining|protect|protecting|maintain|maintaining|hold|holding)`;
 /**
  * The words that end a protection clause where an instruction opens (a bare `and` before one closes the slot). The
  * list is kept narrow on purpose: a word such as `return`, `loop` or `record` can be a noun member of a protection
@@ -490,11 +491,43 @@ function readCloserRange(closer: Closer | null): Range | null {
     return closer === null ? null : { start: closer.start, end: closer.end };
 }
 
+type SlotReading = Omit<Slot, 'lead' | 'clause' | 'skipped'> & { skipped?: Range | null };
+
+/**
+ * The slot a protection verb opens. With no closer, the verbs that protect their object by themselves ("protect the
+ * Vocals and lower Guitar") close it up to a `while` clause; every other verb leaves it open.
+ */
+function readVerbSlot(masked: string, piece: Piece, lead: NonNullable<Piece['lead']>): SlotReading {
+    const closer = findLastListCloser(masked, lead.end, piece.end, lead.text);
+    if (closer === null && selfClosingProtection.isVerb(lead.text)) {
+        const end = selfClosingProtection.findObjectEnd(masked, lead.end, piece.end);
+        return {
+            start: lead.end,
+            end,
+            completeRange: { start: piece.start, end },
+            memberSeparators: piece.memberSeparators,
+            strict: true,
+            closer: null,
+            closerRange: null,
+            exempts: false,
+            otherwise: false,
+        };
+    }
+    return {
+        start: lead.end,
+        end: closer?.start ?? piece.end,
+        completeRange: readCompleteRange(masked, piece, closer, true),
+        memberSeparators: piece.memberSeparators,
+        strict: closer !== null,
+        closer: closer?.word ?? null,
+        closerRange: readCloserRange(closer),
+        exempts: false,
+        otherwise: false,
+    };
+}
+
 /** The reference a piece protects, and whether a closing word shows it is read as a closed protection. */
-function readSlot(
-    masked: string,
-    piece: Piece
-): (Omit<Slot, 'lead' | 'clause' | 'skipped'> & { skipped?: Range | null }) | null {
+function readSlot(masked: string, piece: Piece): SlotReading | null {
     const { lead } = piece;
     if (lead === null) {
         const closer = findCloser(masked, piece.start, piece.end, headlessCloserPattern, HEADLESS);
@@ -545,18 +578,7 @@ function readSlot(
             otherwise: false,
         };
     }
-    const closer = findLastListCloser(masked, lead.end, piece.end, lead.text);
-    return {
-        start: lead.end,
-        end: closer?.start ?? piece.end,
-        completeRange: readCompleteRange(masked, piece, closer, true),
-        memberSeparators: piece.memberSeparators,
-        strict: closer !== null,
-        closer: closer?.word ?? null,
-        closerRange: readCloserRange(closer),
-        exempts: false,
-        otherwise: false,
-    };
+    return readVerbSlot(masked, piece, lead);
 }
 
 /** Every slot of the text, a carve-out right after a protection marked as only exempting from it. */
