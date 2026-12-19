@@ -6552,8 +6552,8 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
             );
         }
         expect(visited).toEqual(rotatedPayloadTokens);
-        expect(lstatSync(cursorPath).isFile()).toBe(true);
         expect(readFileSync(cursorPath, 'utf8')).toBe(rotatedClaimTokens.at(-1));
+        expect(lstatSync(cursorPath).isFile()).toBe(true);
         expect(claimPayloads(root)).toHaveLength(tokens.length);
     });
 

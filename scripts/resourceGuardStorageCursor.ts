@@ -24,16 +24,23 @@ export const RECOVERY_CURSOR_FILES = {
 } as const;
 export const RECOVERY_CURSOR_MAX_BYTES = 64;
 
-// Cursor files are untrusted local metadata: a bounded, regular-file-only read that never
-// follows a symlink and accepts only a UUID token. Anything else grants no ordering, and
-// the pass uses its random fallback start.
+// Cursor files are untrusted local metadata: the no-follow open is the first file-system
+// access and every validation uses the opened descriptor, so a bounded regular-file read
+// never follows a symlink and accepts only a UUID token. Anything else grants no ordering,
+// and the pass uses its random fallback start.
 function readRecoveryCursorToken(path: string): string | false {
+    // Without no-follow and nonblocking opens, cursor inspection is unavailable: cursor paths
+    // stay untrusted and the pass keeps its random fallback start.
+    if (!(constants.O_NOFOLLOW > 0) || !(constants.O_NONBLOCK > 0)) {
+        return false;
+    }
+    let fd: number;
     try {
-        const metadata = lstatSync(path);
-        if (!metadata.isFile() || metadata.isSymbolicLink() || metadata.size > RECOVERY_CURSOR_MAX_BYTES) {
-            return false;
-        }
-        const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+        fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    } catch {
+        return false;
+    }
+    try {
         try {
             const opened = fstatSync(fd);
             if (!opened.isFile() || opened.size > RECOVERY_CURSOR_MAX_BYTES) {

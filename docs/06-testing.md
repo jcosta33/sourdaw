@@ -840,7 +840,9 @@ including a non-empty directory at the cursor path, or a failed cursor write —
 offset drawn from a random source for that pass, so later starts vary in expectation; without a
 persistable cursor there is no deterministic every-candidate guarantee, for example under a read-only
 root. An empty non-symlink directory at the cursor path is removed only to place the atomic rename;
-symlinks are never followed and no other path content is removed. Cursor state never proves an owner
+symlinks are never followed and no other path content is removed. Where no-follow, nonblocking opens
+are unavailable, cursor inspection is unavailable and the pass uses its random fallback start.
+Cursor state never proves an owner
 free. A candidate in flight may finish its own proof and reclaim rechecks — on the dead-and-reclaimed
 path up to three `sessionState` censuses, each with its own roughly five-second deadline — because
 the window only gates starting the next candidate. Startup is therefore bounded by the enumeration
