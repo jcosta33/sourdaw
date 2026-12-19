@@ -14,6 +14,7 @@ import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/
 import {
     clearUndoHistory,
     executeAppAction,
+    executeAppActionBatch,
     redo,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
@@ -306,5 +307,43 @@ describe('removeTrack redo snapshot after a collaborator edit', () => {
         await undo();
 
         expect(track('track-2')?.outputId).toBe('master');
+    });
+
+    it('restores a grouped two-track removal in order with its sibling routing after redo and undo', async () => {
+        seedTracks([
+            TrackDummy.create({ id: 'track-a', name: 'Bus', kind: 'bus' }),
+            TrackDummy.create({ id: 'track-b', name: 'Keys', kind: 'audio', outputId: 'track-a' }),
+            TrackDummy.create({ id: 'track-c', name: 'Pad', kind: 'audio' }),
+        ]);
+
+        const result = await executeAppActionBatch(
+            [
+                { type: 'removeTrack', payload: { trackId: 'track-a' } },
+                { type: 'removeTrack', payload: { trackId: 'track-b' } },
+            ],
+            { groupId: 'remove-two-tracks', groupLabel: 'Remove 2 tracks' }
+        );
+        expect(result).toMatchObject({ status: 'committed' });
+        expect(trackStore.value?.tracks.map((candidate) => candidate.id)).toEqual(['track-c']);
+
+        await undo();
+        expect(trackStore.value?.tracks.map((candidate) => candidate.id)).toEqual(['track-a', 'track-b', 'track-c']);
+        expect(track('track-b')?.outputId).toBe('track-a');
+
+        applyPeerChange((doc) => {
+            peerTrack(doc, 'track-a').notes = 'Collaborator notes';
+            peerTrack(doc, 'track-b').hidden = true;
+        });
+        expect(track('track-a')?.notes).toBe('Collaborator notes');
+
+        await redo();
+        expect(trackStore.value?.tracks.map((candidate) => candidate.id)).toEqual(['track-c']);
+
+        await undo();
+
+        expect(trackStore.value?.tracks.map((candidate) => candidate.id)).toEqual(['track-a', 'track-b', 'track-c']);
+        expect(track('track-b')?.outputId).toBe('track-a');
+        expect(track('track-a')?.notes).toBe('Collaborator notes');
+        expect(track('track-b')?.hidden).toBe(true);
     });
 });

@@ -120,6 +120,45 @@ function stageRedoInverseCapture(action: RemoveTrackAction, context: HandlerVali
 }
 
 /**
+ * A grouped history entry carries every sibling removal's index in its inverse.
+ * A refreshed inverse keeps that metadata, re-read from the live row order the
+ * fresh snapshot's own `trackIndex` came from.
+ */
+function refreshBatchRestoreTrackIndexes(
+    batchRestoreTracks: NonNullable<RestoreTrackAction['payload']['batchRestoreTracks']>
+): NonNullable<RestoreTrackAction['payload']['batchRestoreTracks']> {
+    const tracks = getTrackStoreState()?.tracks ?? [];
+    return batchRestoreTracks.map((entry) => {
+        const trackIndex = tracks.findIndex((track) => track.id === entry.trackId);
+        return trackIndex >= 0 ? { trackId: entry.trackId, trackIndex } : entry;
+    });
+}
+
+function recordedRestoreInverse(
+    action: RemoveTrackAction,
+    context: HandlerValidationContext | undefined
+): RestoreTrackAction | undefined {
+    const inverse = context?.recordedRedo?.inverseAction;
+    if (inverse?.type !== 'restoreTrack' || inverse.payload.trackId !== action.payload.trackId) {
+        return undefined;
+    }
+    return inverse;
+}
+
+function refreshedRestorePayload(
+    snapshot: NonNullable<ReturnType<typeof captureTrackRemovalSnapshot>>,
+    context: HandlerValidationContext | undefined,
+    recordedRestore: RestoreTrackAction | undefined
+): RestoreTrackAction['payload'] {
+    const payload = withDisplayStateOfBatch(snapshot, context);
+    const batchRestoreTracks = recordedRestore?.payload.batchRestoreTracks;
+    if (batchRestoreTracks === undefined) {
+        return payload;
+    }
+    return { ...payload, batchRestoreTracks: refreshBatchRestoreTrackIndexes(batchRestoreTracks) };
+}
+
+/**
  * The track is restored as the earlier actions of its batch left its display state, activation and
  * notes, so a hide, fold, resize, disable or notes edit the batch made before the removal is not
  * undone by the restore and the inverse of that edit finds the state it guards.
@@ -219,16 +258,14 @@ export const handleRemoveTrack = createHandler<'removeTrack'>({
         if (!snapshot) {
             return { label: 'Remove track' };
         }
+        const recordedRedo = context?.recordedRedo;
+        const recordedRestore = recordedRestoreInverse(alpha, context);
         const inverseAction: RestoreTrackAction = {
             type: 'restoreTrack',
-            payload: withDisplayStateOfBatch(snapshot, context),
+            payload: refreshedRestorePayload(snapshot, context, recordedRestore),
         };
-        if (
-            context?.recordedRedo?.isCurrent() &&
-            context.recordedRedo.inverseAction?.type === 'restoreTrack' &&
-            context.recordedRedo.inverseAction.payload.trackId === alpha.payload.trackId
-        ) {
-            pendingRedoInverseCaptures.set(alpha, { inverseAction, recordedRedo: context.recordedRedo });
+        if (recordedRedo !== undefined && recordedRestore !== undefined && recordedRedo.isCurrent()) {
+            pendingRedoInverseCaptures.set(alpha, { inverseAction, recordedRedo });
         }
         return {
             label: `Remove track "${snapshot.trackName}"`,
