@@ -3,11 +3,13 @@ import { describe, it, expect, vi } from 'vitest';
 import { getBuiltinPlugins } from '#/modules/Arrangement/useCases';
 
 import { asBaseAudioContext, createMockAudioContext } from '../../../../../helpers/__tests__/audioContext.mock';
+import { isCrustDevice } from '../../../engine/CrustNode';
 import { FERMENTER_AUTOMATION_PARAM_IDS, isFermenterDevice } from '../../../engine/FermenterNode';
 import { GRAND_BOULE_AUTOMATION_PARAM_IDS, isGrandBouleDevice } from '../../../engine/GrandBouleNode';
 import { PROOF_CHAMBER_AUTOMATION_PARAM_IDS, isProofChamberDevice } from '../../../engine/ProofChamberNode';
 import { TOASTER_AUTOMATION_PARAM_IDS, isToasterDevice } from '../../../engine/ToasterNode';
 import { isTransientShaperDevice, isTransientShaperParameter } from '../../../engine/TransientShaperNode';
+import { isCrustOfflineParameter } from '../../../models/CrustOfflineAutomation';
 import { resolveDeviceCurveWriteTargets, resolveDeviceParamTargets } from '../../../services/deviceResolution';
 import { createOfflineDeviceNode } from '../../deviceNodeFactory';
 import { FaustDeviceStrategy } from '../../deviceStrategy/FaustDeviceStrategy';
@@ -67,6 +69,7 @@ const SCHEDULING_CAPABLE_NODES: ReadonlyArray<{
     },
     { accepts: isGrandBouleDevice, acceptsParameter: (name) => Object.hasOwn(GRAND_BOULE_AUTOMATION_PARAM_IDS, name) },
     { accepts: isTransientShaperDevice, acceptsParameter: isTransientShaperParameter },
+    { accepts: isCrustDevice, acceptsParameter: isCrustOfflineParameter },
 ];
 
 type NativeDspCensus = {
@@ -295,7 +298,7 @@ describe('offline device-param automation capability coverage', () => {
         // restoration in `Voice::render` now read them.
         // Grand Boule's five automatable parameters now share its offline
         // worklet scheduling path, so 109 covered pairs becomes 114.
-        expect(census.verdicts).toBe(137);
+        expect(census.verdicts).toBe(138);
         // Moving Grand Boule out of the device-level class removes its five
         // parameter pairs from that count.
         // 182 → 180: #2076 removed the bacteria `morphX`/`morphY` descriptor
@@ -306,10 +309,10 @@ describe('offline device-param automation capability coverage', () => {
         // the descriptor contract. Gluten Lookahead also leaves the census
         // because changing it alters latency. Crust Lookahead and Bacteria
         // crossover mode and band count also change latency.
-        expect(census.deviceLevelExemptions).toBe(173);
+        expect(census.deviceLevelExemptions).toBe(158);
         // Dutch Oven's 21 named residuals now carry pinned additive ordinals.
         // Toaster swing remains in the distinct host note-timing route.
-        expect(census.parameterLevelExemptions).toBe(2);
+        expect(census.parameterLevelExemptions).toBe(16);
 
         // (v) Every native factory now has a descriptor. This stays a separate
         // census class because an undescribed factory falls outside both the
@@ -344,6 +347,15 @@ describe('offline device-param automation capability coverage', () => {
         expect(Object.keys(PARAMETER_LEVEL_OFFLINE_AUTOMATION_EXEMPTIONS.fermenter ?? {}).sort()).toEqual([
             'activeLayer',
         ]);
+    });
+
+    it('covers Crust Sat Mix while retaining individual reasons for its other automatable parameters', () => {
+        const census = walkNativeDspCensus();
+        expect(census.perDevice.get('crust')).toEqual({ covered: 1, exempt: 14, deviceLevel: false });
+        expect(census.coveredPairs).toContain('crust:satMix');
+        expect(isCrustOfflineParameter('satMix')).toBe(true);
+        expect(isCrustOfflineParameter('gain')).toBe(false);
+        expect(isCrustOfflineParameter('unknown')).toBe(false);
     });
 
     it('excludes Crust Lookahead while keeping Gain in the automation population', () => {
