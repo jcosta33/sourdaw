@@ -31,6 +31,7 @@ describe('scheduleOfflineMix', () => {
                 tracks: { tracks: [track] },
                 midi: {},
                 durationSeconds: 1,
+                regionEndSeconds: 1,
                 defaultTempo: 120,
                 changes: [],
                 projectClipControllers,

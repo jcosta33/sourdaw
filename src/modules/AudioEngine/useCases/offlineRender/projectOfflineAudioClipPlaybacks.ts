@@ -44,6 +44,17 @@ export type ProjectOfflineAudioClipPlaybacksInput = Readonly<{
     /** `projectBeatToSeconds(regionStartBeat)`, resolved once by the caller. */
     regionStartSec: number;
     durationSeconds: number;
+    /**
+     * Render-time seconds after which no segment starts and a straddling one
+     * stops, before `compensationDelay` moves the strip's material (which this
+     * projection adds, as it does to every time it places). The playback that
+     * is the clip's last (the one carrying its fade-out) keeps that fade, and
+     * the ramp, the drawn fade or the anti-click micro-fade, ends at the region
+     * end, where it is cut. A looped clip cut in a middle pass carries no
+     * fade-out and stops with none, as at the live loop seam. Absent, nothing
+     * bounds the clips but `durationSeconds`: a live session has no region.
+     */
+    regionEndSeconds?: number;
     compensationDelay: number;
     projectBeatToSeconds: (beat: number) => number;
     /**
@@ -108,6 +119,26 @@ export type OfflineAudioClipPlaybackProjection = Readonly<{
     rawIterEndSec: number;
 }>;
 
+/** The region end on a delayed strip's clock; no region end means no bound. */
+function delayRegionEnd(regionEndSeconds: number | undefined, compensationDelay: number): number {
+    if (regionEndSeconds === undefined) {
+        return Number.POSITIVE_INFINITY;
+    }
+    return regionEndSeconds + compensationDelay;
+}
+
+/** Whether the pass starting at `iterStartBeat` is the clip's last: the cap's, or the one reaching its end. */
+function isLastLoopPass(input: {
+    iter: number;
+    maxIterations: number;
+    iterStartBeat: number;
+    loopLen: number;
+    clipEndBeat: number;
+}): boolean {
+    const { iter, maxIterations, iterStartBeat, loopLen, clipEndBeat } = input;
+    return iter === maxIterations - 1 || iterStartBeat + loopLen >= clipEndBeat;
+}
+
 /**
  * Project one audio clip into the playbacks an offline render schedules.
  *
@@ -126,11 +157,15 @@ export function projectOfflineAudioClipPlaybacks(
         regionStartBeat,
         regionStartSec,
         durationSeconds,
+        regionEndSeconds,
         compensationDelay,
         projectBeatToSeconds,
         resolveTempoAtBeat,
         readGainEnvelopeSeries,
     } = input;
+    const delayedRegionEndSeconds = delayRegionEnd(regionEndSeconds, compensationDelay);
+    // Segments start inside the render and, when a region bounds it, inside the region.
+    const startBoundSeconds = Math.min(durationSeconds, delayedRegionEndSeconds);
 
     const clipVisualLength = clip.endBeat - clip.startBeat;
     if (clipVisualLength <= 0) {
@@ -172,7 +207,7 @@ export function projectOfflineAudioClipPlaybacks(
         }
 
         const isFirstIter = iter === 0;
-        const isLastIter = iter === maxIterations - 1 || iterStartBeat + loopLen >= clip.endBeat;
+        const isLastIter = isLastLoopPass({ iter, maxIterations, iterStartBeat, loopLen, clipEndBeat: clip.endBeat });
         const passSegments = projectAudioPlaybackPassSegments({
             clip,
             loopLengthBeats: loopLen,
@@ -221,12 +256,19 @@ export function projectOfflineAudioClipPlaybacks(
             // the tail.
             const segmentSourceStartSec = segment.sourceStartSeconds;
             const segmentPreRollSec = Math.max(0, -segmentSourceStartSec) / safeStretchRatio;
-            const segmentStartTime = rawSegmentStartSec - regionStartSec + segmentPreRollSec;
-            if (segmentStartTime >= durationSeconds) {
+            const segmentPlacementTime = rawSegmentStartSec - regionStartSec;
+            const segmentStartTime = segmentPlacementTime + segmentPreRollSec;
+            // Segments are placed in time order, so the pass is done once one is
+            // placed at the bound. One placed earlier whose pre-roll pushes its
+            // sound to the bound is only skipped: the next may still start inside.
+            if (segmentPlacementTime >= startBoundSeconds) {
                 if (segmentIndex === 0) {
                     return playbacks;
                 }
                 break;
+            }
+            if (segmentStartTime >= startBoundSeconds) {
+                continue;
             }
 
             const segmentDurationSec = segmentEndTime - segmentStartTime;
@@ -251,7 +293,11 @@ export function projectOfflineAudioClipPlaybacks(
             }
 
             const startSec = Math.max(0, segmentStartTime);
-            const playDuration = Math.max(0, availableSec - trimBeforeSec);
+            // A segment straddling the region end stops there.
+            const playDuration = Math.max(
+                0,
+                Math.min(availableSec - trimBeforeSec, delayedRegionEndSeconds - startSec)
+            );
 
             if (playDuration <= 0) {
                 continue;
