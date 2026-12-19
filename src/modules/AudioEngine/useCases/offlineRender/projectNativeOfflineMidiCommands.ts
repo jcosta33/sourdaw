@@ -47,18 +47,31 @@ export function projectNativeOfflineMidiCommands(input: {
     compensationDelaySeconds: number;
 }): readonly AudioGraphScheduleMidiCommand[] {
     const { track, hostedRuntime, source, regionEndSeconds, compensationDelaySeconds } = input;
-    const programme = projectLiveMidiProgramme({
+    const programmeInput = {
         ...source,
         stripTracks: [track],
         attachedInstanceIds: hostedRuntime.loadedInstanceIds,
-        bakedStripIds: new Set(),
+        bakedStripIds: new Set<string>(),
         carriedStripIds: new Set([track.id]),
+    };
+    const programme = projectLiveMidiProgramme({
+        ...programmeInput,
         span: { startSeconds: 0, endSeconds: regionEndSeconds },
     });
+    // The same projection past the region end, read only for the controller moves the region drops: they
+    // tell whether the arrangement lifts a pedal later. Its notes are never sent.
+    const beyondRegion = projectLiveMidiProgramme({
+        ...programmeInput,
+        span: { startSeconds: regionEndSeconds, endSeconds: Number.POSITIVE_INFINITY },
+    });
     return programme.targets.map(({ target, events }): AudioGraphScheduleMidiCommand => {
-        // A note held across the region end is released there; a pedal still down there is lifted there.
+        // A note held across the region end is released there; a pedal still down there, and lifted
+        // later by the arrangement, is lifted there.
         const bounded = events.map((event) => ({ ...event, time: Math.min(event.time, regionEndSeconds) }));
-        const lifts = listHeldPedalLifts(bounded.flatMap(readControllerMove), regionEndSeconds).map(
+        const laterMoves = beyondRegion.targets
+            .filter((later) => later.target.trackId === target.trackId && later.target.deviceId === target.deviceId)
+            .flatMap((later) => later.events.flatMap(readControllerMove));
+        const lifts = listHeldPedalLifts(bounded.flatMap(readControllerMove), regionEndSeconds, laterMoves).map(
             ({ controller, channel }): AudioGraphScheduledMidiEvent => ({
                 time: regionEndSeconds,
                 channel,

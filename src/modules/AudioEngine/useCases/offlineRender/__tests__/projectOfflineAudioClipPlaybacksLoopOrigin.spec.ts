@@ -150,6 +150,35 @@ describe('projectOfflineAudioClipPlaybacks with a loop anchor', () => {
     });
 });
 
+describe('projectOfflineAudioClipPlaybacks at the region end with a pre-rolled head segment', () => {
+    it('still plays the wrapped segment that starts before the end when the head sounds only after it', () => {
+        // The head segment is placed at 0.5 s but its source starts 3 s before the file, so it sounds
+        // from 3.5 s, past the 2.5 s region end. The wrapped segment placed at 2 s starts inside the
+        // region and plays up to its end.
+        const playbacks = projectOfflineAudioClipPlaybacks({
+            clip: {
+                ...CLIP_BASE,
+                loopOriginBeat: 0,
+                audioOffsetSeconds: -3,
+                audioLoopStartSeconds: 0,
+                audioLoopPassEntrySeconds: -3,
+                audioLoopPassOriginBeat: 1,
+            },
+            bufferDurationSeconds: 4,
+            regionStartBeat: 0,
+            regionStartSec: 0,
+            durationSeconds: 40,
+            regionEndSeconds: 2.5,
+            compensationDelay: 0,
+            projectBeatToSeconds: (beat) => beat * 0.5,
+            resolveTempoAtBeat: () => 120,
+        });
+
+        expect(playbacks).toHaveLength(1);
+        expect(playbacks[0]).toMatchObject({ startSec: 2, bufferOffsetSec: 0, playDuration: 0.5 });
+    });
+});
+
 describe('projectOfflineAudioClipPlaybacks without a loop anchor (legacy projects)', () => {
     it('keeps the pre-anchor sliding window exactly', () => {
         // The same trimmed state as the anchored case: offset 1, no anchor.

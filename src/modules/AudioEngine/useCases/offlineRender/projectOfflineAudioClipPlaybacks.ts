@@ -127,6 +127,18 @@ function delayRegionEnd(regionEndSeconds: number | undefined, compensationDelay:
     return regionEndSeconds + compensationDelay;
 }
 
+/** Whether the pass starting at `iterStartBeat` is the clip's last: the cap's, or the one reaching its end. */
+function isLastLoopPass(input: {
+    iter: number;
+    maxIterations: number;
+    iterStartBeat: number;
+    loopLen: number;
+    clipEndBeat: number;
+}): boolean {
+    const { iter, maxIterations, iterStartBeat, loopLen, clipEndBeat } = input;
+    return iter === maxIterations - 1 || iterStartBeat + loopLen >= clipEndBeat;
+}
+
 /**
  * Project one audio clip into the playbacks an offline render schedules.
  *
@@ -195,7 +207,7 @@ export function projectOfflineAudioClipPlaybacks(
         }
 
         const isFirstIter = iter === 0;
-        const isLastIter = iter === maxIterations - 1 || iterStartBeat + loopLen >= clip.endBeat;
+        const isLastIter = isLastLoopPass({ iter, maxIterations, iterStartBeat, loopLen, clipEndBeat: clip.endBeat });
         const passSegments = projectAudioPlaybackPassSegments({
             clip,
             loopLengthBeats: loopLen,
@@ -244,12 +256,19 @@ export function projectOfflineAudioClipPlaybacks(
             // the tail.
             const segmentSourceStartSec = segment.sourceStartSeconds;
             const segmentPreRollSec = Math.max(0, -segmentSourceStartSec) / safeStretchRatio;
-            const segmentStartTime = rawSegmentStartSec - regionStartSec + segmentPreRollSec;
-            if (segmentStartTime >= startBoundSeconds) {
+            const segmentPlacementTime = rawSegmentStartSec - regionStartSec;
+            const segmentStartTime = segmentPlacementTime + segmentPreRollSec;
+            // Segments are placed in time order, so the pass is done once one is
+            // placed at the bound. One placed earlier whose pre-roll pushes its
+            // sound to the bound is only skipped: the next may still start inside.
+            if (segmentPlacementTime >= startBoundSeconds) {
                 if (segmentIndex === 0) {
                     return playbacks;
                 }
                 break;
+            }
+            if (segmentStartTime >= startBoundSeconds) {
+                continue;
             }
 
             const segmentDurationSec = segmentEndTime - segmentStartTime;

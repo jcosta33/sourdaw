@@ -3626,8 +3626,8 @@ describe('scheduleTrackClips — stored controllers for offline worklet instrume
 
     it('reads the pedal in the order dispatch plays it, whatever order the clip list holds', async () => {
         // A (beats 0-8) presses at beat 2 and its closing line lifts at beat 8; B (beats 8-24) presses at
-        // beat 8. Dispatch plays the closing lift first, so the pedal is down at the region end (beat 16)
-        // although B is listed ahead of A.
+        // beat 8 and lifts at beat 20. Dispatch plays the closing lift first, so the pedal is down at the
+        // region end (beat 16) although B is listed ahead of A.
         const { events } = await scheduleWithPedalLane({
             controlChanges: [],
             regionEndSeconds: 8,
@@ -3639,7 +3639,7 @@ describe('scheduleTrackClips — stored controllers for offline worklet instrume
                 midi.notesByClipId = {};
                 midi.ccByClipId = {
                     'clip-a': [storedController('a-down', 64, 127, 2), storedController('a-lift', 64, 0, 8)],
-                    'clip-b': [storedController('b-down', 64, 127, 0)],
+                    'clip-b': [storedController('b-down', 64, 127, 0), storedController('b-up', 64, 0, 12)],
                 };
             },
         });
@@ -3666,11 +3666,48 @@ describe('scheduleTrackClips — stored controllers for offline worklet instrume
 
     it.each([64, 66, 67])('lifts controller %i exactly once when it is down at the region end', async (controller) => {
         const { events } = await scheduleWithPedalLane({
-            controlChanges: [{ id: 'down', controller, value: 100, beat: 1, channel: 0 }],
+            controlChanges: [
+                { id: 'down', controller, value: 100, beat: 1, channel: 0 },
+                { id: 'up', controller, value: 0, beat: 2, channel: 0 },
+            ],
             regionEndSeconds: 0.75,
         });
 
         expect(pedalMoves(events).filter((move) => move.value === 0)).toEqual([{ time: 0.75, controller, value: 0 }]);
+    });
+
+    it('leaves a pedal down at the region end when the arrangement never lifts it later', async () => {
+        // A whole-song range ends with its content: no later move, so the pedal stays down as on main.
+        const { events } = await scheduleWithPedalLane({
+            controlChanges: [storedController('down', 64, 127, 1)],
+            regionEndSeconds: 0.75,
+        });
+
+        expect(pedalMoves(events)).toEqual([{ time: 0.5, controller: 64, value: 127 }]);
+    });
+
+    it('counts a closing-line lift on the clip end as the later move that lifts the pedal', async () => {
+        const { events } = await scheduleWithPedalLane({
+            controlChanges: [storedController('down', 64, 127, 1), storedController('close', 64, 0, 4)],
+            regionEndSeconds: 0.75,
+        });
+
+        expect(pedalMoves(events)).toEqual([
+            { time: 0.5, controller: 64, value: 127 },
+            { time: 0.75, controller: 64, value: 0 },
+        ]);
+    });
+
+    it('reads a half-pressed sustain as down, since only zero lifts it', async () => {
+        const { events } = await scheduleWithPedalLane({
+            controlChanges: [storedController('half', 64, 40, 1), storedController('up', 64, 0, 2)],
+            regionEndSeconds: 0.75,
+        });
+
+        expect(pedalMoves(events)).toEqual([
+            { time: 0.5, controller: 64, value: 40 },
+            { time: 0.75, controller: 64, value: 0 },
+        ]);
     });
 
     it('lifts no controller that is not a pedal at the region end', async () => {

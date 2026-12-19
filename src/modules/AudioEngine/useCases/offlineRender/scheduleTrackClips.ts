@@ -56,6 +56,7 @@ import { type captureOfflineSchedulingInput } from './captureOfflineSchedulingIn
 import { YIELD_EVERY_N_NOTES } from './constants';
 import { drivesTrackMixer } from './drivesTrackMixer';
 import { getSourceOccurrenceOffset } from './getSourceOccurrenceOffset';
+import { type PedalMove } from './heldPedalLifts';
 import { liftPedalsHeldAt } from './liftPedalsHeldAt';
 import { type OfflineRenderSessionSource } from './OfflineRenderSource';
 import { projectOfflineAudioClipPlaybacks } from './projectOfflineAudioClipPlaybacks';
@@ -611,6 +612,7 @@ export async function scheduleTrackClips({
     // instrument whose engine honours a stored controller carries one.
     const dispatchControl = instrumentEntry?.strategy.controlChange;
     const workletControlEvents: { time: number; controller: number; value: number; atClipClose: boolean }[] = [];
+    const droppedControlMoves: PedalMove[] = [];
     let noteCount = 0;
 
     function getScheduledArticulationId(articulation: string | undefined): number | undefined {
@@ -1121,6 +1123,7 @@ export async function scheduleTrackClips({
                     }
                     const time = Math.max(0, startSamples / offlineCtx.sampleRate + compensationDelay - regionStartSec);
                     if (time >= durationSeconds || time >= delayedRegionEndSeconds) {
+                        droppedControlMoves.push({ time, controller: controller.controller, value: controller.value });
                         continue;
                     }
                     clipControlEvents.push({ time, controller: controller.controller, value: controller.value });
@@ -1292,7 +1295,9 @@ export async function scheduleTrackClips({
             return { type: atClipClose ? 'closing-control' : 'control', dispatch: dispatchControl, ...event };
         });
         if (delayedRegionEndSeconds < durationSeconds) {
-            controlEvents.push(...liftPedalsHeldAt(controlEvents, delayedRegionEndSeconds, dispatchControl));
+            controlEvents.push(
+                ...liftPedalsHeldAt(controlEvents, droppedControlMoves, delayedRegionEndSeconds, dispatchControl)
+            );
         }
         pendingWorkletEvents.push(...controlEvents);
     }
