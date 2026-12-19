@@ -641,17 +641,13 @@ describe('semantic light theme', () => {
             { role: 'Metric detail', className: spans[2]?.getAttribute('class') ?? '' },
         ];
         const captions = Array.from(
-            crustPanelSource.matchAll(/className="([^"]*)">\s*(\{label\}|Ceiling)\s*<\/(?:div|span)>/gu),
+            crustPanelSource.matchAll(/className="([^"]*)">\s*(\{label\}|Ceiling|dBTP)\s*<\/(?:div|span)>/gu),
             (match) => ({
-                role: match[2] === '{label}' ? 'Picker caption' : 'Ceiling caption',
+                role: match[2] === '{label}' ? 'Picker caption' : (match[2] ?? ''),
                 className: match[1] ?? '',
             })
         );
-        expect(captions.map((caption) => caption.role)).toEqual([
-            'Picker caption',
-            'Ceiling caption',
-            'Ceiling caption',
-        ]);
+        expect(captions.map((caption) => caption.role)).toEqual(['Picker caption', 'Ceiling', 'dBTP']);
 
         for (const { role, className } of [...rows, ...captions]) {
             const foregroundClass = className
@@ -998,7 +994,8 @@ describe('semantic light theme', () => {
 
     it('keeps both Crust Style tile text rows readable on their nested black wells', () => {
         const styleTileSource =
-            /const StyleTile =[\s\S]*?\n\);\n\nexport const CrustStyleControls/u.exec(controlZoneSource)?.[0] ?? '';
+            /const StyleTile =[\s\S]*?\n\);\n\nexport const CrustLimiterModeControls/u.exec(controlZoneSource)?.[0] ??
+            '';
         const inactiveClass = /:\s*'([^']*bg-black\/20[^']*)'/u.exec(styleTileSource)?.[1] ?? '';
         const subtitleClass = /<span className="([^"]*text-micro[^"]*)">\{subtitle\}/u.exec(styleTileSource)?.[1] ?? '';
         const wellAlphaSource = /bg-black\/(\d+)/u.exec(inactiveClass)?.[1];

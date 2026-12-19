@@ -23,7 +23,7 @@ import { CRUST_PRESETS } from '../../useCases/crustPresets';
 import { resetCrustPanelMeters } from '../../useCases/resetCrustPanelMeters';
 import { resetCrustTruePeakIndicator } from '../../useCases/resetCrustTruePeakIndicator';
 import { selectCrustFactoryPreset } from '../../useCases/selectCrustFactoryPreset';
-import { CrustControlZone, CrustStyleControls } from '../components/CrustControlZone';
+import { CrustControlZone, CrustLimiterModeControls } from '../components/CrustControlZone';
 import { CrustGainStrip } from '../components/CrustGainStrip';
 import { CrustMeteringStrip } from '../components/CrustMeteringStrip';
 import { CrustWaveformDisplay } from '../components/CrustWaveformDisplay';
@@ -317,12 +317,6 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                         <DawPluginLed tone="copper" className="w-28 justify-center whitespace-nowrap tabular-nums">
                             {normalizationLoss > 0.25 ? `Watch ${normalizationLoss.toFixed(1)} dB` : 'On target'}
                         </DawPluginLed>
-                        <div className="min-w-16 text-right">
-                            <div className="text-micro uppercase tracking-wider text-text-secondary">Ceiling</div>
-                            <div className="whitespace-nowrap font-mono text-compact tabular-nums text-foreground">
-                                {patch.ceiling.toFixed(1)} dBTP
-                            </div>
-                        </div>
                     </Row>
                 </Grid>
 
@@ -365,6 +359,7 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                             monospace
                             aria-label="Output ceiling in dBTP"
                         />
+                        <span className="text-micro text-muted-foreground">dBTP</span>
                     </Row>
 
                     <DawPluginChip
@@ -387,7 +382,7 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                     </DawPluginChip>
                 </Row>
 
-                <CrustStyleControls patch={patch} setParam={handleSetParam} />
+                <CrustLimiterModeControls patch={patch} setParam={handleSetParam} />
 
                 <Grid gap={2} className="@3xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
                     <Grid gap={2} className="crust-window min-w-0 p-2 @5xl:grid-cols-[minmax(0,1fr)_13rem]">
