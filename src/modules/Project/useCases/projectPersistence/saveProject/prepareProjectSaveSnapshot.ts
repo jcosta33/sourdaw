@@ -38,6 +38,37 @@ function snapshotSources(): readonly unknown[] {
     return snapshotStores().map((store) => store.value);
 }
 
+/**
+ * A running freeze reports progress by rewriting `freezeState.renderProgress` in the live track
+ * store while its action transaction is still open. Those ticks are progress, not project content:
+ * the committed revision does not move, and a Save whose preparation was captured between two of
+ * them still describes the project it means to persist. Strip only that field for the currency
+ * check; the freeze status, every other track field and every other store still stale the Save.
+ */
+function withoutFreezeRenderProgress(value: unknown): unknown {
+    if (!isRecord(value) || !Array.isArray(value.tracks)) {
+        return value;
+    }
+    let changed = false;
+    const tracks = value.tracks.map((track) => {
+        if (!isRecord(track) || !isRecord(track.freezeState) || !('renderProgress' in track.freezeState)) {
+            return track;
+        }
+        const { renderProgress: _renderProgress, ...freezeState } = track.freezeState;
+        changed = true;
+        return { ...track, freezeState };
+    });
+    return changed ? { ...value, tracks } : value;
+}
+
+function snapshotSourceMatches(value: unknown, expected: unknown, index: number): boolean {
+    if (value === expected) {
+        return true;
+    }
+    // Only the live track store carries the running freeze's progress ticks.
+    return index === 0 && valuesEqual(withoutFreezeRenderProgress(value), withoutFreezeRenderProgress(expected));
+}
+
 function canonicalValue(value: unknown): unknown {
     const json: unknown = JSON.stringify(value);
     if (typeof json !== 'string') {
@@ -219,7 +250,7 @@ export async function prepareProjectSaveSnapshot(
             readCurrentProject() !== expectedProject ||
             arrangementStore.value !== expectedArrangements ||
             captureProjectRevision() !== inputs.revision ||
-            snapshotSources().some((value, index) => value !== inputs.sources[index])
+            snapshotSources().some((value, index) => !snapshotSourceMatches(value, inputs.sources[index], index))
         ) {
             throw new ProjectSavePreparationStaleError();
         }
