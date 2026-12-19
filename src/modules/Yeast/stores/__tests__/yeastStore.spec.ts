@@ -27,6 +27,7 @@ import {
     setActiveYeastDevice,
     yeastStore,
     type YeastProcessorInfo,
+    type YeastState,
 } from '../yeastStore';
 
 // Rack state is scoped per device instance (issue #2422): every write below
@@ -278,7 +279,7 @@ describe('yeastStore', () => {
             if (!tracks) {
                 throw new Error('Expected seeded tracks');
             }
-            const edit = { processors: [processor('written-unnamed')], uiLevel: 1 };
+            const edit: YeastState = { processors: [processor('written-unnamed')], uiLevel: 1 };
             let previewOnLiveDevice: string[] = [];
             let previewOnSelectedDevice: string[] = [];
 
@@ -317,7 +318,7 @@ describe('yeastStore', () => {
             if (!tracks) {
                 throw new Error('Expected seeded tracks');
             }
-            const edit = { processors: [processor('written-unnamed')], uiLevel: 1 };
+            const edit: YeastState = { processors: [processor('written-unnamed')], uiLevel: 1 };
             const select = { ...tracks, selectedTrackId: 'track-yeast-2' };
 
             const preview = createAutomergeStoragePreview(new Map([['root', document]]));
