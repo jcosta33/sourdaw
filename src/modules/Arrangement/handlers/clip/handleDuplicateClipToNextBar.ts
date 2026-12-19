@@ -72,6 +72,7 @@ function findDestinationProtectionRefusal(action: DuplicateClipToNextBarAction):
 }
 
 export const handleDuplicateClipToNextBar = createHandler<'duplicateClipToNextBar'>({
+    batchExecution: 'singleton',
     admitForwardDispatch: admitWriteTargets((action: DuplicateClipToNextBarAction) => {
         const sourceTarget = resolveEligibleClipWriteTarget({ clipId: action.payload.clipId });
         return sourceTarget.status === 'eligible' ? { trackIds: [sourceTarget.trackId] } : {};
