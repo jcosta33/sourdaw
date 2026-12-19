@@ -205,6 +205,34 @@ describe('projectOfflineAudioClipPlaybacks without a region end, as live playbac
         expect(playbacks).toHaveLength(1);
         expect(playbacks[0]).toMatchObject({ startSec: 2, bufferOffsetSec: 0, playDuration: 0.5 });
     });
+
+    it("plays the later loop passes live playback dropped with the wrapped segment when the head's pre-roll pushed it past the span end", () => {
+        // Pass 0's head is placed at 0.5 s but its source starts 3 s before the file, so it sounds from
+        // 3.5 s, past the 3 s span. Main returned at that head and dropped the whole clip. Now the wrapped
+        // segment placed at 2 s plays, and so does pass 1, which starts at 2.5 s: later heads enter the
+        // source at 0, with no pre-roll. Pass 1's wrapped segment is placed at 4 s, past the span.
+        const playbacks = projectOfflineAudioClipPlaybacks({
+            clip: {
+                ...CLIP_BASE,
+                loopOriginBeat: 0,
+                audioOffsetSeconds: -3,
+                audioLoopStartSeconds: 0,
+                audioLoopPassEntrySeconds: 0,
+                audioLoopPassOriginBeat: 1,
+            },
+            bufferDurationSeconds: 4,
+            regionStartBeat: 0,
+            regionStartSec: 0,
+            durationSeconds: 3,
+            compensationDelay: 0,
+            projectBeatToSeconds: (beat) => beat * 0.5,
+            resolveTempoAtBeat: () => 120,
+        });
+
+        expect(playbacks).toHaveLength(2);
+        expect(playbacks[0]).toMatchObject({ startSec: 2, bufferOffsetSec: 0, playDuration: 0.5 });
+        expect(playbacks[1]).toMatchObject({ startSec: 2.5, bufferOffsetSec: 0, playDuration: 1.5 });
+    });
 });
 
 describe('projectOfflineAudioClipPlaybacks without a loop anchor (legacy projects)', () => {
