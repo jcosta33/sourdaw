@@ -27,12 +27,12 @@ use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use vst3::Steinberg::Vst::{
-    BusDirection, BusDirections_, BusInfo, BusInfo_::BusFlags_, BusTypes_, IAudioProcessor,
-    IAudioProcessorTrait, IComponent, IComponentHandler, IComponentHandlerTrait, IComponentTrait,
-    IEditController, IEditControllerTrait, IParamValueQueueTrait, IParameterChanges,
-    IParameterChangesTrait, IoMode, MediaType, MediaTypes_, ParamID, ParamValue, ParameterInfo,
-    ParameterInfo_::ParameterFlags_, ProcessData, ProcessSetup, RestartFlags_, RoutingInfo,
-    SpeakerArr, SpeakerArrangement, String128, SymbolicSampleSizes_, TChar,
+    AudioBusBuffers, BusDirection, BusDirections_, BusInfo, BusInfo_::BusFlags_, BusTypes_,
+    IAudioProcessor, IAudioProcessorTrait, IComponent, IComponentHandler, IComponentHandlerTrait,
+    IComponentTrait, IEditController, IEditControllerTrait, IParamValueQueueTrait,
+    IParameterChanges, IParameterChangesTrait, IoMode, MediaType, MediaTypes_, ParamID, ParamValue,
+    ParameterInfo, ParameterInfo_::ParameterFlags_, ProcessData, ProcessSetup, RestartFlags_,
+    RoutingInfo, SpeakerArr, SpeakerArrangement, String128, SymbolicSampleSizes_, TChar,
 };
 use vst3::Steinberg::{
     int32, kInvalidArgument, kNotImplemented, kResultFalse, kResultOk, tresult, uint32, FIDString,
@@ -150,12 +150,17 @@ fn current_thread_marker() -> usize {
     THREAD_MARKER.with(|marker| ptr::from_ref(marker).addr())
 }
 
+const DETECTOR_PROGRAMME_ROW: usize = 1;
+const KEY_A_ROW: usize = 2;
+const KEY_B_ROW: usize = 3;
+
 struct DetectorProbe {
     ui_thread: usize,
     active_buses: AtomicUsize,
     component_active: AtomicBool,
     setup_complete: AtomicBool,
     ambiguous: AtomicBool,
+    widened_output: AtomicBool,
     refuse: AtomicBool,
 }
 
@@ -192,6 +197,7 @@ impl Probe {
                 component_active: AtomicBool::new(false),
                 setup_complete: AtomicBool::new(false),
                 ambiguous: AtomicBool::new(false),
+                widened_output: AtomicBool::new(false),
                 refuse: AtomicBool::new(false),
             }),
             inputs,
@@ -223,10 +229,38 @@ impl Probe {
     }
 
     fn audio_bus_count(&self, direction: BusDirection) -> int32 {
-        if self.detector.is_some() && direction == BusDirections_::kInput as BusDirection {
-            3
+        if self.detector.is_none() {
+            return 1;
+        }
+        if direction == BusDirections_::kInput as BusDirection {
+            4
         } else {
-            1
+            3
+        }
+    }
+
+    fn bus_arrangement(
+        &self,
+        direction: BusDirection,
+        row: usize,
+        widened_output: bool,
+    ) -> SpeakerArrangement {
+        if self.detector.is_none() || row == DETECTOR_PROGRAMME_ROW {
+            return arrangement_of(self.channels(direction));
+        }
+        if direction == BusDirections_::kInput as BusDirection {
+            return if row == 0 {
+                SpeakerArr::k51
+            } else {
+                SpeakerArr::kMono
+            };
+        }
+        if row == 0 {
+            SpeakerArr::kMono
+        } else if widened_output {
+            SpeakerArr::k51
+        } else {
+            SpeakerArr::kStereo
         }
     }
 
@@ -413,22 +447,33 @@ impl IComponentTrait for Probe {
         let bus = unsafe { &mut *bus };
         bus.mediaType = media;
         bus.direction = direction;
-        if index != 0 {
-            let Some(detector) = &self.detector else {
-                return kInvalidArgument;
+        let widened_output = self
+            .detector
+            .as_ref()
+            .is_some_and(|detector| detector.ambiguous.load(Ordering::Relaxed));
+        bus.channelCount = self
+            .bus_arrangement(direction, index as usize, widened_output)
+            .count_ones() as int32;
+        if let Some(detector) = &self.detector {
+            let name = match (
+                direction == BusDirections_::kInput as BusDirection,
+                index as usize,
+            ) {
+                (_, DETECTOR_PROGRAMME_ROW) => "Main",
+                (true, KEY_A_ROW) => "Key A",
+                (true, KEY_B_ROW) if !detector.ambiguous.load(Ordering::Relaxed) => "Key B",
+                (true, KEY_B_ROW) => "Key A",
+                (true, _) => "Inactive Surround Input",
+                (false, 0) => "Inactive Mono Output",
+                (false, _) => "Inactive Widening Output",
             };
-            bus.channelCount = 1;
-            let name = if index == 1 || detector.ambiguous.load(Ordering::Relaxed) {
-                "Key A"
-            } else {
-                "Key B"
-            };
-            write_tchar(&mut bus.name, name);
-            bus.busType = BusTypes_::kAux as int32;
-            bus.flags = 0;
-            return kResultOk;
+            if index as usize != DETECTOR_PROGRAMME_ROW {
+                write_tchar(&mut bus.name, name);
+                bus.busType = BusTypes_::kAux as int32;
+                bus.flags = 0;
+                return kResultOk;
+            }
         }
-        bus.channelCount = self.channels(direction) as int32;
         write_tchar(&mut bus.name, "Main");
         bus.busType = BusTypes_::kMain as int32;
         bus.flags = BusFlags_::kDefaultActive as uint32;
@@ -456,11 +501,18 @@ impl IComponentTrait for Probe {
         if self.detector_on_wrong_thread() || detector.component_active.load(Ordering::Relaxed) {
             return kResultFalse;
         }
-        if !is_audio(media) || direction != BusDirections_::kInput as BusDirection || index == 0 {
+        if !is_audio(media) || index as usize == DETECTOR_PROGRAMME_ROW {
             return kResultOk;
         }
-        if !(1..=2).contains(&index) {
-            return kInvalidArgument;
+        let row = index as usize;
+        if direction != BusDirections_::kInput as BusDirection
+            || !matches!(row, KEY_A_ROW | KEY_B_ROW)
+        {
+            return if state == 0 {
+                kResultOk
+            } else {
+                kInvalidArgument
+            };
         }
         if state == 0 {
             detector
@@ -468,7 +520,7 @@ impl IComponentTrait for Probe {
                 .fetch_and(!(1 << index), Ordering::Relaxed);
             return kResultOk;
         }
-        self.record(if index == 1 {
+        self.record(if row == KEY_A_ROW {
             LOG_DETECTOR_A_ACTIVATE
         } else {
             LOG_DETECTOR_B_ACTIVATE
@@ -489,6 +541,12 @@ impl IComponentTrait for Probe {
             return kResultFalse;
         }
         if let Some(detector) = &self.detector {
+            if state != 0 {
+                detector.widened_output.store(
+                    detector.ambiguous.load(Ordering::Relaxed),
+                    Ordering::Relaxed,
+                );
+            }
             detector
                 .component_active
                 .store(state != 0, Ordering::Relaxed);
@@ -531,30 +589,32 @@ impl IAudioProcessorTrait for Probe {
         num_outs: int32,
     ) -> tresult {
         self.record(LOG_BUS_ARRANGEMENTS);
-        if num_ins != self.audio_bus_count(BusDirections_::kInput as BusDirection)
-            || num_outs != 1
+        let input_direction = BusDirections_::kInput as BusDirection;
+        let output_direction = BusDirections_::kOutput as BusDirection;
+        if num_ins != self.audio_bus_count(input_direction)
+            || num_outs != self.audio_bus_count(output_direction)
             || inputs.is_null()
             || outputs.is_null()
             || self.detector_on_wrong_thread()
         {
             return kResultFalse;
         }
-        if self.detector.is_some() {
-            // SAFETY: three input rows were validated above for the detector.
-            if unsafe { std::slice::from_raw_parts(inputs, 3) }[1..] != [SpeakerArr::kMono; 2] {
+        let widened_output = self
+            .detector
+            .as_ref()
+            .is_some_and(|detector| detector.ambiguous.load(Ordering::Relaxed));
+        // SAFETY: the non-null pointers cover the counts validated above.
+        let inputs = unsafe { std::slice::from_raw_parts(inputs, num_ins as usize) };
+        // SAFETY: likewise for outputs.
+        let outputs = unsafe { std::slice::from_raw_parts(outputs, num_outs as usize) };
+        for (direction, buses) in [(input_direction, inputs), (output_direction, outputs)] {
+            if buses.iter().copied().enumerate().any(|(row, arrangement)| {
+                arrangement != self.bus_arrangement(direction, row, widened_output)
+            }) {
                 return kResultFalse;
             }
         }
-        // SAFETY: the input array holds at least one arrangement.
-        let input = unsafe { *inputs };
-        // SAFETY: the output array holds the one arrangement its count declares.
-        let output = unsafe { *outputs };
-        if input == arrangement_of(self.inputs) && output == arrangement_of(self.output_channels())
-        {
-            kResultOk
-        } else {
-            kResultFalse
-        }
+        kResultOk
     }
 
     unsafe fn getBusArrangement(
@@ -573,14 +633,12 @@ impl IAudioProcessorTrait for Probe {
         if self.detector.is_some() {
             self.record(LOG_DETECTOR_ARRANGEMENT_READ);
         }
+        let widened_output = self
+            .detector
+            .as_ref()
+            .is_some_and(|detector| detector.ambiguous.load(Ordering::Relaxed));
         // SAFETY: `arrangement` is a valid out parameter.
-        unsafe {
-            *arrangement = if index == 0 {
-                arrangement_of(self.channels(direction))
-            } else {
-                SpeakerArr::kMono
-            };
-        }
+        unsafe { *arrangement = self.bus_arrangement(direction, index as usize, widened_output) };
         kResultOk
     }
 
@@ -635,12 +693,26 @@ impl IAudioProcessorTrait for Probe {
             // SAFETY: the current call's live input list.
             unsafe { self.adopt_level(changes) };
         }
-        if data.numOutputs < 1 || data.outputs.is_null() || data.numSamples <= 0 {
+        if data.numSamples <= 0 {
             return kResultOk;
         }
+        let programme_row = if let Some(detector) = &self.detector {
+            // SAFETY: the process call supplies the declared bus arrays.
+            if !unsafe { self.detector_bus_tables_valid(data, detector) } {
+                return kResultFalse;
+            }
+            DETECTOR_PROGRAMME_ROW
+        } else {
+            if data.numOutputs < 1 || data.outputs.is_null() {
+                return kResultOk;
+            }
+            0
+        };
         let level = f64::from_bits(self.level.load(Ordering::Relaxed)) as f32;
-        // SAFETY: the output bus array holds `numOutputs` entries.
-        let output = unsafe { &*data.outputs };
+        // SAFETY: the output bus array has the validated programme row.
+        let output = unsafe { data.outputs.add(programme_row) };
+        // SAFETY: the programme descriptor is live for this call.
+        let output = unsafe { &*output };
         // SAFETY: reading the union's 32-bit arm, the only size this class accepts.
         let out_table = unsafe { output.__field0.channelBuffers32 };
         if out_table.is_null() {
@@ -649,8 +721,10 @@ impl IAudioProcessorTrait for Probe {
         let (in_table, in_width) = if data.numInputs < 1 || data.inputs.is_null() {
             (ptr::null_mut(), 0)
         } else {
-            // SAFETY: the input bus array holds `numInputs` entries.
-            let input = unsafe { &*data.inputs };
+            // SAFETY: the input bus array has the validated programme row.
+            let input = unsafe { data.inputs.add(programme_row) };
+            // SAFETY: the programme descriptor is live for this call.
+            let input = unsafe { &*input };
             // SAFETY: as above, for the input bus.
             let table = unsafe { input.__field0.channelBuffers32 };
             (table, input.numChannels.max(0) as usize)
@@ -684,17 +758,22 @@ impl IAudioProcessorTrait for Probe {
                 *out = sample * level;
             }
             if let Some(detector) = &self.detector {
-                let row = channel + 1;
-                // SAFETY: the current call's ProcessData and arrays remain live.
-                match unsafe { detector_samples(data, row, detector) } {
-                    Ok(Some(samples)) => {
-                        let tag = if row == 1 { 2.0 } else { 4.0 };
-                        for (out, sample) in target.iter_mut().zip(samples) {
-                            *out += sample * tag;
-                        }
+                let row = KEY_A_ROW + channel;
+                if detector.active_buses.load(Ordering::Relaxed) & (1 << row) != 0 {
+                    // SAFETY: the validated input array includes this detector row.
+                    let bus = unsafe { data.inputs.add(row) };
+                    // SAFETY: the detector descriptor is live for this call.
+                    let bus = unsafe { &*bus };
+                    // SAFETY: this fixture accepts only 32-bit samples.
+                    let table = unsafe { bus.__field0.channelBuffers32 };
+                    // SAFETY: the mono table was validated before sample access.
+                    let source = unsafe { *table };
+                    // SAFETY: the active scratch covers the current block.
+                    let samples = unsafe { std::slice::from_raw_parts(source, frames) };
+                    let tag = if row == KEY_A_ROW { 2.0 } else { 4.0 };
+                    for (out, sample) in target.iter_mut().zip(samples) {
+                        *out += sample * tag;
                     }
-                    Ok(None) => {}
-                    Err(error) => return error,
                 }
             }
         }
@@ -706,45 +785,68 @@ impl IAudioProcessorTrait for Probe {
     }
 }
 
-/// Read even a silent bus when it is active, to check that the host supplies
-/// usable zero samples. An inactive bus may supply no channel pointers.
-///
-/// # Safety
-/// The input arrays and their declared sample storage belong to the current
-/// live process call.
-unsafe fn detector_samples<'a>(
-    data: &'a ProcessData,
-    row: usize,
-    detector: &DetectorProbe,
-) -> Result<Option<&'a [f32]>, tresult> {
-    if data.numInputs != 3 || data.inputs.is_null() {
-        return Err(kResultFalse);
+impl Probe {
+    /// Check the ABI shape before reading any samples. A missing table is a
+    /// process refusal even on an inactive row, where the slots must be null.
+    ///
+    /// # Safety
+    /// Non-null bus arrays and channel tables must cover the widths declared
+    /// by the current process call.
+    unsafe fn detector_bus_tables_valid(
+        &self,
+        data: &ProcessData,
+        detector: &DetectorProbe,
+    ) -> bool {
+        let active_keys = detector.active_buses.load(Ordering::Relaxed);
+        let widened_output = detector.widened_output.load(Ordering::Relaxed);
+        for (direction, rows, count, active) in [
+            (
+                BusDirections_::kInput as BusDirection,
+                data.inputs,
+                data.numInputs,
+                active_keys,
+            ),
+            (
+                BusDirections_::kOutput as BusDirection,
+                data.outputs,
+                data.numOutputs,
+                0,
+            ),
+        ] {
+            if count != self.audio_bus_count(direction) || rows.is_null() {
+                return false;
+            }
+            // SAFETY: the non-null bus array covers the validated row count.
+            let rows: &[AudioBusBuffers] =
+                unsafe { std::slice::from_raw_parts(rows, count as usize) };
+            for (row, bus) in rows.iter().enumerate() {
+                let width = self
+                    .bus_arrangement(direction, row, widened_output)
+                    .count_ones();
+                if bus.numChannels != width as int32 {
+                    return false;
+                }
+                // SAFETY: this fixture accepts only 32-bit samples.
+                let table = unsafe { bus.__field0.channelBuffers32 };
+                if table.is_null() {
+                    return false;
+                }
+                // SAFETY: the table is non-null and the declared width matches the arrangement.
+                let slots = unsafe { std::slice::from_raw_parts(table, width as usize) };
+                let active = row == DETECTOR_PROGRAMME_ROW || active & (1 << row) != 0;
+                if active {
+                    if slots.iter().any(|slot| slot.is_null()) {
+                        return false;
+                    }
+                } else if bus.silenceFlags != (1 << width) - 1
+                    || slots.iter().any(|slot| !slot.is_null())
+                {
+                    return false;
+                }
+            }
+        }
+        true
     }
-    // SAFETY: the non-null input pointer covers the three rows declared above.
-    let inputs = unsafe { std::slice::from_raw_parts(data.inputs, 3) };
-    let bus = inputs.get(row).ok_or(kResultFalse)?;
-    if bus.numChannels != 1 {
-        return Err(kResultFalse);
-    }
-    // SAFETY: this class only accepts 32-bit samples.
-    let channels = unsafe { bus.__field0.channelBuffers32 };
-    let active = detector.active_buses.load(Ordering::Relaxed) & (1 << row) != 0;
-    if channels.is_null() {
-        return if active || bus.silenceFlags != 1 {
-            Err(kResultFalse)
-        } else {
-            Ok(None)
-        };
-    }
-    // SAFETY: the mono bus channel table is not null.
-    let samples = unsafe { *channels };
-    if samples.is_null() {
-        return if active { Err(kResultFalse) } else { Ok(None) };
-    }
-    // SAFETY: a non-null channel pointer covers the current block.
-    Ok(Some(unsafe {
-        std::slice::from_raw_parts(samples, data.numSamples as usize)
-    }))
 }
 
 impl IEditControllerTrait for Probe {

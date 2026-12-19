@@ -884,6 +884,38 @@ fn a_write_whose_flush_the_processor_refuses_lands_on_the_next_block() {
 }
 
 #[test]
+fn inactive_bus_tables_match_the_declared_rows_across_io_restart() {
+    use sourdaw_harness_fx::VST3_DETECTOR_CLASS_ID;
+
+    let _hint = refusal_hint_guard();
+    let plugin = InstalledPlugin::create("vst3-inactive-bus-tables");
+    let mut wrapper = plugin.vst3_class(&VST3_DETECTOR_CLASS_ID, ProcessMode::Realtime);
+    let (left, right) = distinct_pair();
+    let half = |samples: &[f32]| {
+        samples
+            .iter()
+            .map(|sample| sample * 0.5)
+            .collect::<Vec<_>>()
+    };
+    let expected = (half(&left), half(&right));
+
+    wrapper.set_parameter(LEVEL_PARAM_ID, 0.5);
+    assert_eq!(
+        process(&mut wrapper, &left, &right),
+        expected,
+        "the processor rejects the initial block unless every inactive row has its full table"
+    );
+
+    wrapper.set_parameter(WIDEN_OUTPUT_PARAM_ID, 1.0);
+    assert!(wrapper.apply_component_restart().unwrap());
+    assert_eq!(
+        process(&mut wrapper, &left, &right),
+        expected,
+        "the widening inactive output requires all six slots after restart"
+    );
+}
+
+#[test]
 fn a_latency_reactivation_silences_the_old_detector_token_until_fresh_selection() {
     use daw_plugin_host::traits::{AudioPortIdentity, Vst3LiveAudioPortId};
     use daw_plugin_host::{HostedDetectorBinding, HostedRuntime};
@@ -892,6 +924,12 @@ fn a_latency_reactivation_silences_the_old_detector_token_until_fresh_selection(
     let plugin = InstalledPlugin::create("vst3-detector-latency-restart");
     let mut runtime =
         HostedRuntime::from(plugin.vst3_class(&VST3_DETECTOR_CLASS_ID, ProcessMode::Realtime));
+    let wrapper = match &mut runtime {
+        HostedRuntime::Vst3(wrapper) => Some(wrapper),
+        HostedRuntime::Clap(_) => None,
+    }
+    .expect("the runtime was constructed from a VST3 wrapper");
+    wrapper.set_parameter(LEVEL_PARAM_ID, 0.5);
     let key_b = |runtime: &HostedRuntime| {
         runtime
             .audio_ports()
@@ -928,9 +966,10 @@ fn a_latency_reactivation_silences_the_old_detector_token_until_fresh_selection(
         .unwrap()
         .unwrap()
         .identity();
-    let mut wet = programme;
-    wet[1][3] = 0.0;
-    wet[1][5] = -0.75;
+    let scaled = [[0.0625; 8], [-0.125; 8]];
+    let mut wet = scaled;
+    wet[1][3] = 0.125;
+    wet[1][5] = -0.625;
     assert_eq!(render(&mut runtime, active), wet);
 
     let wrapper = match &mut runtime {
@@ -939,7 +978,7 @@ fn a_latency_reactivation_silences_the_old_detector_token_until_fresh_selection(
     }
     .expect("the runtime was constructed from a VST3 wrapper");
     assert_eq!(wrapper.reactivate_for_latency().unwrap(), 0);
-    assert_eq!(render(&mut runtime, active), programme);
+    assert_eq!(render(&mut runtime, active), scaled);
     assert!(runtime
         .prepare_vst3_detector_input(active)
         .unwrap()
@@ -951,7 +990,11 @@ fn a_latency_reactivation_silences_the_old_detector_token_until_fresh_selection(
         .unwrap()
         .unwrap()
         .identity();
-    assert_eq!(render(&mut runtime, active), programme);
+    assert_eq!(
+        render(&mut runtime, active),
+        scaled,
+        "the selected detector still requires real zero-filled scratch when its token is stale"
+    );
     assert_eq!(render(&mut runtime, fresh), wet);
 }
 
