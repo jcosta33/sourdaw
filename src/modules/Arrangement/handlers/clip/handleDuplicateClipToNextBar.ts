@@ -10,6 +10,7 @@ import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { prepareCreatedClipRedoGuard } from './prepareCreatedClipRedoGuard';
 import { stampCreatedClipStateGuard } from './stampCreatedClipStateGuard';
+import { admitWriteTargets, findWriteProtectionRefusal } from './writeProtection';
 
 type DuplicateClipToNextBarAction = { payload: { clipId: string; targetClipId?: string } };
 
@@ -65,7 +66,18 @@ function isDuplicateClipToNextBarNoop(action: DuplicateClipToNextBarAction): boo
     return resolveEligibleClipWriteTarget({ clipId: targetClipId }).status !== 'missing';
 }
 
+function findDestinationProtectionRefusal(action: DuplicateClipToNextBarAction): string | null {
+    const sourceTarget = resolveEligibleClipWriteTarget({ clipId: action.payload.clipId });
+    return sourceTarget.status === 'eligible' ? findWriteProtectionRefusal({ trackIds: [sourceTarget.trackId] }) : null;
+}
+
 export const handleDuplicateClipToNextBar = createHandler<'duplicateClipToNextBar'>({
+    admitForwardDispatch: admitWriteTargets((action: DuplicateClipToNextBarAction) => {
+        const sourceTarget = resolveEligibleClipWriteTarget({ clipId: action.payload.clipId });
+        return sourceTarget.status === 'eligible' ? { trackIds: [sourceTarget.trackId] } : {};
+    }),
+    validate: (action) => findDestinationProtectionRefusal(action) === null,
+    validationRefusalReason: findDestinationProtectionRefusal,
     materializeCommandArguments: (action) => {
         ensureTargetClipId(action);
     },
