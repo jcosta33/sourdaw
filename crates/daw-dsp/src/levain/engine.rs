@@ -1171,12 +1171,10 @@ impl LevainEngine {
         self.legato.all_notes_off();
         self.auto_divisi.clear();
         self.release_tracker.clear_all();
-        // Drop any note-offs queued behind a still-held sustain pedal.
-        // Their voices are being released above anyway, so firing the
-        // callbacks later would be no-ops at best; at worst, stale
-        // entries would pile up at MAX_DEFERRED and drop real deferred
-        // note-offs on the next pedal-up.
+        // Drop old pedal callbacks before a new note can reuse its pitch.
         self.pedal_deferred.clear();
+        self.pending_staggered_count = 0;
+        self.render_quantum.pending_pedal_releases = false;
     }
 
     /// Apply MPE per-note expression to the voices held on `channel` at
@@ -4057,6 +4055,37 @@ mod tests {
         assert_eq!(
             engine.voice_pool.voices[3].note, 67,
             "voice 3 was stolen and must now hold note 67"
+        );
+    }
+
+    #[test]
+    fn stop_cancels_staggered_pedal_release_before_retrigger() {
+        let mut engine = engine_with_sawtooth_zone();
+        engine.set_param("legato_enabled", 0.0);
+        engine.handle_cc(64, 127);
+        engine.note_on(60, 100);
+        engine.note_on(62, 100);
+        engine.note_off(60);
+        engine.note_off(62);
+        engine.handle_cc(64, 0);
+        assert_eq!(engine.pending_staggered_count, 1);
+        assert_eq!(engine.pending_staggered_releases[0].0, 62);
+        let stagger_frames = engine.pending_staggered_releases[0].2 as usize;
+        assert!(stagger_frames > 0);
+
+        engine.all_notes_off();
+        engine.note_on(62, 100);
+        let fresh = engine
+            .voice_pool
+            .voices
+            .iter()
+            .position(|voice| voice.active && voice.note == 62 && !voice.amp_env.is_releasing())
+            .expect("fresh note must be held");
+        render(&mut engine, stagger_frames.div_ceil(128) + 1);
+        let voice = &engine.voice_pool.voices[fresh];
+        assert!(
+            voice.active && !voice.amp_env.is_releasing(),
+            "a release queued before Stop must not release the retriggered note"
         );
     }
 
