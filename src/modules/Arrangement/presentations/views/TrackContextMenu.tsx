@@ -32,6 +32,8 @@ const INPUT_MON_OPTIONS: { value: InputMonitoring; label: string }[] = [
     { value: 'off', label: 'Off' },
 ];
 
+type MenuItem = { label: string; action: () => void; destructive?: boolean; testId?: string };
+
 function getHideTrackItem(track: Track, close: () => void): { label: string; action: () => void } {
     return {
         label: track.hidden ? 'Show Track' : 'Hide Track',
@@ -43,6 +45,24 @@ function getHideTrackItem(track: Track, close: () => void): { label: string; act
             close();
         },
     };
+}
+
+function getDisableTrackItems(track: Track, close: () => void): MenuItem[] {
+    if (track.kind === 'master' && !track.disabled) {
+        return [];
+    }
+    return [
+        {
+            label: track.disabled ? 'Enable Track' : 'Disable Track',
+            action: () => {
+                void executeUserAppAction({
+                    type: 'disableTrack',
+                    payload: { trackId: track.id, disabled: !track.disabled },
+                });
+                close();
+            },
+        },
+    ];
 }
 
 type TrackContextMenuProps = {
@@ -187,22 +207,6 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
         freezeLabel = 'Unfreeze';
     }
 
-    const canToggleDisabled = track.kind !== 'master' || track.disabled;
-
-    type MenuItem = { label: string; action: () => void; destructive?: boolean; testId?: string };
-    const extraTrackActions: MenuItem[] = [];
-    if (canToggleDisabled) {
-        extraTrackActions.push({
-            label: track.disabled ? 'Enable Track' : 'Disable Track',
-            action: () => {
-                void executeUserAppAction({
-                    type: 'disableTrack',
-                    payload: { trackId: track.id, disabled: !track.disabled },
-                });
-                close();
-            },
-        });
-    }
     const actions: (MenuItem | { label: '---' })[] = [
         {
             label: 'Add Clip',
@@ -274,7 +278,7 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
               ]
             : []),
         getHideTrackItem(track, close),
-        ...extraTrackActions,
+        ...getDisableTrackItems(track, close),
         ...(track.kind === 'audio' || track.kind === 'midi'
             ? [
                   {
