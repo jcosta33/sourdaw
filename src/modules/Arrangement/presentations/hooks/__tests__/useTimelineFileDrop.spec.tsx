@@ -1601,6 +1601,36 @@ describe('useTimelineFileDrop', () => {
         expect(projectEpoch.currentAuthority().isCurrent()).toBe(true);
     });
 
+    it('cancels an ordinary audio import when the project changes while decoding', async () => {
+        const file = new File(['audio'], 'superseded.wav', { type: 'audio/wav' });
+        const transfer = {
+            stageLocalAsset: vi.fn(),
+            releaseStagedAsset: vi.fn(),
+            promoteStagedAsset: vi.fn(),
+        };
+        mocks.getAssetTransfer.mockReturnValue(transfer);
+        mocks.decodeAudioFile.mockImplementationOnce(async () => {
+            projectEpoch.advance();
+            return decodedAudio('audio-superseded-during-decode', 1);
+        });
+        const { result } = renderHook(() => useTimelineFileDrop({ getCanvasCoords, getBeatFromX }));
+
+        await act(async () => {
+            await result.current.handleFileDrop({
+                preventDefault: vi.fn(),
+                dataTransfer: { getData: () => '', files: [file] },
+            } as any);
+        });
+
+        expect(mocks.discardDecodedAudioFileIfCurrent).toHaveBeenCalledWith(
+            'audio-superseded-during-decode',
+            expect.objectContaining({ duration: 1 })
+        );
+        expect(transfer.stageLocalAsset).not.toHaveBeenCalled();
+        expect(mocks.executeAppActionBatch).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+    });
+
     function prepareRawLibraryDrop() {
         const file = new File(['original raw library bytes'], 'kick.wav', { type: 'audio/wav' });
         mocks.hitTestTrack.mockReturnValue('raw-track');
