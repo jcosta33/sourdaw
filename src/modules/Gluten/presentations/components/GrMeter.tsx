@@ -57,7 +57,7 @@ export const GrMeter = ({
         ctx.fill();
 
         const meterTop = 20;
-        const meterBottom = height - 4;
+        const meterBottom = height - 16;
         const meterHeight = meterBottom - meterTop;
         const barWidth = 10;
 
@@ -101,8 +101,8 @@ export const GrMeter = ({
         }
 
         // Scale markings
-        ctx.fillStyle = 'rgba(255,255,255,0.22)';
-        ctx.font = '7px monospace';
+        ctx.fillStyle = 'rgba(255,255,255,0.72)';
+        ctx.font = '9px monospace';
         ctx.textAlign = 'right';
         for (const db of [0, -3, -6, -10, -15, -20, -30]) {
             const y = meterTop + (-db / 30) * meterHeight;
@@ -122,8 +122,8 @@ export const GrMeter = ({
         ctx.fillText(grDb < -0.1 ? `${grDb.toFixed(1)}` : '0.0', width / 2, 14);
 
         // Label
-        ctx.fillStyle = 'rgba(255,255,255,0.3)';
-        ctx.font = '7px monospace';
+        ctx.fillStyle = 'rgba(255,255,255,0.72)';
+        ctx.font = '9px monospace';
         ctx.textAlign = 'center';
         ctx.fillText('GR', width / 2, height - 1);
     }, [grDb, width, height, accentColor]);

@@ -92,6 +92,47 @@ test.describe('Gluten panel — preset search filtering', () => {
         await expect(page.getByRole('button', { name: /Bus Glue/ })).toBeVisible();
     });
 
+    for (const width of [1280, 1680]) {
+        test.describe(`initial Dynamics at ${width}px`, () => {
+            test.use({ viewport: { width, height: width === 1280 ? 800 : 1020 } });
+            test('keeps controls and transfer curve in the initial workspace', async ({ page }) => {
+                const dialog = page.getByRole('dialog', { name: 'Gluten', exact: true });
+                const workspace = dialog.getByRole('region', { name: 'Gluten workspace', exact: true });
+                const dynamics = workspace.getByRole('region', { name: 'Dynamics', exact: true });
+                const controls = [
+                    workspace.getByRole('slider', { name: 'Ratio', exact: true }),
+                    dynamics.getByRole('button', { name: 'Auto rel', exact: true }),
+                    dynamics.getByRole('button', { name: 'Auto gain', exact: true }),
+                    dynamics.getByRole('slider', { name: 'Stage 2', exact: true }),
+                    workspace.getByRole('img', { name: 'Gluten compressor transfer curve' }),
+                ];
+                await expect
+                    .poll(async () => {
+                        const view = await workspace.boundingBox();
+                        if (!view) {
+                            return false;
+                        }
+                        for (const control of controls) {
+                            const box = await control.boundingBox();
+                            if (
+                                !box ||
+                                box.x < view.x ||
+                                box.y < view.y ||
+                                box.x + box.width > view.x + view.width ||
+                                box.y + box.height > view.y + view.height
+                            ) {
+                                return false;
+                            }
+                        }
+                        return true;
+                    })
+                    .toBe(true);
+                await expect.poll(() => workspace.evaluate((element) => element.scrollTop)).toBe(0);
+                await expect(dynamics.getByRole('slider', { name: 'Stage 2', exact: true })).toBeEnabled();
+            });
+        });
+    }
+
     test('aligns the wide surfaces and reaches controls through one scroller at the host floor', async ({ page }) => {
         await page.setViewportSize({ width: 1440, height: 900 });
         const dialog = page.getByRole('dialog', { name: 'Gluten', exact: true });
@@ -144,8 +185,9 @@ test.describe('Gluten panel — preset search filtering', () => {
         await presets.focus();
         await page.keyboard.press('Tab');
         await expect(workspace).toBeFocused();
+        const beforePageDown = await workspace.evaluate((element) => element.scrollTop);
         await page.keyboard.press('PageDown');
-        await expect.poll(() => workspace.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+        await expect.poll(() => workspace.evaluate((element) => element.scrollTop)).toBeGreaterThan(beforePageDown);
 
         const sidechain = sections.getByRole('button', { name: 'Sidechain' });
         await sidechain.press('Enter');
@@ -155,6 +197,33 @@ test.describe('Gluten panel — preset search filtering', () => {
         await expect(filter).toBeFocused();
         await filter.hover();
         await expect(filter).toBeInViewport({ ratio: 0.9 });
+        await expect.poll(() => panelBody.evaluate((element) => element.scrollTop)).toBe(0);
+
+        await workspace.focus();
+        await page.keyboard.press('Home');
+        await expect.poll(() => workspace.evaluate((element) => element.scrollTop)).toBe(0);
+        await sidechain.press('Enter');
+        await expect.poll(() => workspace.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+        const task = workspace.getByRole('region', { name: 'Sidechain', exact: true });
+        await expect
+            .poll(async () => {
+                const view = await workspace.boundingBox();
+                const bounds = await task.boundingBox();
+                return view !== null && bounds !== null && bounds.y >= view.y - 1 && bounds.y < view.y + 48;
+            })
+            .toBe(true);
+        await expect.poll(() => panelBody.evaluate((element) => element.scrollTop)).toBe(0);
+
+        await sections.getByRole('button', { name: 'Dynamics' }).press('Enter');
+        const autoGain = workspace.getByRole('button', { name: 'Auto gain', exact: true });
+        await autoGain.focus();
+        await expect(autoGain).toBeFocused();
+        await expect(autoGain).not.toHaveAttribute('aria-disabled', 'true');
+        const pressed = await autoGain.getAttribute('aria-pressed');
+        await autoGain.press('Space');
+        await expect(autoGain).toHaveAttribute('aria-pressed', pressed === 'true' ? 'false' : 'true');
+        await expect(autoGain).toBeFocused();
+        await expect(autoGain).toBeInViewport({ ratio: 0.9 });
         await expect.poll(() => panelBody.evaluate((element) => element.scrollTop)).toBe(0);
     });
 });

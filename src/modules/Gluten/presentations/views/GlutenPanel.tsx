@@ -191,6 +191,21 @@ const STYLES: GlutenStyle[] = ['glue', 'punch', 'smooth', 'pump'];
 const SECTIONS = ['Dynamics', 'Detector', 'Sidechain', 'Routing', 'Advanced', 'Presets'] as const;
 type GlutenSection = (typeof SECTIONS)[number];
 
+function revealSection(workspace: HTMLElement | null, task: HTMLElement | null, section: GlutenSection): void {
+    if (!workspace || !task) {
+        return;
+    }
+    if (section === 'Dynamics') {
+        workspace.scrollTop = 0;
+        return;
+    }
+    const viewport = workspace.getBoundingClientRect();
+    const sectionTop = task.getBoundingClientRect().top;
+    if (sectionTop < viewport.top || sectionTop > viewport.bottom - 48) {
+        workspace.scrollTop += sectionTop - viewport.top;
+    }
+}
+
 const CATEGORIES = ['all', ...new Set(GLUTEN_PRESETS.map((preset) => preset.category))];
 
 function formatValue(value: number, unit?: string): string {
@@ -617,31 +632,22 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
         );
     }
 
+    useEffect(() => {
+        revealSection(workspaceRef.current, sectionRef.current, section);
+    }, [section]);
+
     function selectSection(next: GlutenSection): void {
+        if (next === section) {
+            revealSection(workspaceRef.current, sectionRef.current, section);
+        }
         setSection(next);
-        const workspace = workspaceRef.current;
-        const task = sectionRef.current;
-        if (!workspace || !task) {
-            return;
-        }
-
-        if (next === 'Dynamics') {
-            workspace.scrollTop = 0;
-            return;
-        }
-
-        const viewport = workspace.getBoundingClientRect();
-        const sectionTop = task.getBoundingClientRect().top;
-        if (sectionTop < viewport.top || sectionTop > viewport.bottom - 48) {
-            workspace.scrollTop += sectionTop - viewport.top;
-        }
     }
 
     let sectionContent: ReactElement;
     switch (section) {
         case 'Dynamics':
             sectionContent = (
-                <Grid gap={3} className="@[43rem]:grid-cols-2">
+                <Grid gap={3} className="@[70rem]:grid-cols-2">
                     <ControlCard title="Range and timing" detail={dynamicsNotice}>
                         <Grid gap={3} className="grid-cols-2">
                             <Knob
@@ -1458,6 +1464,11 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                 gate={gateFor(GLUTEN_PARAM_IDS.mix, 'Mix')}
                             />
                         </Grid>
+                        {section === 'Dynamics' ? (
+                            <section id={sectionId} ref={sectionRef} aria-label="Dynamics">
+                                {sectionContent}
+                            </section>
+                        ) : null}
                     </ControlCard>
                     <ControlCard title="Signal">
                         <Grid gap={3} className="grid-cols-2 @[30rem]:grid-cols-4">
@@ -1497,7 +1508,6 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                     ratio={effectiveRatio}
                                     knee={patch.knee}
                                     makeup={patch.makeup}
-                                    grDb={grDb}
                                     inputDb={inputDb}
                                     width={420}
                                     height={150}
@@ -1553,9 +1563,11 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                         </DawPluginInsetCard>
                     </ControlCard>
                 </Grid>
-                <section id={sectionId} ref={sectionRef} aria-label={section} className="shrink-0">
-                    {sectionContent}
-                </section>
+                {section !== 'Dynamics' ? (
+                    <section id={sectionId} ref={sectionRef} aria-label={section} className="shrink-0">
+                        {sectionContent}
+                    </section>
+                ) : null}
             </Stack>
         </div>
     );

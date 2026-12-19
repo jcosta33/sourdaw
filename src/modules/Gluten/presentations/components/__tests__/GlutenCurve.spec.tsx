@@ -10,14 +10,14 @@ vi.mock('#/utils/UI/resolveToken', () => ({
 describe('GlutenCurve', () => {
     it('should render a canvas', () => {
         const { container } = render(
-            <GlutenCurve threshold={-18} ratio={3} knee={2} makeup={0} grDb={0} inputDb={-12} width={120} height={80} />
+            <GlutenCurve threshold={-18} ratio={3} knee={2} makeup={0} inputDb={-12} width={120} height={80} />
         );
         expect(container.querySelector('canvas')).toBeTruthy();
     });
 
     it('should not apply a grab cursor on pointer up when non-interactive', () => {
         const { container } = render(
-            <GlutenCurve threshold={-18} ratio={3} knee={2} makeup={0} grDb={0} inputDb={-12} width={120} height={80} />
+            <GlutenCurve threshold={-18} ratio={3} knee={2} makeup={0} inputDb={-12} width={120} height={80} />
         );
         const canvas = container.querySelector('canvas');
         expect(canvas).toBeTruthy();
@@ -33,7 +33,7 @@ describe('GlutenCurve', () => {
                 ratio={3}
                 knee={2}
                 makeup={0}
-                grDb={0}
+
                 inputDb={-12}
                 width={120}
                 height={80}
@@ -48,7 +48,7 @@ describe('GlutenCurve', () => {
 
     it('should allocate backing store for width and height', async () => {
         const { container } = render(
-            <GlutenCurve threshold={-18} ratio={3} knee={2} makeup={0} grDb={0} inputDb={-12} width={120} height={80} />
+            <GlutenCurve threshold={-18} ratio={3} knee={2} makeup={0} inputDb={-12} width={120} height={80} />
         );
         const canvas = container.querySelector('canvas');
         await vi.waitFor(() => {
@@ -60,18 +60,14 @@ describe('GlutenCurve', () => {
 
 describe('GlutenCurve — canvas attributes', () => {
     it('renders with role=img and aria-label', () => {
-        const { container } = render(
-            <GlutenCurve threshold={-18} ratio={3} knee={2} makeup={0} grDb={0} inputDb={-12} />
-        );
+        const { container } = render(<GlutenCurve threshold={-18} ratio={3} knee={2} makeup={0} inputDb={-12} />);
         const canvas = container.querySelector('canvas');
         expect(canvas?.getAttribute('role')).toBe('img');
         expect(canvas?.getAttribute('aria-label')).toBe('Gluten compressor transfer curve');
     });
 
     it('uses default width=340 and height=180 when not provided', () => {
-        const { container } = render(
-            <GlutenCurve threshold={-18} ratio={3} knee={2} makeup={0} grDb={0} inputDb={-12} />
-        );
+        const { container } = render(<GlutenCurve threshold={-18} ratio={3} knee={2} makeup={0} inputDb={-12} />);
         const canvas = container.querySelector('canvas');
         expect(canvas?.width).toBe(340);
         expect(canvas?.height).toBe(180);
@@ -84,7 +80,7 @@ describe('GlutenCurve — canvas attributes', () => {
                 ratio={3}
                 knee={2}
                 makeup={0}
-                grDb={0}
+
                 inputDb={-12}
                 onThresholdChange={() => {}}
             />
@@ -94,9 +90,7 @@ describe('GlutenCurve — canvas attributes', () => {
     });
 
     it('shows no cursor when non-interactive', () => {
-        const { container } = render(
-            <GlutenCurve threshold={-18} ratio={3} knee={2} makeup={0} grDb={0} inputDb={-12} />
-        );
+        const { container } = render(<GlutenCurve threshold={-18} ratio={3} knee={2} makeup={0} inputDb={-12} />);
         const canvas = container.querySelector('canvas');
         expect(canvas?.style.cursor).toBe('');
     });
@@ -111,7 +105,7 @@ describe('GlutenCurve — threshold drag interaction', () => {
                 ratio={3}
                 knee={2}
                 makeup={0}
-                grDb={0}
+
                 inputDb={-12}
                 width={340}
                 height={180}
@@ -151,7 +145,7 @@ describe('GlutenCurve — threshold drag interaction', () => {
                 ratio={3}
                 knee={2}
                 makeup={0}
-                grDb={0}
+
                 inputDb={-12}
                 width={340}
                 height={180}
@@ -198,7 +192,7 @@ describe('GlutenCurve — threshold drag interaction', () => {
                 ratio={3}
                 knee={2}
                 makeup={0}
-                grDb={0}
+
                 inputDb={-12}
                 onThresholdChange={onThresholdChange}
             />
@@ -218,7 +212,7 @@ describe('GlutenCurve — threshold drag interaction', () => {
                 ratio={3}
                 knee={2}
                 makeup={0}
-                grDb={0}
+
                 inputDb={-12}
                 onThresholdChange={() => {}}
             />
@@ -240,7 +234,7 @@ it.each([
             ratio={4}
             knee={knee}
             makeup={6}
-            grDb={0}
+
             inputDb={-12}
             width={340}
             height={180}
