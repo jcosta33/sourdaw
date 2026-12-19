@@ -1432,11 +1432,9 @@ describe('applyImportedProjectData round-trip hydration', () => {
             expect(arrangementStore.value?.activeArrangementId).toBe(
                 route === 'top-level' ? defaultArrangementId : 'first'
             );
-            const importedTakeLanes =
-                route === 'top-level'
-                    ? takeLaneStore.value
-                    : arrangementStore.value?.arrangements.find((item) => item.id === 'saved')?.takeLanes;
-            expect(importedTakeLanes).toEqual(takeLanes);
+            const currentTakeLanes = takeLaneStore.value;
+            const savedTakeLanes = arrangementStore.value?.arrangements.find((item) => item.id === 'saved')?.takeLanes;
+            expect(route === 'top-level' ? currentTakeLanes : savedTakeLanes).toEqual(takeLanes);
         }
     );
 
