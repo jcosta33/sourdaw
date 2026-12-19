@@ -3016,6 +3016,64 @@ describe('a pure percent list states one figure per track', () => {
             expect(result.rejections).toEqual(gainRejectionsOf(2));
         });
 
+        describe('a list that is no pure percent list takes main reading', () => {
+            const VALUE_MISMATCH = 'Provider value gain does not match the user request';
+            const valueMismatch = (index: number) => gainRejection(index, VALUE_MISMATCH);
+
+            describe.each([
+                {
+                    label: 'a figure handed to its track by "to"',
+                    prompt: 'set the volume to 75% to Vocals and 60% on Drums',
+                    gains: [0.75, 0.6],
+                },
+                {
+                    label: 'a head that moves the level by a figure',
+                    prompt: 'set the volume by 10% on Vocals, 60% on Drums',
+                    gains: [0.1, 0.6],
+                },
+                {
+                    label: 'a trailing condition after the last member',
+                    prompt: 'set the volume to 75% on Vocals, 60% on Drums when it plays',
+                    gains: [0.75, 0.6],
+                },
+            ])('$label in "$prompt"', ({ prompt, gains }) => {
+                it('refuses both calls on the direct route', () => {
+                    const result = bridge(
+                        [gainCall(vocals.id, { gain: gains[0] ?? 0 }), gainCall(drums.id, { gain: gains[1] ?? 0 })],
+                        prompt
+                    );
+
+                    expect(result.actions).toEqual([]);
+                    expect(result.rejections).toEqual(gainRejectionsOf(2));
+                });
+
+                it('grounds the first compiled call and refuses the second as main does', () => {
+                    const result = bridgeCompiledGainList(prompt, [vocals, drums], projectContext, (track) => ({
+                        gain: (track.id === vocals.id ? gains[0] : gains[1]) ?? 0,
+                    }));
+
+                    expect(result.actions).toEqual([gainAction(vocals.id, { gain: gains[0] ?? 0 })]);
+                    expect(result.rejections).toEqual([valueMismatch(1)]);
+                });
+            });
+
+            const repeatedPrompt = 'set the volume to 75% on Vocals, 60% on Vocals';
+
+            it('refuses the Vocals call that carries the second figure when a track is named twice', () => {
+                const result = bridge([gainCall(vocals.id, { gain: 0.6 })], repeatedPrompt);
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([valueMismatch(0)]);
+            });
+
+            it('refuses the compiled Vocals call that carries the second figure when a track is named twice', () => {
+                const result = bridgeCompiledGainList(repeatedPrompt, [vocals], projectContext, () => ({ gain: 0.6 }));
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([valueMismatch(0)]);
+            });
+        });
+
         it('keeps the grounded pair as the reference for the actions above', () => {
             const result = bridge([vocalsCall, drumsCall], twoMemberPrompt);
 
