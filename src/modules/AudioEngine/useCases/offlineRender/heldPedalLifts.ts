@@ -43,10 +43,9 @@ function isPedalDown(controller: number, value: number): boolean {
  * it down; moves at or after `endSeconds` are not read there. `laterMoves` are
  * the moves of that range the region gate dropped: only a pedal with a release
  * among them (same controller and channel; a clip's closing-line lift counts)
- * is listed. A
- * pedal already up, or never touched, owes nothing, and neither does any other
- * controller. When moves share a time the later one in `moves` holds, as the
- * carriers post them.
+ * is listed. A pedal already up, or never touched, owes nothing, and neither
+ * does any other controller. When moves share a time the later one in `moves`
+ * holds, as the carriers post them.
  */
 export function listHeldPedalLifts(
     moves: readonly PedalMove[],

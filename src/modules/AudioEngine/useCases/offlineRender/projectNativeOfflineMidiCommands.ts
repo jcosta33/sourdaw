@@ -65,8 +65,8 @@ export function projectNativeOfflineMidiCommands(input: {
         span: { startSeconds: regionEndSeconds, endSeconds: Number.POSITIVE_INFINITY },
     });
     return programme.targets.map(({ target, events }): AudioGraphScheduleMidiCommand => {
-        // A note held across the region end is released there; a pedal still down there, and lifted
-        // later released by the arrangement, is lifted there.
+        // A note held across the region end is released there; a pedal still down there, and released
+        // later by the arrangement, is lifted there.
         const bounded = events.map((event) => ({ ...event, time: Math.min(event.time, regionEndSeconds) }));
         const laterMoves = beyondRegion.targets
             .filter((later) => later.target.trackId === target.trackId && later.target.deviceId === target.deviceId)
