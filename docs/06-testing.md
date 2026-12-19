@@ -827,15 +827,21 @@ The warning names the actual payload path, including under `.claims/` after a re
 guarded starts can reclaim retained storage after its supervisor dies and the census proves it free.
 Each start's automatic recovery is bounded: the direct and claimed-payload passes each spend a short
 wall-clock window on their candidates, leave the rest for later starts, and never reclaim a payload
-they cannot prove free. Each pass sorts its candidate tokens and starts after the token recorded in
-a durable, advisory, non-UUID cursor file under the storage root, wrapping to the first token at the
-end; the last attempted token becomes the next cursor. Missing or untrusted cursor inputs fall back
-to the first sorted token, and cursor state never proves an owner free. A candidate in flight may
-finish its own proof and reclaim rechecks — on the dead-and-reclaimed path up to three
-`sessionState` censuses, each with its own roughly five-second deadline — because the window only
-gates starting the next candidate. Startup is therefore bounded by the pass window plus that
-candidate's proof/rechecks, independently for each pass. Enumerating and sorting the root and
-`.claims` entries is O(entries) work outside the window.
+they cannot prove free. Each pass sets its deadline before it lists and sorts its candidate tokens,
+so that O(entries) enumeration and sort is charged against the pass window. It sorts the candidate
+tokens and starts after the token recorded in a durable, advisory, non-UUID cursor file under the
+storage root, wrapping to the first token at the end; each chosen candidate is persisted to the
+cursor before its proof runs, so an interrupted guard keeps the advance. A stored cursor orders work
+only while its destination can still be atomically rewritten. A missing, untrusted or unreplaceable
+cursor — including a non-empty directory at the cursor path, or a failed cursor write — falls back
+to a start offset derived from the recovery clock and reclaimer PID for that pass, so later starts
+vary instead of pinning at one token. An empty non-symlink directory at the cursor path is removed
+only to place the atomic rename; symlinks are never followed and no other path content is removed.
+Cursor state never proves an owner free. A candidate in flight may finish its own proof and reclaim
+rechecks — on the dead-and-reclaimed path up to three `sessionState` censuses, each with its own
+roughly five-second deadline — because the window only gates starting the next candidate. Startup
+is therefore bounded by the pass window plus that candidate's proof/rechecks, independently for each
+pass.
 The guard never deletes old unowned system-temp caches.
 Before claiming or deleting storage, Unix command/environment census also vetoes removal when a
 process references its original temp path. This protects detached descendants that replace their
