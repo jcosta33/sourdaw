@@ -12,7 +12,8 @@ import {
 import { secondsBetweenBeats } from '#/modules/Transport/useCases';
 import { valuesEqual } from '#/utils/structuralEquality';
 
-type Boundary = { beat: number; frame: number; pass: number };
+type BarPosition = { beat: number; pass: number };
+type Boundary = BarPosition & { frame: number };
 type Transport = NonNullable<typeof transportStore.value>;
 type TempoChanges = Parameters<typeof secondsBetweenBeats>[0];
 type Cycle = { from: number; to: number };
@@ -37,7 +38,7 @@ export function createLoopRecordClock(context: AudioContext, root: ReturnType<ty
     const generation = playheadClockRef.generation;
     const readPosition = createPositionReader(context, root, roll, tempoChanges);
 
-    return { nextBoundary, lengthBeats, isCurrent, subscribe };
+    return { nextBoundary, fixedBoundaries, lengthBeats, isCurrent, subscribe };
 
     function currentPosition(): ClockPosition | null {
         if (
@@ -58,6 +59,22 @@ export function createLoopRecordClock(context: AudioContext, root: ReturnType<ty
     }
 
     function nextBoundary(start?: Boundary): Boundary {
+        const position = requirePosition(start);
+        return dateBoundary(position, projectNextBar(position), start);
+    }
+
+    function fixedBoundaries(barCount: number) {
+        const position = requirePosition();
+        const first = projectNextBar(position);
+        const start = dateBoundary(position, first);
+        let last = first;
+        for (let remaining = barCount; remaining > 0; remaining--) {
+            last = projectNextBar({ ...last, cycle: position.cycle });
+        }
+        return { start, end: dateBoundary(position, last, start) };
+    }
+
+    function requirePosition(start?: Boundary): ClockPosition {
         const position = currentPosition();
         if (
             position === null ||
@@ -65,8 +82,11 @@ export function createLoopRecordClock(context: AudioContext, root: ReturnType<ty
         ) {
             throw new Error('The transport clock is unavailable for quantized recording.');
         }
-        const target = projectNextBar(position);
-        const frame = Math.round(target.contextSeconds * context.sampleRate);
+        return position;
+    }
+
+    function dateBoundary(position: ClockPosition, target: BarPosition, start?: Boundary): Boundary {
+        const frame = Math.round(contextTimeAtBar(position, target) * context.sampleRate);
         if (
             !Number.isSafeInteger(frame) ||
             frame <= Math.round(context.currentTime * context.sampleRate) ||
@@ -74,10 +94,10 @@ export function createLoopRecordClock(context: AudioContext, root: ReturnType<ty
         ) {
             throw new Error('The selected bar is too close to capture at its exact frame.');
         }
-        return { beat: target.beat, pass: target.pass, frame };
+        return { ...target, frame };
     }
 
-    function lengthBeats(start: Boundary, end: Pick<Boundary, 'beat' | 'pass'>): number {
+    function lengthBeats(start: Boundary, end: BarPosition): number {
         return end.beat - start.beat + (end.pass - start.pass) * (loopEnd - loopStart);
     }
 }
@@ -195,20 +215,26 @@ function nativePosition(
     };
 }
 
-function projectNextBar({ beat, pass, cycle, contextTimeAtBeat, secondsBetween }: ClockPosition) {
+function projectNextBar({ beat, pass, cycle }: Pick<ClockPosition, 'beat' | 'pass' | 'cycle'>): BarPosition {
     const nextBeat = readNextPhysicalBarBoundary({ beat, includeCurrent: false });
     if (nextBeat !== null && (!cycle || nextBeat < cycle.to)) {
-        return { beat: nextBeat, pass, contextSeconds: contextTimeAtBeat(nextBeat) };
+        return { beat: nextBeat, pass };
     }
     if (cycle) {
         const nextPassBeat = readNextPhysicalBarBoundary({ beat: cycle.from, includeCurrent: true });
         if (nextPassBeat !== null && nextPassBeat < cycle.to) {
-            return {
-                beat: nextPassBeat,
-                pass: pass + 1,
-                contextSeconds: contextTimeAtBeat(cycle.to) + secondsBetween(cycle.from, nextPassBeat),
-            };
+            return { beat: nextPassBeat, pass: pass + 1 };
         }
     }
     throw new Error('The transport has no reachable bar line for this recording.');
+}
+
+function contextTimeAtBar({ pass, cycle, contextTimeAtBeat, secondsBetween }: ClockPosition, target: BarPosition) {
+    if (!cycle || target.pass === pass) {
+        return contextTimeAtBeat(target.beat);
+    }
+    // The first seam can already have an authoritative browser audio time.
+    const fullPassesAfterSeam = target.pass - pass - 1;
+    const period = secondsBetween(cycle.from, cycle.to);
+    return contextTimeAtBeat(cycle.to) + fullPassesAfterSeam * period + secondsBetween(cycle.from, target.beat);
 }

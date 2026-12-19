@@ -36,7 +36,7 @@ function emptyLoopState(): LoopStationState {
         activeScene: 0,
         armed: false,
         syncToTransport: true,
-        fixedLoopLength: 0,
+        fixedLoopLengthBars: 0,
     };
 }
 
@@ -83,13 +83,13 @@ describe('loop station undo entries', () => {
     });
 
     it('setFixedLoopLength is a no-op (no undo) when the value is unchanged', () => {
-        loopStationStoreMock.value = { ...emptyLoopState(), fixedLoopLength: 8 };
+        loopStationStoreMock.value = { ...emptyLoopState(), fixedLoopLengthBars: 8 };
         setFixedLoopLength(8);
         expect(pushUndoEntryMock).not.toHaveBeenCalled();
     });
 
     it('setFixedLoopLength pushes undo when the value changes', () => {
-        loopStationStoreMock.value = { ...emptyLoopState(), fixedLoopLength: 4 };
+        loopStationStoreMock.value = { ...emptyLoopState(), fixedLoopLengthBars: 4 };
         setFixedLoopLength(8);
         expect(pushUndoEntryMock).toHaveBeenCalledTimes(1);
         expect(pushUndoEntryMock.mock.calls[0]![0]).toBe('Set loop length');
@@ -109,15 +109,15 @@ describe('loop station undo entries', () => {
         expect(pushUndoEntryMock.mock.calls[0]![0]).toBe('Disable loop sync');
     });
 
-    it('undo callback restores the previous fixedLoopLength', () => {
-        loopStationStoreMock.value = { ...emptyLoopState(), fixedLoopLength: 4 };
+    it('undo callback restores the previous fixedLoopLengthBars', () => {
+        loopStationStoreMock.value = { ...emptyLoopState(), fixedLoopLengthBars: 4 };
         setFixedLoopLength(16);
 
         const [, undoFn] = pushUndoEntryMock.mock.calls[0]!;
-        loopStationStoreMock.value = { ...emptyLoopState(), fixedLoopLength: 16 };
+        loopStationStoreMock.value = { ...emptyLoopState(), fixedLoopLengthBars: 16 };
         (undoFn as () => void)();
         const restored = vi.mocked(loopStationStore.set).mock.lastCall?.[0] as LoopStationState | undefined;
-        expect(restored?.fixedLoopLength).toBe(4);
+        expect(restored?.fixedLoopLengthBars).toBe(4);
     });
 
     it('createSlot does not push undo when no session is loaded', () => {
@@ -227,15 +227,15 @@ describe('loop station undo entries', () => {
         expect(pushUndoEntryMock).not.toHaveBeenCalled();
     });
 
-    it('redo callback re-applies the new fixedLoopLength', () => {
-        loopStationStoreMock.value = { ...emptyLoopState(), fixedLoopLength: 4 };
+    it('redo callback re-applies the new fixedLoopLengthBars', () => {
+        loopStationStoreMock.value = { ...emptyLoopState(), fixedLoopLengthBars: 4 };
         setFixedLoopLength(16);
 
         const [, , redoFn] = pushUndoEntryMock.mock.calls[0]!;
-        loopStationStoreMock.value = { ...emptyLoopState(), fixedLoopLength: 4 };
+        loopStationStoreMock.value = { ...emptyLoopState(), fixedLoopLengthBars: 4 };
         (redoFn as () => void)();
         const restored = vi.mocked(loopStationStore.set).mock.lastCall?.[0] as LoopStationState;
-        expect(restored.fixedLoopLength).toBe(16);
+        expect(restored.fixedLoopLengthBars).toBe(16);
     });
 
     it('clearSlot does not push undo when no session is loaded', () => {
