@@ -97,7 +97,7 @@ Never `export type` from `useCases/index.ts` (`no-usecase-type-exports-on-index`
 
 ### 7. Repositories touch metal; engine does not import repositories
 
-Use cases reach owner-private repositories for storage. An eager store may compose an existing infrastructure storage adapter with an owner-local codec and cache in its stores layer. Preserve keys, formats, validation, and failure behavior unless deliberately revising the contract; update persisted-state path classification when a durable owner moves.
+Use cases reach owner-private repositories for storage. An eager store may compose a domain-free adapter under `src/infra/store/storage/` with an owner-local codec and cache in its stores layer. Each caller owns its key, data scope, validation and failure policy. Preserve keys, formats, validation, and failure behavior unless deliberately revising the contract; update persisted-state path classification when a durable owner moves.
 
 A completion marker for multiple writes must follow successful commit of every required transaction; request success alone is not a commit.
 
