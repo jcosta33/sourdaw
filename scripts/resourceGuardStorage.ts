@@ -459,7 +459,7 @@ function writeRecoveryCursor(root: string, name: string, token: string): boolean
             return true;
         } catch {
             const metadata = lstatSync(destination);
-            if (metadata.isSymbolicLink() || !metadata.isDirectory() || readdirSync(destination).length !== 0) {
+            if (metadata.isSymbolicLink() || !metadata.isDirectory() || readdirSync(destination).length > 0) {
                 return false;
             }
             const rechecked = lstatSync(destination);
