@@ -47,7 +47,6 @@ import {
     stepRecordNoteOff,
     type projectPianoRollTakeNotes,
 } from '#/modules/MIDI/useCases';
-import { preferencesStore } from '#/modules/Preferences/stores';
 import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
 import { clampMidiData7 } from '#/utils/midiData';
 import { quantizeMidiNoteToScale } from '#/utils/Music/MusicalScale';
@@ -56,6 +55,7 @@ import { valuesEqual } from '#/utils/structuralEquality';
 import { type MidiNote } from '../../models/MidiNoteViewTypes';
 import { readClipPlayheadBeat } from '../helpers/clipPlayheadBeat';
 import { editPianoRollTakeNote, insertPianoRollTakeNote } from '../helpers/editPianoRollTakeNote';
+import { getDefaultNoteVelocity } from '../helpers/getDefaultNoteVelocity';
 import {
     RULER_HEIGHT,
     NOTE_INSET_X,
@@ -68,6 +68,7 @@ import {
     getPianoRollRowAtY,
     getPianoRollRowTop,
 } from '../helpers/pianoRollConstants';
+import { abandonArmedPrimaryGesture, ensurePrimaryPointerGesture } from '../helpers/pianoRollGestureAbort';
 import { movePianoRollTakeRows } from '../helpers/pianoRollTakeRowActions';
 import { keyClips, refuseNoteEditOnFrozenTrack, releaseClips } from '../helpers/refuseNoteEditOnFrozenTrack';
 
@@ -97,30 +98,6 @@ function buildNoteOwnershipMaps(
         }
     }
     return { noteToClip, allNotesMap };
-}
-
-/**
- * Velocity for a created note when the preferences store holds no value yet.
- * Mirrors `defaultPreferences.defaultVelocity`; the store normally supplies
- * the user's Default Velocity preference.
- */
-const FALLBACK_NOTE_VELOCITY = 100;
-
-/**
- * Default Velocity preference for every note created without an explicit
- * velocity — step entry, chord stamp, paint, click stamp, and drag draw.
- * Read at gesture time so a preference edit reaches the next created note
- * without re-mounting the editor.
- */
-const getDefaultNoteVelocity = (): number => preferencesStore.value?.defaultVelocity ?? FALLBACK_NOTE_VELOCITY;
-
-/**
- * Whether this runtime is macOS, where Ctrl+left-click is a context-menu
- * gesture. Other platforms (and an unavailable/empty platform string) keep it
- * as an ordinary primary press.
- */
-function isMacPlatform(): boolean {
-    return typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || '');
 }
 
 // A frozen take redisplays a stamped row through the clip start, which misses
@@ -395,25 +372,7 @@ export function usePianoRollInteractions(args: InteractionArgs): InteractionHand
         return true;
     };
 
-    // A context-menu press (or its later contextmenu event) abandons an armed
-    // primary gesture so the primary release cannot commit it. Idle presses
-    // stay redraw-free; paint keeps its state because its notes are already
-    // written and mouseup owns the Paint N notes undo entry.
-    const abandonArmedPrimaryGesture = (): void => {
-        if (dragRef.current.mode === 'none' || dragRef.current.mode === 'paint') {
-            return;
-        }
-        pendingStampRef.current = null;
-        rubberBandRef.current = null;
-        dragPreviewRef.current = null;
-        drawPreviewRef.current = null;
-        if (auditionRef.current) {
-            auditionRef.current();
-            auditionRef.current = null;
-        }
-        dragRef.current = INITIAL_DRAG_STATE;
-        draw();
-    };
+    const gestureAbort = { dragRef, pendingStampRef, rubberBandRef, dragPreviewRef, drawPreviewRef, auditionRef, draw };
 
     const cancelLassoOnWindowBlur = useEffectEvent(cancelLasso);
     useEffect(() => {
@@ -731,16 +690,7 @@ export function usePianoRollInteractions(args: InteractionArgs): InteractionHand
         if (!canvas) {
             return;
         }
-        // Only a primary press may start a pointer gesture. On macOS,
-        // Ctrl+left-click is the context-menu gesture and must not start one;
-        // elsewhere it remains an ordinary primary press. Other non-primary
-        // presses may select the note under the cursor for the context menu,
-        // but must not arm a drag/resize/duplicate, audition, or empty-space
-        // stamp.
-        const primaryPress = event.button === 0 && !(event.ctrlKey && isMacPlatform());
-        if (!primaryPress) {
-            abandonArmedPrimaryGesture();
-        }
+        const primaryPress = ensurePrimaryPointerGesture(event, gestureAbort);
         const rect = canvas.getBoundingClientRect();
         const x = contentX(event.clientX, rect);
         const rawY = event.clientY - rect.top;
@@ -1152,10 +1102,7 @@ export function usePianoRollInteractions(args: InteractionArgs): InteractionHand
 
     const handleMouseUp = (event: MouseEvent<HTMLCanvasElement>): void => {
         const drag = dragRef.current;
-        // On Windows/Linux the context menu opens after the button 2 mouseup,
-        // so a non-primary release must not commit an armed primary gesture.
-        // Paint is the exception: its notes are already written and mouseup
-        // owns the undo entry that retracts them.
+        // Paint's undo is owned by mouseup; other non-primary releases must not commit.
         if (event.button !== 0 && drag.mode !== 'paint') {
             return;
         }
@@ -2121,7 +2068,7 @@ export function usePianoRollInteractions(args: InteractionArgs): InteractionHand
     const handleContextMenu = (event: MouseEvent<HTMLCanvasElement>): void => {
         event.preventDefault();
         cancelLasso();
-        abandonArmedPrimaryGesture();
+        abandonArmedPrimaryGesture(gestureAbort);
         const canvas = canvasRef.current;
         if (!canvas) {
             return;
