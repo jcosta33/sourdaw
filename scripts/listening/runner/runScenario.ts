@@ -29,6 +29,7 @@ import {
 import { runDirectoryPath } from './runDirectory';
 import {
     createRunRecord,
+    outputOutcomeOf,
     outputStopOf,
     recordStep,
     writeRunRecord,
@@ -311,36 +312,30 @@ function treeMayBeAlive(record: RunRecord): boolean {
     return outputStopOf(record) !== null;
 }
 
-/** The watchdog held the output, then the end-of-run settle confirmed the app gone and restored it. */
-function describeSettleRestoredHeldTrip(record: RunRecord, observedOutput: string): string | null {
-    const restore = record.deviceRestore;
-    const treeGone = record.appTree === null || record.appTree.confirmed;
-    if (restore === null || !restore.ok || !treeGone) {
-        return null;
-    }
-    return `The output watchdog tripped on "${observedOutput}" and held the output on ${BLACKHOLE_DEVICE}, then the end-of-run settle confirmed the app gone and restored the default output (read back "${String(restore.readBack)}").`;
-}
-
+/**
+ * The end-of-run settle is the last word on the output: the failure text states its outcome (via
+ * `outputOutcomeOf`, the classifier the batch headline and `summary.md` use), never the watchdog's
+ * own precomputed claim, which a later restore or hold may have overturned. A tripped watchdog only
+ * adds the neutral fact that it tripped. The watchdog's message stands alone only when no settle
+ * result was recorded at all; `runScenario` always settles after a trip, so that is a guard, not a path.
+ */
 export function describeProblems(record: RunRecord): string | null {
     const trip = record.watchdog;
     if (trip === null) {
         return describeOtherProblems(record);
     }
-    if (trip.outputHeld) {
-        if (record.outputHeld) {
-            return trip.message;
-        }
-        // The watchdog's "held" claim no longer stands: report what the later settle did.
-        const restored = describeSettleRestoredHeldTrip(record, trip.observedOutput);
-        return restored ?? describeOtherProblems(record) ?? trip.message;
-    }
-    if (outputStopOf(record) === null) {
+    if (record.deviceRestore === null && outputStopOf(record) === null) {
         return trip.message;
     }
-    // The trip handler restored the output, but the later settle held it or could not confirm the app
-    // gone and the hold failed: that state is the truth, so the watchdog's "restored" must not be the text.
-    const settled = describeOtherProblems(record) ?? `the default output was left on ${BLACKHOLE_DEVICE}`;
-    return `${settled} The output watchdog also tripped on "${trip.observedOutput}"; its restore no longer stands.`;
+    return `${describeSettledOutput(record)} The output watchdog tripped on "${trip.observedOutput}" during the run.`;
+}
+
+/** What the end-of-run settle did to the output, stated from the shared classifier. */
+function describeSettledOutput(record: RunRecord): string {
+    if (outputOutcomeOf(record) === 'restored') {
+        return `The end-of-run settle restored the default output (read back "${String(record.deviceRestore?.readBack ?? null)}").`;
+    }
+    return describeOtherProblems(record) ?? `the default output was left on ${BLACKHOLE_DEVICE}`;
 }
 
 function describeOtherProblems(record: RunRecord): string | null {

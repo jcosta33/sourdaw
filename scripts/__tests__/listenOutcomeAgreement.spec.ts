@@ -52,6 +52,17 @@ function withTrip(record: RunRecord, outputHeld: boolean, message: string): RunR
     return record;
 }
 
+const RESTORE_FAILED = { ok: false, readBack: 'BlackHole 2ch', error: null };
+const TRIP_HOLD_FAILED =
+    'The default output changed to "Mac mini Speakers"; the app tree was not confirmed gone, then the hold on "BlackHole 2ch" FAILED, so the output may be audible.';
+
+/** A watchdog whose own hold did not read back; a later settle decides what the run reports. */
+function withFailedHoldTrip(record: RunRecord): RunRecord {
+    withTrip(record, false, TRIP_HOLD_FAILED);
+    Object.assign(record.watchdog ?? {}, { tree: ALIVE, restore: HOLD_FAILED });
+    return record;
+}
+
 const TRIP_RESTORED =
     'The default output changed to "Mac mini Speakers"; the app tree was killed, then the output was restored to "Built-in Speakers" (read back ok).';
 const TRIP_HELD =
@@ -175,6 +186,67 @@ const ROWS: Row[] = [
             }),
     },
     {
+        name: 'watchdog held, settle restore failed',
+        cls: 'restore-failed',
+        build: () =>
+            Object.assign(withTrip(newRecord(), true, TRIP_HELD), {
+                appTree: GONE,
+                deviceRestore: RESTORE_FAILED,
+                exitCode: 2,
+            }),
+    },
+    {
+        name: 'watchdog held, settle hold failed',
+        cls: 'not-confirmed-held',
+        build: () =>
+            Object.assign(withTrip(newRecord(), true, TRIP_HELD), {
+                appTree: ALIVE,
+                deviceRestore: HOLD_FAILED,
+                exitCode: 2,
+            }),
+    },
+    {
+        name: 'watchdog hold failed, settle restored',
+        cls: 'restored',
+        build: () =>
+            Object.assign(withFailedHoldTrip(newRecord()), {
+                appTree: GONE,
+                deviceRestore: RESTORED,
+                exitCode: 2,
+            }),
+    },
+    {
+        name: 'watchdog hold failed, settle held',
+        cls: 'held',
+        build: () =>
+            Object.assign(withFailedHoldTrip(newRecord()), {
+                appTree: ALIVE,
+                outputHeld: true,
+                deviceRestore: HOLD_READ_BACK,
+                exitCode: 2,
+            }),
+    },
+    {
+        name: 'watchdog hold failed, settle hold failed',
+        cls: 'not-confirmed-held',
+        build: () =>
+            Object.assign(withFailedHoldTrip(newRecord()), {
+                appTree: ALIVE,
+                deviceRestore: HOLD_FAILED,
+                exitCode: 2,
+            }),
+    },
+    {
+        name: 'watchdog restored, settle restore failed',
+        cls: 'restore-failed',
+        build: () =>
+            Object.assign(withTrip(newRecord(), false, TRIP_RESTORED), {
+                appTree: GONE,
+                deviceRestore: RESTORE_FAILED,
+                exitCode: 2,
+            }),
+    },
+    {
         name: 'failed restore after a confirmed stop',
         cls: 'restore-failed',
         build: () =>
@@ -204,7 +276,8 @@ const EXPECTED: Record<OutputOutcome, Expectation> = {
         line: /^- Restore: ok \(read back/u,
         // No failure at all for a plain restore; a watchdog run states its restore.
         failure: /^$|restored/u,
-        forbidden: /HELD|may be audible|mute it|left on BlackHole|FAILED/u,
+        // Nothing may claim a hold, a failure or audibility; the neutral "watchdog tripped" fact has none.
+        forbidden: /held|audible|failed|mute it|left on BlackHole/iu,
     },
     'not-confirmed-held': {
         headline: /not confirmed held on BlackHole and may be audible: mute it.*pnpm listen:restore/u,

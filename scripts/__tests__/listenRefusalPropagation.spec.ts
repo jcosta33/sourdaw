@@ -333,21 +333,37 @@ describe('a watchdog restore that a later settle overturns (#8651)', () => {
         expect(message).not.toContain('restored the default output');
     });
 
-    it('keeps the watchdog message when the watchdog itself held the output', () => {
-        const record = newRecord();
-        record.watchdog = {
-            trippedAt: '2026-01-01T00:00:00.000Z',
-            observedOutput: 'Mac mini Speakers',
-            expectedOutput: 'BlackHole 2ch',
-            tree: unconfirmed,
-            outputHeld: true,
-            restore: { ok: true, readBack: 'BlackHole 2ch', error: null },
-            inputReadBack: null,
-            inputError: null,
-            message: 'tripped and held',
-        };
-        record.outputHeld = true;
+    const heldTrip = {
+        trippedAt: '2026-01-01T00:00:00.000Z',
+        observedOutput: 'Mac mini Speakers',
+        expectedOutput: 'BlackHole 2ch',
+        tree: unconfirmed,
+        outputHeld: true,
+        restore: { ok: true, readBack: 'BlackHole 2ch', error: null },
+        inputReadBack: null,
+        inputError: null,
+        message: 'tripped and held',
+    };
 
+    it('states the settle outcome and only names the trip when the watchdog also held the output', () => {
+        const record = newRecord();
+        record.watchdog = heldTrip;
+        record.outputHeld = true;
+        record.appTree = unconfirmed;
+        record.deviceRestore = { ok: true, readBack: 'BlackHole 2ch', error: null };
+
+        const message = describeProblems(record) ?? '';
+
+        expect(message).toContain('left on BlackHole 2ch');
+        expect(message).toContain('The output watchdog tripped on "Mac mini Speakers" during the run.');
+        expect(message).not.toContain('tripped and held');
+    });
+
+    it('keeps the watchdog message only when no settle result was recorded at all', () => {
+        const record = newRecord();
+        record.watchdog = heldTrip;
+
+        expect(record.deviceRestore).toBeNull();
         expect(describeProblems(record)).toBe('tripped and held');
     });
 });
