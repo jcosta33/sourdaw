@@ -13,13 +13,15 @@ import { valuesEqual } from '#/utils/structuralEquality';
 import { type ToasterFactoryKitAction } from '../events/toasterAppActions';
 import { reconcileToasterKitFromProject } from '../useCases/reconcileToasterKitFromProject';
 
+import { captureFactoryPadTopology } from './captureFactoryPadTopology';
 import {
     invertToasterFactoryKitAction,
     isToasterFactoryKitSessionEntry,
     validToasterFactoryKitCapture,
 } from './toasterFactoryKitActionValidation';
 
-type Admission = NonNullable<ReturnType<typeof captureDevicePatchCommitValidation>>;
+type DeviceAdmission = NonNullable<ReturnType<typeof captureDevicePatchCommitValidation>>;
+type Admission = { device: DeviceAdmission; topology: Exclude<ReturnType<typeof captureFactoryPadTopology>, null> };
 const admissions = new WeakMap<ToasterFactoryKitAction, Admission>();
 
 function changesKitDevice(action: AppAction, deviceId: string): boolean {
@@ -80,13 +82,18 @@ function admit(action: ToasterFactoryKitAction, context?: HandlerValidationConte
     if (!admission) {
         return false;
     }
-    admissions.set(action, admission);
+    const topology = captureFactoryPadTopology(action, context);
+    if (topology === null) {
+        return false;
+    }
+    admissions.set(action, { device: admission, topology });
     return true;
 }
 
 function writeKitChunk(
     { deviceId, before, after }: ToasterFactoryKitAction['payload'],
-    proof: ReturnType<Admission['start']> | undefined
+    proof: ReturnType<DeviceAdmission['start']> | undefined,
+    topology: Admission['topology']
 ): HandlerExecutionResult {
     const expected = { deviceState: before, parameterValues: {} };
     const next = { deviceState: after, parameterValues: {} };
@@ -102,9 +109,22 @@ function writeKitChunk(
             }
         };
         validationTransferred = true;
+        const validation = proof?.validation;
+        const commitValidation =
+            validation && topology
+                ? {
+                      ...validation,
+                      beforeMutation: (document: Readonly<Record<string, unknown>>) =>
+                          validation.beforeMutation?.(document) ??
+                          (topology(document) ? null : 'Toaster pad topology changed'),
+                      validateDocument: (document: Readonly<Record<string, unknown>>) =>
+                          validation.validateDocument(document) ??
+                          (topology(document) ? null : 'Toaster pad topology changed'),
+                  }
+                : validation;
         return {
             status: 'written',
-            commitValidation: proof?.validation,
+            commitValidation,
             afterCommit: reconcile,
             afterAmbiguousCommit: reconcile,
         };
@@ -132,11 +152,11 @@ export const handleSetToasterFactoryKit = createHandler<'setToasterFactoryKit'>(
             return { status: 'conflict' };
         }
         const preview = context?.executionMode === 'isolated-preview';
-        const proof = preview ? null : admission?.start();
+        const proof = preview ? null : admission?.device.start();
         if (!preview && !proof) {
             return { status: 'conflict' };
         }
-        return writeKitChunk(action.payload, proof);
+        return writeKitChunk(action.payload, proof, admission?.topology);
     },
     describe: (action, context) => {
         // Single-action replay calls describe before execution without running validate.
