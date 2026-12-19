@@ -201,6 +201,8 @@ describe('createAutomergeStorage metadata predecessor settlement', () => {
             expect.objectContaining({
                 hydratedValue: { items: ['a'], selected: null },
                 document: doc,
+                flushBaseUnknown: false,
+                baseDocumentPresence: { slot: { items: [], selected: null } },
             })
         );
         transaction.commit();
@@ -250,6 +252,7 @@ describe('createAutomergeStorage metadata predecessor settlement', () => {
             expect.objectContaining({
                 hydratedValue: doc.state,
                 document: doc,
+                flushBaseUnknown: false,
             })
         );
         refused.abort();
