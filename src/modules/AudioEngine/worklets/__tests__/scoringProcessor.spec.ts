@@ -140,6 +140,29 @@ function resetRecording(): void {
     polyStringConfidences = [];
 }
 
+describe('ScoringProcessor detached drain bound', () => {
+    beforeEach(() => {
+        resetGrowableMemory(memory, HEAP_BYTES);
+        resetRecording();
+    });
+
+    it('skips initially disconnected input and stops processing after three seconds', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init' });
+        const output = stereo(FRAMES, 0);
+        proc.process([[]], [output]);
+        expect(processCalls).toHaveLength(0);
+        proc.process([stereo(FRAMES, 0.5)], [output]);
+        for (let quantum = 0; quantum < 1125; quantum++) {
+            proc.process([[]], [output]);
+        }
+        expect(processCalls).toHaveLength(1126);
+        expect(processInputs.at(-1)).toMatchObject({ leftFirst: 0, rightFirst: 0, rightLast: 0 });
+        proc.process([[]], [output]);
+        expect(processCalls).toHaveLength(1126);
+    });
+});
+
 describe('ScoringProcessor message handling', () => {
     beforeEach(() => {
         resetGrowableMemory(memory, HEAP_BYTES);

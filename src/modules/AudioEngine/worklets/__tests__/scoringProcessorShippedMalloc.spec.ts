@@ -52,6 +52,36 @@ function send(processor: ScoringProcessorLike, data: unknown): void {
     processor.port.onmessage?.({ data });
 }
 
+async function makeGuitarFixture() {
+    const malloc = installMallocCounter();
+    const { registry } = installWorkletGlobals<ScoringProcessorLike>();
+    await import('../scoringProcessor');
+    const Processor = registry.get('scoring-processor');
+    if (!Processor) {
+        throw new TypeError('Expected scoring-processor registration');
+    }
+    const processor = new Processor({ processorOptions: { wasmModule } });
+    const sab = new SharedArrayBuffer(32 * Float32Array.BYTES_PER_ELEMENT);
+    const view = new Float32Array(sab);
+    const seq = new Int32Array(sab);
+    send(processor, { type: 'init' });
+    send(processor, { type: 'init-sab', sab, byteOffset: 0 });
+    send(processor, { type: 'param', name: 'poly', value: 1 });
+    send(processor, { type: 'param', name: 'instrument', value: 0 });
+    const input = makeChannels(1, FRAMES);
+    const output = makeChannels(2, FRAMES);
+    let frame = 0;
+    const feedTone = (frequency: number) => {
+        for (let quantum = 0; quantum < 1125; quantum++) {
+            for (let i = 0; i < FRAMES; i++) {
+                input[0]![i] = 0.8 * Math.sin((2 * Math.PI * frequency * frame++) / 48000);
+            }
+            processor.process([input], [output]);
+        }
+    };
+    return { processor, view, seq, input, output, feedTone, malloc };
+}
+
 afterEach(() => {
     vi.unstubAllGlobals();
     vi.resetModules();
@@ -83,6 +113,12 @@ describe('shipped ScoringProcessor input marshalling', () => {
         expect(processor.port.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
         expect(output[0]).toEqual(input[0]);
         expect(output[1]).toEqual(input[1]);
+        expect(malloc.count()).toBe(0);
+        send(processor, { type: 'bypass', bypassed: true });
+        const bypassOutput = makeChannels(2, FRAMES);
+        processor.process([input], [bypassOutput]);
+        expect(bypassOutput[0]).toEqual(input[0]);
+        expect(bypassOutput[1]).toEqual(input[1]);
         expect(malloc.count()).toBe(0);
     });
 
@@ -117,5 +153,76 @@ describe('shipped ScoringProcessor input marshalling', () => {
         expect(outputEnergy).toBeGreaterThan(0.001);
         expect(output[0]).toEqual(output[1]);
         expect(malloc.count()).toBe(0);
+    });
+});
+
+describe('shipped ScoringProcessor disconnected input', () => {
+    it('clears the published reading once and reacquires after input returns', async () => {
+        const { processor, view, seq, feedTone, malloc } = await makeGuitarFixture();
+        feedTone(82.41);
+        expect(view[0]).toBe(1);
+        expect(view[7]).toBe(6);
+        expect(view[8]).toBe(1);
+        const before = Atomics.load(seq, 31);
+        expect(before % 2).toBe(0);
+
+        const silentOutput = makeChannels(2, FRAMES);
+        malloc.reset();
+        processor.process([[]], [silentOutput]);
+        expect(view[0]).toBe(0);
+        expect(view[7]).toBe(0);
+        expect(Atomics.load(seq, 31)).toBe(before + 2);
+        expect(silentOutput.every((channel) => channel.every((sample) => sample === 0))).toBe(true);
+        for (let quantum = 0; quantum < 16; quantum++) {
+            processor.process([[]], [silentOutput]);
+        }
+        expect(Atomics.load(seq, 31)).toBe(before + 2);
+        expect(malloc.count()).toBe(0);
+        feedTone(82.41);
+        expect(view[0]).toBe(1);
+        expect(view[7]).toBe(6);
+        expect(view[8]).toBe(1);
+        expect(processor.port.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    });
+});
+
+describe('shipped ScoringProcessor silence comparator', () => {
+    it('releases on connected silence and does not resurrect after detached silence', async () => {
+        const { processor, view, input, output, feedTone, malloc } = await makeGuitarFixture();
+        feedTone(82.41);
+        expect(view[0]).toBe(1);
+        expect(view[7]).toBe(6);
+        expect(view[8]).toBe(1);
+        input[0]!.fill(0);
+        for (let quantum = 0; quantum < 4; quantum++) {
+            processor.process([input], [output]);
+        }
+        expect(view[0]).toBe(1);
+        for (let quantum = 4; quantum < 1125; quantum++) {
+            processor.process([input], [output]);
+        }
+        expect(view[0]).toBe(0);
+        expect(view[8]).toBe(0);
+        expect(output[0]!.every((sample) => sample === 0)).toBe(true);
+
+        feedTone(82.41);
+        expect(view[0]).toBe(1);
+        expect(view[8]).toBe(1);
+        const silentOutput = makeChannels(2, FRAMES);
+        malloc.reset();
+        for (let quantum = 0; quantum < 900; quantum++) {
+            processor.process([[]], [silentOutput]);
+        }
+        expect(malloc.count()).toBe(0);
+        input[0]!.fill(0);
+        for (let quantum = 0; quantum < 4; quantum++) {
+            processor.process([input], [output]);
+        }
+        expect(view[0]).toBe(0);
+        expect(view[8]).toBe(0);
+        feedTone(110);
+        expect(view[0]).toBe(1);
+        expect(view[6]).toBe(45);
+        expect(processor.port.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
     });
 });
