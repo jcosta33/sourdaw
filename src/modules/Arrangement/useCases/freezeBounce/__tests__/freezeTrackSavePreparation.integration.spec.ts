@@ -15,19 +15,19 @@ import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { logger } from '#/infra/logger/appLogger';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import {
-    cacheAudioBuffer,
-    configureDurableAudioBufferOwnership,
-    createAudioEngine,
-    registerAudioEngine,
-    restoreCachedAudioBuffersFromIdb,
-} from '#/modules/AudioEngine/useCases';
-import {
     addClip,
     addTrack,
     getArrangementHandlers,
     renameTrack,
     setArrangementEventBus,
 } from '#/modules/Arrangement/useCases';
+import {
+    cacheAudioBuffer,
+    configureDurableAudioBufferOwnership,
+    createAudioEngine,
+    registerAudioEngine,
+    restoreCachedAudioBuffersFromIdb,
+} from '#/modules/AudioEngine/useCases';
 import { configureCollaborationAssetOwner } from '#/modules/Collaboration/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { executeAppAction } from '#/modules/Command/useCases';
