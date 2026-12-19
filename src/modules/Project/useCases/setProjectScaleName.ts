@@ -1,6 +1,7 @@
 import { SCALE_PATTERNS } from '#/utils/Music/MusicalScale';
 
 import { projectStore } from '../stores/projectStore';
+import { markDirty } from './projectPersistence/saveProject/markDirty';
 
 export function setProjectScaleName(scaleName: string): void {
     const project = projectStore.value;
@@ -13,4 +14,5 @@ export function setProjectScaleName(scaleName: string): void {
     }
 
     projectStore.set({ ...project, scaleName });
+    markDirty();
 }
