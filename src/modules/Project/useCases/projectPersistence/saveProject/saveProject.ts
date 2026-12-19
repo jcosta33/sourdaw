@@ -44,6 +44,19 @@ type AudioDurabilityReceipt = {
     release: () => void;
 };
 
+/**
+ * A later edit moved the project revision while this snapshot was being
+ * persisted. The refusal is deliberate: the old snapshot must not certify the
+ * newer changes. A background save treats that interruption as expected, while
+ * an explicit Save still reports failure.
+ */
+class ProjectSnapshotSupersededError extends Error {
+    constructor() {
+        super('[saveProject] Project or audio changed during snapshot persistence: the project revision moved');
+        this.name = 'ProjectSnapshotSupersededError';
+    }
+}
+
 function ensureSaveAudioBuffersDurable(
     ids: readonly string[],
     scope?: Parameters<typeof ensureCachedAudioBuffersDurable>[1]
@@ -100,6 +113,9 @@ function createSnapshotContinuationAssertion(
         }
         assertProjectSnapshotAuthority();
         const change = describeSnapshotChange(persistedProject, snapshotRevision, audioDurabilityReceipt);
+        if (change === 'the project revision moved') {
+            throw new ProjectSnapshotSupersededError();
+        }
         if (change !== null) {
             throw new Error(`[saveProject] Project or audio changed during snapshot persistence: ${change}`);
         }
@@ -253,7 +269,9 @@ export type SaveProjectOptions = {
     /**
      * True only for a Save the user explicitly asked for. Nothing else may open
      * the folder picker: a background save or a replacement's pre-save must use
-     * the folder the project already bound.
+     * the folder the project already bound. It is also the only save whose
+     * superseded snapshot reports a failed Save rather than an expected
+     * background interruption.
      */
     requestFolderSelection?: boolean;
     /** The replacement still owns the outgoing document while it saves a take that just closed. */
@@ -273,7 +291,7 @@ export function saveProject({
         identity: captureProjectIdentity(),
         shouldContinue: outgoingProject.shouldContinue,
     };
-    const save = runSaveAfter(latestSave, selectedRoot, outgoing);
+    const save = runSaveAfter(latestSave, selectedRoot, outgoing, requestFolderSelection);
     latestSave = save;
     // Only a save still in flight is waited on: once it settles, fulfilled or
     // rejected, the next save starts at once.
@@ -292,21 +310,33 @@ export function saveProject({
 async function runSaveAfter(
     predecessor: Promise<boolean> | undefined,
     selectedRoot: Promise<FileSystemDirectoryHandle> | null,
-    outgoing: OutgoingSave | undefined
+    outgoing: OutgoingSave | undefined,
+    explicitUserSave: boolean
 ): Promise<boolean> {
     if (predecessor) {
         // Only the order matters here; the predecessor's own caller receives
         // its result, rejection included, through the promise it was handed.
         await predecessor.catch(() => undefined);
     }
-    return persistProjectSnapshot(selectedRoot, outgoing);
+    return persistProjectSnapshot(selectedRoot, outgoing, explicitUserSave);
 }
 
 function shouldNotifyOutgoingSaveFailure(outgoing: OutgoingSave | undefined): boolean {
     return !outgoing || outgoing.shouldContinue();
 }
 
-function handlePersistProjectFailure(error: unknown, outgoing: OutgoingSave | undefined): false {
+function handlePersistProjectFailure(
+    error: unknown,
+    outgoing: OutgoingSave | undefined,
+    explicitUserSave: boolean
+): false {
+    if (error instanceof ProjectSnapshotSupersededError && !explicitUserSave) {
+        logger.warn(
+            '[saveProject] Background snapshot was superseded by newer edits; the project stays dirty for the next save.',
+            error
+        );
+        return false;
+    }
     logger.warn('[saveProject] Project persistence failed:', error);
     if (shouldNotifyOutgoingSaveFailure(outgoing)) {
         notifyUser('Save failed — your latest changes could not be persisted.', 'error');
@@ -329,7 +359,8 @@ function captureSaveOwnership(outgoing: OutgoingSave | undefined): () => boolean
 
 async function persistProjectSnapshot(
     selectedRoot: Promise<FileSystemDirectoryHandle> | null,
-    outgoing: OutgoingSave | undefined
+    outgoing: OutgoingSave | undefined,
+    explicitUserSave: boolean
 ): Promise<boolean> {
     // Everything below assumes `projectStore` identifies the project the other
     // stores hold. That pairing only survives while a project is open. After a
@@ -496,6 +527,6 @@ async function persistProjectSnapshot(
             preflightReceipt?.release();
         }
     } catch (error) {
-        return handlePersistProjectFailure(error, outgoing);
+        return handlePersistProjectFailure(error, outgoing, explicitUserSave);
     }
 }
