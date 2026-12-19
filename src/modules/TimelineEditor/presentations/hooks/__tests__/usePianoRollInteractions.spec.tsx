@@ -2464,6 +2464,83 @@ describe('usePianoRollInteractions', () => {
                 expect.any(Function)
             );
         });
+
+        it('abandons a pending blank-space stamp when button 2 is pressed before the primary release', () => {
+            const { canvas, args } = renderRoll({ selectedNoteIds: new Set(['n1']) });
+            const point = { clientX: 100, clientY: yForPitch(70) };
+
+            fireEvent.mouseDown(canvas, { ...point, button: 0 });
+            expect(args.rubberBandRef.current).not.toBeNull();
+            fireEvent.mouseDown(canvas, { ...point, button: 2 });
+            fireEvent.mouseUp(canvas, { ...point, button: 0 });
+            fireEvent.mouseUp(canvas, { ...point, button: 2 });
+            fireEvent.contextMenu(canvas, { ...point, button: 2 });
+
+            expect(latest.current?.ctxMenu).toEqual({ x: 100, y: point.clientY, beat: 2.5 });
+            expect(mocks.addMidiNote).not.toHaveBeenCalled();
+            expect(mocks.moveMidiNote).not.toHaveBeenCalled();
+            expect(mocks.resizeMidiNote).not.toHaveBeenCalled();
+            expect(mocks.batchAddMidiNotes).not.toHaveBeenCalled();
+            expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
+            expect(setSelectedNoteIds).not.toHaveBeenCalled();
+            expect(args.rubberBandRef.current).toBeNull();
+            expect(args.dragPreviewRef.current).toBeNull();
+            expect(args.drawPreviewRef.current).toBeNull();
+            expect(args.lassoPathRef.current).toBeNull();
+        });
+
+        it.each([
+            { label: 'move drag', startX: 100, endX: 140, altKey: false, resize: null },
+            {
+                label: 'left-edge resize',
+                startX: 85,
+                endX: 105,
+                altKey: false,
+                resize: { before: makeNote('n1', 60, 2, 2), after: makeNote('n1', 60, 3, 1) },
+            },
+            {
+                label: 'right-edge resize',
+                startX: 155,
+                endX: 125,
+                altKey: false,
+                resize: { before: makeNote('n1', 60, 2, 2), after: makeNote('n1', 60, 2, 1) },
+            },
+            { label: 'duplicate drag', startX: 100, endX: 140, altKey: true, resize: null },
+        ])(
+            'abandons an armed $label when button 2 is pressed before the primary release',
+            ({ startX, endX, altKey, resize }) => {
+                if (resize) {
+                    mocks.getNotesForClip.mockReturnValueOnce([resize.before]).mockReturnValueOnce([resize.after]);
+                }
+                const { canvas, args } = renderRoll();
+                const start = { clientX: startX, clientY: yForPitch(60) };
+                const end = { clientX: endX, clientY: yForPitch(60) };
+
+                fireEvent.mouseDown(canvas, { ...start, button: 0, altKey });
+                fireEvent.mouseMove(canvas, { ...end, buttons: 1, altKey });
+                expect(args.dragPreviewRef.current).not.toBeNull();
+                fireEvent.mouseDown(canvas, { ...end, button: 2, altKey });
+                fireEvent.mouseUp(canvas, { ...end, button: 0, altKey });
+                fireEvent.mouseUp(canvas, { ...end, button: 2, altKey });
+                fireEvent.contextMenu(canvas, { ...end, button: 2, altKey });
+
+                expect(latest.current?.ctxMenu).toEqual({
+                    x: endX,
+                    y: end.clientY,
+                    beat: endX / BEAT_W,
+                });
+                expect(mocks.addMidiNote).not.toHaveBeenCalled();
+                expect(mocks.moveMidiNote).not.toHaveBeenCalled();
+                expect(mocks.resizeMidiNote).not.toHaveBeenCalled();
+                expect(mocks.batchAddMidiNotes).not.toHaveBeenCalled();
+                expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
+                expect(args.dragPreviewRef.current).toBeNull();
+                expect(args.rubberBandRef.current).toBeNull();
+                expect(args.drawPreviewRef.current).toBeNull();
+                expect(args.lassoPathRef.current).toBeNull();
+                expect(setSelectedNoteIds).toHaveBeenLastCalledWith(new Set(['n1']));
+            }
+        );
     });
 
     describe('cross-clip hit-test z-order', () => {

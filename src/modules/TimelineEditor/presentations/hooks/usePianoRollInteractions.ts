@@ -395,6 +395,26 @@ export function usePianoRollInteractions(args: InteractionArgs): InteractionHand
         return true;
     };
 
+    // A context-menu press (or its later contextmenu event) abandons an armed
+    // primary gesture so the primary release cannot commit it. Idle presses
+    // stay redraw-free; paint keeps its state because its notes are already
+    // written and mouseup owns the Paint N notes undo entry.
+    const abandonArmedPrimaryGesture = (): void => {
+        if (dragRef.current.mode === 'none' || dragRef.current.mode === 'paint') {
+            return;
+        }
+        pendingStampRef.current = null;
+        rubberBandRef.current = null;
+        dragPreviewRef.current = null;
+        drawPreviewRef.current = null;
+        if (auditionRef.current) {
+            auditionRef.current();
+            auditionRef.current = null;
+        }
+        dragRef.current = { ...INITIAL_DRAG_STATE };
+        draw();
+    };
+
     const cancelLassoOnWindowBlur = useEffectEvent(cancelLasso);
     useEffect(() => {
         const onBlur = (): void => {
@@ -711,6 +731,16 @@ export function usePianoRollInteractions(args: InteractionArgs): InteractionHand
         if (!canvas) {
             return;
         }
+        // Only a primary press may start a pointer gesture. On macOS,
+        // Ctrl+left-click is the context-menu gesture and must not start one;
+        // elsewhere it remains an ordinary primary press. Other non-primary
+        // presses may select the note under the cursor for the context menu,
+        // but must not arm a drag/resize/duplicate, audition, or empty-space
+        // stamp.
+        const primaryPress = event.button === 0 && !(event.ctrlKey && isMacPlatform());
+        if (!primaryPress) {
+            abandonArmedPrimaryGesture();
+        }
         const rect = canvas.getBoundingClientRect();
         const x = contentX(event.clientX, rect);
         const rawY = event.clientY - rect.top;
@@ -719,13 +749,6 @@ export function usePianoRollInteractions(args: InteractionArgs): InteractionHand
         }
         const noteY = rawY - getPianoRollRowTop(0);
         const hit = hitTest(x, noteY);
-        // Only a primary press may start a pointer gesture. On macOS,
-        // Ctrl+left-click is the context-menu gesture and must not start one;
-        // elsewhere it remains an ordinary primary press. Other non-primary
-        // presses may select the note under the cursor for the context menu,
-        // but must not arm a drag/resize/duplicate, audition, or empty-space
-        // stamp.
-        const primaryPress = event.button === 0 && !(event.ctrlKey && isMacPlatform());
 
         if (hit) {
             if (event.shiftKey) {
@@ -2098,22 +2121,7 @@ export function usePianoRollInteractions(args: InteractionArgs): InteractionHand
     const handleContextMenu = (event: MouseEvent<HTMLCanvasElement>): void => {
         event.preventDefault();
         cancelLasso();
-        // Opening the menu abandons an armed pointer gesture so its later
-        // mouseup cannot commit a stamp or move/resize/duplicate. Paint has
-        // already written notes and still owes its Paint N notes undo entry,
-        // so it keeps its gesture state until mouseup commits it.
-        if (dragRef.current.mode !== 'paint') {
-            pendingStampRef.current = null;
-            rubberBandRef.current = null;
-            dragPreviewRef.current = null;
-            drawPreviewRef.current = null;
-            if (auditionRef.current) {
-                auditionRef.current();
-                auditionRef.current = null;
-            }
-            dragRef.current = { ...INITIAL_DRAG_STATE };
-            draw();
-        }
+        abandonArmedPrimaryGesture();
         const canvas = canvasRef.current;
         if (!canvas) {
             return;
