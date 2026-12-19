@@ -14,6 +14,7 @@
         "guard": "node scripts/resourceGuard.ts",
         "listen": "tsx scripts/listen.ts",
         "listen:run": "tsx scripts/listenRun.ts",
+        "listen:restore": "tsx scripts/listenRestore.ts",
         "guard:recover": "node scripts/resourceGuard.ts --recover",
         "dev:no-hmr": "NO_HMR=1 vite",
         "build": "vite build",
