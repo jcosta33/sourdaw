@@ -6,7 +6,6 @@ import {
     COMPARATIVE_WORDS,
     DIRECTION,
     NOUN_VERB_ING,
-    UNMEASURED_COMPARATIVE,
     WHOLE_WORD_END,
     WORD_END,
 } from './constraintDirections';
@@ -101,8 +100,6 @@ export const THE = words([THE_WORD]);
 export const POSSESSIVE_DETERMINER = words(['its', 'their']);
 /** The determiner an object's name is read without: "the vocal" names the vocal. */
 export const LEADING_DETERMINER = new RegExp(String.raw`^${DETERMINER}\s+`, 'u');
-/** The "that" a "so that" opening leaves at the head of an object's text: "that the drums" (#8619). */
-export const LEADING_THAT = new RegExp(String.raw`^${words([THAT])}\s+`, 'iu');
 /** A quotation mark or an apostrophe, which an object's name is read without. */
 export const QUOTE_MARK = new RegExp(`["“”‘]|${APOSTROPHE}`, 'gu');
 
@@ -323,7 +320,7 @@ const CONTRACTION = `${APOSTROPHE}?`;
  * The adverbs a negation or modal may carry before what it governs, which change nothing it governs:
  * "don't really need to", "should really never get wider", "never ever get wider".
  */
-export const STRESSING_ADVERB = words([
+const STRESSING_ADVERB = words([
     'really',
     'even',
     'ever',
@@ -339,8 +336,6 @@ export const STRESSING_ADVERB = words([
  * really", "should absolutely", "to ever", "never, ever", "should, absolutely, never".
  */
 export const STRESSED = String.raw`(?:\s*,?\s+${STRESSING_ADVERB}(?:\s*,)?)*`;
-/** The stressing adverbs a first part's object keeps before its negation: "the drums really" (it follows `STRESSING_ADVERB`, which it reads). */
-export const TRAILING_STRESSED = new RegExp(String.raw`(?:\s+${STRESSING_ADVERB})+$`, 'iu');
 const WITHOUT = 'without';
 const NOT = 'not';
 const NEVER = 'never';
@@ -397,30 +392,7 @@ const FORBIDDING_NOT = String.raw`${FORBIDDING_MODAL}${STRESSED}\s+${words([NOT]
  * musician hit, so they state no bound.
  */
 const ABILITY_WORD = String.raw`(?:${words([`${CAN} ${NOT}`, `${CAN}${NOT}`])}|${words([`${CAN} t`], CONTRACTION)})`;
-/** The join between two moves of one list, with the "any" or stressing adverbs a member may carry: "or really", ", any". */
-export const MOVE_JOIN = String.raw`${LIST_JOIN}(?:${ANY}\s+)?(?:${STRESSING_ADVERB}\s+)*`;
-/** A move of a list, measured or not. */
-export const LISTED_MOVE = String.raw`(?:${DIRECTION}|${UNMEASURED_COMPARATIVE})`;
-/**
- * The listed moves an ability's "any" may follow: measured moves, then the first unmeasured one, then any
- * moves after it. A list of measured moves only ("can't get louder, any wider") is no run, so its "any"
- * is not the limit the musician hit and the bound stands. The unmeasured comparative excludes every
- * direction, so each listed move has one reading and the run backtracks only over its own length.
- */
-const ABILITY_LISTED_RUN = String.raw`(?:${DIRECTION}${MOVE_JOIN})*${UNMEASURED_COMPARATIVE}${MOVE_JOIN}(?:${LISTED_MOVE}${MOVE_JOIN})*`;
-/**
- * The words between an ability word and the "any" it states a limit through: up to three words that are
- * no "any" themselves, then a run of listed moves holding an unmeasured one, so the "any" may follow it
- * ("can't ever get punchier or any louder"), while the first "any" stands as it does in "can't get any
- * punchier or any louder".
- */
-const ABILITY_LEAD_TO_ANY = String.raw`(?:(?!${ANY}${WORD_END})\p{L}+\s+){0,3}?(?:${ABILITY_LISTED_RUN})?${ANY}`;
-/**
- * An ability's negation, unless a measured move after "any" follows it, within three words or after any
- * listed move: that says the limit the musician hit. Before an unmeasured move the negation stands and its
- * clause is read as any other.
- */
-const ABILITY_NEGATION = String.raw`${ABILITY_WORD}(?!\s+${ABILITY_LEAD_TO_ANY}\s+${DIRECTION})`;
+const ABILITY_NEGATION = String.raw`${ABILITY_WORD}(?!\s+(?:\p{L}+\s+){0,3}?${ANY}\s+${DIRECTION})`;
 /**
  * The negations a person subject asks through: "you shouldn't make it louder", "you must not". Never "will",
  * which a person's "you won't make it louder" states as a prediction, not a request.
@@ -442,15 +414,6 @@ export const MODAL_VERB_NEGATION = String.raw`(?:${FORBIDDING_NEGATION}|${ABILIT
  * negation ("isn't", "aren't", "wasn't") describes the sound as it is, so it is none.
  */
 export const MODAL_NEGATION = String.raw`(?:${MODAL_VERB_NEGATION}|${DOES_NEGATION}|${SUBJECT_NEVER})`;
-/**
- * The ability's negation as it read before #7950, kept for the modal and purpose openings: any "any" within
- * three words of the ability word before a measured move says the limit the musician hit. The wider reading
- * the other patterns use, which lets "any" follow a list holding an unmeasured move, stays with "make sure".
- * Retiring the twins is #8684.
- */
-const MAIN_ABILITY_NEGATION = String.raw`${ABILITY_WORD}(?!\s+(?:\p{L}+\s+){0,3}?${ANY}\s+${DIRECTION})`;
-/** The modal negation as it read before #7950, kept for the modal and purpose openings: `MODAL_NEGATION` with that ability negation. */
-export const MAIN_MODAL_NEGATION = String.raw`(?:${FORBIDDING_NEGATION}|${MAIN_ABILITY_NEGATION}${STRESSED}|${DOES_NEGATION}|${SUBJECT_NEVER})`;
 /** A copula's own negation, which describes the sound as it is: "the vocal isn't louder". */
 const COPULA_NEGATION = String.raw`(?:${words([`${IS} ${NOT}`, `are ${NOT}`])}|${words(['isn t', 'aren t'], CONTRACTION)})${STRESSED}`;
 /**
@@ -463,17 +426,6 @@ export const ASSURING_LEAD = String.raw`${words(['make sure', 'making sure', 'en
  * plural subject's "don't get" ("make sure the drums don't get louder").
  */
 export const ASSURED_NEGATION = String.raw`(?:${COPULA_NEGATION}|${DOES_NOT}${STRESSED}|${DO_NOT}${STRESSED}|${MODAL_NEGATION})`;
-/**
- * The negations a later object restates after "make sure" with a clause of the wider reading: a copula's,
- * "doesn't" and "don't" ("make sure the vocal doesn't get louder and the drums don't get punchier").
- */
-export const RESTATED_NEGATION = String.raw`(?:${COPULA_NEGATION}|${DOES_NOT}${STRESSED}|${DO_NOT}${STRESSED})`;
-/**
- * The modal, ability and "never" negations a later object restates after "make sure", as they read before
- * #7950: a restated modal reads as the modal opening does ("make sure the drums doesn't get wider and the
- * vocal mustn't get louder"). Retiring the twins is #8684.
- */
-export const MAIN_RESTATED_MODAL_NEGATION = String.raw`(?:${FORBIDDING_NEGATION}|${MAIN_ABILITY_NEGATION}${STRESSED}|${SUBJECT_NEVER})`;
 const NO_WORD = 'no';
 const BARE_NEGATION = words([NO_WORD, NOT]);
 /** "no" alone, before what it negates: "no louder", "no changes to the low end". */
@@ -703,8 +655,8 @@ const SUBJECT_NEGATION = String.raw`(?:${FORBIDDING_NEGATION}|${ABILITY_WORD}|${
 const SUBJECT_MEMBERS = String.raw`${OBJECT_MEMBER}(?:(?:\s+${LIST_JOINER}\s+|\s*${AMPERSAND}\s*)${OBJECT_MEMBER})*`;
 /**
  * Not before an object list that a negation follows ("the vocal and the bass mustn't get louder"). That
- * list is the subject of a clause of its own, so no list or continuation before it takes it as a member, except the object that "nor" or "plus" shares a move with
- * (`NOT_A_SUBJECT_UNLESS_SHARED`). One lookahead reads the list once, as the list itself is read where it is taken.
+ * list is the subject of a clause of its own, so no list or continuation before it takes it as a member.
+ * One lookahead reads the list once, as the list itself is read where it is taken.
  */
 export const NOT_A_SUBJECT = String.raw`(?!${SUBJECT_MEMBERS}\s+${SUBJECT_NEGATION})`;
 /**

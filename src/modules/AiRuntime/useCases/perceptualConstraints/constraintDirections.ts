@@ -11,8 +11,6 @@ export const APOSTROPHE = `[${APOSTROPHES}]`;
 const WORD_CONTINUING = String.raw`\p{L}\p{N}`;
 /** The end of a whole word: no letter or digit follows. */
 export const WORD_END = `(?![${WORD_CONTINUING}])`;
-/** The start of a whole word: no letter or digit precedes. */
-export const WORD_START = `(?<![${WORD_CONTINUING}])`;
 /** Unlike WORD_END, an apostrophe also continues the word, so "don't" is never read as "don". */
 export const WHOLE_WORD_END = `(?![${WORD_CONTINUING}${APOSTROPHES}])`;
 
@@ -339,17 +337,13 @@ function familyOfConstraint(id: MeasuredConstraintId): QualityFamily | undefined
     return FAMILIES.find((family) => Object.values(FAMILY_IDS[family]).includes(id));
 }
 
-const MEASURED_DIRECTION = new RegExp(DIRECTION, 'giu');
-
 /**
  * The constraints a list of directions states, in the order it states them, once each. Both bounds of
  * one family in one list ("louder and quieter") state its hold, exactly as the either-way pair does.
- * A list of moves, which may mix measured comparatives with ones no measurement reads, states only the
- * measured ones: the level verb "lower" is no move of "lower or louder".
  */
-export function directionConstraintIds(directions: string, listOfMoves = false): MeasuredConstraintId[] {
+export function directionConstraintIds(directions: string): MeasuredConstraintId[] {
     const ids: MeasuredConstraintId[] = [];
-    for (const [phrase] of directions.matchAll(listOfMoves ? MEASURED_DIRECTION : DIRECTION_IN_LIST)) {
+    for (const [phrase] of directions.matchAll(DIRECTION_IN_LIST)) {
         const id = CONSTRAINT_OF_PHRASE.get(normalizePhrase(phrase));
         const family = id === undefined ? undefined : familyOfConstraint(id);
         if (id === undefined || family === undefined) {
