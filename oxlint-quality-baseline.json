@@ -5473,11 +5473,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/handlers/recording/recordingSessionEntry.ts": {
-        "eslint/complexity": {
-            "count": 2
-        }
-    },
     "src/modules/Arrangement/handlers/restore/__tests__/handleRestoreClip.spec.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 5
