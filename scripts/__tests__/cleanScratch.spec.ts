@@ -664,6 +664,27 @@ describe('applyScratchCleanup', () => {
         expect(existsSync(join(other, 'f.txt'))).toBe(true);
     });
 
+    it('refuses a forged plan entry whose name is not printable ASCII', () => {
+        const root = tempDir();
+        const accented = makeDir(join(root, 'sourdaw-\u00E9'));
+        const forged = {
+            path: accented,
+            isDirectory: true,
+            bytes: 4,
+            mtimeMs: lstatSync(accented).mtimeMs,
+            dev: lstatSync(accented).dev,
+        };
+
+        const applied = applyScratchCleanup(
+            { deletions: [forged], skips: [] },
+            { roots: [tmpRoot(root)], now: staleNow(), uid: UID }
+        );
+
+        expect(applied.deleted).toEqual([]);
+        expect(applied.failures).toEqual([{ path: accented, reason: 'not an eligible scratch entry' }]);
+        expect(existsSync(join(accented, 'f.txt'))).toBe(true);
+    });
+
     it('reports a vanished entry as a failure', () => {
         const root = tempDir();
         const gone = makeDir(join(root, 'sourdaw-gone'));
@@ -771,6 +792,23 @@ describe('runCleanScratch', () => {
         });
         expect(code).toBe(1);
         expect(output.join('')).toContain('failed:');
+        expect(existsSync(dir)).toBe(true);
+    });
+
+    it('passes case-insensitive matching to the planner, so an open path in another case keeps the entry', () => {
+        const root = tempDir();
+        const dir = makeDir(join(root, 'sourdaw-old'));
+        const output: string[] = [];
+        const code = runCleanScratch(['--apply'], {
+            roots: [tmpRoot(root)],
+            now: staleNow(),
+            uid: UID,
+            caseInsensitivePaths: true,
+            readCensus: () => ({ ok: true, paths: [join(dir.toUpperCase(), 'F.TXT')] }),
+            write: (text) => output.push(text),
+        });
+        expect(code).toBe(0);
+        expect(output.join('')).toContain(`skip: ${dir} (open handle)`);
         expect(existsSync(dir)).toBe(true);
     });
 

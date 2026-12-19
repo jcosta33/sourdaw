@@ -77,15 +77,12 @@ Exit codes: 0 for success or for a dry run, including a dry run whose census fai
 (it lists nothing); 1 when the census fails under `--apply` or any deletion fails;
 2 for a usage error.
 
-The `.claude/settings.json` deny rules stay unchanged, and that file is the
-authoritative list. They include `rm -rf` of absolute paths and of `~`,
-`find ... -delete`, and `find -exec`, `find -execdir` and `xargs` forms that run
-`rm`, `mv` or in-place editors. Claude Code evaluates deny rules before
-allow rules, so an allow rule cannot carve an exception out of a deny rule
+The deny rules in `.claude/settings.json` stay unchanged. That file is the only
+authoritative list of them. Claude Code evaluates deny rules before allow rules, so
+an allow rule cannot carve an exception out of a deny rule
 ([permissions](https://code.claude.com/docs/en/permissions)). The script is the
-exception instead. Use it rather than rewording a delete (`rm -r`, `cd` plus a
-relative `rm`, `/bin/rm`, `bash -c`) to slip past the deny rules. Do not remove
-skipped entries by any other command. Report them instead.
+exception instead. Use it rather than rewording a delete to get past the deny rules.
+Do not remove skipped entries by any other command. Report them instead.
 
 Residual exposure:
 

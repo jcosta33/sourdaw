@@ -7,9 +7,9 @@ import type { Stats } from 'node:fs';
 
 /**
  * Removes stale agent scratch from a fixed set of roots. The roots, name rules and age
- * threshold are constants: the CLI accepts no path or tuning argument, so the checked-in
- * Claude Code deny rules for `rm -rf`, `find -delete` and friends stay unchanged while
- * agents still have one trusted way to clear scratch. See docs/agent-artifacts.md.
+ * threshold are constants: the CLI accepts no path or tuning argument, so the deny rules
+ * in `.claude/settings.json` stay unchanged while agents still have one trusted way to
+ * clear scratch. See docs/agent-artifacts.md.
  */
 
 const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
