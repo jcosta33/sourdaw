@@ -248,6 +248,14 @@ Related defect classes: replay against foreign or replaced truth in
     behind an older unrelated entry, save, reload, reset projections and hydrate the mirror, then require both
     entries in order and exact state after each Undo and Redo; removing the new contract must fail the case.
     Reviewing a new command, list its inverse types and check each against `getInternalUndoSessionReplayContracts`.
+16. **Undo's redo capture covers what that undo actually retires (#5282, #8719).** Failure: a recording entry
+    freezes take membership at commit while Undo retires every current take naming the clip, so a same-clip take
+    or comp edit that arrived after commit is missing on Redo unless the undo-time capture replaces the stale one.
+    Probe: through the real recording commit, add a later same-clip peer take and a comp edit, then Undo → Redo
+    and require the exact take identities and comp payload in raw Automerge truth and projection while one gesture
+    entry remains. Repeat after session hydration so the paired inverse and redo payloads are independent, and keep
+    a legacy inverse capture control. Remove the undo-time refresh or make Redo use only its commit-time capture;
+    the case must fail.
 
 ## Retired lessons
 
