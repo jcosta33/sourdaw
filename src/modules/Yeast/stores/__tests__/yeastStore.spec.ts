@@ -1,11 +1,13 @@
 import { change, clone, from, getConflicts, merge, type Doc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { batchStoreUpdates } from '#/infra/store/createStore';
 import {
     configureAutomergeStoragePort,
     createAutomergeStorage,
     createAutomergeStoragePreview,
     flushAutomergeStorageWrites,
+    type AutomergeStoragePreview,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
@@ -25,6 +27,7 @@ import {
     setActiveYeastDevice,
     yeastStore,
     type YeastProcessorInfo,
+    type YeastState,
 } from '../yeastStore';
 
 // Rack state is scoped per device instance (issue #2422): every write below
@@ -260,6 +263,85 @@ describe('yeastStore', () => {
             expect(persistedRackOrUndefined(SECOND_DEVICE_ID)).toBeUndefined();
             expect(yeastStore.value?.processors.map((entry) => entry.id)).toEqual(['base-on-a', 'pending-on-a']);
             expect(readYeastRack(SECOND_DEVICE_ID).processors).toEqual([]);
+        });
+
+        function rackKeysInPreview(preview: AutomergeStoragePreview, deviceId: string): string[] {
+            const slot = preview.getDocument('root')?.yeast as
+                { racks?: Record<string, { processors: Record<string, unknown> }> } | undefined;
+            return Object.keys(slot?.racks?.[deviceId]?.processors ?? {});
+        }
+
+        it('writes an unnamed rack edit to the device the live view reflects when the selection moved in a batch', () => {
+            seedYeastDevices(DEVICE_ID, SECOND_DEVICE_ID);
+            setActiveYeastDevice(null);
+            flushAutomergeStorageWrites();
+            const tracks = trackStore.value;
+            if (!tracks) {
+                throw new Error('Expected seeded tracks');
+            }
+            const edit: YeastState = { processors: [processor('written-unnamed')], uiLevel: 1 };
+            let previewOnLiveDevice: string[] = [];
+            let previewOnSelectedDevice: string[] = [];
+
+            batchStoreUpdates(() => {
+                // The selection reaches the document, but the track-store notification, and so the
+                // Yeast projection, is deferred to the end of the batch: the view still shows device A.
+                trackStore.set({ ...tracks, selectedTrackId: 'track-yeast-2' });
+                flushAutomergeStorageWrites();
+
+                const preview = createAutomergeStoragePreview(new Map([['root', document]]));
+                try {
+                    preview.scope(() => {
+                        yeastStore.set(edit);
+                    });
+                    previewOnLiveDevice = rackKeysInPreview(preview, DEVICE_ID);
+                    previewOnSelectedDevice = rackKeysInPreview(preview, SECOND_DEVICE_ID);
+                } finally {
+                    preview.release();
+                }
+
+                yeastStore.set(edit);
+                flushAutomergeStorageWrites();
+            });
+
+            expect(Object.keys(persistedRack(DEVICE_ID))).toEqual(['written-unnamed']);
+            expect(persistedRackOrUndefined(SECOND_DEVICE_ID)).toBeUndefined();
+            expect(previewOnLiveDevice).toEqual(['written-unnamed']);
+            expect(previewOnSelectedDevice).toEqual([]);
+        });
+
+        it('writes the same device in a preview and live when a store write moves the selection outside a batch', () => {
+            seedYeastDevices(DEVICE_ID, SECOND_DEVICE_ID);
+            setActiveYeastDevice(null);
+            flushAutomergeStorageWrites();
+            const tracks = trackStore.value;
+            if (!tracks) {
+                throw new Error('Expected seeded tracks');
+            }
+            const edit: YeastState = { processors: [processor('written-unnamed')], uiLevel: 1 };
+            const select = { ...tracks, selectedTrackId: 'track-yeast-2' };
+
+            const preview = createAutomergeStoragePreview(new Map([['root', document]]));
+            let previewOnFirstDevice: string[] = [];
+            let previewOnSecondDevice: string[] = [];
+            try {
+                preview.scope(() => {
+                    trackStore.set(select);
+                    yeastStore.set(edit);
+                });
+                previewOnFirstDevice = rackKeysInPreview(preview, DEVICE_ID);
+                previewOnSecondDevice = rackKeysInPreview(preview, SECOND_DEVICE_ID);
+            } finally {
+                preview.release();
+            }
+
+            trackStore.set(select);
+            yeastStore.set(edit);
+            flushAutomergeStorageWrites();
+
+            expect(Object.keys(persistedRackOrUndefined(DEVICE_ID) ?? {})).toEqual(previewOnFirstDevice);
+            expect(Object.keys(persistedRackOrUndefined(SECOND_DEVICE_ID) ?? {})).toEqual(previewOnSecondDevice);
+            expect(previewOnSecondDevice).toEqual(['written-unnamed']);
         });
 
         it('keeps the live conflict-merged slot for the next live write after a preview decodes an unconflicted one', () => {

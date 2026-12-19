@@ -13,7 +13,7 @@
  * rack.
  */
 
-import { createStore } from '#/infra/store/createStore';
+import { areStoreNotificationsDeferred, createStore } from '#/infra/store/createStore';
 import { type Store } from '#/infra/store/types';
 import { trackStore } from '#/modules/Arrangement/stores';
 
@@ -133,6 +133,7 @@ const localStateReader: { read: () => YeastState | null } = { read: readInitialY
 const yeastStorageView = createYeastAutomergeStorage({
     getLocalState: (): YeastState | null => localStateReader.read(),
     getActiveDeviceId: activeYeastDeviceId,
+    isActiveDeviceChangeDeferred: areStoreNotificationsDeferred,
     resolveFirstYeastDeviceId: firstYeastDeviceIdInProjectOrder,
 });
 
