@@ -41,6 +41,14 @@ The transaction then posts the receipt plus a second lineage marker, converges
 duplicates to exactly one of each, and closes only afterwards, so a re-run after
 a partial transaction repairs rather than duplicates.
 
+A superseded pull request's head branch stays on the remote after the close, and
+`issue:handback` refuses while two remote heads exist for the issue. Once the
+replacement has merged, remove the old head with
+`pnpm branch:prune --branch <head> --apply` from the protected primary checkout.
+The receipt `pr:supersede` posted is what lets that prune treat the branch as
+landed, so no other route is needed; the full conditions are under `branch:prune`
+in `lane-publication.md`. Removing it clears the remote-ref check.
+
 `pr:retire` closes an owner-released obsolete PR without asserting a merged replacement. The
 caller supplies a canonical `retirement-v1` JSON record, defined by `assertRetirementRecord` in
 `scripts/retirementRecord.ts`. The file must hold one line of canonical JSON — keys sorted at every

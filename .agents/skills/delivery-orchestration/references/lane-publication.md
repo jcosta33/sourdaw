@@ -77,7 +77,19 @@ refuses if the PR is no longer open when the push lands.
 `pnpm branch:prune [--apply] [--limit <n>] [--branch <name>]...` defaults to
 dry run and deletes only branches whose work reached `main`: every PR on the
 branch is closed and one merged into `main`. A branch whose PR closed unmerged,
-or merged into another base, is kept. Deletion is a compare-and-swap on the
+or merged into another base, is kept, with one exception: the head of a pull
+request that `pr:supersede` closed is deleted as superseded when all three hold.
+First, exactly one closed pull request on `main` heads the branch at its tip and
+carries exactly one author-bot comment that parses as the canonical receipt, with
+a replacement that differs from it, is merged into `main`, and was not reopened
+at or after the receipt. A comment from any other account, or an author-bot
+comment that does not parse exactly, is not counted. Second, GitHub's retained
+`refs/pull/<n>/head` equals the branch tip. Third, the delete is the same
+compare-and-swap below, preceded by a fresh re-read of the tip, listing and
+evidence. Evidence that cannot be read keeps the branch and is reported as
+`supersession unproven`; it never stops the run. A superseded branch follows the
+same open base-dependent, measurement-holder, `--branch` and `--limit` rules as a
+spent one. Deletion is a compare-and-swap on the
 branch tip, so a branch that moved since the read is kept. Each
 `--branch` narrows the run to that remote branch and refuses a name the remote
 does not list; pass your own spent branches so a prune never decides another

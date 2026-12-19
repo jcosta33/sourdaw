@@ -7,7 +7,13 @@ export type BranchRevisionReader = {
     baseBranchTip: () => RemoteBranch;
     branchHoldsRevision: (branch: RemoteBranch, revision: string) => boolean;
 };
-export type BranchClass = 'protected' | 'unlisted' | 'open' | 'unpublished' | 'moved' | 'unmerged' | 'spent';
+export type BranchClass =
+    'protected' | 'unlisted' | 'open' | 'unpublished' | 'moved' | 'unmerged' | 'superseded' | 'spent';
+
+/** The classes `branch:prune` deletes: both lose the branch once nothing else needs its commits. */
+export function isDeletableClass(branchClass: BranchClass | undefined): boolean {
+    return branchClass === 'spent' || branchClass === 'superseded';
+}
 
 type Gh = (args: string[]) => string;
 
@@ -131,7 +137,7 @@ function resolveRevisionHolders(
 }
 
 /**
- * Retains a spent branch when deleting it would make a recorded measurement source revision
+ * Retains a spent or superseded branch when deleting it would make a recorded measurement source revision
  * unreachable. `assertGrandBouleMeasurementAdmission` resolves that revision by SHA, and a squash
  * merge never makes a measured lane head an ancestor of `main`, so its lane branch is often the
  * only remote holder; pruning it breaks the required Gate on `main` for every later pull request
@@ -151,7 +157,7 @@ export function retainMeasurementRevisionHolders(
 ): void {
     for (const revision of port.recordedMeasurementRevisions()) {
         const holders = resolveRevisionHolders(branches, revision, port, log);
-        if (holders.some((branch) => classes.get(branch.name) !== 'spent')) {
+        if (holders.some((branch) => !isDeletableClass(classes.get(branch.name)))) {
             continue;
         }
         for (const branch of holders) {
