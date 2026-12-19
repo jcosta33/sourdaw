@@ -111,6 +111,49 @@ describe('readExplicitProtections over protect, maintain, hold and preserve', ()
         expect(reading.unreadHeldClauses).toEqual([]);
     });
 
+    it.each([
+        'protect the Vocals whilst you lower Guitar',
+        'protect the Vocals when you lower Guitar',
+        'protect the Vocals as you lower Guitar',
+        'protect the Vocals as we lower Guitar',
+        'protect the Vocals as I lower Guitar',
+        'protect the Vocals by lowering Guitar',
+    ])('"%s" ends the self-closing object where the other clause opens', (prompt) => {
+        const reading = readExplicitProtections(prompt, context);
+
+        expect(reading.protectedTrackIds).toEqual([vocals.id]);
+        expect(reading.unresolved).toEqual([]);
+        expect(reading.unreadHeldClauses).toEqual([]);
+    });
+
+    it('keeps a member separator "as well as" inside a self-closing object', () => {
+        const reading = readExplicitProtections('preserve Keys as well as Bass', context);
+
+        expect(reading.protectedTrackIds).toEqual([keys.id, bass.id]);
+        expect(reading.unresolved).toEqual([]);
+        expect(reading.unreadHeldClauses).toEqual([]);
+    });
+
+    it.each(['maintain the Vocals level', 'hold the Drums fader'])('"%s" protects nothing', (prompt) => {
+        expect(readExplicitProtections(prompt, context)).toEqual(NOTHING);
+    });
+
+    it('refuses a held word closing a protection main would drop silently', () => {
+        const reading = readExplicitProtections('hold the delay fixed and lower Guitar', context);
+
+        expect(reading.protectedTrackIds).toEqual([]);
+        expect(reading.unreadHeldClauses).toEqual(['hold the delay fixed']);
+    });
+
+    it('reads "hold ... locked to the grid" exactly as "keep ... locked to the grid"', () => {
+        const held = readExplicitProtections('hold the snare locked to the grid', context);
+        const kept = readExplicitProtections('keep the snare locked to the grid', context);
+
+        expect(held.unreadHeldClauses).toEqual(['hold the snare locked']);
+        expect(kept.unreadHeldClauses).toEqual(['keep the snare locked']);
+        expect({ ...held, unreadHeldClauses: [] }).toEqual({ ...kept, unreadHeldClauses: [] });
+    });
+
     it('protects only the control a self-closing protection names', () => {
         expect(readExplicitProtections('protect the Vocals fader and lower Guitar', context)).toEqual({
             ...NOTHING,
