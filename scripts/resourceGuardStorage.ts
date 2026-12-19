@@ -7,7 +7,6 @@ import {
     mkdirSync,
     openSync,
     readFileSync,
-    readSync,
     readdirSync,
     realpathSync,
     renameSync,
@@ -20,6 +19,14 @@ import { dirname, join, resolve } from 'node:path';
 
 import { resolvePrimaryRoot } from './githubAppIdentity.ts';
 import { guardStorageRootFor } from './resourceGuardDisk.ts';
+import {
+    guardStorageTokenPattern,
+    RECOVERY_CURSOR_FILES,
+    recoveryCandidates,
+    recoveryFallbackStart,
+    trustedRecoveryCursor,
+    writeRecoveryCursor,
+} from './resourceGuardStorageCursor.ts';
 
 export const DEFAULT_DISK_RESERVE_BYTES = 5 * 1024 ** 3;
 export const DISK_RESERVE_ENV = 'SOURDAW_GUARD_DISK_RESERVE_MIB';
@@ -96,8 +103,6 @@ export function referencesStoragePath(path: string, tempDirectories: string[]): 
         (tempDirectory) => original === tempDirectory || original.startsWith(`${tempDirectory}/`)
     );
 }
-
-const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -272,7 +277,11 @@ function readClaim(path: string, token: string): StorageClaim | undefined {
         }
         const reclaimer = parseIdentity(value.reclaimer);
         let run: StorageOwner | undefined;
-        if (isRecord(value.run) && typeof value.run.token === 'string' && uuidPattern.test(value.run.token)) {
+        if (
+            isRecord(value.run) &&
+            typeof value.run.token === 'string' &&
+            guardStorageTokenPattern.test(value.run.token)
+        ) {
             run = parseOwner(value.run, value.run.token);
         }
         if (
@@ -310,7 +319,11 @@ export function reclaimGuardStorage(input: {
     onRemoved?: () => void;
 }): boolean {
     const owner = parseOwner(input.owner, input.owner.token);
-    if (!uuidPattern.test(input.owner.token) || owner === undefined || parseIdentity(input.reclaimer) === undefined) {
+    if (
+        !guardStorageTokenPattern.test(input.owner.token) ||
+        owner === undefined ||
+        parseIdentity(input.reclaimer) === undefined
+    ) {
         throw new Error('guard storage reclamation requires valid ownership identities');
     }
     const claimsRoot = join(input.root, '.claims');
@@ -395,127 +408,67 @@ export function reclaimGuardStorage(input: {
 // plus one in-flight candidate's proof/rechecks, independently per pass.
 export const GUARD_STORAGE_RECOVERY_BUDGET_MS = 1_000;
 
-const RECOVERY_CURSOR_FILES = {
-    direct: '.recovery-cursor.direct',
-    claims: '.recovery-cursor.claims',
-} as const;
-const RECOVERY_CURSOR_MAX_BYTES = 64;
-
 export type GuardStorageRecoveryOptions = {
     budgetMs?: number;
     now?: () => number;
     random?: () => number;
 };
 
-// Cursor files are untrusted local metadata: a bounded, regular-file-only read that never
-// follows a symlink and accepts only a UUID token. Anything else grants no ordering, and
-// the pass uses its random fallback start.
-function readRecoveryCursor(root: string, name: string): string | undefined {
-    const path = join(root, name);
+type RecoveryOwnerIsDead = (owner: StorageOwner, currentTempDirectory?: string) => boolean;
+type RecoveryAttempt = {
+    root: string;
+    ports: StorageRecoveryPorts;
+    reclaimer: StorageProcessIdentity;
+    isDead: RecoveryOwnerIsDead;
+};
+
+function attemptDirectRecovery(attempt: RecoveryAttempt, token: string): void {
+    const { root, reclaimer, isDead } = attempt;
+    writeRecoveryCursor(root, RECOVERY_CURSOR_FILES.direct, token);
     try {
-        const metadata = lstatSync(path);
-        if (!metadata.isFile() || metadata.isSymbolicLink() || metadata.size > RECOVERY_CURSOR_MAX_BYTES) {
-            return undefined;
-        }
-        const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-        try {
-            const opened = fstatSync(fd);
-            if (!opened.isFile() || opened.size > RECOVERY_CURSOR_MAX_BYTES) {
-                return undefined;
-            }
-            const buffer = Buffer.allocUnsafe(RECOVERY_CURSOR_MAX_BYTES + 1);
-            const bytesRead = readSync(fd, buffer, 0, buffer.length, 0);
-            if (bytesRead !== opened.size || bytesRead > RECOVERY_CURSOR_MAX_BYTES) {
-                return undefined;
-            }
-            const token = buffer.subarray(0, bytesRead).toString('utf8');
-            return uuidPattern.test(token) ? token : undefined;
-        } finally {
-            closeSync(fd);
+        const owner = readStorageOwner(join(root, token), token);
+        if (owner !== undefined && isDead(owner)) {
+            reclaimGuardStorage({
+                root,
+                owner,
+                reclaimer,
+                canRemove: (payload) => isDead(owner, join(payload, 'tmp')),
+            });
         }
     } catch {
-        return undefined;
+        // Malformed records, unavailable census, raced paths, and symlinks grant no deletion.
     }
 }
 
-// Atomic and best-effort: concurrent writers replace the directory entry independently and a
-// failed cursor write must never fail a guard run. Reports whether the cursor was replaced.
-// Rename replaces a symlink itself, never its target. If a non-symlink directory occupies the
-// cursor path in the already validated root, only an empty directory is removed to place the
-// cursor; anything else is reported as a failed write.
-function writeRecoveryCursor(root: string, name: string, token: string): boolean {
-    if (!uuidPattern.test(token)) {
-        return false;
-    }
-    const destination = join(root, name);
-    const candidate = join(root, `${name}.${randomUUID()}.candidate`);
-    let created = false;
+function attemptClaimedRecovery(attempt: RecoveryAttempt, claimsRoot: string, token: string): void {
+    const { root, ports, reclaimer, isDead } = attempt;
+    writeRecoveryCursor(root, RECOVERY_CURSOR_FILES.claims, token);
     try {
-        writeFileSync(candidate, token, { flag: 'wx', mode: 0o600 });
-        created = true;
-        try {
-            renameSync(candidate, destination);
-            created = false;
-            return true;
-        } catch {
-            const metadata = lstatSync(destination);
-            if (metadata.isSymbolicLink() || !metadata.isDirectory() || readdirSync(destination).length > 0) {
-                return false;
-            }
-            const rechecked = lstatSync(destination);
-            if (rechecked.isSymbolicLink() || !rechecked.isDirectory()) {
-                return false;
-            }
-            rmdirSync(destination);
-            renameSync(candidate, destination);
-            created = false;
-            return true;
+        const path = join(claimsRoot, token);
+        const claim = readClaim(path, token);
+        if (
+            claim === undefined ||
+            ports.identityState(claim.reclaimer) !== 'dead' ||
+            !isDead(claim.run, join(path, claim.run.token, 'tmp'))
+        ) {
+            return;
+        }
+        const removed = reclaimGuardStorage({
+            root,
+            owner: claim.run,
+            reclaimer,
+            sourceClaim: claim,
+            canRemove: (payload) =>
+                JSON.stringify(readClaim(path, token)) === JSON.stringify(claim) &&
+                ports.identityState(claim.reclaimer) === 'dead' &&
+                isDead(claim.run, join(payload, 'tmp')),
+        });
+        if (removed) {
+            removeEmptyClaim(path, claim);
         }
     } catch {
-        return false;
-    } finally {
-        if (created) {
-            try {
-                unlinkSync(candidate);
-            } catch {
-                // A failed best-effort cleanup must not escape recovery either.
-            }
-        }
+        // An uncertain claim remains owned evidence for a future conservative recovery.
     }
-}
-
-// A stored cursor may order this pass only while its destination can still be atomically
-// rewritten. That rewrite is the same best-effort atomic replace used after a choice; a
-// directory, read-only root or failed write makes the pass fall back to its random start.
-function trustedRecoveryCursor(root: string, name: string): string | undefined {
-    const cursor = readRecoveryCursor(root, name);
-    return cursor !== undefined && writeRecoveryCursor(root, name, cursor) ? cursor : undefined;
-}
-
-function recoveryFallbackStart(random: () => number, count: number): number {
-    if (count <= 0) {
-        return 0;
-    }
-    const value = random();
-    if (!Number.isFinite(value)) {
-        return 0;
-    }
-    return Math.min(count - 1, Math.max(0, Math.floor(value * count)));
-}
-
-// The sorted token order is independent of readdir order. A trusted stored cursor is advisory
-// ordering only: candidate tokens after it (wrapping at the end) are tried in order. Without
-// one, the pass starts at its random offset so repeated starts still vary in expectation.
-function recoveryCandidates(tokens: string[], cursor: string | undefined, fallbackStart: number): string[] {
-    const sorted = [...tokens].sort();
-    if (sorted.length === 0) {
-        return sorted;
-    }
-    if (cursor === undefined) {
-        return [...sorted.slice(fallbackStart), ...sorted.slice(0, fallbackStart)];
-    }
-    const start = sorted.findIndex((token) => token > cursor);
-    return start === -1 ? sorted : [...sorted.slice(start), ...sorted.slice(0, start)];
 }
 
 export function recoverGuardStorage(
@@ -534,10 +487,11 @@ export function recoverGuardStorage(
     let attempted = 0;
     let deadline = 0;
     const budgetExhausted = () => attempted > 0 && now() >= deadline;
-    const isDead = (owner: StorageOwner, currentTempDirectory = join(root, owner.token, 'tmp')) =>
+    const isDead: RecoveryOwnerIsDead = (owner, currentTempDirectory = join(root, owner.token, 'tmp')) =>
         ports.identityState(owner.owner) === 'dead' &&
         ports.sessionState(owner, join(root, owner.token, 'tmp'), currentTempDirectory) === 'dead';
-    const directTokens = readdirSync(root).filter((token) => uuidPattern.test(token));
+    const attempt: RecoveryAttempt = { root, ports, reclaimer, isDead };
+    const directTokens = readdirSync(root).filter((token) => guardStorageTokenPattern.test(token));
     const directCursor = trustedRecoveryCursor(root, RECOVERY_CURSOR_FILES.direct);
     const direct = recoveryCandidates(
         directTokens,
@@ -553,24 +507,11 @@ export function recoverGuardStorage(
             break;
         }
         attempted += 1;
-        writeRecoveryCursor(root, RECOVERY_CURSOR_FILES.direct, token);
-        try {
-            const owner = readStorageOwner(join(root, token), token);
-            if (owner !== undefined && isDead(owner)) {
-                reclaimGuardStorage({
-                    root,
-                    owner,
-                    reclaimer,
-                    canRemove: (payload) => isDead(owner, join(payload, 'tmp')),
-                });
-            }
-        } catch {
-            // Malformed records, unavailable census, raced paths, and symlinks grant no deletion.
-        }
+        attemptDirectRecovery(attempt, token);
     }
     const claimsRoot = join(root, '.claims');
     ensureStorageRoot(claimsRoot);
-    const claimTokens = readdirSync(claimsRoot).filter((token) => uuidPattern.test(token));
+    const claimTokens = readdirSync(claimsRoot).filter((token) => guardStorageTokenPattern.test(token));
     const claimsCursor = trustedRecoveryCursor(root, RECOVERY_CURSOR_FILES.claims);
     const claimed = recoveryCandidates(
         claimTokens,
@@ -585,33 +526,7 @@ export function recoverGuardStorage(
             break;
         }
         attempted += 1;
-        writeRecoveryCursor(root, RECOVERY_CURSOR_FILES.claims, token);
-        try {
-            const path = join(claimsRoot, token);
-            const claim = readClaim(path, token);
-            if (
-                claim === undefined ||
-                ports.identityState(claim.reclaimer) !== 'dead' ||
-                !isDead(claim.run, join(path, claim.run.token, 'tmp'))
-            ) {
-                continue;
-            }
-            const removed = reclaimGuardStorage({
-                root,
-                owner: claim.run,
-                reclaimer,
-                sourceClaim: claim,
-                canRemove: (payload) =>
-                    JSON.stringify(readClaim(path, token)) === JSON.stringify(claim) &&
-                    ports.identityState(claim.reclaimer) === 'dead' &&
-                    isDead(claim.run, join(payload, 'tmp')),
-            });
-            if (removed) {
-                removeEmptyClaim(path, claim);
-            }
-        } catch {
-            // An uncertain claim remains owned evidence for a future conservative recovery.
-        }
+        attemptClaimedRecovery(attempt, claimsRoot, token);
     }
 }
 
@@ -629,7 +544,7 @@ export function createGuardStorage(input: {
     payloadPath: () => string;
     evidence: () => { owner: StorageOwner; removed: boolean };
 } {
-    if (!uuidPattern.test(input.token) || parseIdentity(input.owner) === undefined) {
+    if (!guardStorageTokenPattern.test(input.token) || parseIdentity(input.owner) === undefined) {
         throw new Error('guard storage requires a valid token and supervisor identity');
     }
     recoverGuardStorage(input.root, input.ports, input.owner);
