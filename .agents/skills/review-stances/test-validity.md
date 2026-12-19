@@ -17,7 +17,7 @@ release and provenance drift in `release-provenance-drift.md`.
 ## Standing probes
 
 1. **Conditional admission: the case can finish without reaching its subject.**
-   Read the "Affected end-to-end" jobs on the head for a Playwright case. From the fixed
+   Run a Playwright case on the head under the guard (`pnpm guard --profile broad -- pnpm test:e2e <spec>`) and read the latest nightly result for it. From the fixed
    commit check whether any assertion is reachable only through the conditional; a Vitest case takes
    the mutation under the focused guard directly.
    A body inside `if (await locator.isVisible().catch(() => false))`, an optional locator, an early

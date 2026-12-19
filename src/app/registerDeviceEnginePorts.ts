@@ -81,8 +81,20 @@ type DeviceEnginePorts = {
 let productionPorts: DeviceEnginePorts | null = null;
 let productionEngine: ReturnType<typeof createAudioEngine> | null = null;
 
-async function setTemplateArpeggiatorParam(processorId: string, name: string, value: number): Promise<void> {
-    await setYeastProcessorParam(processorId, name, value);
+// A template names the device whose rack it writes, as the panel does, so the write never depends on which
+// rack is active. The template still pins that device while it writes, which keeps a device that is not yet
+// in the track store addressable.
+function addTemplateArpeggiator(deviceId: string, type: 'arpeggiator', processorId: string, name: string): void {
+    addYeastProcessor(deviceId, type, { processorId, name });
+}
+
+async function setTemplateArpeggiatorParam(
+    deviceId: string,
+    processorId: string,
+    name: string,
+    value: number
+): Promise<void> {
+    await setYeastProcessorParam(deviceId, processorId, { name, value });
 }
 
 function buildProductionPorts(): DeviceEnginePorts {
@@ -134,7 +146,7 @@ function buildProductionPorts(): DeviceEnginePorts {
         },
         templateArpeggiatorAuthoring: {
             focusRack: setActiveYeastDevice,
-            addProcessor: addYeastProcessor,
+            addProcessor: addTemplateArpeggiator,
             setProcessorParam: setTemplateArpeggiatorParam,
         },
         templateDeviceContent: {

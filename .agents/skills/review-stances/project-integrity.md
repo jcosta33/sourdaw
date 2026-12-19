@@ -147,8 +147,8 @@ Related defect classes: replay against foreign or replaced truth in
    expected revision. Every restoration route, ownerless and private bypass included, against active project
    identity, canonical document contents and catalog selection.
 10. **Recovery and retry must preserve the running project, history and bound undo (#3338, #5595, #3356).**
-    Read the "Affected end-to-end" jobs on the head for the same-tab recovery cases, and
-    runs the branch-switch and retry-budget cases under the focused guard. Failure: recovery navigates, replaces, or
+    Run the same-tab recovery specs on the head under the guard (`pnpm guard --profile broad -- pnpm test:e2e <spec>`), read the latest nightly for them, and
+    run the branch-switch and retry-budget cases under the focused guard. Failure: recovery navigates, replaces, or
     restores outgoing undo onto a different document truth. Probe: failed branch switch whose durable recovery
     selects a third branch: final active document and undo history agree (exact rollback is the positive control).
     Unavailable-entry recovery or initial App rejection on a same-tab saved project with future-side Undo: same
@@ -156,8 +156,8 @@ Related defect classes: replay against foreign or replaced truth in
     (`performance.timeOrigin` changed). Corrupt retry-budget storage fails closed with one budget across host and
     child; a late entry error to a dirty running project navigates and consumes nothing.
 11. **A saved parameter reaches the first visible control without optional engine registration (#5749; restore
-    paths from #109 and #4169).** Read the "Affected end-to-end" jobs on the head for the
-    page-reopen case and runs the mounted-panel cases under the focused guard. Failure: a saved Proof scalar first
+    paths from #109 and #4169).** Run the page-reopen spec on the head under the guard (`pnpm guard --profile broad -- pnpm test:e2e <spec>`), read the latest nightly for it, and
+    run the mounted-panel cases under the focused guard. Failure: a saved Proof scalar first
     appears at its default until optional engine registration hydrates the cache. Probe: save a non-default
     parameter, close the page, and reopen the explicitly saved snapshot in a fresh runtime before playback or
     editing; assert the exact value on the visible control. Separately seed the persisted row, clear the module

@@ -85,6 +85,7 @@ ADR numbers 0001 and 0002 are reserved and must not be reused.
 | [0070](0070-review-round-threshold-escalates-to-user.md)                          | Ten reviewer request-changes rounds warn the agent to ask the user, and never refuse publication — **supersedes the hard freeze in 0056 and 0054**                                                                                                          |
 | [0071](0071-one-independent-general-review.md) | One independent general review of the published change — **supersedes the draw floor and tier rules for general review** |
 | [0072](0072-native-recording-routes-and-clock-admission.md) | Native recording routes require qualified clocks |
+| [0073](0073-scratch-cleanup-runs-through-an-allowlisted-script.md) | Scratch cleanup runs through an allowlisted script |
 
 Genuinely open decisions that are not yet ADRs live in the
 [open-decision docket](open-decision-docket.md).
