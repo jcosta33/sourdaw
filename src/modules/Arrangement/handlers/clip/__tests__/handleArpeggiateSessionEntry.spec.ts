@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { type MidiClipNoteSnapshot } from '#/modules/MIDI/events';
+import { projectSyncopatedArpeggio } from '#/modules/MIDI/useCases';
 import { type AppAction, type HandlerDescribeResult, type HandlerSessionActionEntry } from '#/utils/handlerContract';
 
 import { handleArpeggiate } from '../handleArpeggiate';
@@ -9,11 +10,17 @@ const CLIP_ID = 'clip-chords';
 const TRACK_ID = 'track-chords';
 
 const SOURCE_NOTES: MidiClipNoteSnapshot[] = [
-    { id: 'source', pitch: 60, startBeat: 0, duration: 2, velocity: 100, channel: 0 },
+    { id: 'source-low', pitch: 60, startBeat: 0, duration: 2, velocity: 100, channel: 0 },
+    { id: 'source-high', pitch: 64, startBeat: 0, duration: 2, velocity: 90, channel: 0 },
 ];
-const ADDED_NOTES: MidiClipNoteSnapshot[] = [
-    { id: 'arp-1', pitch: 60, startBeat: 0.25, duration: 0.25, velocity: 100, channel: 0 },
-];
+const arpeggioProjection = projectSyncopatedArpeggio({ notes: SOURCE_NOTES });
+if (arpeggioProjection === null) {
+    throw new Error('Expected the arpeggio fixture to project');
+}
+const ADDED_NOTES: MidiClipNoteSnapshot[] = arpeggioProjection.addedNotes.map((note, index) => ({
+    id: `arp-${String(index)}`,
+    ...note,
+}));
 
 type ArpeggiateAction = Extract<AppAction, { type: 'arpeggiate' }>;
 type OptionalGuardKey =
@@ -106,6 +113,48 @@ describe('arpeggiate saved session entries', () => {
         expect(pair.redo.notes).toEqual([...SOURCE_NOTES, ...ADDED_NOTES]);
         expect(pair.redo.expectedNotes).toEqual(SOURCE_NOTES);
         expect(validateWith(entry)).toBe(true);
+    });
+
+    it('accepts only the inverse-less legacy entry its handler still describes', () => {
+        const action: ArpeggiateAction = {
+            type: 'arpeggiate',
+            payload: { clipId: CLIP_ID, pattern: 'up' },
+        };
+        const description = handleArpeggiate.describe(action);
+        expect(description.inverseAction).toBeUndefined();
+        expect(description.redoAction).toBeUndefined();
+        const legacy: HandlerSessionActionEntry = {
+            action,
+            inverseAction: description.inverseAction ?? null,
+            redoAction: description.redoAction,
+        };
+        expect(validateWith(legacy)).toBe(true);
+
+        const guarded = describedEntry();
+        expect(validateWith({ ...legacy, inverseAction: guarded.inverseAction })).toBe(false);
+        expect(validateWith({ ...legacy, redoAction: guarded.redoAction })).toBe(false);
+    });
+
+    it('refuses added notes that do not match the syncopated projection when both restore legs agree', () => {
+        const firstAdded = ADDED_NOTES[0];
+        if (!firstAdded) {
+            throw new Error('Expected arpeggio fixture added notes');
+        }
+        const forged = describedEntry(
+            arpeggiateAction({
+                addedNotes: [{ ...firstAdded, pitch: 127 }, ...ADDED_NOTES.slice(1)],
+            })
+        );
+        expect(validateWith(forged)).toBe(false);
+    });
+
+    it('refuses source notes the syncopated projection cannot produce', () => {
+        const firstSource = SOURCE_NOTES[0];
+        if (!firstSource) {
+            throw new Error('Expected an arpeggio fixture source note');
+        }
+        const forged = describedEntry(arpeggiateAction({ expectedNotes: [firstSource] }));
+        expect(validateWith(forged)).toBe(false);
     });
 
     it('refuses forged and tampered restore pairs and guards', () => {

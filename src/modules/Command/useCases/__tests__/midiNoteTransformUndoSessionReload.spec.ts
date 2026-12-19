@@ -394,4 +394,31 @@ describe('MIDI note transform undo entries in the history a project reload resto
             expect(candidate.notes()).toEqual(written);
         }
     );
+
+    it('keeps the inverse-less legacy arpeggiate entry and older history reachable after reload', async () => {
+        primeProject({ [CLIP_ID]: MELODY_NOTES });
+        await executeAppAction({
+            type: 'transposeNotes',
+            payload: { clipId: CLIP_ID, semitones: 2 },
+        });
+        await executeAppAction({
+            type: 'arpeggiate',
+            payload: { clipId: CLIP_ID, pattern: 'up' },
+        });
+
+        expect(liveTypes('past')).toEqual(['transposeNotes', 'arpeggiate']);
+        expect(undoStore.value?.past.at(-1)).toMatchObject({
+            action: { type: 'arpeggiate' },
+            inverseAction: null,
+        });
+
+        stampSessionUndoWitness();
+        expect(typesOf(savedHistory().past)).toEqual(['transposeNotes', 'arpeggiate']);
+
+        reloadSavedProject();
+        expect(liveTypes('past')).toEqual(['transposeNotes', 'arpeggiate']);
+
+        expect((await undo()).headConsumed).toBe(true);
+        expect(clipNotes()).toEqual(MELODY_NOTES);
+    });
 });
