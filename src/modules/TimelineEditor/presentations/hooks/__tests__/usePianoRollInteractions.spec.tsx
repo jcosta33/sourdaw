@@ -2472,6 +2472,8 @@ describe('usePianoRollInteractions', () => {
             fireEvent.mouseDown(canvas, { ...point, button: 0 });
             expect(args.rubberBandRef.current).not.toBeNull();
             fireEvent.mouseDown(canvas, { ...point, button: 2 });
+            expect(args.rubberBandRef.current).toBeNull();
+            expect(args.dragPreviewRef.current).toBeNull();
             fireEvent.mouseUp(canvas, { ...point, button: 0 });
             fireEvent.mouseUp(canvas, { ...point, button: 2 });
             fireEvent.contextMenu(canvas, { ...point, button: 2 });
@@ -2520,6 +2522,7 @@ describe('usePianoRollInteractions', () => {
                 fireEvent.mouseMove(canvas, { ...end, buttons: 1, altKey });
                 expect(args.dragPreviewRef.current).not.toBeNull();
                 fireEvent.mouseDown(canvas, { ...end, button: 2, altKey });
+                expect(args.dragPreviewRef.current).toBeNull();
                 fireEvent.mouseUp(canvas, { ...end, button: 0, altKey });
                 fireEvent.mouseUp(canvas, { ...end, button: 2, altKey });
                 fireEvent.contextMenu(canvas, { ...end, button: 2, altKey });
@@ -2541,6 +2544,92 @@ describe('usePianoRollInteractions', () => {
                 expect(setSelectedNoteIds).toHaveBeenLastCalledWith(new Set(['n1']));
             }
         );
+
+        it('cancels a pending blank-space stamp when contextmenu opens without a secondary mousedown', () => {
+            const { canvas, args } = renderRoll({ selectedNoteIds: new Set(['n1']) });
+            const point = { clientX: 100, clientY: yForPitch(70) };
+
+            fireEvent.mouseDown(canvas, { ...point, button: 0 });
+            expect(args.rubberBandRef.current).not.toBeNull();
+            fireEvent.contextMenu(canvas, { ...point, button: 0 });
+            expect(latest.current?.ctxMenu).toEqual({ x: 100, y: point.clientY, beat: 2.5 });
+            expect(args.rubberBandRef.current).toBeNull();
+            expect(args.dragPreviewRef.current).toBeNull();
+            expect(args.drawPreviewRef.current).toBeNull();
+            expect(args.lassoPathRef.current).toBeNull();
+            expect(mocks.auditionStop).toHaveBeenCalledTimes(1);
+            fireEvent.mouseUp(canvas, { ...point, button: 0 });
+
+            expect(mocks.addMidiNote).not.toHaveBeenCalled();
+            expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
+            expect(setSelectedNoteIds).not.toHaveBeenCalled();
+        });
+
+        it('cancels an armed note preview when contextmenu opens without a secondary mousedown', () => {
+            const { canvas, args } = renderRoll();
+            const start = { clientX: 100, clientY: yForPitch(60) };
+            const moved = { clientX: 140, clientY: yForPitch(60) };
+
+            fireEvent.mouseDown(canvas, { ...start, button: 0 });
+            fireEvent.mouseMove(canvas, { ...moved, buttons: 1 });
+            expect(args.dragPreviewRef.current).not.toBeNull();
+            fireEvent.contextMenu(canvas, { ...moved, button: 0 });
+            expect(latest.current?.ctxMenu).toEqual({ x: 140, y: moved.clientY, beat: 3.5 });
+            expect(args.dragPreviewRef.current).toBeNull();
+            fireEvent.mouseUp(canvas, { ...moved, button: 0 });
+
+            expect(mocks.moveMidiNote).not.toHaveBeenCalled();
+            expect(mocks.resizeMidiNote).not.toHaveBeenCalled();
+            expect(mocks.batchAddMidiNotes).not.toHaveBeenCalled();
+            expect(mocks.addMidiNote).not.toHaveBeenCalled();
+            expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
+            expect(args.dragPreviewRef.current).toBeNull();
+            expect(args.rubberBandRef.current).toBeNull();
+        });
+
+        it('ignores a button 2 mouseup before the primary release after a primary press arms blank space', () => {
+            const { canvas, args } = renderRoll({ selectedNoteIds: new Set(['n1']) });
+            const point = { clientX: 100, clientY: yForPitch(70) };
+
+            fireEvent.mouseDown(canvas, { ...point, button: 2 });
+            expect(args.rubberBandRef.current).toBeNull();
+            fireEvent.mouseDown(canvas, { ...point, button: 0 });
+            expect(args.rubberBandRef.current).not.toBeNull();
+            fireEvent.mouseUp(canvas, { ...point, button: 2 });
+            fireEvent.contextMenu(canvas, { ...point, button: 2 });
+            fireEvent.mouseUp(canvas, { ...point, button: 0 });
+
+            expect(latest.current?.ctxMenu).toEqual({ x: 100, y: point.clientY, beat: 2.5 });
+            expect(mocks.addMidiNote).not.toHaveBeenCalled();
+            expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
+            expect(setSelectedNoteIds).not.toHaveBeenCalled();
+            expect(args.rubberBandRef.current).toBeNull();
+            expect(args.dragPreviewRef.current).toBeNull();
+        });
+
+        it('ignores a button 2 mouseup before the primary release after a note drag is armed', () => {
+            const { canvas, args } = renderRoll();
+            const start = { clientX: 100, clientY: yForPitch(60) };
+            const moved = { clientX: 140, clientY: yForPitch(60) };
+
+            fireEvent.mouseDown(canvas, { ...start, button: 2 });
+            expect(args.dragPreviewRef.current).toBeNull();
+            fireEvent.mouseDown(canvas, { ...start, button: 0 });
+            fireEvent.mouseMove(canvas, { ...moved, buttons: 1 });
+            expect(args.dragPreviewRef.current).not.toBeNull();
+            fireEvent.mouseUp(canvas, { ...moved, button: 2 });
+            fireEvent.contextMenu(canvas, { ...moved, button: 2 });
+            fireEvent.mouseUp(canvas, { ...moved, button: 0 });
+
+            expect(latest.current?.ctxMenu).toEqual({ x: 140, y: moved.clientY, beat: 3.5 });
+            expect(args.dragPreviewRef.current).toBeNull();
+            expect(args.rubberBandRef.current).toBeNull();
+            expect(mocks.moveMidiNote).not.toHaveBeenCalled();
+            expect(mocks.resizeMidiNote).not.toHaveBeenCalled();
+            expect(mocks.batchAddMidiNotes).not.toHaveBeenCalled();
+            expect(mocks.addMidiNote).not.toHaveBeenCalled();
+            expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
+        });
     });
 
     describe('cross-clip hit-test z-order', () => {
