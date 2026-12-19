@@ -3047,7 +3047,8 @@ describe('a pure percent list states one figure per track', () => {
                     expect(result.rejections).toEqual(gainRejectionsOf(2));
                 });
 
-                it('grounds the first compiled call and refuses the second as main does', () => {
+                // Parity guard for a known defect tracked in #8688; update it when #8688 lands.
+                it("matches main's partial compiled grounding (#8688)", () => {
                     const result = bridgeCompiledGainList(prompt, [vocals, drums], projectContext, (track) => ({
                         gain: (track.id === vocals.id ? gains[0] : gains[1]) ?? 0,
                     }));
