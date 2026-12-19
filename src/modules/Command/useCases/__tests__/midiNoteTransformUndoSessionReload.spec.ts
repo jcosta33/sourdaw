@@ -7,7 +7,7 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { defaultTrackState } from '#/modules/Arrangement/stores';
+import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { addClip, createTrack, getArrangementHandlers, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
 import { getAutomationHandlers } from '#/modules/Automation/useCases';
@@ -398,27 +398,30 @@ describe('MIDI note transform undo entries in the history a project reload resto
     it('keeps the inverse-less legacy arpeggiate entry and older history reachable after reload', async () => {
         primeProject({ [CLIP_ID]: MELODY_NOTES });
         await executeAppAction({
-            type: 'transposeNotes',
-            payload: { clipId: CLIP_ID, semitones: 2 },
+            type: 'renameTrack',
+            payload: { trackId: TRACK_ID, name: 'Lead' },
         });
         await executeAppAction({
             type: 'arpeggiate',
             payload: { clipId: CLIP_ID, pattern: 'up' },
         });
+        const trackName = (): string | undefined =>
+            trackStore.value?.tracks.find((track) => track.id === TRACK_ID)?.name;
+        expect(trackName()).toBe('Lead');
 
-        expect(liveTypes('past')).toEqual(['transposeNotes', 'arpeggiate']);
+        expect(liveTypes('past')).toEqual(['renameTrack', 'arpeggiate']);
         expect(undoStore.value?.past.at(-1)).toMatchObject({
             action: { type: 'arpeggiate' },
             inverseAction: null,
         });
 
         stampSessionUndoWitness();
-        expect(typesOf(savedHistory().past)).toEqual(['transposeNotes', 'arpeggiate']);
+        expect(typesOf(savedHistory().past)).toEqual(['renameTrack', 'arpeggiate']);
 
         reloadSavedProject();
-        expect(liveTypes('past')).toEqual(['transposeNotes', 'arpeggiate']);
+        expect(liveTypes('past')).toEqual(['renameTrack', 'arpeggiate']);
 
         expect((await undo()).headConsumed).toBe(true);
-        expect(clipNotes()).toEqual(MELODY_NOTES);
+        expect(trackName()).toBe(TRACK_NAME);
     });
 });
