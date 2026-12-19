@@ -1413,7 +1413,10 @@ describe('useTimelineFileDrop', () => {
 
         expect(mocks.executeAppActionBatch).not.toHaveBeenCalled();
         expect(transfer.releaseStagedAsset).toHaveBeenCalledWith('gone-lease');
-        expect(mocks.discardDecodedAudioFile).toHaveBeenCalledWith('gone-buffer');
+        expect(mocks.discardDecodedAudioFileIfCurrent).toHaveBeenCalledWith(
+            'gone-buffer',
+            expect.objectContaining({ duration: 1 })
+        );
         expect(mocks.trackStoreValue.value.tracks[0]?.clips).toEqual([{ id: 'successor-clip' }]);
     });
 
@@ -1589,7 +1592,10 @@ describe('useTimelineFileDrop', () => {
         expect(mocks.getAssetTransfer).toHaveBeenCalledTimes(1);
         expect(transfer.releaseStagedAsset).toHaveBeenCalledWith('lease-stale');
         expect(transfer.promoteStagedAsset).not.toHaveBeenCalled();
-        expect(mocks.discardDecodedAudioFile).toHaveBeenCalledWith('audio-stale');
+        expect(mocks.discardDecodedAudioFileIfCurrent).toHaveBeenCalledWith(
+            'audio-stale',
+            expect.objectContaining({ duration: 1 })
+        );
         expect(mocks.executeAppActionBatch).not.toHaveBeenCalled();
         expect(projectEpoch.latest()?.isCurrent()).toBe(false);
         expect(projectEpoch.currentAuthority().isCurrent()).toBe(true);
