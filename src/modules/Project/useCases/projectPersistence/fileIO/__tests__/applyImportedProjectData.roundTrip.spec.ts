@@ -1291,6 +1291,148 @@ describe('applyImportedProjectData round-trip hydration', () => {
         }
     );
 
+    it.each(
+        ['top-level', 'saved arrangement', 'inactive saved arrangement'].flatMap((route) =>
+            [
+                { startBeat: -1, endBeat: 4 },
+                { startBeat: 4, endBeat: 2 },
+            ].map((range) => ({ route, ...range }))
+        )
+    )(
+        'rejects malformed take time range from $startBeat to $endBeat in $route before replacing the open project',
+        async ({ route, startBeat, endBeat }) => {
+            const previousData = makeProject();
+            previousData.takeLanes = {
+                lanes: [
+                    {
+                        id: 'existing-lane',
+                        trackId: 'track-audio',
+                        takes: [
+                            {
+                                id: 'existing-selected',
+                                clipId: 'clip-a',
+                                name: 'Keep selected material',
+                                startBeat: 0,
+                                endBeat: 4,
+                                selected: true,
+                            },
+                        ],
+                        activeCompRegions: [{ startBeat: 0, endBeat: 4, takeId: 'existing-selected' }],
+                    },
+                ],
+            };
+            hydrateArrangementStoreFromProjectData({ data: previousData });
+            expect(takeLaneStore.value).toEqual(previousData.takeLanes);
+            clipSelectionStore.set({
+                ...defaultClipSelectionState,
+                selectedClipIds: ['clip-a'],
+                selectedClipId: 'clip-a',
+            });
+            const previousEpoch = crdtAuthority.epoch;
+            const previousProject = structuredClone(projectStore.value);
+            const previousTracks = structuredClone(trackStore.value);
+            const previousArrangement = structuredClone(arrangementStore.value);
+            const previousTakes = structuredClone(takeLaneStore.value);
+            const previousSelection = structuredClone(clipSelectionStore.value);
+            const previousMidi = structuredClone(midiStore.value);
+            const project = makeProject();
+            const takeLanes = {
+                lanes: [
+                    {
+                        id: 'take-lane',
+                        trackId: 'track-audio',
+                        takes: [
+                            {
+                                id: 'selected-take',
+                                clipId: 'clip-a',
+                                name: 'Selected',
+                                startBeat,
+                                endBeat,
+                                selected: true,
+                            },
+                        ],
+                        activeCompRegions: [{ startBeat: 0, endBeat: 4, takeId: 'selected-take' }],
+                    },
+                ],
+            };
+            if (route === 'top-level') {
+                project.takeLanes = takeLanes;
+            } else {
+                project.arrangements = [
+                    { id: 'first', name: 'First' },
+                    { id: 'saved', name: 'Saved', takeLanes },
+                ];
+                project.activeArrangementId = route === 'inactive saved arrangement' ? 'first' : 'saved';
+            }
+            const serialized: unknown = JSON.parse(JSON.stringify(project));
+
+            await expect(applyImportedProjectData({ data: serialized })).resolves.toBe(false);
+
+            expect(resetCrdtProject).not.toHaveBeenCalled();
+            expect(resetAudioGraph).not.toHaveBeenCalled();
+            expect(resetModuleStoresToDefault).not.toHaveBeenCalled();
+            expect(prepareCachedAudioBuffersFromIdb).not.toHaveBeenCalled();
+            expect(importCachedAudioBuffers).not.toHaveBeenCalled();
+            expect(crdtAuthority.value).toBe('Old Project');
+            expect(crdtAuthority.epoch).toBe(previousEpoch);
+            expect(clearUndoHistory).not.toHaveBeenCalled();
+            expect(persistCrdtProject).not.toHaveBeenCalled();
+            expect(clipSelectionStore.value).toEqual(previousSelection);
+            expect(projectStore.value).toEqual(previousProject);
+            expect(trackStore.value).toEqual(previousTracks);
+            expect(arrangementStore.value).toEqual(previousArrangement);
+            expect(takeLaneStore.value).toEqual(previousTakes);
+            expect(midiStore.value).toEqual(previousMidi);
+        }
+    );
+
+    it.each(['top-level', 'inactive saved arrangement'] as const)(
+        'imports a selected zero-length take range and its comp region from a %s JSON file',
+        async (route) => {
+            const project = makeProject();
+            const takeLanes = {
+                lanes: [
+                    {
+                        id: 'take-lane',
+                        trackId: 'track-audio',
+                        takes: [
+                            {
+                                id: 'zero-length-take',
+                                clipId: 'clip-a',
+                                name: 'Zero length',
+                                startBeat: 2,
+                                endBeat: 2,
+                                selected: true,
+                            },
+                        ],
+                        activeCompRegions: [{ startBeat: 2, endBeat: 2, takeId: 'zero-length-take' }],
+                    },
+                ],
+            };
+            if (route === 'top-level') {
+                project.takeLanes = takeLanes;
+            } else {
+                project.arrangements = [
+                    { id: 'first', name: 'First' },
+                    { id: 'saved', name: 'Saved', takeLanes },
+                ];
+                project.activeArrangementId = 'first';
+            }
+            const serialized: unknown = JSON.parse(JSON.stringify(project));
+
+            await expect(applyImportedProjectData({ data: serialized })).resolves.toBe(true);
+
+            expect(resetCrdtProject).toHaveBeenCalledOnce();
+            if (route === 'top-level') {
+                expect(takeLaneStore.value).toEqual(takeLanes);
+            } else {
+                expect(arrangementStore.value?.activeArrangementId).toBe('first');
+                const saved = arrangementStore.value?.arrangements.find((item) => item.id === 'saved');
+                expect(saved?.takeLanes).toEqual(takeLanes);
+            }
+        }
+    );
+
     it('rejects a MIDI clip carrying canonical audio source seconds in a JSON file without replacing the open project', async () => {
         hydrateArrangementStoreFromProjectData({ data: makeProject() });
         clipSelectionStore.set({
