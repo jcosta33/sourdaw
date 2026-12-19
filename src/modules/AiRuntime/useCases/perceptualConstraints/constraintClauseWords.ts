@@ -462,6 +462,17 @@ export const ASSURING_LEAD = String.raw`${words(['make sure', 'making sure', 'en
  * plural subject's "don't get" ("make sure the drums don't get louder").
  */
 export const ASSURED_NEGATION = String.raw`(?:${COPULA_NEGATION}|${DOES_NOT}${STRESSED}|${DO_NOT}${STRESSED}|${MODAL_NEGATION})`;
+/**
+ * The negations a later object restates after "make sure" with a clause of the wider reading: a copula's,
+ * "doesn't" and "don't" ("make sure the vocal doesn't get louder and the drums don't get punchier").
+ */
+export const RESTATED_NEGATION = String.raw`(?:${COPULA_NEGATION}|${DOES_NOT}${STRESSED}|${DO_NOT}${STRESSED})`;
+/**
+ * The modal, ability and "never" negations a later object restates after "make sure", as they read before
+ * #7950: a restated modal reads as the modal opening does ("make sure the drums doesn't get wider and the
+ * vocal mustn't get louder"). Retiring the twins is #8684.
+ */
+export const MAIN_RESTATED_MODAL_NEGATION = String.raw`(?:${FORBIDDING_NEGATION}|${MAIN_ABILITY_NEGATION}${STRESSED}|${SUBJECT_NEVER})`;
 const NO_WORD = 'no';
 const BARE_NEGATION = words([NO_WORD, NOT]);
 /** "no" alone, before what it negates: "no louder", "no changes to the low end". */

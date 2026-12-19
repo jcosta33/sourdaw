@@ -5300,6 +5300,108 @@ describe('bounding measured members after unmeasured ones and reading restated p
         ],
     ])('reads "%s"', readsAs);
 
+    // a modal, a subject's "never" or an ability negation a later object restates after "make sure", "ensure"
+    // or "be sure" reads as the modal opening does, its clause ending at the move it states
+    it.each<ReadingRow>([
+        // main reads it so
+        [
+            "make sure the drums doesn't get wider and the vocal mustn't get louder, punchier or wider",
+            [
+                measured(
+                    'stereo-width-not-widened-v1',
+                    "make sure the drums doesn't get wider and the vocal mustn't get louder",
+                    onTracks('drums')
+                ),
+                measured(
+                    'loudness-not-raised-v1',
+                    "make sure the drums doesn't get wider and the vocal mustn't get louder",
+                    onTracks('vocal')
+                ),
+            ],
+            [],
+        ],
+        // main reads it so
+        [
+            "make sure the drums doesn't get wider and the vocal mustn't get punchier, harsher or louder",
+            [
+                measured(
+                    'stereo-width-not-widened-v1',
+                    "make sure the drums doesn't get wider and the vocal mustn't get punchier",
+                    onTracks('drums')
+                ),
+            ],
+            [
+                unread(
+                    "make sure the drums doesn't get wider and the vocal mustn't get punchier",
+                    unmeasured('punchier')
+                ),
+            ],
+        ],
+        // main reads it so
+        [
+            "make sure the drums doesn't get wider and the vocal never gets louder, punchier or wider",
+            [
+                measured(
+                    'stereo-width-not-widened-v1',
+                    "make sure the drums doesn't get wider and the vocal never gets louder",
+                    onTracks('drums')
+                ),
+                measured(
+                    'loudness-not-raised-v1',
+                    "make sure the drums doesn't get wider and the vocal never gets louder",
+                    onTracks('vocal')
+                ),
+            ],
+            [],
+        ],
+        // main reads it so
+        [
+            "make sure the drums doesn't get wider and the vocal can't get any punchier, harsher or louder",
+            [
+                measured(
+                    'stereo-width-not-widened-v1',
+                    "make sure the drums doesn't get wider and the vocal can't get any punchier",
+                    onTracks('drums')
+                ),
+            ],
+            [
+                unread(
+                    "make sure the drums doesn't get wider and the vocal can't get any punchier",
+                    unmeasured('punchier')
+                ),
+            ],
+        ],
+        // main reads it so
+        [
+            "ensure the drums doesn't get wider and the vocal mustn't get punchier, harsher or louder",
+            [
+                measured(
+                    'stereo-width-not-widened-v1',
+                    "ensure the drums doesn't get wider and the vocal mustn't get punchier",
+                    onTracks('drums')
+                ),
+            ],
+            [unread("ensure the drums doesn't get wider and the vocal mustn't get punchier", unmeasured('punchier'))],
+        ],
+        // main reads it so
+        [
+            "be sure the drums doesn't get wider and the vocal mustn't get louder, punchier or wider",
+            [
+                measured(
+                    'stereo-width-not-widened-v1',
+                    "be sure the drums doesn't get wider and the vocal mustn't get louder",
+                    onTracks('drums')
+                ),
+                measured(
+                    'loudness-not-raised-v1',
+                    "be sure the drums doesn't get wider and the vocal mustn't get louder",
+                    onTracks('vocal')
+                ),
+            ],
+            [],
+        ],
+    ])('reads "%s"', readsAs);
+
     // a later modal negation continues nothing, so a list or a bare "-er" word after it never joins the clause
     // (the unsupported "harsher" is the list rule: a second object beside a bound clause records it once)
     it.each<ReadingRow>([

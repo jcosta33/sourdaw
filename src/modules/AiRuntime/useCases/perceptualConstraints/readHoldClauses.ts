@@ -25,6 +25,7 @@ import {
     LIST_JOIN,
     LIST_JOINER,
     MAIN_MODAL_NEGATION,
+    MAIN_RESTATED_MODAL_NEGATION,
     MASK_GLYPH,
     MOVE_JOIN,
     MOVE_LEAD_VERB,
@@ -38,6 +39,7 @@ import {
     PERMITTED_PERSON,
     PURPOSE_HEAD,
     REQUESTED_NEGATION,
+    RESTATED_NEGATION,
     SCOPE_WORD,
     STRESSED,
     THE,
@@ -205,7 +207,16 @@ const MAIN_DIRECTION_CONTINUATION = new RegExp(
  * move restated on one object after "make sure" is a member beside the first, as it read before #7950.
  */
 const RESTATED_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}\s+${ASSURED_NEGATION}\s+${DIRECTION_CLAUSE}(?<assured>)`,
+    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}\s+${RESTATED_NEGATION}\s+${DIRECTION_CLAUSE}(?<assured>)`,
+    'dyiu'
+);
+/**
+ * A later object restating a modal, an ability's negation or a subject's "never" after "make sure": "make
+ * sure the drums doesn't get wider and the vocal mustn't get louder". It reads as the modal opening does,
+ * its clause ending at the move it states (#8684).
+ */
+const MAIN_RESTATED_CONTINUATION = new RegExp(
+    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}\s+${MAIN_RESTATED_MODAL_NEGATION}\s+${MAIN_DIRECTION_CLAUSE}(?<assured>)`,
     'dyiu'
 );
 /** A later move under the same negation that names its own level verb: "don't raise the vocal and lower the bass". */
@@ -260,7 +271,7 @@ const DIRECTION_CONTINUATIONS = [DIRECTION_CONTINUATION, SHARED_CONTINUATION];
 /** What may follow a modal or purpose opening, as it read before #7950. */
 const MAIN_DIRECTION_CONTINUATIONS = [MAIN_DIRECTION_CONTINUATION, SHARED_CONTINUATION];
 /** What may follow a request asked for through "make sure": a later object restating the negation, or any direction continuation. */
-const ASSURED_CONTINUATIONS = [RESTATED_CONTINUATION, ...DIRECTION_CONTINUATIONS];
+const ASSURED_CONTINUATIONS = [RESTATED_CONTINUATION, MAIN_RESTATED_CONTINUATION, ...DIRECTION_CONTINUATIONS];
 /** What may follow a level verb: another verb, or an object that takes the move before it. */
 const VERB_CONTINUATIONS = [VERB_CONTINUATION, SHARED_CONTINUATION];
 /** What may follow a split level verb: its own verb, an object with only its particle, or an object that takes the move. */
