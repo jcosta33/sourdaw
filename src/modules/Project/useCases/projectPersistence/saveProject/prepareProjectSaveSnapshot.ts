@@ -49,16 +49,15 @@ function withoutFreezeRenderProgress(value: unknown): unknown {
     if (!isRecord(value) || !Array.isArray(value.tracks)) {
         return value;
     }
-    let changed = false;
-    const tracks = value.tracks.map((track) => {
+    const tracks: readonly unknown[] = value.tracks;
+    const stripped = tracks.map((track) => {
         if (!isRecord(track) || !isRecord(track.freezeState) || !('renderProgress' in track.freezeState)) {
             return track;
         }
         const { renderProgress: _renderProgress, ...freezeState } = track.freezeState;
-        changed = true;
         return { ...track, freezeState };
     });
-    return changed ? { ...value, tracks } : value;
+    return stripped.some((track, index) => track !== tracks[index]) ? { ...value, tracks: stripped } : value;
 }
 
 function snapshotSourceMatches(value: unknown, expected: unknown, index: number): boolean {

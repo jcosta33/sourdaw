@@ -93,7 +93,7 @@ function renderedBuffer(): AudioBuffer {
 function openNamedProjectDatabase(): Promise<IDBDatabase> {
     return new Promise((resolve, reject) => {
         const request = indexedDB.open(SNAPSHOT_DB);
-        request.onerror = () => reject(request.error);
+        request.onerror = () => reject(request.error ?? new Error('Could not open the saved project database'));
         request.onsuccess = () => resolve(request.result);
     });
 }
@@ -104,7 +104,7 @@ async function readNamedProjectJson(key: string): Promise<string> {
         return await new Promise<string>((resolve, reject) => {
             const transaction = database.transaction(SNAPSHOT_STORE, 'readonly');
             const request = transaction.objectStore(SNAPSHOT_STORE).get(key);
-            request.onerror = () => reject(request.error);
+            request.onerror = () => reject(request.error ?? new Error('Could not read the saved project snapshot'));
             request.onsuccess = () => {
                 if (typeof request.result !== 'string') {
                     reject(new TypeError('Expected a saved named project snapshot'));
