@@ -32,7 +32,7 @@
 const latestSampleLoadSequences = new Map<string, number>();
 let nextSampleLoadSequence = 0;
 
-const unsettledPairedReconciles = new Map<string, number>();
+const unsettledPairedReconciles = new Map<string, { count: number }>();
 
 /** Begin a sample load for a device and return its start-order sequence. */
 export function beginCrumbsSampleLoad(instanceId: string): number {
@@ -50,22 +50,31 @@ export function isLatestCrumbsSampleLoad(instanceId: string, sequence: number): 
  * Hold the persistence mirror for a reconcile's sample apply and any mode beside it.
  * Concurrent holds for one device nest.
  */
-export function beginCrumbsPairedReconcile(instanceId: string): void {
-    unsettledPairedReconciles.set(instanceId, (unsettledPairedReconciles.get(instanceId) ?? 0) + 1);
+export function beginCrumbsPairedReconcile(instanceId: string): () => boolean {
+    let group = unsettledPairedReconciles.get(instanceId);
+    if (!group) {
+        group = { count: 0 };
+        unsettledPairedReconciles.set(instanceId, group);
+    }
+    group.count += 1;
+    let released = false;
+    return () => {
+        if (released || unsettledPairedReconciles.get(instanceId) !== group) {
+            return false;
+        }
+        released = true;
+        group.count -= 1;
+        if (group.count > 0) {
+            return false;
+        }
+        unsettledPairedReconciles.delete(instanceId);
+        return true;
+    };
 }
 
-/**
- * Release one hold once its paired load has settled (resolved or rejected).
- * The mirror stays held while a younger paired reconcile for the device is
- * still unsettled.
- */
-export function endCrumbsPairedReconcile(instanceId: string): void {
-    const remaining = (unsettledPairedReconciles.get(instanceId) ?? 0) - 1;
-    if (remaining > 0) {
-        unsettledPairedReconciles.set(instanceId, remaining);
-        return;
-    }
-    unsettledPairedReconciles.delete(instanceId);
+/** Invalidate all old project holds without affecting future groups. */
+export function retireCrumbsPairedReconciles(): void {
+    unsettledPairedReconciles.clear();
 }
 
 /** Whether a reconcile's sample apply is still unsettled. */

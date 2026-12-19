@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
     beginCrumbsPairedReconcile,
-    endCrumbsPairedReconcile,
+    retireCrumbsPairedReconciles,
     hasUnsettledCrumbsPairedReconcile,
 } from '../sampleLoadGate';
 
@@ -14,30 +14,39 @@ import {
  */
 describe('sampleLoadGate paired-reconcile hold', () => {
     it('holds between a begin and its end', () => {
-        beginCrumbsPairedReconcile('gate-dev-1');
+        const release = beginCrumbsPairedReconcile('gate-dev-1');
         expect(hasUnsettledCrumbsPairedReconcile('gate-dev-1')).toBe(true);
 
-        endCrumbsPairedReconcile('gate-dev-1');
+        release();
         expect(hasUnsettledCrumbsPairedReconcile('gate-dev-1')).toBe(false);
     });
 
     it('keeps the hold while a concurrent paired reconcile is still unsettled', () => {
-        beginCrumbsPairedReconcile('gate-dev-2');
-        beginCrumbsPairedReconcile('gate-dev-2');
+        const first = beginCrumbsPairedReconcile('gate-dev-2');
+        const second = beginCrumbsPairedReconcile('gate-dev-2');
 
-        endCrumbsPairedReconcile('gate-dev-2');
+        first();
         expect(hasUnsettledCrumbsPairedReconcile('gate-dev-2')).toBe(true);
 
-        endCrumbsPairedReconcile('gate-dev-2');
+        second();
         expect(hasUnsettledCrumbsPairedReconcile('gate-dev-2')).toBe(false);
     });
 
     it('tracks devices independently', () => {
-        beginCrumbsPairedReconcile('gate-dev-3');
+        const release = beginCrumbsPairedReconcile('gate-dev-3');
         beginCrumbsPairedReconcile('gate-dev-4');
 
-        endCrumbsPairedReconcile('gate-dev-3');
+        release();
         expect(hasUnsettledCrumbsPairedReconcile('gate-dev-3')).toBe(false);
         expect(hasUnsettledCrumbsPairedReconcile('gate-dev-4')).toBe(true);
+    });
+    it('does not release a successor hold when an old project settles', () => {
+        const old = beginCrumbsPairedReconcile('retired');
+        retireCrumbsPairedReconciles();
+        const current = beginCrumbsPairedReconcile('retired');
+        expect(old()).toBe(false);
+        expect(hasUnsettledCrumbsPairedReconcile('retired')).toBe(true);
+        expect(current()).toBe(true);
+        expect(hasUnsettledCrumbsPairedReconcile('retired')).toBe(false);
     });
 });
