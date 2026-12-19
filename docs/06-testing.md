@@ -825,23 +825,26 @@ still block this outcome. Storage with a live holder stays in place and the guar
 
 The warning names the actual payload path, including under `.claims/` after a reclaim moved it. Later
 guarded starts can reclaim retained storage after its supervisor dies and the census proves it free.
-Each start's automatic recovery is bounded: the direct and claimed-payload passes each spend a short
-wall-clock window on their candidates, leave the rest for later starts, and never reclaim a payload
-they cannot prove free. Each pass sets its deadline before it lists and sorts its candidate tokens,
-so that O(entries) enumeration and sort is charged against the pass window. It sorts the candidate
-tokens and starts after the token recorded in a durable, advisory, non-UUID cursor file under the
-storage root, wrapping to the first token at the end; each chosen candidate is persisted to the
-cursor before its proof runs, so an interrupted guard keeps the advance. A stored cursor orders work
-only while its destination can still be atomically rewritten. A missing, untrusted or unreplaceable
-cursor — including a non-empty directory at the cursor path, or a failed cursor write — falls back
-to a start offset derived from the recovery clock and reclaimer PID for that pass, so later starts
-vary instead of pinning at one token. An empty non-symlink directory at the cursor path is removed
-only to place the atomic rename; symlinks are never followed and no other path content is removed.
-Cursor state never proves an owner free. A candidate in flight may finish its own proof and reclaim
-rechecks — on the dead-and-reclaimed path up to three `sessionState` censuses, each with its own
-roughly five-second deadline — because the window only gates starting the next candidate. Startup
-is therefore bounded by the pass window plus that candidate's proof/rechecks, independently for each
-pass.
+Each start's automatic recovery has a bounded pass window for its candidates, leaves the rest for
+later starts, and never reclaims a payload it cannot prove free. The direct and claimed-payload
+passes each list and sort their candidate tokens (and the claims pass ensures its root) before
+setting their deadline, so O(entries) enumeration and sort is uninterrupted startup work before the
+pass window. Startup cost is that O(entries) enumeration and sort plus the pass window plus one
+in-flight candidate's proof/rechecks, independently for each pass. It sorts the candidate tokens and
+starts after the token recorded in a durable, advisory, non-UUID cursor file under the storage root,
+wrapping to the first token at the end; each chosen candidate is persisted to the cursor before its
+proof runs, so an interrupted guard keeps the advance. A stored cursor orders work only while its
+destination can still be atomically rewritten. With a persistable cursor, sorted-token order and wrap
+carry attempts through every candidate across starts. A missing, untrusted or unreplaceable cursor —
+including a non-empty directory at the cursor path, or a failed cursor write — falls back to a start
+offset drawn from a random source for that pass, so later starts vary in expectation; without a
+persistable cursor there is no deterministic every-candidate guarantee, for example under a read-only
+root. An empty non-symlink directory at the cursor path is removed only to place the atomic rename;
+symlinks are never followed and no other path content is removed. Cursor state never proves an owner
+free. A candidate in flight may finish its own proof and reclaim rechecks — on the dead-and-reclaimed
+path up to three `sessionState` censuses, each with its own roughly five-second deadline — because
+the window only gates starting the next candidate. Startup is therefore bounded by the enumeration
+and sort plus the pass window plus that candidate's proof/rechecks, independently for each pass.
 The guard never deletes old unowned system-temp caches.
 Before claiming or deleting storage, Unix command/environment census also vetoes removal when a
 process references its original temp path. This protects detached descendants that replace their

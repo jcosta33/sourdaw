@@ -655,6 +655,12 @@ function removeRecoveryCursors(root: string): void {
     }
 }
 
+// Map a chosen candidate offset to a random value in [0, 1), the inverse of the fallback's
+// Math.floor(value * count) selection.
+function randomAtOffset(count: number, offset: number): () => number {
+    return () => (offset + 0.5) / count;
+}
+
 function retainedStorageTokens(root: string): { direct: string[]; claims: string[] } {
     const storageRoot = join(root, 'storage');
     const direct = readdirSync(storageRoot)
@@ -6229,7 +6235,7 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
         );
         removeRecoveryCursors(root);
         const sorted = [...tokens].sort();
-        const fallback = fakeReclaimer.pid % tokens.length;
+        const fallback = 2;
         const rotated = [...sorted.slice(fallback), ...sorted.slice(0, fallback)];
         const visited: string[] = [];
         for (let attempt = 0; attempt < tokens.length; attempt += 1) {
@@ -6243,10 +6249,10 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
                     },
                 },
                 fakeReclaimer,
-                { now: () => 0, budgetMs: 0 }
+                { now: () => 0, budgetMs: 0, random: randomAtOffset(tokens.length, fallback) }
             );
         }
-        // The fresh root starts at its clock/pid fallback; the persisted cursor then carries the
+        // The fresh root starts at its injected random fallback; the persisted cursor then carries the
         // same reclaimer identity through every candidate in the rotated sorted order.
         expect(visited).toEqual(rotated);
         expect(tokens.every((token) => existsSync(join(root, token, 'tmp')))).toBe(true);
@@ -6280,10 +6286,10 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
                     },
                 },
                 { pid, startedAt: fakeReclaimer.startedAt },
-                { now: () => 0, budgetMs: 0 }
+                { now: () => 0, budgetMs: 0, random: randomAtOffset(tokens.length, remainder) }
             );
         }
-        // The shared clock/pid fallback chooses the first candidate; the durable token cursor then
+        // The shared injected random fallback chooses the first candidate; the durable token cursor then
         // advances through the rest of the rotation regardless of the shared PID remainder.
         expect(visited).toEqual(rotated);
         expect(tokens.every((token) => existsSync(join(root, token, 'tmp')))).toBe(true);
@@ -6300,7 +6306,7 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
         );
         removeRecoveryCursors(root);
         const sorted = [...tokens].sort();
-        const fallback = fakeReclaimer.pid % tokens.length;
+        const fallback = 2;
         const rotated = [...sorted.slice(fallback), ...sorted.slice(0, fallback)];
         let clock = 0;
         const visited: string[] = [];
@@ -6319,14 +6325,14 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
                     },
                 },
                 fakeReclaimer,
-                { now: () => clock, budgetMs: 1_000 }
+                { now: () => clock, budgetMs: 1_000, random: randomAtOffset(tokens.length, fallback) }
             );
             expect(pass.length).toBeGreaterThan(0);
             expect(pass.length).toBeLessThan(tokens.length);
             expect(readFileSync(join(root, recoveryCursorFiles.direct), 'utf8')).toBe(pass.at(-1));
             passes.push(pass);
         }
-        // Two 600 ms proofs fit the 1000 ms window; the fresh root starts at the clock/pid fallback,
+        // Two 600 ms proofs fit the 1000 ms window; the fresh root starts at the injected random fallback,
         // then the cursor continues after the last attempted token, covers the rotated sorted set,
         // wraps to its start and continues.
         expect(visited).toEqual([...rotated, ...rotated.slice(0, 3)]);
@@ -6338,7 +6344,7 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
         { input: 'malformed text' },
         { input: 'symlinked UUID content' },
         { input: 'oversized content' },
-    ] as const)('ignores $input recovery cursor input and starts at its clock/pid fallback token', ({ input }) => {
+    ] as const)('ignores $input recovery cursor input and starts at its random fallback token', ({ input }) => {
         const root = fixture();
         const retainedPorts: StorageRecoveryPorts = {
             identityState: () => 'dead',
@@ -6350,7 +6356,8 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
         removeRecoveryCursors(root);
         const sorted = [...tokens].sort();
         const nextToken = sorted[1] ?? '';
-        const fallbackToken = sorted[fakeReclaimer.pid % tokens.length] ?? '';
+        const fallbackIndex = 1;
+        const fallbackToken = sorted[fallbackIndex] ?? '';
         expect(nextToken).not.toBe('');
         expect(fallbackToken).not.toBe('');
         const cursorPath = join(root, recoveryCursorFiles.direct);
@@ -6375,7 +6382,7 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
                     },
                 },
                 fakeReclaimer,
-                { now: () => 0, budgetMs: 0 }
+                { now: () => 0, budgetMs: 0, random: randomAtOffset(tokens.length, fallbackIndex) }
             )
         ).not.toThrow();
         expect(visited).toEqual([fallbackToken]);
@@ -6402,8 +6409,8 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
         const nextToken = sorted[1] ?? '';
         expect(deadToken).not.toBe('');
         expect(nextToken).not.toBe('');
-        // Align the fresh-root clock/pid fallback with the first sorted candidate.
-        let clock = (tokens.length - (fakeReclaimer.pid % tokens.length)) % tokens.length;
+        // The injected random fallback chooses the first sorted candidate.
+        let clock = 0;
         const proved: string[] = [];
         recoverGuardStorage(
             root,
@@ -6416,7 +6423,7 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
                 },
             },
             fakeReclaimer,
-            { now: () => clock, budgetMs: 1_000 }
+            { now: () => clock, budgetMs: 1_000, random: randomAtOffset(tokens.length, 0) }
         );
         expect(proved).toHaveLength(3);
         expect(proved).toEqual([deadToken, deadToken, deadToken]);
@@ -6458,7 +6465,7 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
         const claimTokenByPayload = new Map(pairs.map((pair) => [pair.payloadToken, pair.claimToken]));
         const payloadByClaimToken = new Map(pairs.map((pair) => [pair.claimToken, pair.payloadToken]));
         const orderedClaimTokens = pairs.map((pair) => pair.claimToken);
-        const fallback = fakeReclaimer.pid % pairs.length;
+        const fallback = 2;
         const rotatedClaimTokens = [...orderedClaimTokens.slice(fallback), ...orderedClaimTokens.slice(0, fallback)];
         const rotatedPayloadTokens = rotatedClaimTokens.map((token) => payloadByClaimToken.get(token) ?? '');
         let clock = 0;
@@ -6480,7 +6487,7 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
                     },
                 },
                 fakeReclaimer,
-                { now: () => clock, budgetMs: 1_000 }
+                { now: () => clock, budgetMs: 1_000, random: randomAtOffset(pairs.length, fallback) }
             );
             expect(pass.length).toBeGreaterThan(0);
             expect(pass.length).toBeLessThan(tokens.length);
@@ -6522,7 +6529,7 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
             }))
             .sort((left, right) => left.claimToken.localeCompare(right.claimToken));
         expect(pairs).toHaveLength(tokens.length);
-        const fallback = fakeReclaimer.pid % pairs.length;
+        const fallback = 2;
         const rotatedClaimTokens = [
             ...pairs.slice(fallback).map((pair) => pair.claimToken),
             ...pairs.slice(0, fallback).map((pair) => pair.claimToken),
@@ -6543,7 +6550,7 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
                     },
                 },
                 fakeReclaimer,
-                { now: () => 0, budgetMs: 0 }
+                { now: () => 0, budgetMs: 0, random: randomAtOffset(pairs.length, fallback) }
             );
         }
         expect(visited).toEqual(rotatedPayloadTokens);
@@ -6581,6 +6588,7 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
         const claims = new Set(claimTokens);
         const visitedDirect: string[] = [];
         const visitedClaims: string[] = [];
+        const fallback = 1;
         for (let attempt = 0; attempt < 3; attempt += 1) {
             recoverGuardStorage(
                 root,
@@ -6592,10 +6600,9 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
                     },
                 },
                 fakeReclaimer,
-                { now: () => 0, budgetMs: 0 }
+                { now: () => 0, budgetMs: 0, random: randomAtOffset(directTokens.length, fallback) }
             );
         }
-        const fallback = fakeReclaimer.pid % 3;
         const sortedDirect = [...directTokens].sort();
         const rotatedDirect = [...sortedDirect.slice(fallback), ...sortedDirect.slice(0, fallback)];
         const orderedClaimPayloads = claimPayloads(root)
@@ -6613,7 +6620,78 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
         expect(lstatSync(join(root, recoveryCursorFiles.claims)).isFile()).toBe(true);
     });
 
-    it('varies the recovery start from the clock and reclaimer when the cursor path cannot be persisted', () => {
+    it.each([
+        { clock: 'frozen', stride: 0 },
+        { clock: 'periodic', stride: 4 },
+    ] as const)('rotates both recovery passes past non-empty cursor directories under a $clock clock', ({ stride }) => {
+        const root = fixture();
+        const retainedPorts: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: () => 'unknown',
+        };
+        const directTokens = Array.from({ length: 4 }, () =>
+            basename(dirname(ownedStorage(root, retainedPorts).tempDirectory))
+        );
+        const claimTokens = new Set<string>();
+        for (let index = 0; index < 4; index += 1) {
+            const storage = ownedStorage(root, retainedPorts);
+            const owner = readOwner(storage.tempDirectory);
+            claimTokens.add(owner.token);
+            let checks = 0;
+            expect(
+                reclaimGuardStorage({
+                    root,
+                    owner,
+                    reclaimer: fakeReclaimer,
+                    canRemove: () => checks++ === 0,
+                })
+            ).toBe(false);
+        }
+        removeRecoveryCursors(root);
+        for (const name of Object.values(recoveryCursorFiles)) {
+            const path = join(root, name);
+            mkdirSync(path);
+            writeFileSync(join(path, 'keep'), 'foreign content');
+        }
+        const orderedClaimPayloads = claimPayloads(root)
+            .map((payload) => ({
+                claimToken: basename(dirname(payload)),
+                payloadToken: basename(payload),
+            }))
+            .sort((left, right) => left.claimToken.localeCompare(right.claimToken))
+            .map((pair) => pair.payloadToken);
+        expect(orderedClaimPayloads).toHaveLength(4);
+        let clock = 0;
+        const visitedDirect: string[] = [];
+        const visitedClaims: string[] = [];
+        for (let attempt = 0; attempt < directTokens.length; attempt += 1) {
+            recoverGuardStorage(
+                root,
+                {
+                    identityState: () => 'dead',
+                    sessionState: (owner) => {
+                        (claimTokens.has(owner.token) ? visitedClaims : visitedDirect).push(owner.token);
+                        return 'unknown';
+                    },
+                },
+                fakeReclaimer,
+                { now: () => clock, budgetMs: 0, random: randomAtOffset(directTokens.length, attempt) }
+            );
+            clock += stride;
+        }
+        // A frozen clock, or a stride that is a multiple of the candidate count, pins the old
+        // clock-and-PID offset to one candidate. Random starts cover every candidate in both
+        // passes instead.
+        expect(visitedDirect).toEqual([...directTokens].sort());
+        expect(visitedClaims).toEqual(orderedClaimPayloads);
+        for (const name of Object.values(recoveryCursorFiles)) {
+            const path = join(root, name);
+            expect(lstatSync(path).isDirectory()).toBe(true);
+            expect(readFileSync(join(path, 'keep'), 'utf8')).toBe('foreign content');
+        }
+    });
+
+    it('varies the recovery start from the injected random value when the cursor path cannot be persisted', () => {
         const root = fixture();
         const retainedPorts: StorageRecoveryPorts = {
             identityState: () => 'dead',
@@ -6658,10 +6736,10 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
                     },
                 },
                 fakeReclaimer,
-                { now: () => clock, budgetMs: 0 }
+                { now: () => clock, budgetMs: 0, random: randomAtOffset(directTokens.length, attempt) }
             );
         }
-        // Four starts with distinct clock/pid offsets cover every candidate in both passes.
+        // Four starts with distinct injected random offsets cover every candidate in both passes.
         expect(new Set(visitedDirect)).toEqual(new Set(directTokens));
         expect(new Set(visitedClaims)).toEqual(new Set(claimTokens));
         expect(visitedDirect).toHaveLength(4);
@@ -6671,6 +6749,89 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
             expect(lstatSync(path).isDirectory()).toBe(true);
             expect(readFileSync(join(path, 'keep'), 'utf8')).toBe('foreign content');
         }
+    });
+
+    it('rotates partial recovery windows under a periodic clock until every candidate is attempted', () => {
+        const root = fixture();
+        const retainedPorts: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: () => 'unknown',
+        };
+        const directTokens = Array.from({ length: 6 }, () =>
+            basename(dirname(ownedStorage(root, retainedPorts).tempDirectory))
+        );
+        const claimTokens = new Set<string>();
+        for (let index = 0; index < 6; index += 1) {
+            const storage = ownedStorage(root, retainedPorts);
+            const owner = readOwner(storage.tempDirectory);
+            claimTokens.add(owner.token);
+            let checks = 0;
+            expect(
+                reclaimGuardStorage({
+                    root,
+                    owner,
+                    reclaimer: fakeReclaimer,
+                    canRemove: () => checks++ === 0,
+                })
+            ).toBe(false);
+        }
+        removeRecoveryCursors(root);
+        for (const name of Object.values(recoveryCursorFiles)) {
+            const path = join(root, name);
+            mkdirSync(path);
+            writeFileSync(join(path, 'keep'), 'foreign content');
+        }
+        const orderedClaimPayloads = claimPayloads(root)
+            .map((payload) => ({
+                claimToken: basename(dirname(payload)),
+                payloadToken: basename(payload),
+            }))
+            .sort((left, right) => left.claimToken.localeCompare(right.claimToken))
+            .map((pair) => pair.payloadToken);
+        expect(orderedClaimPayloads).toHaveLength(6);
+        let clock = 0;
+        const visitedDirect: string[] = [];
+        const visitedClaims: string[] = [];
+        const windows: { direct: number; claims: number }[] = [];
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+            let directAttempts = 0;
+            let claimAttempts = 0;
+            recoverGuardStorage(
+                root,
+                {
+                    identityState: () => 'dead',
+                    sessionState: (owner) => {
+                        clock += 600;
+                        if (claimTokens.has(owner.token)) {
+                            claimAttempts += 1;
+                            visitedClaims.push(owner.token);
+                        } else {
+                            directAttempts += 1;
+                            visitedDirect.push(owner.token);
+                        }
+                        return 'unknown';
+                    },
+                },
+                fakeReclaimer,
+                {
+                    now: () => clock,
+                    budgetMs: 1_000,
+                    random: randomAtOffset(directTokens.length, attempt * 2),
+                }
+            );
+            windows.push({ direct: directAttempts, claims: claimAttempts });
+        }
+        // Pass starts advance by 1200 ms, a multiple of the six-candidate count, so the old
+        // clock-and-PID offset retries the same two candidates each time. Rotating random starts
+        // move the two-candidate window across all six candidates in both passes.
+        expect(windows).toEqual([
+            { direct: 2, claims: 2 },
+            { direct: 2, claims: 2 },
+            { direct: 2, claims: 2 },
+        ]);
+        expect(visitedDirect).toEqual([...directTokens].sort());
+        expect(visitedClaims).toEqual(orderedClaimPayloads);
+        expect(claimPayloads(root)).toHaveLength(6);
     });
 
     it('trusts a stored recovery cursor only while its destination can be rewritten', () => {
@@ -6702,14 +6863,14 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
                         },
                     },
                     fakeReclaimer,
-                    { now: () => clock, budgetMs: 0 }
+                    { now: () => clock, budgetMs: 0, random: randomAtOffset(tokens.length, attempt) }
                 );
             }
         } finally {
             chmodSync(root, 0o700);
         }
         // The stored token is readable but cannot be atomically replaced while the root is
-        // read-only; the varying clock/pid fallback must still cover every candidate.
+        // read-only; the injected random fallback must still cover every candidate.
         expect(visited).toEqual(sorted);
         expect(readFileSync(cursorPath, 'utf8')).toBe(sorted[0]);
     });
@@ -6725,7 +6886,8 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
         );
         removeRecoveryCursors(root);
         const sorted = [...tokens].sort();
-        const chosen = sorted[fakeReclaimer.pid % tokens.length] ?? '';
+        const chosenIndex = fakeReclaimer.pid % tokens.length;
+        const chosen = sorted[chosenIndex] ?? '';
         expect(chosen).not.toBe('');
         const cursorPath = join(root, recoveryCursorFiles.direct);
         const persistedDuringProof: (string | undefined)[] = [];
@@ -6741,11 +6903,129 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
                 },
             },
             fakeReclaimer,
-            { now: () => 0, budgetMs: 0 }
+            { now: () => 0, budgetMs: 0, random: randomAtOffset(tokens.length, chosenIndex) }
         );
         expect(persistedDuringProof).toEqual([chosen]);
         expect(readFileSync(cursorPath, 'utf8')).toBe(chosen);
         expect(tokens.every((token) => existsSync(join(root, token, 'tmp')))).toBe(true);
+    });
+
+    it('covers every claim by random fallback when a stored claims cursor cannot be rewritten', () => {
+        const root = fixture();
+        const retainedPorts: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: () => 'unknown',
+        };
+        for (let index = 0; index < 4; index += 1) {
+            const storage = ownedStorage(root, retainedPorts);
+            const owner = readOwner(storage.tempDirectory);
+            let checks = 0;
+            expect(
+                reclaimGuardStorage({
+                    root,
+                    owner,
+                    reclaimer: fakeReclaimer,
+                    canRemove: () => checks++ === 0,
+                })
+            ).toBe(false);
+        }
+        removeRecoveryCursors(root);
+        const pairs = claimPayloads(root)
+            .map((payload) => ({
+                claimToken: basename(dirname(payload)),
+                payloadToken: basename(payload),
+            }))
+            .sort((left, right) => left.claimToken.localeCompare(right.claimToken));
+        expect(pairs).toHaveLength(4);
+        const claimTokens = pairs.map((pair) => pair.claimToken);
+        const claimTokenByPayload = new Map(pairs.map((pair) => [pair.payloadToken, pair.claimToken]));
+        const cursorPath = join(root, recoveryCursorFiles.claims);
+        writeFileSync(cursorPath, claimTokens[0] ?? '');
+        const visitedClaims: string[] = [];
+        try {
+            chmodSync(root, 0o500);
+            for (let attempt = 0; attempt < claimTokens.length; attempt += 1) {
+                recoverGuardStorage(
+                    root,
+                    {
+                        identityState: () => 'dead',
+                        sessionState: (owner) => {
+                            const claimToken = claimTokenByPayload.get(owner.token);
+                            expect(claimToken).toBeDefined();
+                            visitedClaims.push(claimToken ?? '');
+                            return 'unknown';
+                        },
+                    },
+                    fakeReclaimer,
+                    { now: () => 0, budgetMs: 0, random: randomAtOffset(claimTokens.length, attempt) }
+                );
+            }
+        } finally {
+            chmodSync(root, 0o700);
+        }
+        // The valid stored cursor is readable but cannot be atomically replaced while the root
+        // is read-only, so each start uses the injected random fallback instead.
+        expect(visitedClaims).toEqual(claimTokens);
+        expect(readFileSync(cursorPath, 'utf8')).toBe(claimTokens[0]);
+        expect(lstatSync(cursorPath).isFile()).toBe(true);
+        expect(claimPayloads(root)).toHaveLength(4);
+    });
+
+    it('persists the claims recovery cursor before a claim proof can be interrupted', () => {
+        const root = fixture();
+        const retainedPorts: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: () => 'unknown',
+        };
+        for (let index = 0; index < 3; index += 1) {
+            const storage = ownedStorage(root, retainedPorts);
+            const owner = readOwner(storage.tempDirectory);
+            let checks = 0;
+            expect(
+                reclaimGuardStorage({
+                    root,
+                    owner,
+                    reclaimer: fakeReclaimer,
+                    canRemove: () => checks++ === 0,
+                })
+            ).toBe(false);
+        }
+        removeRecoveryCursors(root);
+        const pairs = claimPayloads(root)
+            .map((payload) => ({
+                claimToken: basename(dirname(payload)),
+                payloadToken: basename(payload),
+            }))
+            .sort((left, right) => left.claimToken.localeCompare(right.claimToken));
+        expect(pairs).toHaveLength(3);
+        const chosenIndex = 1;
+        const chosen = pairs[chosenIndex];
+        expect(chosen).toBeDefined();
+        if (chosen === undefined) {
+            throw new Error('chosen claim missing');
+        }
+        const claimTokenByPayload = new Map(pairs.map((pair) => [pair.payloadToken, pair.claimToken]));
+        const cursorPath = join(root, recoveryCursorFiles.claims);
+        const persistedDuringProof: (string | undefined)[] = [];
+        recoverGuardStorage(
+            root,
+            {
+                identityState: () => 'dead',
+                sessionState: (owner) => {
+                    if (claimTokenByPayload.get(owner.token) === chosen.claimToken) {
+                        persistedDuringProof.push(
+                            existsSync(cursorPath) ? readFileSync(cursorPath, 'utf8') : undefined
+                        );
+                    }
+                    return 'unknown';
+                },
+            },
+            fakeReclaimer,
+            { now: () => 0, budgetMs: 0, random: randomAtOffset(pairs.length, chosenIndex) }
+        );
+        expect(persistedDuringProof).toEqual([chosen.claimToken]);
+        expect(readFileSync(cursorPath, 'utf8')).toBe(chosen.claimToken);
+        expect(claimPayloads(root)).toHaveLength(3);
     });
 });
 

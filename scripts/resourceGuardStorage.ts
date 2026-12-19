@@ -380,17 +380,19 @@ export function reclaimGuardStorage(input: {
 // later starts. Candidate tokens are sorted and a durable, advisory cursor under the root
 // remembers the last attempted token per pass: the next start begins after it, wrapping to
 // the first token. The cursor is written when a candidate is chosen, before its proof, so
-// an interrupted guard keeps the advance. A stored cursor orders work only while it can
-// still be atomically rewritten; an unreplaceable or unusable cursor destination falls
-// back to a start offset derived from the pass clock and reclaimer PID, so a start that
-// cannot persist its cursor still varies instead of pinning at one token. Cursor state
-// proves nothing about ownership. A candidate in flight can run its proof plus reclaim
-// rechecks: on the dead-and-reclaimed path that is up to three sessionState censuses, each
-// with its own ~5 s deadline. The pass budget only gates starting the next candidate, so
-// startup is bounded by the pass window plus that candidate's proof/rechecks,
-// independently per pass. The deadline is set before listing and sorting the root and
-// .claims entries, so that O(entries) enumeration and sort is charged against the pass
-// window.
+// an interrupted guard keeps the advance. A durable sorted-token cursor and wrap order
+// attempts through every candidate across starts while its destination can still be
+// atomically rewritten. When no cursor can be persisted — a missing, untrusted,
+// unreplaceable or unusable cursor — the pass starts at a random offset drawn from an
+// injectable random source (Math.random by default), so repeated starts vary in expectation
+// rather than pinning at one token; this grants no deterministic every-candidate guarantee,
+// for example under a read-only root. Cursor state proves nothing about ownership. A
+// candidate in flight can run its proof plus reclaim rechecks: on the dead-and-reclaimed
+// path that is up to three sessionState censuses, each with its own ~5 s deadline. The pass
+// budget only gates starting the next candidate. Each pass lists and sorts its candidate
+// tokens (and the claims pass ensures its root) before setting its deadline, so startup cost
+// is that O(entries) enumeration and sort, which runs uninterrupted, plus the pass window
+// plus one in-flight candidate's proof/rechecks, independently per pass.
 export const GUARD_STORAGE_RECOVERY_BUDGET_MS = 1_000;
 
 const RECOVERY_CURSOR_FILES = {
@@ -402,11 +404,12 @@ const RECOVERY_CURSOR_MAX_BYTES = 64;
 export type GuardStorageRecoveryOptions = {
     budgetMs?: number;
     now?: () => number;
+    random?: () => number;
 };
 
 // Cursor files are untrusted local metadata: a bounded, regular-file-only read that never
 // follows a symlink and accepts only a UUID token. Anything else grants no ordering, and
-// the pass uses its varying clock/PID fallback start.
+// the pass uses its random fallback start.
 function readRecoveryCursor(root: string, name: string): string | undefined {
     const path = join(root, name);
     try {
@@ -483,26 +486,26 @@ function writeRecoveryCursor(root: string, name: string, token: string): boolean
 
 // A stored cursor may order this pass only while its destination can still be atomically
 // rewritten. That rewrite is the same best-effort atomic replace used after a choice; a
-// directory, read-only root or failed write makes the pass fall back to its varying start.
+// directory, read-only root or failed write makes the pass fall back to its random start.
 function trustedRecoveryCursor(root: string, name: string): string | undefined {
     const cursor = readRecoveryCursor(root, name);
     return cursor !== undefined && writeRecoveryCursor(root, name, cursor) ? cursor : undefined;
 }
 
-function recoveryFallbackStart(passStartedAt: number, reclaimer: StorageProcessIdentity, count: number): number {
+function recoveryFallbackStart(random: () => number, count: number): number {
     if (count <= 0) {
         return 0;
     }
-    const offset = Math.trunc((passStartedAt + reclaimer.pid) % count);
-    if (!Number.isFinite(offset)) {
+    const value = random();
+    if (!Number.isFinite(value)) {
         return 0;
     }
-    return offset < 0 ? offset + count : offset;
+    return Math.min(count - 1, Math.max(0, Math.floor(value * count)));
 }
 
 // The sorted token order is independent of readdir order. A trusted stored cursor is advisory
 // ordering only: candidate tokens after it (wrapping at the end) are tried in order. Without
-// one, the pass starts at its clock/PID-derived offset so repeated starts still vary.
+// one, the pass starts at its random offset so repeated starts still vary in expectation.
 function recoveryCandidates(tokens: string[], cursor: string | undefined, fallbackStart: number): string[] {
     const sorted = [...tokens].sort();
     if (sorted.length === 0) {
@@ -527,19 +530,24 @@ export function recoverGuardStorage(
         throw new Error('guard storage recovery needs a non-negative safe integer millisecond budget');
     }
     const now = options.now ?? Date.now;
-    let passStartedAt = now();
-    let deadline = passStartedAt + budgetMs;
+    const random = options.random ?? Math.random;
     let attempted = 0;
+    let deadline = 0;
     const budgetExhausted = () => attempted > 0 && now() >= deadline;
     const isDead = (owner: StorageOwner, currentTempDirectory = join(root, owner.token, 'tmp')) =>
         ports.identityState(owner.owner) === 'dead' &&
         ports.sessionState(owner, join(root, owner.token, 'tmp'), currentTempDirectory) === 'dead';
     const directTokens = readdirSync(root).filter((token) => uuidPattern.test(token));
+    const directCursor = trustedRecoveryCursor(root, RECOVERY_CURSOR_FILES.direct);
     const direct = recoveryCandidates(
         directTokens,
-        trustedRecoveryCursor(root, RECOVERY_CURSOR_FILES.direct),
-        recoveryFallbackStart(passStartedAt, reclaimer, directTokens.length)
+        directCursor,
+        directCursor === undefined ? recoveryFallbackStart(random, directTokens.length) : 0
     );
+    // Start the pass window after its listing, sort and cursor inspection: the O(entries)
+    // enumeration is additional startup work, not part of this window.
+    deadline = now() + budgetMs;
+    attempted = 0;
     for (const token of direct) {
         if (budgetExhausted()) {
             break;
@@ -562,16 +570,16 @@ export function recoverGuardStorage(
     }
     const claimsRoot = join(root, '.claims');
     ensureStorageRoot(claimsRoot);
-    // Each pass gets its own window: a full direct pass must not starve the claimed payloads.
-    passStartedAt = now();
-    deadline = passStartedAt + budgetMs;
-    attempted = 0;
     const claimTokens = readdirSync(claimsRoot).filter((token) => uuidPattern.test(token));
+    const claimsCursor = trustedRecoveryCursor(root, RECOVERY_CURSOR_FILES.claims);
     const claimed = recoveryCandidates(
         claimTokens,
-        trustedRecoveryCursor(root, RECOVERY_CURSOR_FILES.claims),
-        recoveryFallbackStart(passStartedAt, reclaimer, claimTokens.length)
+        claimsCursor,
+        claimsCursor === undefined ? recoveryFallbackStart(random, claimTokens.length) : 0
     );
+    // Each pass gets its own window: a full direct pass must not starve the claimed payloads.
+    deadline = now() + budgetMs;
+    attempted = 0;
     for (const token of claimed) {
         if (budgetExhausted()) {
             break;
