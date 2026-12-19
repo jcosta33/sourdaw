@@ -376,8 +376,8 @@ export function reclaimGuardStorage(input: {
 // Startup recovery must not spend a whole-account census on every retained directory:
 // accumulated storage would make every guarded lane wait for the entire scan. A pass
 // therefore stops after a short wall-clock window of candidates and leaves the rest for
-// later starts. The proof of the candidate in flight can overrun the window by its own
-// five-second census deadline, so startup stays bounded by the budget plus one proof.
+// later starts. The candidate in flight can overrun the window by its own census
+// deadlines, so startup stays bounded by the budget plus one candidate's proof.
 export const GUARD_STORAGE_RECOVERY_BUDGET_MS = 1_000;
 
 export type GuardStorageRecoveryOptions = {
