@@ -5405,10 +5405,33 @@ describe('bounding measured members after unmeasured ones and reading restated p
     // a later modal negation continues nothing, so a list or a bare "-er" word after it never joins the clause
     // (the unsupported "harsher" is the list rule: a second object beside a bound clause records it once)
     it.each<ReadingRow>([
-        // "the bass and the drums" is the subject of the second clause, whose lone unmeasured move records nothing
+        // "nor" shares the move before it with the object it joins, and the clause after that object is its own
+        // main reads it so
         [
             "the vocal mustn't get louder, nor the bass and the drums mustn't get harsher",
-            [measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal'))],
+            [
+                measured('loudness-not-raised-v1', "the vocal mustn't get louder, nor the bass", onTracks('vocal')),
+                measured('loudness-not-raised-v1', "the vocal mustn't get louder, nor the bass", onTracks('bass')),
+            ],
+            [],
+        ],
+        // main reads it so: "plus" joins as "nor" does
+        [
+            "the vocal mustn't get louder, plus the bass and the drums mustn't get harsher",
+            [
+                measured('loudness-not-raised-v1', "the vocal mustn't get louder, plus the bass", onTracks('vocal')),
+                measured('loudness-not-raised-v1', "the vocal mustn't get louder, plus the bass", onTracks('bass')),
+            ],
+            [],
+        ],
+        // main reads it so
+        [
+            "don't make the drums wider, nor the vocal and the bass mustn't get louder",
+            [
+                measured('stereo-width-not-widened-v1', "don't make the drums wider, nor the vocal", onTracks('drums')),
+                measured('stereo-width-not-widened-v1', "don't make the drums wider, nor the vocal", onTracks('vocal')),
+                measured('loudness-not-raised-v1', "the bass mustn't get louder", onTracks('bass')),
+            ],
             [],
         ],
         // no bass bound, a drums bound, Confirm blocked by the unsupported "harsher"
@@ -5488,6 +5511,7 @@ describe('bounding measured members after unmeasured ones and reading restated p
 
     // a later negation ends the chain: the object list it follows is the subject of a clause of its own
     it.each<ReadingRow>([
+        // improves on main, which bounds the first later track's loudness and records the whole prompt unsupported
         [
             "the vocal mustn't get louder, and the drums and the bass mustn't appear brighter",
             [
@@ -5500,6 +5524,7 @@ describe('bounding measured members after unmeasured ones and reading restated p
             ],
             [],
         ],
+        // improves on main, which bounds the first later track's loudness and records the whole prompt unsupported
         [
             "the vocal mustn't get louder, and the bass and the drums mustn't appear brighter",
             [

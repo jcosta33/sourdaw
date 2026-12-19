@@ -136,7 +136,8 @@ const BUT = 'but';
 const WHILE = 'while';
 const HARD_BOUNDARY_WORDS = [BUT, WHILE, SO, 'then', 'please'];
 /** The words that join a later member to the one before it, in every list a clause reads. */
-const LISTING_WORDS = [AND, OR, NOR, 'plus', 'as well as'];
+const PLUS = 'plus';
+const LISTING_WORDS = [AND, OR, NOR, PLUS, 'as well as'];
 /** The words that may stand between two clauses with no mark and join nothing: "um keep the mix wide". */
 const FILLER_JOINER = words(['um', 'uh', 'er', 'erm', 'like', 'also', 'plus', 'oh']);
 /**
@@ -702,10 +703,18 @@ const SUBJECT_NEGATION = String.raw`(?:${FORBIDDING_NEGATION}|${ABILITY_WORD}|${
 const SUBJECT_MEMBERS = String.raw`${OBJECT_MEMBER}(?:(?:\s+${LIST_JOINER}\s+|\s*${AMPERSAND}\s*)${OBJECT_MEMBER})*`;
 /**
  * Not before an object list that a negation follows ("the vocal and the bass mustn't get louder"). That
- * list is the subject of a clause of its own, so no list or continuation before it takes it as a member.
- * One lookahead reads the list once, as the list itself is read where it is taken.
+ * list is the subject of a clause of its own, so no list or continuation before it takes it as a member, except the object that "nor" or "plus" shares a move with
+ * (`NOT_A_SUBJECT_UNLESS_SHARED`). One lookahead reads the list once, as the list itself is read where it is taken.
  */
 export const NOT_A_SUBJECT = String.raw`(?!${SUBJECT_MEMBERS}\s+${SUBJECT_NEGATION})`;
+/**
+ * `NOT_A_SUBJECT`, except right after "nor" or "plus". Those two join an object that takes the move before
+ * it ("the vocal mustn't get louder, nor the bass"), and the clause that goes on after that object is its
+ * own ("nor the bass and the drums mustn't get harsher" shares the bass), so the list the negation follows
+ * is never read as the object's members. "and", "or" and "&" keep the guard. One bounded lookbehind on the
+ * joiner and the one lookahead, so no part of the text is read more than once.
+ */
+export const NOT_A_SUBJECT_UNLESS_SHARED = String.raw`(?:(?<=\b${words([NOR, PLUS])}\s+)|${NOT_A_SUBJECT})`;
 /**
  * An aside naming nothing but an object, closed or not, which a clause before it never holds as its own
  * object: "don't touch the low end (vocal)", "don't make it louder (the vocal)".

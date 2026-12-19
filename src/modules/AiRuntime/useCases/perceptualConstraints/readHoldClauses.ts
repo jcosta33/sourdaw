@@ -31,6 +31,7 @@ import {
     MOVE_LEAD_VERB,
     NEGATION,
     NOT_A_SUBJECT,
+    NOT_A_SUBJECT_UNLESS_SHARED,
     NOT_PERMITTED,
     OBJECT_LIST,
     OBJECT_MEMBERS,
@@ -226,10 +227,13 @@ const VERB_CONTINUATION = new RegExp(
 );
 /**
  * A later object with no move of its own, which takes the move before it: "don't make the drums louder,
- * nor the vocal", "don't make the vocal louder, plus the drums".
+ * nor the vocal", "don't make the vocal louder, plus the drums". After "nor" or "plus" the object stands
+ * whatever follows it, so "the vocal mustn't get louder, nor the bass and the drums mustn't get harsher"
+ * shares the move with the bass and leaves "the drums mustn't get harsher" a clause of its own; after "and",
+ * "or" and "&" a list a negation follows is that clause's subject and no member here.
  */
 const SHARED_CONTINUATION = new RegExp(
-    String.raw`${COMMA_LISTED_JOIN}(?!${ANY}\b)${NOT_A_SUBJECT}${OBJECT_LIST}(?<shared>)${MOVE_CLAUSE_END}`,
+    String.raw`${COMMA_LISTED_JOIN}(?!${ANY}\b)${NOT_A_SUBJECT_UNLESS_SHARED}${OBJECT_LIST}(?<shared>)${MOVE_CLAUSE_END}`,
     'dyiu'
 );
 /**
