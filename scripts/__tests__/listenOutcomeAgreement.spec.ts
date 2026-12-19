@@ -175,6 +175,17 @@ const ROWS: Row[] = [
             }),
     },
     {
+        name: 'watchdog held, settle threw',
+        cls: 'held',
+        build: () =>
+            Object.assign(withTrip(newRecord(), true, TRIP_HELD), {
+                appTree: null,
+                outputHeld: true,
+                deviceRestore: null,
+                exitCode: 2,
+            }),
+    },
+    {
         name: 'watchdog held, settle held',
         cls: 'held',
         build: () =>
@@ -277,7 +288,7 @@ const EXPECTED: Record<OutputOutcome, Expectation> = {
         // No failure at all for a plain restore; a watchdog run states its restore.
         failure: /^$|restored/u,
         // Nothing may claim a hold, a failure or audibility; the neutral "watchdog tripped" fact has none.
-        forbidden: /held|audible|failed|mute it|left on BlackHole/iu,
+        forbidden: /held|audible|failed|mute it|left on BlackHole|not restored|did not restore/iu,
     },
     'not-confirmed-held': {
         headline: /not confirmed held on BlackHole and may be audible: mute it.*pnpm listen:restore/u,
@@ -298,6 +309,14 @@ const EXPECTED: Record<OutputOutcome, Expectation> = {
         forbidden: /HELD on|may be audible|mute it/u,
     },
 };
+
+/** The sentence a tripped watchdog adds; a run with no trip adds nothing, so any text matches. */
+function tripSentence(record: RunRecord): RegExp {
+    if (record.watchdog === null) {
+        return /^/u;
+    }
+    return new RegExp(`\\. The output watchdog tripped on "${record.watchdog.observedOutput}" during the run\\.$`, 'u');
+}
 
 describe('every outcome reads the same on the batch headline, summary.md and run.json (#8651)', () => {
     afterEach(() => {
@@ -336,6 +355,9 @@ describe('every outcome reads the same on the batch headline, summary.md and run
         expect(line).not.toMatch(expected.forbidden);
         expect(failure ?? '').toMatch(expected.failure);
         expect(failure ?? '').not.toMatch(expected.forbidden);
+        // A tripped watchdog is named as its own sentence, with the observed output, after a full stop.
+        expect(failure ?? '').toMatch(tripSentence(record));
+        expect(failure ?? '').not.toMatch(/[^.] The output watchdog tripped/u);
     });
 });
 

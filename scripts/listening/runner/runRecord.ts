@@ -139,9 +139,10 @@ export function outputStopOf(record: RunRecord): OutputStop | null {
 }
 
 /**
- * The one classification every surface (batch headline, `summary.md`, `run.json` failure) states:
- * an `OutputStop`, or `restore-failed` (the tree is gone but the restore did not read back, so the
- * record stays and the batch may go on), or `restored`.
+ * The full classification that `summary.md` and the `run.json` failure text state: an
+ * `OutputStop`, or `restore-failed` (the tree is gone but the restore did not read back, so the
+ * record stays and the batch may go on), or `restored`. The batch headline is driven only by the
+ * stop subset (`outputStopOf`); the other two print no headline.
  */
 export type OutputOutcome = OutputStop | 'restore-failed' | 'restored';
 

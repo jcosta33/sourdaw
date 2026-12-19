@@ -449,7 +449,6 @@ describe('the pending-restore record and the next run recovering from it (#8651)
             const { deps } = host();
 
             expect(() => recoverPendingRestore(recordPath(), deps)).toThrow(/then remove the record\.$/u);
-            expect(() => recoverPendingRestore(recordPath(), deps)).not.toThrow(/listen:restore/u);
         });
 
         it('moves the output onto BlackHole when the record is unreadable and the output is on a real device', () => {

@@ -335,7 +335,9 @@ function describeSettledOutput(record: RunRecord): string {
     if (outputOutcomeOf(record) === 'restored') {
         return `The end-of-run settle restored the default output (read back "${String(record.deviceRestore?.readBack ?? null)}").`;
     }
-    return describeOtherProblems(record) ?? `the default output was left on ${BLACKHOLE_DEVICE}`;
+    const text = describeOtherProblems(record) ?? `the default output was left on ${BLACKHOLE_DEVICE}`;
+    // The trip note is appended as a new sentence, so this one must end in terminal punctuation.
+    return /[.!?]$/u.test(text) ? text : `${text}.`;
 }
 
 function describeOtherProblems(record: RunRecord): string | null {
@@ -364,7 +366,7 @@ function describeOtherProblems(record: RunRecord): string | null {
         return `real application locations changed (${registry.problemCount}): ${registry.problems.join('; ')}`;
     }
     if (record.deviceRestore !== null && !record.deviceRestore.ok) {
-        return `the default output was not restored; the pending-restore record stays, so run \`${RESTORE_COMMAND}\` or reset it by hand`;
+        return `the default output was not restored; the pending-restore record stays, so run \`${RESTORE_COMMAND}\` or reset it by hand.`;
     }
     const broken = record.analyses.find((analysis) => analysis.error !== null);
     if (broken !== undefined) {
