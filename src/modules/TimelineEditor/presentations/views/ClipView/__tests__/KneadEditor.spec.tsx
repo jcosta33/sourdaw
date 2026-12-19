@@ -1561,7 +1561,7 @@ describe('KneadEditor', () => {
                 expect(canvas.width).toBe(32_767);
                 expect(canvas.width).toBeLessThanOrEqual(32_767);
                 expect(setTransformSpy.mock.calls.at(-1)?.[0]).toBeCloseTo(32_767 / 38_400);
-                expect(setTransformSpy.mock.calls.at(-1)?.[3]).toBe(1);
+                expect(setTransformSpy).toHaveBeenLastCalledWith(32_767 / 38_400, 0, 0, 1, 0, 0);
                 expect(roundRectSpy).toHaveBeenCalledWith(38100, 110, 150, 20, 6);
 
                 fireEvent.pointerMove(canvas, { clientX: 38102, clientY: 120 });
@@ -1751,7 +1751,7 @@ describe('KneadEditor', () => {
 
                 fireEvent.pointerMove(canvas, { clientX: 1, clientY: 120 });
                 expect(canvas.style.cursor).toBe('move');
-                updateClipKneadState.mockClear();
+                vi.mocked(updateClipKneadState).mockClear();
                 fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 1, clientY: 120 });
                 fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 31, clientY: 120 });
                 expect(updateClipKneadState).not.toHaveBeenCalled();
@@ -1788,7 +1788,7 @@ describe('KneadEditor', () => {
 
                 fireEvent.pointerMove(canvas, { clientX: 4796, clientY: 120 });
                 expect(canvas.style.cursor).toBe('move');
-                updateClipKneadState.mockClear();
+                vi.mocked(updateClipKneadState).mockClear();
                 fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 4796, clientY: 120 });
                 fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 4826, clientY: 120 });
                 expect(updateClipKneadState).not.toHaveBeenCalled();
