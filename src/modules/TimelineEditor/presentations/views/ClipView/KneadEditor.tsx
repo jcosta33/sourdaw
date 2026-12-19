@@ -27,6 +27,7 @@ import { resolveAudioSourceOffsetSeconds } from '#/utils/audioSourceTime';
 import { getScaleLabel, quantizeCentsToScale, SCALE_NAMES, KEY_NAMES } from '#/utils/Music/MusicalScale';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { type Track } from '../../../models/TrackViewTypes';
 import { useTracks } from '../../hooks/useTracks';
 
 type KneadHotspot = 'BODY' | 'TOP' | 'BOTTOM' | 'LEFT' | 'RIGHT' | 'CENTER_UPPER' | 'CENTER_LOWER';
@@ -94,6 +95,42 @@ const getVisibleBlobSpan = (
     };
 };
 
+type ClipWindow = {
+    clipStartBeat: number;
+    windowStartSeconds: number;
+    windowDurationSeconds: number;
+    windowEndSeconds: number;
+};
+
+const resolveClipWindow = (
+    track: Track | undefined,
+    clipId: string,
+    tempoChanges: Parameters<typeof secondsBetweenBeats>[0],
+    transportTempo: number
+): ClipWindow => {
+    const clip = track?.clips.find((candidate) => candidate.id === clipId);
+    if (!clip) {
+        return { clipStartBeat: 0, windowStartSeconds: 0, windowDurationSeconds: 0, windowEndSeconds: 0 };
+    }
+    const clipStartBeat = clip.startBeat ?? 0;
+    const clipEndBeat = clip.endBeat ?? clipStartBeat;
+    const tempoAtClipStart = readTempoAtBeat({
+        beat: clipStartBeat,
+        clock: { tempo: transportTempo, changes: tempoChanges },
+    });
+    const windowStartSeconds = resolveAudioSourceOffsetSeconds(clip, tempoAtClipStart);
+    const windowDurationSeconds = Math.max(
+        0,
+        secondsBetweenBeats(tempoChanges, clipStartBeat, clipEndBeat, transportTempo)
+    );
+    return {
+        clipStartBeat,
+        windowStartSeconds,
+        windowDurationSeconds,
+        windowEndSeconds: windowStartSeconds + windowDurationSeconds,
+    };
+};
+
 export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: string }): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
@@ -105,7 +142,6 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
     const dragStart = useRef<KneadDragState | null>(null);
 
     const track = tracks.find((time) => time.id === trackId);
-    const clip = track?.clips.find((candidate) => candidate.id === clipId);
     const hasKnead = hostsKnead(track?.devices ?? []);
 
     const kneadStoreState = useStore(kneadStore, {
@@ -124,21 +160,12 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
     // entry offset at the clip-start tempo and the clip's span integrated over
     // the tempo map; every Knead x coordinate is mapped relative to it.
     const tempoChanges = tempoMapState.changes;
-    const clipStartBeat = clip?.startBeat ?? 0;
-    const clipEndBeat = clip?.endBeat ?? clipStartBeat;
-    const tempoAtClipStart = readTempoAtBeat({
-        beat: clipStartBeat,
-        clock: { tempo: transportState.tempo, changes: tempoChanges },
-    });
-    const windowStartSeconds = clip ? resolveAudioSourceOffsetSeconds(clip, tempoAtClipStart) : 0;
-    let windowDurationSeconds = 0;
-    if (clip) {
-        windowDurationSeconds = Math.max(
-            0,
-            secondsBetweenBeats(tempoChanges, clipStartBeat, clipEndBeat, transportState.tempo)
-        );
-    }
-    const windowEndSeconds = windowStartSeconds + windowDurationSeconds;
+    const { clipStartBeat, windowStartSeconds, windowDurationSeconds, windowEndSeconds } = resolveClipWindow(
+        track,
+        clipId,
+        tempoChanges,
+        transportState.tempo
+    );
     const visibleSourceWindow: SourceWindow = {
         startSeconds: windowStartSeconds,
         endSeconds: windowEndSeconds,
