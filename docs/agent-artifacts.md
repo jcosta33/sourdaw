@@ -29,3 +29,43 @@ Filesystem names and mount points can contain spaces.
 See [checkpoint receipts](../.agents/skills/delivery-orchestration/references/lane-operations.md#checkpoint-receipts)
 for failed writes and [tracker rules](../.agents/skills/delivery-orchestration/references/lane-publication.md#issue-filing-and-reconciliation)
 for public work records.
+
+## Clean stale scratch
+
+Remove stale scratch with `node scripts/cleanScratch.ts`. It lists what it would
+delete and what it skips, and deletes nothing. Add `--apply` to delete. Any other
+argument, including a path, is a usage error with exit code 2. No flag or
+environment variable changes the roots, name rules or age threshold.
+
+The script touches only direct children of two fixed roots:
+
+- `/private/tmp`: files or directories whose name starts with `sourdaw-` or `lanes-`.
+- `~/.cache/gh`: regular files named `run-log-<number>-<number>.zip`.
+
+An entry is deleted only when all of these hold. Otherwise it is skipped with a
+reason, and any doubt skips it.
+
+- The root is a real directory, not a symlink.
+- The entry is a regular file or directory, not a symlink, owned by the current user.
+- Nothing in its tree changed in the last 24 hours. The walk never follows symlinks,
+  and a read error skips the entry.
+- It stays on the root's filesystem. A mount point at or below the entry skips it,
+  and the walk never reads the mounted volume.
+- No `.git` file or directory exists anywhere in its tree.
+- No process holds an open path equal to or under it, from one `lsof` census taken
+  per run. If the census cannot run, nothing is deleted and `--apply` exits 1.
+- It is unchanged just before deletion. A failed deletion is reported and the run
+  continues.
+
+The `.claude/settings.json` deny rules for recursive deletes, `find -delete`,
+`find -exec` and `xargs` stay as they are. Claude Code evaluates deny rules before
+allow rules, so an allow rule cannot carve an exception out of a deny rule
+([permissions](https://code.claude.com/docs/en/permissions)). The script is the
+exception instead. Use it rather than rewording a delete (`rm -r`, `cd` plus a
+relative `rm`, `/bin/rm`, `bash -c`) to slip past the deny rules.
+
+The script can remove an entry older than 24 hours that another agent still
+wanted but left idle with nothing open. The deny rules match command text. They
+are not a security boundary.
+
+See [ADR 0073](../.agents/decisions/0073-scratch-cleanup-runs-through-an-allowlisted-script.md).
