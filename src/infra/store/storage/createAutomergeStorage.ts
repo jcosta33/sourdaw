@@ -270,6 +270,10 @@ type AutomergeStorageOptions<TData, TWriteMetadata = never> = {
         metadata: TWriteMetadata | null;
         /** Read-only authority paired with hydratedValue, including sibling slots. */
         document: AutomergeStorageReadableDoc | undefined;
+        /** The write's base no longer describes this document: a deferred baseline or a port change. */
+        flushBaseUnknown: boolean;
+        /** The raw document slot captured with the write's base, when a snapshot was taken. */
+        baseDocumentPresence: CrdtSlotPresence | undefined;
     }) => TData | null;
     /** Re-evaluate a pending journal when document heads change but this slot does not. */
     rebasePendingOnDocumentChange?: true;
@@ -2327,6 +2331,8 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                     hydratedValue: projectedValue,
                     document,
                     metadata: successor.metadata === null ? null : metadataJournal.freeze(successor.metadata),
+                    flushBaseUnknown: successor.flushBaseUnknown,
+                    baseDocumentPresence: successor.baseDocumentPresence,
                 });
             } else if (
                 toCrdt &&
@@ -3266,6 +3272,8 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                                 visiblePending.metadata === null
                                     ? null
                                     : metadataJournal.freeze(visiblePending.metadata),
+                            flushBaseUnknown: visiblePending.flushBaseUnknown,
+                            baseDocumentPresence: visiblePending.baseDocumentPresence,
                         });
                     } else if (
                         visiblePending.value !== null &&

@@ -1,0 +1,195 @@
+import { change, clone, from, getHeads, merge, type Doc } from '@automerge/automerge';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+    configureAutomergeStoragePort,
+    countPendingAutomergeStorageWrites,
+    flushAutomergeStorageWrites,
+    resetAutomergeStorageProjections,
+} from '#/infra/store/storage/createAutomergeStorage';
+
+import { createTrack, type Clip, type Track } from '../../models/Track';
+import { trackStore, type TrackStoreState } from '../trackStore';
+
+type RootDocument = Record<string, unknown> & { tracks?: { tracks: Track[] } };
+type TestPort = NonNullable<Parameters<typeof configureAutomergeStoragePort>[0]>;
+
+function createDocumentPort(initial: RootDocument) {
+    let doc: Doc<RootDocument> = from<RootDocument>(initial);
+    const port: TestPort = {
+        getDoc: () => doc,
+        getDocHeads: () => getHeads(doc),
+        getSemanticMessage: () => undefined,
+        hasDoc: (docId: string) => docId === 'root',
+        mutateDoc: ({ changeFn }) => {
+            doc = change(doc, (draft) => changeFn(draft));
+        },
+    };
+    return {
+        port,
+        document: () => doc,
+        applyPeerChange: (changeFn: (draft: RootDocument) => void): void => {
+            const peer = change(clone(doc), (draft) => changeFn(draft));
+            doc = merge(clone(doc), peer);
+        },
+        readTrack: (id: string): Track | undefined =>
+            structuredClone(doc.tracks?.tracks.find((track) => track.id === id)),
+    };
+}
+
+function baselineDoc(): RootDocument {
+    return {
+        tracks: {
+            tracks: [
+                createTrack({ id: 'track-drums', name: 'Drums', kind: 'audio' }),
+                createTrack({ id: 'track-bass', name: 'Bass', kind: 'audio' }),
+            ],
+        },
+    };
+}
+
+function audioClip(id: string): Clip {
+    return {
+        id,
+        trackId: 'track-drums',
+        name: 'Pending clip',
+        startBeat: 0,
+        endBeat: 4,
+        type: 'audio',
+        fadeInBeats: 0,
+        fadeOutBeats: 0,
+        gain: 1,
+        color: '#ffffff',
+        locked: false,
+        muted: false,
+    };
+}
+
+function readTracks(): TrackStoreState {
+    const state = trackStore.value;
+    if (!state) {
+        throw new Error('Expected the track store to hold a value');
+    }
+    return state;
+}
+
+function trackById(id: string): Track {
+    const track = readTracks().tracks.find((candidate) => candidate.id === id);
+    if (!track) {
+        throw new Error(`Expected track ${id}`);
+    }
+    return track;
+}
+
+beforeEach(() => {
+    vi.stubGlobal('requestAnimationFrame', () => 1);
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    configureAutomergeStoragePort(null);
+});
+
+afterEach(() => {
+    vi.unstubAllGlobals();
+    flushAutomergeStorageWrites();
+    resetAutomergeStorageProjections('root');
+    configureAutomergeStoragePort(null);
+});
+
+describe('trackStore pending rebase over a peer change', () => {
+    it('keeps a pending gain edit when a peer renames the same track', () => {
+        const document = createDocumentPort(baselineDoc());
+        configureAutomergeStoragePort(document.port);
+        resetAutomergeStorageProjections('root');
+        trackStore.hydrate();
+
+        const state = readTracks();
+        const tracks = structuredClone(state.tracks);
+        const drums = tracks.find((track) => track.id === 'track-drums');
+        if (!drums) {
+            throw new Error('Expected the drums track');
+        }
+        drums.gain = 0.25;
+        trackStore.set({ ...state, tracks });
+        expect(countPendingAutomergeStorageWrites()).toBe(1);
+
+        document.applyPeerChange((draft) => {
+            const peerDrums = draft.tracks?.tracks.find((track) => track.id === 'track-drums');
+            if (!peerDrums) {
+                throw new Error('Expected the drums track');
+            }
+            peerDrums.name = 'Drums Renamed';
+        });
+        trackStore.hydrate({ keepLocalRuntimeState: true });
+
+        expect(trackById('track-drums').gain).toBe(0.25);
+        expect(trackById('track-drums').name).toBe('Drums Renamed');
+
+        flushAutomergeStorageWrites();
+        expect(document.readTrack('track-drums')?.gain).toBe(0.25);
+        expect(document.readTrack('track-drums')?.name).toBe('Drums Renamed');
+        expect(trackById('track-drums').gain).toBe(0.25);
+    });
+
+    it('keeps a pending gain edit when a peer edits a different track', () => {
+        const document = createDocumentPort(baselineDoc());
+        configureAutomergeStoragePort(document.port);
+        resetAutomergeStorageProjections('root');
+        trackStore.hydrate();
+
+        const state = readTracks();
+        const tracks = structuredClone(state.tracks);
+        const drums = tracks.find((track) => track.id === 'track-drums');
+        if (!drums) {
+            throw new Error('Expected the drums track');
+        }
+        drums.gain = 0.25;
+        trackStore.set({ ...state, tracks });
+
+        document.applyPeerChange((draft) => {
+            const bass = draft.tracks?.tracks.find((track) => track.id === 'track-bass');
+            if (!bass) {
+                throw new Error('Expected the bass track');
+            }
+            bass.name = 'Sub Bass';
+        });
+        trackStore.hydrate({ keepLocalRuntimeState: true });
+
+        expect(trackById('track-drums').gain).toBe(0.25);
+        expect(trackById('track-bass').name).toBe('Sub Bass');
+
+        flushAutomergeStorageWrites();
+        expect(document.readTrack('track-drums')?.gain).toBe(0.25);
+        expect(document.readTrack('track-bass')?.name).toBe('Sub Bass');
+    });
+
+    it('keeps a pending clip added to a track that a peer renames', () => {
+        const document = createDocumentPort(baselineDoc());
+        configureAutomergeStoragePort(document.port);
+        resetAutomergeStorageProjections('root');
+        trackStore.hydrate();
+
+        const state = readTracks();
+        const tracks = structuredClone(state.tracks);
+        const drums = tracks.find((track) => track.id === 'track-drums');
+        if (!drums) {
+            throw new Error('Expected the drums track');
+        }
+        drums.clips = [...drums.clips, audioClip('clip-local')];
+        trackStore.set({ ...state, tracks });
+
+        document.applyPeerChange((draft) => {
+            const peerDrums = draft.tracks?.tracks.find((track) => track.id === 'track-drums');
+            if (!peerDrums) {
+                throw new Error('Expected the drums track');
+            }
+            peerDrums.name = 'Drums Renamed';
+        });
+        trackStore.hydrate({ keepLocalRuntimeState: true });
+
+        expect(trackById('track-drums').name).toBe('Drums Renamed');
+        expect(trackById('track-drums').clips.map((clip) => clip.id)).toContain('clip-local');
+
+        flushAutomergeStorageWrites();
+        expect(document.readTrack('track-drums')?.name).toBe('Drums Renamed');
+        expect(document.readTrack('track-drums')?.clips.map((clip) => clip.id)).toContain('clip-local');
+    });
+});

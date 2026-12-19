@@ -327,6 +327,52 @@ describe('createAutomergeStorage hydrate after a local edit', () => {
 
             expect(doc.slot).toMatchObject({ tempo: 200, metronome: false });
         });
+
+        it('hands a rebasePending slot the write base trust and the captured slot presence', () => {
+            const { doc, port } = createTestPort({ slot: slot() });
+            configureAutomergeStoragePort(port);
+            const calls: Array<{ flushBaseUnknown: boolean; baseDocumentPresence: unknown }> = [];
+            const storage = createAutomergeStorage<Slot>('root', 'slot', {
+                ...slotOptions,
+                hydrateMissing: slot,
+                rebasePending: ({ flushBaseUnknown, baseDocumentPresence, hydratedValue }) => {
+                    calls.push({ flushBaseUnknown, baseDocumentPresence });
+                    return hydratedValue;
+                },
+            });
+            storage.hydrate?.();
+            storage.set({ ...readSlot(storage), metronome: true });
+            doc.slot = slot({ tempo: 150 });
+            storage.hydrate?.();
+
+            expect(calls).toEqual([
+                {
+                    flushBaseUnknown: false,
+                    baseDocumentPresence: { slot: slot() },
+                },
+            ]);
+        });
+
+        it('tells a rebasePending slot that its base no longer describes the document', () => {
+            const calls: boolean[] = [];
+            const storage = createAutomergeStorage<Slot>('root', 'slot', {
+                ...slotOptions,
+                hydrateMissing: slot,
+                rebasePending: ({ flushBaseUnknown, hydratedValue }) => {
+                    calls.push(flushBaseUnknown);
+                    return hydratedValue;
+                },
+            });
+            storage.set(slot({ tempo: 97 }));
+            frameCallback?.(100);
+            const { port } = createTestPort({ slot: slot({ tempo: 150 }) });
+            configureAutomergeStoragePort(port);
+            storage.set({ ...readSlot(storage), metronome: true });
+            storage.hydrate?.();
+
+            expect(calls).toEqual([true]);
+            expect(readSlot(storage)).toMatchObject({ tempo: 150, metronome: false });
+        });
     });
 
     describe('rebasing the pending writes behind a refused write', () => {
