@@ -6164,6 +6164,46 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
         expect(payloads.every((payload) => existsSync(join(payload, 'tmp')))).toBe(true);
     });
 
+    it('gives the claimed-payload pass its own bounded window after the direct pass', () => {
+        const root = fixture();
+        const retainedPorts: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: () => 'unknown',
+        };
+        for (let index = 0; index < 4; index += 1) {
+            ownedStorage(root, retainedPorts);
+        }
+        const claimed = ownedStorage(root, retainedPorts);
+        let checks = 0;
+        expect(
+            reclaimGuardStorage({
+                root,
+                owner: readOwner(claimed.tempDirectory),
+                reclaimer: fakeReclaimer,
+                canRemove: () => checks++ === 0,
+            })
+        ).toBe(false);
+        const claimPayload = claimPayloads(root)[0];
+        expect(claimPayload).toBeDefined();
+        const claimToken = readOwner(join(claimPayload ?? '', 'tmp')).token;
+        let clock = 0;
+        const proved = new Set<string>();
+        recoverGuardStorage(
+            root,
+            {
+                identityState: () => 'dead',
+                sessionState: (owner) => {
+                    clock += 400;
+                    proved.add(owner.token);
+                    return 'unknown';
+                },
+            },
+            fakeReclaimer,
+            { now: () => clock, budgetMs: 1_000 }
+        );
+        expect(proved.has(claimToken)).toBe(true);
+    });
+
     it('rotates the bounded recovery window across repeated starts', () => {
         const root = fixture();
         const retainedPorts: StorageRecoveryPorts = {

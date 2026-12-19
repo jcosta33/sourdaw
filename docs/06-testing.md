@@ -825,9 +825,10 @@ still block this outcome. Storage with a live holder stays in place and the guar
 
 The warning names the actual payload path, including under `.claims/` after a reclaim moved it. Later
 guarded starts can reclaim retained storage after its supervisor dies and the census proves it free.
-Each start's automatic recovery is bounded: it spends a short wall-clock window on a rotating slice
-of the direct and claimed-payload candidates, leaves the rest for later starts, and never reclaims a
-payload it cannot prove free. The candidate in flight may finish its own five-second census.
+Each start's automatic recovery is bounded: the direct and claimed-payload passes each spend a short
+wall-clock window on a rotating slice of their candidates, leave the rest for later starts, and
+never reclaim a payload they cannot prove free. A candidate in flight may finish its own five-second
+census.
 The guard never deletes old unowned system-temp caches.
 Before claiming or deleting storage, Unix command/environment census also vetoes removal when a
 process references its original temp path. This protects detached descendants that replace their

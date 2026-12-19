@@ -405,7 +405,7 @@ export function recoverGuardStorage(
         throw new Error('guard storage recovery needs a non-negative safe integer millisecond budget');
     }
     const now = options.now ?? Date.now;
-    const deadline = now() + budgetMs;
+    let deadline = now() + budgetMs;
     let attempted = 0;
     const budgetExhausted = () => attempted > 0 && now() >= deadline;
     const isDead = (owner: StorageOwner, currentTempDirectory = join(root, owner.token, 'tmp')) =>
@@ -436,6 +436,9 @@ export function recoverGuardStorage(
     }
     const claimsRoot = join(root, '.claims');
     ensureStorageRoot(claimsRoot);
+    // Each pass gets its own window: a full direct pass must not starve the claimed payloads.
+    deadline = now() + budgetMs;
+    attempted = 0;
     const claimed = recoveryCandidates(
         readdirSync(claimsRoot).filter((token) => uuidPattern.test(token)),
         reclaimer
