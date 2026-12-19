@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('#/modules/MIDI/useCases', () => ({
     arpeggiate: mocks.arpeggiate,
+    isValidMidiNoteSnapshot: vi.fn(() => true),
     restoreMidiClipNotes: mocks.restoreMidiClipNotes,
 }));
 

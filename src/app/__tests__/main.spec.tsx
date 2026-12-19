@@ -180,6 +180,7 @@ vi.mock('#/modules/MIDI/useCases', () => ({
     addChordEvent: vi.fn(),
     appendMidiNotes: vi.fn(),
     arpeggiate: vi.fn(),
+    isValidMidiNoteSnapshot: vi.fn(() => true),
     assignGrooveTemplate: vi.fn(),
     canPrepareMidiClipGlueState: vi.fn(),
     createGrooveTemplate: vi.fn(),
