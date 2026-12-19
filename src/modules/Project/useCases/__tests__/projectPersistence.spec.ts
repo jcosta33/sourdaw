@@ -171,6 +171,12 @@ vi.mock('#/modules/MIDI/useCases', async () => ({
     adaptGrooveTemplateForConsumer: vi.fn(),
     appendMidiNotes: vi.fn(),
     arpeggiate: vi.fn(),
+    isValidMidiNoteSnapshot: (
+        await vi.importActual<typeof import('#/modules/MIDI/useCases')>('#/modules/MIDI/useCases')
+    ).isValidMidiNoteSnapshot,
+    projectSyncopatedArpeggio: (
+        await vi.importActual<typeof import('#/modules/MIDI/useCases')>('#/modules/MIDI/useCases')
+    ).projectSyncopatedArpeggio,
     canPrepareMidiClipGlueState: vi.fn(),
     downloadMidiFile: vi.fn(),
     commitRecordedControllers: vi.fn(),
