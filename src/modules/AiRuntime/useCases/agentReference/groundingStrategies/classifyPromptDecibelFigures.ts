@@ -1,13 +1,16 @@
-import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
-import { normalizePromptText } from './normalizePromptText';
+import { type PromptNumber } from './levelFigureWords';
 import { parsePromptNumberValue } from './parsePromptNumberValue';
+import { readFigureChange } from './readFigureChange';
 
-/** One number the prompt states, as the scope tokenizer found it. */
-export type PromptNumber = {
-    end: number;
-    index: number;
-    raw: string;
-};
+export {
+    ABSOLUTE_CONNECTORS,
+    ARTICLES,
+    LEVEL_DIRECTION_WORDS,
+    LOUDER_SCOPE_PHRASES,
+    QUIETER_SCOPE_PHRASES,
+    SOURCE_CONNECTORS,
+} from './levelFigureWords';
+export type { PromptNumber } from './levelFigureWords';
 
 /**
  * How a request stated one decibel figure.
@@ -31,145 +34,31 @@ export type PromptDecibelFigure = {
 /** `dB`, `db`, `d b`, immediately after the number. */
 export const DECIBEL_UNIT_PATTERN = /^\s*d\s?b\b/iu;
 
-export const ARTICLES: ReadonlySet<string> = new Set(['a', 'an', 'the']);
-
-/** Words that put the figure where the level should land. */
-export const ABSOLUTE_CONNECTORS: ReadonlySet<string> = new Set(['at', 'to']);
-
-/** Words that bind a figure as the starting state rather than the requested destination. */
-export const SOURCE_CONNECTORS: ReadonlySet<string> = new Set(['from']);
-
-/** Words that put the figure on the distance the level should move. */
-const RELATIVE_CONNECTORS: ReadonlySet<string> = new Set(['by', 'down', 'up']);
-
-const QUIETER_SUFFIXES: ReadonlySet<string> = new Set(['less', 'lower', 'quieter', 'softer']);
-
-const LOUDER_SUFFIXES: ReadonlySet<string> = new Set(['higher', 'hotter', 'louder', 'more']);
-
-/** The direction and qualifier words a level clause states beside its figure. */
-export const LEVEL_DIRECTION_WORDS: ReadonlySet<string> = new Set([
-    ...RELATIVE_CONNECTORS,
-    ...QUIETER_SUFFIXES,
-    ...LOUDER_SUFFIXES,
-]);
-
-/** Words anywhere in the action scope that decide which way a figure with no adjacent cue moves. */
-export const QUIETER_SCOPE_PHRASES: readonly string[] = [
-    'attenuate',
-    'cut',
-    'drop',
-    'lower',
-    'quieter',
-    'reduce',
-    'softer',
-    'turn down',
-];
-
-export const LOUDER_SCOPE_PHRASES: readonly string[] = ['boost', 'higher', 'hotter', 'louder', 'raise', 'turn up'];
-
-/**
- * Range-automation verbs that move a level for a stretch of time: "dip the Vocals by 6 dB in the
- * chorus" lowers, "lift the Drum Bus by 1.5 dB" raises. They sign a figure here only; the
- * refinement grammar reads its own closed direction list.
- */
-const QUIETER_RANGE_VERBS: readonly string[] = ['dip', 'duck'];
-
-const LOUDER_RANGE_VERBS: readonly string[] = ['lift'];
-
-function namesPhrase(normalizedScope: string, phrase: string): boolean {
-    return ` ${normalizedScope} `.includes(` ${phrase} `);
-}
-
-/** Only punctuation and spacing may separate a masked reference from the figure. */
-const PROJECT_REFERENCE_BOUNDARY_PATTERN = new RegExp(`${PROJECT_REFERENCE_MASK_GLYPH}[\\p{P}\\s]*$`, 'u');
-
-/**
- * The word the figure follows, with any article between them dropped: "to the
- * -6 dB" states the same connector "to -6 dB" does.
- *
- * A masked project reference ends the phrase rather than being read through:
- * in "send □□ to □□ 4 dB lower" the connector "to" belongs to the reference
- * behind it, and normalizing the mask away would hand it to the figure.
- */
-function getPrecedingWord(maskedScope: string, number: PromptNumber): string {
-    const precedingText = maskedScope.slice(0, number.index);
-    if (PROJECT_REFERENCE_BOUNDARY_PATTERN.test(precedingText)) {
-        return '';
-    }
-    const words = normalizePromptText(precedingText).split(' ');
-    while (words.length > 0 && ARTICLES.has(words[words.length - 1] ?? '')) {
-        words.pop();
-    }
-    return words[words.length - 1] ?? '';
-}
-
-function getFollowingWord(maskedScope: string, unitEnd: number): string {
-    return normalizePromptText(maskedScope.slice(unitEnd)).split(' ')[0] ?? '';
-}
-
-/**
- * Which way the action itself moves the level, or `null` when its words say
- * neither or both: "raise Vocals and cut the reverb send" names both
- * directions, and neither figure in it is signed by the scope alone.
- */
-function getScopeSign(normalizedScope: string): number | null {
-    const lowers = [...QUIETER_SCOPE_PHRASES, ...QUIETER_RANGE_VERBS].some((phrase) =>
-        namesPhrase(normalizedScope, phrase)
-    );
-    const raises = [...LOUDER_SCOPE_PHRASES, ...LOUDER_RANGE_VERBS].some((phrase) =>
-        namesPhrase(normalizedScope, phrase)
-    );
-    if (lowers === raises) {
-        return null;
-    }
-    return lowers ? -1 : 1;
-}
-
-function getRelativeSign(
-    precedingWord: string,
-    followingWord: string,
-    raw: string,
-    scopeSign: number | null
-): number | null {
-    if (precedingWord === 'down' || QUIETER_SUFFIXES.has(followingWord) || raw.startsWith('-')) {
-        return -1;
-    }
-    if (precedingWord === 'up' || LOUDER_SUFFIXES.has(followingWord) || raw.startsWith('+')) {
-        return 1;
-    }
-    return scopeSign;
-}
-
 function classifyFigure(maskedScope: string, number: PromptNumber, unitEnd: number): PromptDecibelFigure {
-    const precedingWord = getPrecedingWord(maskedScope, number);
-    const followingWord = getFollowingWord(maskedScope, unitEnd);
     const db = parsePromptNumberValue(number.raw);
     const { index } = number;
-    if (db === null || SOURCE_CONNECTORS.has(precedingWord)) {
+    if (db === null) {
         return { db: null, form: 'unstated', index };
     }
-    if (ABSOLUTE_CONNECTORS.has(precedingWord)) {
+    const change = readFigureChange(maskedScope, number, unitEnd);
+    if (change.reading === 'source') {
+        return { db: null, form: 'unstated', index };
+    }
+    if (change.reading === 'absolute') {
         return { db, form: 'absolute', index };
     }
-    const scopeSign = getScopeSign(normalizePromptText(maskedScope));
-    const statesChange =
-        RELATIVE_CONNECTORS.has(precedingWord) ||
-        QUIETER_SUFFIXES.has(followingWord) ||
-        LOUDER_SUFFIXES.has(followingWord) ||
-        number.raw.startsWith('+') ||
-        // "raise Vocals 2 dB" states a change as plainly as "raise Vocals by
-        // 2 dB": the verb carries the distance reading and the direction.
-        (!number.raw.startsWith('-') && scopeSign !== null);
-    if (!statesChange) {
-        // An unsigned figure with no cue says neither; a negative one can only be
-        // a level, since a control below the floor has nowhere to move down to.
-        return number.raw.startsWith('-') ? { db, form: 'absolute', index } : { db: null, form: 'unstated', index };
+    if (change.reading === 'change') {
+        if (change.sign === null) {
+            return { db: null, form: 'unstated', index };
+        }
+        return { db: change.sign * Math.abs(db), form: 'relative', index };
     }
-    const sign = getRelativeSign(precedingWord, followingWord, number.raw, scopeSign);
-    if (sign === null) {
-        return { db: null, form: 'unstated', index };
+    // An unsigned figure with no cue says neither; a negative one can only be
+    // a level, since a control below the floor has nowhere to move down to.
+    if (number.raw.startsWith('-')) {
+        return { db, form: 'absolute', index };
     }
-    return { db: sign * Math.abs(db), form: 'relative', index };
+    return { db: null, form: 'unstated', index };
 }
 
 /**

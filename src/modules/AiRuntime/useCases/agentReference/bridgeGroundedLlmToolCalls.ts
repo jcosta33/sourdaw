@@ -136,6 +136,7 @@ import {
 import { resolveCommandScopeOverride } from './groundingStrategies/commandScopeOverrideStrategy';
 import { continuesLevelChange } from './groundingStrategies/continuesLevelChange';
 import { continuesOntoNonTrackObject } from './groundingStrategies/continuesOntoNonTrackObject';
+import { describeLinearLevelFormRefusal } from './groundingStrategies/describeLinearLevelFormRefusal';
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
 import { findPromptNumbers } from './groundingStrategies/findPromptNumbers';
 import { findTrailingRangePhrase } from './groundingStrategies/findTrailingRangePhrase';
@@ -2947,17 +2948,6 @@ function getReferenceBoundDecibelFigures(
     return bindDecibelFiguresToReferences(actionScope.text, anchored.references, figures).get(anchored.anchorId) ?? [];
 }
 
-/**
- * Whether the request put a decibel figure on this action at all.
- *
- * A level stated in decibels is not an amplitude the caller may convert on the
- * model's behalf: the conversion is the acceptor's, and a provider answering
- * "-6 dB" with `0.5` has done arithmetic nobody can check against the request.
- */
-function statesDecibelFigure(maskedScope: string): boolean {
-    return classifyPromptDecibelFigures(maskedScope, findPromptNumbers(maskedScope)).length > 0;
-}
-
 /** The one figure among the candidates, none when there is none, null when there are several. */
 function getSoleNormalizedNumber(
     actionScope: ActionPromptScope,
@@ -3595,8 +3585,9 @@ function validateNumberValue(
     expectedValueOverride?: number,
     unclaimedFigureCount = 0
 ): string | null {
-    if (valueRule.levelForm === 'linear' && statesDecibelFigure(actionScope.masked)) {
-        return `Provider value ${valueRule.argument} must use the decibel form the request states`;
+    const refusal = describeLinearLevelFormRefusal(valueRule.levelForm, valueRule.argument, actionScope.masked);
+    if (refusal !== null) {
+        return refusal;
     }
     const automationLane = getAutomationLaneValueRange(valueRule, groundedArguments, context);
     if (automationLane === null) {
