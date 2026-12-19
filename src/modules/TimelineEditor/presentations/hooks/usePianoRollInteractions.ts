@@ -710,6 +710,10 @@ export function usePianoRollInteractions(args: InteractionArgs): InteractionHand
         }
         const noteY = rawY - getPianoRollRowTop(0);
         const hit = hitTest(x, noteY);
+        // Only a primary press may start a pointer gesture. Other buttons may
+        // select the note under the cursor for the context menu, but must not
+        // arm a drag/resize/duplicate, audition, or empty-space stamp.
+        const primaryPress = event.button === 0;
 
         if (hit) {
             if (event.shiftKey) {
@@ -726,6 +730,9 @@ export function usePianoRollInteractions(args: InteractionArgs): InteractionHand
             }
             if (!selectedNoteIds.has(hit.note.id)) {
                 setSelectedNoteIds(new Set([hit.note.id]));
+            }
+            if (!primaryPress) {
+                return;
             }
             if (hit.edge === 'left') {
                 dragRef.current = {
@@ -770,6 +777,9 @@ export function usePianoRollInteractions(args: InteractionArgs): InteractionHand
                 };
             }
         } else {
+            if (!primaryPress) {
+                return;
+            }
             if (event.altKey) {
                 if (!event.shiftKey) {
                     setSelectedNoteIds(new Set());
@@ -790,9 +800,6 @@ export function usePianoRollInteractions(args: InteractionArgs): InteractionHand
                 pendingStampRef.current = null;
                 return;
             } else if (lassoMode) {
-                if (event.button !== 0) {
-                    return;
-                }
                 lassoPathRef.current = [{ x, y: noteY }];
                 pendingStampRef.current = null;
                 setSelectedNoteIds(new Set());

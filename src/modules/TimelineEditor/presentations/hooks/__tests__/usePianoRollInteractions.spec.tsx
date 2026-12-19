@@ -2220,6 +2220,70 @@ describe('usePianoRollInteractions', () => {
 
             expect(latest.current?.ctxMenu).toEqual({ x: 100, y: 200, beat: 2.5 });
         });
+
+        it('does not stamp a note when button 2 opens the context menu on empty pitch space', () => {
+            const { canvas, args } = renderRoll({ selectedNoteIds: new Set(['n1']) });
+            const point = { clientX: 100, clientY: yForPitch(70) };
+
+            fireEvent.mouseDown(canvas, { ...point, button: 2 });
+            fireEvent.contextMenu(canvas, { ...point, button: 2 });
+            expect(latest.current?.ctxMenu).toEqual({ x: 100, y: point.clientY, beat: 2.5 });
+            fireEvent.mouseUp(canvas, { ...point, button: 2 });
+
+            expect(mocks.addMidiNote).not.toHaveBeenCalled();
+            expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
+            expect(setSelectedNoteIds).not.toHaveBeenCalled();
+            expect(args.rubberBandRef.current).toBeNull();
+            expect(args.dragPreviewRef.current).toBeNull();
+            expect(mocks.playAuditionNote).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            { label: 'body', clientX: 100 },
+            { label: 'left edge', clientX: 85 },
+            { label: 'right edge', clientX: 155 },
+            { label: 'body with Alt (duplicate)', clientX: 100, altKey: true },
+        ])(
+            'selects the note on a button 2 press over its $label without a drag preview or edit',
+            ({ clientX, altKey }) => {
+                const { canvas, args } = renderRoll();
+                fireEvent.mouseDown(canvas, { clientX, clientY: yForPitch(60), button: 2, altKey });
+
+                expect(setSelectedNoteIds).toHaveBeenCalledWith(new Set(['n1']));
+
+                fireEvent.mouseMove(canvas, { clientX: clientX + 40, clientY: yForPitch(60), buttons: 2 });
+                expect(args.dragPreviewRef.current).toBeNull();
+                expect(draw).not.toHaveBeenCalled();
+
+                fireEvent.mouseUp(canvas, { clientX: clientX + 40, clientY: yForPitch(60), button: 2 });
+                expect(args.dragPreviewRef.current).toBeNull();
+                expect(draw).not.toHaveBeenCalled();
+                expect(mocks.moveMidiNote).not.toHaveBeenCalled();
+                expect(mocks.resizeMidiNote).not.toHaveBeenCalled();
+                expect(mocks.batchAddMidiNotes).not.toHaveBeenCalled();
+                expect(mocks.addMidiNote).not.toHaveBeenCalled();
+                expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
+                expect(mocks.playAuditionNote).not.toHaveBeenCalled();
+            }
+        );
+
+        it('keeps shift-click selection toggling on a button 2 press over a note', () => {
+            const { canvas } = renderRoll({ selectedNoteIds: new Set(['n1']) });
+
+            fireEvent.mouseDown(canvas, {
+                clientX: 100,
+                clientY: yForPitch(60),
+                button: 2,
+                shiftKey: true,
+            });
+
+            const updater = setSelectedNoteIds.mock.calls[0]?.[0];
+            expect(typeof updater).toBe('function');
+            expect(updater(new Set(['n1']))).toEqual(new Set());
+            expect(updater(new Set())).toEqual(new Set(['n1']));
+            expect(mocks.playAuditionNote).not.toHaveBeenCalled();
+            expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
+        });
     });
 
     describe('cross-clip hit-test z-order', () => {
