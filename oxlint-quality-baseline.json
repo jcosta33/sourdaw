@@ -10613,9 +10613,6 @@
         }
     },
     "src/modules/Bacteria/useCases/hydrateBacteriaPatchFromProject.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "typescript/no-non-null-assertion": {
             "count": 1
         }

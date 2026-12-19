@@ -1,18 +1,20 @@
 import { type BacteriaModAssignment } from './BacteriaPatch';
 
 /**
- * Wire version of the Bacteria modulation-assignments chunk. **Never renamed,
- * never reused.** Bump this only when the payload shape changes in a way an
- * older reader would misread; a reader that does not recognise the version
- * treats the chunk as absent rather than guessing at the fields.
+ * Wire version of the Bacteria `deviceState` chunk shared across
+ * `modAssignments` and `snapshots`. **Never renamed, never reused.** Bump this
+ * only when the payload shape changes in a way an older reader would misread;
+ * a reader that does not recognise the version treats the chunk as absent
+ * rather than guessing at the fields.
  *
  * Distinct from anything the patch itself carries: this describes the
- * envelope the document stores the table in, the same role
+ * envelope the document stores the chunk in, the same role
  * `TOASTER_KIT_STATE_VERSION` plays for the kit chunk.
  */
-export const BACTERIA_MOD_ASSIGNMENTS_STATE_VERSION = 1;
+export const BACTERIA_DEVICE_STATE_VERSION = 1;
+export const BACTERIA_MOD_ASSIGNMENTS_STATE_VERSION = BACTERIA_DEVICE_STATE_VERSION;
 
-type BacteriaModAssignmentsStateValue =
+export type BacteriaModAssignmentsStateValue =
     | string
     | number
     | boolean
@@ -27,7 +29,7 @@ type BacteriaModAssignmentsStateChunk = {
 
 /**
  * Serialise the live modulation-routing table into the device-state chunk the
- * document stores.
+ * document stores, preserving any sibling keys supplied in `existingData`.
  *
  * Each row is copied field by field rather than spread, so a future UI field
  * riding along on `BacteriaModAssignment` — none exists today — cannot leak
@@ -35,11 +37,13 @@ type BacteriaModAssignmentsStateChunk = {
  * from whatever the in-memory type happens to carry.
  */
 export function toBacteriaModAssignmentsState(
-    assignments: readonly BacteriaModAssignment[]
+    assignments: readonly BacteriaModAssignment[],
+    existingData?: Record<string, BacteriaModAssignmentsStateValue>
 ): BacteriaModAssignmentsStateChunk {
     return {
-        version: BACTERIA_MOD_ASSIGNMENTS_STATE_VERSION,
+        version: BACTERIA_DEVICE_STATE_VERSION,
         data: {
+            ...existingData,
             modAssignments: assignments.map((assignment) => ({
                 sourceId: assignment.sourceId,
                 targetParam: assignment.targetParam,
@@ -101,7 +105,7 @@ function isValidRow(value: unknown): value is BacteriaModAssignment {
  * hand-edited or corrupted entry must not cost every other row its routing.
  */
 export function fromBacteriaModAssignmentsState(chunk: unknown): BacteriaModAssignment[] | null {
-    if (!isRecord(chunk) || chunk.version !== BACTERIA_MOD_ASSIGNMENTS_STATE_VERSION) {
+    if (!isRecord(chunk) || chunk.version !== BACTERIA_DEVICE_STATE_VERSION) {
         return null;
     }
     if (!isRecord(chunk.data) || !Array.isArray(chunk.data.modAssignments)) {

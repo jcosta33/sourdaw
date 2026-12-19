@@ -1,0 +1,88 @@
+import { type DeviceStateChunk, type DeviceStateValue, trackStore } from '#/modules/Arrangement/stores';
+import { type createUserAppActionRefusalEpisodes } from '#/modules/Command/useCases';
+import { captureProjectRootIdentity } from '#/modules/CrdtDocument/stores';
+import { isRecord, valuesEqual } from '#/utils/structuralEquality';
+
+import { BACTERIA_DEVICE_STATE_VERSION, toBacteriaModAssignmentsState } from '../models/BacteriaModAssignmentsState';
+import { toBacteriaSnapshotsState } from '../models/BacteriaSnapshotsState';
+import { type BacteriaState, bacteriaStore } from '../stores/bacteriaStore';
+
+import { findProjectDeviceState } from './findProjectDeviceState';
+
+type CommitBacteriaDeviceStateOptions = {
+    writeModAssignments: boolean;
+    writeSnapshots: boolean;
+};
+
+type CommitOutcome = Awaited<ReturnType<ReturnType<typeof createUserAppActionRefusalEpisodes>['execute']>>;
+
+function buildDeviceStateChunk(
+    prior: DeviceStateChunk | undefined,
+    state: BacteriaState,
+    options: CommitBacteriaDeviceStateOptions
+): DeviceStateChunk {
+    let data: Record<string, DeviceStateValue> =
+        prior?.version === BACTERIA_DEVICE_STATE_VERSION && isRecord(prior.data) ? prior.data : {};
+    if (options.writeModAssignments) {
+        data = toBacteriaModAssignmentsState(state.patch.modAssignments, data).data;
+    }
+    if (options.writeSnapshots) {
+        data = toBacteriaSnapshotsState(state.patch.snapshots, data).data;
+    }
+    return { version: BACTERIA_DEVICE_STATE_VERSION, data };
+}
+
+/**
+ * Mirror selected fields (`modAssignments`, `snapshots`) of a device's live
+ * session patch into its `deviceState` chunk in project truth while preserving
+ * all sibling keys already stored there (such as `exportMetadata` or the field
+ * not written in this call).
+ */
+export function commitBacteriaDeviceState(
+    deviceId: string,
+    episodes: ReturnType<typeof createUserAppActionRefusalEpisodes>,
+    options: CommitBacteriaDeviceStateOptions
+): Promise<CommitOutcome> {
+    const state = bacteriaStore.value?.[deviceId];
+    if (!state || (!options.writeModAssignments && !options.writeSnapshots)) {
+        return Promise.resolve('skipped');
+    }
+
+    const expectedModAssignments = state.patch.modAssignments;
+    const expectedSnapshots = state.patch.snapshots;
+
+    const projectRoot = captureProjectRootIdentity();
+    const priorDeviceState = findProjectDeviceState(deviceId);
+    const chunk = buildDeviceStateChunk(priorDeviceState, state, options);
+
+    function isLiveStateCurrent(): boolean {
+        if (captureProjectRootIdentity() !== projectRoot) {
+            return false;
+        }
+        const liveState = bacteriaStore.value?.[deviceId];
+        if (!liveState) {
+            return false;
+        }
+        if (options.writeModAssignments && liveState.patch.modAssignments !== expectedModAssignments) {
+            return false;
+        }
+        if (options.writeSnapshots && liveState.patch.snapshots !== expectedSnapshots) {
+            return false;
+        }
+        return (trackStore.value?.tracks ?? []).some((track) => track.devices.some((device) => device.id === deviceId));
+    }
+
+    return episodes.execute(
+        deviceId,
+        {
+            type: 'setDeviceState',
+            payload: { deviceId, state: chunk },
+        },
+        {
+            skipMacroRecording: true,
+            shouldExecute: () =>
+                isLiveStateCurrent() && valuesEqual(findProjectDeviceState(deviceId), priorDeviceState),
+            shouldCommit: isLiveStateCurrent,
+        }
+    );
+}
