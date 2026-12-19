@@ -2883,7 +2883,7 @@ describe('a pure percent list states one figure per track', () => {
             expect(result.rejections).toEqual(gainRejectionsOf(2));
         });
 
-        it('refuses every call when a gain is NaN, whichever check refuses it', () => {
+        it('refuses every call when a gain is NaN (the whole-list refusal after a value mismatch)', () => {
             const result = bridge([gainCall(vocals.id, { gain: Number.NaN }), drumsCall], twoMemberPrompt);
 
             // Admission lets NaN through; the value check refuses it and the whole list follows.
@@ -2894,7 +2894,7 @@ describe('a pure percent list states one figure per track', () => {
             ]);
         });
 
-        it('refuses every call when one call is refused for a reason other than ambiguity', () => {
+        it('refuses every call when a call targets a track outside the list', () => {
             const result = bridge([vocalsCall, gainCall('track-ghost', { gain: 0.6 })], twoMemberPrompt);
 
             expect(result.actions).toEqual([]);
@@ -2984,7 +2984,8 @@ describe('a pure percent list states one figure per track', () => {
         describe('a VCA group among the members', () => {
             const vcaPrompt = 'set the volume to 75% on Vocals and 60% on Strings';
 
-            it('grounds the track call alone, as main does, and writes no fader to the group', () => {
+            // Parity guard for a known silent drop tracked in #8687; update it when #8687 lands.
+            it("matches main's partial grounding of a VCA member (#8687)", () => {
                 const result = bridge([vocalsCall], vcaPrompt, projectWithStringsGroup);
 
                 expect(result.rejections).toEqual([]);
