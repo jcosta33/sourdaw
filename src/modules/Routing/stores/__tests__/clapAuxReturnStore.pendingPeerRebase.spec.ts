@@ -74,13 +74,14 @@ describe('clapAuxReturnStore pending rebase over a peer change', () => {
         if (!state) {
             throw new Error('Expected the CLAP auxiliary return store to hold a value');
         }
-        const localRoutes = structuredClone(state.routesByBusId);
-        const localSecond = localRoutes['return-b'];
+        const localSecond = state.routesByBusId['return-b'];
         if (!localSecond) {
             throw new Error('Expected the second route');
         }
-        localRoutes['return-b'] = { ...localSecond, portId: 82 };
-        clapAuxReturnStore.set({ ...state, routesByBusId: localRoutes });
+        clapAuxReturnStore.set({
+            ...state,
+            routesByBusId: { ...state.routesByBusId, 'return-b': { ...localSecond, portId: 82 } },
+        });
         expect(countPendingAutomergeStorageWrites()).toBe(1);
 
         document.applyPeerChange((draft) => {
