@@ -48,9 +48,10 @@ function settleWithoutRecord(deps: RestoreDependencies): 0 | 2 {
 }
 
 /**
- * A refused lock means a live run owns the host, so the command never switches the output: any
- * switch it made between its reads and the holder's own restore would race the holder and could
- * leave the host on BlackHole after the run ended. It only reports what the record says.
+ * A refused lock may mean a live run owns the host (it may also be an invalid lock file or a lost
+ * race), so the command never switches the output: any switch it made between its reads and a
+ * holder's own restore would race the holder and could leave the host on BlackHole after the run
+ * ended. It only reports what the record says, with no claim about who holds the lock.
  */
 function describeRefusedLock(deps: RestoreDependencies): string {
     const notSwitched = 'The output was not switched.';
@@ -66,7 +67,7 @@ function describeRefusedLock(deps: RestoreDependencies): string {
     if (state.kind === 'unreadable') {
         return ` A pending-restore record exists but is not valid. ${notSwitched}`;
     }
-    return ` The live holder owns the host; the pending-restore record says the output restores to "${state.pending.restoreTo}" when that run ends. ${notSwitched} Once it has ended, rerun \`${RESTORE_COMMAND}\`.`;
+    return ` ${notSwitched} The pending-restore record says the output restores to "${state.pending.restoreTo}". If a live run holds the lock, rerun \`${RESTORE_COMMAND}\` after it ends; otherwise follow the lock error above.`;
 }
 
 /**

@@ -131,7 +131,7 @@ describe('pnpm listen:restore (#8651)', () => {
         expect(lines).toEqual(['its app processes are still alive (70050)']);
     });
 
-    it('refuses without calling recovery when a live run holds the lock', () => {
+    it('refuses without calling recovery when the lock is refused, naming the record and no holder', () => {
         const { events, lines, deps } = harness();
         const held: Partial<RestoreDependencies> = {
             ...deps,
@@ -142,12 +142,29 @@ describe('pnpm listen:restore (#8651)', () => {
         };
 
         expect(runListenRestore(held)).toBe(2);
-        // The live holder owns the host: the command reads the record only to report it.
+        // A holder may own the host: the command reads the record only to report it.
         expect(events).toEqual(['acquire']);
         expect(lines).toHaveLength(1);
         expect(lines[0]).toBe(
-            'Another live capture holds lock: pid 1 The live holder owns the host; the pending-restore record says the output restores to "Built-in Speakers" when that run ends. The output was not switched. Once it has ended, rerun `pnpm listen:restore`.'
+            'Another live capture holds lock: pid 1 The output was not switched. The pending-restore record says the output restores to "Built-in Speakers". If a live run holds the lock, rerun `pnpm listen:restore` after it ends; otherwise follow the lock error above.'
         );
+    });
+
+    it('makes no live-holder claim when the lock file is invalid and a record is readable', () => {
+        const { events, lines, deps } = harness({
+            acquire: () => {
+                throw new HarnessError('/lock exists but is not a valid lock; remove it by hand after checking.');
+            },
+        });
+
+        expect(runListenRestore(deps)).toBe(2);
+        expect(events).toEqual([]);
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toContain('is not a valid lock; remove it by hand after checking.');
+        expect(lines[0]).toContain('restores to "Built-in Speakers"');
+        expect(lines[0]).toContain('otherwise follow the lock error above');
+        expect(lines[0]).not.toContain('owns the host');
+        expect(lines[0]).not.toContain('The live holder');
     });
 
     it.each([['BlackHole 2ch'], ['Built-in Speakers']])(
