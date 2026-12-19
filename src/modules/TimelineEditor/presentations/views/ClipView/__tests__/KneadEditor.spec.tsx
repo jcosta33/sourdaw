@@ -1557,6 +1557,7 @@ describe('KneadEditor', () => {
                 render(<KneadEditor {...defaultProps} />);
                 const canvas = getCanvas();
                 expect(canvas.style.width).toBe('38400px');
+                expect(canvas.style.height).toBe('240px');
                 expect(canvas.width).toBe(32_767);
                 expect(canvas.width).toBeLessThanOrEqual(32_767);
                 expect(setTransformSpy.mock.calls.at(-1)?.[0]).toBeCloseTo(32_767 / 38_400);
@@ -1573,6 +1574,7 @@ describe('KneadEditor', () => {
 
                 zoomTo(400);
                 expect(canvas.style.width).toBe('153600px');
+                expect(canvas.style.height).toBe('240px');
                 expect(canvas.width).toBe(32_767);
                 roundRectSpy.mockClear();
                 raf.stepFrame();
@@ -1600,6 +1602,7 @@ describe('KneadEditor', () => {
                 render(<KneadEditor {...defaultProps} />);
                 const canvas = getCanvas();
                 expect(canvas.style.width).toBe('38400px');
+                expect(canvas.style.height).toBe('16400px');
                 expect(canvas.height).toBe(16_400);
                 expect(canvas.width).toBe(Math.floor(268_435_456 / 16_400));
                 expect(canvas.width).toBeLessThanOrEqual(32_767);

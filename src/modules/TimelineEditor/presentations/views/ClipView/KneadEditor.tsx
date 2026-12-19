@@ -692,6 +692,7 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
             const nextHeight = parent.clientHeight;
             const nextWidth = getBackingCanvasWidth(logicalWidth, nextHeight);
             const nextStyleWidth = `${logicalWidth}px`;
+            const nextStyleHeight = `${nextHeight}px`;
 
             // Assign only on a real change. The HTML spec resets the canvas
             // bitmap whenever width/height are "set, removed, changed, or
@@ -701,8 +702,15 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
             // and the editor would stay blank until some unrelated input
             // happened to change. A `resize` that leaves the window width and
             // the height alone must leave the bitmap alone too.
+            //
+            // The CSS box stays the logical window, not the capped backing
+            // store: a replaced canvas otherwise takes its intrinsic aspect
+            // ratio from the backing dimensions and stretches its used height.
             if (canvas.style.width !== nextStyleWidth) {
                 canvas.style.width = nextStyleWidth;
+            }
+            if (canvas.style.height !== nextStyleHeight) {
+                canvas.style.height = nextStyleHeight;
             }
             if (canvas.width !== nextWidth) {
                 canvas.width = nextWidth;
