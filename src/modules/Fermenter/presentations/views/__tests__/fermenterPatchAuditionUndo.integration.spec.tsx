@@ -84,6 +84,7 @@ import {
     readFermenterPatchFromProjectDevice,
 } from '../../../models/FermenterPatchState';
 import { fermenterStore, getFermenterState, loadFermenterPatch } from '../../../stores/fermenterStore';
+import { applyFermenterMacroMapping } from '../../../useCases/applyFermenterMacroMapping';
 import { commitFermenterPatch } from '../../../useCases/commitFermenterPatch';
 import { commitFermenterPatchFrame } from '../../../useCases/commitFermenterPatchFrame';
 import { setFermenterDependencies } from '../../../useCases/fermenterDependencies';
@@ -340,6 +341,51 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         expect(screen.queryByText('Modified')).toBeNull();
         return auditioned;
     }
+
+    it('keeps A/B and Modified after a paired macro pad gesture commits one whole patch', async () => {
+        const auditioned = await uneditedAudition();
+        const canvas = screen.getByRole('complementary', { name: 'Macro rig' }).querySelector('canvas');
+        expect(canvas).not.toBeNull();
+        if (!canvas) {
+            throw new Error('Expected macro pad');
+        }
+        vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
+            width: 100,
+            height: 100,
+            left: 0,
+            top: 0,
+            right: 100,
+            bottom: 100,
+            x: 0,
+            y: 0,
+            toJSON: () => ({}),
+        });
+        const expected = applyFermenterMacroMapping({
+            patch: applyFermenterMacroMapping({ patch: auditioned, index: 0, value: 0.8 }),
+            index: 1,
+            value: 0.9,
+        });
+        fireEvent.pointerDown(canvas, { clientX: 20, clientY: 30, pointerId: 1 });
+        expect(committedPatch()).toEqual(auditioned);
+        expect(depth()).toBe(1);
+        expect(screen.getByRole('slider', { name: /^Brightness$/ })).toHaveAttribute('aria-valuenow', '0.2');
+        expect(screen.getByRole('slider', { name: /^Motion$/ })).toHaveAttribute('aria-valuenow', '0.7');
+        expect(getFermenterState(DEVICE_ID).patch).toEqual(auditioned);
+        expect(screen.getByRole('button', { name: 'Show patch A' })).toBeEnabled();
+        await act(async () => {
+            fireEvent.pointerUp(canvas, { clientX: 80, clientY: 10, pointerId: 1 });
+        });
+        await waitFor(() => expect(committedPatch()).toEqual(expected));
+        expect(screen.getByRole('slider', { name: /^Brightness$/ })).toHaveAttribute('aria-valuenow', '0.8');
+        expect(screen.getByRole('slider', { name: /^Motion$/ })).toHaveAttribute('aria-valuenow', '0.9');
+        expect(depth()).toBe(2);
+        expect(screen.getByText('Modified')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Show patch A' })).toBeEnabled();
+        await act(() => undo());
+        expect(committedPatch()).toEqual(auditioned);
+        await act(() => redo());
+        expect(committedPatch()).toEqual(expected);
+    });
 
     it('replays a mounted waveform choice as one owning edit', async () => {
         const original = toFermenterDeviceState(initialPatch);

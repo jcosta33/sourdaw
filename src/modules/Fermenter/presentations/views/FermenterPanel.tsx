@@ -11,6 +11,7 @@ import { Slider } from '#/components/ui/slider';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { MidiLearnRotaryKnob } from '#/modules/ControlSurface/presentations/views';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { DEFAULT_PATCH, type FermenterPatch } from '../../models/FermenterPatch';
 import {
@@ -23,6 +24,7 @@ import {
 } from '../../models/FermenterPatchState';
 import { fermenterStore, getFermenterState, type FermenterState } from '../../stores/fermenterStore';
 import { applyFermenterMacroMapping } from '../../useCases/applyFermenterMacroMapping';
+import { beginFermenterMacroGesture } from '../../useCases/beginFermenterMacroGesture';
 import { commitFermenterPatch } from '../../useCases/commitFermenterPatch';
 import { loadFermenterPatchWithAudio } from '../../useCases/fermenterParamBridge/loadFermenterPatchWithAudio';
 import { setFermenterParamWithAudio } from '../../useCases/fermenterParamBridge/setFermenterParamWithAudio';
@@ -433,6 +435,13 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     const observedLocalCommitRef = useRef(false);
     const hydratedOwnerRef = useRef<{ deviceId: string; patchOwner: string | null } | null>(null);
     const patchOperationRef = useRef(0);
+    const macroGestureRef = useRef<ReturnType<typeof beginFermenterMacroGesture>>(null);
+    const macroGesturePendingRef = useRef(false);
+    const [macroPreview, setMacroPreview] = useState<{ x: number; y: number } | null>(null);
+    const displayedBrightness = macroPreview?.x ?? patch.macros[0];
+    const displayedMotion = macroPreview?.y ?? patch.macros[1];
+    const displayedMacros = [displayedBrightness, displayedMotion, ...patch.macros.slice(2)];
+    useEffect(() => cancelMacroGesture, [deviceId, patchOwner, patch]);
     const waveformOperationRef = useRef<number | null>(null);
 
     function updateReference(value: FermenterPatch): void {
@@ -543,6 +552,47 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
 
     function setMacro(index: number, value: number): void {
         loadFermenterPatchWithAudio(deviceId, applyFermenterMacroMapping({ patch, index, value }));
+    }
+
+    function previewMacroGesture(x: number, y: number): boolean {
+        if (!macroGestureRef.current?.preview(x, y)) {
+            return false;
+        }
+        setMacroPreview({ x, y });
+        return true;
+    }
+
+    function cancelMacroGesture(): void {
+        setMacroPreview(null);
+        macroGestureRef.current?.cancel();
+        macroGestureRef.current = null;
+    }
+
+    async function commitMacroGesture(): Promise<void> {
+        const gesture = macroGestureRef.current;
+        if (!gesture) {
+            return;
+        }
+        macroGestureRef.current = null;
+        macroGesturePendingRef.current = true;
+        let operation: number | null = null;
+        let committed = false;
+        try {
+            committed = await gesture.commit((next) => {
+                operation = ++patchOperationRef.current;
+                localCommitRef.current = toFermenterDeviceState(next);
+                observedLocalCommitRef.current = false;
+            });
+        } catch (error) {
+            notifyUser(error instanceof Error ? error.message : 'Fermenter macro pad change failed', 'error');
+        } finally {
+            if (!committed && operation !== null && patchOperationRef.current === operation) {
+                localCommitRef.current = null;
+                observedLocalCommitRef.current = false;
+            }
+            macroGesturePendingRef.current = false;
+            setMacroPreview(null);
+        }
     }
 
     function setMacroMappings(index: number, macroMappings: FermenterPatch['macroMappings']): void {
@@ -854,16 +904,26 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                         <Stack gap={2}>
                             <Row justify="center">
                                 <XYPad
-                                    xValue={patch.macros[0]}
-                                    yValue={patch.macros[1]}
+                                    xValue={displayedBrightness}
+                                    yValue={displayedMotion}
+                                    activePreview={macroPreview !== null}
                                     xLabel="Bright"
                                     yLabel="Motion"
-                                    onXChange={(value) => setMacro(0, value)}
-                                    onYChange={(value) => setMacro(1, value)}
+                                    key={`${deviceId}:${patchOwner}`}
+                                    onGestureStart={() => {
+                                        if (macroGesturePendingRef.current || macroGestureRef.current) {
+                                            return false;
+                                        }
+                                        macroGestureRef.current = beginFermenterMacroGesture(deviceId);
+                                        return macroGestureRef.current !== null;
+                                    }}
+                                    onPointerChange={previewMacroGesture}
+                                    onGestureEnd={commitMacroGesture}
+                                    onGestureCancel={cancelMacroGesture}
                                     size={152}
                                 />
                             </Row>
-                            <MacroStrip compact values={patch.macros} onChange={setMacro} />
+                            <MacroStrip compact values={displayedMacros} onChange={setMacro} />
                             <MacroMatrixEditor mappings={patch.macroMappings} onChange={setMacroMappings} />
                         </Stack>
                     </Stack>

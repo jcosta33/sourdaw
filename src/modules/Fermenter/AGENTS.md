@@ -23,6 +23,10 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 
 ## Verification
 
+- XY regressions must exercise a normal gesture through both persisted axes and one undo unit.
+  Asserting separate axis callbacks missed a whole-patch overwrite on main. Keep frame previews
+  out of saved project state and history.
+
 PR CI owns broader unit and crate suites. Locally run only the exact changed spec or filtered Rust test.
 
 - `pnpm guard --profile focused -- pnpm test:run <changed-spec>`
