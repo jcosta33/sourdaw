@@ -17,18 +17,22 @@ Accepted 2026-12-17. Supersedes nothing.
 
 ## Decision
 
-Keep every `.claude/settings.json` deny rule, including the recursive-delete,
-`find -delete`, `find -exec` and `xargs` denies. Stale scratch under the fixed roots
+Keep the `.claude/settings.json` deny rules unchanged. That file is the authoritative
+list. It includes `rm -rf` of absolute paths and of `~`, `find -delete`, and
+`find -exec`, `find -execdir` and `xargs` forms that run `rm`, `mv` or in-place
+editors. Stale scratch under the fixed roots
 is removed only by `node scripts/cleanScratch.ts`. The script has fixed roots, name
 rules and a 24-hour age threshold, and takes no path argument. Roots come from the
 account's home directory, not `$HOME`. It skips roots reached through a symlink,
 symlinks, git checkouts (the `.git` name is matched in any case), entries owned by
-others, names that are not printable ASCII, entries with open handles and entries
+others, names that are not printable ASCII, entries with open handles (matched case-insensitively on macOS) and entries
 that cross a filesystem boundary (a mounted volume is never deleted). Age is the
 newest of modification, status-change and creation time. Just before each deletion
-the root path is confirmed unchanged and the whole tree is rescanned. It fails
-closed: a non-zero `lsof` exit or a timeout fails the open-handle census, and
-nothing is deleted. Agents use it instead of rewording a delete to evade the deny
+the entry must still sit directly under a fixed root and match its name rule, the
+root must still resolve to itself with no symlink in its path, and the whole tree is
+rescanned. A deletion that fails or is refused at the recheck is reported as failed,
+the run continues, and the run exits 1. It fails closed: a non-zero `lsof` exit or a
+timeout fails the open-handle census, and nothing is deleted. Agents use it instead of rewording a delete to evade the deny
 rules, and report skipped entries instead of removing them another way. The
 contract lives in [agent artifacts](../../docs/agent-artifacts.md#clean-stale-scratch).
 

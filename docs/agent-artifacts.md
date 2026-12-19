@@ -62,20 +62,25 @@ reason.
 - No `.git` file or directory exists anywhere in its tree. The name is matched in
   any letter case.
 - No process holds an open path equal to or under it, from one `lsof` census taken
-  per run. The census sees only processes visible to the current user. Any non-zero
-  `lsof` exit, a timeout or unreadable output counts as a failed census: nothing is
-  deleted, and `--apply` exits 1.
-- Just before deletion the root path is confirmed unchanged, and the whole tree is
-  rescanned and must still pass the filesystem, `.git` and age checks, with the same
-  type and owner. A failed deletion is reported and the run continues.
+  per run. On macOS, open paths match case-insensitively. The census sees only
+  processes visible to the current user. Any non-zero `lsof` exit, a timeout or
+  unreadable output counts as a failed census: nothing is deleted, and `--apply`
+  exits 1.
+- Just before deletion the entry must still sit directly under a fixed root and match
+  that root's name rule, and the root must still resolve to itself, with no symlink
+  in its path. The whole tree is rescanned and must still pass the filesystem,
+  `.git` and age checks, with the same type and owner. A deletion that fails, or is
+  refused at this recheck, is reported as failed, the run continues, and the run
+  exits 1.
 
 Exit codes: 0 for success or for a dry run, including a dry run whose census failed
 (it lists nothing); 1 when the census fails under `--apply` or any deletion fails;
 2 for a usage error.
 
-The `.claude/settings.json` deny rules stay as they are: `rm -rf` of absolute paths
-and of `~`, `find ... -delete`, and `find -exec` or `-execdir` and `xargs` forms that
-run `rm`, `mv`, `sed`, `perl` or `awk`. Claude Code evaluates deny rules before
+The `.claude/settings.json` deny rules stay unchanged, and that file is the
+authoritative list. They include `rm -rf` of absolute paths and of `~`,
+`find ... -delete`, and `find -exec`, `find -execdir` and `xargs` forms that run
+`rm`, `mv` or in-place editors. Claude Code evaluates deny rules before
 allow rules, so an allow rule cannot carve an exception out of a deny rule
 ([permissions](https://code.claude.com/docs/en/permissions)). The script is the
 exception instead. Use it rather than rewording a delete (`rm -r`, `cd` plus a

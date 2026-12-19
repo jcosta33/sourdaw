@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { lstatSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { userInfo } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import type { Stats } from 'node:fs';
 
@@ -138,8 +138,16 @@ export function readOpenPathCensus(platform: NodeJS.Platform = process.platform)
     return interpretLsofResult(result, platform);
 }
 
-function isInUse(entryPath: string, openPaths: readonly string[]): boolean {
-    return openPaths.some((open) => open === entryPath || open.startsWith(`${entryPath}/`));
+/**
+ * The default APFS volume is case-insensitive, so lsof may report an open handle under a different
+ * letter case than the entry's on-disk name. Matching more paths only skips more entries.
+ */
+function isInUse(entryPath: string, openPaths: readonly string[], caseInsensitive: boolean): boolean {
+    const entry = caseInsensitive ? entryPath.toLowerCase() : entryPath;
+    return openPaths.some((openPath) => {
+        const open = caseInsensitive ? openPath.toLowerCase() : openPath;
+        return open === entry || open.startsWith(`${entry}/`);
+    });
 }
 
 /**
@@ -178,7 +186,14 @@ function scanTree(path: string, stats: Stats, rootDev: number, lstat: LstatFunct
 function planEntry(
     entryPath: string,
     root: ScratchRoot,
-    context: { now: number; uid: number; openPaths: readonly string[]; rootDev: number; lstat: LstatFunction }
+    context: {
+        now: number;
+        uid: number;
+        openPaths: readonly string[];
+        caseInsensitive: boolean;
+        rootDev: number;
+        lstat: LstatFunction;
+    }
 ): PlannedDeletion | ScratchSkip {
     const skip = (reason: string): ScratchSkip => ({ path: entryPath, reason });
     let stats: Stats;
@@ -212,7 +227,7 @@ function planEntry(
     if (context.now - scan.newestChangeMs <= STALE_AFTER_MS) {
         return skip('modified within the last 24 hours');
     }
-    if (isInUse(entryPath, context.openPaths)) {
+    if (isInUse(entryPath, context.openPaths, context.caseInsensitive)) {
         return skip('open handle');
     }
     return { path: entryPath, isDirectory, bytes: scan.bytes, mtimeMs: stats.mtimeMs, dev: stats.dev };
@@ -241,6 +256,7 @@ export function planScratchCleanup(options: {
     now: number;
     uid: number;
     openPaths: readonly string[];
+    caseInsensitivePaths?: boolean;
     lstat?: LstatFunction;
 }): ScratchPlan {
     const lstat = options.lstat ?? lstatSync;
@@ -274,7 +290,14 @@ export function planScratchCleanup(options: {
                 plan.skips.push({ path: join(realRoot, name), reason: 'name is not printable ASCII' });
                 continue;
             }
-            const outcome = planEntry(join(realRoot, name), root, { ...options, rootDev, lstat });
+            const outcome = planEntry(join(realRoot, name), root, {
+                now: options.now,
+                uid: options.uid,
+                openPaths: options.openPaths,
+                caseInsensitive: options.caseInsensitivePaths ?? false,
+                rootDev,
+                lstat,
+            });
             if (isDeletion(outcome)) {
                 plan.deletions.push(outcome);
             } else {
@@ -285,9 +308,21 @@ export function planScratchCleanup(options: {
     return plan;
 }
 
-function recheck(deletion: PlannedDeletion, now: number, uid: number, lstat: LstatFunction): string | undefined {
-    // A parent swapped for a symlink after planning would redirect the removal elsewhere.
+function recheck(
+    deletion: PlannedDeletion,
+    roots: readonly ScratchRoot[],
+    now: number,
+    uid: number,
+    lstat: LstatFunction
+): string | undefined {
+    // A plan is data: only an entry directly under a fixed root, with a name that root accepts, may go.
     const parent = dirname(deletion.path);
+    const name = basename(deletion.path);
+    const eligible = roots.some((root) => root.path === parent && root.matches(name));
+    if (!eligible || !isPrintableAscii(name)) {
+        return 'not an eligible scratch entry';
+    }
+    // A parent swapped for a symlink after planning would redirect the removal elsewhere.
     if (realpathSync(parent) !== parent) {
         return 'root path changed since planning';
     }
@@ -323,13 +358,13 @@ function recheck(deletion: PlannedDeletion, now: number, uid: number, lstat: Lst
 /** Deletes each planned entry after re-checking it; a failure is reported and the next entry still runs. */
 export function applyScratchCleanup(
     plan: ScratchPlan,
-    options: { now: number; uid: number; lstat?: LstatFunction }
+    options: { roots: readonly ScratchRoot[]; now: number; uid: number; lstat?: LstatFunction }
 ): ApplyResult {
     const lstat = options.lstat ?? lstatSync;
     const result: ApplyResult = { deleted: [], freedBytes: 0, failures: [] };
     for (const deletion of plan.deletions) {
         try {
-            const problem = recheck(deletion, options.now, options.uid, lstat);
+            const problem = recheck(deletion, options.roots, options.now, options.uid, lstat);
             if (problem !== undefined) {
                 result.failures.push({ path: deletion.path, reason: problem });
                 continue;
@@ -366,6 +401,7 @@ export type CleanScratchEnvironment = {
     roots: readonly ScratchRoot[];
     now: number;
     uid: number;
+    caseInsensitivePaths: boolean;
     readCensus: () => OpenPathCensus;
     write: (text: string) => void;
 };
@@ -382,7 +418,13 @@ export function runCleanScratch(argv: readonly string[], env: CleanScratchEnviro
         env.write(`Open-handle census failed, so nothing is deletable: ${census.reason}\n`);
         return args.kind === 'apply' ? 1 : 0;
     }
-    const plan = planScratchCleanup({ roots: env.roots, now: env.now, uid: env.uid, openPaths: census.paths });
+    const plan = planScratchCleanup({
+        roots: env.roots,
+        now: env.now,
+        uid: env.uid,
+        openPaths: census.paths,
+        caseInsensitivePaths: env.caseInsensitivePaths,
+    });
     const verb = args.kind === 'apply' ? 'delete' : 'would delete';
     for (const deletion of plan.deletions) {
         env.write(`${verb}: ${deletion.path} (${formatBytes(deletion.bytes)})\n`);
@@ -397,7 +439,7 @@ export function runCleanScratch(argv: readonly string[], env: CleanScratchEnviro
         );
         return 0;
     }
-    const result = applyScratchCleanup(plan, { now: env.now, uid: env.uid });
+    const result = applyScratchCleanup(plan, { roots: env.roots, now: env.now, uid: env.uid });
     for (const failure of result.failures) {
         env.write(`failed: ${failure.path} (${failure.reason})\n`);
     }
@@ -413,6 +455,7 @@ if (import.meta.main) {
         roots: defaultScratchRoots(userInfo().homedir),
         now: Date.now(),
         uid: process.getuid?.() ?? -1,
+        caseInsensitivePaths: process.platform === 'darwin',
         readCensus: () => readOpenPathCensus(),
         write: (text) => process.stdout.write(text),
     });
