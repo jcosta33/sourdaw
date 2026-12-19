@@ -11,6 +11,8 @@ import { timeSignatureMapStore } from '../../stores/timeSignatureMapStore';
 import { liveMidiProcessor } from '../scheduling/liveMidiProcessor';
 import { prepareInitialMidiWindow } from '../scheduling/prepareInitialMidiWindow';
 
+import type { BrowserPlayStartup } from '../scheduling/liveMidiProcessor';
+
 import { INITIAL_HIGH_WATER_OFFSET_BEATS, projectLoopSeamWindow } from './projectLoopSeamWindow';
 import { schedulerLookAheadBeats } from './schedulerLookAheadBeats';
 import { schedulerSession } from './schedulerSession';
@@ -174,9 +176,22 @@ export function prepareInitialBrowserPlayback(generation: number) {
     // readiness is pending.
     function prepareMidiWindows() {
         const programme = captureInitialMidiProgramme(cancellation);
-        return prepareWindows(programme);
+        let coldStartClaimed = false;
+        const browserPlayStartup = {
+            isCurrent: programme.isCurrent,
+            claimColdStart: () => {
+                if (coldStartClaimed || !programme.isCurrent()) {
+                    return false;
+                }
+                coldStartClaimed = true;
+                return true;
+            },
+        };
+        return prepareWindows({ ...programme, browserPlayStartup });
     }
-    async function prepareWindows(programme: ReturnType<typeof captureInitialMidiProgramme>) {
+    async function prepareWindows(
+        programme: ReturnType<typeof captureInitialMidiProgramme> & { browserPlayStartup: BrowserPlayStartup }
+    ) {
         const current = getTransportState();
         if (!current?.isPlaying || !programme.isCurrent()) {
             return null;

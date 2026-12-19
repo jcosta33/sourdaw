@@ -140,7 +140,7 @@ describe('yeastRuntime HMR migration', () => {
         const runtime = await import('../yeastRuntime');
         const panicOutputNotes = vi.fn();
 
-        expect(legacySession.version).toBe(10);
+        expect(legacySession.version).toBe(11);
         expect(legacySession.generation).toBe(oldGeneration + 1);
         expect(oldNode.destroy).toHaveBeenCalledTimes(1);
         expect(legacySession.context).toBeNull();
@@ -210,7 +210,7 @@ describe('yeastRuntime HMR migration', () => {
         const runtime = await import('../yeastRuntime');
         const panicOutputNotes = vi.fn();
 
-        expect(retainedSession.version).toBe(10);
+        expect(retainedSession.version).toBe(11);
         expect(retainedSession.generation).toBe(generation + 1);
         expect(retainedSession.projection).toBe(projection);
         expect(retainedSession.activeOutputNotes).toEqual(new Map());
@@ -238,6 +238,44 @@ describe('yeastRuntime HMR migration', () => {
         expect(panicOutputNotes).toHaveBeenCalledTimes(1);
     });
 
+    it('retires a retained same-version raw-only stage on reload', async () => {
+        const context = {} as BaseAudioContext;
+        const controller = new AbortController();
+        const raw = makeWorker(context);
+        const retainedSession = {
+            version: 11,
+            context,
+            node: null,
+            nodePromise: null,
+            preparedWorker: {
+                context,
+                generation: 12,
+                owner: { isCurrent: () => true, claimColdStart: () => true, allowExtendedStartup: true },
+                controller,
+                raw,
+            },
+            projection: [],
+            processTail: Promise.resolve(),
+            generation: 12,
+            projectionRevision: 0,
+            appliedProjectionRevision: 0,
+            status: 'initializing' as const,
+            error: undefined,
+            onNotesOff: null,
+            pendingAllNotesOff: null,
+            activeOutputNotes: new Map(),
+        };
+        retainedHmrState.value = retainedSession;
+
+        const runtime = await import('../yeastRuntime');
+
+        expect(controller.signal.aborted).toBe(true);
+        expect(raw.destroy).toHaveBeenCalledTimes(1);
+        expect(retainedSession.preparedWorker).toBeNull();
+        expect(retainedSession.node).toBeNull();
+        expect(runtime.getYeastRuntimeStatus()).toBe('uninitialized');
+    });
+
     it('recreates a retained same-version Worker so preview listeners bind to the new module', async () => {
         const context = {} as BaseAudioContext;
         const retainedWorker = makeWorker(context);
@@ -246,7 +284,7 @@ describe('yeastRuntime HMR migration', () => {
             { id: 'arp-1', type: 'arpeggiator', bypassed: false, params: { rate_denom: 16 } },
         ];
         const retainedSession: LegacyRuntimeSession = {
-            version: 10,
+            version: 11,
             context,
             node: retainedWorker,
             nodePromise: null,
@@ -285,7 +323,7 @@ describe('yeastRuntime HMR migration', () => {
             lifecycle.push('destroy');
         });
         retainedHmrState.value = {
-            version: 10,
+            version: 11,
             context,
             node: retainedWorker,
             nodePromise: null,

@@ -30,6 +30,7 @@ type RuntimeBlockInput = {
     blockEndSamples: number;
     transport: TransportInfo;
     preserveInputTrackIds?: boolean;
+    browserPlayStartup?: { isCurrent: () => boolean; claimColdStart: () => boolean; allowExtendedStartup: boolean };
 };
 
 type RuntimeWithTransaction = typeof import('../yeastRuntime') & {
@@ -160,6 +161,169 @@ async function loadRuntime(): Promise<typeof import('../yeastRuntime')> {
 describe('yeastRuntime', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+    });
+
+    it('aborts ordinary startup before starting a prepared worker in a new context', async () => {
+        const runtime = await loadRuntime();
+        const contextA = {} as BaseAudioContext;
+        const contextB = {} as BaseAudioContext;
+        const old = deferred<YeastWorkerResult>();
+        const oldNode = makeNode(contextA);
+        const node = makeNode(contextB);
+        let signal: AbortSignal | undefined;
+        createNode
+            .mockImplementationOnce((_context: BaseAudioContext, options: { signal: AbortSignal }) => {
+                signal = options.signal;
+                return old.promise;
+            })
+            .mockImplementationOnce(() => {
+                expect(signal?.aborted).toBe(true);
+                return Promise.resolve(node);
+            });
+        const ordinary = runtime.ensureYeastRuntime({ context: contextA, projection: projectionA });
+        const ticket = { isCurrent: () => true, claimColdStart: () => true, allowExtendedStartup: true };
+        const prepared = runtime.processYeastRuntimeTransaction({
+            ...makeRuntimeBlockInput(contextB),
+            browserPlayStartup: ticket,
+        });
+        expect(signal?.aborted).toBe(true);
+        old.resolve(oldNode);
+        await expect(ordinary).resolves.toBeNull();
+        await expect(prepared).resolves.toEqual([]);
+        expect(oldNode.destroy).toHaveBeenCalledTimes(1);
+        expect(node.processBlock).toHaveBeenCalledTimes(1);
+    });
+
+    it('spends one legacy cold attempt across prepared routes and allows later ordinary recovery', async () => {
+        const runtime = await loadRuntime();
+        const context = {} as BaseAudioContext;
+        const node = makeNode(context);
+        let claimed = false;
+        const ticket = {
+            isCurrent: () => true,
+            claimColdStart: () => {
+                if (claimed) return false;
+                claimed = true;
+                return true;
+            },
+            allowExtendedStartup: false,
+        };
+        createNode.mockRejectedValueOnce(new Error('startup timed out')).mockResolvedValueOnce(node);
+        const input = makeRuntimeBlockInput(context);
+        await expect(
+            runtime.processYeastRuntimeTransaction({ ...input, browserPlayStartup: ticket })
+        ).resolves.toBeNull();
+        expect(createNode.mock.calls[0]![1]).not.toHaveProperty('timeoutMs');
+        await expect(
+            runtime.processYeastRuntimeTransaction({
+                ...input,
+                browserPlayStartup: { ...ticket, allowExtendedStartup: true },
+            })
+        ).resolves.toBeNull();
+        expect(createNode).toHaveBeenCalledTimes(1);
+        await expect(runtime.processYeastRuntimeTransaction(input)).resolves.toEqual([]);
+        expect(createNode).toHaveBeenCalledTimes(2);
+    });
+
+    it('delivers the prepared Worker transformation after adoption', async () => {
+        const runtime = await loadRuntime();
+        const context = {} as BaseAudioContext;
+        const node = makeNode(context);
+        const transformed: MidiEvent[] = [
+            { timeSamples: 0, kind: { type: 'noteOn', channel: 0, note: 72, velocity: 100 } },
+        ];
+        node.processBlock.mockResolvedValueOnce(transformed);
+        createNode.mockResolvedValueOnce(node);
+        const ticket = { isCurrent: () => true, claimColdStart: () => true, allowExtendedStartup: true };
+        await expect(
+            runtime.processYeastRuntimeTransaction({ ...makeRuntimeBlockInput(context), browserPlayStartup: ticket })
+        ).resolves.toEqual(transformed);
+        expect(node.setProjection).toHaveBeenCalledWith(projectionA);
+        expect(createNode.mock.calls[0]![1]).toEqual(expect.objectContaining({ timeoutMs: 250 }));
+    });
+
+    it('returns ordinary fallback while a prepared raw Worker is pending', async () => {
+        const runtime = await loadRuntime();
+        const context = {} as BaseAudioContext;
+        const pending = deferred<YeastWorkerResult>();
+        const node = makeNode(context);
+        createNode.mockReturnValueOnce(pending.promise);
+        const ticket = { isCurrent: () => true, claimColdStart: () => true, allowExtendedStartup: true };
+        const input = makeRuntimeBlockInput(context);
+        const alreadyQueued = runtime.processYeastRuntimeTransaction(input);
+        const prepared = runtime.processYeastRuntimeTransaction({ ...input, browserPlayStartup: ticket });
+        const afterStage = runtime.processYeastRuntimeTransaction(input);
+        await expect(alreadyQueued).resolves.toBeNull();
+        await expect(afterStage).resolves.toBeNull();
+        expect(createNode).toHaveBeenCalledTimes(1);
+        pending.resolve(node);
+        await expect(prepared).resolves.toEqual([]);
+    });
+
+    it('does not let a stale prepared Worker replace its successor', async () => {
+        const runtime = await loadRuntime();
+        const context = {} as BaseAudioContext;
+        const pending = deferred<YeastWorkerResult>();
+        const staleNode = makeNode(context);
+        const winner = makeNode(context);
+        let current = true;
+        const ticket = { isCurrent: () => current, claimColdStart: () => true, allowExtendedStartup: true };
+        createNode.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(winner);
+        const input = makeRuntimeBlockInput(context);
+        const stale = runtime.processYeastRuntimeTransaction({ ...input, browserPlayStartup: ticket });
+        current = false;
+        const replacement = runtime.processYeastRuntimeTransaction(input);
+        pending.resolve(staleNode);
+        await expect(stale).resolves.toBeNull();
+        await expect(replacement).resolves.toEqual([]);
+        expect(staleNode.destroy).toHaveBeenCalledTimes(1);
+        expect(winner.processBlock).toHaveBeenCalledTimes(1);
+        expect(runtime.getYeastRuntimeStatus()).toBe('ready');
+    });
+
+    it('does not retry a cold worker when an assigned initializing node fails', async () => {
+        const runtime = await loadRuntime();
+        const context = {} as BaseAudioContext;
+        const projectionAck = deferred<void>();
+        const node = makeNode(context);
+        node.setProjection.mockReturnValueOnce(projectionAck.promise);
+        createNode.mockResolvedValueOnce(node);
+        const initializing = runtime.ensureYeastRuntime({ context, projection: projectionA });
+        await flushRuntimeQueue();
+        const ticket = { isCurrent: () => true, claimColdStart: () => true, allowExtendedStartup: true };
+        const prepared = runtime.processYeastRuntimeTransaction({
+            ...makeRuntimeBlockInput(context),
+            browserPlayStartup: ticket,
+        });
+        projectionAck.reject(new Error('projection failed'));
+        await expect(initializing).resolves.toBeNull();
+        await expect(prepared).resolves.toBeNull();
+        expect(createNode).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not let a stale prepared projection failure damage its successor', async () => {
+        const runtime = await loadRuntime();
+        const oldContext = {} as BaseAudioContext;
+        const newContext = {} as BaseAudioContext;
+        const projectionAck = deferred<void>();
+        const oldNode = makeNode(oldContext);
+        const winner = makeNode(newContext);
+        oldNode.setProjection.mockReturnValueOnce(projectionAck.promise);
+        createNode.mockResolvedValueOnce(oldNode).mockResolvedValueOnce(winner);
+        let current = true;
+        const ticket = { isCurrent: () => current, claimColdStart: () => true, allowExtendedStartup: true };
+        const old = runtime.processYeastRuntimeTransaction({
+            ...makeRuntimeBlockInput(oldContext),
+            browserPlayStartup: ticket,
+        });
+        await flushRuntimeQueue();
+        current = false;
+        const replacement = runtime.processYeastRuntimeTransaction(makeRuntimeBlockInput(newContext));
+        projectionAck.reject(new Error('late projection failure'));
+        await expect(old).resolves.toBeNull();
+        await expect(replacement).resolves.toEqual([]);
+        expect(winner.destroy).not.toHaveBeenCalled();
+        expect(runtime.getYeastRuntimeStatus()).toBe('ready');
     });
 
     it('replays the latest projection when lazy worker initialization resolves', async () => {
