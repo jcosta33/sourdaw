@@ -19,6 +19,8 @@ const STORAGE_LOCK_NAME = 'sourdaw:project-audio-storage';
 const RETIRED_POLL_WINDOW_MS = 1_000;
 const REFUSAL_PREFIX = '[saveProject] Project or audio changed during snapshot persistence';
 const SAVE_FAILED_NOTICE = 'Save failed — your latest changes could not be persisted.';
+const SUPERSEDED_DIAGNOSTIC =
+    '[saveProject] Background snapshot was superseded by newer edits; the project stays dirty for the next save.';
 
 type IndexedDbFixture = ReturnType<typeof installMultiDatabaseIndexedDb>;
 
@@ -159,6 +161,8 @@ async function openProjectWithCachedStereoClip() {
         warn.mock.calls
             .filter(([message]) => message === '[saveProject] Project persistence failed:')
             .map(([, error]) => (error instanceof Error ? error.message : String(error)));
+    const supersededWarnings = (): number =>
+        warn.mock.calls.filter(([message]) => message === SUPERSEDED_DIAGNOSTIC).length;
     return {
         audioBufferCache,
         bufferId,
@@ -169,6 +173,7 @@ async function openProjectWithCachedStereoClip() {
         project,
         projectStore,
         renameTrack,
+        supersededWarnings,
         track,
         withProjectAudioStorageLock,
     };
@@ -476,6 +481,7 @@ describe('saveProject snapshot continuation', () => {
             expect({ first: await first.saving, queued: await queued }).toEqual({ first: false, queued: true });
             expect(opened.persistenceFailures()).toEqual([]);
             expect(opened.notifications.filter(({ message }) => message === SAVE_FAILED_NOTICE)).toEqual([]);
+            expect(opened.supersededWarnings()).toBe(1);
             expect(savedTrackNames(indexedDb, opened)).toEqual(['Edited during the first save']);
         },
         CASE_TIMEOUT_MS
@@ -605,6 +611,7 @@ describe('saveProject snapshot continuation', () => {
             expect(opened.projectStore.value?.dirty).toBe(true);
             expect(opened.persistenceFailures()).toEqual([]);
             expect(opened.notifications.filter(({ message }) => message === SAVE_FAILED_NOTICE)).toEqual([]);
+            expect(opened.supersededWarnings()).toBe(1);
         },
         CASE_TIMEOUT_MS
     );
@@ -968,6 +975,7 @@ describe('saveProject snapshot continuation', () => {
             expect(savedTrackNames(indexedDb, opened)).toEqual(['Close Drums']);
             expect(opened.notifications.filter(({ message }) => message === SAVE_FAILED_NOTICE)).toEqual([]);
             expect(opened.persistenceFailures()).toEqual([]);
+            expect(opened.supersededWarnings()).toBe(1);
 
             expect(await opened.project.saveProject()).toBe(true);
             expect(opened.projectStore.value?.dirty).toBe(false);

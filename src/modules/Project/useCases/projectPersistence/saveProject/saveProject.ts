@@ -224,13 +224,12 @@ async function commitProjectDirectory({
     assertSnapshotContinuation(audioDurabilityReceipt);
     const directory = await openProjectDirectory(root, projectId, true);
     assertSnapshotContinuation(audioDurabilityReceipt);
+    // Let a continuation refusal propagate. The folder helpers forward a
+    // throwing shouldContinue unchanged, so a revision-moved snapshot keeps its
+    // superseded classification instead of becoming their plain authority error.
     const isCurrent = (): boolean => {
-        try {
-            assertSnapshotContinuation(audioDurabilityReceipt);
-            return true;
-        } catch {
-            return false;
-        }
+        assertSnapshotContinuation(audioDurabilityReceipt);
+        return true;
     };
     const originals = await projectOriginalMediaPort.capture(
         projectId,
