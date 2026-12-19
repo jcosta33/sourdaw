@@ -50,7 +50,7 @@ reason.
 
 - The root is a real directory and no component of its path is a symlink.
 - The entry is not a symlink and is owned by the current user. Directories are
-  eligible only under `/private/tmp`. Regular files are eligible under both roots.
+  eligible only under `/private/tmp`. Regular files are eligible under every root.
 - Its name is printable ASCII, because `lsof` escapes any other byte and an open
   handle on such a name would never match.
 - Nothing in its tree changed in the last 24 hours. Change time is the newest of
