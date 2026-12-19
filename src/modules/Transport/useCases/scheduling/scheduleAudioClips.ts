@@ -91,18 +91,6 @@ function playableAudioBufferId(part: ResolvedAudioPart): string | null {
     return part.audioBufferId;
 }
 
-/**
- * A part's content identity: its clip, its region, and the media it reads
- * there. Two takes of one clip comped over the same region differ only in
- * their source entry, so the entry is part of the key or a take swap would be
- * deduplicated as the part already playing.
- */
-function audioPartKey(part: ResolvedAudioPart, bufferId: string): string {
-    const entry =
-        part.audioOffsetSeconds !== undefined ? `s${part.audioOffsetSeconds}` : `b${part.audioOffsetBeats ?? 0}`;
-    return `${part.id}:${part.regionStartBeat}:${part.regionEndBeat}:${bufferId}:${entry}`;
-}
-
 function partProgramme(part: ResolvedAudioPart) {
     const envelope = gainEnvelopeStore.value?.envelopes[part.id];
     const source = [
@@ -130,9 +118,37 @@ function partProgramme(part: ResolvedAudioPart) {
         source,
         envelope: {
             enabled: envelope.enabled,
-            points: envelope.points.map((point) => [point.beatOffset, point.gainDb]),
+            points: envelope.points.map((point): [number, number] => [point.beatOffset, point.gainDb]),
         },
     };
+}
+
+function serializePartProgrammeKey(programme: ReturnType<typeof partProgramme>): string {
+    const sourceKey = programme.source.map((value) => (value === undefined ? '' : String(value))).join('|');
+    const envelopeKey = programme.envelope
+        ? `${programme.envelope.enabled ? '1' : '0'}:${programme.envelope.points
+              .map(([beatOffset, gainDb]) => `${beatOffset},${gainDb}`)
+              .join(';')}`
+        : 'none';
+    return `${sourceKey}~${envelopeKey}`;
+}
+
+/**
+ * A part's scheduling identity: its clip, its region, the media it reads
+ * there, and every emission programme field (`partProgramme`, covering timing,
+ * loop, stretch, gain, fades, and gain envelope). Dedup keys derived from this
+ * key survive after an earlier source or loop iteration ends, so any edit to
+ * those fields must produce a distinct key rather than colliding with a retired
+ * dedup entry.
+ */
+function audioPartKey(
+    part: ResolvedAudioPart,
+    bufferId: string,
+    programme: ReturnType<typeof partProgramme> = partProgramme(part)
+): string {
+    const entry =
+        part.audioOffsetSeconds !== undefined ? `s${part.audioOffsetSeconds}` : `b${part.audioOffsetBeats ?? 0}`;
+    return `${part.id}:${part.regionStartBeat}:${part.regionEndBeat}:${bufferId}:${entry}:${serializePartProgrammeKey(programme)}`;
 }
 
 function resolvesSamePart(parts: readonly ResolvedAudioPart[], tag: ScheduledPartTag): boolean {
@@ -141,11 +157,11 @@ function resolvesSamePart(parts: readonly ResolvedAudioPart[], tag: ScheduledPar
             return false;
         }
         const bufferId = playableAudioBufferId(part);
-        return (
-            bufferId !== null &&
-            audioPartKey(part, bufferId) === tag.partKey &&
-            valuesEqual(partProgramme(part), tag.programme)
-        );
+        if (bufferId === null) {
+            return false;
+        }
+        const programme = partProgramme(part);
+        return audioPartKey(part, bufferId, programme) === tag.partKey && valuesEqual(programme, tag.programme);
     });
 }
 
@@ -198,6 +214,114 @@ function cutSupersededParts(
         cutAny = true;
     }
     return cutAny;
+}
+
+type ScheduledPartMeta = {
+    trackId: string;
+    clipId: string;
+    partKey: string;
+};
+
+const scheduledPartMetadataBySet = new WeakMap<Set<string>, Map<string, ScheduledPartMeta>>();
+
+function recordScheduledPartKey(
+    scheduledAudioClipsSet: Set<string>,
+    scheduledKey: string,
+    meta: ScheduledPartMeta
+): void {
+    let metadata = scheduledPartMetadataBySet.get(scheduledAudioClipsSet);
+    if (!metadata) {
+        metadata = new Map();
+        scheduledPartMetadataBySet.set(scheduledAudioClipsSet, metadata);
+    }
+    metadata.set(scheduledKey, meta);
+}
+
+function collectTrackAudioKeys(
+    audioTracks: readonly { track: { id: string }; parts: readonly ResolvedAudioPart[] }[]
+): { activeTrackKeys: Map<string, Set<string>>; playableClipIds: Set<string> } {
+    const activeTrackKeys = new Map<string, Set<string>>();
+    const playableClipIds = new Set<string>();
+    for (const { track, parts } of audioTracks) {
+        const partKeys = new Set<string>();
+        for (const part of parts) {
+            const bufferId = playableAudioBufferId(part);
+            if (bufferId === null) {
+                continue;
+            }
+            partKeys.add(audioPartKey(part, bufferId));
+            if (getCachedAudioBuffer({ bufferId }) !== null) {
+                playableClipIds.add(part.id);
+            }
+        }
+        activeTrackKeys.set(track.id, partKeys);
+    }
+    return { activeTrackKeys, playableClipIds };
+}
+
+/**
+ * Retire dedup keys recorded for an earlier or faster source that already
+ * ended (`onended` emptied `activeAudioSources`) once the track's current
+ * resolution no longer holds that `partKey`. Returns true when a retired key's
+ * clip still has a playable cached part so the replacement rejoins at the
+ * playhead; never-emitted parts have no recorded key and stay unaffected.
+ */
+function retireSupersededKeys(
+    audioTracks: readonly { track: { id: string }; parts: readonly ResolvedAudioPart[] }[],
+    scheduledAudioClipsSet: Set<string>
+): boolean {
+    const metadata = scheduledPartMetadataBySet.get(scheduledAudioClipsSet);
+    if (!metadata || metadata.size === 0) {
+        return false;
+    }
+    const { activeTrackKeys, playableClipIds } = collectTrackAudioKeys(audioTracks);
+    let supersededPlayable = false;
+    for (const [scheduledKey, meta] of metadata) {
+        if (!scheduledAudioClipsSet.has(scheduledKey)) {
+            metadata.delete(scheduledKey);
+            continue;
+        }
+        const trackKeys = activeTrackKeys.get(meta.trackId);
+        if (!trackKeys || trackKeys.has(meta.partKey)) {
+            continue;
+        }
+        scheduledAudioClipsSet.delete(scheduledKey);
+        metadata.delete(scheduledKey);
+        if (playableClipIds.has(meta.clipId)) {
+            supersededPlayable = true;
+        }
+    }
+    return supersededPlayable;
+}
+
+type RejoinAtPlayheadInput = {
+    cutAny: boolean;
+    audioTracks: readonly { track: { id: string }; parts: readonly ResolvedAudioPart[] }[];
+    unfrozenTracks: Parameters<typeof retireSupersededMidiMedia>[0];
+    ctx: BaseAudioContext;
+    scheduledAudioClipsSet: Set<string>;
+    scheduledFrozenTracks: Set<string>;
+    activeAudioSources: AudioBufferSourceNode[];
+    mediaOwnerTransition: boolean | undefined;
+    floorsToWindowStart: boolean;
+    accumulatedPosition: number;
+    fromBeat: number;
+};
+
+function shouldRejoinAtPlayhead(input: RejoinAtPlayheadInput): boolean {
+    const supersededOwnerPresent = retireSupersededMidiMedia(
+        input.unfrozenTracks,
+        input.ctx,
+        input.scheduledAudioClipsSet,
+        input.scheduledFrozenTracks,
+        input.activeAudioSources,
+        'detect'
+    );
+    const retiredSuperseded = retireSupersededKeys(input.audioTracks, input.scheduledAudioClipsSet);
+    if (input.floorsToWindowStart || input.accumulatedPosition >= input.fromBeat) {
+        return false;
+    }
+    return input.cutAny || retiredSuperseded || Boolean(input.mediaOwnerTransition) || supersededOwnerPresent;
 }
 
 /** One scheduling pass's view of one audio track. */
@@ -478,6 +602,11 @@ function emitAudioPart(
             continue;
         }
         scheduledAudioClipsSet.add(scheduledIterationKey);
+        recordScheduledPartKey(scheduledAudioClipsSet, scheduledIterationKey, {
+            trackId,
+            clipId: clip.id,
+            partKey: clipKey,
+        });
         strip ??= ensureTrackStrip(trackId);
         const partTag: ScheduledPartTag = {
             trackId,
@@ -833,30 +962,33 @@ export function scheduleAudioClips(
     }
 
     // A steady-state window opens one look-ahead past the playhead, so what an
-    // edit put in place of a cut source can still sound between the playhead
-    // and the window start, where the window never looks: a replacement ending
-    // there, or a looping part's current pass, would stay silent until its
-    // end. After a cut, each part is therefore emitted over a window opening
-    // at the playhead, which admits it only if it still sounds there and joins
-    // it through the late branch; the dedup set keeps every part an earlier
-    // pass emitted from starting again. A window that floors to its own start
-    // (a wrap handover or landing) holds nothing before it to rejoin, and a
-    // pass that cut nothing leaves the window rules alone. The scheduler can
-    // retire a MIDI owner after an awaited rack emission and report that
-    // transition here; direct callers still have their superseded owner here,
-    // so detect it without changing the replacement-onset retirement below.
-    const supersededOwnerPresent = retireSupersededMidiMedia(
+    // edit put in place of a cut or superseded retired source can still sound
+    // between the playhead and the window start, where the window never looks:
+    // a replacement ending there, or a looping part's current pass, would stay
+    // silent until its end. After a cut or retiring a superseded key, each part
+    // is therefore emitted over a window opening at the playhead, which admits
+    // it only if it still sounds there and joins it through the late branch;
+    // the dedup set keeps every part an earlier pass emitted from starting
+    // again. A window that floors to its own start (a wrap handover or
+    // landing) holds nothing before it to rejoin, and a pass that neither cut
+    // nor retired a superseded playable part leaves the window rules alone. The
+    // scheduler can retire a MIDI owner after an awaited rack emission and
+    // report that transition here; direct callers still have their superseded
+    // owner here, so detect it without changing the replacement-onset
+    // retirement below.
+    const rejoinsAtPlayhead = shouldRejoinAtPlayhead({
+        cutAny,
+        audioTracks,
         unfrozenTracks,
         ctx,
         scheduledAudioClipsSet,
         scheduledFrozenTracks,
         activeAudioSources,
-        'detect'
-    );
-    const rejoinsAtPlayhead =
-        (cutAny || options.mediaOwnerTransition || supersededOwnerPresent) &&
-        !floorsToWindowStart &&
-        accumulatedPosition < fromBeat;
+        mediaOwnerTransition: options.mediaOwnerTransition,
+        floorsToWindowStart,
+        accumulatedPosition,
+        fromBeat,
+    });
 
     for (const { track, parts: resolvedAudioClips } of audioTracks) {
         const compensation = getCompensationDelay(track.id);

@@ -328,7 +328,49 @@ describe('scheduleAudioClips', () => {
             onlyTrackId: 'target',
         });
         expect(source.start).toHaveBeenCalledTimes(1);
-        expect(scheduled).toEqual(new Set(['target-clip:0:4:buf-1:b0']));
+        expect([...scheduled]).toEqual([expect.stringMatching(/^target-clip:0:4:buf-1:b0:/)]);
+    });
+
+    it('retains omitted track dedup keys across an onlyTrackId media handoff after onended', () => {
+        const peerSource = makeFakeSource();
+        const targetSource = makeFakeSource();
+        mockCreateBufferSource
+            .mockReturnValueOnce(peerSource as unknown as AudioBufferSourceNode)
+            .mockReturnValueOnce(targetSource as unknown as AudioBufferSourceNode);
+        mockGetCachedAudioBuffer.mockReturnValue({ duration: 100 } as AudioBuffer);
+        const target = { ...makeRollingClip(), id: 'target-clip', trackId: 'target' };
+        const peer = { ...makeRollingClip(), id: 'peer-clip', trackId: 'peer' };
+        mockResolveClips.mockImplementation((trackId) => (trackId === 'target' ? [target] : [peer]));
+        trackStoreState.value = {
+            tracks: ['peer', 'target'].map((id) => ({
+                id,
+                kind: 'audio',
+                muted: false,
+                clips: [],
+                freezeState: { status: 'active', frozenBufferId: null },
+            })),
+        };
+        const scheduled = new Set<string>();
+        const active: AudioBufferSourceNode[] = [];
+
+        scheduleAudioClips(3.9, 4.1, 3.8, scheduled, new Set(), active, defaultTransportState, undefined, {
+            onlyTrackId: 'peer',
+        });
+        expect(peerSource.start).toHaveBeenCalledTimes(1);
+        peerSource.onended?.();
+        expect(active).toEqual([]);
+
+        scheduleAudioClips(3.9, 4.1, 3.8, scheduled, new Set(), active, defaultTransportState, undefined, {
+            onlyTrackId: 'target',
+        });
+        expect(targetSource.start).toHaveBeenCalledTimes(1);
+        expect([...scheduled]).toEqual([
+            expect.stringMatching(/^peer-clip:0:4:buf-1:b0:/),
+            expect.stringMatching(/^target-clip:0:4:buf-1:b0:/),
+        ]);
+
+        scheduleAudioClips(4.1, 4.3, 4.0, scheduled, new Set(), active, defaultTransportState);
+        expect(mockCreateBufferSource).toHaveBeenCalledTimes(2);
     });
 
     it('does not notify when there are no tracks', () => {
