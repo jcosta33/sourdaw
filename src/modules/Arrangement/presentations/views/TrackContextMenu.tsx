@@ -187,6 +187,8 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
         freezeLabel = 'Unfreeze';
     }
 
+    const canToggleDisabled = track.kind !== 'master' || track.disabled;
+
     type MenuItem = { label: string; action: () => void; destructive?: boolean; testId?: string };
     const actions: (MenuItem | { label: '---' })[] = [
         {
@@ -259,16 +261,20 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
               ]
             : []),
         getHideTrackItem(track, close),
-        {
-            label: track.disabled ? 'Enable Track' : 'Disable Track',
-            action: () => {
-                void executeUserAppAction({
-                    type: 'disableTrack',
-                    payload: { trackId: track.id, disabled: !track.disabled },
-                });
-                close();
-            },
-        },
+        ...(canToggleDisabled
+            ? [
+                  {
+                      label: track.disabled ? 'Enable Track' : 'Disable Track',
+                      action: () => {
+                          void executeUserAppAction({
+                              type: 'disableTrack',
+                              payload: { trackId: track.id, disabled: !track.disabled },
+                          });
+                          close();
+                      },
+                  },
+              ]
+            : []),
         ...(track.kind === 'audio' || track.kind === 'midi'
             ? [
                   {
