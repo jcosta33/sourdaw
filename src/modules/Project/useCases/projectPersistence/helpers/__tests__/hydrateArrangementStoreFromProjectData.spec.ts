@@ -411,15 +411,15 @@ describe('project take time range admission and hydration', () => {
         };
         if (route === 'top-level') {
             data.takeLanes = takeLanes;
+        } else if (route === 'active saved arrangement') {
+            data.arrangements = [{ id: 'saved', name: 'Saved', takeLanes }];
+            data.activeArrangementId = 'saved';
         } else {
-            data.arrangements =
-                route === 'active saved arrangement'
-                    ? [{ id: 'saved', name: 'Saved', takeLanes }]
-                    : [
-                          { id: 'first', name: 'First' },
-                          { id: 'saved', name: 'Saved', takeLanes },
-                      ];
-            data.activeArrangementId = route === 'active saved arrangement' ? 'saved' : 'first';
+            data.arrangements = [
+                { id: 'first', name: 'First' },
+                { id: 'saved', name: 'Saved', takeLanes },
+            ];
+            data.activeArrangementId = 'first';
         }
         return { data, takeLanes };
     }
@@ -453,7 +453,8 @@ describe('project take time range admission and hydration', () => {
         'retains a selected take and its comp region for range from $startBeat to $endBeat through $route hydration',
         ({ route, startBeat, endBeat }) => {
             const { data, takeLanes } = takeRangeData(route, startBeat, endBeat);
-            const roundtrip: unknown = JSON.parse(JSON.stringify(data));
+            const content = JSON.stringify(data);
+            const roundtrip: unknown = JSON.parse(content);
             expect(isHydratableProjectData(roundtrip)).toBe(true);
             if (!isHydratableProjectData(roundtrip)) {
                 throw new Error('Valid take time range rejected');
@@ -474,7 +475,8 @@ describe('project take time range admission and hydration', () => {
         'rejects malformed take range from $startBeat to $endBeat in $route where hydration would drop its selected material',
         ({ route, startBeat, endBeat }) => {
             const { data } = takeRangeData(route, startBeat, endBeat);
-            const roundtrip: unknown = JSON.parse(JSON.stringify(data));
+            const content = JSON.stringify(data);
+            const roundtrip: unknown = JSON.parse(content);
             expect(isHydratableProjectData(roundtrip)).toBe(false);
             // Bypassing admission shows the loss the rejection prevents: the take
             // sanitizer drops the take and the comp region that depends on it.

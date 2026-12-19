@@ -22,7 +22,11 @@ import {
     type ProjectData,
     type ProjectTrack,
 } from '../../../../models/ProjectData';
-import { arrangementStore, defaultArrangementStoreState } from '../../../../stores/arrangementStore';
+import {
+    arrangementStore,
+    defaultArrangementId,
+    defaultArrangementStoreState,
+} from '../../../../stores/arrangementStore';
 import { defaultProjectStoreState, projectStore } from '../../../../stores/projectStore';
 import { hydrateArrangementStoreFromProjectData } from '../../helpers/hydrateArrangementStoreFromProjectData';
 import { resetModuleStoresToDefault } from '../../helpers/resetModuleStoresToDefault';
@@ -1364,7 +1368,8 @@ describe('applyImportedProjectData round-trip hydration', () => {
                 ];
                 project.activeArrangementId = route === 'inactive saved arrangement' ? 'first' : 'saved';
             }
-            const serialized: unknown = JSON.parse(JSON.stringify(project));
+            const content = JSON.stringify(project);
+            const serialized: unknown = JSON.parse(content);
 
             await expect(applyImportedProjectData({ data: serialized })).resolves.toBe(false);
 
@@ -1418,18 +1423,20 @@ describe('applyImportedProjectData round-trip hydration', () => {
                 ];
                 project.activeArrangementId = 'first';
             }
-            const serialized: unknown = JSON.parse(JSON.stringify(project));
+            const content = JSON.stringify(project);
+            const serialized: unknown = JSON.parse(content);
 
             await expect(applyImportedProjectData({ data: serialized })).resolves.toBe(true);
 
             expect(resetCrdtProject).toHaveBeenCalledOnce();
-            if (route === 'top-level') {
-                expect(takeLaneStore.value).toEqual(takeLanes);
-            } else {
-                expect(arrangementStore.value?.activeArrangementId).toBe('first');
-                const saved = arrangementStore.value?.arrangements.find((item) => item.id === 'saved');
-                expect(saved?.takeLanes).toEqual(takeLanes);
-            }
+            expect(arrangementStore.value?.activeArrangementId).toBe(
+                route === 'top-level' ? defaultArrangementId : 'first'
+            );
+            const importedTakeLanes =
+                route === 'top-level'
+                    ? takeLaneStore.value
+                    : arrangementStore.value?.arrangements.find((item) => item.id === 'saved')?.takeLanes;
+            expect(importedTakeLanes).toEqual(takeLanes);
         }
     );
 

@@ -924,16 +924,20 @@ describe.each(['top-level', 'active saved arrangement', 'inactive saved arrangem
             if (route === 'top-level') {
                 return { ...data, takeLanes };
             }
+            if (route === 'active saved arrangement') {
+                return {
+                    ...data,
+                    arrangements: [{ id: 'saved', name: 'Saved', takeLanes }],
+                    activeArrangementId: 'saved',
+                };
+            }
             return {
                 ...data,
-                arrangements:
-                    route === 'active saved arrangement'
-                        ? [{ id: 'saved', name: 'Saved', takeLanes }]
-                        : [
-                              { id: 'first', name: 'First' },
-                              { id: 'saved', name: 'Saved', takeLanes },
-                          ],
-                activeArrangementId: route === 'active saved arrangement' ? 'saved' : 'first',
+                arrangements: [
+                    { id: 'first', name: 'First' },
+                    { id: 'saved', name: 'Saved', takeLanes },
+                ],
+                activeArrangementId: 'first',
             };
         }
 
