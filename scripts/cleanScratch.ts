@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { lstatSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { userInfo } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import type { Stats } from 'node:fs';
 
@@ -40,6 +40,8 @@ export type CleanScratchArgs = { kind: 'dryRun' } | { kind: 'apply' } | { kind: 
 export type OpenPathCensus = { ok: true; paths: string[] } | { ok: false; reason: string };
 
 export type ApplyResult = { deleted: PlannedDeletion[]; freedBytes: number; failures: ScratchSkip[] };
+
+type LstatFunction = (path: string) => Stats;
 
 type TreeScan = { newestChangeMs: number; hasGit: boolean; bytes: number; crossesFilesystem: boolean };
 
@@ -105,27 +107,35 @@ export function parseLsofPaths(output: string): string[] | undefined {
     return paths;
 }
 
-export function readOpenPathCensus(platform: NodeJS.Platform = process.platform): OpenPathCensus {
-    const result = spawnSync('lsof', ['-n', '-P', '-w', '-F', 'n'], {
-        encoding: 'utf8',
-        maxBuffer: LSOF_MAX_BUFFER,
-        timeout: LSOF_TIMEOUT_MS,
-    });
+/** Fails closed: only a clean exit 0 with field output is a census. A partial census could hide an open handle. */
+export function interpretLsofResult(
+    result: { error?: Error; signal: NodeJS.Signals | null; status: number | null; stdout: string },
+    platform: NodeJS.Platform
+): OpenPathCensus {
     if (result.error !== undefined) {
         return { ok: false, reason: `lsof could not run: ${result.error.message}` };
     }
     if (result.signal !== null) {
         return { ok: false, reason: `lsof was stopped by ${result.signal}` };
     }
-    // lsof exits 1 when it could not read some process; trust that only when it still produced output.
-    if (result.status !== 0 && result.stdout.length === 0) {
-        return { ok: false, reason: `lsof exited ${String(result.status)} with no output` };
+    if (result.status !== 0) {
+        return { ok: false, reason: `lsof exited ${String(result.status)}` };
     }
     const paths = parseLsofPaths(result.stdout);
     if (paths === undefined) {
         return { ok: false, reason: 'lsof output was not in field format' };
     }
     return { ok: true, paths: paths.map((path) => normalizeOpenPath(path, platform)) };
+}
+
+export function readOpenPathCensus(platform: NodeJS.Platform = process.platform): OpenPathCensus {
+    const result = spawnSync('lsof', ['-n', '-P', '-w', '-F', 'n'], {
+        encoding: 'utf8',
+        maxBuffer: LSOF_MAX_BUFFER,
+        timeout: LSOF_TIMEOUT_MS,
+        killSignal: 'SIGKILL',
+    });
+    return interpretLsofResult(result, platform);
 }
 
 function isInUse(entryPath: string, openPaths: readonly string[]): boolean {
@@ -137,7 +147,7 @@ function isInUse(entryPath: string, openPaths: readonly string[]): boolean {
  * A node on another device is a mount point; the walk stops there so a mounted volume is
  * never read, and the caller refuses the whole entry.
  */
-function scanTree(path: string, stats: Stats, rootDev: number): TreeScan {
+function scanTree(path: string, stats: Stats, rootDev: number, lstat: LstatFunction): TreeScan {
     const scan: TreeScan = {
         newestChangeMs: newestChangeMs(stats),
         hasGit: false,
@@ -148,11 +158,12 @@ function scanTree(path: string, stats: Stats, rootDev: number): TreeScan {
         return scan;
     }
     for (const name of readdirSync(path)) {
-        if (name === '.git') {
+        // The default APFS volume is case-insensitive, so `.GIT` is a checkout too.
+        if (name.toLowerCase() === '.git') {
             scan.hasGit = true;
         }
         const child = join(path, name);
-        const childScan = scanTree(child, lstatSync(child), rootDev);
+        const childScan = scanTree(child, lstat(child), rootDev, lstat);
         scan.newestChangeMs = Math.max(scan.newestChangeMs, childScan.newestChangeMs);
         scan.hasGit = scan.hasGit || childScan.hasGit;
         scan.bytes += childScan.bytes;
@@ -167,12 +178,12 @@ function scanTree(path: string, stats: Stats, rootDev: number): TreeScan {
 function planEntry(
     entryPath: string,
     root: ScratchRoot,
-    context: { now: number; uid: number; openPaths: readonly string[]; rootDev: number }
+    context: { now: number; uid: number; openPaths: readonly string[]; rootDev: number; lstat: LstatFunction }
 ): PlannedDeletion | ScratchSkip {
     const skip = (reason: string): ScratchSkip => ({ path: entryPath, reason });
     let stats: Stats;
     try {
-        stats = lstatSync(entryPath);
+        stats = context.lstat(entryPath);
     } catch (error) {
         return skip(`cannot stat: ${describeError(error)}`);
     }
@@ -188,7 +199,7 @@ function planEntry(
     }
     let scan: TreeScan;
     try {
-        scan = scanTree(entryPath, stats, context.rootDev);
+        scan = scanTree(entryPath, stats, context.rootDev, context.lstat);
     } catch (error) {
         return skip(`cannot scan tree: ${describeError(error)}`);
     }
@@ -211,34 +222,35 @@ function isDeletion(outcome: PlannedDeletion | ScratchSkip): outcome is PlannedD
     return 'bytes' in outcome;
 }
 
-function hasControlCharacter(name: string): boolean {
+function isPrintableAscii(name: string): boolean {
     for (let index = 0; index < name.length; index += 1) {
         const code = name.charCodeAt(index);
-        if (code < 0x20 || code === 0x7f) {
-            return true;
+        if (code < 0x20 || code > 0x7e) {
+            return false;
         }
     }
-    return false;
+    return true;
 }
 
 /**
  * `roots[].path` is resolved here; the planner never recurses into a root for candidates.
- * `rootDev` exists so a spec can stand in for a mount point; the CLI never passes it.
+ * `lstat` exists so a spec can stand in for a mount point or a timestamp; the CLI never passes it.
  */
 export function planScratchCleanup(options: {
     roots: readonly ScratchRoot[];
     now: number;
     uid: number;
     openPaths: readonly string[];
-    rootDev?: number;
+    lstat?: LstatFunction;
 }): ScratchPlan {
+    const lstat = options.lstat ?? lstatSync;
     const plan: ScratchPlan = { deletions: [], skips: [] };
     for (const root of options.roots) {
         let realRoot: string;
         let names: string[];
         let rootDev: number;
         try {
-            const rootStats = lstatSync(root.path);
+            const rootStats = lstat(root.path);
             if (rootStats.isSymbolicLink() || !rootStats.isDirectory()) {
                 plan.skips.push({ path: root.path, reason: 'root is not a real directory' });
                 continue;
@@ -249,19 +261,20 @@ export function planScratchCleanup(options: {
                 plan.skips.push({ path: root.path, reason: 'root path passes through a symlink' });
                 continue;
             }
-            rootDev = options.rootDev ?? rootStats.dev;
+            rootDev = rootStats.dev;
             names = readdirSync(realRoot);
         } catch (error) {
             plan.skips.push({ path: root.path, reason: `root unavailable: ${describeError(error)}` });
             continue;
         }
         for (const name of names.filter((candidate) => root.matches(candidate))) {
-            // lsof escapes or splits such names, so the open-handle census cannot be trusted for them.
-            if (hasControlCharacter(name)) {
-                plan.skips.push({ path: join(realRoot, name), reason: 'name contains a control character' });
+            // lsof escapes non-printable and non-ASCII bytes, so an open handle on such a name would
+            // never match. Nested names need no check: an escaped nested path still starts with `entry/`.
+            if (!isPrintableAscii(name)) {
+                plan.skips.push({ path: join(realRoot, name), reason: 'name is not printable ASCII' });
                 continue;
             }
-            const outcome = planEntry(join(realRoot, name), root, { ...options, rootDev });
+            const outcome = planEntry(join(realRoot, name), root, { ...options, rootDev, lstat });
             if (isDeletion(outcome)) {
                 plan.deletions.push(outcome);
             } else {
@@ -272,8 +285,13 @@ export function planScratchCleanup(options: {
     return plan;
 }
 
-function recheck(deletion: PlannedDeletion, now: number, uid: number): string | undefined {
-    const stats = lstatSync(deletion.path);
+function recheck(deletion: PlannedDeletion, now: number, uid: number, lstat: LstatFunction): string | undefined {
+    // A parent swapped for a symlink after planning would redirect the removal elsewhere.
+    const parent = dirname(deletion.path);
+    if (realpathSync(parent) !== parent) {
+        return 'root path changed since planning';
+    }
+    const stats = lstat(deletion.path);
     if (stats.isSymbolicLink() || stats.isDirectory() !== deletion.isDirectory) {
         return 'type changed since planning';
     }
@@ -286,7 +304,7 @@ function recheck(deletion: PlannedDeletion, now: number, uid: number): string | 
     // The whole tree is rescanned: content may have appeared anywhere below the entry since planning.
     let scan: TreeScan;
     try {
-        scan = scanTree(deletion.path, stats, deletion.dev);
+        scan = scanTree(deletion.path, stats, deletion.dev, lstat);
     } catch (error) {
         return `cannot rescan tree: ${describeError(error)}`;
     }
@@ -303,11 +321,15 @@ function recheck(deletion: PlannedDeletion, now: number, uid: number): string | 
 }
 
 /** Deletes each planned entry after re-checking it; a failure is reported and the next entry still runs. */
-export function applyScratchCleanup(plan: ScratchPlan, options: { now: number; uid: number }): ApplyResult {
+export function applyScratchCleanup(
+    plan: ScratchPlan,
+    options: { now: number; uid: number; lstat?: LstatFunction }
+): ApplyResult {
+    const lstat = options.lstat ?? lstatSync;
     const result: ApplyResult = { deleted: [], freedBytes: 0, failures: [] };
     for (const deletion of plan.deletions) {
         try {
-            const problem = recheck(deletion, options.now, options.uid);
+            const problem = recheck(deletion, options.now, options.uid, lstat);
             if (problem !== undefined) {
                 result.failures.push({ path: deletion.path, reason: problem });
                 continue;

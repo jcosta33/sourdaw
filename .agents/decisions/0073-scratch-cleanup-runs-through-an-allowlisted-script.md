@@ -22,11 +22,14 @@ Keep every `.claude/settings.json` deny rule, including the recursive-delete,
 is removed only by `node scripts/cleanScratch.ts`. The script has fixed roots, name
 rules and a 24-hour age threshold, and takes no path argument. Roots come from the
 account's home directory, not `$HOME`. It skips roots reached through a symlink,
-symlinks, git checkouts, entries owned by others, names with control characters,
-entries with open handles and entries that cross a filesystem boundary (a mounted
-volume is never deleted). Age is the newest of modification, status-change and
-creation time, and the whole tree is rescanned just before each deletion. It fails
-closed, including when the open-handle census times out. Agents use it instead of rewording a delete to evade the deny rules. The
+symlinks, git checkouts (the `.git` name is matched in any case), entries owned by
+others, names that are not printable ASCII, entries with open handles and entries
+that cross a filesystem boundary (a mounted volume is never deleted). Age is the
+newest of modification, status-change and creation time. Just before each deletion
+the root path is confirmed unchanged and the whole tree is rescanned. It fails
+closed: a non-zero `lsof` exit or a timeout fails the open-handle census, and
+nothing is deleted. Agents use it instead of rewording a delete to evade the deny
+rules, and report skipped entries instead of removing them another way. The
 contract lives in [agent artifacts](../../docs/agent-artifacts.md#clean-stale-scratch).
 
 ## Rejected alternative
@@ -42,6 +45,6 @@ weakens an agent safety control.
 The script can remove an idle scratch entry older than 24 hours that another agent
 still wanted. Deny rules match command text and are not a security boundary.
 
-Between the final rescan and removal, a mount or new content can still appear. The
-open-handle census is taken once per run and sees only processes visible to the
-current user.
+The open-handle census is a single snapshot at the start of the run and sees only
+processes visible to the current user, so a handle opened afterwards is not seen.
+Between the final rescan and removal, a mount or new content can still appear.
