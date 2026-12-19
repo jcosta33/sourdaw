@@ -2284,6 +2284,105 @@ describe('usePianoRollInteractions', () => {
             expect(mocks.playAuditionNote).not.toHaveBeenCalled();
             expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
         });
+
+        it('does not stamp a note when Ctrl+left-click opens the context menu on empty pitch space', () => {
+            const { canvas, args } = renderRoll({ selectedNoteIds: new Set(['n1']) });
+            const point = { clientX: 100, clientY: yForPitch(70) };
+
+            fireEvent.mouseDown(canvas, { ...point, button: 0, ctrlKey: true });
+            fireEvent.contextMenu(canvas, { ...point, button: 0, ctrlKey: true });
+            expect(latest.current?.ctxMenu).toEqual({ x: 100, y: point.clientY, beat: 2.5 });
+            fireEvent.mouseUp(canvas, { ...point, button: 0, ctrlKey: true });
+
+            expect(mocks.addMidiNote).not.toHaveBeenCalled();
+            expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
+            expect(setSelectedNoteIds).not.toHaveBeenCalled();
+            expect(args.rubberBandRef.current).toBeNull();
+            expect(args.dragPreviewRef.current).toBeNull();
+            expect(mocks.playAuditionNote).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            { label: 'paint mode', overrides: { paintMode: true, notes: [] } },
+            { label: 'step input', overrides: { stepInput: true, notes: [] } },
+        ])('does not start a $label note on a Ctrl+left mousedown before any context menu', ({ overrides }) => {
+            const { canvas } = renderRoll(overrides);
+            const point = { clientX: 100, clientY: yForPitch(70) };
+
+            fireEvent.mouseDown(canvas, { ...point, button: 0, ctrlKey: true });
+
+            expect(mocks.addMidiNote).not.toHaveBeenCalled();
+            expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
+            expect(setSelectedNoteIds).not.toHaveBeenCalled();
+            expect(setStepBeat).not.toHaveBeenCalled();
+            expect(mocks.playAuditionNote).not.toHaveBeenCalled();
+        });
+
+        it('cancels a pending blank-space stamp when the context menu opens during the primary click', () => {
+            const { canvas, args } = renderRoll({ selectedNoteIds: new Set(['n1']) });
+            const point = { clientX: 100, clientY: yForPitch(70) };
+
+            fireEvent.mouseDown(canvas, { ...point, button: 0 });
+            expect(args.rubberBandRef.current).not.toBeNull();
+
+            fireEvent.mouseDown(canvas, { ...point, button: 2 });
+            fireEvent.contextMenu(canvas, { ...point, button: 2 });
+            expect(latest.current?.ctxMenu).toEqual({ x: 100, y: point.clientY, beat: 2.5 });
+            expect(args.rubberBandRef.current).toBeNull();
+            expect(args.dragPreviewRef.current).toBeNull();
+            expect(args.drawPreviewRef.current).toBeNull();
+            expect(args.lassoPathRef.current).toBeNull();
+            expect(mocks.auditionStop).toHaveBeenCalledTimes(1);
+
+            fireEvent.mouseUp(canvas, { ...point, button: 2 });
+            fireEvent.mouseUp(canvas, { ...point, button: 0 });
+
+            expect(mocks.addMidiNote).not.toHaveBeenCalled();
+            expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
+            expect(setSelectedNoteIds).not.toHaveBeenCalled();
+        });
+
+        it('cancels an in-progress note drag when the context menu opens', () => {
+            const { canvas, args } = renderRoll();
+            const start = { clientX: 100, clientY: yForPitch(60) };
+            const moved = { clientX: 140, clientY: yForPitch(60) };
+
+            fireEvent.mouseDown(canvas, { ...start, button: 0 });
+            fireEvent.mouseMove(canvas, { ...moved, buttons: 1 });
+            expect(args.dragPreviewRef.current).not.toBeNull();
+
+            fireEvent.mouseDown(canvas, { ...moved, button: 2 });
+            fireEvent.contextMenu(canvas, { ...moved, button: 2 });
+            expect(latest.current?.ctxMenu).toEqual({ x: 140, y: moved.clientY, beat: 3.5 });
+
+            fireEvent.mouseUp(canvas, { ...moved, button: 2 });
+            fireEvent.mouseUp(canvas, { ...moved, button: 0 });
+
+            expect(args.dragPreviewRef.current).toBeNull();
+            expect(mocks.moveMidiNote).not.toHaveBeenCalled();
+            expect(mocks.resizeMidiNote).not.toHaveBeenCalled();
+            expect(mocks.batchAddMidiNotes).not.toHaveBeenCalled();
+            expect(mocks.addMidiNote).not.toHaveBeenCalled();
+            expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
+        });
+
+        it('keeps the Paint undo entry when the context menu opens during a paint drag', () => {
+            const { canvas } = renderRoll({ notes: [], paintMode: true });
+            const point = { clientX: 100, clientY: yForPitch(70) };
+
+            fireEvent.mouseDown(canvas, { ...point, button: 0 });
+            expect(mocks.addMidiNote).toHaveBeenCalledTimes(1);
+
+            fireEvent.contextMenu(canvas, { ...point, button: 2 });
+            expect(latest.current?.ctxMenu).toEqual({ x: 100, y: point.clientY, beat: 2.5 });
+            fireEvent.mouseUp(canvas, { ...point, button: 0 });
+
+            expect(mocks.pushUndoEntry).toHaveBeenCalledWith(
+                'Paint 1 note',
+                expect.any(Function),
+                expect.any(Function)
+            );
+        });
     });
 
     describe('cross-clip hit-test z-order', () => {

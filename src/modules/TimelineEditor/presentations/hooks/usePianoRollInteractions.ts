@@ -710,10 +710,12 @@ export function usePianoRollInteractions(args: InteractionArgs): InteractionHand
         }
         const noteY = rawY - getPianoRollRowTop(0);
         const hit = hitTest(x, noteY);
-        // Only a primary press may start a pointer gesture. Other buttons may
-        // select the note under the cursor for the context menu, but must not
-        // arm a drag/resize/duplicate, audition, or empty-space stamp.
-        const primaryPress = event.button === 0;
+        // Only a primary press may start a pointer gesture. Ctrl+left-click is
+        // the macOS context-menu gesture, so it is not a primary press here.
+        // Other non-primary presses may select the note under the cursor for
+        // the context menu, but must not arm a drag/resize/duplicate,
+        // audition, or empty-space stamp.
+        const primaryPress = event.button === 0 && !event.ctrlKey;
 
         if (hit) {
             if (event.shiftKey) {
@@ -2082,6 +2084,22 @@ export function usePianoRollInteractions(args: InteractionArgs): InteractionHand
     const handleContextMenu = (event: MouseEvent<HTMLCanvasElement>): void => {
         event.preventDefault();
         cancelLasso();
+        // Opening the menu abandons an armed pointer gesture so its later
+        // mouseup cannot commit a stamp or move/resize/duplicate. Paint has
+        // already written notes and still owes its Paint N notes undo entry,
+        // so it keeps its gesture state until mouseup commits it.
+        if (dragRef.current.mode !== 'paint') {
+            pendingStampRef.current = null;
+            rubberBandRef.current = null;
+            dragPreviewRef.current = null;
+            drawPreviewRef.current = null;
+            if (auditionRef.current) {
+                auditionRef.current();
+                auditionRef.current = null;
+            }
+            dragRef.current = { ...INITIAL_DRAG_STATE };
+            draw();
+        }
         const canvas = canvasRef.current;
         if (!canvas) {
             return;
