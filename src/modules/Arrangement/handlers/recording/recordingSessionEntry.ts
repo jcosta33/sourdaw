@@ -19,20 +19,12 @@ function recordingClip(value: unknown) {
     return isExactClipSnapshot(value, value.id, value.trackId) ? value : null;
 }
 
-/** Current recording redo captures only takes of this clip on its recording track. */
-export function isRecordingRestoreSessionPayload(value: unknown): boolean {
-    if (!isRecord(value) || Object.keys(value).length !== 5) {
+/** Recording redo and the undo-time inverse capture only takes of this clip on its recording track. */
+function isOwnRetiredTakeLanes(value: unknown, clip: { readonly id: string; readonly trackId: string }): boolean {
+    if (!Array.isArray(value) || !isRetiredTakeLanes(value, clip.id, clip.trackId)) {
         return false;
     }
-    const clip = recordingClip(value.clip);
-    if (
-        !clip ||
-        !Array.isArray(value.retiredTakeLanes) ||
-        !isRetiredTakeLanes(value.retiredTakeLanes, clip.id, clip.trackId)
-    ) {
-        return false;
-    }
-    for (const capture of value.retiredTakeLanes) {
+    for (const capture of value) {
         if (
             !isRecord(capture) ||
             !Array.isArray(capture.retiredTakeIds) ||
@@ -47,6 +39,18 @@ export function isRecordingRestoreSessionPayload(value: unknown): boolean {
         if (!valuesEqual(capture.retiredTakeIds, ownIds)) {
             return false;
         }
+    }
+    return true;
+}
+
+/** Current recording redo captures only takes of this clip on its recording track. */
+export function isRecordingRestoreSessionPayload(value: unknown): boolean {
+    if (!isRecord(value) || Object.keys(value).length !== 5) {
+        return false;
+    }
+    const clip = recordingClip(value.clip);
+    if (!clip || !isOwnRetiredTakeLanes(value.retiredTakeLanes, clip)) {
+        return false;
     }
     return (
         ['midiNotesSnapshot', 'midiCcSnapshot', 'midiPitchBendSnapshot'].every((key) => Object.hasOwn(value, key)) &&
@@ -86,11 +90,13 @@ export function isRecordingSessionEntry(entry: HandlerSessionActionEntry): boole
     const inverse = entry.inverseAction.payload;
     const redo = entry.redoAction.payload;
     const clip = recordingClip(action.clip);
+    const inverseCapture = inverse.retiredTakeLanes;
     if (
         !clip ||
         Object.keys(action).length !== 1 ||
-        Object.keys(inverse).length !== 1 ||
         inverse.clipId !== clip.id ||
+        Object.keys(inverse).some((key) => key !== 'clipId' && key !== 'retiredTakeLanes') ||
+        (inverseCapture !== undefined && !isOwnRetiredTakeLanes(inverseCapture, clip)) ||
         !isRecordingRestoreSessionPayload(redo)
     ) {
         return false;
