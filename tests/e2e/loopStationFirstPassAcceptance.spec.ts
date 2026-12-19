@@ -58,6 +58,7 @@ type LoopWitness = Omit<LoopReplayWitness, 'captures'> & {
     terminalMonitor?: TerminalMonitorWitness;
     terminalBase?: TerminalBase;
     snapshotThreeBeatTap?: (frame: number) => ReturnType<ThreeBeatWitness['snapshot']>;
+    threeBeatStartupProgress?: () => ReturnType<ThreeBeatWitness['startupProgress']>;
     captures: CaptureProbe[];
     stops: number[];
     previewReports: {
@@ -80,7 +81,12 @@ type OnsetReceipt = {
     recorderStart: LatencyReceipt | null;
     readLatency: () => LatencyReceipt;
 };
-type WitnessWindow = Window & { __firstPassWitness?: LoopWitness; __onsetReceipt?: OnsetReceipt };
+type WitnessWindow = Window & {
+    __transportStartupStatus?: 'pending' | 'ok' | 'setup-failed';
+    __firstPassWitness?: LoopWitness;
+    __onsetReceipt?: OnsetReceipt;
+    __readTransportStartup?: () => unknown;
+};
 
 async function attachAudioWitness(
     page: Page,
@@ -262,6 +268,7 @@ async function attachAudioWitness(
                 shared,
                 terminalMonitor,
                 snapshotThreeBeatTap: shared && threeBeat ? threeBeat.snapshot.bind(null, shared) : undefined,
+                threeBeatStartupProgress: threeBeat?.startupProgress,
                 blocks: new Map(),
                 captures: [],
                 launches: [],
@@ -614,6 +621,59 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
     await page.evaluate(async () => {
         const { executeAppAction }: typeof import('../../src/modules/Command/useCases') =
             await import('/src/modules/Command/useCases/index.ts');
+        const installTransportStartup = async (): Promise<void> => {
+            const [{ getSchedulerTimingDiagnostics }, { schedulerSession }, { getAudioContext }] = await Promise.all([
+                import('/src/modules/Transport/useCases/index.ts') as Promise<
+                    typeof import('../../src/modules/Transport/useCases')
+                >,
+                import('/src/modules/Transport/useCases/playheadScheduler/schedulerSession.ts') as Promise<
+                    typeof import('../../src/modules/Transport/useCases/playheadScheduler/schedulerSession')
+                >,
+                import('/src/modules/AudioEngine/useCases/index.ts') as Promise<
+                    typeof import('../../src/modules/AudioEngine/useCases')
+                >,
+            ]);
+            (window as WitnessWindow).__readTransportStartup = () => {
+                const context = getAudioContext();
+                const sink = 'sinkId' in context ? context.sinkId : undefined;
+                const witness = (window as WitnessWindow).__firstPassWitness;
+                const timing = getSchedulerTimingDiagnostics();
+                let sinkCategory = 'unavailable';
+                if (typeof sink === 'string') {
+                    sinkCategory = sink === '' ? 'default' : 'explicit device';
+                } else if (typeof sink === 'object' && sink !== null && 'type' in sink && sink.type === 'none') {
+                    sinkCategory = 'silent';
+                }
+                return {
+                    context: {
+                        state: context.state,
+                        currentTime: context.currentTime,
+                        sink: sinkCategory,
+                    },
+                    render: {
+                        primaryFrontier: witness?.outputFrames() ?? null,
+                        mirror: witness?.threeBeatStartupProgress?.() ?? null,
+                    },
+                    scheduler: {
+                        workerPresent: schedulerSession.worker !== null,
+                        generation: schedulerSession.generation,
+                        timing: {
+                            messagesReceived: timing.messagesReceived,
+                            lastSequence: timing.lastSequence,
+                            sequenceGaps: timing.sequenceGaps,
+                            ticksSettled: timing.ticksSettled,
+                            ticksSkippedInFlight: timing.ticksSkippedInFlight,
+                            ticksSkippedBehindOverrun: timing.ticksSkippedBehindOverrun,
+                        },
+                    },
+                };
+            };
+            (window as WitnessWindow).__transportStartupStatus = 'ok';
+        };
+        (window as WitnessWindow).__transportStartupStatus = 'pending';
+        void installTransportStartup().catch(() => {
+            (window as WitnessWindow).__transportStartupStatus = 'setup-failed';
+        });
         await executeAppAction({ type: 'setTimeSignature', payload: { numerator: 3, denominator: 4 } });
         await executeAppAction({ type: 'setTempo', payload: { bpm: 60 } });
     });
@@ -621,14 +681,74 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
     const region = page.getByRole('region', { name: 'Loop station' });
     const record = region.getByRole('button', { name: 'Record or overdub slot 1', exact: true });
     await region.getByRole('button', { name: 'Create loop slot row 1', exact: true }).first().click();
+    const readStartupSample = () =>
+        page.evaluate(async () => {
+            const { playheadClockRef, transportStore }: typeof import('../../src/modules/Transport/stores') =
+                await import('/src/modules/Transport/stores/index.ts');
+            let diagnostics: unknown = null;
+            let diagnosticStatus: 'pending' | 'ok' | 'setup-failed' | 'read-failed' =
+                (window as WitnessWindow).__transportStartupStatus ?? 'pending';
+            try {
+                diagnostics = (window as WitnessWindow).__readTransportStartup?.() ?? null;
+            } catch {
+                diagnosticStatus = 'read-failed';
+            }
+            const transport = transportStore.value;
+            return {
+                monotonicMs: performance.now(),
+                clock: {
+                    beat: playheadClockRef.beat,
+                    audioTimeSeconds: playheadClockRef.audioTimeSeconds,
+                    generation: playheadClockRef.generation,
+                    hold: playheadClockRef.hold,
+                },
+                transport: {
+                    isPlaying: transport?.isPlaying ?? null,
+                    playheadPosition: transport?.playheadPosition ?? null,
+                },
+                diagnostics,
+                diagnosticStatus,
+                unavailable: ['raw producer count', 'resume verdict', 'strip result'],
+            };
+        });
+    type StartupSample = Awaited<ReturnType<typeof readStartupSample>>;
+    const beforeStartup = await readStartupSample().catch(() => null);
     await page.getByTestId('transport-play').click();
+    let first: StartupSample | null = null;
+    let last: StartupSample | null = null;
+    let lastWithDiagnostics: StartupSample | null = null;
+    try {
+        await expect
+            .poll(async () => {
+                const current = await readStartupSample();
+                first ??= current;
+                last = current;
+                if (current.diagnostics !== null) {
+                    lastWithDiagnostics = current;
+                }
+                return current.clock.beat;
+            })
+            .toBeGreaterThan(0.2);
+    } catch (error) {
+        try {
+            await testInfo.attach('transport-startup-failure.json', {
+                body: JSON.stringify({ before: beforeStartup, first, last, lastWithDiagnostics }),
+                contentType: 'application/json',
+            });
+        } catch {
+            testInfo.annotations.push({
+                type: 'incomplete-diagnostics',
+                description: 'Transport startup failure attachment could not be retained.',
+            });
+        }
+        throw error;
+    }
     const readAnchor = () =>
         page.evaluate(async () => {
             const { playheadClockRef }: typeof import('../../src/modules/Transport/stores') =
                 await import('/src/modules/Transport/stores/index.ts');
             return { beat: playheadClockRef.beat, seconds: playheadClockRef.audioTimeSeconds };
         });
-    await expect.poll(async () => (await readAnchor()).beat).toBeGreaterThan(0.2);
     const expected = await page.evaluate(async () => {
         const { getAudioContext }: typeof import('../../src/modules/AudioEngine/useCases') =
             await import('/src/modules/AudioEngine/useCases/index.ts');
