@@ -845,7 +845,7 @@ describe('KneadEditor', () => {
             // hold in both directions: an idle animation frame must not repaint, and
             // every input the draw reads must repaint when it changes. There is one
             // test per leg of the painted signature — kneadState, contour, zoom,
-            // draggedBlobId, hoveredBlobId, width, height, isPlaying,
+            // draggedBlobId, hoveredBlobId, width, backingWidth, height, isPlaying,
             // playheadBeat, tempo. The new tempo-map, clip-start and window-start
             // legs have focused cases in the trimmed clip source window block below.
             // Each test names the two values its leg drives between (ADR 0015);
@@ -1186,9 +1186,10 @@ describe('KneadEditor', () => {
 
                 it('repaints when the tempo changes under a parked playhead (tempo 120 ↔ 140)', () => {
                     const stores = installStores();
-                    // The playhead x is playheadPosition * 60 / tempo * pxPerSec, so
-                    // tempo only moves pixels while a playhead is actually drawn.
-                    stores.transport = { ...stores.transport, isPlaying: true, playheadPosition: 4 };
+                    // A parked/seeked playhead still reads its beat from the store;
+                    // changing the base tempo re-integrates the visible window and
+                    // moves that beat's seconds coordinate.
+                    stores.transport = { ...stores.transport, isPlaying: false, playheadPosition: 4 };
                     const ctx = make2dContext();
                     spyOnGetContext(ctx);
                     const fillRectSpy = vi.spyOn(ctx, 'fillRect');
@@ -1527,6 +1528,83 @@ describe('KneadEditor', () => {
                 expect(canvas.width).toBe(2400);
             });
 
+            it('caps the backing store while keeping the full long-clip window scrollable and hit-testable', () => {
+                vi.mocked(useTracks).mockReturnValue({
+                    tracks: [
+                        {
+                            id: 'track-1',
+                            devices: [{ type: 'Knead' }],
+                            clips: [{ id: 'clip-1', startBeat: 0, endBeat: 256 }],
+                        },
+                    ],
+                } as never);
+                stubContainerSize(800, 240);
+                installStores({
+                    blobs: [
+                        makeBlob({
+                            startTime: 127,
+                            endTime: 127.5,
+                            pitchCenterCents: 6900,
+                            originalPitchCenterCents: 6900,
+                        }),
+                    ],
+                });
+                const ctx = useCanvasContext();
+                const roundRectSpy = vi.spyOn(ctx, 'roundRect');
+                const setTransformSpy = vi.spyOn(ctx, 'setTransform');
+                const raf = installRafQueue();
+
+                render(<KneadEditor {...defaultProps} />);
+                const canvas = getCanvas();
+                expect(canvas.style.width).toBe('38400px');
+                expect(canvas.width).toBe(32_767);
+                expect(canvas.width).toBeLessThanOrEqual(32_767);
+                expect(setTransformSpy.mock.calls.at(-1)?.[0]).toBeCloseTo(32_767 / 38_400);
+                expect(setTransformSpy.mock.calls.at(-1)?.[3]).toBe(1);
+                expect(roundRectSpy).toHaveBeenCalledWith(38100, 110, 150, 20, 6);
+
+                fireEvent.pointerMove(canvas, { clientX: 38102, clientY: 120 });
+                expect(canvas.style.cursor).toBe('ew-resize');
+                fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 38102, clientY: 120 });
+                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 38132, clientY: 120 });
+                const next = lastUpdater()(makeClipState([makeBlob({ startTime: 127, endTime: 127.5 })]));
+                expect(next.blobs[0]?.startTime).toBeCloseTo(127.1);
+                fireEvent.pointerUp(canvas, { pointerId: 1, clientX: 38132, clientY: 120 });
+
+                zoomTo(400);
+                expect(canvas.style.width).toBe('153600px');
+                expect(canvas.width).toBe(32_767);
+                roundRectSpy.mockClear();
+                raf.stepFrame();
+                expect(roundRectSpy).toHaveBeenCalledWith(152400, 110, 600, 20, 6);
+                expect(setTransformSpy.mock.calls.at(-1)?.[0]).toBeCloseTo(32_767 / 153_600);
+                fireEvent.pointerMove(canvas, { clientX: 152402, clientY: 120 });
+                expect(canvas.style.cursor).toBe('ew-resize');
+            });
+
+            it('caps the backing width by the canvas area limit', () => {
+                vi.mocked(useTracks).mockReturnValue({
+                    tracks: [
+                        {
+                            id: 'track-1',
+                            devices: [{ type: 'Knead' }],
+                            clips: [{ id: 'clip-1', startBeat: 0, endBeat: 256 }],
+                        },
+                    ],
+                } as never);
+                stubContainerSize(800, 16_400);
+                installStores();
+                useCanvasContext();
+                installRafQueue();
+
+                render(<KneadEditor {...defaultProps} />);
+                const canvas = getCanvas();
+                expect(canvas.style.width).toBe('38400px');
+                expect(canvas.height).toBe(16_400);
+                expect(canvas.width).toBe(Math.floor(268_435_456 / 16_400));
+                expect(canvas.width).toBeLessThanOrEqual(32_767);
+            });
+
             it('maps contour points, blob fills and pitch curves from the trimmed window start at zoom 1', () => {
                 stubContainerSize(800, 240);
                 installStores({
@@ -1555,8 +1633,10 @@ describe('KneadEditor', () => {
                     ],
                     contour: {
                         points: [
+                            { time_ms: 5000, frequency_hz: 440, confidence: 0.9, voiced: true },
                             { time_ms: 9000, frequency_hz: 440, confidence: 0.9, voiced: true },
                             { time_ms: 12000, frequency_hz: 440, confidence: 0.9, voiced: true },
+                            { time_ms: 30000, frequency_hz: 440, confidence: 0.9, voiced: true },
                         ],
                         sample_rate: 48000,
                         hop_size: 256,
@@ -1576,6 +1656,10 @@ describe('KneadEditor', () => {
                 expect(hasLineTo(lineToSpy, 1200, 120)).toBe(true);
                 expect(hasLineTo(lineToSpy, 600, 122.4)).toBe(true);
                 expect(hasLineTo(lineToSpy, 900, 118.8)).toBe(true);
+                // Points outside the 8–24 s source window are skipped rather than
+                // drawn or joined across the visible window.
+                expect(moveToSpy.mock.calls.some(([x]) => Number(x) < 0)).toBe(false);
+                expect(lineToSpy.mock.calls.some(([x]) => Number(x) > 4800)).toBe(false);
             });
 
             it('keeps the same window mapping at 50% zoom (source 9–12 s lands at 150–600 px)', () => {
@@ -1640,6 +1724,115 @@ describe('KneadEditor', () => {
                 expect(moveToSpy).toHaveBeenCalledWith(1198, 116);
             });
 
+            it('clips a left-straddling blob and hides its off-window left handle', () => {
+                stubContainerSize(800, 240);
+                installStores({
+                    blobs: [
+                        makeBlob({
+                            startTime: 7.99,
+                            endTime: 12,
+                            pitchCenterCents: 6900,
+                            originalPitchCenterCents: 6900,
+                        }),
+                    ],
+                });
+                const ctx = useCanvasContext();
+                const roundRectSpy = vi.spyOn(ctx, 'roundRect');
+                const arcSpy = vi.spyOn(ctx, 'arc');
+                const moveToSpy = vi.spyOn(ctx, 'moveTo');
+                const raf = installRafQueue();
+
+                render(<KneadEditor {...defaultProps} />);
+                const canvas = getCanvas();
+                expect(roundRectSpy).toHaveBeenCalledWith(0, 110, 1200, 20, 6);
+
+                fireEvent.pointerMove(canvas, { clientX: 1, clientY: 120 });
+                expect(canvas.style.cursor).toBe('move');
+                updateClipKneadState.mockClear();
+                fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 1, clientY: 120 });
+                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 31, clientY: 120 });
+                expect(updateClipKneadState).not.toHaveBeenCalled();
+                raf.stepFrame();
+
+                expect(
+                    arcSpy.mock.calls.some((call) => Math.abs(Number(call[0]) - 598.5) < 0.001 && call[1] === 110)
+                ).toBe(true);
+                expect(moveToSpy).toHaveBeenCalledWith(1198, 116);
+                expect(moveToSpy.mock.calls.some(([x, y]) => Number(x) < 0 && y === 116)).toBe(false);
+            });
+
+            it('clips a right-straddling blob and hides its off-window right handle', () => {
+                stubContainerSize(800, 240);
+                installStores({
+                    blobs: [
+                        makeBlob({
+                            startTime: 20,
+                            endTime: 24.01,
+                            pitchCenterCents: 6900,
+                            originalPitchCenterCents: 6900,
+                        }),
+                    ],
+                });
+                const ctx = useCanvasContext();
+                const roundRectSpy = vi.spyOn(ctx, 'roundRect');
+                const arcSpy = vi.spyOn(ctx, 'arc');
+                const moveToSpy = vi.spyOn(ctx, 'moveTo');
+                const raf = installRafQueue();
+
+                render(<KneadEditor {...defaultProps} />);
+                const canvas = getCanvas();
+                expect(roundRectSpy).toHaveBeenCalledWith(3600, 110, 1200, 20, 6);
+
+                fireEvent.pointerMove(canvas, { clientX: 4796, clientY: 120 });
+                expect(canvas.style.cursor).toBe('move');
+                updateClipKneadState.mockClear();
+                fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 4796, clientY: 120 });
+                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 4826, clientY: 120 });
+                expect(updateClipKneadState).not.toHaveBeenCalled();
+                fireEvent.pointerUp(canvas, { pointerId: 1, clientX: 4826, clientY: 120 });
+
+                fireEvent.pointerMove(canvas, { clientX: 4000, clientY: 110 });
+                expect(canvas.style.cursor).toBe('ns-resize');
+                raf.stepFrame();
+
+                expect(
+                    arcSpy.mock.calls.some((call) => Math.abs(Number(call[0]) - 4201.5) < 0.001 && call[1] === 110)
+                ).toBe(true);
+                expect(moveToSpy).toHaveBeenCalledWith(3602, 116);
+                expect(moveToSpy.mock.calls.some(([x, y]) => Number(x) > 4800 && y === 116)).toBe(false);
+            });
+
+            it('hides pitch handles when the blob center is outside the visible window', () => {
+                stubContainerSize(800, 240);
+                installStores({
+                    blobs: [
+                        makeBlob({
+                            startTime: 20,
+                            endTime: 30,
+                            pitchCenterCents: 6900,
+                            originalPitchCenterCents: 6900,
+                        }),
+                    ],
+                });
+                const ctx = useCanvasContext();
+                const roundRectSpy = vi.spyOn(ctx, 'roundRect');
+                const arcSpy = vi.spyOn(ctx, 'arc');
+                const moveToSpy = vi.spyOn(ctx, 'moveTo');
+                const raf = installRafQueue();
+
+                render(<KneadEditor {...defaultProps} />);
+                const canvas = getCanvas();
+                expect(roundRectSpy).toHaveBeenCalledWith(3600, 110, 1200, 20, 6);
+
+                fireEvent.pointerMove(canvas, { clientX: 4000, clientY: 110 });
+                expect(canvas.style.cursor).toBe('pointer');
+                raf.stepFrame();
+
+                expect(arcSpy).not.toHaveBeenCalled();
+                expect(moveToSpy).toHaveBeenCalledWith(3602, 116);
+                expect(moveToSpy.mock.calls.some(([x, y]) => Number(x) > 4800 && y === 116)).toBe(false);
+            });
+
             it('ignores the old source-zero coordinate', () => {
                 stubContainerSize(800, 240);
                 installStores({ blobs: [makeBlob({ startTime: 9, endTime: 12 })] });
@@ -1678,6 +1871,27 @@ describe('KneadEditor', () => {
                 const rightDrag = lastUpdater()(original);
                 expect(rightDrag.blobs[0]?.startTime).toBe(9);
                 expect(rightDrag.blobs[0]?.endTime).toBeCloseTo(12.1);
+            });
+
+            it('allows an untrimmed clip right edge to extend past the visible window end', () => {
+                vi.mocked(useTracks).mockReturnValue({ tracks: [untrimmedTrack] } as never);
+                stubContainerSize(800, 240);
+                installStores({ blobs: [makeBlob({ startTime: 7.7, endTime: 7.9 })] });
+                useCanvasContext();
+                installRafQueue();
+
+                render(<KneadEditor {...defaultProps} />);
+                const canvas = getCanvas();
+                const original = makeClipState([makeBlob({ startTime: 7.7, endTime: 7.9 })]);
+
+                // The untrimmed window ends at 8 s; +60 px at 300 px/s moves the
+                // stored end to 8.1 s, the base min-span behaviour.
+                fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 2368, clientY: 120 });
+                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 2428, clientY: 120 });
+
+                const next = lastUpdater()(original);
+                expect(next.blobs[0]?.startTime).toBe(7.7);
+                expect(next.blobs[0]?.endTime).toBeCloseTo(8.1);
             });
 
             it('draws a parked playhead at the clip-relative x of the corresponding source point', () => {
@@ -1915,6 +2129,40 @@ describe('KneadEditor', () => {
                 expect(roundRectSpy).toHaveBeenCalledWith(1200, 110, 300, 20, 6);
                 expect(moveToSpy).toHaveBeenCalledWith(1200, 120);
                 expect(hasLineTo(lineToSpy, 1200, 240)).toBe(true);
+            });
+
+            it('resolves a legacy beat offset at the clip-start tempo from the tempo map', () => {
+                vi.mocked(useTracks).mockReturnValue({
+                    tracks: [
+                        {
+                            id: 'track-1',
+                            devices: [{ type: 'Knead' }],
+                            clips: [{ id: 'clip-1', startBeat: 4, endBeat: 20, audioOffsetBeats: 8 }],
+                        },
+                    ],
+                } as never);
+                stubContainerSize(800, 240);
+                installStores({
+                    blobs: [
+                        makeBlob({
+                            startTime: 9,
+                            endTime: 12,
+                            pitchCenterCents: 6900,
+                            originalPitchCenterCents: 6900,
+                        }),
+                    ],
+                    tempoChanges: [{ id: 'tempo-0', beat: 0, tempo: 60, curve: 'instant' }],
+                });
+                const ctx = useCanvasContext();
+                const roundRectSpy = vi.spyOn(ctx, 'roundRect');
+                installRafQueue();
+
+                render(<KneadEditor {...defaultProps} />);
+
+                // At the clip-start tempo of 60 BPM (not the 120 BPM transport
+                // default) eight legacy beats are 8 s; 16 beats span 16 s.
+                expect(getCanvas().width).toBe(4800);
+                expect(roundRectSpy).toHaveBeenCalledWith(300, 110, 900, 20, 6);
             });
         });
     });

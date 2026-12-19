@@ -41,6 +41,33 @@ type SourceWindow = {
     endSeconds: number;
 };
 
+const MAX_CANVAS_DIMENSION = 32_767;
+const MAX_CANVAS_AREA = 268_435_456;
+
+const getLogicalCanvasWidth = (windowDurationSeconds: number, zoom: number): number =>
+    Math.max(1, Math.floor(windowDurationSeconds * 300 * zoom));
+
+const getBackingCanvasWidth = (logicalWidth: number, height: number): number =>
+    Math.max(1, Math.min(logicalWidth, MAX_CANVAS_DIMENSION, Math.floor(MAX_CANVAS_AREA / Math.max(1, height))));
+
+type KneadHandleVisibility = {
+    left: boolean;
+    right: boolean;
+    pitch: boolean;
+};
+
+const getBlobHandleVisibility = (
+    blob: { startTime: number; endTime: number },
+    window: SourceWindow
+): KneadHandleVisibility => {
+    const centerSeconds = (blob.startTime + blob.endTime) / 2;
+    return {
+        left: blob.startTime >= window.startSeconds,
+        right: blob.endTime <= window.endSeconds,
+        pitch: centerSeconds >= window.startSeconds && centerSeconds <= window.endSeconds,
+    };
+};
+
 const getVisibleBlobSpan = (
     blob: { startTime: number; endTime: number },
     window: SourceWindow,
@@ -284,18 +311,26 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
     const pixelsPerSecond = 300 * zoom;
     const rowHeight = 24;
 
-    const getHotspot = (x: number, y: number, bx: number, by: number, bw: number, bh: number): KneadHotspot => {
+    const getHotspot = (
+        x: number,
+        y: number,
+        bx: number,
+        by: number,
+        bw: number,
+        bh: number,
+        handles: KneadHandleVisibility
+    ): KneadHotspot => {
         const padding = 8;
-        if (x < bx + padding) {
+        if (handles.left && x < bx + padding) {
             return 'LEFT';
         }
-        if (x > bx + bw - padding) {
+        if (handles.right && x > bx + bw - padding) {
             return 'RIGHT';
         }
-        if (y < by - bh / 2 + padding) {
+        if (handles.pitch && y < by - bh / 2 + padding) {
             return 'TOP';
         }
-        if (y > by + bh / 2 - padding) {
+        if (handles.pitch && y > by + bh / 2 - padding) {
             return 'BOTTOM';
         }
         if (y < by) {
@@ -350,6 +385,7 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
             draggedBlobId: string | null;
             hoveredBlobId: string | null;
             width: number;
+            backingWidth: number;
             height: number;
             isPlaying: boolean;
             playheadBeat: number;
@@ -397,7 +433,8 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
                 ? playheadPositionRef.current
                 : currentTransport.playheadPosition;
 
-            const width = canvas.width;
+            const width = getLogicalCanvasWidth(currentWindowDurationSeconds, currentZoom);
+            const backingWidth = canvas.width;
             const height = canvas.height;
             // Read live from the ref rather than from the `isDragging` flag:
             // this is the value the blob draw actually branches on, and it is
@@ -413,6 +450,7 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
                 lastPainted.draggedBlobId === draggedBlobId &&
                 lastPainted.hoveredBlobId === currentHovered &&
                 lastPainted.width === width &&
+                lastPainted.backingWidth === backingWidth &&
                 lastPainted.height === height &&
                 lastPainted.isPlaying === currentTransport.isPlaying &&
                 lastPainted.playheadBeat === playheadBeat &&
@@ -432,6 +470,7 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
                 draggedBlobId,
                 hoveredBlobId: currentHovered,
                 width,
+                backingWidth,
                 height,
                 isPlaying: currentTransport.isPlaying,
                 playheadBeat,
@@ -441,6 +480,10 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
                 windowStartSeconds: currentWindowStartSeconds,
                 windowDurationSeconds: currentWindowDurationSeconds,
             };
+
+            // Draw in the logical CSS-pixel window, scaled into the capped
+            // backing store. Pointer events arrive in these same logical pixels.
+            ctx.setTransform(backingWidth / width, 0, 0, 1, 0, 0);
 
             // Clear background
             ctx.fillStyle = bgCol;
@@ -558,9 +601,10 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
                         ctx.strokeStyle = '#ffffff';
                         ctx.lineWidth = 1;
 
+                        const handles = getBlobHandleVisibility(blob, currentWindow);
+
                         // Top/Bottom pitch drift handles
-                        const centerSeconds = (blob.startTime + blob.endTime) / 2;
-                        if (centerSeconds >= currentWindow.startSeconds && centerSeconds <= currentWindow.endSeconds) {
+                        if (handles.pitch) {
                             const centerX = blobX + blobWidth / 2;
                             ctx.beginPath();
                             ctx.arc(centerX, y - rowHeight / 2 + 2, 3, 0, Math.PI * 2);
@@ -572,13 +616,13 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
 
                         // Left/Right timing handles exist only for edges inside
                         // the visible window, so a hidden edge cannot be grabbed.
-                        if (blob.startTime >= currentWindow.startSeconds) {
+                        if (handles.left) {
                             ctx.beginPath();
                             ctx.moveTo(blobX + 2, y - 4);
                             ctx.lineTo(blobX + 2, y + 4);
                             ctx.stroke();
                         }
-                        if (blob.endTime <= currentWindow.endSeconds) {
+                        if (handles.right) {
                             ctx.beginPath();
                             ctx.moveTo(blobX + blobWidth - 2, y - 4);
                             ctx.lineTo(blobX + blobWidth - 2, y + 4);
@@ -634,17 +678,20 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
                 return;
             }
             // The editable surface spans this clip's visible source window at
-            // the current zoom, so the whole window scrolls into reach instead
-            // of stopping at a viewport-sized floor.
+            // the current zoom in CSS pixels, so the whole window scrolls into
+            // reach instead of stopping at a viewport-sized floor. The backing
+            // store stays below Chromium's canvas dimension and area limits;
+            // the paint transform maps logical pixels into it.
             //
-            // Floor the width before comparing: the zoom multiply makes it
-            // fractional (the slider steps in 0.1), `canvas.width` is an unsigned
-            // long that truncates on assignment, and an un-floored comparison
-            // would therefore never settle — every resize event would re-assign
-            // and reset the bitmap. `clientHeight` is already integral per CSSOM
-            // View, so the height needs no such treatment.
-            const nextWidth = Math.floor(windowDurationSeconds * 300 * zoom);
+            // Floor the logical width once before comparing: the zoom multiply
+            // makes it fractional (the slider steps in 0.1), and an un-floored
+            // comparison would never settle — every resize event would
+            // re-assign and reset the bitmap. `clientHeight` is already
+            // integral per CSSOM View, so the height needs no such treatment.
+            const logicalWidth = getLogicalCanvasWidth(windowDurationSeconds, zoom);
             const nextHeight = parent.clientHeight;
+            const nextWidth = getBackingCanvasWidth(logicalWidth, nextHeight);
+            const nextStyleWidth = `${logicalWidth}px`;
 
             // Assign only on a real change. The HTML spec resets the canvas
             // bitmap whenever width/height are "set, removed, changed, or
@@ -654,6 +701,9 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
             // and the editor would stay blank until some unrelated input
             // happened to change. A `resize` that leaves the window width and
             // the height alone must leave the bitmap alone too.
+            if (canvas.style.width !== nextStyleWidth) {
+                canvas.style.width = nextStyleWidth;
+            }
             if (canvas.width !== nextWidth) {
                 canvas.width = nextWidth;
             }
@@ -691,7 +741,7 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
             const bx = sourceSecondsToX(hit.startTime, windowStartSeconds, pixelsPerSecond);
             const bw = (hit.endTime - hit.startTime) * pixelsPerSecond;
             const by = canvasRef.current!.height / 2 - ((hit.pitchCenterCents - avgCents) / 100) * rowHeight;
-            const hotspot = getHotspot(x, y, bx, by, bw, rowHeight);
+            const hotspot = getHotspot(x, y, bx, by, bw, rowHeight, getBlobHandleVisibility(hit, visibleSourceWindow));
 
             dragStart.current = {
                 x,
@@ -732,7 +782,15 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
                 const bx = sourceSecondsToX(hit.startTime, windowStartSeconds, pixelsPerSecond);
                 const bw = (hit.endTime - hit.startTime) * pixelsPerSecond;
                 const by = canvasRef.current!.height / 2 - ((hit.pitchCenterCents - avgCents) / 100) * rowHeight;
-                const hotspot = getHotspot(x, y, bx, by, bw, rowHeight);
+                const hotspot = getHotspot(
+                    x,
+                    y,
+                    bx,
+                    by,
+                    bw,
+                    rowHeight,
+                    getBlobHandleVisibility(hit, visibleSourceWindow)
+                );
 
                 // Cursor feedback
                 if (hotspot === 'LEFT' || hotspot === 'RIGHT') {
@@ -781,17 +839,8 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
                 blobs: state.blobs.map((b) =>
                     b.id === dragStart.current!.blobId
                         ? {
-                              // Edge drags stay inside the visible source window;
-                              // the stored start/end remain source-time values.
                               ...b,
-                              startTime: Math.max(
-                                  windowStartSeconds,
-                                  Math.min(
-                                      b.endTime - 0.05,
-                                      windowEndSeconds,
-                                      dragStart.current!.startTime + timeOffset
-                                  )
-                              ),
+                              startTime: Math.min(b.endTime - 0.05, dragStart.current!.startTime + timeOffset),
                           }
                         : b
                 ),
@@ -803,17 +852,8 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
                 blobs: state.blobs.map((b) =>
                     b.id === dragStart.current!.blobId
                         ? {
-                              // Edge drags stay inside the visible source window;
-                              // the stored start/end remain source-time values.
                               ...b,
-                              endTime: Math.min(
-                                  windowEndSeconds,
-                                  Math.max(
-                                      b.startTime + 0.05,
-                                      windowStartSeconds,
-                                      dragStart.current!.endTime + timeOffset
-                                  )
-                              ),
+                              endTime: Math.max(b.startTime + 0.05, dragStart.current!.endTime + timeOffset),
                           }
                         : b
                 ),
