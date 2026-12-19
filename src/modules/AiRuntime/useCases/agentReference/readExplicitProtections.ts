@@ -22,6 +22,7 @@ import { protectionMemberRanges, type MemberRange } from './readProtectionMember
 import { protectionSlots, type Range, type Slot } from './readProtectionSlots';
 import { readRequestTargetTrackIds } from './readRequestTargetTrackIds';
 import { readRoleFamilyProtection, type RoleTrackIds } from './readRoleFamilyProtection';
+import { RESERVED_SELECTION, SELECTION_PHRASES, fullyStatesTrackMember } from './readSelectionPhrases';
 import { slotReferences, type NamedRange } from './readSlotReferences';
 import { readTrackPosition } from './readTrackPosition';
 import { unreadHeldClauses } from './readUnreadHeldClauses';
@@ -94,29 +95,6 @@ export type ProtectionReadOptions = {
 const { isControl, readObjectForm, readTokens } = protectionObjectForms;
 const { createAccumulator, exemptControls, protectControls, readControlActions } = protectionAccumulator;
 
-const SELECTION_PHRASES: ReadonlyMap<string, 'any' | 'track'> = new Map([
-    ['it', 'any'],
-    ['its', 'any'],
-    ['this', 'any'],
-    ['this one', 'any'],
-    ['selected', 'any'],
-    ['selected one', 'any'],
-    ['current one', 'any'],
-    ['this track', 'track'],
-    ['this channel', 'track'],
-    ['selected track', 'track'],
-    ['selected channel', 'track'],
-    ['current track', 'track'],
-    ['current channel', 'track'],
-    // The app selects one track, so a plural phrase binds that one track.
-    ['selected tracks', 'track'],
-    ['selected channels', 'track'],
-    ['selected ones', 'any'],
-]);
-const RESERVED_SELECTION = new RegExp(
-    `\\b(?:${[...SELECTION_PHRASES.keys()].toSorted((left, right) => right.length - left.length).join('|')})\\b`,
-    'giu'
-);
 const PROTECTION_VERB_WORD = /^(?:leave|leaving|keep|keeping|preserve|preserving|retain|retaining)$/u;
 
 type MemberReading =
@@ -205,28 +183,6 @@ type SlotMemberState = {
     lastOwner: { controls: string[] } | null;
 };
 
-/** Whether every token belongs to one track owner and its controls, or to a control waiting for its owner. */
-function fullyStatesTrackMember(tokens: readonly Token[]): boolean {
-    const words = tokens
-        .map((token) => token.lower)
-        .filter((word) => word !== 'the' && word !== 'my' && word !== 'your' && word !== 'our');
-    const owner = (parts: readonly string[]) => {
-        const [first, ...rest] = parts;
-        return (
-            SELECTION_PHRASES.has(parts.join(' ')) ||
-            (first !== undefined &&
-                first.includes(PROJECT_REFERENCE_MASK_GLYPH) &&
-                rest.every((word) => TRACK_KIND_NOUNS.has(word)))
-        );
-    };
-    const ofIndex = words.findIndex((word) => word === 'of' || word === 'on');
-    if (ofIndex >= 0) {
-        return ofIndex > 0 && words.slice(0, ofIndex).every(isControl) && owner(words.slice(ofIndex + 1));
-    }
-    const trailingControl = words.findLastIndex((word) => !isControl(word));
-    return words.length > 0 && (words.every(isControl) || owner(words.slice(0, trailingControl + 1)));
-}
-
 /** Track candidates named in full, with mixed object candidates kept outside consumed track-only spans. */
 function readBoundTrackMember(
     member: MemberReading,
@@ -283,11 +239,15 @@ function parseSlotMember(input: {
     if (family !== null) {
         return { member: family, tokens, complete: true };
     }
-    const collective = slot.strict
-        ? readCollectiveProtectionMember(tokens.slice(countLeadingVerbs(tokens)), restTrackIds)
-        : null;
-    if (collective !== null) {
-        return { member: collective, tokens, complete: collective.kind === 'family' || fullyStatesTrackMember(tokens) };
+    if (slot.strict) {
+        const collective = readCollectiveProtectionMember(tokens.slice(countLeadingVerbs(tokens)), restTrackIds);
+        if (collective !== null) {
+            return {
+                member: collective,
+                tokens,
+                complete: collective.kind === 'family' || fullyStatesTrackMember(tokens),
+            };
+        }
     }
     const member = unboundOwner ?? readMember({ tokens, phrase, slot, possessive: raw.some(isPossessiveS), objects });
     return { member, tokens, complete: fullyStatesTrackMember(tokens) };
@@ -357,8 +317,10 @@ function applyOwnerMember(
             trackIds: member.trackIds,
             controls: [...member.controls],
             byName: false,
-            ...(member.restPhrase === undefined ? {} : { restPhrase: member.restPhrase }),
         };
+        if (member.restPhrase !== undefined) {
+            family.restPhrase = member.restPhrase;
+        }
         state.reading.bound.push(family);
         state.lastOwner = adoptControls(family, pending);
     } else {

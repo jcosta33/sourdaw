@@ -22,7 +22,9 @@ export type CollectiveProtectionMember =
     /** A plural pronoun or quantifier, which binds nothing. */
     | { kind: 'unbound'; text: string };
 
-const isRestOfMix = (subject: string): boolean => REST_OF_MIX.test(subject) || REST_OF_MIX_MORE.test(subject);
+function isRestOfMix(subject: string): boolean {
+    return REST_OF_MIX.test(subject) || REST_OF_MIX_MORE.test(subject);
+}
 
 /** The controls a run of words names, or null when a word of it is neither a control nor a connective. */
 function readControlRun(words: readonly string[]): string[] | null {
@@ -73,9 +75,10 @@ export function readCollectiveProtectionMember(
     }
     const text = tokens.map((token) => token.text).join(' ');
     if (isRestOfMix(reading.subject)) {
-        return restTrackIds === null
-            ? null
-            : { kind: 'family', trackIds: [...restTrackIds], controls: reading.controls, restPhrase: text };
+        if (restTrackIds === null) {
+            return null;
+        }
+        return { kind: 'family', trackIds: [...restTrackIds], controls: reading.controls, restPhrase: text };
     }
     return PLURAL_PRONOUN.test(reading.subject) ? { kind: 'unbound', text } : null;
 }

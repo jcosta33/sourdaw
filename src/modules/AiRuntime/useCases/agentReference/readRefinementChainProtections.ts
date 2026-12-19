@@ -1,5 +1,6 @@
 import { type ProjectContext } from '../../models/ProjectContext';
 import { type ProposalGroundingBasis } from '../../models/ProposalGroundingBasis';
+
 import { getApplicationProtectedObjects } from './getApplicationProtectedObjects';
 import { readExplicitProtections } from './readExplicitProtections';
 
@@ -7,7 +8,9 @@ type SourceTexts = ProposalGroundingBasis['sources'];
 type ProtectedObjects = Array<{ id: string; name: string }>;
 
 /** Only the first source is the opening request, which reads the rest of the mix as any request does. */
-const readsRestOfMix = (index: number): boolean => index === 0;
+function readsRestOfMix(index: number): boolean {
+    return index === 0;
+}
 
 /**
  * How a refinement chain's request texts are read for protections. The refinement's own text and every
