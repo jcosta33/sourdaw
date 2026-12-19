@@ -5267,7 +5267,8 @@ describe('reading make-sure subjects, stressed adverbs, wishes and level verbs',
 describe('reading an object list a negation follows as the subject of a clause of its own', () => {
     // a list member, a shared member or a continuation never takes an object list that a negation follows
     it.each<ReadingRow>([
-        // main reads it so: the list before the later subject stops at the unmeasured word, so only the later clause is bound
+        // main reads it so: the list before the later subject stops at the unmeasured word, so only the later clause is
+        // bound and the drums' width is lost with no entry (#8702)
         [
             "don't make the drums harsher, punchier or wider, and the vocal and the bass mustn't get louder",
             [
@@ -5333,7 +5334,8 @@ describe('reading an object list a negation follows as the subject of a clause o
             ],
             [],
         ],
-        // main reads it so: the list before the later subject stops at the unmeasured word, so the bass clause alone is bound
+        // main reads it so: the list before the later subject stops at the unmeasured word, so the bass clause alone is
+        // bound and the drums' and the vocal's width are lost with no entry (#8702)
         [
             "don't make the drums harsher, punchier or wider, nor the vocal and the bass mustn't get louder",
             [measured('loudness-not-raised-v1', "the bass mustn't get louder", onTracks('bass'))],
