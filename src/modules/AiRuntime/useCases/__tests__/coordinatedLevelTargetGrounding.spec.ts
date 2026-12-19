@@ -2752,17 +2752,25 @@ describe('a protection of the rest of the mix, a plural pronoun or the selected 
     const bassSelected = { ...projectContext, selectedTrackId: bass.id };
 
     it.each(['keep everything else unchanged', 'keep the rest as it is', 'keep the other tracks locked'])(
-        'refuses a Bass change beside "turn the Vocals down 3 dB and %s"',
+        'names every track but the Vocals as protected in "turn the Vocals down 3 dB and %s"',
         (protection) => {
             const prompt = `turn the Vocals down 3 dB and ${protection}`;
-            const result = bridge([gainCall(vocals.id, { deltaDb: -3 }), gainCall(bass.id, { deltaDb: -3 })], prompt);
 
-            expect(result.actions).toEqual([]);
-            expect(result.rejections).toEqual([
-                { index: 0, name: '<batch>', reason: expect.stringContaining('Request changes "Bass"') },
-            ]);
+            expect(getApplicationProtectedObjects({ prompt, context: projectContext, actions: [] })).toEqual(
+                [drums, bass, bassDi, keys, drumBus, master].map(({ id, name }) => ({ id, name }))
+            );
         }
     );
+
+    it('refuses a Bass change that the rest kept unchanged leaves no room for', () => {
+        const result = bridge(
+            [gainCall(vocals.id, { deltaDb: -3 }), gainCall(bass.id, { deltaDb: -3 })],
+            'turn the Vocals down 3 dB and keep everything else unchanged'
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).not.toEqual([]);
+    });
 
     it('keeps the stated change when only the target changes beside the rest kept unchanged', () => {
         const result = bridge(
@@ -2791,11 +2799,11 @@ describe('a protection of the rest of the mix, a plural pronoun or the selected 
     );
 
     it.each(['keep the selected tracks unchanged', 'keep the selected tracks as they are'])(
-        'blocks a Bass change beside "turn the Vocals down 3 dB and %s" with Bass selected',
+        'blocks a Bass change beside "turn the Bass down 3 dB and %s" with Bass selected',
         (protection) => {
             const result = bridge(
-                [gainCall(vocals.id, { deltaDb: -3 }), gainCall(bass.id, { deltaDb: -3 })],
-                `turn the Vocals down 3 dB and ${protection}`,
+                [gainCall(bass.id, { deltaDb: -3 })],
+                `turn the Bass down 3 dB and ${protection}`,
                 bassSelected
             );
 

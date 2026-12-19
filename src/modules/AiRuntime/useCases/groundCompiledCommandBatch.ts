@@ -439,7 +439,9 @@ function readPriorProtectionFacts(input: GroundCompiledCommandBatchInput): Propo
         protectedUnchanged: basis.protectedUnchanged,
         protectedControls:
             basis.protectedControls ??
-            basis.sources.flatMap((source) => readControlFacts(readExplicitProtections(source.text, input.context))),
+            basis.sources.flatMap((source, index) =>
+                readControlFacts(readExplicitProtections(source.text, input.context, { readsRestOfMix: index === 0 }))
+            ),
     });
 }
 
@@ -452,7 +454,9 @@ function composeProtectionFacts(
     if (input.requestProtections !== undefined) {
         return unionProposalProtectionFacts(input.requestProtections.facts);
     }
-    const readProtections = readExplicitProtections(input.prompt, input.context);
+    // A refinement's own text keeps the rest of the mix inert, as its grammar consumes it.
+    const readsRestOfMix = input.refinementBasis === undefined && input.refinementProtections === undefined;
+    const readProtections = readExplicitProtections(input.prompt, input.context, { readsRestOfMix });
     // The tracks and operations the request protects are recorded as they resolve now, so a later
     // refinement never reads this request's selection phrases against a selection that has since moved.
     // The application's protected objects already carry the selection and VCA tracks the reading keeps;
@@ -462,6 +466,7 @@ function composeProtectionFacts(
             actions: guarded.actions,
             context: input.context,
             prompt: input.prompt,
+            readsRestOfMix,
         }),
         input.context.tracks
             .filter((track) => readProtections.namedTrackIds.includes(track.id))

@@ -394,7 +394,9 @@ function readRefinementRemovals(input: {
 }): RefinementRemovals {
     const commands = refinementCardCommands.view(input.basis, input.context);
     const candidates = refinementRequestReading.candidates(input.context);
-    const protectedControls = readExplicitProtections(input.text, input.context).protectedControls;
+    const protectedControls = readExplicitProtections(input.text, input.context, {
+        readsRestOfMix: false,
+    }).protectedControls;
     const removed = new Set<number>();
     const removedTargets: ProtectedObject[] = [];
     const protectedTargets: ProtectedObject[] = [];

@@ -20,7 +20,7 @@ function readRefinementClarification(
     }
     // A held-state clause the explicit reader cannot read is asked here, as the ordinary route refuses it:
     // an addition clause would otherwise read it as an instruction and a call would answer it.
-    const unreadHeld = readExplicitProtections(prompt, context).unreadHeldClauses;
+    const unreadHeld = readExplicitProtections(prompt, context, { readsRestOfMix: false }).unreadHeldClauses;
     if (unreadHeld.length === 0) {
         return null;
     }

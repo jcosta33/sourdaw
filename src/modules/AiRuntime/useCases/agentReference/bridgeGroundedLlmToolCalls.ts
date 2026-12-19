@@ -207,6 +207,7 @@ import { proposalCommandShape } from './proposalCommandShape';
 import { proposalProtection } from './proposalProtection';
 import { LEVEL_CONTROL_WORDS, protectionObjectForms } from './protectionObjectForms';
 import { inertProtectionClauses, readExplicitProtections } from './readExplicitProtections';
+import { refinementChainProtections } from './readRefinementChainProtections';
 import { readStoredCardRemoval } from './readStoredCardRemoval';
 import { readUngroundedReason } from './readUngroundedReason';
 import { unreadableProtection } from './readUnreadableProtection';
@@ -6394,14 +6395,12 @@ function getRefinementProtectedObjects(input: {
     // that predates the record reads its sources against the live project, as it always did.
     const sourceProtections =
         basis.protectedControls === undefined
-            ? basis.sources.map((source) =>
-                  getApplicationProtectedObjects({ actions: [], context, prompt: source.text })
-              )
+            ? refinementChainProtections.readSourceObjects(basis.sources, context)
             : [];
     return unionProtectedObjects(
         basis.protectedUnchanged,
         ...sourceProtections,
-        getApplicationProtectedObjects({ actions: [], context, prompt }),
+        refinementChainProtections.readPromptObjects(context, prompt),
         input.removed
     );
 }
@@ -6460,7 +6459,7 @@ function getRefinementReadProtections(
     context: ProjectContext,
     prompt: string
 ): { controls: ReturnType<typeof readRecordedControls>; namedTracks: Array<{ id: string; name: string }> } {
-    const current = readExplicitProtections(prompt, context);
+    const current = refinementChainProtections.readPromptProtections(prompt, context);
     const earlier = readRecordedControls(basis, context);
     return {
         controls: [...earlier, ...current.protectedControls],
@@ -6483,7 +6482,7 @@ function readRecordedControls(
                 control.exceptActionTypes = exceptOperations;
             }
             return control;
-        }) ?? basis.sources.flatMap((source) => readExplicitProtections(source.text, context).protectedControls)
+        }) ?? refinementChainProtections.readSourceControls(basis.sources, context)
     );
 }
 

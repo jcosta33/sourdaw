@@ -277,7 +277,6 @@ describe('readExplicitProtections', () => {
             // a control of a description, not of a name
             'keep the level of the mix the same',
             "don't change the volume of the song",
-            'keep the gain of each track the same',
             'keep the level of detail as is',
             "keep the song's level as is",
             "keep everyone's levels the same",
@@ -357,6 +356,7 @@ describe('readExplicitProtections', () => {
             'Keep Everything Else The Same',
             'keep the fader of everything else as is',
             'keep everything else unchanged',
+            'keep the gain of each track the same',
             'leave the rest of the song alone',
             "don't touch the others",
         ])('finds nothing unresolved in "%s" beside a target, and the rest itself with none', (prompt) => {
@@ -1810,14 +1810,23 @@ describe('readExplicitProtections', () => {
             'keep the final cut as it was',
             'keep the new render safe',
             'keep the Vocals record safe',
-            'keep these locked',
-            'keep those frozen',
             'keep that as it was',
-            'keep all of these locked',
         ])('refuses the held word of "%s" through unreadHeldClauses', (prompt) => {
             const read = readExplicitProtections(prompt, context);
 
             expect(read.unreadHeldClauses).toEqual([prompt]);
+        });
+
+        // A plural pronoun is read as a member that binds nothing, so it refuses as unresolved (#8573).
+        it.each([
+            ['keep these locked', 'these'],
+            ['keep those frozen', 'those'],
+            ['keep all of these locked', 'all of these'],
+        ])('refuses the held word of "%s" through unresolved', (prompt, member) => {
+            const read = readExplicitProtections(prompt, context);
+
+            expect(read.unresolved).toEqual([member]);
+            expect(read.unreadHeldClauses).toEqual([]);
         });
 
         it.each(['keep vocals and the set of drums frozen', 'keep the drums and the track set locked'])(
@@ -2395,15 +2404,8 @@ describe('readExplicitProtections', () => {
             // A member that reads nothing but holds a content word (a quantifier, pronoun, category or description,
             // not only a name) beside a member that reads leaves the held closer unread, as it does in last position.
             it.each([
-                ['keep all tracks and Bass locked', ['keep all tracks and Bass locked']],
-                ['keep everything else and Bass locked', ['keep everything else and Bass locked']],
-                ['keep the rest and Bass locked', ['keep the rest and Bass locked']],
-                ['keep these and Bass locked', ['keep these and Bass locked']],
                 ['keep the audio tracks and Bass locked', ['keep the audio tracks and Bass locked']],
                 ['keep the mix and Bass locked', ['keep the mix and Bass locked']],
-                ['keep all tracks and Bass frozen', ['keep all tracks and Bass frozen']],
-                ['lower Keys, the rest and Bass stay locked', ['lower Keys, the rest and Bass stay locked']],
-                ['Keys, everything else and Bass stay locked', ['Keys, everything else and Bass stay locked']],
             ])('refuses "%s" because a member holding a content word reads nothing', (prompt, clauses) => {
                 const read = readExplicitProtections(prompt, context);
 
@@ -2411,7 +2413,35 @@ describe('readExplicitProtections', () => {
                 expect(read.unresolved).toEqual([]);
             });
 
-            // A non-held closer ("alone", "unchanged") is consumed as before, whatever the members read.
+            // The rest of the mix and a plural pronoun read now (#8573): a held closer is read, and with no target
+            // to leave out, or no one object to bind, the member itself refuses as unresolved.
+            it.each([
+                ['keep everything else and Bass locked', ['everything else']],
+                ['keep the rest and Bass locked', ['the rest']],
+                ['keep all tracks and Bass locked', ['all tracks']],
+                ['keep all tracks and Bass frozen', ['all tracks']],
+                ['keep these and Bass locked', ['these']],
+            ])('refuses "%s" through its unresolved member', (prompt, unresolved) => {
+                const read = readExplicitProtections(prompt, context);
+
+                expect(read.unresolved).toEqual(unresolved);
+                expect(read.unreadHeldClauses).toEqual([]);
+            });
+
+            // A stay clause's lead names no request target, so its rest of the mix is unresolved while Bass is kept.
+            it.each([
+                ['lower Keys, the rest and Bass stay locked', ['the rest']],
+                ['Keys, everything else and Bass stay locked', ['everything else']],
+            ])('reads "%s" as Bass kept and the rest unresolved', (prompt, unresolved) => {
+                const read = readExplicitProtections(prompt, context);
+
+                expect(read.unresolved).toEqual(unresolved);
+                expect(read.unreadHeldClauses).toEqual([]);
+                expect(read.protectedTrackIds).toContain(bass.id);
+            });
+
+            // A non-held closer ("alone", "unchanged") is consumed as before, whatever the members read; "all tracks"
+            // is the rest of the mix (#8573), unresolved with no target.
             it.each([
                 ['keep all tracks and Bass alone', [bass.id]],
                 ['keep all tracks and Bass unchanged', [bass.id]],
@@ -2420,7 +2450,7 @@ describe('readExplicitProtections', () => {
 
                 expect(read.protectedTrackIds).toEqual(protectedIds);
                 expect(read.unreadHeldClauses).toEqual([]);
-                expect(read.unresolved).toEqual([]);
+                expect(read.unresolved).toEqual(['all tracks']);
             });
 
             // "the Vocals warm" names a track and reads nothing, so it refused before the content-word rule too.

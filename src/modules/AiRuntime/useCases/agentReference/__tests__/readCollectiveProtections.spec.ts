@@ -89,6 +89,35 @@ describe('a protection of the rest of the mix', () => {
         expect(readCore(`${CUT}${protection}`)).toEqual({ ...NOTHING, protectedTrackIds: REST_IDS });
     });
 
+    it.each([
+        'all tracks',
+        'all the tracks',
+        'every track',
+        'each track',
+        'all channels',
+        'all the channels',
+        'every channel',
+        'every other channel',
+        'the other channels',
+        'all the others',
+        'all the rest',
+        'everyone else',
+        'the other ones',
+        'the remaining ones',
+    ])('"keep %s unchanged" protects every track but the request\'s target', (member) => {
+        expect(readCore(`${CUT}keep ${member} unchanged`)).toEqual({ ...NOTHING, protectedTrackIds: REST_IDS });
+    });
+
+    it.each(['all tracks', 'every channel', 'all the rest', 'everyone else', 'the other ones'])(
+        'reports "keep %s unchanged" unresolved when the request names no target',
+        (member) => {
+            expect(readCore(`make it louder and keep ${member} unchanged`)).toEqual({
+                ...NOTHING,
+                unresolved: [member],
+            });
+        }
+    );
+
     it('protects the same tracks when the protection comes first', () => {
         expect(readCore('keep everything else unchanged and turn the Vocals down 3 dB')).toEqual({
             ...NOTHING,
@@ -122,6 +151,26 @@ describe('a protection of the rest of the mix', () => {
     });
 });
 
+describe('a refinement reading with readsRestOfMix false', () => {
+    it.each(['everything else', 'the rest', 'all tracks', 'every other channel'])(
+        'leaves "keep %s unchanged" inert',
+        (member) => {
+            const reading = readExplicitProtections(`${CUT}keep ${member} unchanged`, context, {
+                readsRestOfMix: false,
+            });
+
+            expect(reading.unresolved).toEqual([]);
+            expect(reading.protectedTrackIds).toEqual([]);
+        }
+    );
+
+    it('still reports a plural pronoun unresolved', () => {
+        expect(
+            readExplicitProtections(`${CUT}keep them unchanged`, context, { readsRestOfMix: false }).unresolved
+        ).toEqual(['them']);
+    });
+});
+
 describe('a protection of a plural pronoun or quantifier', () => {
     it.each([
         'them',
@@ -142,6 +191,14 @@ describe('a protection of a plural pronoun or quantifier', () => {
         'those channels',
         'these ones',
         'those ones',
+        'both of them',
+        'both of these',
+        'both of those',
+        'the two of them',
+        'these two',
+        'those two',
+        'these three',
+        'those three',
     ])('reports "keep %s unchanged" unresolved and binds nothing', (member) => {
         expect(readCore(`${CUT}keep ${member} unchanged`)).toEqual({ ...NOTHING, unresolved: [member] });
         expect(readCore(`${CUT}keep ${member} unchanged`, bassSelected)).toEqual({

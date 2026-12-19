@@ -1,3 +1,4 @@
+import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import { CONNECTIVE_WORDS, REST_OF_MIX, protectionObjectForms, type Token } from './protectionObjectForms';
 
 /**
@@ -7,7 +8,11 @@ import { CONNECTIVE_WORDS, REST_OF_MIX, protectionObjectForms, type Token } from
  * are read by the selection phrases.
  */
 const PLURAL_PRONOUN =
-    /^(?:them|they|these|those|both|all|(?:all|each|every\s+one)\s+of\s+(?:them|these|those)|them\s+all|(?:these|those)\s+(?:tracks|channels|ones))$/u;
+    /^(?:them|they|these|those|both|all|(?:all|each|every\s+one|both)\s+of\s+(?:them|these|those)|them\s+all|(?:these|those)\s+(?:tracks|channels|ones|two|three)|the\s+(?:two|three)\s+of\s+them)$/u;
+
+/** The forms of the rest of the mix beside `REST_OF_MIX`, which other readers share and this one leaves alone. */
+const REST_OF_MIX_MORE =
+    /^(?:(?:all|every|each)\s+(?:the\s+)?(?:tracks?|channels?)|(?:every\s+other|the\s+other)\s+channels?|all\s+the\s+(?:others|rest)|everyone\s+else|the\s+(?:other|remaining)\s+ones)$/u;
 
 const OWNER_PREPOSITIONS: ReadonlySet<string> = new Set(['of', 'on']);
 
@@ -16,6 +21,8 @@ export type CollectiveProtectionMember =
     | { kind: 'family'; trackIds: string[]; controls: string[]; restPhrase: string }
     /** A plural pronoun or quantifier, which binds nothing. */
     | { kind: 'unbound'; text: string };
+
+const isRestOfMix = (subject: string): boolean => REST_OF_MIX.test(subject) || REST_OF_MIX_MORE.test(subject);
 
 /** The controls a run of words names, or null when a word of it is neither a control nor a connective. */
 function readControlRun(words: readonly string[]): string[] | null {
@@ -26,7 +33,7 @@ function readControlRun(words: readonly string[]): string[] | null {
 /** The subject of a member and the controls named before it by `of` or `on` ("the faders of the rest"). */
 function splitControlsAndSubject(words: readonly string[]): { controls: string[]; subject: string } | null {
     const whole = words.join(' ');
-    if (REST_OF_MIX.test(whole) || PLURAL_PRONOUN.test(whole)) {
+    if (isRestOfMix(whole) || PLURAL_PRONOUN.test(whole)) {
         return { controls: [], subject: whole };
     }
     const [first, ...others] = words;
@@ -46,14 +53,18 @@ function splitControlsAndSubject(words: readonly string[]): { controls: string[]
 /**
  * What a member that is the rest of the mix or a plural pronoun or quantifier, optionally with the
  * controls it names, keeps. Only a closed protection reads it (the caller passes strict slots), and a
- * quoted or named word is never one. Each pronoun is a closed list entry, so "keep them punchy" or
- * "keep everything balanced" state a quality and read nothing.
+ * quoted or named word is never one. Each form is a closed list entry, so "keep them punchy" or
+ * "keep everything balanced" state a quality and read nothing. `restTrackIds` is null where the rest of
+ * the mix is inert, which leaves it to the caller's own reading.
  */
 export function readCollectiveProtectionMember(
     tokens: readonly Token[],
-    allTrackIds: readonly string[]
+    restTrackIds: readonly string[] | null
 ): CollectiveProtectionMember | null {
-    if (tokens.length === 0 || tokens.some((token) => token.quoted || token.text.includes('□'))) {
+    if (
+        tokens.length === 0 ||
+        tokens.some((token) => token.quoted || token.text.includes(PROJECT_REFERENCE_MASK_GLYPH))
+    ) {
         return null;
     }
     const reading = splitControlsAndSubject(tokens.map((token) => token.lower));
@@ -61,8 +72,10 @@ export function readCollectiveProtectionMember(
         return null;
     }
     const text = tokens.map((token) => token.text).join(' ');
-    if (REST_OF_MIX.test(reading.subject)) {
-        return { kind: 'family', trackIds: [...allTrackIds], controls: reading.controls, restPhrase: text };
+    if (isRestOfMix(reading.subject)) {
+        return restTrackIds === null
+            ? null
+            : { kind: 'family', trackIds: [...restTrackIds], controls: reading.controls, restPhrase: text };
     }
     return PLURAL_PRONOUN.test(reading.subject) ? { kind: 'unbound', text } : null;
 }
