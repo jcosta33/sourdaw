@@ -969,6 +969,24 @@ anything a running process holds, report what was freed), which AGENTS.md delibe
 Unavailable or invalid disk sampling fails closed with `monitor`. Cleanup uncertainty never turns a
 stopped run into success.
 
+A first-write memory stop from the literal malformed command `pnpm test:run -- --test
+<integration-target> <exact-case>` can use the specialized Cargo proof when its receipt contains the
+original invocation binding and witnessed process exit and storage removal. Run the protected
+primary launcher from the clean author lane root using the SHA-256 of the unchanged receipt.
+
+```sh
+node /absolute/protected-primary/scripts/resourceGuard.ts --recover --recover-cargo-test <receipt-sha256>
+```
+
+The guard requires the exact recorded lane, branch and head, a committed conventional workspace
+integration target, and supported Cargo configuration. It compiles into guard-owned temporary storage
+and directly runs the exact case. A failed, ignored, missing or ambiguous case, uncertain cleanup, or
+changed receipt retains the stop. An attempt with unproved cleanup leaves a receipt-bound hold,
+including a release orphan, and blocks another specialized proof before spawn. Only matching
+Guard-witnessed disposal releases the hold. Legacy receipts without the original binding stay held.
+This route does not infer their cleanup. Do not add a command after `--` or combine this option with a cwd
+or lint-target override.
+
 A stopped `pnpm dev` command cannot prove recovery by exiting zero on its own. Supply an explicit
 finite proof after `--`, for example `pnpm guard --recover --profile broad -- pnpm test:e2e
 tests/e2e/launchFlows.spec.ts`. The guard runs that proof instead of replaying the server, from the
