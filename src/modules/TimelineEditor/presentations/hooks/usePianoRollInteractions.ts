@@ -411,7 +411,7 @@ export function usePianoRollInteractions(args: InteractionArgs): InteractionHand
             auditionRef.current();
             auditionRef.current = null;
         }
-        dragRef.current = { ...INITIAL_DRAG_STATE };
+        dragRef.current = INITIAL_DRAG_STATE;
         draw();
     };
 
