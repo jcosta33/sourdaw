@@ -67,6 +67,17 @@ function cloneEntry(entry: HandlerSessionActionEntry): HandlerSessionActionEntry
     return structuredClone(entry);
 }
 
+function entryWith(
+    entry: HandlerSessionActionEntry,
+    changes: Partial<Pick<HandlerSessionActionEntry, 'action' | 'inverseAction' | 'redoAction'>>
+): HandlerSessionActionEntry {
+    return { ...entry, ...changes };
+}
+
+function withoutRedoAction(entry: HandlerSessionActionEntry): HandlerSessionActionEntry {
+    return { action: entry.action, inverseAction: entry.inverseAction };
+}
+
 function resetMidiClipTopology(): void {
     setTrackStoreState({
         ...defaultTrackState,
@@ -184,15 +195,15 @@ function simpleRefusals(
     candidate: SimpleCase,
     entry: HandlerSessionActionEntry
 ): Record<string, HandlerSessionActionEntry> {
-    const wrongForward = cloneEntry(entry);
+    let wrongForwardAction: AppAction;
     if (candidate.type === 'invertNotes') {
-        wrongForward.action = { type: 'retrogradeNotes', payload: { clipId: CLIP_ID } };
+        wrongForwardAction = { type: 'retrogradeNotes', payload: { clipId: CLIP_ID } };
     } else {
-        wrongForward.action = { type: 'invertNotes', payload: { clipId: CLIP_ID } };
+        wrongForwardAction = { type: 'invertNotes', payload: { clipId: CLIP_ID } };
     }
+    const wrongForward = entryWith(entry, { action: wrongForwardAction });
 
-    const wrongForwardClip = cloneEntry(entry);
-    wrongForwardClip.action = candidate.actionForClip('other-clip');
+    const wrongForwardClip = entryWith(entry, { action: candidate.actionForClip('other-clip') });
 
     const wrongRestoreClip = cloneEntry(entry);
     const wrongRestoreClipPair = restorePair(wrongRestoreClip);
@@ -253,11 +264,11 @@ function simpleRefusals(
     }
     malformedSnapshotPair.inverse.notes = [firstNote, structuredClone(firstNote)];
 
-    const wrongInverseType = cloneEntry(entry);
-    wrongInverseType.inverseAction = { type: 'invertNotes', payload: { clipId: CLIP_ID } };
+    const wrongInverseType = entryWith(entry, {
+        inverseAction: { type: 'invertNotes', payload: { clipId: CLIP_ID } },
+    });
 
-    const withoutRedo = cloneEntry(entry);
-    delete withoutRedo.redoAction;
+    const withoutRedo = withoutRedoAction(entry);
 
     return {
         'a forward action of another type': wrongForward,
@@ -336,8 +347,9 @@ describe('removeShortMidiOverlaps saved session entries', () => {
         const validate = (candidate: HandlerSessionActionEntry): boolean =>
             validateWith(handleRemoveShortMidiOverlaps, candidate);
 
-        const wrongForward = cloneEntry(entry);
-        wrongForward.action = { type: 'invertNotes', payload: { clipId: CLIP_ID } };
+        const wrongForward = entryWith(entry, {
+            action: { type: 'invertNotes', payload: { clipId: CLIP_ID } },
+        });
 
         const wrongRestoreClip = cloneEntry(entry);
         const wrongRestoreClipPair = restorePair(wrongRestoreClip);
@@ -407,21 +419,19 @@ describe('removeShortMidiOverlaps saved session entries', () => {
         wrongResultPair.inverse.expectedNotes = tamperedResult;
         wrongResultPair.redo.notes = structuredClone(tamperedResult);
 
-        const wrongOverlapPolicy = cloneEntry(entry);
-        if (wrongOverlapPolicy.action.type === 'removeShortMidiOverlaps') {
-            wrongOverlapPolicy.action = overlapAction({ maximumOverlapMs: 10 });
-        }
+        const wrongOverlapPolicy = entryWith(entry, {
+            action: overlapAction({ maximumOverlapMs: 10 }),
+        });
 
-        const staleForwardNotes = cloneEntry(entry);
-        if (staleForwardNotes.action.type === 'removeShortMidiOverlaps') {
-            const firstSource = OVERLAP_NOTES[0];
-            if (!firstSource) {
-                throw new Error('Expected an overlap source note');
-            }
-            staleForwardNotes.action = overlapAction({
-                expectedNotes: [{ ...firstSource, duration: 1.05 }, ...structuredClone(OVERLAP_NOTES.slice(1))],
-            });
+        const firstStaleSource = OVERLAP_NOTES[0];
+        if (!firstStaleSource) {
+            throw new Error('Expected an overlap source note');
         }
+        const staleForwardNotes = entryWith(entry, {
+            action: overlapAction({
+                expectedNotes: [{ ...firstStaleSource, duration: 1.05 }, ...structuredClone(OVERLAP_NOTES.slice(1))],
+            }),
+        });
 
         const malformedSnapshot = cloneEntry(entry);
         const malformedSnapshotPair = restorePair(malformedSnapshot);
@@ -431,16 +441,15 @@ describe('removeShortMidiOverlaps saved session entries', () => {
         }
         malformedSnapshotPair.inverse.expectedNotes = [firstSourceNote, structuredClone(firstSourceNote)];
 
-        const malformedForward = cloneEntry(entry);
-        if (malformedForward.action.type === 'removeShortMidiOverlaps') {
-            const firstSource = OVERLAP_NOTES[0];
-            if (!firstSource) {
-                throw new Error('Expected an overlap source note');
-            }
-            malformedForward.action = overlapAction({
-                expectedNotes: [firstSource, structuredClone(firstSource)],
-            });
+        const firstMalformedSource = OVERLAP_NOTES[0];
+        if (!firstMalformedSource) {
+            throw new Error('Expected an overlap source note');
         }
+        const malformedForward = entryWith(entry, {
+            action: overlapAction({
+                expectedNotes: [firstMalformedSource, structuredClone(firstMalformedSource)],
+            }),
+        });
 
         const refused: Record<string, HandlerSessionActionEntry> = {
             'a forward action of another type': wrongForward,
@@ -518,13 +527,13 @@ describe('copyMidiArticulations saved session entries', () => {
         const validate = (candidate: HandlerSessionActionEntry): boolean =>
             validateWith(handleCopyMidiArticulations, candidate);
 
-        const wrongForward = cloneEntry(entry);
-        wrongForward.action = { type: 'invertNotes', payload: { clipId: TARGET_CLIP_ID } };
+        const wrongForward = entryWith(entry, {
+            action: { type: 'invertNotes', payload: { clipId: TARGET_CLIP_ID } },
+        });
 
-        const wrongForwardTarget = cloneEntry(entry);
-        if (wrongForwardTarget.action.type === 'copyMidiArticulations') {
-            wrongForwardTarget.action = copyArticulationsAction({ targetClipId: 'other-target' });
-        }
+        const wrongForwardTarget = entryWith(entry, {
+            action: copyArticulationsAction({ targetClipId: 'other-target' }),
+        });
 
         const wrongRestoreClip = cloneEntry(entry);
         const wrongRestoreClipPair = restorePair(wrongRestoreClip);
@@ -621,21 +630,17 @@ describe('copyMidiArticulations saved session entries', () => {
         wrongResultPair.inverse.expectedNotes = tamperedResult;
         wrongResultPair.redo.notes = structuredClone(tamperedResult);
 
-        const staleForwardTarget = cloneEntry(entry);
-        if (staleForwardTarget.action.type === 'copyMidiArticulations') {
-            const firstTarget = TARGET_ARTICULATION_NOTES[0];
-            if (!firstTarget) {
-                throw new Error('Expected a target note');
-            }
-            staleForwardTarget.action = copyArticulationsAction({
+        const firstTarget = TARGET_ARTICULATION_NOTES[0];
+        if (!firstTarget) {
+            throw new Error('Expected a target note');
+        }
+        const staleForwardTarget = entryWith(entry, {
+            action: copyArticulationsAction({
                 expectedTargetNotes: [{ ...firstTarget, articulation: 'tenuto' }],
-            });
-        }
+            }),
+        });
 
-        const badNotePairs = cloneEntry(entry);
-        if (badNotePairs.action.type === 'copyMidiArticulations') {
-            badNotePairs.action = copyArticulationsAction({ notePairs: [] });
-        }
+        const badNotePairs = entryWith(entry, { action: copyArticulationsAction({ notePairs: [] }) });
 
         const malformedRestoreSnapshot = cloneEntry(entry);
         const malformedRestoreSnapshotPair = restorePair(malformedRestoreSnapshot);
@@ -645,16 +650,15 @@ describe('copyMidiArticulations saved session entries', () => {
         }
         malformedRestoreSnapshotPair.inverse.notes = [firstRestored, structuredClone(firstRestored)];
 
-        const malformedForwardSnapshot = cloneEntry(entry);
-        if (malformedForwardSnapshot.action.type === 'copyMidiArticulations') {
-            const firstSource = SOURCE_ARTICULATION_NOTES[0];
-            if (!firstSource) {
-                throw new Error('Expected a source note');
-            }
-            malformedForwardSnapshot.action = copyArticulationsAction({
-                expectedSourceNotes: [{ ...firstSource, id: '' }],
-            });
+        const firstSource = SOURCE_ARTICULATION_NOTES[0];
+        if (!firstSource) {
+            throw new Error('Expected a source note');
         }
+        const malformedForwardSnapshot = entryWith(entry, {
+            action: copyArticulationsAction({
+                expectedSourceNotes: [{ ...firstSource, id: '' }],
+            }),
+        });
 
         const refused: Record<string, HandlerSessionActionEntry> = {
             'a forward action of another type': wrongForward,

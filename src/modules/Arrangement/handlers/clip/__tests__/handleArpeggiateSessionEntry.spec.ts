@@ -86,6 +86,17 @@ function cloneEntry(entry: HandlerSessionActionEntry): HandlerSessionActionEntry
     return structuredClone(entry);
 }
 
+function entryWith(
+    entry: HandlerSessionActionEntry,
+    changes: Partial<Pick<HandlerSessionActionEntry, 'action' | 'inverseAction' | 'redoAction'>>
+): HandlerSessionActionEntry {
+    return { ...entry, ...changes };
+}
+
+function withoutRedoAction(entry: HandlerSessionActionEntry): HandlerSessionActionEntry {
+    return { action: entry.action, inverseAction: entry.inverseAction };
+}
+
 describe('arpeggiate saved session entries', () => {
     it('accepts the guarded expected-to-expected-plus-added pair its handler described', () => {
         const entry = describedEntry();
@@ -105,23 +116,21 @@ describe('arpeggiate saved session entries', () => {
             throw new Error('Expected arpeggio fixture notes');
         }
 
-        const wrongForward = cloneEntry(entry);
-        wrongForward.action = { type: 'invertNotes', payload: { clipId: CLIP_ID } };
+        const wrongForward = entryWith(entry, {
+            action: { type: 'invertNotes', payload: { clipId: CLIP_ID } },
+        });
 
-        const unguarded = cloneEntry(entry);
-        unguarded.action = { type: 'arpeggiate', payload: { clipId: CLIP_ID, pattern: 'up' } };
+        const unguarded = entryWith(entry, {
+            action: { type: 'arpeggiate', payload: { clipId: CLIP_ID, pattern: 'up' } },
+        });
 
-        const partialWithoutAdded = cloneEntry(entry);
-        partialWithoutAdded.action = actionWithout('addedNotes');
+        const partialWithoutAdded = entryWith(entry, { action: actionWithout('addedNotes') });
 
-        const partialWithoutExpected = cloneEntry(entry);
-        partialWithoutExpected.action = actionWithout('expectedNotes');
+        const partialWithoutExpected = entryWith(entry, { action: actionWithout('expectedNotes') });
 
-        const partialWithoutTrackName = cloneEntry(entry);
-        partialWithoutTrackName.action = actionWithout('trackName');
+        const partialWithoutTrackName = entryWith(entry, { action: actionWithout('trackName') });
 
-        const wrongForwardClip = cloneEntry(entry);
-        wrongForwardClip.action = arpeggiateAction({ clipId: 'other-clip' });
+        const wrongForwardClip = entryWith(entry, { action: arpeggiateAction({ clipId: 'other-clip' }) });
 
         const wrongRestoreClip = cloneEntry(entry);
         const wrongRestoreClipPair = restorePair(wrongRestoreClip);
@@ -205,26 +214,29 @@ describe('arpeggiate saved session entries', () => {
         const malformedRestoreSnapshotPair = restorePair(malformedRestoreSnapshot);
         malformedRestoreSnapshotPair.inverse.expectedNotes = [firstSource, structuredClone(firstSource)];
 
-        const malformedForwardExpected = cloneEntry(entry);
-        malformedForwardExpected.action = arpeggiateAction({
-            expectedNotes: [firstSource, structuredClone(firstSource)],
+        const malformedForwardExpected = entryWith(entry, {
+            action: arpeggiateAction({
+                expectedNotes: [firstSource, structuredClone(firstSource)],
+            }),
         });
 
-        const malformedForwardAdded = cloneEntry(entry);
-        malformedForwardAdded.action = arpeggiateAction({
-            addedNotes: [{ ...firstAdded, id: '' }],
+        const malformedForwardAdded = entryWith(entry, {
+            action: arpeggiateAction({
+                addedNotes: [{ ...firstAdded, id: '' }],
+            }),
         });
 
-        const staleForwardAdded = cloneEntry(entry);
-        staleForwardAdded.action = arpeggiateAction({
-            addedNotes: [...structuredClone(ADDED_NOTES), { ...firstAdded, id: 'arp-extra', startBeat: 1.25 }],
+        const staleForwardAdded = entryWith(entry, {
+            action: arpeggiateAction({
+                addedNotes: [...structuredClone(ADDED_NOTES), { ...firstAdded, id: 'arp-extra', startBeat: 1.25 }],
+            }),
         });
 
-        const wrongInverseType = cloneEntry(entry);
-        wrongInverseType.inverseAction = { type: 'invertNotes', payload: { clipId: CLIP_ID } };
+        const wrongInverseType = entryWith(entry, {
+            inverseAction: { type: 'invertNotes', payload: { clipId: CLIP_ID } },
+        });
 
-        const withoutRedo = cloneEntry(entry);
-        delete withoutRedo.redoAction;
+        const withoutRedo = withoutRedoAction(entry);
 
         const refused: Record<string, HandlerSessionActionEntry> = {
             'a forward action of another type': wrongForward,
