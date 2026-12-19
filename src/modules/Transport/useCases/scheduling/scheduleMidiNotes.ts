@@ -45,6 +45,7 @@ import {
 import { isBeatInClipLoopWindow, resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { MAX_MIDI_DATA_7BIT, PITCH_BEND_MAX, PITCH_BEND_MIN } from '#/utils/midiData';
+import { resolveMidiOutputDestinationTrack } from '#/utils/midiOutputRouting';
 import { resolveToasterPadIndex, TOASTER_NEUTRAL_MIDI_NOTE } from '#/utils/toasterNoteProjection';
 import { getToasterSwingOffsetBeats } from '#/utils/toasterSwingProjection';
 
@@ -186,17 +187,21 @@ function resolveToasterTarget(
  * sends its notes elsewhere and its controllers nowhere.
  */
 function resolveStoredControllerDevice(
-    track: SchedulerTrack,
+    sourceTrack: SchedulerTrack,
+    instrumentTrack: SchedulerTrack,
     tracks: readonly SchedulerTrack[]
 ): { device: SchedulerTrack['devices'][number]; node: SchedulerTrackStrip['deviceNodes'][number] } | null {
-    if (track.devices.some((candidate) => isMidiTransformDevice(candidate.type))) {
+    if (
+        sourceTrack.devices.some((candidate) => isMidiTransformDevice(candidate.type)) ||
+        instrumentTrack.devices.some((candidate) => isMidiTransformDevice(candidate.type))
+    ) {
         return null;
     }
-    const strip = ensureTrackStrip(track.id);
-    if (resolveToasterTarget(track, tracks, strip)) {
+    const strip = ensureTrackStrip(instrumentTrack.id);
+    if (resolveToasterTarget(instrumentTrack, tracks, strip)) {
         return null;
     }
-    const device = findReceiverOfKind(track.devices, 'worklet-synth');
+    const device = findReceiverOfKind(instrumentTrack.devices, 'worklet-synth');
     if (!device || !hostsStoredControllers(device.type)) {
         return null;
     }
@@ -589,45 +594,84 @@ export async function scheduleMidiNotes(
             sampleRate
         );
     };
-    // What a relocation's restore sends for one track's routed device, from every clip of the track:
+    // What a relocation's restore sends for one routed destination device, from every active track routed to it:
     // a destination inside a clip and one across a gap run the same restore.
+    const resolveStoredControllerClipsForDestination = (instrumentTrack: SchedulerTrack) => {
+        if (shouldWithholdTrackMidi(instrumentTrack, busTrackIds)) {
+            return [];
+        }
+        const clips = [];
+        for (const candidate of tracks) {
+            let candidateWithheld = candidate.muted;
+            if (candidate.id === instrumentTrack.id) {
+                candidateWithheld = shouldWithholdTrackMidi(candidate, busTrackIds);
+            }
+            if (
+                candidate.kind !== 'midi' ||
+                candidate.disabled ||
+                candidateWithheld ||
+                frozenBufferIdOf(candidate) ||
+                candidate.devices.some((device) => isMidiTransformDevice(device.type))
+            ) {
+                continue;
+            }
+            if (resolveMidiOutputDestinationTrack(tracks, candidate)?.id !== instrumentTrack.id) {
+                continue;
+            }
+            clips.push(
+                ...resolveStoredControllerClips({
+                    trackId: candidate.id,
+                    clips: candidate.clips,
+                    ccByClipId: midiState.ccByClipId,
+                })
+            );
+        }
+        return clips;
+    };
     const restoreStoredControllersOnTrack = (
-        track: SchedulerTrack,
+        instrumentTrack: SchedulerTrack,
         target: NonNullable<ReturnType<typeof resolveStoredControllerDevice>>,
         queue: ReturnType<typeof createSameFramePostQueue>
     ): void => {
+        const key = storedControllerDeviceKey(instrumentTrack.id, target.device.id);
+        if (restoredStoredControllerDevices.has(key)) {
+            return;
+        }
         restoreStoredControllers({
-            trackId: track.id,
+            trackId: instrumentTrack.id,
             device: target.device,
             node: target.node,
-            clips: resolveStoredControllerClips({
-                trackId: track.id,
-                clips: track.clips,
-                ccByClipId: midiState.ccByClipId,
-            }),
+            clips: resolveStoredControllerClipsForDestination(instrumentTrack),
             atBeat: fromBeat,
             windowToBeat: toBeat,
-            sampleFrameAtBeat: sampleFrameAtBeatOnTrack(track.id),
+            sampleFrameAtBeat: sampleFrameAtBeatOnTrack(instrumentTrack.id),
             queue,
         });
-        restoredStoredControllerDevices.add(storedControllerDeviceKey(track.id, target.device.id));
+        restoredStoredControllerDevices.add(key);
     };
     // A relocation that lands where a track has no clip playing still carries what its earlier clips
     // left, as continuous playback does, on the device the window would route stored controllers to; a
     // posted device the scheduler no longer routes to is left to the release sweep. A track resuming
     // after a mute is owed the same restore wherever it resumes, and so is each note it left sounding:
     // the window that ends the mute gives it the bend in force then, whether or not a clip plays in it.
-    const settleGapWindow = (track: SchedulerTrack, resumesAfterMute: boolean): void => {
-        const target = opensAtRelocation || resumesAfterMute ? resolveStoredControllerDevice(track, tracks) : null;
+    const settleGapWindow = (
+        track: SchedulerTrack,
+        instrumentTrack: SchedulerTrack,
+        resumesAfterMute: boolean
+    ): void => {
+        let target: ReturnType<typeof resolveStoredControllerDevice> = null;
+        if (opensAtRelocation || resumesAfterMute) {
+            target = resolveStoredControllerDevice(track, instrumentTrack, tracks);
+        }
         if (!target && !resumesAfterMute) {
             return;
         }
         const queue = createSameFramePostQueue();
         if (resumesAfterMute) {
-            postHeldNoteExpression(track, queue, resumesAfterMute);
+            postHeldNoteExpression(track, instrumentTrack, queue, resumesAfterMute);
         }
         if (target) {
-            restoreStoredControllersOnTrack(track, target, queue);
+            restoreStoredControllersOnTrack(instrumentTrack, target, queue);
         }
         queue.flush(isCurrent);
     };
@@ -683,12 +727,12 @@ export async function scheduleMidiNotes(
             ccByClipId: midiState.ccByClipId,
             pitchBendByClipId: midiState.pitchBendByClipId,
         });
-    const createChannelBendReader = (track: SchedulerTrack) => {
+    const createChannelBendReader = (track: SchedulerTrack, instrumentTrackId: string) => {
         let channelBend: ReturnType<typeof projectChannelBend> | undefined;
         return () => {
             channelBend ??= projectChannelBend({
                 clips: resolveChannelBendClipsOnTrack(track),
-                frameAtBeat: sampleFrameAtBeatOnTrack(track.id),
+                frameAtBeat: sampleFrameAtBeatOnTrack(instrumentTrackId),
             });
             return channelBend;
         };
@@ -700,6 +744,7 @@ export async function scheduleMidiNotes(
     // the bend in force.
     const postHeldNoteExpression = (
         track: SchedulerTrack,
+        instrumentTrack: SchedulerTrack,
         posts: ReturnType<typeof createSameFramePostQueue>,
         resumesAfterMute: boolean
     ): void => {
@@ -707,18 +752,18 @@ export async function scheduleMidiNotes(
             trackId: track.id,
             fromBeat,
             toBeat,
-            fromFrame: sampleFrameAtBeatOnTrack(track.id)(fromBeat),
+            fromFrame: sampleFrameAtBeatOnTrack(instrumentTrack.id)(fromBeat),
             readChannelBend: () =>
                 projectChannelBend({
                     clips: resolveChannelBendClipsOnTrack(track),
-                    frameAtBeat: sampleFrameAtBeatOnTrack(track.id),
+                    frameAtBeat: sampleFrameAtBeatOnTrack(instrumentTrack.id),
                     fromBeat: resumesAfterMute ? Number.NEGATIVE_INFINITY : fromBeat,
                     toBeat,
                 }),
         })) {
             postNoteExpression({
                 posts,
-                trackId: track.id,
+                trackId: instrumentTrack.id,
                 pitch,
                 channel,
                 sampleFrame: change.frame,
@@ -743,18 +788,34 @@ export async function scheduleMidiNotes(
             if (!soundingNotes || frozenBufferIdOf(track)) {
                 continue;
             }
-            const atFrame = sampleFrameAtBeatOnTrack(track.id)(fromBeat);
+            const destinationTrack = resolveMidiOutputDestinationTrack(tracks, track);
+            if (
+                !destinationTrack ||
+                destinationTrack.disabled ||
+                (track.id !== destinationTrack.id && frozenBufferIdOf(destinationTrack))
+            ) {
+                continue;
+            }
+            const instrumentTrack = destinationTrack;
+            const atFrame = sampleFrameAtBeatOnTrack(instrumentTrack.id)(fromBeat);
             const posts = createSameFramePostQueue();
             for (const { pitch, channel, expression } of relocateHeldNoteExpression({
                 trackId: track.id,
                 notes: soundingNotes,
-                receiverId: resolvePlaybackReceiverId(track.devices),
+                receiverId: resolvePlaybackReceiverId(instrumentTrack.devices),
                 atFrame,
-                frameAtBeat: sampleFrameAtBeatOnTrack(track.id, relocationClockTime),
-                beatAtFrame: beatAtFrameOnTrack(track.id, relocationClockTime),
-                readChannelBend: createChannelBendReader(track),
+                frameAtBeat: sampleFrameAtBeatOnTrack(instrumentTrack.id, relocationClockTime),
+                beatAtFrame: beatAtFrameOnTrack(instrumentTrack.id, relocationClockTime),
+                readChannelBend: createChannelBendReader(track, instrumentTrack.id),
             })) {
-                postNoteExpression({ posts, trackId: track.id, pitch, channel, sampleFrame: atFrame, expression });
+                postNoteExpression({
+                    posts,
+                    trackId: instrumentTrack.id,
+                    pitch,
+                    channel,
+                    sampleFrame: atFrame,
+                    expression,
+                });
             }
             posts.flush(isCurrent);
         }
@@ -767,24 +828,19 @@ export async function scheduleMidiNotes(
         if (track.kind !== 'midi') {
             continue;
         }
-        // A bypass or a swap panics the notes the instrument was voicing outside the transport teardown, so
-        // what a muted or gapped window left parked for them must not post to the voice that is gone, or to
-        // the next note the instrument starts on that pitch.
-        const playbackReceiverId = resolvePlaybackReceiverId(track.devices);
-        keepHeldNoteExpressionOnReceiver(track.id, playbackReceiverId);
         const completeTrack = () => {
             if (isCurrent()) {
                 onTrackComplete?.(track.id);
             }
         };
-        if (shouldWithholdTrackMidi(track, busTrackIds)) {
-            noteStoredControllersTrackMuteWithheld(track.id);
-            completeTrack();
-            continue;
-        }
-
         const frozenBufferId = frozenBufferIdOf(track);
         if (frozenBufferId) {
+            keepHeldNoteExpressionOnReceiver(track.id, undefined);
+            if (shouldWithholdTrackMidi(track, busTrackIds)) {
+                noteStoredControllersTrackMuteWithheld(track.id);
+                completeTrack();
+                continue;
+            }
             // Dedup per session (same contract as scheduleAudioClips): the
             // whole frozen buffer is scheduled in a single shot anchored to the
             // absolute start time, so without the guard every 10 ms tick would
@@ -810,23 +866,55 @@ export async function scheduleMidiNotes(
             completeTrack();
             continue;
         }
+        const destinationTrack = resolveMidiOutputDestinationTrack(tracks, track);
+        if (
+            !destinationTrack ||
+            destinationTrack.disabled ||
+            (track.id !== destinationTrack.id && frozenBufferIdOf(destinationTrack))
+        ) {
+            keepHeldNoteExpressionOnReceiver(track.id, undefined);
+            completeTrack();
+            continue;
+        }
+        const instrumentTrack = destinationTrack;
+        // A bypass or a swap panics the notes the instrument was voicing outside the transport teardown, so
+        // what a muted or gapped window left parked for them must not post to the voice that is gone, or to
+        // the next note the instrument starts on that pitch.
+        const playbackReceiverId = resolvePlaybackReceiverId(instrumentTrack.devices);
+        keepHeldNoteExpressionOnReceiver(track.id, playbackReceiverId);
+        const destinationWithheld = shouldWithholdTrackMidi(destinationTrack, busTrackIds);
+        let trackWithheld = destinationWithheld;
+        if (track.id !== destinationTrack.id) {
+            trackWithheld = track.disabled || track.muted || destinationWithheld;
+        }
+        if (trackWithheld) {
+            noteStoredControllersTrackMuteWithheld(track.id);
+            if (track.id !== destinationTrack.id && destinationWithheld) {
+                noteStoredControllersTrackMuteWithheld(destinationTrack.id);
+            }
+            completeTrack();
+            continue;
+        }
 
         const resumesAfterMute = takeResumeAfterMute(track);
         const activeMidiClips = resolveMidiWindowClips(track, fromBeat, toBeat);
         if (activeMidiClips.length === 0) {
-            settleGapWindow(track, resumesAfterMute);
+            settleGapWindow(track, instrumentTrack, resumesAfterMute);
             completeTrack();
             continue;
         }
 
         // A kit voices the track only when a drum device is its receiving
         // instrument; the first drum device on the chain is then that receiver.
-        const receivesOnDrumKit = findReceiverOfKind(track.devices, 'drum') !== undefined;
-        const drumKitDef = receivesOnDrumKit ? resolveDrumKitBy(track.devices, voice.getDrumKitDefByIndex) : null;
-        const drumKit = receivesOnDrumKit && !drumKitDef ? resolveDrumKit(track.devices) : null;
-        const drumKitGain = resolveDrumKitOutputGain(track.devices);
-        const withheldNoteVoicingDevice = findWithheldNoteVoicingDevice(track, tracks);
-        const yeastDevice = findMidiTransformDevice(track.devices);
+        const receivesOnDrumKit = findReceiverOfKind(instrumentTrack.devices, 'drum') !== undefined;
+        let drumKitDef: ReturnType<typeof resolveDrumKitBy> = null;
+        if (receivesOnDrumKit) {
+            drumKitDef = resolveDrumKitBy(instrumentTrack.devices, voice.getDrumKitDefByIndex);
+        }
+        const drumKit = receivesOnDrumKit && !drumKitDef ? resolveDrumKit(instrumentTrack.devices) : null;
+        const drumKitGain = resolveDrumKitOutputGain(instrumentTrack.devices);
+        const withheldNoteVoicingDevice = findWithheldNoteVoicingDevice(instrumentTrack, tracks);
+        const yeastDevice = findMidiTransformDevice(track.devices) ?? findMidiTransformDevice(instrumentTrack.devices);
         let yeastNotes: PreparedYeastTrackNotes | null | undefined;
         if (preparedInitialWindow) {
             yeastNotes = preparedInitialWindow.yeastByTrack.get(track.id);
@@ -839,7 +927,8 @@ export async function scheduleMidiNotes(
                 toBeat,
                 changes,
                 transport,
-                cancellation
+                cancellation,
+                yeastDevice
             );
         }
         if (yeastDevice && !yeastNotes) {
@@ -851,10 +940,10 @@ export async function scheduleMidiNotes(
         // Every clip of this track posts through one queue, so the order a
         // frame's events reach the instrument does not depend on the clip order.
         const posts = createSameFramePostQueue();
-        const storedControllerTarget = resolveStoredControllerDevice(track, tracks);
+        const storedControllerTarget = resolveStoredControllerDevice(track, instrumentTrack, tracks);
         // The whole timeline, read when the first note that can bend starts: the bend in force at its start
         // is the last move of any earlier clip.
-        const readChannelBend = createChannelBendReader(track);
+        const readChannelBend = createChannelBendReader(track, instrumentTrack.id);
         for (const clip of activeMidiClips) {
             // A clip with no note list plays no notes; its stored controllers still play.
             const frozenSource = clip.midiTakeSource;
@@ -867,8 +956,8 @@ export async function scheduleMidiNotes(
 
             const clipMidiOffset = frozenSource ? 0 : (clip.midiOffsetBeats ?? 0);
             const synthParams =
-                drumKit || drumKitDef || withheldNoteVoicingDevice ? null : getSynthParamsForTrack(track.id);
-            const compensation = getCompensationDelay(track.id);
+                drumKit || drumKitDef || withheldNoteVoicingDevice ? null : getSynthParamsForTrack(instrumentTrack.id);
+            const compensation = getCompensationDelay(instrumentTrack.id);
             const clipVisualLength = clip.endBeat - clip.startBeat;
             const loopProjection = projectClipLoopExpansion({
                 clipDurationBeats: clipVisualLength,
@@ -912,7 +1001,7 @@ export async function scheduleMidiNotes(
                     loopLength: loopLen,
                     loopEnabled: clip.loopEnabled ?? false,
                 }) + loopPassGrid.passesAheadOfAnchor;
-            const strip = ensureTrackStrip(track.id);
+            const strip = ensureTrackStrip(instrumentTrack.id);
             const ctx = getAudioContext();
             const sr = ctx.sampleRate;
             const accumulatedSamples = beatToSamples(changes, accumulatedPosition, transport.tempo, sr);
@@ -931,7 +1020,7 @@ export async function scheduleMidiNotes(
             // note loop is a single switch instead of 4+ device array scans
             // per note (drumKitDef | drumKit | toasterChild | workletSynth |
             // faust | default synth).
-            const toasterTarget = resolveToasterTarget(track, tracks, strip);
+            const toasterTarget = resolveToasterTarget(instrumentTrack, tracks, strip);
             const toasterRoute = toasterTarget
                 ? {
                       controls: toasterTarget.controls,
@@ -958,11 +1047,11 @@ export async function scheduleMidiNotes(
             // receiver, and the track's own receiver otherwise.
             const receiverBypassed = toasterTarget
                 ? toasterTarget.device.bypassed
-                : isBypassedNoteReceiver(resolvePlaybackNoteReceiver(track.devices));
+                : isBypassedNoteReceiver(resolvePlaybackNoteReceiver(instrumentTrack.devices));
 
             const workletSynthDevice = toasterRoute
                 ? null
-                : (findReceiverOfKind(track.devices, 'worklet-synth') ?? null);
+                : (findReceiverOfKind(instrumentTrack.devices, 'worklet-synth') ?? null);
             const workletSynthEntry = workletSynthDevice ? resolveLiveNoteControls(workletSynthDevice.type) : null;
             const workletSynthNode = workletSynthDevice
                 ? (strip.deviceNodes.find((data) => data.deviceId === workletSynthDevice.id) ?? null)
@@ -986,7 +1075,7 @@ export async function scheduleMidiNotes(
             const faustDevice =
                 toasterRoute || drumKitDef || drumKit || workletSynthControls
                     ? null
-                    : (findReceiverOfKind(track.devices, 'faust') ?? null);
+                    : (findReceiverOfKind(instrumentTrack.devices, 'faust') ?? null);
 
             // Stored controllers join the window's queue, which posts them ahead
             // of the note-ons of their frame (so a note struck there sounds under
@@ -999,14 +1088,14 @@ export async function scheduleMidiNotes(
                 storedControllerTarget && !frozenSource ? midiState.ccByClipId[clip.id] : undefined;
             if (storedControllerTarget && storedControllers) {
                 scheduleStoredControllers({
-                    trackId: track.id,
+                    trackId: instrumentTrack.id,
                     device: storedControllerTarget.device,
                     node: storedControllerTarget.node,
                     controlChanges: storedControllers,
                     clip,
                     fromBeat,
                     toBeat,
-                    sampleFrameAtBeat: sampleFrameAtBeatOnTrack(track.id),
+                    sampleFrameAtBeat: sampleFrameAtBeatOnTrack(instrumentTrack.id),
                     queue: posts,
                 });
             }
@@ -1016,14 +1105,14 @@ export async function scheduleMidiNotes(
                         continue;
                     }
                     scheduleStoredControllers({
-                        trackId: track.id,
+                        trackId: instrumentTrack.id,
                         device: storedControllerTarget.device,
                         node: storedControllerTarget.node,
                         controlChanges: pass.controlChanges,
                         clip: pass.clip,
                         fromBeat,
                         toBeat,
-                        sampleFrameAtBeat: sampleFrameAtBeatOnTrack(track.id),
+                        sampleFrameAtBeat: sampleFrameAtBeatOnTrack(instrumentTrack.id),
                         queue: posts,
                     });
                 }
@@ -1400,7 +1489,7 @@ export async function scheduleMidiNotes(
                             // to the voice this noteOn just started.
                             postNoteExpression({
                                 posts,
-                                trackId: track.id,
+                                trackId: instrumentTrack.id,
                                 pitch,
                                 channel: noteChannel,
                                 sampleFrame,
@@ -1442,7 +1531,7 @@ export async function scheduleMidiNotes(
                             }
                         } else if (faustDevice) {
                             scheduleFaustNote(
-                                track.id,
+                                instrumentTrack.id,
                                 faustDevice.id,
                                 pitch,
                                 time,
@@ -1476,9 +1565,9 @@ export async function scheduleMidiNotes(
                 }
             }
         }
-        postHeldNoteExpression(track, posts, resumesAfterMute);
+        postHeldNoteExpression(track, instrumentTrack, posts, resumesAfterMute);
         if ((opensAtRelocation || resumesAfterMute) && storedControllerTarget) {
-            restoreStoredControllersOnTrack(track, storedControllerTarget, posts);
+            restoreStoredControllersOnTrack(instrumentTrack, storedControllerTarget, posts);
         }
         posts.flush(isCurrent);
         completeTrack();

@@ -65,12 +65,14 @@
 
 import { clipHasActiveGainEnvelope, type Track } from '#/modules/Arrangement/stores';
 import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
+import { resolveMidiOutputDestinationTrack } from '#/utils/midiOutputRouting';
 
 import { type AudioGraphClipPlayback } from '../../models/AudioGraphBackend';
 import {
     type OfflinePpqEndpointProjector,
     type OfflineTempoAtBeatResolver,
 } from '../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import { isMidiTransformDevice } from '../deviceCapabilities/isMidiTransformDevice';
 import { admitNativeClipExpansion, MAX_NATIVE_TRACK_CLIPS } from '../offlineRender/admitNativeClipExpansion';
 import { projectNativeClipFade } from '../offlineRender/projectNativeClipFade';
 import { projectOfflineAudioClipPlaybacks } from '../offlineRender/projectOfflineAudioClipPlaybacks';
@@ -188,6 +190,21 @@ function programmeHorizonSeconds(input: {
     return horizon;
 }
 
+function shouldMarkYeastDestinationWebVoiced(
+    track: Track,
+    midiDestinationTrack: Track | null,
+    hasYeast: boolean,
+    bakedStripIds: ReadonlySet<string>
+): midiDestinationTrack is Track {
+    if (track.kind !== 'midi' || !hasYeast || !midiDestinationTrack || midiDestinationTrack.disabled) {
+        return false;
+    }
+    if (midiDestinationTrack.id !== track.id && (track.muted || bakedStripIds.has(midiDestinationTrack.id))) {
+        return false;
+    }
+    return true;
+}
+
 function bakePlayback(
     trackId: string,
     bake: NonNullable<ReturnType<typeof frozenBake>>,
@@ -269,7 +286,15 @@ export function projectLiveGraphProgramme(input: LiveGraphProgrammeInput): LiveG
     });
 
     const playbacksByStripId = new Map<string, AudioGraphClipPlayback[]>();
+    const bakesByTrackId = new Map<string, ReturnType<typeof frozenBake>>();
     const bakedStripIds = new Set<string>();
+    for (const track of clipTracks) {
+        const bake = frozenBake({ track, readBuffer });
+        bakesByTrackId.set(track.id, bake);
+        if (bake) {
+            bakedStripIds.add(track.id);
+        }
+    }
     const webVoicedStripIds = new Set<string>();
     const exclusions: LiveGraphProgrammeExclusion[] = [];
 
@@ -298,9 +323,8 @@ export function projectLiveGraphProgramme(input: LiveGraphProgrammeInput): LiveG
 
     for (const track of clipTracks) {
         const compensationDelay = compensationDelaysByStripId.get(track.id) ?? 0;
-        const bake = frozenBake({ track, readBuffer });
+        const bake = bakesByTrackId.get(track.id);
         if (bake) {
-            bakedStripIds.add(track.id);
             const startTime = Math.max(0, projectBeatToSeconds(bake.startBeat) + compensationDelay - regionStartSec);
             admit(track.id, splitAtSeam(bakePlayback(track.id, bake, startTime), compensationDelay));
             continue;
@@ -315,9 +339,19 @@ export function projectLiveGraphProgramme(input: LiveGraphProgrammeInput): LiveG
             continue;
         }
 
-        // Reaching here means no bake replaced this strip, so the qualification
-        // is asked against the set as it stands: this track is not in it.
-        const nativeVoicedMidi = nativeMidiNoteSink({ track, attachedInstanceIds, bakedStripIds }).outcome === 'voiced';
+        const midiDestinationTrack =
+            track.kind === 'midi' ? resolveMidiOutputDestinationTrack(stripTracks, track) : track;
+        const hasYeast = track.devices.some((device) => isMidiTransformDevice(device.type));
+        const destinationNativeVoiced =
+            midiDestinationTrack !== null &&
+            !midiDestinationTrack.disabled &&
+            !(midiDestinationTrack.id !== track.id && bakedStripIds.has(midiDestinationTrack.id)) &&
+            nativeMidiNoteSink({ track: midiDestinationTrack, attachedInstanceIds, bakedStripIds }).outcome ===
+                'voiced' &&
+            !hasYeast;
+        if (shouldMarkYeastDestinationWebVoiced(track, midiDestinationTrack, hasYeast, bakedStripIds)) {
+            webVoicedStripIds.add(midiDestinationTrack.id);
+        }
 
         // What the native strip has left to hold. Counted down across the
         // track's clips, because the engine's ceiling is the strip's and one
@@ -329,11 +363,20 @@ export function projectLiveGraphProgramme(input: LiveGraphProgrammeInput): LiveG
                 continue;
             }
             if (clip.type !== 'audio') {
+                if (!midiDestinationTrack || midiDestinationTrack.disabled) {
+                    continue;
+                }
+                if (
+                    midiDestinationTrack.id !== track.id &&
+                    (track.muted || bakedStripIds.has(midiDestinationTrack.id))
+                ) {
+                    continue;
+                }
                 // An instrument the engine holds takes its notes through
                 // `schedule-midi` (#3892); every other instrument programme
                 // stays on the Web Audio path (#3122).
-                if (!nativeVoicedMidi) {
-                    webVoicedStripIds.add(track.id);
+                if (!destinationNativeVoiced) {
+                    webVoicedStripIds.add(midiDestinationTrack.id);
                 }
                 continue;
             }

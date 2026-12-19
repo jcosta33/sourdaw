@@ -2,9 +2,11 @@ import {
     deriveVcaMultiplier,
     getVcaGroupsState,
     shouldCreateLiveTrackStrip,
+    type Track,
     type getTrackEligibility,
 } from '#/modules/Arrangement/stores';
 import { sidechainStore } from '#/modules/Routing/stores';
+import { resolveMidiOutputDestinationTrack } from '#/utils/midiOutputRouting';
 
 import { createExportError } from '../errors/ExportError';
 import { isFaustDeviceExportError } from '../errors/FaustDeviceExportError';
@@ -46,6 +48,41 @@ import { scheduleTrackClips } from './offlineRender/scheduleTrackClips';
 import { type OfflineRenderOptions, type OfflineTrackStrip, type PendingWorkletEvent } from './offlineRender/types';
 import { yieldToMain } from './offlineRender/yieldToMain';
 import { resolveToasterPadBinding } from './resolveToasterPadBinding';
+
+function markUpstreamRoutedTracks(
+    candidate: Track,
+    allProjectTracks: readonly Track[],
+    groupedIds: ReadonlySet<string>,
+    neededIds: Set<string>
+): void {
+    if (!candidate.midiOutputTrackId || groupedIds.has(candidate.id)) {
+        return;
+    }
+    const resolved = resolveMidiOutputDestinationTrack(allProjectTracks, candidate);
+    if (!resolved || !groupedIds.has(resolved.id)) {
+        return;
+    }
+    let currentId: string | null | undefined = candidate.id;
+    while (currentId && !groupedIds.has(currentId) && !neededIds.has(currentId)) {
+        neededIds.add(currentId);
+        currentId = allProjectTracks.find((hop) => hop.id === currentId)?.midiOutputTrackId;
+    }
+}
+
+function collectStemRoutedAllTracks(groupedTopology: readonly Track[], allProjectTracks: readonly Track[]): Track[] {
+    const groupedIds = new Set(groupedTopology.map((candidate) => candidate.id));
+    const neededIds = new Set<string>();
+    for (const candidate of allProjectTracks) {
+        markUpstreamRoutedTracks(candidate, allProjectTracks, groupedIds, neededIds);
+    }
+    if (neededIds.size === 0) {
+        return [...groupedTopology];
+    }
+    return [
+        ...groupedTopology,
+        ...allProjectTracks.filter((candidate) => !groupedIds.has(candidate.id) && neededIds.has(candidate.id)),
+    ];
+}
 
 type ExportStemsFn = {
     (durationBeats: number, sampleRate?: number): Promise<Map<string, AudioBuffer>>;
@@ -318,6 +355,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                 track,
                 ...boundPads.map((pad) => (pad.freezeState.status === 'frozen' ? { ...pad, clips: [] } : pad)),
             ];
+            const stemAllTracks = collectStemRoutedAllTracks(groupedTopology, tracks.tracks);
             const trackStripsById = new Map<string, OfflineTrackStrip>();
             const deviceEntriesByTrack = new Map<string, DeviceNodeEntry[]>();
             // Per stem, because each stem builds its own context and its own
@@ -438,7 +476,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                         },
                         onWarning,
                         pendingWorkletEvents,
-                        allTracks: groupedTopology,
+                        allTracks: stemAllTracks,
                         deviceEntriesByTrack,
                         honorMuted: false,
                         regionStartBeat: 0,

@@ -1,4 +1,4 @@
-import { getGainEnvelopeSeries, type Track } from '#/modules/Arrangement/stores';
+import { getGainEnvelopeSeries, type TakeLaneStoreState, type Track } from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
 import { buildOfflineModulatorPlans, getAutomationLaneCeiling } from '#/modules/Automation/useCases';
 import {
@@ -13,6 +13,7 @@ import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
 import { isBeatInEnabledClipLoopWindow, resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { PITCH_BEND_MAX, PITCH_BEND_MIN } from '#/utils/midiData';
+import { resolveMidiOutputDestinationTrack } from '#/utils/midiOutputRouting';
 // Not `#/modules/Arrangement/useCases`. This file is the single edge that decides whether the
 // 43-module knot (Arrangement, Transport, Collaboration, CrdtDocument, Yeast, MIDI, AudioEngine, …)
 // is a cycle: importing that barrel here reds `deps:validate` with ~200 no-circular rows.
@@ -232,6 +233,109 @@ export type ScheduleTrackClipsInput = {
      */
     scheduleFrame?: ScheduleCall;
 };
+
+type OfflineRoutedClipEntry = { clip: ResolvedClip; padIndex: number; sourceTrack: Track };
+
+function isRoutedMidiSourceForTarget(input: {
+    candidate: Track;
+    targetTrackId: string;
+    allTracks: readonly Track[];
+    excludedSourceIds?: ReadonlySet<string>;
+    honorMuted: boolean;
+}): boolean {
+    const { candidate, targetTrackId, allTracks, excludedSourceIds, honorMuted } = input;
+    if (candidate.id === targetTrackId || candidate.kind !== 'midi' || candidate.disabled) {
+        return false;
+    }
+    if (
+        (honorMuted && candidate.muted) ||
+        !candidate.midiOutputTrackId ||
+        excludedSourceIds?.has(candidate.id) ||
+        readPlayedFrozenBufferId(candidate) !== null
+    ) {
+        return false;
+    }
+    return resolveMidiOutputDestinationTrack(allTracks, candidate)?.id === targetTrackId;
+}
+
+function collectRoutedMidiClipsIntoTarget(input: {
+    targetTrackId: string;
+    padIndex: number;
+    allTracks: readonly Track[];
+    excludedSourceIds?: ReadonlySet<string>;
+    honorMuted: boolean;
+    takeLanes: TakeLaneStoreState | null | undefined;
+    tempoTimeline: ReturnType<typeof renderTempoTimeline>;
+    clipsToProcess: OfflineRoutedClipEntry[];
+}): void {
+    const {
+        targetTrackId,
+        padIndex,
+        allTracks,
+        excludedSourceIds,
+        honorMuted,
+        takeLanes,
+        tempoTimeline,
+        clipsToProcess,
+    } = input;
+    for (const candidate of allTracks) {
+        if (!isRoutedMidiSourceForTarget({ candidate, targetTrackId, allTracks, excludedSourceIds, honorMuted })) {
+            continue;
+        }
+        const routedClips = resolveTrackClipsWithComping(
+            candidate.id,
+            candidate.clips,
+            takeLanes,
+            tempoTimeline
+        ).filter((clip) => clip.type === 'midi');
+        for (const clip of routedClips) {
+            clipsToProcess.push({ clip, padIndex, sourceTrack: candidate });
+        }
+    }
+}
+
+function collectToasterOfflineClips(input: {
+    parentTrack: Track;
+    allTracks: readonly Track[];
+    honorMuted: boolean;
+    takeLanes: TakeLaneStoreState | null | undefined;
+    tempoTimeline: ReturnType<typeof renderTempoTimeline>;
+    clipsToProcess: OfflineRoutedClipEntry[];
+}): ReadonlySet<string> {
+    const { parentTrack, allTracks, honorMuted, takeLanes, tempoTimeline, clipsToProcess } = input;
+    const toasterChildIds = new Set<string>();
+    const children = allTracks.filter((time) => time.parentId === parentTrack.id);
+    for (let index = 0; index < children.length; index++) {
+        const childTrack = children[index];
+        if (!childTrack) {
+            continue;
+        }
+        toasterChildIds.add(childTrack.id);
+        if (
+            !(honorMuted && childTrack.muted) &&
+            !childTrack.disabled &&
+            readPlayedFrozenBufferId(childTrack) === null
+        ) {
+            const childClips = resolveTrackClipsWithComping(childTrack.id, childTrack.clips, takeLanes, tempoTimeline);
+            for (const clip of childClips) {
+                if (clip.type === 'midi' && childTrack.midiOutputTrackId) {
+                    continue;
+                }
+                clipsToProcess.push({ clip, padIndex: index, sourceTrack: childTrack });
+            }
+            collectRoutedMidiClipsIntoTarget({
+                targetTrackId: childTrack.id,
+                padIndex: index,
+                allTracks,
+                honorMuted,
+                takeLanes,
+                tempoTimeline,
+                clipsToProcess,
+            });
+        }
+    }
+    return toasterChildIds;
+}
 
 /** The render's resolved compensation input; none means the live session's figures. */
 function readCompensationInput(
@@ -469,8 +573,11 @@ export async function scheduleTrackClips({
         return;
     }
 
-    const clipsToProcess: { clip: ResolvedClip; padIndex: number; sourceTrack: Track }[] = [];
+    const clipsToProcess: OfflineRoutedClipEntry[] = [];
     for (const clip of resolveTrackClipsWithComping(track.id, track.clips, captured?.takeLanes, tempoTimeline)) {
+        if (clip.type === 'midi' && track.midiOutputTrackId) {
+            continue;
+        }
         clipsToProcess.push({ clip, padIndex: -1, sourceTrack: track });
     }
 
@@ -496,22 +603,30 @@ export async function scheduleTrackClips({
     const isToaster = instrumentEntry !== undefined && hostsPadOutputs(instrumentEntry.deviceType);
     const toasterDeviceId = isToaster ? instrumentEntry.deviceId : null;
 
-    // If this is a Toaster track, gather all clips from its child tracks.
+    // If this is a Toaster track, gather all clips from its child tracks and any MIDI sources routed to them.
+    let toasterChildIds: ReadonlySet<string> = new Set<string>();
     if (isToaster && allTracks) {
-        const children = allTracks.filter((time) => time.parentId === track.id);
-        for (let index = 0; index < children.length; index++) {
-            const childTrack = children[index];
-            if (!childTrack || (honorMuted && childTrack.muted) || childTrack.disabled) {
-                continue;
-            }
-            const childClips = resolveTrackClipsWithComping(
-                childTrack.id,
-                childTrack.clips,
-                captured?.takeLanes,
-                tempoTimeline
-            );
-            clipsToProcess.push(...childClips.map((clip) => ({ clip, padIndex: index, sourceTrack: childTrack })));
-        }
+        toasterChildIds = collectToasterOfflineClips({
+            parentTrack: track,
+            allTracks,
+            honorMuted,
+            takeLanes: captured?.takeLanes,
+            tempoTimeline,
+            clipsToProcess,
+        });
+    }
+
+    if (allTracks && !track.midiOutputTrackId) {
+        collectRoutedMidiClipsIntoTarget({
+            targetTrackId: track.id,
+            padIndex: -1,
+            allTracks,
+            excludedSourceIds: toasterChildIds,
+            honorMuted,
+            takeLanes: captured?.takeLanes,
+            tempoTimeline,
+            clipsToProcess,
+        });
     }
 
     type ScheduledMidiNote = {
@@ -595,12 +710,14 @@ export async function scheduleTrackClips({
         pitch,
         referenceBeat,
         targetBeat,
+        followChordTrack = track.followChordTrack,
     }: {
         pitch: number;
         referenceBeat: number;
         targetBeat: number;
+        followChordTrack?: boolean;
     }): number {
-        if (!track.followChordTrack || drumKit || kitDef || isToaster) {
+        if (!followChordTrack || drumKit || kitDef || isToaster) {
             return pitch;
         }
         return projectChordPitch({ pitch, referenceBeat, targetBeat });
@@ -680,8 +797,12 @@ export async function scheduleTrackClips({
             return [];
         }
         const clips = clipsToProcess.flatMap<Parameters<OfflineChannelBendProjector>[0]['clips'][number]>(
-            ({ clip }) => {
-                if (clip.type !== 'midi' || clip.muted) {
+            ({ clip, sourceTrack }) => {
+                if (
+                    clip.type !== 'midi' ||
+                    clip.muted ||
+                    sourceTrack.devices.some((device) => isMidiTransformDevice(device.type))
+                ) {
                     return [];
                 }
                 if (clip.midiTakeSource) {
@@ -852,12 +973,13 @@ export async function scheduleTrackClips({
         }
     }
 
+    const trackHasYeast = track.devices.some((device) => isMidiTransformDevice(device.type));
     const yeastSourceTracks = new Map<string, Track>();
     if (processYeastMidi && !isToasterChild) {
         for (const { sourceTrack } of clipsToProcess) {
             if (
                 sourceTrack.kind === 'midi' &&
-                sourceTrack.devices.some((device) => isMidiTransformDevice(device.type))
+                (trackHasYeast || sourceTrack.devices.some((device) => isMidiTransformDevice(device.type)))
             ) {
                 yeastSourceTracks.set(sourceTrack.id, sourceTrack);
             }
@@ -1015,8 +1137,12 @@ export async function scheduleTrackClips({
             }
         }
         if (iterations.length > 0) {
+            let yeastTrackId = track.id;
+            if (yeastSourceTrack.devices.some((device) => isMidiTransformDevice(device.type))) {
+                yeastTrackId = yeastSourceTrack.id;
+            }
             const scheduledNotes = projectOfflineYeastTrackNotes({
-                trackId: yeastSourceTrack.id,
+                trackId: yeastTrackId,
                 iterations,
                 sampleRate: offlineCtx.sampleRate,
                 blockStartSamples: Math.floor(regionStartSec * offlineCtx.sampleRate),
@@ -1026,7 +1152,8 @@ export async function scheduleTrackClips({
                 projectMidiEvents,
                 projectPpqEndpoints,
                 processYeastMidi,
-                projectPitch,
+                projectPitch: (pitchInput) =>
+                    projectPitch({ ...pitchInput, followChordTrack: yeastSourceTrack.followChordTrack }),
             });
             await scheduleMidiNoteBatch(
                 scheduledNotes.map((note) => {
@@ -1084,7 +1211,7 @@ export async function scheduleTrackClips({
             const sourceNotes = frozenSource
                 ? []
                 : selectMidiNotesForRecordingPass(midi.notesByClipId[clip.id] ?? [], clip.midiTakeRecordingPassIndex);
-            const hasYeast = sourceTrack.devices.some((device) => isMidiTransformDevice(device.type));
+            const hasYeast = trackHasYeast || sourceTrack.devices.some((device) => isMidiTransformDevice(device.type));
             if (isToasterChild || (hasYeast && processYeastMidi)) {
                 continue;
             }
@@ -1214,6 +1341,7 @@ export async function scheduleTrackClips({
                             pitch: note.pitch,
                             referenceBeat: clip.startBeat,
                             targetBeat: note.startBeat,
+                            followChordTrack: sourceTrack.followChordTrack,
                         }),
                         velocity: note.velocity,
                         startSamples: endpoints.startSamples,

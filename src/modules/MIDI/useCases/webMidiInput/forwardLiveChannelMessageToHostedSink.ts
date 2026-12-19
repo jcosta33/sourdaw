@@ -50,9 +50,10 @@ async function sendReportingRefusal(
 function releaseWhatAParkedLiftLetsGo(
     deps: LiveChannelForwardDependencies,
     instrumentTrack: Track,
-    input: Readonly<{ channel: number; message: LiveChannelMessage }>
+    input: Readonly<{ channel: number; message: LiveChannelMessage }>,
+    targetTrack?: Track
 ): void {
-    if (!resolveStructuralHostedSink(instrumentTrack, deps)) {
+    if (!resolveStructuralHostedSink(instrumentTrack, deps, targetTrack)) {
         return;
     }
     const letGo = readHoldsLetGoByMessage(input.message);
@@ -97,14 +98,16 @@ export function forwardLiveChannelMessageToHostedSink(
     if (!targetTrackId) {
         return;
     }
+    const trackState = deps.getTrackStoreState();
+    const targetTrack = trackState?.tracks.find((track) => track.id === targetTrackId);
     // A pad child's notes sound on its parent, so the sink is the instrument track's.
-    const instrumentTrack = resolveInstrumentTrack(deps.getTrackStoreState(), targetTrackId)?.instrumentTrack;
+    const instrumentTrack = resolveInstrumentTrack(trackState, targetTrackId)?.instrumentTrack;
     if (!instrumentTrack) {
         return;
     }
-    const hostedSink = resolveHostedLiveSink(instrumentTrack, deps);
+    const hostedSink = resolveHostedLiveSink(instrumentTrack, deps, targetTrack);
     if (!hostedSink) {
-        releaseWhatAParkedLiftLetsGo(deps, instrumentTrack, input);
+        releaseWhatAParkedLiftLetsGo(deps, instrumentTrack, input, targetTrack);
         return;
     }
     const forwarded: Parameters<LiveChannelSend>[0] = {

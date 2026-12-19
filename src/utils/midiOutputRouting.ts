@@ -1,0 +1,106 @@
+export type MidiOutputRoutingTrack = {
+    readonly id: string;
+    readonly kind: string;
+    readonly disabled?: boolean;
+    readonly midiOutputTrackId?: string | null;
+};
+
+export type MidiOutputRouteValidation = { readonly ok: true } | { readonly ok: false; readonly reason: string };
+
+/** Whether `track` is a MIDI track eligible to receive routed MIDI events. */
+export function canTrackReceiveMidi(track: { readonly kind: string }): boolean {
+    return track.kind === 'midi';
+}
+
+/** Whether routing `sourceTrackId` to `destinationTrackId` would introduce a routing cycle. */
+export function wouldCreateMidiOutputCycle({
+    sourceTrackId,
+    destinationTrackId,
+    tracks,
+}: {
+    sourceTrackId: string;
+    destinationTrackId: string;
+    tracks: readonly MidiOutputRoutingTrack[];
+}): boolean {
+    if (sourceTrackId === destinationTrackId) {
+        return true;
+    }
+    const visited = new Set<string>();
+    let currentId: string | null | undefined = destinationTrackId;
+    while (currentId) {
+        if (currentId === sourceTrackId) {
+            return true;
+        }
+        if (visited.has(currentId)) {
+            return false;
+        }
+        visited.add(currentId);
+        currentId = tracks.find((track) => track.id === currentId)?.midiOutputTrackId;
+    }
+    return false;
+}
+
+/** Validate setting `sourceTrackId`'s MIDI output destination to `destinationTrackId`. */
+export function validateMidiOutputRoute({
+    sourceTrackId,
+    destinationTrackId,
+    tracks,
+}: {
+    sourceTrackId: string;
+    destinationTrackId: string;
+    tracks: readonly MidiOutputRoutingTrack[];
+}): MidiOutputRouteValidation {
+    const sourceTrack = tracks.find((track) => track.id === sourceTrackId);
+    if (!sourceTrack) {
+        return { ok: false, reason: `Track "${sourceTrackId}" was not found` };
+    }
+    if (sourceTrack.kind !== 'midi') {
+        return { ok: false, reason: `Track "${sourceTrackId}" cannot send MIDI` };
+    }
+    if (sourceTrackId === destinationTrackId) {
+        return { ok: false, reason: 'A track cannot route MIDI output to itself' };
+    }
+    const destinationTrack = tracks.find((track) => track.id === destinationTrackId);
+    if (!destinationTrack) {
+        return { ok: false, reason: `Destination track "${destinationTrackId}" was not found` };
+    }
+    if (!canTrackReceiveMidi(destinationTrack)) {
+        return { ok: false, reason: `Destination track "${destinationTrackId}" cannot receive MIDI` };
+    }
+    if (wouldCreateMidiOutputCycle({ sourceTrackId, destinationTrackId, tracks })) {
+        return {
+            ok: false,
+            reason: `Routing MIDI from "${sourceTrackId}" to "${destinationTrackId}" would create a routing cycle`,
+        };
+    }
+    return { ok: true };
+}
+
+/**
+ * Follow `midiOutputTrackId` from `sourceTrack` to the final destination MIDI track.
+ * Returns `sourceTrack` when unrouted, or `null` on missing, non-MIDI, or cyclic routes.
+ */
+export function resolveMidiOutputDestinationTrack<TTrack extends MidiOutputRoutingTrack>(
+    tracks: readonly TTrack[],
+    sourceTrack: TTrack
+): TTrack | null {
+    if (!sourceTrack.midiOutputTrackId) {
+        return sourceTrack;
+    }
+    const visited = new Set<string>([sourceTrack.id]);
+    let currentId: string = sourceTrack.midiOutputTrackId;
+    for (;;) {
+        if (visited.has(currentId)) {
+            return null;
+        }
+        visited.add(currentId);
+        const candidate = tracks.find((track) => track.id === currentId);
+        if (!candidate || candidate.disabled || !canTrackReceiveMidi(candidate)) {
+            return null;
+        }
+        if (!candidate.midiOutputTrackId) {
+            return candidate;
+        }
+        currentId = candidate.midiOutputTrackId;
+    }
+}

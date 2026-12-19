@@ -116,6 +116,7 @@ const { getSynthParamsFromDevices, scheduleNote } = await import('#/modules/Synt
 const { handleWebMidiNoteOn } = await import('../handleWebMidiNoteOn');
 const { handleWebMidiNoteOff } = await import('../handleWebMidiNoteOff');
 const { handleWebMidiPitchBend } = await import('../handleWebMidiPitchBend');
+const { resolveHostedLiveSink } = await import('../resolveHostedLiveSink');
 const { activeNotes, channelToNote } = await import('../../../repositories/webMidi/state');
 const { admitPitchBend } = await import('../../../repositories/webMidi/admitPitchBend');
 const { memberExpressionState } = await import('../../../repositories/webMidi/memberExpressionState');
@@ -2904,6 +2905,255 @@ describe('handleWebMidiNoteOn', () => {
 
             expect(nodes.otherVoice.noteOff).toHaveBeenCalledExactlyOnceWith(...panic);
             expect(nodes.receiverVoice.noteOff).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('MIDI output track routing', () => {
+        it('routes builtin synth params and strip voicing to the destination track while keeping recording clip lookup on the armed source track', async () => {
+            target_track_id.value = 'source-track';
+            const destGainNode = { id: 'dest-gain' };
+            ensure_track_strip.mockImplementation((trackId: string) => {
+                if (trackId === 'dest-track') {
+                    return { gainNode: destGainNode, deviceNodes: [] };
+                }
+                return { gainNode: {}, deviceNodes: [] };
+            });
+            const getSynthParamsForTrack = vi.fn(() => ({ detune: 15, release: 0.4 }));
+            const scheduleNote = vi.fn(() => null);
+            const fn = handleWebMidiNoteOn._factory(
+                make_dependencies({
+                    getSynthParamsForTrack,
+                    scheduleNote,
+                    getTrackStoreState: () => ({
+                        tracks: [
+                            {
+                                id: 'source-track',
+                                kind: 'midi',
+                                midiOutputTrackId: 'dest-track',
+                                devices: [],
+                                clips: [],
+                            },
+                            { id: 'dest-track', kind: 'midi', midiOutputTrackId: null, devices: [], clips: [] },
+                        ],
+                        selectedTrackId: 'source-track',
+                    }),
+                })
+            );
+
+            await fn(0, 60, 100);
+
+            expect(ensure_track_strip).toHaveBeenCalledWith('dest-track');
+            expect(getSynthParamsForTrack).toHaveBeenCalledWith('dest-track');
+            expect(scheduleNote).toHaveBeenCalledWith(
+                expect.anything(),
+                destGainNode,
+                60,
+                expect.any(Number),
+                expect.any(Number),
+                100,
+                { detune: 15, release: 0.4 }
+            );
+        });
+
+        it('plays nothing when midiOutputTrackId is broken or forms a cycle and leaves activeNotes/channelToNote empty', async () => {
+            target_track_id.value = 'source-track';
+            const scheduleNote = vi.fn(() => null);
+            const brokenTracks = [
+                {
+                    id: 'source-track',
+                    kind: 'midi',
+                    midiOutputTrackId: 'missing-track',
+                    devices: [],
+                    clips: [],
+                },
+            ];
+            const cyclicTracks = [
+                { id: 'source-track', kind: 'midi', midiOutputTrackId: 'hop-track', devices: [], clips: [] },
+                { id: 'hop-track', kind: 'midi', midiOutputTrackId: 'source-track', devices: [], clips: [] },
+            ];
+
+            for (const mpe of [false, true]) {
+                mpe_enabled.value = mpe;
+                for (const tracks of [brokenTracks, cyclicTracks]) {
+                    activeNotes.clear();
+                    channelToNote.clear();
+                    const fn = handleWebMidiNoteOn._factory(
+                        make_dependencies({
+                            scheduleNote,
+                            getTrackStoreState: () => ({ tracks, selectedTrackId: 'source-track' }),
+                        })
+                    );
+
+                    await fn(2, 60, 100);
+
+                    expect(ensure_track_strip).not.toHaveBeenCalled();
+                    expect(scheduleNote).not.toHaveBeenCalled();
+                    expect(activeNotes.size).toBe(0);
+                    expect(channelToNote.size).toBe(0);
+                }
+            }
+        });
+
+        it('processes source-track Yeast on note-on and voices onto destination while suppressing raw hosted thru', async () => {
+            mpe_enabled.value = false;
+            target_track_id.value = 'source-track';
+            const destGainNode = { id: 'dest-gain' };
+            ensure_track_strip.mockImplementation((trackId?: string) => ({
+                gainNode: trackId === 'dest-track' ? destGainNode : { id: 'other-gain' },
+                deviceNodes: [],
+            }));
+            const scheduleNote = vi.fn(() => null);
+            const sendNativeLiveMidiNote = vi.fn(async () => true);
+            const processRealtimeMidiInput = vi.fn(async () => [
+                {
+                    timeSamples: 0,
+                    kind: { type: 'noteOn' as const, channel: 0, note: 67, velocity: 110 },
+                    noteInstanceId: 'gen-1',
+                    durationSamples: 24_000,
+                },
+            ]);
+            const sourceTrack = {
+                id: 'source-track',
+                kind: 'midi',
+                midiOutputTrackId: 'dest-track',
+                devices: [{ id: 'yeast-1', type: 'yeast', bypassed: false, parameterValues: {} }],
+                clips: [],
+            };
+            const destHostedTrack = {
+                id: 'dest-track',
+                kind: 'midi',
+                midiOutputTrackId: null,
+                devices: [
+                    {
+                        id: 'vst-1',
+                        type: 'external-plugin',
+                        externalInstanceId: 'inst-1',
+                        bypassed: false,
+                        parameterValues: {},
+                    },
+                ],
+                clips: [],
+            };
+
+            expect(
+                resolveHostedLiveSink(
+                    destHostedTrack as never,
+                    { isDeviceCarriedByNativeSession: () => true, takesCarriedNativeNotes: () => false },
+                    sourceTrack as never
+                )
+            ).toBeNull();
+
+            const fn = handleWebMidiNoteOn._factory(
+                make_dependencies({
+                    scheduleNote,
+                    sendNativeLiveMidiNote,
+                    processRealtimeMidiInput,
+                    isDeviceCarriedByNativeSession: () => true,
+                    takesCarriedNativeNotes: () => false,
+                    getSynthParamsForTrack: (trackId: string) =>
+                        trackId === 'dest-track' ? { detune: 15, release: 0.4 } : { detune: 0, release: 0.1 },
+                    getTrackStoreState: () => ({
+                        tracks: [sourceTrack, destHostedTrack],
+                        selectedTrackId: 'source-track',
+                    }),
+                })
+            );
+
+            await fn(0, 60, 100);
+
+            expect(processRealtimeMidiInput).toHaveBeenCalledWith(
+                expect.objectContaining({ rackId: 'yeast-1', routeId: 'dest-track', trackId: 'dest-track', note: 60 })
+            );
+            expect(ensure_track_strip).toHaveBeenCalledWith('dest-track');
+            expect(sendNativeLiveMidiNote).not.toHaveBeenCalled();
+            expect(scheduleNote).toHaveBeenCalledWith(
+                expect.anything(),
+                destGainNode,
+                67,
+                expect.any(Number),
+                expect.any(Number),
+                110,
+                { detune: 15, release: 0.4 }
+            );
+        });
+
+        it('processes destination-track Yeast on routed note-on and suppresses raw native hosted note-on', async () => {
+            mpe_enabled.value = false;
+            target_track_id.value = 'source-track';
+            const destGainNode = { id: 'dest-gain' };
+            ensure_track_strip.mockImplementation((trackId?: string) => ({
+                gainNode: trackId === 'dest-track' ? destGainNode : { id: 'other-gain' },
+                deviceNodes: [],
+            }));
+            const scheduleNote = vi.fn(() => null);
+            const sendNativeLiveMidiNote = vi.fn(async () => true);
+            const processRealtimeMidiInput = vi.fn(async () => [
+                {
+                    timeSamples: 0,
+                    kind: { type: 'noteOn' as const, channel: 0, note: 65, velocity: 95 },
+                    noteInstanceId: 'gen-dest',
+                    durationSamples: 24_000,
+                },
+            ]);
+            const sourceTrack = {
+                id: 'source-track',
+                kind: 'midi',
+                midiOutputTrackId: 'dest-track',
+                devices: [],
+                clips: [],
+            };
+            const destTrack = {
+                id: 'dest-track',
+                kind: 'midi',
+                midiOutputTrackId: null,
+                devices: [
+                    { id: 'yeast-dest', type: 'yeast', bypassed: false, parameterValues: {} },
+                    {
+                        id: 'vst-1',
+                        type: 'external-plugin',
+                        externalInstanceId: 'inst-1',
+                        bypassed: false,
+                        parameterValues: {},
+                    },
+                ],
+                clips: [],
+            };
+
+            const fn = handleWebMidiNoteOn._factory(
+                make_dependencies({
+                    scheduleNote,
+                    sendNativeLiveMidiNote,
+                    processRealtimeMidiInput,
+                    isDeviceCarriedByNativeSession: () => true,
+                    takesCarriedNativeNotes: () => false,
+                    getSynthParamsForTrack: () => ({ detune: 0, release: 0.2 }),
+                    getTrackStoreState: () => ({
+                        tracks: [sourceTrack, destTrack],
+                        selectedTrackId: 'source-track',
+                    }),
+                })
+            );
+
+            await fn(0, 60, 100);
+
+            expect(processRealtimeMidiInput).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    rackId: 'yeast-dest',
+                    routeId: 'dest-track',
+                    trackId: 'dest-track',
+                    note: 60,
+                })
+            );
+            expect(sendNativeLiveMidiNote).not.toHaveBeenCalled();
+            expect(scheduleNote).toHaveBeenCalledWith(
+                expect.anything(),
+                destGainNode,
+                65,
+                expect.any(Number),
+                expect.any(Number),
+                95,
+                { detune: 0, release: 0.2 }
+            );
         });
     });
 });

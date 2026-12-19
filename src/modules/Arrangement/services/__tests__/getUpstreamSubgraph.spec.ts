@@ -119,4 +119,31 @@ describe('getUpstreamSubgraph', () => {
 
         expect(warnSpy).not.toHaveBeenCalled();
     });
+
+    it('should include MIDI tracks whose midiOutputTrackId targets the target track (including transitive chains)', () => {
+        const tracks = [
+            TrackDummy.create({ id: 'dest', kind: 'midi' }),
+            TrackDummy.create({ id: 'hop', kind: 'midi', midiOutputTrackId: 'dest' }),
+            TrackDummy.create({ id: 'src', kind: 'midi', midiOutputTrackId: 'hop' }),
+            TrackDummy.create({ id: 'unrelated', kind: 'midi', midiOutputTrackId: null }),
+        ];
+
+        const result = getUpstreamSubgraph('dest', tracks, []);
+
+        expect([...result].sort()).toEqual(['hop', 'src']);
+    });
+
+    it('should detect and warn on a midiOutputTrackId cycle upstream of target', () => {
+        const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+        const tracks = [
+            TrackDummy.create({ id: 'target', kind: 'midi', midiOutputTrackId: 'src' }),
+            TrackDummy.create({ id: 'src', kind: 'midi', midiOutputTrackId: 'target' }),
+        ];
+
+        const result = getUpstreamSubgraph('target', tracks, []);
+
+        expect([...result]).toEqual(['src']);
+        expect(warnSpy).toHaveBeenCalledTimes(1);
+        expect(String(warnSpy.mock.calls[0]![0])).toContain('cycle');
+    });
 });

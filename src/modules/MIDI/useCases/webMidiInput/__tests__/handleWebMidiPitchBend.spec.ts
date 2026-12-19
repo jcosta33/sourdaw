@@ -704,4 +704,71 @@ describe('handleWebMidiPitchBend passing the wheel through to a hosted instrumen
 
         expect(send_native_live_midi_channel).not.toHaveBeenCalled();
     });
+
+    it('reads getSynthParamsForTrack for the routed destination track instead of the source track', () => {
+        target_track_id.value = 'source-track';
+        const getSynthParamsForTrack = vi.fn(() => ({ detune: 12 }));
+        const fn = handleWebMidiPitchBend._factory(
+            make_dependencies({
+                getSynthParamsForTrack,
+                getTrackStoreState: () => ({
+                    tracks: [
+                        { id: 'source-track', kind: 'midi', midiOutputTrackId: 'dest-track', devices: [] },
+                        { id: 'dest-track', kind: 'midi', midiOutputTrackId: null, devices: [] },
+                    ],
+                    selectedTrackId: 'source-track',
+                }),
+            })
+        );
+
+        fn(0, 0, 96);
+
+        expect(getSynthParamsForTrack).toHaveBeenCalledWith('dest-track');
+    });
+
+    it('returns early without touching synth params, expression, or oscillator detune on broken or cyclic routes', () => {
+        target_track_id.value = 'source-track';
+        const getSynthParamsForTrack = vi.fn(() => ({ detune: 12 }));
+        const setTargetAtTime = vi.fn();
+        const key = createWebMidiNoteKey(2, 64);
+
+        const scenarios = [
+            [{ id: 'source-track', kind: 'midi', midiOutputTrackId: 'missing-track', devices: [] }],
+            [
+                { id: 'source-track', kind: 'midi', midiOutputTrackId: 'hop-track', devices: [] },
+                { id: 'hop-track', kind: 'midi', midiOutputTrackId: 'source-track', devices: [] },
+            ],
+        ];
+
+        for (const tracks of scenarios) {
+            getSynthParamsForTrack.mockClear();
+            apply_note_expression.mockClear();
+            setTargetAtTime.mockClear();
+            activeNotes.clear();
+            channelToNote.clear();
+            activeNotes.set(key, {
+                channel: 2,
+                note: 64,
+                trackId: 'source-track',
+                instrumentTrackId: 'dest-track',
+                startTime: 0,
+                startBeat: 0,
+                osc: { detune: { setTargetAtTime } } as never,
+            });
+            channelToNote.set(2, key);
+
+            const fn = handleWebMidiPitchBend._factory(
+                make_dependencies({
+                    getSynthParamsForTrack,
+                    getTrackStoreState: () => ({ tracks, selectedTrackId: 'source-track' }),
+                })
+            );
+
+            fn(2, 0, 96);
+
+            expect(getSynthParamsForTrack).not.toHaveBeenCalled();
+            expect(apply_note_expression).not.toHaveBeenCalled();
+            expect(setTargetAtTime).not.toHaveBeenCalled();
+        }
+    });
 });

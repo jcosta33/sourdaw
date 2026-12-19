@@ -21,7 +21,7 @@ import { resolveRawClipYeastPasses } from './resolveRawClipYeastPasses';
 import { trackMidiFxWindow } from './trackMidiFxPassCache';
 import { addYeastLoopPhaseCandidates } from './yeastLoopPhaseIndex';
 
-import type { trackStore } from '#/modules/Arrangement/stores';
+import type { Device, trackStore } from '#/modules/Arrangement/stores';
 import type { MidiStoreState } from '#/modules/MIDI/stores';
 import type { TransportState } from '../../models/TransportState';
 import type { tempoMapStore } from '../../stores/tempoMapStore';
@@ -398,10 +398,11 @@ export async function prepareYeastTrackNotes(
     toBeat: number,
     changes: NonNullable<typeof tempoMapStore.value>['changes'],
     transport: TransportState,
-    cancellation?: SchedulerCancellation
+    cancellation?: SchedulerCancellation,
+    yeastDeviceOverride?: Device
 ) {
     const isCurrent = cancellation?.isCurrent ?? (() => true);
-    const yeastDevice = findMidiTransformDevice(track.devices);
+    const yeastDevice = yeastDeviceOverride ?? findMidiTransformDevice(track.devices);
     const liveYeastIterations: LiveYeastIteration[] = [];
     let activeYeastCarrierRouteId: string | undefined;
 
