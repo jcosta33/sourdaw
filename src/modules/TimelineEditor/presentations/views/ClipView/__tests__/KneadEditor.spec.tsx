@@ -1451,7 +1451,7 @@ describe('KneadEditor', () => {
                 }
             });
 
-            const useCanvasContext = (): CanvasRenderingContext2D => {
+            const captureCanvasContext = (): CanvasRenderingContext2D => {
                 const ctx = document.createElement('canvas').getContext('2d')!;
                 const proto: { getContext: GetContext2d } = HTMLCanvasElement.prototype;
                 const spy = vi.spyOn(proto, 'getContext').mockReturnValue(ctx);
@@ -1517,7 +1517,7 @@ describe('KneadEditor', () => {
             it('sizes the canvas to the visible clip window at zoom 1 and 50%', () => {
                 stubContainerSize(800, 240);
                 installStores();
-                useCanvasContext();
+                captureCanvasContext();
                 installRafQueue();
 
                 render(<KneadEditor {...defaultProps} />);
@@ -1549,7 +1549,7 @@ describe('KneadEditor', () => {
                         }),
                     ],
                 });
-                const ctx = useCanvasContext();
+                const ctx = captureCanvasContext();
                 const roundRectSpy = vi.spyOn(ctx, 'roundRect');
                 const setTransformSpy = vi.spyOn(ctx, 'setTransform');
                 const raf = installRafQueue();
@@ -1596,7 +1596,7 @@ describe('KneadEditor', () => {
                 } as never);
                 stubContainerSize(800, 16_400);
                 installStores();
-                useCanvasContext();
+                captureCanvasContext();
                 installRafQueue();
 
                 render(<KneadEditor {...defaultProps} />);
@@ -1645,7 +1645,7 @@ describe('KneadEditor', () => {
                         hop_size: 256,
                     },
                 });
-                const ctx = useCanvasContext();
+                const ctx = captureCanvasContext();
                 const roundRectSpy = vi.spyOn(ctx, 'roundRect');
                 const moveToSpy = vi.spyOn(ctx, 'moveTo');
                 const lineToSpy = vi.spyOn(ctx, 'lineTo');
@@ -1682,7 +1682,7 @@ describe('KneadEditor', () => {
                         hop_size: 256,
                     },
                 });
-                const ctx = useCanvasContext();
+                const ctx = captureCanvasContext();
                 const roundRectSpy = vi.spyOn(ctx, 'roundRect');
                 const moveToSpy = vi.spyOn(ctx, 'moveTo');
                 const raf = installRafQueue();
@@ -1710,7 +1710,7 @@ describe('KneadEditor', () => {
                         }),
                     ],
                 });
-                const ctx = useCanvasContext();
+                const ctx = captureCanvasContext();
                 const arcSpy = vi.spyOn(ctx, 'arc');
                 const moveToSpy = vi.spyOn(ctx, 'moveTo');
                 const raf = installRafQueue();
@@ -1739,7 +1739,7 @@ describe('KneadEditor', () => {
                         }),
                     ],
                 });
-                const ctx = useCanvasContext();
+                const ctx = captureCanvasContext();
                 const roundRectSpy = vi.spyOn(ctx, 'roundRect');
                 const arcSpy = vi.spyOn(ctx, 'arc');
                 const moveToSpy = vi.spyOn(ctx, 'moveTo');
@@ -1776,7 +1776,7 @@ describe('KneadEditor', () => {
                         }),
                     ],
                 });
-                const ctx = useCanvasContext();
+                const ctx = captureCanvasContext();
                 const roundRectSpy = vi.spyOn(ctx, 'roundRect');
                 const arcSpy = vi.spyOn(ctx, 'arc');
                 const moveToSpy = vi.spyOn(ctx, 'moveTo');
@@ -1817,7 +1817,7 @@ describe('KneadEditor', () => {
                         }),
                     ],
                 });
-                const ctx = useCanvasContext();
+                const ctx = captureCanvasContext();
                 const roundRectSpy = vi.spyOn(ctx, 'roundRect');
                 const arcSpy = vi.spyOn(ctx, 'arc');
                 const moveToSpy = vi.spyOn(ctx, 'moveTo');
@@ -1839,7 +1839,7 @@ describe('KneadEditor', () => {
             it('ignores the old source-zero coordinate', () => {
                 stubContainerSize(800, 240);
                 installStores({ blobs: [makeBlob({ startTime: 9, endTime: 12 })] });
-                useCanvasContext();
+                captureCanvasContext();
                 installRafQueue();
 
                 render(<KneadEditor {...defaultProps} />);
@@ -1855,7 +1855,7 @@ describe('KneadEditor', () => {
             it('drags the blob edges at their clip-relative coordinates and keeps source-time state', () => {
                 stubContainerSize(800, 240);
                 installStores({ blobs: [makeBlob({ startTime: 9, endTime: 12 })] });
-                useCanvasContext();
+                captureCanvasContext();
                 installRafQueue();
 
                 render(<KneadEditor {...defaultProps} />);
@@ -1880,7 +1880,7 @@ describe('KneadEditor', () => {
                 vi.mocked(useTracks).mockReturnValue({ tracks: [untrimmedTrack] } as never);
                 stubContainerSize(800, 240);
                 installStores({ blobs: [makeBlob({ startTime: 7.7, endTime: 7.9 })] });
-                useCanvasContext();
+                captureCanvasContext();
                 installRafQueue();
 
                 render(<KneadEditor {...defaultProps} />);
@@ -1915,7 +1915,7 @@ describe('KneadEditor', () => {
                     },
                     transport: { isPlaying: false, playheadPosition: 84 },
                 });
-                const ctx = useCanvasContext();
+                const ctx = captureCanvasContext();
                 const moveToSpy = vi.spyOn(ctx, 'moveTo');
                 const lineToSpy = vi.spyOn(ctx, 'lineTo');
                 installRafQueue();
@@ -1933,7 +1933,7 @@ describe('KneadEditor', () => {
                     transport: { isPlaying: true, playheadPosition: 64 },
                 });
                 playheadPositionRef.current = 84;
-                const ctx = useCanvasContext();
+                const ctx = captureCanvasContext();
                 const fillRectSpy = vi.spyOn(ctx, 'fillRect');
                 const lineToSpy = vi.spyOn(ctx, 'lineTo');
                 const raf = installRafQueue();
@@ -1958,7 +1958,7 @@ describe('KneadEditor', () => {
                     blobs: [makeBlob({ startTime: 9, endTime: 12 })],
                     transport: { isPlaying: false, playheadPosition: 10 },
                 });
-                const ctx = useCanvasContext();
+                const ctx = captureCanvasContext();
                 const lineToSpy = vi.spyOn(ctx, 'lineTo');
                 const raf = installRafQueue();
                 const playheadLines = () => lineToSpy.mock.calls.filter(([, y]) => y === 240);
@@ -1981,7 +1981,7 @@ describe('KneadEditor', () => {
                     blobs: [makeBlob({ startTime: 9, endTime: 12 })],
                     transport: { isPlaying: false, playheadPosition: 84 },
                 });
-                const ctx = useCanvasContext();
+                const ctx = captureCanvasContext();
                 const fillRectSpy = vi.spyOn(ctx, 'fillRect');
                 const lineToSpy = vi.spyOn(ctx, 'lineTo');
                 const raf = installRafQueue();
@@ -2021,7 +2021,7 @@ describe('KneadEditor', () => {
                         }),
                     ],
                 });
-                const ctx = useCanvasContext();
+                const ctx = captureCanvasContext();
                 const fillRectSpy = vi.spyOn(ctx, 'fillRect');
                 const roundRectSpy = vi.spyOn(ctx, 'roundRect');
                 const raf = installRafQueue();
@@ -2051,7 +2051,7 @@ describe('KneadEditor', () => {
                     blobs: [makeBlob({ startTime: 9, endTime: 12 })],
                     transport: { isPlaying: false, playheadPosition: 84 },
                 });
-                const ctx = useCanvasContext();
+                const ctx = captureCanvasContext();
                 const fillRectSpy = vi.spyOn(ctx, 'fillRect');
                 const lineToSpy = vi.spyOn(ctx, 'lineTo');
                 const raf = installRafQueue();
@@ -2079,7 +2079,7 @@ describe('KneadEditor', () => {
                 vi.mocked(useTracks).mockReturnValue({ tracks: [untrimmedTrack] } as never);
                 stubContainerSize(800, 240);
                 installStores({ blobs: [makeBlob({ startTime: 0.1, endTime: 0.5 })] });
-                const ctx = useCanvasContext();
+                const ctx = captureCanvasContext();
                 const roundRectSpy = vi.spyOn(ctx, 'roundRect');
                 installRafQueue();
 
@@ -2120,7 +2120,7 @@ describe('KneadEditor', () => {
                         { id: 'tempo-1', beat: 8, tempo: 60, curve: 'instant' },
                     ],
                 });
-                const ctx = useCanvasContext();
+                const ctx = captureCanvasContext();
                 const roundRectSpy = vi.spyOn(ctx, 'roundRect');
                 const moveToSpy = vi.spyOn(ctx, 'moveTo');
                 const lineToSpy = vi.spyOn(ctx, 'lineTo');
@@ -2156,7 +2156,7 @@ describe('KneadEditor', () => {
                     ],
                     tempoChanges: [{ id: 'tempo-0', beat: 0, tempo: 60, curve: 'instant' }],
                 });
-                const ctx = useCanvasContext();
+                const ctx = captureCanvasContext();
                 const roundRectSpy = vi.spyOn(ctx, 'roundRect');
                 installRafQueue();
 
