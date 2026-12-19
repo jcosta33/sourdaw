@@ -5237,11 +5237,6 @@
             "count": 4
         }
     },
-    "src/modules/Arrangement/handlers/clip/handleSetClipGain.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/handlers/clip/handleSetClipLoop.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 3
@@ -5359,11 +5354,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/handlers/device/handleRemoveSend.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/handlers/device/handleRemoveSidechainRoute.ts": {
         "typescript/no-non-null-assertion": {
             "count": 1
@@ -5398,7 +5388,7 @@
     },
     "src/modules/Arrangement/handlers/device/handleSetSend.ts": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/Arrangement/handlers/isGeneratedMidiStateCurrent.ts": {
@@ -5498,9 +5488,6 @@
             "count": 1
         },
         "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
         }
     },
@@ -6532,9 +6519,6 @@
     "src/modules/Arrangement/useCases/captureTrackRemovalSnapshot.ts": {
         "eslint/complexity": {
             "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
         }
     },
     "src/modules/Arrangement/useCases/clip/__tests__/serializeClipScopedAutomationLanes.spec.ts": {
@@ -7104,11 +7088,6 @@
     "src/modules/Arrangement/useCases/comping/compRegionIntervalValidation.ts": {
         "eslint/complexity": {
             "count": 2
-        }
-    },
-    "src/modules/Arrangement/useCases/comping/insertTakeLane.ts": {
-        "typescript/no-non-null-assertion": {
-            "count": 1
         }
     },
     "src/modules/Arrangement/useCases/comping/planTakeRetirement.ts": {
@@ -11488,9 +11467,6 @@
         }
     },
     "src/modules/Command/useCases/__tests__/groupedUndoHeterogeneousReplay.integration.spec.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 2
-        },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 4
         }
