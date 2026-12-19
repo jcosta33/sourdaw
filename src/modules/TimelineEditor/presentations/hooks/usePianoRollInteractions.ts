@@ -114,6 +114,15 @@ const FALLBACK_NOTE_VELOCITY = 100;
  */
 const getDefaultNoteVelocity = (): number => preferencesStore.value?.defaultVelocity ?? FALLBACK_NOTE_VELOCITY;
 
+/**
+ * Whether this runtime is macOS, where Ctrl+left-click is a context-menu
+ * gesture. Other platforms (and an unavailable/empty platform string) keep it
+ * as an ordinary primary press.
+ */
+function isMacPlatform(): boolean {
+    return typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || '');
+}
+
 // A frozen take redisplays a stamped row through the clip start, which misses
 // the stamped beat by float noise on non-dyadic grids.
 const isStampedCell = (
@@ -710,12 +719,13 @@ export function usePianoRollInteractions(args: InteractionArgs): InteractionHand
         }
         const noteY = rawY - getPianoRollRowTop(0);
         const hit = hitTest(x, noteY);
-        // Only a primary press may start a pointer gesture. Ctrl+left-click is
-        // the macOS context-menu gesture, so it is not a primary press here.
-        // Other non-primary presses may select the note under the cursor for
-        // the context menu, but must not arm a drag/resize/duplicate,
-        // audition, or empty-space stamp.
-        const primaryPress = event.button === 0 && !event.ctrlKey;
+        // Only a primary press may start a pointer gesture. On macOS,
+        // Ctrl+left-click is the context-menu gesture and must not start one;
+        // elsewhere it remains an ordinary primary press. Other non-primary
+        // presses may select the note under the cursor for the context menu,
+        // but must not arm a drag/resize/duplicate, audition, or empty-space
+        // stamp.
+        const primaryPress = event.button === 0 && !(event.ctrlKey && isMacPlatform());
 
         if (hit) {
             if (event.shiftKey) {
@@ -1119,7 +1129,11 @@ export function usePianoRollInteractions(args: InteractionArgs): InteractionHand
 
     const handleMouseUp = (event: MouseEvent<HTMLCanvasElement>): void => {
         const drag = dragRef.current;
-        if (drag.mode === 'lasso' && event.button !== 0) {
+        // On Windows/Linux the context menu opens after the button 2 mouseup,
+        // so a non-primary release must not commit an armed primary gesture.
+        // Paint is the exception: its notes are already written and mouseup
+        // owns the undo entry that retracts them.
+        if (event.button !== 0 && drag.mode !== 'paint') {
             return;
         }
         if (auditionRef.current) {
