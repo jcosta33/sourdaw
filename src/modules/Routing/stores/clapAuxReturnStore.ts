@@ -260,6 +260,7 @@ function rebasePendingClapAuxReturns(input: {
             authorityValue: input.hydratedValue,
             replayable: true,
             toDurable: (value) => value,
+            identityByField: undefined,
             documentPresence: input.baseDocumentPresence,
         }) ?? input.hydratedValue
     );

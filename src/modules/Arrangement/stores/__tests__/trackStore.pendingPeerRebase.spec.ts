@@ -192,4 +192,65 @@ describe('trackStore pending rebase over a peer change', () => {
         expect(document.readTrack('track-drums')?.name).toBe('Drums Renamed');
         expect(document.readTrack('track-drums')?.clips.map((clip) => clip.id)).toContain('clip-local');
     });
+
+    it('keeps a filled legacy device parameter visible after merging a peer rename', () => {
+        const legacyCompressorValues = {
+            'comp-threshold': -18,
+            'comp-ratio': 3,
+            'comp-attack': 10,
+            'comp-release': 100,
+            'comp-knee': 6,
+            'comp-makeup': 2,
+        };
+        const baseline = baselineDoc();
+        const legacyDrums = baseline.tracks?.tracks.find((track) => track.id === 'track-drums');
+        if (!legacyDrums) {
+            throw new Error('Expected the drums track');
+        }
+        legacyDrums.devices = [
+            {
+                id: 'dev-comp',
+                name: 'Compressor',
+                type: 'builtin-compressor',
+                bypassed: false,
+                parameterValues: legacyCompressorValues,
+            },
+        ];
+        const document = createDocumentPort(baseline);
+        configureAutomergeStoragePort(document.port);
+        resetAutomergeStorageProjections('root');
+        trackStore.hydrate();
+
+        function drumsSwitch(): number | undefined {
+            return trackById('track-drums').devices[0]?.parameterValues['comp-auto-makeup'];
+        }
+
+        expect(drumsSwitch()).toBe(1);
+        const state = readTracks();
+        const tracks = structuredClone(state.tracks);
+        const drums = tracks.find((track) => track.id === 'track-drums');
+        if (!drums) {
+            throw new Error('Expected the drums track');
+        }
+        drums.gain = 0.25;
+        trackStore.set({ ...state, tracks });
+
+        document.applyPeerChange((draft) => {
+            const peerDrums = draft.tracks?.tracks.find((track) => track.id === 'track-drums');
+            if (!peerDrums) {
+                throw new Error('Expected the drums track');
+            }
+            peerDrums.name = 'Drums Renamed';
+        });
+        trackStore.hydrate({ keepLocalRuntimeState: true });
+
+        expect(drumsSwitch()).toBe(1);
+        expect(trackById('track-drums').gain).toBe(0.25);
+        expect(trackById('track-drums').name).toBe('Drums Renamed');
+
+        flushAutomergeStorageWrites();
+        expect(document.readTrack('track-drums')?.devices[0]?.parameterValues).toEqual(legacyCompressorValues);
+        expect(drumsSwitch()).toBe(1);
+        expect(trackById('track-drums').gain).toBe(0.25);
+    });
 });

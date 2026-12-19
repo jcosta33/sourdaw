@@ -981,18 +981,23 @@ function rebasePendingTracks(input: {
     if (input.baseValue === null || input.flushBaseUnknown) {
         return input.hydratedValue;
     }
-    return (
-        projectPendingFlush({
-            key: 'tracks',
-            baseValue: input.baseValue,
-            pendingValue: input.pendingValue,
-            authorityValue: input.hydratedValue,
-            replayable: true,
-            toDurable: ({ tracks }) => ({ tracks: encodeTracksForCrdt(tracks) }),
-            identityByField: trackCrdtEntityIdentity,
-            documentPresence: input.baseDocumentPresence,
-        }) ?? input.hydratedValue
-    );
+    const merged = projectPendingFlush({
+        key: 'tracks',
+        baseValue: input.baseValue,
+        pendingValue: input.pendingValue,
+        authorityValue: input.hydratedValue,
+        replayable: true,
+        toDurable: ({ tracks }) => ({ tracks: encodeTracksForCrdt(tracks) }),
+        identityByField: trackCrdtEntityIdentity,
+        documentPresence: input.baseDocumentPresence,
+    });
+    if (merged === null) {
+        return input.hydratedValue;
+    }
+    // The merge runs on the document's stored encoding: `toCrdt` drops a
+    // legacy-value fill key that absence already reads as. Decode the merged
+    // tracks back to the store shape, as `fromCrdt` does for a plain hydrate.
+    return { ...merged, tracks: sanitizeTrackSnapshot(merged).tracks };
 }
 
 export const trackStore = createStore<TrackStoreState>({

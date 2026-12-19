@@ -2713,6 +2713,8 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         if (!predecessorOwner || !pendingWritesByOwner.has(predecessorOwner)) {
             return intendedValue;
         }
+        const intentBaseFlushUnknown = committedCacheIsDeferred;
+        const intentBaseDocumentPresence = captureBaseDocumentPresence();
         settleUnscopedPredecessor(context.commitOwner);
         if (!writeMetadata || !rebasePending) {
             return intendedValue;
@@ -2727,6 +2729,8 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 hydratedValue: cachedValue,
                 document: committedAuthorityDocument,
                 metadata,
+                flushBaseUnknown: intentBaseFlushUnknown,
+                baseDocumentPresence: intentBaseDocumentPresence,
             }),
             'visible'
         );
