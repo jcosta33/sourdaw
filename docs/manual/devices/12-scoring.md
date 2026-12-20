@@ -23,20 +23,20 @@ The panel is labelled **Tuning deck**. It opens on **Needle**. The left rail hea
 
 ## Reference tone and output mute
 
-Click Scoring in the mixer device chain to open its parameter inspector. **Tone** and **Mute**
-are independent controls there.
+Click Scoring in the mixer device chain to open its parameter inspector. **Reference Tone** and
+**Mute Output** are independent controls there.
 
-| Tone | Mute | Output                                                |
-| ---- | ---- | ----------------------------------------------------- |
-| Off  | Off  | Dry signal, the default                               |
-| On   | Off  | Dry signal plus the reference tone                    |
-| Off  | On   | Silence while pitch measurement continues             |
-| On   | On   | Reference tone only while pitch measurement continues |
+| Reference Tone | Mute Output | Output                                                |
+| -------------- | ----------- | ----------------------------------------------------- |
+| Off            | Off         | Dry signal, the default                               |
+| On             | Off         | Dry signal plus the reference tone                    |
+| Off            | On          | Silence while pitch measurement continues             |
+| On             | On          | Reference tone only while pitch measurement continues |
 
 In a fresh instance the tone starts at 440 Hz. It follows the nearest detected note on the
-**Concert A** pitch grid after a valid pitch is detected, even if **Tone** was off at detection.
-Turn **Tone** off and **Mute** off before normal recording,
-playback or export to avoid adding the tone or removing the dry signal.
+**Concert A** pitch grid after a valid pitch is detected, even if **Reference Tone** was off at
+detection. Turn **Reference Tone** off and **Mute Output** off before normal recording, playback
+or export to avoid adding the tone or removing the dry signal. The tone fades out over a short ramp.
 
 ## Display
 
