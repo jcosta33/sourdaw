@@ -114,20 +114,28 @@ test.describe('Grand Boule session voicing in WAV export', () => {
             const zero = await captureMix(page, info, `${label}-zero`);
             const start = Math.round(0.5 * 44_100);
             const end = start + Math.round(duration * 44_100);
-            let energy = 0;
-            for (let frame = start; frame < end; frame++) {
-                energy += (reference[frame] ?? 0) ** 2;
-            }
-            const rms = Math.sqrt(energy / (end - start));
+            expect(repeat.length).toBe(reference.length);
+            expect(zero.length).toBe(reference.length);
+            expect(reference.length).toBeGreaterThanOrEqual(end);
+            const levels = [reference, repeat, zero].map((samples) => {
+                let energy = 0;
+                for (let frame = start; frame < end; frame++) {
+                    energy += samples[frame] ** 2;
+                }
+                return Math.sqrt(energy / (end - start));
+            });
             const repeatDifference = differenceRms(reference, repeat, duration, derivative);
             const voicingDifference = differenceRms(reference, zero, duration, derivative);
             await info.attach(`${label}-pcm-metrics`, {
-                body: JSON.stringify({ rms, repeatDifference, voicingDifference }),
+                body: JSON.stringify({ levels, repeatDifference, voicingDifference }),
                 contentType: 'application/json',
             });
-            expect(rms).toBeGreaterThan(0.0001);
-            expect(voicingDifference).toBeGreaterThan(0.000001);
-            expect(voicingDifference).toBeGreaterThan(repeatDifference);
+            for (const level of levels) {
+                expect(Number.isFinite(level)).toBe(true);
+                expect(level).toBeGreaterThan(0.0001);
+            }
+            expect(repeatDifference).toBeLessThanOrEqual(0.000001);
+            expect(voicingDifference).toBeGreaterThan(Math.max(0.000001, 10 * repeatDifference));
         });
     }
 });
