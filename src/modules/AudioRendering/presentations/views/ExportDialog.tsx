@@ -69,6 +69,7 @@ import { resolveDeliveryTargets } from '../../useCases/resolveDeliveryTargets';
 import { saveExportSettings } from '../../useCases/saveExportSettings';
 
 import { deriveStemFileBaseNames } from './deriveStemFileBaseNames';
+import { ExportFidelityLoudness } from './ExportFidelityLoudness';
 import { resolveExportBitDepths } from './resolveExportBitDepths';
 import { resolveExportDither } from './resolveExportDither';
 
@@ -391,6 +392,11 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
     const updateTargetLufs = (value: number) => {
         if (Number.isFinite(value) && value >= MIN_EXPORT_TARGET_LUFS && value <= MAX_EXPORT_TARGET_LUFS) {
             updateDraft({ ...activeDraft.settings, targetLufs: value });
+        }
+    };
+    const updateCeilingDbTp = (value: number) => {
+        if (Number.isFinite(value) && value >= -20 && value <= 0) {
+            updateDraft({ ...activeDraft.settings, ceilingDbTp: value });
         }
     };
     const selectDeliveryPreset = (id: string) => {
@@ -1530,116 +1536,15 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                     </p>
                                 </div>
 
-                                <div className="col-span-2 rounded-lg border border-border-hairline bg-surface-well/50 p-3">
-                                    <DawEyebrowLabel
-                                        size="sm"
-                                        className="mb-2 block font-bold tracking-widest text-muted-foreground/70"
-                                    >
-                                        Loudness
-                                    </DawEyebrowLabel>
-                                    <Row align="stretch" wrap gap={1}>
-                                        {(
-                                            [
-                                                { value: 'off', label: 'As mixed' },
-                                                { value: 'r128', label: `${targetLufs} LUFS` },
-                                            ] as const
-                                        ).map((option) => (
-                                            <Button
-                                                key={option.value}
-                                                variant="ghost"
-                                                size="sm"
-                                                className={`h-6 rounded-md px-2 text-[10px] ${
-                                                    normalization === option.value
-                                                        ? 'bg-surface-raised text-foreground font-medium shadow-sm'
-                                                        : 'text-muted-foreground hover:bg-surface-panel hover:text-foreground'
-                                                }`}
-                                                onClick={() => updateNormalization(option.value)}
-                                                disabled={exporting}
-                                            >
-                                                {option.label}
-                                            </Button>
-                                        ))}
-                                    </Row>
-                                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                                        {normalization === 'r128' ? (
-                                            <div className="min-w-0">
-                                                <label
-                                                    htmlFor="export-target-loudness"
-                                                    className="mb-1 block text-dense text-muted-foreground"
-                                                >
-                                                    Target loudness
-                                                </label>
-                                                <div className="flex items-center gap-2">
-                                                    <Input
-                                                        id="export-target-loudness"
-                                                        className="flex-1"
-                                                        type="number"
-                                                        min={MIN_EXPORT_TARGET_LUFS}
-                                                        max={MAX_EXPORT_TARGET_LUFS}
-                                                        step={0.1}
-                                                        value={targetLufs}
-                                                        disabled={exporting}
-                                                        aria-describedby="export-target-loudness-unit export-loudness-help"
-                                                        onChange={(event) =>
-                                                            updateTargetLufs(Number(event.target.value))
-                                                        }
-                                                    />
-                                                    <span
-                                                        id="export-target-loudness-unit"
-                                                        className="shrink-0 text-dense text-muted-foreground"
-                                                    >
-                                                        LUFS
-                                                    </span>
-                                                </div>
-                                            </div>
-                                        ) : null}
-                                        <div className="min-w-0">
-                                            <label
-                                                htmlFor="export-true-peak-ceiling"
-                                                className="mb-1 block text-dense text-muted-foreground"
-                                            >
-                                                True peak ceiling
-                                            </label>
-                                            <div className="flex items-center gap-2">
-                                                <Input
-                                                    id="export-true-peak-ceiling"
-                                                    className="flex-1"
-                                                    type="number"
-                                                    min={-20}
-                                                    max={0}
-                                                    step={0.1}
-                                                    value={ceilingDbTp}
-                                                    disabled={exporting}
-                                                    aria-describedby="export-true-peak-ceiling-unit export-loudness-help"
-                                                    onChange={(event) => {
-                                                        // An emptied field is not 0 dBTP; keep the last ceiling.
-                                                        if (event.target.value === '') {
-                                                            return;
-                                                        }
-                                                        const value = Number(event.target.value);
-                                                        if (Number.isFinite(value) && value >= -20 && value <= 0) {
-                                                            updateDraft({
-                                                                ...activeDraft.settings,
-                                                                ceilingDbTp: value,
-                                                            });
-                                                        }
-                                                    }}
-                                                />
-                                                <span
-                                                    id="export-true-peak-ceiling-unit"
-                                                    className="shrink-0 text-dense text-muted-foreground"
-                                                >
-                                                    dBTP
-                                                </span>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <p id="export-loudness-help" className="mt-2 text-dense text-muted-foreground/70">
-                                        {normalization === 'r128'
-                                            ? `Measures programme loudness and inter-sample peaks, then applies one gain to reach ${targetLufs} LUFS without exceeding ${ceilingDbTp} dBTP.`
-                                            : 'No loudness gain is applied in As mixed. The true peak ceiling applies only when loudness normalization is selected.'}
-                                    </p>
-                                </div>
+                                <ExportFidelityLoudness
+                                    normalization={normalization}
+                                    targetLufs={targetLufs}
+                                    ceilingDbTp={ceilingDbTp}
+                                    exporting={exporting}
+                                    onNormalizationChange={updateNormalization}
+                                    onTargetLufsChange={updateTargetLufs}
+                                    onCeilingDbTpChange={updateCeilingDbTp}
+                                />
 
                                 {formats.has('mp3') ? (
                                     <div className="col-span-2 rounded-lg border border-border-hairline bg-surface-well/50 p-3">
