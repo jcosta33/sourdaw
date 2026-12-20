@@ -35,8 +35,8 @@ import {
     dispatchReorderYeastProcessor,
     dispatchSetYeastProcessorBypass,
 } from '../helpers/rackActions';
-import { useYeastParamActions } from '../hooks/useYeastParamActions';
 import { usePhraseFocusRecovery } from '../hooks/usePhraseFocusRecovery';
+import { useYeastParamActions } from '../hooks/useYeastParamActions';
 
 import { GrooveDropTarget } from './GrooveDropTarget';
 import { GrooveTemplateLifecycleControls } from './GrooveTemplateLifecycleControls';
