@@ -80,7 +80,7 @@ async function readDockGeometry(page: Page): Promise<DockGeometry> {
         );
         const cardByHeading = (name: string): HTMLElement => {
             const heading = Array.from(tabpanel.querySelectorAll('h3')).find(
-                (candidate) => candidate.textContent?.trim() === name
+                (candidate) => candidate.textContent.trim() === name
             );
             return required(heading?.closest<HTMLElement>('.daw-analysis-card') ?? null, `${name} card`);
         };
@@ -100,11 +100,11 @@ async function readDockGeometry(page: Page): Promise<DockGeometry> {
         );
         const spans = Array.from(lufsCard.querySelectorAll('span'));
         const lufsReadout = required(
-            spans.find((span) => (span.textContent?.trim() ?? '').endsWith('LUFS')) ?? null,
+            spans.find((span) => span.textContent.trim().endsWith('LUFS')) ?? null,
             'LUFS numeric readout'
         );
         const lufsLabel = required(
-            spans.find((span) => span.textContent?.trim() === 'I') ?? null,
+            spans.find((span) => span.textContent.trim() === 'I') ?? null,
             'LUFS integrated label'
         );
         const readoutRow = required(lufsReadout.parentElement, 'LUFS readout row');
@@ -132,7 +132,7 @@ async function readDockGeometry(page: Page): Promise<DockGeometry> {
                 readoutRow: rectOf(readoutRow),
                 label: rectOf(lufsLabel),
                 ariaLabel: lufsCanvas.getAttribute('aria-label') ?? '',
-                readoutText: lufsReadout.textContent?.trim() ?? '',
+                readoutText: lufsReadout.textContent.trim(),
                 canvasAttrWidth: lufsCanvas.width,
                 canvasAttrHeight: lufsCanvas.height,
                 readoutLineCount: lufsReadout.getClientRects().length,
