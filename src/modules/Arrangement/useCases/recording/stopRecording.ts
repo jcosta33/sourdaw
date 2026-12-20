@@ -491,7 +491,10 @@ async function settleFinalizedMidiClips(
     finalizedMidiClips: readonly Clip[],
     stillOwnsCaptureRoot: () => boolean
 ): Promise<StopRecordingOutcome> {
-    return settleFinalizedMidiClips(finalizedMidiClips, stillOwnsCaptureRoot);
+    const outcomes = await Promise.all(
+        finalizedMidiClips.map((clip) => commitFinalizedMidiClip(clip, stillOwnsCaptureRoot))
+    );
+    return outcomes.length > 0 && outcomes.every((outcome) => outcome === 'refused') ? 'refused' : 'closed';
 }
 
 export async function stopRecording(
@@ -568,8 +571,5 @@ export async function stopRecording(
     closeRecordedTakes({ clipIds: clipIdSet, endBeat, pendingEnds, finalMidiPassOffsets, finalizedMidiClips });
     // A landed or retired sibling still settles this gesture even when another
     // clip refuses. With no MIDI commits, the audio finalizer also closes normally.
-    const outcomes = await Promise.all(
-        finalizedMidiClips.map((clip) => commitFinalizedMidiClip(clip, stillOwnsCaptureRoot))
-    );
-    return outcomes.length > 0 && outcomes.every((outcome) => outcome === 'refused') ? 'refused' : 'closed';
+    return settleFinalizedMidiClips(finalizedMidiClips, stillOwnsCaptureRoot);
 }
