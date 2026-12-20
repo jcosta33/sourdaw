@@ -139,6 +139,9 @@ test.describe('Export stems mode', () => {
         const exportMixdown = dialog.getByRole('button', { name: 'Export mixdown', exact: true });
         await expect(unavailable).toContainText('Save File picker');
         await expect(unavailable).toContainText('Export Project File still works in this browser.');
+        await expect(unavailable).toBeInViewport();
+        await expect(unavailable).toHaveAttribute('aria-atomic', 'true');
+        await expect(dialog).toHaveAccessibleDescription(/Save File picker/);
         await expect(exportMixdown).toBeDisabled();
         await expect(exportMixdown).toHaveAccessibleName('Export mixdown');
         expect(await exportMixdown.getAttribute('aria-describedby')).toBe(await unavailable.getAttribute('id'));
@@ -149,8 +152,10 @@ test.describe('Export stems mode', () => {
         await expect(dialog.getByRole('button', { name: 'Export stems', exact: true })).toBeDisabled();
         await dialog.getByRole('button', { name: 'Render to clip (Inline)' }).click();
         await expect(dialog.getByRole('button', { name: 'Render to clip', exact: true })).toBeEnabled();
+        await expect(dialog).not.toHaveAccessibleDescription(/Save File picker/);
         await dialog.getByRole('button', { name: 'Mixdown (Whole loaf)' }).click();
         await expect(exportMixdown).toBeDisabled();
+        await expect(dialog).toHaveAccessibleDescription(/Save File picker/);
 
         await dialog.getByTestId('export-cancel').click();
         await expect(dialog).toHaveCount(0);

@@ -37,13 +37,17 @@ describe('ExportDialog browser export readiness', () => {
         expect(notice).toHaveTextContent(/Save File picker/);
         expect(notice).toHaveTextContent(/Open Sourdaw in Chrome with file saving enabled/);
         expect(notice).toHaveAttribute('aria-live', 'polite');
+        expect(notice).toHaveAttribute('aria-atomic', 'true');
         expect(start).toHaveAttribute('aria-describedby', notice.id);
+        expect(screen.getByRole('dialog', { name: 'Export audio' })).toHaveAccessibleDescription(/Save File picker/);
 
         expect(screen.getByRole('radio', { name: 'Whole project' })).toBeChecked();
         expect(screen.getByRole('button', { name: /^As mixed$/ })).toBeInTheDocument();
 
         fireEvent.click(screen.getByRole('button', { name: /^Repeatable$/ }));
         fireEvent.click(screen.getByRole('button', { name: /^-14 LUFS$/ }));
+        expect(screen.getByLabelText('Target loudness')).toHaveValue(-14);
+        expect(screen.getByLabelText('True peak ceiling')).toHaveValue(-1);
         expect(start).toBeDisabled();
 
         fireEvent.click(screen.getByTestId('export-mode-stems'));
@@ -55,10 +59,16 @@ describe('ExportDialog browser export readiness', () => {
         expect(renderToClip).toHaveTextContent('Render to clip');
         expect(renderToClip).toBeEnabled();
         expect(screen.queryByText(/Save File picker/)).not.toBeInTheDocument();
+        expect(screen.getByRole('dialog', { name: 'Export audio' })).not.toHaveAccessibleDescription(
+            /Save File picker/
+        );
+        expect(screen.getByRole('status')).toBe(notice);
 
         fireEvent.click(screen.getByTestId('export-mode-mixdown'));
         expect(screen.getByTestId('export-start')).toBeDisabled();
         expect(screen.getByRole('status')).toHaveTextContent(/Save File picker/);
+        expect(screen.getByRole('status')).toBe(notice);
+        expect(screen.getByRole('dialog', { name: 'Export audio' })).toHaveAccessibleDescription(/Save File picker/);
     });
 
     it('keeps readiness and the export action when the browser exposes the Save File picker', () => {
@@ -69,6 +79,9 @@ describe('ExportDialog browser export readiness', () => {
         expect(screen.getByText('Ready to export in browser')).toBeVisible();
         expect(screen.getByTestId('export-start')).toBeEnabled();
         expect(screen.queryByText(/Save File picker/)).not.toBeInTheDocument();
+        expect(screen.getByRole('dialog', { name: 'Export audio' })).not.toHaveAccessibleDescription(
+            /Save File picker/
+        );
     });
 
     it('stops claiming browser readiness after a picker failure and keeps retry available', async () => {

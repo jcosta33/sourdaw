@@ -1034,17 +1034,10 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
         if (browserExportUnavailable) {
             return (
                 <Stack
-                    id={BROWSER_EXPORT_UNAVAILABLE_ID}
-                    gap={1}
-                    role="status"
-                    aria-live="polite"
-                    aria-atomic="true"
-                    className="animate-in fade-in duration-300"
+                    justify="center"
+                    className="h-full text-center text-dense uppercase tracking-widest text-muted-foreground"
                 >
-                    <span className="text-xs font-medium text-amber-300">Audio export unavailable in this browser</span>
-                    <Row className="rounded-lg border border-amber-900/30 bg-amber-950/20 px-3 text-xs text-amber-300">
-                        {BROWSER_EXPORT_UNAVAILABLE_DESCRIPTION}
-                    </Row>
+                    Audio export unavailable
                 </Stack>
             );
         }
@@ -1126,6 +1119,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
             }}
         >
             <DialogContent
+                aria-describedby={browserExportUnavailable ? BROWSER_EXPORT_UNAVAILABLE_ID : undefined}
                 className="max-h-[calc(100vh-2rem)] w-[min(620px,calc(100vw-2rem))] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-xl border border-orange-900/40 bg-surface-base p-0 shadow-[0_0_40px_rgba(234,88,12,0.1)] sm:max-w-[620px]"
                 showCloseButton={!exporting && progress !== 100}
             >
@@ -1148,6 +1142,25 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                 </DialogHeader>
 
                 <DawDialogBody scrollable className="gap-4 bg-transparent px-6 py-5 scroll-pb-5">
+                    <Stack
+                        id={BROWSER_EXPORT_UNAVAILABLE_ID}
+                        gap={1}
+                        role="status"
+                        aria-live="polite"
+                        aria-atomic="true"
+                        className={browserExportUnavailable ? 'animate-in fade-in duration-300' : 'sr-only'}
+                    >
+                        {browserExportUnavailable ? (
+                            <>
+                                <span className="text-xs font-medium text-amber-300">
+                                    Audio export unavailable in this browser
+                                </span>
+                                <Row className="rounded-lg border border-amber-900/30 bg-amber-950/20 px-3 text-xs text-amber-300">
+                                    {BROWSER_EXPORT_UNAVAILABLE_DESCRIPTION}
+                                </Row>
+                            </>
+                        ) : null}
+                    </Stack>
                     <DawDialogSection tone="warm" title="Export type">
                         <Grid cols={3} gap={2}>
                             <Button
