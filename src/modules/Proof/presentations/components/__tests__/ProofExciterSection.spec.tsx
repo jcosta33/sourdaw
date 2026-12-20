@@ -173,3 +173,17 @@ it('shows fine drive adjustments without rounding them away', () => {
     render(<ProofExciterSection patch={patch({ excBands: bands })} gestureOwner={0} onPatchChange={vi.fn()} />);
     expect(within(screen.getByRole('group', { name: 'Exciter Sub band' })).getByText('0.201')).toBeVisible();
 });
+
+it('names each saturation selector and retains its band value', () => {
+    render(
+        <ProofExciterSection patch={patch({ excBands: enabledBands() })} gestureOwner={0} onPatchChange={vi.fn()} />
+    );
+    for (const [label, value] of [
+        ['Sub', '0'],
+        ['Low-Mid', '1'],
+        ['Hi-Mid', '2'],
+        ['High', '3'],
+    ]) {
+        expect(screen.getByRole('combobox', { name: `Exciter ${label} saturation type` })).toHaveValue(value);
+    }
+});

@@ -91,6 +91,7 @@ export const ProofExciterSection = ({ patch, gestureOwner, gestureAuthority, onP
 
                             {/* Saturation type */}
                             <DawCompactSelect
+                                aria-label={`Exciter ${label} saturation type`}
                                 size="micro"
                                 tone="inset"
                                 className="w-full text-xs"
