@@ -1,6 +1,8 @@
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { resolveToken } from '#/utils/UI/resolveToken';
+
 import { ROW_HEIGHT, getPianoRollRowTop } from '../../helpers/pianoRollConstants';
 import { usePianoRollRenderer } from '../usePianoRollRenderer';
 
@@ -146,6 +148,7 @@ describe('usePianoRollRenderer', () => {
     });
 
     afterEach(() => {
+        vi.mocked(resolveToken).mockImplementation((_token, fallback) => fallback);
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
     });
@@ -161,6 +164,119 @@ describe('usePianoRollRenderer', () => {
         expect(canvas.height).toBe(2070);
         expect(canvas.style.width).toBe(`${VIEWPORT_W}px`);
         expect(canvas.style.height).toBe('');
+    });
+
+    it('paints light piano-roll grid ink that distinguishes subdivisions, beats and pitch rows', () => {
+        const lightTokens: Record<string, string> = {
+            '--color-bg-overlay': '#fcfaf6',
+            '--color-bg-panel': '#f0ece5',
+            '--color-piano-roll-grid-subdivision': 'rgba(40, 31, 24, 0.34)',
+            '--color-piano-roll-grid-black-key': 'rgba(40, 31, 24, 0.06)',
+            '--color-piano-roll-grid-beat': 'rgba(40, 31, 24, 0.5)',
+            '--color-piano-roll-grid-row': 'rgba(40, 31, 24, 0.4)',
+            '--color-piano-roll-grid-c-row': 'rgba(40, 31, 24, 0.6)',
+            '--color-piano-roll-grid-bar': 'rgba(40, 31, 24, 0.7)',
+        };
+        vi.mocked(resolveToken).mockImplementation((token, fallback) => lightTokens[token] ?? fallback);
+
+        type Stroke = { style: string; from: [number, number]; to: [number, number] };
+        const strokes: Stroke[] = [];
+        let path: Array<[number, number]> = [];
+        vi.spyOn(ctx, 'beginPath').mockImplementation(() => {
+            path = [];
+        });
+        vi.spyOn(ctx, 'moveTo').mockImplementation((x, y) => {
+            path = [[x, y]];
+        });
+        vi.spyOn(ctx, 'lineTo').mockImplementation((x, y) => {
+            path.push([x, y]);
+        });
+        vi.spyOn(ctx, 'stroke').mockImplementation(() => {
+            const from = path[0];
+            const to = path[1];
+            if (from !== undefined && to !== undefined) {
+                strokes.push({ style: String(ctx.strokeStyle), from, to });
+            }
+        });
+        const rowFillStyles: string[] = [];
+        vi.spyOn(ctx, 'fillRect').mockImplementation((_x, _y, width, height) => {
+            if (width === VIEWPORT_W * 2 && height === ROW_HEIGHT) {
+                rowFillStyles.push(String(ctx.fillStyle));
+            }
+        });
+
+        const deps = buildDeps({ beatWidth: 40, gridSnap: 0.25 });
+        renderHook(() => usePianoRollRenderer(deps));
+        runTick();
+
+        const noteAreaHeight = 128 * ROW_HEIGHT;
+        const verticalGrid = strokes.filter(
+            (stroke) => stroke.from[0] === stroke.to[0] && stroke.from[1] === 0 && stroke.to[1] === noteAreaHeight
+        );
+        const lineAtX = (x: number): string | undefined => verticalGrid.find((stroke) => stroke.from[0] === x)?.style;
+        const horizontalGrid = strokes.filter(
+            (stroke) => stroke.from[1] === stroke.to[1] && stroke.from[0] === 0 && stroke.to[0] === VIEWPORT_W * 2
+        );
+        const stylesAtY = (y: number): string[] =>
+            horizontalGrid.filter((stroke) => stroke.from[1] === y).map((stroke) => stroke.style);
+
+        const subdivisionStyle = lineAtX(10);
+        const beatStyle = lineAtX(40);
+        const barStyle = lineAtX(160);
+        const rowStyle = stylesAtY(16)[0];
+        const cRowStyle = stylesAtY(128).at(-1);
+
+        const parseColor = (value: string | undefined): { rgb: [number, number, number]; alpha: number } => {
+            const hex = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(value ?? '');
+            if (hex !== null) {
+                return {
+                    rgb: [Number.parseInt(hex[1]!, 16), Number.parseInt(hex[2]!, 16), Number.parseInt(hex[3]!, 16)],
+                    alpha: 1,
+                };
+            }
+            const match = /^rgba?\(\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\s*\)$/.exec(value ?? '');
+            if (match === null) {
+                throw new Error(`Expected a hex/rgb/rgba grid colour, got ${String(value)}`);
+            }
+            return {
+                rgb: [Number(match[1]), Number(match[2]), Number(match[3])],
+                alpha: match[4] === undefined ? 1 : Number(match[4]),
+            };
+        };
+        const luminance = (rgb: [number, number, number]): number => {
+            const channel = (value: number): number => {
+                const normalized = value / 255;
+                return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+            };
+            return 0.2126 * channel(rgb[0]) + 0.7152 * channel(rgb[1]) + 0.0722 * channel(rgb[2]);
+        };
+        const background = parseColor(lightTokens['--color-bg-overlay']!).rgb;
+        const contrastOnBackground = (style: string | undefined): number => {
+            const { rgb, alpha } = parseColor(style);
+            const composited = rgb.map((value, index) =>
+                Math.round(alpha * value + (1 - alpha) * background[index]!)
+            ) as [number, number, number];
+            const lighter = Math.max(luminance(composited), luminance(background));
+            const darker = Math.min(luminance(composited), luminance(background));
+            return (lighter + 0.05) / (darker + 0.05);
+        };
+
+        const subdivisionContrast = contrastOnBackground(subdivisionStyle);
+        const rowContrast = contrastOnBackground(rowStyle);
+        const beatContrast = contrastOnBackground(beatStyle);
+        const cRowContrast = contrastOnBackground(cRowStyle);
+        const barContrast = contrastOnBackground(barStyle);
+        expect(subdivisionContrast).toBeGreaterThanOrEqual(1.8);
+        expect(rowContrast).toBeGreaterThanOrEqual(2);
+        expect(beatContrast).toBeGreaterThanOrEqual(2.5);
+        expect(cRowContrast).toBeGreaterThanOrEqual(3);
+        expect(barContrast).toBeGreaterThanOrEqual(3.5);
+        expect(rowContrast).toBeGreaterThan(subdivisionContrast);
+        expect(beatContrast).toBeGreaterThan(rowContrast);
+        expect(cRowContrast).toBeGreaterThan(beatContrast);
+        expect(barContrast).toBeGreaterThan(cRowContrast);
+        expect(rowFillStyles.length).toBeGreaterThan(0);
+        expect(contrastOnBackground(rowFillStyles[0])).toBeGreaterThan(1.08);
     });
 
     it('paints the live lasso in the scrolled note frame until the path is cleared', () => {
