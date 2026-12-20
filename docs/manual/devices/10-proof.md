@@ -76,11 +76,11 @@ drives, with **Low-Mid** as the representative value. Group limits preserve offs
 The drive macro preserves enabled bands unless all are off, when values above 0.01 enable
 the corresponding bands. Turn the **Exciter** header on to hear it.
 
-| Macro         | Range       | Default |
-| ------------- | ----------- | ------- |
-| **Threshold** | −60 to 0 dB | −20 dB  |
-| **Width**     | 0 to 2      | 1.0     |
-| **Drive**     | 0 to 1      | 0.2     |
+| Macro         | Range       | Init value |
+| ------------- | ----------- | ---------- |
+| **Threshold** | −60 to 0 dB | −20 dB     |
+| **Width**     | 0 to 2      | 1.0        |
+| **Drive**     | 0 to 1      | 0.2        |
 
 ## EQ
 
@@ -152,7 +152,7 @@ Header **ON / OFF**. Width 0 reads **Mono**; any other value is a percentage of 
 | **Auto Mono Bass**             | On / Off     | On       | Lowest split follows the Hz knob after you move that knob. |
 | Hz (beside **Auto Mono Bass**) | 40 to 200 Hz | 80 Hz    | That lowest split, while **Auto Mono Bass** is on.         |
 
-**Correlation** is a meter, not a control.
+**Correlation** is a meter, not a control. It measures the Imager stage in B, even when the Imager is bypassed, and holds its reading in A.
 
 ## Harmonic Exciter
 
@@ -205,10 +205,10 @@ order after input trim and before dither and output trim.
 | Readout                           | Shows                                                                             |
 | --------------------------------- | --------------------------------------------------------------------------------- |
 | **In** / **Out** (header)         | Input and output momentary LUFS (400 ms)                                          |
-| **Peak**                          | Maximum true peak after output gain since reset                                   |
+| **Peak**                          | Maximum measured Proof output true peak across A/B since reset                    |
 | **LRA**                           | Loudness range since reset, in LU; held in dry mode                               |
 | **Integrated**                    | Integrated LUFS since reset; held in dry mode                                     |
-| **Correlation**                   | Stereo correlation                                                                |
+| **Correlation**                   | Stereo correlation at the Imager stage; held in A                                 |
 | **Limiter GR**                    | Limiter gain reduction                                                            |
 | **Input** / **Output** (Metering) | The same momentary LUFS pair                                                      |
 | **Short-term**                    | Short-term LUFS (3 s)                                                             |
@@ -237,11 +237,11 @@ These panel controls have automation lanes:
 | **Ceiling**  | Ceiling             |
 
 Section selection, Target, A/B, module on/off, EQ bands, dynamics, imager,
-exciter, limiter Release and Lookahead, dither, chain order, and Reset loudness do not appear as
+exciter, limiter Release and Lookahead, dither, chain order, and meter reset do not appear as
 lanes.
 
 Target, module on/off, EQ bands, dynamics, imager, exciter, limiter Release and Lookahead, dither,
-and chain order still save with the project. **Reset loudness** is an action and stores nothing.
+and chain order still save with the project. Reset is an action and stores nothing.
 
 ## See also
 
