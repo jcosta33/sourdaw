@@ -24,15 +24,17 @@ type UseAutomationParameterUnitInput = {
 export function useAutomationParameterUnit({
     trackId,
     parameterTargetId,
-}: UseAutomationParameterUnitInput): string | null {
+}: UseAutomationParameterUnitInput): string | undefined {
     const trackState = useStore(trackStore, defaultTrackState);
     const externalPluginParameterState = useStore(externalPluginParameterStore, defaultExternalPluginParameterState);
     const scannedPlugins = useStore(pluginScanStore, defaultPluginScanState).scannedPlugins;
-    return getAutomationParameterUnit({
-        trackId,
-        parameterTargetId,
-        tracks: trackState.tracks,
-        externalPluginParameterState,
-        scannedPlugins,
-    });
+    return (
+        getAutomationParameterUnit({
+            trackId,
+            parameterTargetId,
+            tracks: trackState.tracks,
+            externalPluginParameterState,
+            scannedPlugins,
+        }) ?? undefined
+    );
 }

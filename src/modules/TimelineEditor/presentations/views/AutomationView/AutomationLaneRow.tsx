@@ -123,8 +123,10 @@ export const AutomationLaneRow = ({
     const workspace = useStore<WorkspaceState>(workspaceStore, defaultWorkspaceState);
 
     const transport = useStore<AutomationLaneTransportState>(transportStore, defaultTransportState);
-    const parameterUnit =
-        useAutomationParameterUnit({ trackId: lane.trackId, parameterTargetId: lane.parameterId }) ?? undefined;
+    const parameterUnit = useAutomationParameterUnit({
+        trackId: lane.trackId,
+        parameterTargetId: lane.parameterId,
+    });
 
     const isDrawMode = workspace.activeTool === 'draw';
     const curveColor = lane.color ?? trackColor ?? '#a78bfa';
