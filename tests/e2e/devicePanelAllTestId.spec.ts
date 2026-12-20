@@ -56,7 +56,7 @@ test.describe('All device panels — open, verify, close', () => {
         const scrollOffsets = () =>
             controls.evaluate((element) => {
                 const offsets = [];
-                for (let current: HTMLElement | null = element; current; current = current.parentElement) {
+                for (let current: Element | null = element; current; current = current.parentElement) {
                     offsets.push({ left: current.scrollLeft, top: current.scrollTop });
                 }
                 offsets.push({ left: window.scrollX, top: window.scrollY });
