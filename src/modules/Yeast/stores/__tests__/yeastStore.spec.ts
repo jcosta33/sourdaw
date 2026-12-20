@@ -19,6 +19,7 @@ import {
 } from '../../models/ArpPattern';
 import { hydrateYeastState } from '../../useCases/hydrateYeastState';
 import {
+    readAllYeastRackEntries,
     readAllYeastRacks,
     readYeastRack,
     setActiveYeastDevice,
@@ -198,7 +199,7 @@ describe('yeastStore', () => {
 
         const foreignStorage = createAutomergeStorage<{ marker: string }>('root', 'foreign');
         yeastStore.set({ processors: [processor('authored-on-a')], uiLevel: 1 });
-        expect(persistedRack(DEVICE_ID)).not.toHaveProperty('authored-on-a');
+        expect(persistedRackOrUndefined(DEVICE_ID) ?? {}).not.toHaveProperty('authored-on-a');
         foreignStorage.set({ marker: 'foreign-pending' });
 
         const tracks = trackStore.value;
@@ -475,6 +476,58 @@ describe('yeastStore', () => {
         expect(persistedRack(DEVICE_ID)['legacy-shared']?.value.bypassed).toBe(false);
     });
 
+    it('lists a parked legacy rack once, under the first device that adopts it', () => {
+        seedYeastDevices(DEVICE_ID, SECOND_DEVICE_ID);
+        // A legacy single-rack slot with no rack stored for the first device: the parked rack the first
+        // device adopts on hydrate.
+        document = change(document, (draft) => {
+            draft.yeast = {
+                schemaVersion: 1,
+                processors: {
+                    'parked-groove': {
+                        deleted: false,
+                        value: { id: 'parked-groove', type: 'groove', name: 'Parked groove', bypassed: false },
+                    },
+                },
+            };
+        });
+        yeastStore.hydrate();
+
+        const entries = readAllYeastRackEntries();
+        expect(entries.map((entry) => entry.deviceId)).toEqual([DEVICE_ID]);
+        expect(entries[0]?.state.processors.map((entry) => entry.id)).toEqual(['parked-groove']);
+        expect(readAllYeastRacks()).toHaveLength(1);
+    });
+
+    it('keeps listing a parked legacy rack beside a first device that already holds a rack while it has a pending write', () => {
+        seedYeastDevices(DEVICE_ID, SECOND_DEVICE_ID);
+        const storedProcessor = (id: string) => ({
+            deleted: false,
+            value: { id, type: 'groove', name: id, bypassed: false },
+        });
+        // A v2 slot whose first device already owns a rack, so a write to it adopts nothing, and a parked rack stays.
+        document = change(document, (draft) => {
+            draft.yeast = {
+                schemaVersion: 2,
+                racks: {
+                    [DEVICE_ID]: { schemaVersion: 1, processors: { 'first-groove': storedProcessor('first-groove') } },
+                    __legacy_shared_rack__: {
+                        schemaVersion: 1,
+                        processors: { 'parked-groove': storedProcessor('parked-groove') },
+                    },
+                },
+            };
+        });
+        yeastStore.hydrate();
+        setActiveYeastDevice(DEVICE_ID);
+
+        // Left unflushed, so the first device has a pending write.
+        yeastStore.set({ processors: [processor('first-groove'), processor('added-groove')], uiLevel: 1 });
+
+        const listed = readAllYeastRackEntries().map((entry) => entry.deviceId);
+        expect(listed.sort()).toEqual([DEVICE_ID, '__legacy_shared_rack__'].sort());
+    });
+
     it('round-trips a custom arp pattern through the project CRDT document', () => {
         const pattern = [
             { ...defaultStep(), active: false, octaveOffset: -2 },
@@ -546,27 +599,11 @@ describe('yeastStore', () => {
             uiLevel: 4,
         });
 
+        // The pending reset changed no rack, so its commit writes none: the persisted rack is neither
+        // replaced nor migrated by a write that did not edit it.
         flushAutomergeStorageWrites();
         expect(document.yeast).toEqual({
-            schemaVersion: 2,
-            racks: {
-                [DEVICE_ID]: {
-                    schemaVersion: 1,
-                    processors: {
-                        'persisted-groove': {
-                            deleted: false,
-                            order: 0,
-                            value: {
-                                id: 'persisted-groove',
-                                type: 'groove',
-                                name: 'Persisted groove',
-                                bypassed: false,
-                                params: {},
-                            },
-                        },
-                    },
-                },
-            },
+            processors: [{ id: 'persisted-groove', type: 'groove', name: 'Persisted groove', bypassed: false }],
         });
         expect(document.yeast).not.toHaveProperty('uiLevel');
     });

@@ -476,6 +476,24 @@ describe('declarative transform sandbox', () => {
         expect(commands.map((command) => command.arguments.velocity)).toEqual([1.5, 2]);
     });
 
+    it('refuses an emit step naming an operation withheld from provider-authored commands', () => {
+        expect(
+            rejectionReason(
+                createDocument({
+                    steps: [
+                        {
+                            id: 'yeast-step',
+                            kind: 'emit',
+                            operation: 'setYeastProcessorBypass',
+                            arguments: {},
+                        },
+                    ],
+                }),
+                createSnapshot()
+            )
+        ).toBe('step "yeast-step" names withheld operation "setYeastProcessorBypass"');
+    });
+
     it('refuses an unregistered operation, a binding on a command that mints no identity, and a forward binding reference', () => {
         const snapshot = createSnapshot();
 

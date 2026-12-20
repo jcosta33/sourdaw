@@ -300,14 +300,6 @@
             "count": 8
         }
     },
-    "scripts/__tests__/prValidationScope.spec.ts": {
-        "sourdaw-craft/no-external-data-assertion": {
-            "count": 7
-        },
-        "vitest/no-conditional-expect": {
-            "count": 8
-        }
-    },
     "scripts/__tests__/productionFaustProbe.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 2
@@ -715,16 +707,6 @@
             "count": 2
         },
         "typescript/no-unnecessary-type-parameters": {
-            "count": 1
-        }
-    },
-    "scripts/e2eCoverageSelection.ts": {
-        "sourdaw-craft/no-silent-catch": {
-            "count": 2
-        }
-    },
-    "scripts/e2eShardPartition.ts": {
-        "sourdaw-craft/no-external-data-assertion": {
             "count": 1
         }
     },
@@ -3348,13 +3330,13 @@
     },
     "src/modules/AiRuntime/useCases/agentReference/bridgeGroundedLlmToolCalls.ts": {
         "eslint/complexity": {
-            "count": 33
+            "count": 32
         },
         "eslint/max-depth": {
             "count": 9
         },
         "eslint/max-lines-per-function": {
-            "count": 13
+            "count": 12
         },
         "eslint/max-params": {
             "count": 14
@@ -4934,7 +4916,7 @@
     },
     "src/modules/AiRuntime/useCases/validateActionPayload.ts": {
         "eslint/complexity": {
-            "count": 5
+            "count": 3
         },
         "typescript/no-unnecessary-type-parameters": {
             "count": 1
@@ -11385,11 +11367,6 @@
     "src/modules/Command/useCases/__tests__/agentBatchBindings.spec.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 2
-        }
-    },
-    "src/modules/Command/useCases/__tests__/agentCommandCoverage.spec.ts": {
-        "vitest/no-conditional-expect": {
-            "count": 1
         }
     },
     "src/modules/Command/useCases/__tests__/appActionExecutionPolicy.spec.ts": {
@@ -18310,11 +18287,6 @@
             "count": 2
         }
     },
-    "src/modules/Yeast/handlers/__tests__/rackStructureHandlers.spec.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 2
-        }
-    },
     "src/modules/Yeast/handlers/__tests__/yeastUndoSessionMirror.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 1
@@ -18406,7 +18378,7 @@
             "count": 1
         },
         "sourdaw-craft/no-silent-catch": {
-            "count": 4
+            "count": 3
         },
         "sourdaw-craft/no-spread-clone-array-method": {
             "count": 1
@@ -18488,11 +18460,6 @@
     },
     "src/modules/Yeast/useCases/sendYeastProcessorCommand.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
-    "src/modules/Yeast/useCases/setYeastProcessorParam.ts": {
-        "eslint/complexity": {
             "count": 1
         }
     },
