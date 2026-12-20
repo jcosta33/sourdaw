@@ -24,6 +24,12 @@ type ProcessYeastMidiInput = {
     };
 };
 
+function publishCurrentRuntimeStatus(input: Pick<ProcessYeastMidiInput, 'rackId' | 'browserPlayStartup'>): void {
+    if (!input.browserPlayStartup || input.browserPlayStartup.isCurrent()) {
+        publishYeastRuntimeStatus(input.rackId);
+    }
+}
+
 export async function processYeastMidi(input: ProcessYeastMidiInput): Promise<MidiEvent[]> {
     const { onlyWhileRackCurrent, ...blockInput } = input;
     // Racks are per device instance (issue #2422): a caller that names its
@@ -52,14 +58,10 @@ export async function processYeastMidi(input: ProcessYeastMidiInput): Promise<Mi
             projection,
             onlyWhileProjectionCurrent: onlyWhileRackCurrent,
         });
-        if (!input.browserPlayStartup || input.browserPlayStartup.isCurrent()) {
-            publishYeastRuntimeStatus(input.rackId);
-        }
+        publishCurrentRuntimeStatus(input);
         output = processed ?? [...input.events];
     } catch {
-        if (!input.browserPlayStartup || input.browserPlayStartup.isCurrent()) {
-            publishYeastRuntimeStatus(input.rackId);
-        }
+        publishCurrentRuntimeStatus(input);
         output = [...input.events];
     }
 

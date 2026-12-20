@@ -687,13 +687,14 @@ describe('initial playback witness reads only the prepared inputs (#6012)', () =
         expect(transportStore.value?.isPlaying).toBe(false);
     });
 
-    it('shares one startup opportunity between a bypassed device and the next track', async () => {
+    it('claims one legacy ordinary startup opportunity for a bypassed device before the next track', async () => {
         editTracks((tracks) => [
-            ...tracks.map((candidate) =>
-                candidate.id === YEAST_TRACK_ID
-                    ? { ...candidate, devices: candidate.devices.map((device) => ({ ...device, bypassed: true })) }
-                    : candidate
-            ),
+            ...tracks.map((candidate) => {
+                if (candidate.id !== YEAST_TRACK_ID) {
+                    return candidate;
+                }
+                return { ...candidate, devices: candidate.devices.map((device) => ({ ...device, bypassed: true })) };
+            }),
             yeastTrack(SECOND_YEAST_TRACK_ID, yeastClip(SECOND_YEAST_CLIP_ID, SECOND_YEAST_TRACK_ID)),
         ]);
         editMidi((midi) => ({
