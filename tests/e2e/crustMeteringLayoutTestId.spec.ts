@@ -42,7 +42,10 @@ test.describe('Crust metering layout', () => {
         const evidence = await page.evaluate(async (entry) => {
             const { arrangement, crust, flushSync }: typeof import('./persistedHydrationEntry') = await import(entry);
             const state = arrangement.trackStore.value;
-            const track = state?.tracks.find((candidate) => candidate.id === state.selectedTrackId);
+            if (!state) {
+                throw new Error('Track state missing');
+            }
+            const track = state.tracks.find((candidate) => candidate.id === state.selectedTrackId);
             const devices = track?.devices.filter((device) => device.type === 'crust') ?? [];
             if (devices.length !== 1) {
                 throw new Error('Expected one Crust on selected track');
@@ -94,9 +97,10 @@ test.describe('Crust metering layout', () => {
             ) {
                 throw new Error('Valid meter fixture did not render');
             }
-            const value = spans.item(0);
-            const unit = spans.item(1);
-            const delta = spans.item(2);
+            const readouts = Array.from(spans);
+            const value = readouts.at(0);
+            const unit = readouts.at(1);
+            const delta = readouts.at(2);
             if (!value || !unit || !delta || unit.textContent !== 'LUFS' || held.textContent !== '-0.7 dBTP') {
                 throw new Error('Expected integrated value and target delta');
             }
@@ -131,7 +135,7 @@ test.describe('Crust metering layout', () => {
                 validDelta,
                 contentLeft: line.getBoundingClientRect().left,
                 contentRight: card.getBoundingClientRect().right - Number.parseFloat(cardStyle.paddingRight),
-                children: Array.from(spans, rect),
+                children: readouts.map(rect),
                 reset: rect(reset),
                 status: rect(status),
                 held: rect(held),

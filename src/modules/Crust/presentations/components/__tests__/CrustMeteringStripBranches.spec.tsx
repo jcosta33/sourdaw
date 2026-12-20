@@ -218,3 +218,28 @@ describe('processed peak scale', () => {
         expect(meter).toHaveAttribute('aria-valuetext', text);
     });
 });
+
+describe('short-term and momentary loudness', () => {
+    it('shows no data at the floor', () => {
+        render(<CrustMeteringStrip {...defaultProps({ lufsShortTerm: -99, lufsMomentary: -100 })} />);
+        expect(screen.getByLabelText('Short-term LUFS: no data')).toHaveTextContent('—');
+        expect(screen.getByLabelText('Momentary LUFS: no data')).toHaveTextContent('—');
+    });
+    it('shows numeric values and their accessible labels', () => {
+        render(<CrustMeteringStrip {...defaultProps({ lufsShortTerm: -12.3, lufsMomentary: -8.7 })} />);
+        expect(screen.getByLabelText('Short-term LUFS: -12.3')).toHaveTextContent('-12.3');
+        expect(screen.getByLabelText('Momentary LUFS: -8.7')).toHaveTextContent('-8.7');
+    });
+});
+
+it('shows no loudness data or target delta for non-finite readings', () => {
+    render(
+        <CrustMeteringStrip
+            {...defaultProps({ lufsIntegrated: NaN, lufsShortTerm: NaN, lufsMomentary: NaN, lufsTarget: -14 })}
+        />
+    );
+    expect(screen.getByLabelText('Integrated LUFS: no data')).toHaveTextContent('—');
+    expect(screen.getByLabelText('Short-term LUFS: no data')).toHaveTextContent('—');
+    expect(screen.getByLabelText('Momentary LUFS: no data')).toHaveTextContent('—');
+    expect(screen.queryByText(/^\(/)).toBeNull();
+});

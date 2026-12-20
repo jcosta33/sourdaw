@@ -69,19 +69,20 @@ const MeterBar = ({
     if (valid) {
         valueText = unavailable ? 'Below meter floor' : `${value.toFixed(1)} ${unit}`;
     }
-    const aria: Pick<
+    let aria: Pick<
         HTMLAttributes<HTMLDivElement>,
         'role' | 'aria-label' | 'aria-valuemin' | 'aria-valuemax' | 'aria-valuenow' | 'aria-valuetext'
-    > = valid
-        ? {
-              role: 'meter',
-              'aria-label': label,
-              'aria-valuemin': min,
-              'aria-valuemax': max,
-              'aria-valuenow': displayed,
-              'aria-valuetext': valueText,
-          }
-        : { role: 'img', 'aria-label': `${label}: No data` };
+    > = { role: 'img', 'aria-label': `${label}: No data` };
+    if (valid) {
+        aria = {
+            role: 'meter',
+            'aria-label': label,
+            'aria-valuemin': min,
+            'aria-valuemax': max,
+            'aria-valuenow': displayed,
+            'aria-valuetext': valueText,
+        };
+    }
     return (
         <Stack gap={0.5} className="min-w-0 grow text-center">
             <div
@@ -100,6 +101,14 @@ const MeterBar = ({
         </Stack>
     );
 };
+
+function formatLoudnessReadout(label: string, value: number): { text: string; ariaLabel: string } {
+    if (value > -99) {
+        const text = value.toFixed(1);
+        return { text, ariaLabel: `${label}: ${text}` };
+    }
+    return { text: '—', ariaLabel: `${label}: no data` };
+}
 
 const MeterSection = ({
     title,
@@ -145,6 +154,9 @@ export const CrustMeteringStrip = ({
         outputColor = 'var(--color-state-warning)';
     }
 
+    const integrated = formatLoudnessReadout('Integrated LUFS', lufsIntegrated);
+    const shortTerm = formatLoudnessReadout('Short-term LUFS', lufsShortTerm);
+    const momentary = formatLoudnessReadout('Momentary LUFS', lufsMomentary);
     const targetDiff = lufsTarget !== null && lufsIntegrated > -99 ? lufsIntegrated - lufsTarget : null;
 
     let targetDiffColor = 'var(--color-state-warning)';
@@ -191,13 +203,9 @@ export const CrustMeteringStrip = ({
                         <span
                             className="font-mono font-bold tabular-nums"
                             style={{ fontSize: 20, color: intColor, letterSpacing: '-0.02em' }}
-                            aria-label={
-                                lufsIntegrated > -99
-                                    ? `Integrated LUFS: ${lufsIntegrated.toFixed(1)}`
-                                    : 'Integrated LUFS: no data'
-                            }
+                            aria-label={integrated.ariaLabel}
                         >
-                            {lufsIntegrated > -99 ? lufsIntegrated.toFixed(1) : '—'}
+                            {integrated.text}
                         </span>
                         <span className="text-micro text-muted-foreground">LUFS</span>
                         {targetDiff !== null ? (
@@ -217,23 +225,15 @@ export const CrustMeteringStrip = ({
                         <DawPluginReadoutList density="tight">
                             <DawReadoutRow
                                 label="ST"
-                                value={lufsShortTerm > -99 ? lufsShortTerm.toFixed(1) : '—'}
-                                aria-label={
-                                    lufsShortTerm > -99
-                                        ? `Short-term LUFS: ${lufsShortTerm.toFixed(1)}`
-                                        : 'Short-term LUFS: no data'
-                                }
+                                value={shortTerm.text}
+                                aria-label={shortTerm.ariaLabel}
                                 labelClassName="text-nano text-muted-foreground/80"
                                 valueClassName="text-[12px] tabular-nums text-foreground/80"
                             />
                             <DawReadoutRow
                                 label="MOM"
-                                value={lufsMomentary > -99 ? lufsMomentary.toFixed(1) : '—'}
-                                aria-label={
-                                    lufsMomentary > -99
-                                        ? `Momentary LUFS: ${lufsMomentary.toFixed(1)}`
-                                        : 'Momentary LUFS: no data'
-                                }
+                                value={momentary.text}
+                                aria-label={momentary.ariaLabel}
                                 labelClassName="text-nano text-muted-foreground/80"
                                 valueClassName="text-[12px] tabular-nums text-foreground/80"
                             />
