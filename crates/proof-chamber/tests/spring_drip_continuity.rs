@@ -149,7 +149,9 @@ fn spring_sustained_tones_have_no_large_wet_steps() {
             for _ in 0..400 {
                 engine.process(&silence, &silence, BLOCK as u32);
             }
-            let mut output = Vec::new();
+            let mut left_output = Vec::new();
+            let mut right_output = Vec::new();
+            let mut mono_output = Vec::new();
             let frames = (rate * 4.0) as usize;
             for start in (0..frames).step_by(BLOCK) {
                 let input = std::array::from_fn::<_, BLOCK, _>(|i| {
@@ -165,20 +167,37 @@ fn spring_sustained_tones_have_no_large_wet_steps() {
                     let left_sample = unsafe { *left.add(i) };
                     let right_sample = unsafe { *right.add(i) };
                     assert!(left_sample.is_finite() && right_sample.is_finite());
-                    output.push((left_sample + right_sample) * 0.5);
+                    left_output.push(left_sample);
+                    right_output.push(right_sample);
+                    mono_output.push((left_sample + right_sample) * 0.5);
                 }
             }
             let start = (rate * 0.2) as usize;
             let end = (rate * 3.9) as usize;
-            let peak = output[start..end]
-                .windows(3)
-                .map(|w| (w[2] - 2.0 * w[1] + w[0]).abs())
-                .fold(0.0_f32, f32::max);
-            measurements.push((rate, predelay, peak));
+            for (channel, output) in [
+                ("left", &left_output),
+                ("right", &right_output),
+                ("mono", &mono_output),
+            ] {
+                let window = &output[start..end];
+                let peak = window
+                    .windows(3)
+                    .map(|w| (w[2] - 2.0 * w[1] + w[0]).abs())
+                    .fold(0.0_f32, f32::max);
+                let rms = (window
+                    .iter()
+                    .map(|sample| f64::from(*sample).powi(2))
+                    .sum::<f64>()
+                    / window.len() as f64)
+                    .sqrt();
+                measurements.push((rate, predelay, channel, peak, rms));
+            }
         }
     }
     assert!(
-        measurements.iter().all(|(_, _, peak)| *peak < 0.010),
-        "peak second differences: {measurements:?}"
+        measurements
+            .iter()
+            .all(|(_, _, channel, peak, rms)| *peak < 0.010 && (*channel == "mono" || *rms > 0.08)),
+        "peak second differences and RMS: {measurements:?}"
     );
 }
