@@ -134,6 +134,17 @@ describe('getNamedReferenceSpans gives a range to the name that states it most c
         }
     );
 
+    const tiedSnareDrumRoomA = { id: 't1', name: 'Snare Drum Room' };
+    const tiedSnareDrumRoomB = { id: 't2', name: 'Snare Drum Room' };
+    const overlappingKickSnare = { id: 's', name: 'Kick Snare' };
+
+    it.each([
+        ['the tied readings listed first', [tiedSnareDrumRoomA, tiedSnareDrumRoomB, overlappingKickSnare]],
+        ['the overlapping reading listed first', [overlappingKickSnare, tiedSnareDrumRoomA, tiedSnareDrumRoomB]],
+    ])('keeps a shorter reading overlapping a tied range from taking it, with %s', (_order, objects) => {
+        expect(getNamedReferenceSpans('mute Kick Snare Drum Room', objects)).toEqual([]);
+    });
+
     const kickDrumA = { id: 'a', name: 'Kick Drum' };
     const kickDrumB = { id: 'b', name: 'Kick Drum' };
     const drumCafe = { id: 'c', name: 'Drum Cafe' };
