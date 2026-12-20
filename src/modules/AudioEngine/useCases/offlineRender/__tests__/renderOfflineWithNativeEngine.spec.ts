@@ -1536,3 +1536,142 @@ describe('renderOfflineWithNativeEngine — Cancel during the native render (#45
         expect(new Set(renderIds).size).toBe(2);
     });
 });
+
+describe('Proof retained Lookahead native automation', () => {
+    it('excludes timed Lookahead without changing saved points and keeps Output Gain available', async () => {
+        const { restoreAutomationSnapshot } = await import('#/modules/Automation/useCases');
+        const { isDeviceParameterAutomatable, clampDeviceParameterValue, quantiseDeviceParameterValue } =
+            await import('#/modules/Arrangement/useCases');
+        const { nativeLiveGraphSession } = await import('../../livePlayback/nativeLiveGraphSessionState');
+        const { readLiveAutomationWrites } = await import('../../livePlayback/readLiveAutomationWrites');
+        offlineDeviceParameterLawState.isAutomatable = isDeviceParameterAutomatable;
+        offlineDeviceParameterLawState.clampValue = clampDeviceParameterValue;
+        offlineDeviceParameterLawState.quantiseValue = quantiseDeviceParameterValue;
+        offlinePpqEndpointProjectorState.project = halfSecondPerBeat;
+        nativeLiveGraphSession.carriedStripIds = new Set(['audio-1']);
+        nativeLiveGraphSession.nativeChainByStripId = new Map([['audio-1', ['proof-1']]]);
+        vi.stubGlobal('AudioBuffer', StubAudioBuffer);
+
+        function lane(
+            parameter: string,
+            start: number,
+            end: number,
+            min: number,
+            max: number,
+            enabled = true
+        ): StoredAutomationLane {
+            return {
+                id: `lane-${parameter}`,
+                trackId: 'audio-1',
+                parameterId: `proof-1:${parameter}`,
+                parameterName: parameter,
+                points: [
+                    { id: `${parameter}-point-0`, beat: 0, value: start, curve: 'step', tension: 0 },
+                    { id: `${parameter}-point-1`, beat: 1, value: end, curve: 'step', tension: 0 },
+                ],
+                enabled,
+                visible: true,
+                collapsed: false,
+                objects: [],
+                minValue: min,
+                maxValue: max,
+            };
+        }
+        const rows = [
+            { start: 1, lanes: [lane('output_gain', 0, -6, -24, 24)], declined: false },
+            { start: 10, lanes: [lane('output_gain', 0, -6, -24, 24)], declined: false },
+            {
+                start: 1,
+                lanes: [lane('lim_lookahead', 1, 10, 0.5, 10, false), lane('output_gain', 0, -6, -24, 24)],
+                declined: false,
+            },
+            {
+                start: 1,
+                lanes: [lane('lim_lookahead', 1, 10, 0.5, 10), lane('output_gain', 0, -6, -24, 24)],
+                declined: true,
+            },
+            {
+                start: 10,
+                lanes: [lane('lim_lookahead', 10, 1, 0.5, 10), lane('output_gain', 0, -6, -24, 24)],
+                declined: true,
+            },
+        ];
+        try {
+            for (const row of rows) {
+                const device: Device = {
+                    id: 'proof-1',
+                    name: 'Proof',
+                    type: 'proof',
+                    bypassed: false,
+                    parameterValues: { lim_lookahead: row.start, output_gain: 0 },
+                };
+                const track = createTrack({ id: 'audio-1', name: 'Proof', automationMode: 'read', devices: [device] });
+                const savedProject = JSON.stringify({ lanes: row.lanes });
+                restoreAutomationSnapshot(JSON.parse(savedProject));
+                const live = readLiveAutomationWrites({
+                    stripTracks: [track],
+                    sampleRate: 48_000,
+                    regionStartSeconds: 0,
+                    regionEndSeconds: 1,
+                });
+                const liveWrites: { parameter: string; frame: number; value: number }[] = [];
+                for (const { target, writes } of live.entries) {
+                    if (target.kind !== 'device-parameter') {
+                        continue;
+                    }
+                    for (const write of writes) {
+                        if (write.shape === 'step') {
+                            liveWrites.push({
+                                parameter: target.parameterId,
+                                frame: Math.round(write.time * 48_000),
+                                value: write.value,
+                            });
+                        }
+                    }
+                }
+                expect(liveWrites.some((write) => write.parameter === 'lim_lookahead')).toBe(false);
+                expect(liveWrites.some((write) => write.parameter === 'output_gain')).toBe(true);
+                expect(live.exclusions.some((entry) => entry.subjectId === 'lane-lim_lookahead')).toBe(row.declined);
+                const { transport, commands } = capturingTransport(48_000);
+                const result = await renderOneTrack({ transport, frames: 48_000, devices: [device] });
+                if (row.declined) {
+                    expect(result).toEqual({
+                        outcome: 'declined',
+                        reason: 'automation lane "lim_lookahead" on track "Vocals" names a device parameter the native render cannot carry',
+                    });
+                    expect(commands).toEqual([]);
+                } else {
+                    expect(result.outcome).toBe('rendered');
+                    const strip = commands.find(
+                        (command): command is Extract<NativeGraphWireCommand, { kind: 'create-track-strip' }> =>
+                            command.kind === 'create-track-strip' && command.trackId === 'audio-1'
+                    );
+                    expect(strip?.devices.find((item) => item.id === device.id)?.parameterValues).toEqual(
+                        device.parameterValues
+                    );
+                    const offlineWrites: { parameter: string; frame: number; value: number }[] = [];
+                    for (const command of commands) {
+                        if (command.kind === 'write-device-parameter' && command.write.shape === 'step') {
+                            offlineWrites.push({
+                                parameter: command.target.parameterId,
+                                frame: Math.round(command.write.time * 48_000),
+                                value: command.write.value,
+                            });
+                        }
+                    }
+                    expect(offlineWrites).toEqual(liveWrites);
+                }
+                expect(automationStore.value?.lanes).toEqual(row.lanes);
+            }
+        } finally {
+            offlinePpqEndpointProjectorState.project = null;
+            offlineDeviceParameterLawState.isAutomatable = null;
+            offlineDeviceParameterLawState.clampValue = null;
+            offlineDeviceParameterLawState.quantiseValue = null;
+            nativeLiveGraphSession.carriedStripIds = new Set();
+            nativeLiveGraphSession.nativeChainByStripId = new Map();
+            restoreAutomationSnapshot({ lanes: [] });
+            vi.unstubAllGlobals();
+        }
+    });
+});
