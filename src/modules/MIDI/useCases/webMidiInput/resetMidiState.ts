@@ -1,11 +1,11 @@
 import { inject } from '#/infra/di/inject';
-import { audioEngine } from '#/modules/AudioEngine/useCases';
+import { AudioEngineToken } from '#/modules/AudioEngine/useCases';
 
 import { resetMidiState as resetWebMidiState } from '../../repositories/webMidi/lifecycle/resetMidiState';
 
 import { releaseNativeLiveNote } from './releaseNativeLiveNote';
 
-export const resetMidiState = inject({ audioEngine })(
+export const resetMidiState = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         function resetMidiState(): void {
             resetWebMidiState({

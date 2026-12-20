@@ -16,8 +16,11 @@ import { getLegacyInverseReplayFailure } from './getLegacyInverseReplayFailure';
 import { getProjectMutationAdmissionFailure } from './getProjectMutationAdmissionFailure';
 import { normalizeLegacyLoopAnchorInverse } from './normalizeLegacyLoopAnchorInverse';
 import { normalizeSingletonUndoGroups } from './normalizeSingletonUndoGroups';
+import { runCallbackTransition } from './runCallbackTransition';
+import { undoRecordingSettlementPort } from './undoRecordingSettlementPort';
 import { runUndoRedoExclusive } from './undoRedo';
 import { runPreparedUndoReplay } from './undoReplayPreparationPort';
+import { UNDO_CONFLICT } from './undoResult';
 import { undoTreeMoveTo } from './undoTree/undoTreeMoveTo';
 
 /** What one `undo()` call did to the entry that headed `past` when it began. */
@@ -94,7 +97,9 @@ async function executeUndo(input: ExecuteUndoInput): Promise<AppliedUndoOutcome>
 
 async function applyUndo({ entry, runExecuteAppAction }: ExecuteUndoInput): Promise<AppliedUndoOutcome> {
     if (entry.kind === 'callback') {
-        entry.undo();
+        if (!runCallbackTransition(entry.undo, UNDO_CONFLICT, { entry })) {
+            return { status: 'conflict' };
+        }
         return { status: 'undone', applied: true };
     }
     if (!entry.inverseAction) {
@@ -108,6 +113,7 @@ async function applyUndo({ entry, runExecuteAppAction }: ExecuteUndoInput): Prom
             undoEntryId: entry.id,
             skipUndo: true,
             skipMacroRecording: true,
+            replaysRecordedAction: true,
             onCommitted: () => {
                 applied = true;
             },
@@ -542,6 +548,14 @@ export type UndoOptions = {
     readonly onCommitted?: () => void;
 };
 
+/** Waits for any in-flight recording settlement before starting `operation`, avoiding an extra microtask when idle. */
+function runAfterPendingRecordingSettlement<TResult>(operation: () => Promise<TResult>): Promise<TResult> {
+    const settlement = undoRecordingSettlementPort.waitIfSettling();
+    return settlement ? settlement.then(operation) : operation();
+}
+
 export function undo(options: UndoOptions = {}): Promise<UndoResult> {
-    return runUndoRedoExclusive(() => undoImpl(options.stepOverConflicts ?? true, options.onCommitted));
+    return runUndoRedoExclusive(() =>
+        runAfterPendingRecordingSettlement(() => undoImpl(options.stepOverConflicts ?? true, options.onCommitted))
+    );
 }

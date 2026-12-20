@@ -9,6 +9,7 @@ import {
     AUTHOR_BOT_COMMIT_NAME,
     AUTHOR_LOCK_REASON,
     assertTrustedImportClosure,
+    githubAuthorizationGitEnv,
     resolvePrimaryRoot,
     spawnCapture,
     spawnRun,
@@ -28,11 +29,15 @@ import {
     laneBranchName,
     type LaneChangeType,
 } from './prContract.ts';
+import { enableSharedWorktreeConfig, runSharedConfigWrite, sharedConfigWriteEnv } from './sharedGitConfig.ts';
 import { assertStackAcyclic, readLaneStack, writeLaneStack, type LaneStack } from './stackedLanes.ts';
 import { snapshotImportSpecifiers } from './trustedGithubWriteBootstrap.ts';
 
 export const OPEN_LANE_USAGE =
     'usage: pnpm lane:open [issue-number] [slug] --type <type> --model <model> [--stack-on <absolute-parent-lane>] [--path <absolute-checkout-path>]';
+
+export const FIRST_INSTALL_COMMAND =
+    'node scripts/resourceGuard.ts --profile focused -- pnpm install --offline --frozen-lockfile';
 
 const DEFAULT_LANE_SLUG = 'work';
 
@@ -81,62 +86,6 @@ export function authorIdentityWorktreeArgs(): string[][] {
  */
 export function authorIdentityExtensionReadArgs(): string[] {
     return ['config', '--local', '--default=', '--get', 'extensions.worktreeConfig'];
-}
-
-// Git's words when another process holds a config file's `.lock` (#7606). Concurrent lane opens,
-// author-model records and stack records all take the shared `.git/config` lock, each for
-// milliseconds, so a write that meets one waits and tries again instead of failing.
-const CONFIG_LOCK_CONTENDED = 'could not lock config file';
-const CONFIG_LOCK_RETRY_DELAYS_MS = [50, 100, 200, 400, 800, 1600, 3200];
-
-function waitMilliseconds(milliseconds: number): void {
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
-}
-
-function isConfigLockContended(error: unknown): boolean {
-    return error instanceof Error && error.message.includes(CONFIG_LOCK_CONTENDED);
-}
-
-/**
- * The environment a shared config write runs git in. Git words the lock error in the caller's
- * locale, so the C locale keeps the words the retry recognises.
- */
-export function sharedConfigWriteEnv(): NodeJS.ProcessEnv {
-    return { ...process.env, LC_ALL: 'C' };
-}
-
-/**
- * Runs one write to the shared git config, retrying while another writer holds its lock: about
- * six seconds in all, then the last attempt's error stands. Any other failure throws at once.
- */
-export function runSharedConfigWrite(write: () => void, wait: (milliseconds: number) => void = waitMilliseconds): void {
-    for (const delay of CONFIG_LOCK_RETRY_DELAYS_MS) {
-        try {
-            write();
-            return;
-        } catch (error) {
-            if (!isConfigLockContended(error)) {
-                throw error;
-            }
-            wait(delay);
-        }
-    }
-    write();
-}
-
-/**
- * Enables the shared extension unless the repository's own config already holds `true`. It is read
- * first because every write takes the lock all lanes share, and any other value is rewritten.
- */
-export function enableSharedWorktreeConfig(
-    readExtension: () => string | undefined,
-    writeExtension: () => void,
-    wait?: (milliseconds: number) => void
-): void {
-    if (readExtension() === 'true') {
-        return;
-    }
-    runSharedConfigWrite(writeExtension, wait);
 }
 
 /** Applies the whole stamp to one lane through the caller's runner. */
@@ -379,6 +328,7 @@ export function openLane(
     if (issue !== undefined) {
         port.log(`claim the issue before starting work: pnpm issue:claim ${issue}`);
     }
+    port.log(`install dependencies before pnpm scripts: ${FIRST_INSTALL_COMMAND}`);
     port.log(lanePath);
     return lanePath;
 }
@@ -499,10 +449,14 @@ function inspectStackParent(
 }
 
 export function shellPort(
-    capture: typeof spawnCapture = spawnCapture,
-    run: typeof spawnRun = spawnRun,
+    rawCapture: typeof spawnCapture = spawnCapture,
+    rawRun: typeof spawnRun = spawnRun,
     cwd: string = process.cwd()
 ): OpenLanePort {
+    const capture: typeof spawnCapture = (command, args, options) =>
+        rawCapture(command, args, { ...options, env: githubAuthorizationGitEnv(options?.env) });
+    const run: typeof spawnRun = (command, args, options) =>
+        rawRun(command, args, { ...options, env: githubAuthorizationGitEnv(options?.env) });
     const primaryRoot = resolvePrimaryRoot(
         (command, args, directory) => capture(command, args, { cwd: directory }),
         cwd

@@ -1,4 +1,4 @@
-import { collaborationAssetTransfer } from '#/modules/Arrangement/useCases';
+import { collaborationAssetTransfer, updateKneadClipAudio, updateKneadClipState } from '#/modules/Arrangement/useCases';
 import { midiNoteEditSource } from '#/modules/BrowserAi/useCases';
 import { collaborationStore } from '#/modules/Collaboration/stores';
 import { getAssetTransfer } from '#/modules/Collaboration/useCases';
@@ -11,6 +11,7 @@ import {
     setElasticRootIdentityProvider,
     setElasticSensitivityRootIdentityCapture,
 } from '#/modules/ElasticAudio/useCases';
+import { kneadClipOperations } from '#/modules/Knead/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { midiLearnRouting } from '#/modules/MIDI/useCases';
 import { startOnboardingTour } from '#/modules/Onboarding/useCases';
@@ -65,6 +66,11 @@ function buildProductionPorts(): SupportingServicePorts {
  */
 export function registerSupportingServicePorts(): void {
     productionPorts ??= buildProductionPorts();
+    kneadClipOperations.configure({
+        updateAudio: updateKneadClipAudio,
+        updateState: updateKneadClipState,
+        captureRootIdentity: captureProjectRootIdentity,
+    });
     collaborationAssetTransfer.configure(productionPorts.collaborationAssetTransfer);
     cvGateProjection.configure(productionPorts.cvGateProjection);
     midiLearnRouting.configure(productionPorts.midiLearnRouting);

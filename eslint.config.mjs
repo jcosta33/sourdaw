@@ -33,6 +33,17 @@ const directLocalStorageRestrictions = [
     },
 ];
 
+const directSessionStorageRestrictions = [
+    {
+        selector: "CallExpression[callee.object.name='sessionStorage']",
+        message: 'Do not use `sessionStorage` directly; go through a repository that owns the key.',
+    },
+    {
+        selector: "CallExpression[callee.object.object.name='window'][callee.object.property.name='sessionStorage']",
+        message: 'Do not use `sessionStorage` directly; go through a repository that owns the key.',
+    },
+];
+
 const jsxA11yPlugin = eslintPluginJsxA11yX.configs.recommended.plugins['jsx-a11y-x'];
 const commentsPlugin = eslintPluginComments.recommended.plugins?.['@eslint-community/eslint-comments'];
 if (!commentsPlugin) {
@@ -202,7 +213,7 @@ export default tseslint.config(
         files: ['tests/e2e/**/*.ts'],
         languageOptions: {
             globals: { ...globals.node, ...globals.browser },
-            parserOptions: { project: './tsconfig.e2e.json', tsconfigRootDir: import.meta.dirname },
+            parserOptions: { project: './tests/tsconfig.json', tsconfigRootDir: import.meta.dirname },
         },
     },
     {
@@ -344,27 +355,25 @@ export default tseslint.config(
             'src/infra/store/storage/createLocalStorage.ts',
             'src/infra/store/storage/createPartitionedLocalStorage.ts',
             'src/infra/store/storage/createPlainJsonLocalStorage.ts',
-            'src/modules/Command/stores/undoSessionMirror.ts',
         ],
         rules: {
-            'no-restricted-syntax': [
-                'error',
-                ...directLocalStorageRestrictions,
-                {
-                    selector: "CallExpression[callee.object.name='sessionStorage']",
-                    message: 'Do not use `sessionStorage` directly; go through a repository that owns the key.',
-                },
-                {
-                    selector:
-                        "CallExpression[callee.object.object.name='window'][callee.object.property.name='sessionStorage']",
-                    message: 'Do not use `sessionStorage` directly; go through a repository that owns the key.',
-                },
-            ],
+            'no-restricted-syntax': ['error', ...directLocalStorageRestrictions, ...directSessionStorageRestrictions],
         },
     },
     {
-        // This repository owns the creative thread's single sessionStorage key.
-        files: ['src/modules/AiRuntime/repositories/creativeThreadSessionMirror.ts'],
+        // These repositories own raw access to the legacy factory seed marker.
+        files: [
+            'src/modules/SampleLibrary/repositories/libraryPersistence/hasFactoryLibrarySeedMarker.ts',
+            'src/modules/SampleLibrary/repositories/libraryPersistence/writeFactoryLibrarySeedMarker.ts',
+        ],
+        rules: { 'no-restricted-syntax': ['error', ...directSessionStorageRestrictions] },
+    },
+    {
+        // These boundaries may use sessionStorage but still cannot access localStorage directly.
+        files: [
+            'src/modules/AiRuntime/repositories/creativeThreadSessionMirror.ts',
+            'src/infra/store/storage/createRawSessionStorage.ts',
+        ],
         rules: { 'no-restricted-syntax': ['error', ...directLocalStorageRestrictions] },
     },
     {
@@ -423,11 +432,6 @@ export default tseslint.config(
         languageOptions: { globals: globals.node, parserOptions: { project: false } },
     },
     { files: ['eslint.config.mjs'], languageOptions: { parserOptions: { project: './tsconfig.eslint-config.json' } } },
-    {
-        files: ['eslint.size-baseline.mjs'],
-        extends: [tseslint.configs.disableTypeChecked],
-        languageOptions: { parserOptions: { project: false } },
-    },
     { files: ['**/*.d.ts'], extends: [tseslint.configs.disableTypeChecked] },
     // Keep formatting with core/import fixers so their final diagnostic pass
     // observes formatted line counts and their fixes converge together.

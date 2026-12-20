@@ -4,8 +4,10 @@ name: Health gates
 # approval, schedule and dispatch must never create another Gate on this head.
 # Every selected check finishes before this required aggregate can succeed.
 # The workflow runs for every open, push, reopen, and draft-state change.
-# Heavy checks run only when the pull request is not a draft. A draft still
-# ends in a failing Gate, never a skipped one: a skipped required check passes.
+# No end-to-end test runs here: nightly.yml owns the browser suites and the
+# Browser AI hardware proof. Selected checks run only when the pull request is
+# not a draft. A draft still ends in a failing Gate, never a skipped one: a
+# skipped required check passes.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
@@ -27,27 +29,26 @@ jobs:
     name: Plan required checks
     if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    # Reading the nightly coverage map artifact needs actions: read.
-    permissions:
-      contents: read
-      pull-requests: read
-      actions: read
+    timeout-minutes: 32
     outputs:
       profile: ${{ steps.plan.outputs.profile }}
-      matrix: ${{ steps.plan.outputs.matrix }}
-      browser: ${{ steps.plan.outputs.browser }}
-      browser-ai: ${{ steps.plan.outputs.browser-ai }}
       codeql: ${{ steps.plan.outputs.codeql }}
+      lint: ${{ steps.plan.outputs.lint }}
     steps:
       - name: Checkout
+        timeout-minutes: 5
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+          GIT_HTTP_LOW_SPEED_TIME: '60'
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Enable Corepack
+        timeout-minutes: 1
         run: corepack enable
       - name: Set up pnpm
+        timeout-minutes: 5
         uses: ./.github/actions/setup-pnpm
         with:
           package_json_file: package.json
@@ -59,25 +60,24 @@ jobs:
           node-version: 26.13.1
           cache: pnpm
       - name: Install dependencies
+        timeout-minutes: 5
         run: pnpm install --frozen-lockfile --ignore-scripts
-      # Only the scheduled or dispatched nightly on main is trusted; any failure
-      # writes no map, and the planner then keeps the full browser suite.
-      - name: Fetch coverage map
-        id: coverage_map
-        env:
-          GH_TOKEN: ${{ github.token }}
-          E2E_COVERAGE_MAP: ${{ runner.temp }}/e2e-coverage-map.json
-        run: node scripts/fetchE2eCoverageMap.ts
-      - name: Plan affected checks
-        id: plan
+      - name: Check changed files early
+        timeout-minutes: 2
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          E2E_COVERAGE_MAP: ${{ runner.temp }}/e2e-coverage-map.json
-          E2E_COVERAGE_MAP_CREATED_AT: ${{ steps.coverage_map.outputs.created-at }}
+        run: node scripts/prChangedFilePreflight.ts
+      - name: Plan affected checks
+        id: plan
+        timeout-minutes: 3
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node scripts/prValidationScope.ts plan
       - name: Upload scope manifest
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        timeout-minutes: 2
         with:
           name: pr-validation-scope
           path: pr-validation-scope.json
@@ -89,67 +89,8 @@ jobs:
     needs: scope
     uses: ./.github/workflows/validation.yml
     with:
-      browser: ${{ needs.scope.outputs.browser == 'true' }}
       profile: ${{ needs.scope.outputs.profile }}
-
-  e2e-build:
-    name: Shared E2E build
-    needs: scope
-    if: ${{ github.event.pull_request.draft == false && needs.scope.result == 'success' && fromJSON(needs.scope.outputs.matrix || '{"include":[]}').include[0] != null }}
-    runs-on: ubuntu-latest
-    container:
-      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
-      options: --init --ipc=host
-    defaults:
-      run:
-        shell: bash
-    timeout-minutes: 75
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-
-      - name: Set up pnpm
-        uses: ./.github/actions/setup-pnpm
-        with:
-          package_json_file: package.json
-
-      - name: Set up Node
-        timeout-minutes: 3
-        continue-on-error: true
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26.13.1
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Build shared E2E app
-        run: node scripts/sharedE2eBuild.ts build
-
-      - name: Upload shared E2E build
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: e2e-build-${{ github.run_id }}-${{ github.run_attempt }}
-          path: dist/
-          if-no-files-found: error
-          retention-days: 7
-
-  affected:
-    name: Affected workflows
-    # The producer overlaps validation. Admit consumers only after both required predecessors complete.
-    needs: [scope, validation, e2e-build]
-    if: >-
-      ${{ github.event.pull_request.draft == false && !cancelled() && needs.scope.result == 'success' && needs.validation.result == 'success' &&
-          ((fromJSON(needs.scope.outputs.matrix || '{"include":[]}').include[0] != null && needs.e2e-build.result == 'success') ||
-           (fromJSON(needs.scope.outputs.matrix || '{"include":[]}').include[0] == null && needs.e2e-build.result == 'skipped')) }}
-    uses: ./.github/workflows/heavy-gates.yml
-    with:
-      matrix: ${{ needs.scope.outputs.matrix }}
-      browser-ai: ${{ needs.scope.outputs.browser-ai == 'true' }}
+      lint: ${{ needs.scope.outputs.lint }}
 
   codeql:
     name: CodeQL
@@ -182,9 +123,7 @@ jobs:
     if: ${{ always() }}
     needs:
       - scope
-      - e2e-build
       - validation
-      - affected
       - codeql
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -193,7 +132,6 @@ jobs:
         if: ${{ always() }}
         env:
           RESULTS: ${{ toJSON(needs) }}
-          MATRIX: ${{ needs.scope.outputs.matrix }}
           DRAFT: ${{ github.event.pull_request.draft }}
         run: |
           set -euo pipefail
@@ -201,17 +139,9 @@ jobs:
             printf '%s\n' '::error title=Gate refused::pull request is a draft'
             exit 1
           fi
-          selected=$(printf '%s' "$MATRIX" | jq -er '
-            if type != "object" or (.include | type) != "array" then error("invalid E2E plan")
-            elif all(.include[]; (.id | type) == "number" and (.specs | type) == "array" and (.specs | length) > 0) then
-              if (.include | length) > 0 then "success" else "skipped" end
-            else error("invalid E2E group") end')
-          printf '%s' "$RESULTS" | jq -e --arg selected "$selected" '
-            (keys | sort) == ["affected", "codeql", "e2e-build", "scope", "validation"] and
-            .scope.result == "success" and .validation.result == "success" and .affected.result == "success" and
-            .["e2e-build"].result == $selected and
-            (.scope.outputs.browser == "true" or .scope.outputs.browser == "false") and
-            (.scope.outputs["browser-ai"] == "true" or .scope.outputs["browser-ai"] == "false") and
+          printf '%s' "$RESULTS" | jq -e '
+            (keys | sort) == ["codeql", "scope", "validation"] and
+            .scope.result == "success" and .validation.result == "success" and
             (if .scope.outputs.codeql == "true" then .codeql.result == "success"
              elif .scope.outputs.codeql == "false" then .codeql.result == "skipped"
              else false end)'

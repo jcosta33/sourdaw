@@ -65,7 +65,10 @@ export type AudioDeviceRuntimeSink = {
      */
     unregisterLevainDevice: (deviceId: string, port: MessagePort) => void;
     setLevainEngineReady: (input: { deviceId: string; isReady: boolean }) => void;
-    setFermenterTelemetry: (deviceId: string, telemetry: FermenterTelemetry) => void;
+    acquireFermenterTelemetry: (deviceId: string) => {
+        publish: (telemetry: FermenterTelemetry) => void;
+        release: () => void;
+    };
     updateGlutenMeters: (deviceId: string, meters: GlutenMeterData) => void;
     deleteGlutenMeters: (deviceId: string) => void;
     updateCrustMeters: (deviceId: string, meters: CrustMeterData) => void;
@@ -254,7 +257,7 @@ export function setAudioDeviceRuntimeSink(sink: AudioDeviceRuntimeSink): void {
 export function getAudioDeviceRuntimeSink(): AudioDeviceRuntimeSink {
     if (runtimeSink === null) {
         throw new Error(
-            'getAudioDeviceRuntimeSink: the audio device runtime sink is not registered; call configureAudioDeviceRuntimeSink() from configureDeviceRuntimeSink in src/app/bootstrap.ts (bootstrapApplication does this)'
+            'getAudioDeviceRuntimeSink: the audio device runtime sink is not registered; call configureAudioDeviceRuntimeSink() from configureDeviceRuntimeSink in src/app/configureDeviceRuntimeSink.ts (bootstrapApplication does this)'
         );
     }
     return runtimeSink;

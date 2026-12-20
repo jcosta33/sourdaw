@@ -13,7 +13,7 @@ export type UndoTreeNode = {
     children: string[];
     /** Index into children[] indicating the active branch */
     activeBranch: number;
-    /** Timestamp when this branch was created */
+    /** Timestamp recorded with the entry represented by this node. */
     createdAt: number;
     /** User-provided label for this branch (optional) */
     branchLabel?: string;
@@ -57,7 +57,7 @@ export function pushToTree(tree: UndoTree, entry: UndoEntry): UndoTree {
         parentId,
         children: [],
         activeBranch: 0,
-        createdAt: Date.now(),
+        createdAt: entry.timestamp,
     };
 
     const updatedNodes = { ...tree.nodes, [nodeId]: newNode };

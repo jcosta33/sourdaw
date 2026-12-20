@@ -556,8 +556,18 @@ export async function waitForProcessTreeExit(
     report?: (observation: ProcessTreeObservation) => void
 ): Promise<boolean> {
     const deadline = Date.now() + timeoutMs;
-    while (processTreeAlive(pid, tree, sessionToken, host) && Date.now() < deadline) {
+    let observation: ProcessTreeObservation | undefined;
+    const captureObservation = (current: ProcessTreeObservation) => {
+        observation = current;
+    };
+    while (processTreeAlive(pid, tree, sessionToken, host, captureObservation)) {
+        if (Date.now() >= deadline) {
+            return !processTreeAlive(pid, tree, sessionToken, host, report);
+        }
         await new Promise((resolve) => setTimeout(resolve, 50));
     }
-    return !processTreeAlive(pid, tree, sessionToken, host, report);
+    if (observation !== undefined) {
+        report?.(observation);
+    }
+    return true;
 }

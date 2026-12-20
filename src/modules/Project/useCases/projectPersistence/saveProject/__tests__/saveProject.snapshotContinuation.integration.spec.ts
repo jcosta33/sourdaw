@@ -18,6 +18,9 @@ const STORAGE_LOCK_NAME = 'sourdaw:project-audio-storage';
 /** The window the retired polling wait allowed (vi.waitFor's default timeout). */
 const RETIRED_POLL_WINDOW_MS = 1_000;
 const REFUSAL_PREFIX = '[saveProject] Project or audio changed during snapshot persistence';
+const SAVE_FAILED_NOTICE = 'Save failed — your latest changes could not be persisted.';
+const SUPERSEDED_DIAGNOSTIC =
+    '[saveProject] Background snapshot was superseded by newer edits; the project stays dirty for the next save.';
 
 type IndexedDbFixture = ReturnType<typeof installMultiDatabaseIndexedDb>;
 
@@ -51,9 +54,9 @@ let lockManager: ControlledLockManager;
 async function openProjectWithCachedStereoClip() {
     const [
         {
-            audioEngine,
             cacheAudioBuffer,
             configureDurableAudioBufferOwnership,
+            createAudioEngine,
             registerAudioEngine,
             restoreCachedAudioBuffersFromIdb,
         },
@@ -98,8 +101,19 @@ async function openProjectWithCachedStereoClip() {
         import('#/app/__tests__/fillCrdtDocumentRegisteredPorts'),
         import('#/app/__tests__/fillTransportRegisteredPorts'),
     ]);
-    injectDependencies(notifyUser, { eventBus: { emit: vi.fn(() => Promise.resolve()) } });
-    registerAudioEngine();
+    const notifications: { message: string; level: string }[] = [];
+    injectDependencies(notifyUser, {
+        eventBus: {
+            emit: vi.fn((event: string, payload: { message: string; level: string }) => {
+                if (event === 'ui.notify') {
+                    notifications.push({ message: payload.message, level: payload.level });
+                }
+                return Promise.resolve();
+            }),
+        },
+    });
+    const audioEngine = createAudioEngine();
+    registerAudioEngine(audioEngine);
     const context = audioEngine.context as AudioContext & { createBuffer: typeof createAudioBuffer };
     context.createBuffer = createAudioBuffer;
     await restoreCachedAudioBuffersFromIdb({ audioContext: context });
@@ -147,15 +161,19 @@ async function openProjectWithCachedStereoClip() {
         warn.mock.calls
             .filter(([message]) => message === '[saveProject] Project persistence failed:')
             .map(([, error]) => (error instanceof Error ? error.message : String(error)));
+    const supersededWarnings = (): number =>
+        warn.mock.calls.filter(([message]) => message === SUPERSEDED_DIAGNOSTIC).length;
     return {
         audioBufferCache,
         bufferId,
         clip,
         cacheAudioBuffer,
+        notifications,
         persistenceFailures,
         project,
         projectStore,
         renameTrack,
+        supersededWarnings,
         track,
         withProjectAudioStorageLock,
     };
@@ -461,7 +479,9 @@ describe('saveProject snapshot continuation', () => {
             first.release();
 
             expect({ first: await first.saving, queued: await queued }).toEqual({ first: false, queued: true });
-            expect(opened.persistenceFailures()).toEqual([`${REFUSAL_PREFIX}: the project revision moved`]);
+            expect(opened.persistenceFailures()).toEqual([]);
+            expect(opened.notifications.filter(({ message }) => message === SAVE_FAILED_NOTICE)).toEqual([]);
+            expect(opened.supersededWarnings()).toBe(1);
             expect(savedTrackNames(indexedDb, opened)).toEqual(['Edited during the first save']);
         },
         CASE_TIMEOUT_MS
@@ -589,7 +609,9 @@ describe('saveProject snapshot continuation', () => {
 
             expect(await save.saving).toBe(false);
             expect(opened.projectStore.value?.dirty).toBe(true);
-            expect(opened.persistenceFailures()).toEqual([`${REFUSAL_PREFIX}: the project revision moved`]);
+            expect(opened.persistenceFailures()).toEqual([]);
+            expect(opened.notifications.filter(({ message }) => message === SAVE_FAILED_NOTICE)).toEqual([]);
+            expect(opened.supersededWarnings()).toBe(1);
         },
         CASE_TIMEOUT_MS
     );
@@ -934,6 +956,87 @@ describe('saveProject snapshot continuation', () => {
 
             expect(await save.saving).toBe(false);
             expect(opened.persistenceFailures()).toEqual([`${REFUSAL_PREFIX}: the project creation identity changed`]);
+        },
+        CASE_TIMEOUT_MS
+    );
+
+    it(
+        'keeps the later edit dirty without a failed-save notice when a background snapshot is superseded',
+        async () => {
+            const indexedDb = installMultiDatabaseIndexedDb();
+            const opened = await openProjectWithCachedStereoClip();
+
+            const save = await startSaveHeldAtSnapshotWrite(opened, indexedDb);
+            opened.renameTrack(opened.track.id, 'Edited during the background snapshot write');
+            save.release();
+
+            expect(await save.saving).toBe(false);
+            expect(opened.projectStore.value?.dirty).toBe(true);
+            expect(savedTrackNames(indexedDb, opened)).toEqual(['Close Drums']);
+            expect(opened.notifications.filter(({ message }) => message === SAVE_FAILED_NOTICE)).toEqual([]);
+            expect(opened.persistenceFailures()).toEqual([]);
+            expect(opened.supersededWarnings()).toBe(1);
+
+            expect(await opened.project.saveProject()).toBe(true);
+            expect(opened.projectStore.value?.dirty).toBe(false);
+            expect(savedTrackNames(indexedDb, opened)).toEqual(['Edited during the background snapshot write']);
+        },
+        CASE_TIMEOUT_MS
+    );
+
+    it(
+        'still reports Save failed when an edit supersedes an explicit user Save',
+        async () => {
+            const indexedDb = installMultiDatabaseIndexedDb();
+            const opened = await openProjectWithCachedStereoClip();
+
+            indexedDb.pauseNamedProjectWriteSettlements();
+            const saving = opened.project.saveProject({ requestFolderSelection: true });
+            await vi.waitFor(() => expect(indexedDb.pendingNamedProjectWriteSettlements()).toBe(1));
+            opened.renameTrack(opened.track.id, 'Edited during the explicit save');
+            indexedDb.resumeNamedProjectWriteSettlements();
+            indexedDb.releaseNextNamedProjectWriteSettlement();
+
+            expect(await saving).toBe(false);
+            expect(opened.projectStore.value?.dirty).toBe(true);
+            expect(opened.notifications).toContainEqual({ message: SAVE_FAILED_NOTICE, level: 'error' });
+            expect(opened.persistenceFailures()).toEqual([`${REFUSAL_PREFIX}: the project revision moved`]);
+        },
+        CASE_TIMEOUT_MS
+    );
+
+    it(
+        'still reports Save failed when a background save hits a persistent storage failure',
+        async () => {
+            installMultiDatabaseIndexedDb();
+            const opened = await openProjectWithCachedStereoClip();
+            const crdt = await import('#/modules/CrdtDocument/useCases');
+            vi.spyOn(crdt, 'persistCrdtProject').mockRejectedValueOnce(new Error('IndexedDB storage write failed'));
+
+            expect(await opened.project.saveProject()).toBe(false);
+            expect(opened.projectStore.value?.dirty).toBe(true);
+            expect(opened.notifications).toContainEqual({ message: SAVE_FAILED_NOTICE, level: 'error' });
+            expect(opened.persistenceFailures()).toEqual(['IndexedDB storage write failed']);
+        },
+        CASE_TIMEOUT_MS
+    );
+
+    it(
+        'still reports Save failed when a background snapshot is refused for a stale audio receipt',
+        async () => {
+            const indexedDb = installMultiDatabaseIndexedDb();
+            const opened = await openProjectWithCachedStereoClip();
+
+            const save = await startSaveHeldAtSnapshotWrite(opened, indexedDb);
+            opened.audioBufferCache.remove(opened.bufferId);
+            save.release();
+
+            expect(await save.saving).toBe(false);
+            expect(opened.projectStore.value?.dirty).toBe(true);
+            expect(opened.notifications).toContainEqual({ message: SAVE_FAILED_NOTICE, level: 'error' });
+            expect(opened.persistenceFailures()).toEqual([
+                `${REFUSAL_PREFIX}: the required audio durability receipt is no longer current`,
+            ]);
         },
         CASE_TIMEOUT_MS
     );

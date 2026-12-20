@@ -123,7 +123,8 @@ export { updateMidiFxBypass } from './deviceControls/updateMidiFxBypass';
 export { updateMidiFxParam } from './deviceControls/updateMidiFxParam';
 export { importScoringTuning } from './deviceControls/importScoringTuning';
 
-export { getAudioContext, audioEngine } from './engineAccess/getAudioContext';
+export { getAudioContext } from './engineAccess/getAudioContext';
+export { createAudioEngine } from './engineAccess/createAudioEngine';
 export { AudioEngineToken, registerAudioEngine } from './engineAccess/audioEngineToken';
 export { readAudioEngine } from './engineAccess/readAudioEngine';
 export { getEngineState } from './engineAccess/getEngineState';
@@ -167,6 +168,7 @@ export { refreshSidechainAlignment } from './engineAccess/refreshSidechainAlignm
 export { getFinalFeatureHandlers } from './getFinalFeatureHandlers';
 
 export { configureAudioDeviceRuntimeSink } from './configureAudioDeviceRuntimeSink';
+export { ensureAudioEngineInitialized } from './ensureAudioEngineInitialized';
 export { initializeAudioEngine } from './initializeAudioEngine';
 
 export { claimNativeSessionRearm } from './livePlayback/claimNativeSessionRearm';
@@ -199,7 +201,10 @@ export { syncNativeTimelineSamples } from './livePlayback/syncNativeTimelineSamp
 export { readNativeEnginePlayheadSeconds } from './livePlayback/readNativeEnginePlayheadSeconds';
 export { createNativeRecordingCaptureClock } from './livePlayback/nativeRecordingCaptureClock';
 export { repositionNativeLiveGraphSession } from './livePlayback/repositionNativeLiveGraphSession';
+export { discardNativeLiveHoldReleases } from './livePlayback/discardNativeLiveHoldReleases';
+export { releaseNativeLiveHolds } from './livePlayback/releaseNativeLiveHolds';
 export { sendNativeLiveMidiControl } from './livePlayback/sendNativeLiveMidiControl';
+export { sendNativeLiveMidiChannel } from './livePlayback/sendNativeLiveMidiChannel';
 export { sendNativeLiveMidiNote } from './livePlayback/sendNativeLiveMidiNote';
 export { startNativeLiveGraphSession } from './livePlayback/startNativeLiveGraphSession';
 export { stopNativeLiveGraphSession } from './livePlayback/stopNativeLiveGraphSession';
@@ -228,6 +233,7 @@ export { configureOfflinePpqEndpointProjection } from './configureOfflinePpqEndp
 export { configureOfflineYeastMidiProcessing } from './configureOfflineYeastMidiProcessing';
 export { getOfflineYeastRackReader } from './getOfflineYeastRackReader';
 export { projectOfflineYeastTrackNotes } from './offlineRender/projectOfflineYeastTrackNotes';
+export { projectStripAutomationWrites } from './offlineRender/projectStripAutomationWrites';
 export { renderTrackSubgraphOffline } from './offlineRender/renderTrackSubgraphOffline';
 export { readOfflineAdjustmentRenderClass } from './offlineRender/readOfflineAdjustmentRenderClass';
 export { projectOfflineAudioClipPlaybacks } from './offlineRender/projectOfflineAudioClipPlaybacks';
@@ -285,3 +291,6 @@ export { findUnloadedHostedPluginDevices } from './offlineRender/findUnloadedHos
 export { renderOfflineInput } from './offlineRender/renderOfflineInput';
 
 export { captureOfflineRenderRuntimeInput } from './offlineRender/captureOfflineRenderRuntimeInput';
+
+export { requestNativeLiveClipMove } from './livePlayback/requestNativeLiveClipMove';
+export { isNativeProgrammeOutputOwned } from './livePlayback/isNativeProgrammeOutputOwned';

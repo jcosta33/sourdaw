@@ -44,7 +44,7 @@ import { bindRuntimeObservation } from './packagedRuntimeObservation.ts';
 
 export { readPackagedRuntimeProvenance } from './packagedLegalPayload.ts';
 
-const FORMATS = {
+export const FORMATS = {
     dmg: { extension: '.dmg', platform: 'darwin', arch: 'arm64', method: 'mount read-only and launch Sourdaw.app' },
     zip: { extension: '.zip', platform: 'darwin', arch: 'arm64', method: 'extract with ditto and launch Sourdaw.app' },
     nsis: {
@@ -60,7 +60,7 @@ const FORMATS = {
         method: 'AppImage --appimage-extract, then AppRun under Xvfb in CI',
     },
 } as const;
-type Format = keyof typeof FORMATS;
+export type Format = keyof typeof FORMATS;
 type DesktopWindow = Window & { readonly sourdaw?: SourdawBridge };
 type PackageArtifact = { name: string; sha256: string };
 type ReceiptStatus = 'passed' | 'failed';
@@ -88,7 +88,7 @@ const SAMPLE = 'levain/bassoon/PSBassoon_A1_v1_1.wav';
 const SAMPLE_URL = `${RENDERER_URL_PREFIX}samples/${SAMPLE}`;
 const PLUGIN_DESCRIPTOR = 'com.sourdaw.harness-tone';
 
-function parseFormat(value: string | undefined): Format {
+export function parseFormat(value: string | undefined): Format {
     switch (value) {
         case 'dmg':
         case 'zip':
@@ -169,7 +169,7 @@ async function withInstalledPackage(
     }
 }
 
-async function withFreshHarnessPlugin<Result>(verify: (pluginPath: string) => Promise<Result>): Promise<Result> {
+export async function withFreshHarnessPlugin<Result>(verify: (pluginPath: string) => Promise<Result>): Promise<Result> {
     const source = await realpath(harnessPluginDestination(process.platform, homedir(), process.env.LOCALAPPDATA));
     // A fresh path under the authorized root forces a real scan even if another format populated the registry.
     const root = await mkdtemp(join(dirname(source), 'package-smoke-'));
@@ -323,7 +323,11 @@ async function verifyInstalledApp(
     pluginPath: string,
     diagnostics: Diagnostics,
     observeMount?: (page: Page) => Promise<DirectAppImageMountEvidence>
-): Promise<{ mount: DirectAppImageMountEvidence | undefined; output: PackagedAppOutput | undefined }> {
+): Promise<{
+    mount: DirectAppImageMountEvidence | undefined;
+    output: PackagedAppOutput | undefined;
+    launchCompleted: true;
+}> {
     await access(binary, constants.X_OK);
     const app = await launchPackagedApp(binary, join(scratch, 'profile'), diagnostics, scratch);
     let mount: DirectAppImageMountEvidence | undefined;
@@ -349,7 +353,7 @@ async function verifyInstalledApp(
             process.stdout.write(`\n--- packaged app output ---\n${app.output().trim()}\n`);
         }
     }
-    return { mount, output };
+    return { mount, output, launchCompleted: true };
 }
 
 async function verifyDirectAppImage(
@@ -442,7 +446,7 @@ export function directAppImageReceipt(
     } as const;
 }
 
-async function writeReceipt(
+export async function writeReceipt(
     directory: string,
     name: string,
     receipt: { status: ReceiptStatus; artifact: PackageArtifact | undefined }
@@ -474,7 +478,7 @@ async function prepareLegalSource(exportLegal: boolean, expectedDigest: string |
     return sourceSnapshot;
 }
 
-async function inspectInstalledPackage(
+export async function inspectInstalledPackage(
     binary: string,
     expectedRoot: string,
     scratch: string,
@@ -507,7 +511,7 @@ async function inspectInstalledPackage(
         );
     }
     const launch = await verifyInstalledApp(binary, scratch, pluginPath, diagnostics);
-    return { runtimeProvenance, legalPayload, output: launch.output };
+    return { runtimeProvenance, legalPayload, output: launch.output, launchCompleted: launch.launchCompleted };
 }
 
 function smokeArguments() {

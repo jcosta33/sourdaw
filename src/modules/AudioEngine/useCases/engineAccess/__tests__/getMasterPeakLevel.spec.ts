@@ -2,16 +2,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 
+import { type AudioEngine } from '../../../models/AudioEngineState';
 import { readNativeEngineMasterPeak } from '../../livePlayback/readNativeEngineMasterPeak';
 import { getMasterPeakLevel } from '../getMasterPeakLevel';
 
-const webPeak = vi.hoisted(() => ({ value: null as number | null }));
+const webPeak = { value: null as number | null };
 
-vi.mock('../../../repositories/createWebAudioEngine', () => ({
-    audioEngine: {
-        getMasterPeakLevel: () => webPeak.value,
-    },
-}));
+const audioEngine = {
+    getMasterPeakLevel: () => webPeak.value,
+} satisfies Partial<AudioEngine>;
 
 vi.mock('../../livePlayback/readNativeEngineMasterPeak', () => ({
     readNativeEngineMasterPeak: vi.fn((): number | null => null),
@@ -19,7 +18,7 @@ vi.mock('../../livePlayback/readNativeEngineMasterPeak', () => ({
 
 describe('getMasterPeakLevel', () => {
     beforeEach(() => {
-        fillAudioEngineToken();
+        fillAudioEngineToken(audioEngine as unknown as AudioEngine);
         webPeak.value = 0.25;
         vi.mocked(readNativeEngineMasterPeak).mockReturnValue(null);
     });

@@ -1,22 +1,21 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 
+import { type AudioEngine } from '../../../models/AudioEngineState';
 import { getAudioSampleRate } from '../getAudioSampleRate';
 
-const engine_context = vi.hoisted(() => ({ value: null as AudioContext | null }));
+const engine_context = { value: null as AudioContext | null };
 
-vi.mock('../../../repositories/createWebAudioEngine', () => ({
-    audioEngine: {
-        get context() {
-            return engine_context.value;
-        },
+const audioEngine = {
+    get context() {
+        return engine_context.value;
     },
-}));
+};
 
 describe('getAudioSampleRate', () => {
     beforeEach(() => {
-        fillAudioEngineToken();
+        fillAudioEngineToken(audioEngine as unknown as AudioEngine);
         engine_context.value = { sampleRate: 48_000 } as AudioContext;
     });
 

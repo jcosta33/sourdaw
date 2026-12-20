@@ -1,18 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const findToasterControls = vi.hoisted(() => vi.fn());
-
-vi.mock('../../../repositories/createWebAudioEngine', () => ({
-    audioEngine: { findToasterControls },
-}));
-
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 
+import { type AudioEngine } from '../../../models/AudioEngineState';
 import { getToasterDeviceControls } from '../getToasterDeviceControls';
+
+const findToasterControls = vi.fn();
+
+const audioEngine = { findToasterControls } satisfies Partial<AudioEngine>;
 
 describe('getToasterDeviceControls', () => {
     beforeEach(() => {
-        fillAudioEngineToken();
+        fillAudioEngineToken(audioEngine as unknown as AudioEngine);
         vi.clearAllMocks();
     });
 

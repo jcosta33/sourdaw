@@ -5,6 +5,7 @@
 
 export { addTrack } from './addTrack';
 export { setArrangementEventBus } from './arrangementEventBus';
+export { hostedPluginProjectIdentity } from './hostedPluginProjectIdentity';
 export { createTrack } from './createTrack';
 export { normalizeTrack } from './normalizeTrack';
 export { nextDefaultTrackName } from './nextDefaultTrackName';
@@ -21,9 +22,12 @@ export { getTrackById } from './getTrackById';
 export { getSynthParamsForTrack } from './getSynthParamsForTrack';
 export { getTrackStoreState } from './getTrackStoreState';
 export { getAutomationDeviceDescriptor } from './getAutomationDeviceDescriptor';
+export { getAutomationParameterUnavailableReason } from './getAutomationParameterUnavailableReason';
+export { getDeviceAutomationUnavailableReason } from './getDeviceAutomationUnavailableReason';
 export { acceptsExternalPluginAutomationParameter } from './acceptsExternalPluginAutomationParameter';
 export { clampExternalPluginAutomationValue } from './clampExternalPluginAutomationValue';
 export { getAutomationParameterRange } from './getAutomationParameterRange';
+export { getAutomationParameterUnit } from './getAutomationParameterUnit';
 export { getEligibleDeviceParameterValues } from './getEligibleDeviceParameterValues';
 export { hydrateTracksForProject } from './hydrateTracksForProject';
 export { projectTrackToLiveStrip } from './projectTrackToLiveStrip';
@@ -64,6 +68,8 @@ export { removeClip } from './clip/removeClip';
 export { duplicateClip } from './clip/duplicateClip';
 export { duplicateClipToNextBar } from './clip/duplicateClipToNextBar';
 export { prepareDuplicateClipTargetId } from './clip/prepareDuplicateClipTargetId';
+export { duplicateSelectedClipsForward } from './clip/duplicateSelectedClipsForward';
+export { deleteClips } from './clip/deleteClips';
 export { acceptGhostClip } from './clip/acceptGhostClip';
 export { dismissGhostClip } from './clip/dismissGhostClip';
 export { setClipAudioAssetStager } from './clip/setClipAudioAssetStager';
@@ -188,8 +194,10 @@ export { compileSendPreFaderAction } from './device/sendManagement/compileSendPr
 export { listSendDestinations } from './device/sendManagement/listSendDestinations';
 export { commitSendEdit } from './device/sendManagement/commitSendEdit';
 export { commitSendLevel } from './device/sendManagement/commitSendLevel';
+export { ensureSendTargetLiveStrip } from './device/sendManagement/ensureSendTargetLiveStrip';
 export { createDeviceParameterControl } from './device/setDeviceParameter/createDeviceParameterControl';
 export { setDeviceParameter } from './device/setDeviceParameter/setDeviceParameter';
+export { persistBridgedDeviceParameter } from './device/setDeviceParameter/persistBridgedDeviceParameter';
 export { persistDevicePatch } from './device/setDeviceParameter/persistDevicePatch';
 
 export { deleteTime } from './timeOperations/deleteTime';
@@ -358,3 +366,8 @@ export { isImportedStemSetApplied } from './stemImport/isImportedStemSetApplied'
 
 export { hasAutomaticRecordingMidiCapture } from './recording/hasAutomaticRecordingMidiCapture';
 export { changesTrackOutsideDevicePlan } from './device/changesTrackOutsideDevicePlan';
+export { setDeviceStateCopiers } from './device/deviceStateCopiers';
+export { setDeviceStateFactories } from './device/deviceCreationState';
+
+export { updateKneadClipAudio } from './updateKneadClipAudio';
+export { updateKneadClipState } from './updateKneadClipState';

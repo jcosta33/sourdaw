@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { audioEngine, stopAllScheduled, stopNativeLiveGraphSession } from '#/modules/AudioEngine/useCases';
+import { stopAllScheduled, stopNativeLiveGraphSession } from '#/modules/AudioEngine/useCases';
 import { panicCrumbs } from '#/modules/Crumbs/useCases';
 import { resetMidiState } from '#/modules/MIDI/useCases';
 import { yeastPanic } from '#/modules/Yeast/useCases';
@@ -57,13 +57,14 @@ vi.mock('../../playheadScheduler/stopPlayheadScheduler', () => ({
 vi.mock('../stopActiveRecording', () => ({
     stopActiveRecording: vi.fn(),
 }));
+const audioEngine = vi.hoisted(() => ({
+    beginAudioPreviewIntent: previewIntents.beginOrdinary,
+    beginExclusiveAudioPreviewIntent: previewIntents.beginExclusive,
+    setTransportInfo: vi.fn(),
+}));
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
-    audioEngine: {
-        beginAudioPreviewIntent: previewIntents.beginOrdinary,
-        beginExclusiveAudioPreviewIntent: previewIntents.beginExclusive,
-        setTransportInfo: vi.fn(),
-    },
+    AudioEngineToken: audioEngine,
     getAudioContext: vi.fn(() => ({ currentTime: 1, sampleRate: 48000 })),
     stopAllScheduled: vi.fn(),
     stopNativeLiveGraphSession: vi.fn(() => Promise.resolve({ outcome: 'declined', reason: 'no session' })),
@@ -227,7 +228,6 @@ describe('pausePlayback', () => {
 
         expect(updateTransportState).toHaveBeenCalledWith({
             isPlaying: false,
-            isRecording: false,
             playheadPosition: 42,
         });
         expect(liveState.playheadPosition).toBe(42);
@@ -251,7 +251,6 @@ describe('pausePlayback', () => {
         expect(yeastPanic).toHaveBeenCalledWith(48000);
         expect(updateTransportState).toHaveBeenCalledWith({
             isPlaying: false,
-            isRecording: false,
             playheadPosition: 0,
         });
     });
@@ -391,7 +390,6 @@ describe('pausePlayback', () => {
 
         expect(updateTransportState).toHaveBeenCalledWith({
             isPlaying: false,
-            isRecording: false,
             playheadPosition: 42,
         });
         expect(playheadWrapCountRef.current).toBe(0);

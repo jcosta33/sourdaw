@@ -16,6 +16,7 @@ import { getCommandHandler } from './getCommandHandler';
 import { recordAction } from './macro/recording/recordAction';
 import { normalizeSingletonUndoGroups } from './normalizeSingletonUndoGroups';
 import { REDO_NOT_APPLIED } from './redoResult';
+import { runCallbackTransition } from './runCallbackTransition';
 import { runUndoRedoExclusive } from './undoRedo';
 import { runPreparedUndoReplay } from './undoReplayPreparationPort';
 import { undoTreeMoveTo } from './undoTree/undoTreeMoveTo';
@@ -192,7 +193,7 @@ function executeRedo(entry: UndoEntry): Promise<RedoOutcome> {
 
 async function replayRedo(entry: UndoEntry): Promise<RedoOutcome> {
     if (entry.kind === 'callback') {
-        if (entry.redo() === REDO_NOT_APPLIED) {
+        if (!runCallbackTransition(entry.redo, REDO_NOT_APPLIED, { entry })) {
             return { status: 'not-applied' };
         }
         return { status: 'applied', committed: true };
@@ -202,6 +203,7 @@ async function replayRedo(entry: UndoEntry): Promise<RedoOutcome> {
         undoEntryId: entry.id,
         skipUndo: true,
         skipMacroRecording: true,
+        replaysRecordedAction: true,
         source: entry.source,
     };
     let committed = false;

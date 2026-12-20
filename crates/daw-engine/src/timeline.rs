@@ -10,6 +10,7 @@
 //! the callback. Removal hands ownership back over the scheduler's retirement
 //! channel (ADR 0020), so nothing is freed here either.
 
+use std::collections::VecDeque;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -1530,6 +1531,13 @@ pub(crate) struct MonitorInput<'a> {
     pub(crate) right: &'a [f32],
 }
 
+/// Independent gate states of a newly constructed timeline strip.
+#[derive(Default)]
+pub struct InitialStripGates {
+    pub muted: bool,
+    pub solo_gated: bool,
+}
+
 /// One track: an input sum, clips, a device chain, a solo gate, sends, a fader,
 /// a mute, a panner, and an output.
 ///
@@ -1561,7 +1569,9 @@ pub struct TimelineTrack {
     owns_source: bool,
     input_left: Vec<f32>,
     input_right: Vec<f32>,
-    clips: Vec<Box<TimelineClip>>,
+    clips: VecDeque<Box<TimelineClip>>,
+    // An upper bound, not necessarily a live ID after removals.
+    max_seen_clip_id: Option<usize>,
     /// The effects that make up this track's device chain, in order.
     chain: Vec<ChainEntry>,
     sends: Vec<StripSend>,
@@ -1603,21 +1613,28 @@ impl TimelineTrack {
     /// collection already sized, so no command that touches it can allocate on
     /// the audio callback.
     pub fn new(id: usize) -> Box<Self> {
+        Self::new_with_initial_gates(id, InitialStripGates::default())
+    }
+
+    /// Build a fresh track with its mute and solo gates at their requested levels.
+    pub fn new_with_initial_gates(id: usize, gates: InitialStripGates) -> Box<Self> {
+        let InitialStripGates { muted, solo_gated } = gates;
         Box::new(Self {
             id,
             monitors_input: false,
             owns_source: true,
             input_left: vec![0.0; MAX_CALLBACK_FRAMES],
             input_right: vec![0.0; MAX_CALLBACK_FRAMES],
-            clips: Vec::with_capacity(MAX_TRACK_CLIPS),
+            clips: VecDeque::with_capacity(MAX_TRACK_CLIPS),
+            max_seen_clip_id: None,
             chain: Vec::with_capacity(MAX_TRACK_DEVICES),
             sends: Vec::with_capacity(MAX_TRACK_SENDS),
             gain: RampedParam::new(1.0),
             pan: RampedParam::new(0.0),
-            muted: false,
-            solo_gated: false,
-            mute_gate: GateRamp::new(),
-            solo_gate: GateRamp::new(),
+            muted,
+            solo_gated,
+            mute_gate: GateRamp::settled(muted),
+            solo_gate: GateRamp::settled(solo_gated),
             output: RouteTarget::Master,
             source_delay: CompensationDelay::new(MAX_COMPENSATION_FRAMES),
             output_delay: CompensationDelay::new(MAX_COMPENSATION_FRAMES),
@@ -1738,6 +1755,12 @@ impl TimelineBus {
     /// Build a bus on the control thread, for the reason given on
     /// [`TimelineTrack::new`].
     pub fn new(id: usize) -> Box<Self> {
+        Self::new_with_initial_gates(id, InitialStripGates::default())
+    }
+
+    /// Build a fresh bus with its mute and solo gates at their requested levels.
+    pub fn new_with_initial_gates(id: usize, gates: InitialStripGates) -> Box<Self> {
+        let InitialStripGates { muted, solo_gated } = gates;
         Box::new(Self {
             id,
             input_left: vec![0.0; MAX_CALLBACK_FRAMES],
@@ -1746,10 +1769,10 @@ impl TimelineBus {
             sends: Vec::with_capacity(MAX_TRACK_SENDS),
             gain: RampedParam::new(1.0),
             pan: RampedParam::new(0.0),
-            muted: false,
-            solo_gated: false,
-            mute_gate: GateRamp::new(),
-            solo_gate: GateRamp::new(),
+            muted,
+            solo_gated,
+            mute_gate: GateRamp::settled(muted),
+            solo_gate: GateRamp::settled(solo_gated),
             output: RouteTarget::Master,
             output_delay: CompensationDelay::new(MAX_COMPENSATION_FRAMES),
         })
@@ -2090,8 +2113,10 @@ pub(crate) struct GateRamp {
 }
 
 impl GateRamp {
-    pub(crate) const fn new() -> Self {
-        Self { level: 1.0 }
+    const fn settled(engaged: bool) -> Self {
+        Self {
+            level: if engaged { 0.0 } else { 1.0 },
+        }
     }
 
     /// Carry one block across the gate. `engaged` is the strip's mute or solo
@@ -2944,20 +2969,28 @@ impl TimelineGraph {
             return Some(clip);
         };
         if track
-            .clips
-            .iter()
-            .any(|existing| existing.clip_id == clip.clip_id)
+            .max_seen_clip_id
+            .is_some_and(|bound| clip.clip_id <= bound)
+            && track
+                .clips
+                .iter()
+                .any(|existing| existing.clip_id == clip.clip_id)
         {
             self.diagnostics.record_id_collision();
             return Some(clip);
         }
-        if track.clips.len() == track.clips.capacity() {
+        if track.clips.len() == MAX_TRACK_CLIPS {
             self.diagnostics.record_capacity_refusal();
             return Some(clip);
         }
 
         self.windowed_clips += usize::from(clip.has_windowed_source());
-        track.clips.push(clip);
+        track.max_seen_clip_id = Some(
+            track
+                .max_seen_clip_id
+                .map_or(clip.clip_id, |bound| bound.max(clip.clip_id)),
+        );
+        track.clips.push_back(clip);
         None
     }
 
@@ -2970,12 +3003,22 @@ impl TimelineGraph {
             self.diagnostics.record_unknown_target();
             return None;
         };
-        let Some(index) = track.clips.iter().position(|clip| clip.clip_id == clip_id) else {
-            self.diagnostics.record_unknown_target();
-            return None;
-        };
-
-        let clip = track.clips.remove(index);
+        let clip = if track
+            .clips
+            .front()
+            .is_some_and(|clip| clip.clip_id == clip_id)
+        {
+            track.clips.pop_front()
+        } else {
+            let Some(index) = track.clips.iter().position(|clip| clip.clip_id == clip_id) else {
+                self.diagnostics.record_unknown_target();
+                return None;
+            };
+            track.clips.remove(index)
+        }?;
+        if track.clips.is_empty() {
+            track.max_seen_clip_id = None;
+        }
         self.windowed_clips -= usize::from(clip.has_windowed_source());
         Some(clip)
     }
@@ -6572,5 +6615,69 @@ mod tests {
         let gain = &mut graph.track_mut(1).expect("the track").gain;
         assert_eq!(gain.value_at(8, &mut diagnostics), 1.0);
         assert_eq!(gain.value_at(100, &mut diagnostics), 1.0);
+    }
+}
+
+#[cfg(test)]
+mod ordered_clip_tests {
+    use super::*;
+
+    fn clip(id: usize, value: f32) -> Box<TimelineClip> {
+        TimelineClip::new(
+            id,
+            vec![value; 4].into(),
+            [].into(),
+            ClipPlacement {
+                start_frame: 0,
+                source_offset_frames: 0,
+                length_frames: 4,
+            },
+            ClipPlayback::at_gain(1.0),
+        )
+    }
+
+    #[test]
+    fn wrapped_clip_order_and_id_reuse_keep_collision_and_capacity_precedence() {
+        let mut graph = TimelineGraph::new();
+        assert!(graph.add_track(TimelineTrack::new(1)).is_none());
+        for id in 0..MAX_TRACK_CLIPS {
+            assert!(graph.add_clip(1, clip(id, 0.0)).is_none());
+        }
+        assert!(graph.add_clip(1, clip(0, 0.0)).is_some());
+        assert!(graph.add_clip(1, clip(MAX_TRACK_CLIPS, 0.0)).is_some());
+        assert_eq!(graph.diagnostics().id_collisions, 1);
+        assert_eq!(graph.diagnostics().capacity_refusals, 1);
+        for id in 0..MAX_TRACK_CLIPS - 2 {
+            assert!(graph.remove_clip(1, id).is_some());
+        }
+        for id in MAX_TRACK_CLIPS..(2 * MAX_TRACK_CLIPS - 2) {
+            assert!(graph.add_clip(1, clip(id, 0.0)).is_none());
+        }
+        let track = graph.track(1).unwrap();
+        assert!(
+            !track.clips.as_slices().1.is_empty(),
+            "exercise wrapped storage"
+        );
+        assert_eq!(
+            track.clips.iter().map(|c| c.clip_id).collect::<Vec<_>>(),
+            (MAX_TRACK_CLIPS - 2..2 * MAX_TRACK_CLIPS - 2).collect::<Vec<_>>()
+        );
+        assert!(graph.remove_clip(1, MAX_TRACK_CLIPS + 4).is_some());
+        assert!(graph.add_clip(1, clip(3, 0.0)).is_none());
+        assert!(graph.add_clip(1, clip(3, 0.0)).is_some());
+        assert!(graph.remove_clip(1, 3).is_some());
+        assert!(graph.remove_clip(1, usize::MAX).is_none());
+        while let Some(id) = graph.track(1).unwrap().clips.front().map(|c| c.clip_id) {
+            assert!(graph.remove_clip(1, id).is_some());
+        }
+        assert_eq!(graph.track(1).unwrap().max_seen_clip_id, None);
+        assert!(graph.add_clip(1, clip(0, 1.0)).is_none());
+        assert_eq!(graph.track(1).unwrap().max_seen_clip_id, Some(0));
+        assert!(graph.add_clip(999, clip(1, 0.0)).is_some());
+        let mut invalid = clip(2, 0.0);
+        invalid.playback.playback_rate = 0.0;
+        assert!(graph.add_clip(1, invalid).is_some());
+        assert_eq!(graph.diagnostics().unknown_targets, 2);
+        assert_eq!(graph.diagnostics().invalid_clip_playbacks, 1);
     }
 }

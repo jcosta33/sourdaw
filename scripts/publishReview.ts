@@ -1,22 +1,18 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
-    REQUIRED_REPOSITORY,
     REVIEWER_BOT_NODE_ID,
     ORCHESTRATOR_USER_NODE_ID,
     assertRequiredRepository,
     authenticateRole,
-    parseJson,
     resolvePrimaryRoot,
     spawnCapture,
-    spawnCaptureBytes,
     type GhSession,
 } from './githubAppIdentity.ts';
-import { composeReviewCommentBody, fail, PR_STATE } from './prContract.ts';
-import { reviewBundlePath, type ReviewBundleContext } from './prepareReview.ts';
+import { composeReviewCommentBody, fail } from './prContract.ts';
+import { readReviewBundleContext, reviewBundlePath, type ReviewBundleContext } from './prepareReview.ts';
 import {
     type PullRequestRemoteMutationBoundary,
     type PullRequestReviewPublicationMutationBoundary,
@@ -28,25 +24,19 @@ import {
     readPullRequestMutationLockOwner,
     withPullRequestReviewPublicationMutationLock,
 } from './pullRequestMutationLock.ts';
+import { assertIndependentReviewerApproval, type ReviewState } from './pullRequestReviewState.ts';
+import { type PublicReview, type PublicReviewComment } from './reconstructReviewRounds.ts';
 import {
-    readPullRequestReviewState,
-    assertIndependentReviewerApproval,
-    type ReviewState,
-} from './pullRequestReviewState.ts';
-import {
-    readPublicReviewComments,
-    readPublicReviews,
-    type PublicReview,
-    type PublicReviewComment,
-} from './reconstructReviewRounds.ts';
+    afterApprovalDocument,
+    coordinateAfterApproval,
+    afterApprovalRoundPath,
+    afterApprovalRoundFor,
+    assertPriorApproval,
+    parsePublishReviewArgs,
+} from './reviewAfterApproval.ts';
 import {
     assertSameApprovalContext,
     publicationApprovalContext,
-    readLiveApprovalContext,
-    readLiveReviewComparison,
-    readLiveReviewMergeBase,
-    readPublicationPullRequest,
-    readSameModelBlindSessionsPolicy,
     prepareReviewerPolicyDossier,
     type LiveReviewComparison,
 } from './reviewApprovalContext.ts';
@@ -61,24 +51,30 @@ import {
     type ReviewDocument,
     type ReviewEvent,
 } from './reviewDocumentParser.ts';
-import { assertReviewerModelDiversity, type AuthorshipLabel } from './reviewerModelDiversity.ts';
+import {
+    assertFreshReviewAdmission,
+    assertPreparedReviewContext,
+    assertPostedReviewIdentity,
+    selectGeneralReviewContext,
+} from './reviewFreshAdmission.ts';
+import { assertGeneralReviewDocumentShape } from './reviewGeneralPublication.ts';
 import {
     REVIEW_RISK_PLAN_NAME,
     assertAcceptanceAuthorization,
     assertAcceptanceDossierAccounting,
-    assertReviewRoundPublicationAdmitted,
     bundleReplaysRecordedPublication,
     recordAcceptanceAuthorization,
     recordedPublicationReplay,
     recordPublicationBindings,
 } from './reviewPublicationBinding.ts';
-import {
-    readRemoteReview,
-    readReviewComments,
-    type PublishedReviewComment,
-    type RemotePublishedReview,
-} from './reviewPublicationRemoteInspection.ts';
+import { type PublishedReviewComment, type RemotePublishedReview } from './reviewPublicationRemoteInspection.ts';
+import { shellPort } from './reviewPublicationShellPort.ts';
 import { assertPublicReviewTextSafe } from './reviewStructuralAdmission.ts';
+
+import type { AuthorshipLabel } from './reviewerModelDiversity.ts';
+
+export { shellPort } from './reviewPublicationShellPort.ts';
+export { parsePublishReviewArgs } from './reviewAfterApproval.ts';
 
 export type { PublishedReviewComment } from './reviewPublicationRemoteInspection.ts';
 
@@ -125,7 +121,9 @@ export type PublishReviewPort = {
      */
     liveReviewComparison?: (number: number, head: string) => LiveReviewComparison;
     liveReviewMergeBase?: (number: number, head: string) => string;
+    liveReviewBaseRefName?: (number: number, head: string) => string;
     sameModelBlindSessionsPolicy?: (base: string) => boolean;
+    generalReviewPolicy?: (base: string) => boolean;
     reviewState?: (number: number, expectedHead: string) => ReviewState;
     postReview: (input: {
         number: number;
@@ -145,8 +143,8 @@ export type PublishReviewPort = {
      */
     remoteReview?: (number: number, reviewId: number) => RemotePublishedReview | undefined;
     /**
-     * The pull request's whole public review history and review comments, needed to count reviewer
-     * request-changes rounds for the round freeze (ADR 0054).
+     * The pull request's whole public review history and review comments, read to count reviewer
+     * request-changes rounds for the advisory escalation warning (ADR 0070).
      */
     publicReviews?: (number: number) => PublicReview[];
     publicReviewComments?: (number: number) => PublicReviewComment[];
@@ -177,23 +175,6 @@ export type PublishReviewCoordinatorDependencies = {
     ) => number;
 };
 
-export function parsePublishReviewArgs(
-    args: string[],
-    command: 'review:publish' | 'review:accept' = 'review:publish'
-): { number?: number; help: boolean } {
-    if (args[0] === '--help') {
-        if (args.length !== 1) {
-            fail('--help takes no other arguments');
-        }
-        return { help: true };
-    }
-    const value = Number(args[0]);
-    if (!Number.isSafeInteger(value) || value <= 0 || args.length !== 1) {
-        fail(`usage: pnpm ${command} <pr-number>`);
-    }
-    return { number: value, help: false };
-}
-
 export function reviewPublicationPayload(input: {
     commitId: string;
     event: ReviewEvent;
@@ -213,8 +194,13 @@ export function reviewPublicationPayload(input: {
     });
 }
 
-export function reviewPublicationPayloadDigest(payload: string): string {
-    return createHash('sha256').update(payload).digest('hex');
+export function reviewPublicationPayloadDigest(payload: string, generalBase?: string): string {
+    const framed = generalBase === undefined ? payload : JSON.stringify(['general-v1', generalBase, payload]);
+    const digest = createHash('sha256').update(framed).digest('hex');
+    if (generalBase !== undefined) {
+        return `general-v1:${digest}`;
+    }
+    return digest;
 }
 
 export type PreparedReviewPublication = {
@@ -223,36 +209,78 @@ export type PreparedReviewPublication = {
     payloadDigest: string;
     approvalContext?: ReviewBundleContext;
     blindSessionBase?: string;
+    generalBase?: string;
+    generalBaseRefName?: string;
+    afterApprovalId?: number;
 };
+
+function readPublicationDocument(
+    number: number,
+    head: string,
+    port: PublishReviewPort,
+    actorNodeId: string,
+    afterApprovalId?: number,
+    general = false
+) {
+    const bundle = reviewBundlePath(port.primaryRoot(), number, head);
+    const roundBundle = afterApprovalId === undefined ? undefined : afterApprovalRoundPath(bundle, afterApprovalId);
+    if (!general && roundBundle !== undefined && !port.bundleFileExists(join(bundle, REVIEW_RISK_PLAN_NAME))) {
+        fail('after-approval requires the pinned review risk plan');
+    }
+    const documentName = actorNodeId === ORCHESTRATOR_USER_NODE_ID ? 'acceptance.json' : 'review.json';
+    let parsed: unknown;
+    try {
+        parsed = port.readReviewJson(join(roundBundle ?? bundle, documentName));
+    } catch {
+        fail(`missing ${documentName} at ${join(roundBundle ?? bundle, documentName)}`);
+    }
+    if (general) {
+        assertGeneralReviewDocumentShape(parsed);
+    }
+    let document =
+        actorNodeId === ORCHESTRATOR_USER_NODE_ID ? parseAcceptanceDocument(parsed) : parseReviewDocument(parsed);
+    if (afterApprovalId !== undefined) {
+        document = afterApprovalDocument(document, afterApprovalId);
+    }
+    return { bundle, roundBundle, document };
+}
 
 function prepareReviewPublication(
     number: number,
     port: PublishReviewPort,
-    actorNodeId = REVIEWER_BOT_NODE_ID
+    actorNodeId = REVIEWER_BOT_NODE_ID,
+    afterApprovalId?: number
 ): PreparedReviewPublication {
     const pullRequest = port.pullRequest(number);
     const head = pullRequest.head;
-    const bundle = reviewBundlePath(port.primaryRoot(), number, head);
-    const documentName = actorNodeId === ORCHESTRATOR_USER_NODE_ID ? 'acceptance.json' : 'review.json';
-    let parsed: unknown;
-    try {
-        parsed = port.readReviewJson(join(bundle, documentName));
-    } catch {
-        fail(`missing ${documentName} at ${join(bundle, documentName)}`);
-    }
-    const document =
-        actorNodeId === ORCHESTRATOR_USER_NODE_ID ? parseAcceptanceDocument(parsed) : parseReviewDocument(parsed);
+    const { selectionBase, general, generalBaseRefName } = selectGeneralReviewContext(number, head, port);
+    const { bundle, roundBundle, document } = readPublicationDocument(
+        number,
+        head,
+        port,
+        actorNodeId,
+        afterApprovalId,
+        general
+    );
     assertPublicationEvidence(document, head);
-    // Reviewer diversity and the round freeze bound fresh posts; a recorded replay posts nothing. The
-    // freeze precedes approval context and comment preflight so a frozen pull request is named even
-    // when the manifest cannot be read (#4754).
-    const replaysRecordedPublication = bundleReplaysRecordedPublication(bundle, port);
-    if (actorNodeId !== ORCHESTRATOR_USER_NODE_ID && !replaysRecordedPublication) {
-        if (!port.bundleFileExists(join(bundle, REVIEW_RISK_PLAN_NAME))) {
-            assertReviewerModelDiversity({ actorNodeId, authorLabels: pullRequest.labels ?? [], document });
-        }
-        assertReviewRoundPublicationAdmitted({ number, head, bundle, port });
-    }
+    // Reviewer diversity bounds a fresh post. The review-round escalation warning is advisory and
+    // never blocks. A recorded replay posts nothing and skips the warning. The warning precedes
+    // approval context and comment preflight so an escalated pull request is named even when the
+    // manifest cannot be read (#4754).
+    const replaysRecordedPublication = bundleReplaysRecordedPublication(bundle, port, roundBundle);
+    assertFreshReviewAdmission({
+        number,
+        head,
+        bundle,
+        roundBundle,
+        document,
+        port,
+        actorNodeId,
+        afterApprovalId,
+        general,
+        replaysRecordedPublication,
+        labels: pullRequest.labels ?? [],
+    });
     if (actorNodeId === ORCHESTRATOR_USER_NODE_ID || !replaysRecordedPublication) {
         assertPublicReviewTextSafe(document);
     }
@@ -279,19 +307,27 @@ function prepareReviewPublication(
         actorNodeId,
         approvalContext,
         replaysRecordedPublication,
+        roundBundle,
+        general,
+        generalBase: general ? selectionBase : undefined,
+        generalBaseRefName,
     });
     return {
         head,
         document,
+        afterApprovalId,
         approvalContext,
-        blindSessionBase,
+        generalBase: general ? selectionBase : undefined,
+        generalBaseRefName,
+        blindSessionBase: afterApprovalId === undefined ? blindSessionBase : readReviewBundleContext(bundle).baseSha,
         payloadDigest: reviewPublicationPayloadDigest(
             reviewPublicationPayload({
                 commitId: head,
                 event: document.event,
                 body: renderReviewDocumentBody(document),
                 comments: document.comments,
-            })
+            }),
+            general ? selectionBase : undefined
         ),
     };
 }
@@ -303,21 +339,8 @@ function publishPreparedReviewForActor(
     port: PublishReviewPort,
     boundary?: PullRequestReviewPublicationMutationBoundary
 ): number {
-    const pullRequest = port.pullRequest(number);
-    if (pullRequest.state !== PR_STATE.OPEN) {
-        fail(`pull request is ${pullRequest.state}; refusing to post a review`);
-    }
-    if (pullRequest.head !== prepared.head) {
-        fail('pull-request head moved; refusing to post a stale review');
-    }
-    if (prepared.blindSessionBase !== undefined) {
-        if (
-            port.liveReviewMergeBase === undefined ||
-            port.liveReviewMergeBase(number, prepared.head) !== prepared.blindSessionBase
-        ) {
-            fail('review governing merge base moved; refusing to post a stale review');
-        }
-    }
+    assertPreparedReviewContext(number, prepared, port);
+    const roundBundle = afterApprovalRoundFor(port.primaryRoot(), number, prepared.head, prepared.afterApprovalId);
     const document =
         actorNodeId === ORCHESTRATOR_USER_NODE_ID
             ? parseAcceptanceDocument(prepared.document)
@@ -325,7 +348,7 @@ function publishPreparedReviewForActor(
     if (actorNodeId === ORCHESTRATOR_USER_NODE_ID) {
         assertAcceptancePreconditions(number, prepared.head, document, port);
     }
-    assertPublicationEvidence(document, pullRequest.head);
+    assertPublicationEvidence(document, prepared.head);
     const context = publicationApprovalContext(number, prepared.head, document, port);
     if (context !== undefined) {
         assertSameApprovalContext(prepared.approvalContext, context);
@@ -337,25 +360,46 @@ function publishPreparedReviewForActor(
             event: document.event,
             body,
             comments: document.comments,
-        })
+        }),
+        prepared.generalBase
     );
     if (payloadDigest !== prepared.payloadDigest) {
         fail('review-publication payload does not match the prepared digest');
     }
+    // A follow-up replay still binds the original approval, even though the later review is now latest.
+    if (prepared.afterApprovalId !== undefined) {
+        assertPriorApproval(number, prepared.head, prepared.afterApprovalId, port, false);
+    }
     // A dossier that already records its publication replays it: the exact same review stands
     // live, so this run reports its id instead of posting a duplicate.
     if (actorNodeId !== ORCHESTRATOR_USER_NODE_ID) {
-        const replayed = recordedPublicationReplay(number, prepared.head, document, actorNodeId, port);
+        const replayed = recordedPublicationReplay(
+            number,
+            prepared.head,
+            document,
+            actorNodeId,
+            port,
+            undefined,
+            roundBundle,
+            prepared.generalBase !== undefined
+        );
         if (replayed !== undefined) {
             port.log(String(replayed));
             return replayed;
         }
     }
-    boundary?.journalReviewPublication({
+    if (prepared.afterApprovalId !== undefined) {
+        assertPriorApproval(number, prepared.head, prepared.afterApprovalId, port);
+    }
+    const journal: Parameters<PullRequestReviewPublicationMutationBoundary['journalReviewPublication']>[0] = {
         expectedHead: prepared.head,
         payloadDigest: prepared.payloadDigest,
         reviewerActorNodeId: actorNodeId,
-    });
+    };
+    if (prepared.afterApprovalId !== undefined) {
+        journal.afterApprovalId = prepared.afterApprovalId;
+    }
+    boundary?.journalReviewPublication(journal);
     const posted = port.postReview({
         number,
         commitId: prepared.head,
@@ -363,17 +407,18 @@ function publishPreparedReviewForActor(
         body,
         comments: document.comments,
     });
-    if (posted.actorNodeId !== actorNodeId) {
-        fail(`review was posted by actor ${posted.actorNodeId} (${posted.login}), not ${actorNodeId}`);
-    }
-    if (
-        actorNodeId === ORCHESTRATOR_USER_NODE_ID &&
-        (posted.actorType !== 'User' || posted.commitId !== prepared.head)
-    ) {
-        fail('orchestrator acceptance response does not match the User actor and prepared head');
-    }
+    assertPostedReviewIdentity(posted, actorNodeId, prepared);
     if (actorNodeId !== ORCHESTRATOR_USER_NODE_ID) {
-        recordPublicationBindings(number, prepared.head, document, posted.id, port);
+        recordPublicationBindings(
+            number,
+            prepared.head,
+            document,
+            posted.id,
+            port,
+            true,
+            roundBundle,
+            prepared.generalBase !== undefined
+        );
     } else {
         recordAcceptanceAuthorization(number, prepared.head, document.authorization, posted.id, port);
     }
@@ -444,85 +489,6 @@ export function publishReview(
     return publishPreparedReview(number, prepared, port, boundary);
 }
 
-export function shellPort(
-    session: GhSession,
-    cwd: string = process.cwd(),
-    capture: typeof spawnCapture = spawnCapture,
-    markRemoteMutationAttempt: PullRequestRemoteMutationBoundary['markRemoteMutationAttempt'] = () => undefined,
-    markDefinitiveNoMutationHttpStatus: PullRequestReviewPublicationMutationBoundary['markDefinitiveNoMutationHttpStatus'] = () =>
-        undefined,
-    captureBytes: typeof spawnCaptureBytes = spawnCaptureBytes
-): PublishReviewPort {
-    const primaryRoot = resolvePrimaryRoot(
-        (command, args, directory) => capture(command, args, { cwd: directory }),
-        cwd
-    );
-    const gh = (args: string[], input?: string) => capture('gh', args, { cwd: primaryRoot, env: session.env, input });
-    return {
-        primaryRoot: () => primaryRoot,
-        pullRequest: (number) => readPublicationPullRequest(number, gh),
-        reviewState: (number, head) => readPullRequestReviewState(number, head, REQUIRED_REPOSITORY, gh),
-        readReviewJson: (path) => JSON.parse(readFileSync(path, 'utf8')) as unknown,
-        bundleFileExists: (path) => existsSync(path),
-        readBundleDiff: (path) => readFileSync(path),
-        writeBundleText: (path, contents) => writeFileSync(path, contents),
-        assertApprovalContext: (number, head, bundle) =>
-            readLiveApprovalContext(primaryRoot, number, head, bundle, session, capture),
-        liveReviewComparison: (number, head) =>
-            readLiveReviewComparison(primaryRoot, number, head, session, capture, captureBytes),
-        liveReviewMergeBase: (number, head) => readLiveReviewMergeBase(primaryRoot, number, head, session, capture),
-        sameModelBlindSessionsPolicy: (base) => readSameModelBlindSessionsPolicy(primaryRoot, base, capture),
-        postReview: ({ number, commitId, event, body, comments }) => {
-            const input = reviewPublicationPayload({ commitId, event, body, comments });
-            markRemoteMutationAttempt();
-            let created: string;
-            try {
-                created = gh(
-                    ['api', '--method', 'POST', `repos/${REQUIRED_REPOSITORY}/pulls/${number}/reviews`, '--input', '-'],
-                    input
-                );
-            } catch (error) {
-                // GitHub validates a review creation before persisting it, so its 422 answer
-                // proves the POST created nothing. Journal that proof into the lock owner so
-                // exact-owner recovery can tell this failure apart from an indeterminate one.
-                if (error instanceof Error && /\bHTTP 422\b/u.test(error.message)) {
-                    markDefinitiveNoMutationHttpStatus(422);
-                }
-                throw error;
-            }
-            const response = parseJson<{
-                id: number;
-                state?: string;
-                user?: { node_id?: string; login?: string; type?: string };
-                commit_id?: string;
-            }>(created, 'create review');
-            if (!Number.isSafeInteger(response.id) || response.id <= 0) {
-                fail('create review returned an unreadable id');
-            }
-            const expectedState = EXPECTED_REVIEW_STATE[event];
-            if (response.state !== expectedState) {
-                fail(
-                    `review ${response.id} requested ${event} but GitHub recorded ${response.state ?? 'no state'}; refusing to report success`
-                );
-            }
-            return {
-                id: response.id,
-                actorNodeId: response.user?.node_id ?? '',
-                login: response.user?.login ?? '',
-                actorType: response.user?.type,
-                commitId: response.commit_id,
-            };
-        },
-        reviewComments: (number, reviewId) => readReviewComments(gh, number, reviewId),
-        remoteReview: (number, reviewId) => readRemoteReview(gh, number, reviewId),
-        publicReviews: (number) => readPublicReviews(gh, number),
-        publicReviewComments: (number) => readPublicReviewComments(gh, number),
-        log: (message) => {
-            console.log(message);
-        },
-    };
-}
-
 export function defaultPublishReviewCoordinatorDependencies(): PublishReviewCoordinatorDependencies {
     return {
         primaryRoot: () => resolvePrimaryRoot(),
@@ -548,7 +514,8 @@ export function defaultPublishReviewCoordinatorDependencies(): PublishReviewCoor
 async function coordinateReviewPublication(
     number: number,
     dependencies: PublishReviewCoordinatorDependencies,
-    actorNodeId: string
+    actorNodeId: string,
+    afterApprovalId?: number
 ): Promise<void> {
     const primaryRoot = dependencies.primaryRoot();
     try {
@@ -564,6 +531,18 @@ async function coordinateReviewPublication(
                 () => undefined,
                 () => undefined
             );
+            if (afterApprovalId !== undefined) {
+                await coordinateAfterApproval({
+                    number,
+                    approvalId: afterApprovalId,
+                    primaryRoot,
+                    session: auth.session,
+                    port: preflightPort,
+                    dependencies,
+                    prepare: prepareReviewPublication,
+                });
+                return;
+            }
             const prepared = prepareReviewPublication(number, preflightPort, actorNodeId);
             if (actorNodeId === ORCHESTRATOR_USER_NODE_ID) {
                 assertAcceptancePreconditions(
@@ -616,9 +595,10 @@ async function coordinateReviewPublication(
 
 export async function coordinatePublishReview(
     number: number,
-    dependencies: PublishReviewCoordinatorDependencies = defaultPublishReviewCoordinatorDependencies()
+    dependencies: PublishReviewCoordinatorDependencies = defaultPublishReviewCoordinatorDependencies(),
+    afterApprovalId?: number
 ): Promise<void> {
-    return coordinateReviewPublication(number, dependencies, REVIEWER_BOT_NODE_ID);
+    return coordinateReviewPublication(number, dependencies, REVIEWER_BOT_NODE_ID, afterApprovalId);
 }
 
 export type AcceptReviewCoordinatorDependencies = Omit<PublishReviewCoordinatorDependencies, 'authenticateReviewer'> & {
@@ -659,12 +639,12 @@ export async function runPublishReviewCli(
 ): Promise<number> {
     const parsed = parsePublishReviewArgs(args);
     if (parsed.help) {
-        console.log('Usage: pnpm review:publish <pr-number>');
+        console.log('Usage: pnpm review:publish <pr-number> [--after-approval <review-id>]');
         return 0;
     }
     if (parsed.number === undefined) {
         fail('usage: pnpm review:publish <pr-number>');
     }
-    await coordinatePublishReview(parsed.number, dependencies);
+    await coordinatePublishReview(parsed.number, dependencies, parsed.afterApprovalId);
     return 0;
 }

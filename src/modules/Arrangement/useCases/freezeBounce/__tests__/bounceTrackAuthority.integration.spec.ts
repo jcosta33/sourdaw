@@ -32,7 +32,7 @@ import {
     setActionHistoryMetadataPort,
     undo,
 } from '#/modules/Command/useCases';
-import { actionHistoryStore, getSemanticContext } from '#/modules/CrdtDocument/stores';
+import { actionHistoryStore } from '#/modules/CrdtDocument/stores';
 import {
     clearActionHistory,
     createCrdtDoc,
@@ -208,7 +208,6 @@ beforeEach(() => {
             return doc ? getHeads(doc) : undefined;
         },
         hasDoc: (id) => getCrdtDoc(id) !== undefined,
-        getSemanticMessage: () => getSemanticContext()?.message,
         mutateDoc: ({ docId, changeFn, beforeChange, changedKeys, message, snapshotTransaction }) => {
             if (publicationFault === 'late-source') {
                 publicationFaultCalls++;

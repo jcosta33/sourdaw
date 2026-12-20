@@ -39,7 +39,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     return {
         ...actual,
         builtinSynthVoice: { read: vi.fn() },
-        audioEngine: engine_double,
+        AudioEngineToken: engine_double,
         readAudioEngine: () => engine_double,
         getCompensationDelay: () => 0,
         getFactoryDrumKitByIndex: () => null,

@@ -1,4 +1,11 @@
+import { getHeldClips } from '../../models/TrackAlternativeClips';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
+
+import {
+    describeProtectedClip,
+    describeProtectedClipLocation,
+    describeProtectedTrack,
+} from './describeProtectedTarget';
 
 type TimeOperationWindow = {
     /** The first beat the operation reads or moves; every clip ending after it is touched. */
@@ -14,15 +21,15 @@ type TimeOperationWindow = {
 export function findTimeOperationProtectionRefusal({ fromBeat }: TimeOperationWindow): string | null {
     const tracks = getTrackStoreState()?.tracks ?? [];
     for (const track of tracks) {
-        for (const clip of track.clips) {
+        for (const clip of getHeldClips(track)) {
             if (!(clip.endBeat > fromBeat)) {
                 continue;
             }
             if (track.frozen) {
-                return `Track "${track.id}" is frozen and holds clip "${clip.id}", which this edit would move; unfreeze the track first`;
+                return `${describeProtectedTrack(track, tracks)} is frozen and holds ${describeProtectedClip(clip, track, tracks)}, which this edit would move; unfreeze the track first`;
             }
             if (clip.locked) {
-                return `Clip "${clip.id}" is locked and this edit would move it; unlock the clip first`;
+                return `${describeProtectedClipLocation(clip, track, tracks)} is locked and this edit would move it; unlock the clip first`;
             }
         }
     }

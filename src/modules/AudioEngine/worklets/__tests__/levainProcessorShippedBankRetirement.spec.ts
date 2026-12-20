@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { installWorkletGlobals, makeChannels } from '../../testing/wasmViewGrowthHarness';
 
+import { descriptorChunkFixture } from './levainZoneDescriptorFixture';
 import { stageAndCommitBank, WIDE_ZONE } from './levainZoneTableHarness';
 
 type LevainProcessorLike = {
@@ -20,7 +21,7 @@ const wasmBytes = readFileSync(resolve(process.cwd(), 'public/wasm/daw-dsp/daw_d
 const wasmModule = new WebAssembly.Module(wasmBytes);
 
 function send(processor: LevainProcessorLike, data: unknown): void {
-    processor.port.onmessage?.({ data });
+    processor.port.onmessage?.({ data: descriptorChunkFixture(data) });
 }
 
 function posted(processor: LevainProcessorLike): { type?: string; loadToken?: number; done?: boolean }[] {
@@ -378,7 +379,7 @@ describe('shipped LevainProcessor bank retirement', () => {
         expect(posted(processor)).not.toContainEqual(expect.objectContaining({ type: 'error' }));
     });
 
-    it('keeps the shipped seeded 64-note workload at 32 occupied voices', async () => {
+    it('keeps the shipped seeded 64-note workload on one continuous legato voice', async () => {
         const { registry } = installWorkletGlobals<LevainProcessorLike>();
         await import('../levainProcessor');
         const Processor = registry.get('levain-processor');
@@ -405,7 +406,7 @@ describe('shipped LevainProcessor bank retirement', () => {
             throw new TypeError('Expected an initialised engine');
         }
         expect(output[0]!.some((sample) => Math.abs(sample) > 1e-6)).toBe(true);
-        expect(processor._instance.active_voices()).toBe(32);
+        expect(processor._instance.active_voices()).toBe(1);
         expect(posted(processor)).not.toContainEqual(expect.objectContaining({ type: 'error' }));
     });
 

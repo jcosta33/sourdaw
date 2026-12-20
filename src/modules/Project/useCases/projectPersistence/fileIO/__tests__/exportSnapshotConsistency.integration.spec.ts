@@ -54,6 +54,7 @@ vi.mock('../../saveProject/captureExternalPluginStates', () => ({
     captureExternalPluginStates: vi.fn(() => Promise.resolve({ rejectedPlugins: [] })),
 }));
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
@@ -237,6 +238,7 @@ describe('project export snapshot consistency integration', () => {
         // bootstrap performs sequences on it.
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         Container.clear();
+        fillAudioEngineToken();
         localStorage.clear();
         installMultiDatabaseIndexedDb();
         configureAutomergeStoragePort(null);
@@ -406,7 +408,10 @@ describe('project export snapshot consistency integration', () => {
             expect(getProjectFileIoSaveDialogCallCount()).toBe(0);
             expect(getProjectFileIoNativeWrites()).toHaveLength(0);
             expect(notifyUser).toHaveBeenCalledWith('Failed to export project', 'error');
-            expect(notifyUser).not.toHaveBeenCalledWith('Project exported successfully', 'info');
+            expect(notifyUser).not.toHaveBeenCalledWith(
+                expect.stringContaining('Project exported successfully'),
+                'info'
+            );
         }
     );
 

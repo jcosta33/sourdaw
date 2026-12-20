@@ -12,6 +12,8 @@ vi.mock('#/utils/Notification/notifyUser', () => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        isNativeProgrammeOutputOwned: () => false,
+        requestNativeLiveClipMove: vi.fn(),
         clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         engineSampleRateOf: vi.fn((): number | null => null),
@@ -56,7 +58,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         analyzePitchForClip: vi.fn(),
         applyNoteExpression: vi.fn(),
         applyRuntimeGraphDelta: vi.fn(),
-        audioEngine: {},
+        AudioEngineToken: {},
         readAudioEngine: vi.fn(),
         cacheAudioBuffer: vi.fn(),
         clearReportedLatency: vi.fn(),
@@ -108,6 +110,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         updateMidiFxParam: vi.fn(),
         wireSidechainRoute: vi.fn(),
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
+        releaseNativeLiveHolds: () => Promise.resolve(),
+        discardNativeLiveHoldReleases: () => Promise.resolve(),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
         isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
@@ -148,6 +153,7 @@ import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { __resetGainEnvelopesForTest, getEnvelope, setEnvelope } from '../../../stores/gainEnvelopeStore';
 import { warpStateStore } from '../../../stores/warpStates';
 import { ArrangementEventBus, setArrangementEventBus } from '../../../useCases/arrangementEventBus';
+import { toggleInlineEditing } from '../../../useCases/clipEditing/toggleInlineEditing';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -411,6 +417,230 @@ describe('deleteTrackAlternative retires the clips the alternative held (#6633)'
         await undo();
         expectSeededState();
         expect(notifyUserMock).not.toHaveBeenCalled();
+    });
+
+    it('preserves peer clips added to active collection after inactive alternative deletion on undo/redo (#7018)', async () => {
+        await executeAppAction(
+            { type: 'deleteTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-2' } },
+            { source: 'manual' }
+        );
+        await executeAppAction(
+            {
+                type: 'addClip',
+                payload: {
+                    id: 'peer-new',
+                    trackId: 'a',
+                    startBeat: 8,
+                    endBeat: 12,
+                    name: 'New Peer Clip',
+                    type: 'midi',
+                },
+            },
+            { source: 'manual', skipUndo: true }
+        );
+        const trackA = trackStore.value!.tracks.find((track) => track.id === 'a')!;
+        expect(trackA.clips.map((clip) => clip.id)).toEqual(['live', 'peer-new']);
+        expect(JSON.stringify(getCrdtDoc('root'))).toContain('peer-new');
+
+        const undone = await undo();
+        expect(undone.headConsumed).toBe(true);
+        expect(trackStore.value!.tracks.find((track) => track.id === 'a')!.clips.map((c) => c.id)).toEqual([
+            'live',
+            'peer-new',
+        ]);
+        expect(trackAAlternativeIds()).toEqual(['alt-1', 'alt-2']);
+        expectClipDataPresent('c');
+        expect(JSON.stringify(getCrdtDoc('root'))).toContain('peer-new');
+
+        await redo();
+        expect(trackStore.value!.tracks.find((track) => track.id === 'a')!.clips.map((c) => c.id)).toEqual([
+            'live',
+            'peer-new',
+        ]);
+        expect(trackAAlternativeIds()).toEqual(['alt-1']);
+        expectClipDataRetired('c');
+
+        await undo();
+        expect(trackStore.value!.tracks.find((track) => track.id === 'a')!.clips.map((c) => c.id)).toEqual([
+            'live',
+            'peer-new',
+        ]);
+        expect(trackAAlternativeIds()).toEqual(['alt-1', 'alt-2']);
+    });
+
+    it('refuses undo of active alternative deletion when a peer added a clip to the promoted collection (#7018)', async () => {
+        await executeAppAction(
+            { type: 'deleteTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-1' } },
+            { source: 'manual' }
+        );
+        await executeAppAction(
+            {
+                type: 'addClip',
+                payload: {
+                    id: 'peer-new',
+                    trackId: 'a',
+                    startBeat: 8,
+                    endBeat: 12,
+                    name: 'New Peer Clip',
+                    type: 'midi',
+                },
+            },
+            { source: 'manual', skipUndo: true }
+        );
+        const before = snapshotRetirementState();
+
+        const refused = await undo();
+        expect(refused.headConsumed).toBe(false);
+        expect(snapshotRetirementState()).toEqual(before);
+    });
+
+    it('refuses redo of inactive alternative deletion when the deleted alternative was edited before redo (#7018)', async () => {
+        await executeAppAction(
+            { type: 'deleteTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-2' } },
+            { source: 'manual' }
+        );
+        await undo();
+        await executeAppAction(
+            { type: 'switchTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-2' } },
+            { source: 'manual', skipUndo: true }
+        );
+        await executeAppAction(
+            {
+                type: 'addClip',
+                payload: {
+                    id: 'peer-alt2',
+                    trackId: 'a',
+                    startBeat: 8,
+                    endBeat: 12,
+                    name: 'Peer Alt2 Clip',
+                    type: 'midi',
+                },
+            },
+            { source: 'manual', skipUndo: true }
+        );
+        await executeAppAction(
+            { type: 'switchTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-1' } },
+            { source: 'manual', skipUndo: true }
+        );
+        const before = snapshotRetirementState();
+
+        await redo();
+        expect(snapshotRetirementState()).toEqual(before);
+        const trackAfterRedo = trackStore.value!.tracks.find((track) => track.id === 'a')!;
+        expect(trackAfterRedo.alternatives.find((alt) => alt.id === 'alt-2')!.clips.map((clip) => clip.id)).toContain(
+            'peer-alt2'
+        );
+    });
+
+    it.each([
+        [
+            'gain',
+            { type: 'setClipGain' as const, payload: { clipId: 'c', gain: 0.25 } },
+            (clip: { gain: number }) => clip.gain === 0.25,
+        ],
+        [
+            'startBeat',
+            { type: 'moveClip' as const, payload: { clipId: 'c', trackId: 'a', startBeat: 12 } },
+            (clip: { startBeat: number }) => clip.startBeat === 12,
+        ],
+    ])(
+        'refuses undo of active alternative deletion when promoted clip %s was edited in place (#7018)',
+        async (_field, editAction, hasEditedField) => {
+            await executeAppAction(
+                { type: 'deleteTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-1' } },
+                { source: 'manual' }
+            );
+            await executeAppAction(editAction, { source: 'manual', skipUndo: true });
+            const trackBeforeUndo = trackStore.value!.tracks.find((track) => track.id === 'a')!;
+            expect(trackBeforeUndo.clips.map((clip) => clip.id)).toEqual(['c']);
+            expect(hasEditedField(trackBeforeUndo.clips[0]!)).toBe(true);
+            const before = snapshotRetirementState();
+
+            const refused = await undo();
+            expect(refused.headConsumed).toBe(false);
+            expect(snapshotRetirementState()).toEqual(before);
+        }
+    );
+
+    it.each([
+        [
+            'gain',
+            { type: 'setClipGain' as const, payload: { clipId: 'c', gain: 0.25 } },
+            (clip: { gain: number }) => clip.gain === 0.25,
+        ],
+        [
+            'startBeat',
+            { type: 'moveClip' as const, payload: { clipId: 'c', trackId: 'a', startBeat: 12 } },
+            (clip: { startBeat: number }) => clip.startBeat === 12,
+        ],
+    ])(
+        'refuses redo of inactive alternative deletion when removed alternative clip %s was edited in place (#7018)',
+        async (_field, editAction, hasEditedField) => {
+            automationStore.set({ lanes: automationStore.value!.lanes.filter((lane) => lane.id !== 'lane-c') });
+            await executeAppAction(
+                { type: 'deleteTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-2' } },
+                { source: 'manual' }
+            );
+            await undo();
+            await executeAppAction(
+                { type: 'switchTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-2' } },
+                { source: 'manual', skipUndo: true }
+            );
+            await executeAppAction(editAction, { source: 'manual', skipUndo: true });
+            await executeAppAction(
+                { type: 'switchTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-1' } },
+                { source: 'manual', skipUndo: true }
+            );
+            const before = snapshotRetirementState();
+
+            await redo();
+            expect(snapshotRetirementState()).toEqual(before);
+            const trackAfterRedo = trackStore.value!.tracks.find((track) => track.id === 'a')!;
+            const alt2Clip = trackAfterRedo.alternatives.find((alt) => alt.id === 'alt-2')!.clips[0]!;
+            expect(alt2Clip.id).toBe('c');
+            expect(hasEditedField(alt2Clip)).toBe(true);
+        }
+    );
+
+    it('allows undo and redo of active alternative deletion after toggling inline editing on a promoted clip (#7018)', async () => {
+        await executeAppAction(
+            { type: 'deleteTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-1' } },
+            { source: 'manual' }
+        );
+        toggleInlineEditing('c', true);
+        expect(trackStore.value!.tracks.find((track) => track.id === 'a')!.clips[0]?.isInlineEditing).toBe(true);
+
+        expect((await undo()).headConsumed).toBe(true);
+        expect(trackAAlternativeIds()).toEqual(['alt-1', 'alt-2']);
+        expectClipDataPresent('live');
+        expectClipDataPresent('c');
+        expect(
+            trackStore.value!.tracks.find((track) => track.id === 'a')!.alternatives.find((alt) => alt.id === 'alt-2')!
+                .clips[0]?.isInlineEditing
+        ).toBe(true);
+
+        await redo();
+        expectClipDataRetired('live');
+        expect(trackStore.value!.tracks.find((track) => track.id === 'a')!.clips[0]?.isInlineEditing).toBe(true);
+    });
+
+    it('preserves surviving alternative rename on undo of inactive alternative deletion (#7018)', async () => {
+        await executeAppAction(
+            { type: 'deleteTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-2' } },
+            { source: 'manual' }
+        );
+        await executeAppAction(
+            {
+                type: 'renameTrackAlternative',
+                payload: { trackId: 'a', alternativeId: 'alt-1', name: 'Renamed Alt 1' },
+            },
+            { source: 'manual', skipUndo: true }
+        );
+
+        expect((await undo()).headConsumed).toBe(true);
+        const trackAfterUndo = trackStore.value!.tracks.find((track) => track.id === 'a')!;
+        expect(trackAAlternativeIds()).toEqual(['alt-1', 'alt-2']);
+        expect(trackAfterUndo.alternatives.find((alt) => alt.id === 'alt-1')!.name).toBe('Renamed Alt 1');
     });
 
     it("retires only the active alternative's live clips, never a clip its stale copy names on another track", async () => {

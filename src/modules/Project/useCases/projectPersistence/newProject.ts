@@ -1,9 +1,10 @@
 import { logger } from '#/infra/logger/appLogger';
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { addTrack, rearmInputMonitoring } from '#/modules/Arrangement/useCases';
+import { addTrack, projectTrackToLiveStrip, rearmInputMonitoring } from '#/modules/Arrangement/useCases';
 import {
     clearRuntimeCachedAudioBuffers,
+    ensureAudioEngineInitialized,
     forgetProjectLatchedPedals,
     resetAudioGraph,
 } from '#/modules/AudioEngine/useCases';
@@ -33,6 +34,7 @@ import {
     type ReplacedProject,
 } from './helpers/resetCrdtProjectWithTransportStopped';
 import { resetModuleStoresToDefault } from './helpers/resetModuleStoresToDefault';
+import { retainedProjectTransition } from './helpers/retainedProjectTransition';
 import {
     projectLoadEpoch,
     type ProjectLoadTransaction,
@@ -47,28 +49,24 @@ type NewProjectOptions = {
     readonly shouldProceed?: () => boolean;
 };
 
-type NewProjectAuthority = Pick<ReplacedProject, 'finalize'> & { rootIdentity: string | undefined };
+type NewProjectAuthority = Pick<ReplacedProject, 'finalize'> & {
+    rootIdentity: string | undefined;
+    audioReady: boolean;
+};
 
 type ActivateNewProjectInput = {
     name: string;
     outgoingProject: OutgoingProjectDisposition;
-    previousTransientState: Pick<ProjectStoreState, 'initialized' | 'loading'> | null;
     shouldProceed: () => boolean;
     transaction: ProjectLoadTransaction;
 };
 
-function failNewProjectActivation({
-    previousTransientState,
-    transaction,
-}: Pick<ActivateNewProjectInput, 'previousTransientState' | 'transaction'>): void {
-    if (transaction.isCurrent() || transaction.canActivate()) {
-        const project = projectStore.value;
-        if (project && previousTransientState) {
-            projectStore.set({ ...project, ...previousTransientState });
-            // A take the replacement's stop committed while `loading` hid it
-            // from `markDirty` belongs to the project that stays open.
-            markOutgoingProjectDirtyAfterAbort();
-        }
+function failNewProjectActivation({ transaction }: Pick<ActivateNewProjectInput, 'transaction'>): void {
+    if (!transaction.isCurrent() && !transaction.canActivate()) {
+        return;
+    }
+    if (retainedProjectTransition.restoreAfterAbort(transaction)) {
+        markOutgoingProjectDirtyAfterAbort();
     }
 }
 
@@ -113,7 +111,8 @@ async function settleAbandonedNewProjectReset(replaced: ReplacedProject | null):
 function restorePreviousProjectRuntime(): void {
     let stripsRestored = false;
     try {
-        stripsRestored = ensureTrackStrips().status === 'ready';
+        stripsRestored =
+            retainedProjectTransition.runWithoutOutgoingEditTracking(() => ensureTrackStrips()).status === 'ready';
     } catch (error) {
         logger.warn('[newProject] Previous audio graph restoration failed:', error);
     }
@@ -133,6 +132,27 @@ function restorePreviousProjectRuntime(): void {
     }
 }
 
+async function prepareNewProjectSwitch({
+    shouldProceed,
+    transaction,
+}: Pick<ActivateNewProjectInput, 'shouldProceed' | 'transaction'>): Promise<boolean | null> {
+    if (!(await transaction.prepare()) || !shouldProceed()) {
+        return null;
+    }
+
+    // Hold explicit launch intent while the shared engine loads its worklets.
+    // The outgoing runtime and project authority still belong to the old project.
+    let audioReady = false;
+    try {
+        await ensureAudioEngineInitialized();
+        audioReady = true;
+    } catch (error) {
+        logger.warn('[newProject] Audio initialization failed before Master strip projection:', error);
+    }
+
+    return shouldProceed() && transaction.activate() ? audioReady : null;
+}
+
 /**
  * Tear the previous project down and switch the CRDT authority to a new one.
  *
@@ -143,7 +163,6 @@ function restorePreviousProjectRuntime(): void {
 async function switchToNewProject({
     name,
     outgoingProject,
-    previousTransientState,
     shouldProceed,
     transaction,
 }: ActivateNewProjectInput): Promise<NewProjectAuthority | null> {
@@ -158,8 +177,9 @@ async function switchToNewProject({
     // one: every check before the switch asks the caller as well.
     const shouldContinue = (): boolean => transaction.isCurrent() && shouldProceed();
     try {
-        if (!(await transaction.prepare()) || !shouldProceed() || !transaction.activate()) {
-            failNewProjectActivation({ previousTransientState, transaction });
+        const audioReady = await prepareNewProjectSwitch({ shouldProceed, transaction });
+        if (audioReady === null) {
+            failNewProjectActivation({ transaction });
             transaction.abandon();
             return null;
         }
@@ -168,17 +188,17 @@ async function switchToNewProject({
         try {
             await stopPlayback();
             if (!shouldContinue()) {
-                failNewProjectActivation({ previousTransientState, transaction });
+                failNewProjectActivation({ transaction });
                 return null;
             }
             stopActiveAutoSave();
             previousPersistenceStopped = true;
             graphTeardownStarted = true;
-            resetAudioGraph();
+            retainedProjectTransition.runWithoutOutgoingEditTracking(resetAudioGraph);
             await unloadPluginsBeforeProjectSwitch();
             if (!shouldContinue()) {
                 restorePreviousProjectRuntime();
-                failNewProjectActivation({ previousTransientState, transaction });
+                failNewProjectActivation({ transaction });
                 return null;
             }
             // The reset refuses a transport rolling at the switch itself, and
@@ -197,14 +217,14 @@ async function switchToNewProject({
                 // previous project is intact and this is an ordinary abort.
                 logger.warn(`[newProject] Project reset refused (${reset.reason})`);
                 restorePreviousProjectRuntime();
-                failNewProjectActivation({ previousTransientState, transaction });
+                failNewProjectActivation({ transaction });
                 return null;
             }
             replaced = reset;
             // Point of no return: the fresh project owns the document now, so
             // the old project's latched pedals can no longer be replayed.
             forgetProjectLatchedPedals();
-            return { finalize: reset.finalize, rootIdentity };
+            return { finalize: reset.finalize, rootIdentity, audioReady };
         } finally {
             releaseRuntimeTransition();
         }
@@ -218,7 +238,7 @@ async function switchToNewProject({
         if (graphTeardownStarted || previousPersistenceStopped) {
             restorePreviousProjectRuntime();
         }
-        failNewProjectActivation({ previousTransientState, transaction });
+        failNewProjectActivation({ transaction });
         transaction.abandon();
         return null;
     }
@@ -235,19 +255,51 @@ function bindFreshUndoHistory(projectId: string | undefined, rootIdentity: strin
     }
 }
 
+function projectFreshMasterStrip(
+    trackId: string,
+    { audioReady, rootIdentity }: Pick<NewProjectAuthority, 'audioReady' | 'rootIdentity'>
+): void {
+    if (!audioReady || rootIdentity === undefined || rootIdentity !== captureProjectRootIdentity()) {
+        return;
+    }
+    // Resolve Master before the first live audition, as the rebuilt graph does
+    // after Play or reopen.
+    const outcome = projectTrackToLiveStrip({ trackId });
+    if (outcome?.acceptance !== 'accepted' || outcome.application !== 'applied') {
+        throw new Error(outcome?.reason ?? `No runtime projection outcome for new Master track ${trackId}`);
+    }
+}
+
+function publishFreshProjectMetadata(name: string): ProjectStoreState['projectId'] {
+    const metadata = createFreshProjectMetadata({ name, loading: false, initialized: true });
+    projectStore.set({
+        ...metadata,
+        // The newly published identity is durable only after initial compaction.
+        identityPersistencePending: true,
+    });
+    return metadata.projectId;
+}
+
 /** Populate, publish and make durable the project the authority switch installed. */
 async function commitNewProject({
     name,
     finalize,
     rootIdentity,
+    audioReady,
 }: { name: string } & NewProjectAuthority): Promise<true> {
     let degraded = false;
-    function runCommittedStep(step: string, operation: () => void): void {
+    function runCommittedStep<Result>(
+        step: string,
+        operation: () => Result,
+        failureScope: 'startup' | 'runtime' = 'startup'
+    ): Result | undefined {
         try {
-            operation();
+            return operation();
         } catch (error) {
-            degraded = true;
+            // A live graph refusal does not unbind an otherwise healthy document's undo history.
+            degraded ||= failureScope === 'startup';
             logger.warn(`[newProject] Committed project activation failed during ${step}:`, error);
+            return undefined;
         }
     }
 
@@ -261,26 +313,26 @@ async function commitNewProject({
     runCommittedStep('action history projection', projectActionHistoryToStore);
     runCommittedStep('module store reset', () => resetModuleStoresToDefault({ createNewMidiProbabilitySeed: true }));
     runCommittedStep('arrangement reset', () => arrangementStore.set(structuredClone(defaultArrangementStoreState)));
-    runCommittedStep('master track creation', () => addTrack({ name: 'Master', kind: 'master', select: false }));
+    const master = runCommittedStep('master track creation', () =>
+        addTrack({ name: 'Master', kind: 'master', select: false })
+    );
     // The reset and master creation enqueue CRDT-backed store writes. Commit them
     // while loading is still true so their terminal projection cannot mark a
     // freshly created project dirty after clean metadata is published.
-    runCommittedStep('initial Automerge storage write drain', flushAutomergeStorageWrites);
-    let publishedProjectId: string | undefined;
-    runCommittedStep('project metadata publication', () => {
-        const metadata = createFreshProjectMetadata({
-            name,
-            loading: false,
-            initialized: true,
-        });
-        projectStore.set({
-            ...metadata,
-            // Publication barrier: the minted identity is not durable until the
-            // initial compaction below persists it. Cleared only on that success.
-            identityPersistencePending: true,
-        });
-        publishedProjectId = metadata.projectId;
+    const initialWritesDrained = runCommittedStep('initial Automerge storage write drain', () => {
+        flushAutomergeStorageWrites();
+        return true;
     });
+    if (master && initialWritesDrained) {
+        runCommittedStep(
+            'master strip projection',
+            () => projectFreshMasterStrip(master.id, { audioReady, rootIdentity }),
+            'runtime'
+        );
+    }
+    const publishedProjectId = runCommittedStep('project metadata publication', () =>
+        publishFreshProjectMetadata(name)
+    );
     runCommittedStep('project cache removal', removeProjectJson);
     runCommittedStep('undo history reset', clearUndoHistory);
     // Bind the empty history before persistence can stamp it or another edit
@@ -349,11 +401,8 @@ export function newProject(
 ): Promise<boolean> {
     const transaction = runProjectLoadTransaction();
     const currentProject = projectStore.value;
-    const previousTransientState = currentProject
-        ? { initialized: currentProject.initialized, loading: currentProject.loading }
-        : null;
     if (currentProject) {
-        projectStore.set({ ...currentProject, loading: true, initialized: false });
+        retainedProjectTransition.claimLoading(currentProject, { loading: true, initialized: false }, transaction);
     }
-    return activateNewProject({ name, outgoingProject, previousTransientState, shouldProceed, transaction });
+    return activateNewProject({ name, outgoingProject, shouldProceed, transaction });
 }

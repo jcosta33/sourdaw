@@ -57,8 +57,8 @@ const {
 } = vi.hoisted(() => ({
     mockLogger: { debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() },
     mockGetAudioContext: vi.fn(() => ({ sampleRate: 44_100 })),
-    mockImportCachedAudioBuffers: vi.fn(() =>
-        Promise.resolve({ publish: vi.fn(), persist: () => Promise.resolve(true) })
+    mockImportCachedAudioBuffers: vi.fn<() => Promise<{ publish: () => void; persist: () => Promise<boolean> } | null>>(
+        () => Promise.resolve({ publish: vi.fn(), persist: () => Promise.resolve(true) })
     ),
     // Mirrors `prepareBuffersFromIdb`: its null is produced by `shouldContinue`
     // and never independently of it (`audioBufferCache.ts:643`, `:647`, `:662`,
@@ -110,6 +110,8 @@ vi.mock('#/infra/store/createStore', async (importOriginal) => {
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        isNativeProgrammeOutputOwned: () => false,
+        requestNativeLiveClipMove: vi.fn(),
         clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         engineSampleRateOf: vi.fn((): number | null => null),
@@ -167,7 +169,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         analyzePitchForClip: vi.fn(),
         applyNoteExpression: vi.fn(),
         applyRuntimeGraphDelta: vi.fn(),
-        audioEngine: {},
+        AudioEngineToken: {},
         readAudioEngine: vi.fn(),
         cacheAudioBuffer: vi.fn(),
         cancelPendingAudioBufferImport: vi.fn(),
@@ -217,6 +219,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         updateMidiFxParam: vi.fn(),
         wireSidechainRoute: vi.fn(),
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
+        releaseNativeLiveHolds: () => Promise.resolve(),
+        discardNativeLiveHoldReleases: () => Promise.resolve(),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
     };
@@ -235,6 +240,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     executeAppAction: vi.fn(),
     executeAppActionBatch: vi.fn(),
     REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
+    UNDO_CONFLICT: Symbol('UNDO_CONFLICT'),
     isAppActionCommittedError: vi.fn(() => false),
     pushUndoEntry: vi.fn(),
     resetActionReplayAuthority: vi.fn(),
@@ -293,6 +299,7 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
     return {
         refreshExternalPluginTails: vi.fn(async () => {}),
         isFaustModule: actual.isFaustModule,
+        isSupportedPluginFormat: actual.isSupportedPluginFormat,
         compileFaustDSP: actual.compileFaustDSP,
         createFaustNode: actual.createFaustNode,
         forgetRetiredPluginInstances: actual.forgetRetiredPluginInstances,
@@ -333,13 +340,17 @@ vi.mock('../../helpers/autoSaveHandle', () => ({ setAutoSaveHandle: mockSetAutoS
 vi.mock('../../helpers/stopActiveAutoSave', () => ({ stopActiveAutoSave: mockStopActiveAutoSave }));
 
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
+import { persistCrdtProject } from '#/modules/CrdtDocument/useCases';
 
+import { isCanonicalProjectId } from '../../../../models/ProjectData';
 import { projectLoadFailureStore } from '../../../../stores/projectLoadFailureStore';
 import { defaultProjectStoreState, projectStore } from '../../../../stores/projectStore';
 import { replaceProjectData } from '../../helpers/replaceProjectData';
 import { unsavedClosedTakes } from '../../helpers/unsavedClosedTakes';
+import { migrateActiveProjectIdentity } from '../../migrateActiveProjectIdentity';
 import { projectLifecycleRegistry } from '../../projectLifecycleRegistry';
 import { initProjectDirtyTracking } from '../initProjectDirtyTracking';
+import { saveProject } from '../saveProject';
 
 import type { HydratableProjectData } from '../../helpers/isHydratableProjectData';
 import type { ProjectLoadTransaction } from '../../helpers/runProjectLoadTransaction';
@@ -492,7 +503,7 @@ const restoringAborts: Array<{ label: string; arrange: () => void }> = [
         // (`audioBufferCache.ts:1051`, `:1067`), not only on `shouldContinue`,
         // so this one is reachable with the transition still activatable.
         arrange: () => {
-            mockImportCachedAudioBuffers.mockResolvedValue(null as never);
+            mockImportCachedAudioBuffers.mockResolvedValue(null);
         },
     },
     {
@@ -585,6 +596,7 @@ describe('interrupted project load dirty tracking', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        vi.mocked(saveProject).mockReset();
         projectLifecycleRegistry.configure([moduleLifecycleParticipant]);
         documentIdentity.epoch = 0;
         stopDirtyTracking();
@@ -734,6 +746,173 @@ describe('interrupted project load dirty tracking', () => {
         });
     });
 
+    describe('ordinary outgoing edits during pre-switch waits and overlapping replacements', () => {
+        it('marks the surviving project dirty when an ordinary edit lands during a pre-switch wait before abort', async () => {
+            await openProject(OPEN_PROJECT_NAME, OPEN_TRACK_ID, OPEN_TRACK_NAME);
+            mockPrepareCachedAudioBuffersFromIdb.mockClear();
+            const bufferRead = Promise.withResolvers<{ cancel: () => void; publish: () => void } | null>();
+            mockPrepareCachedAudioBuffersFromIdb.mockReturnValueOnce(bufferRead.promise);
+
+            const replacement = replaceProjectData({
+                context: 'loadRecentProject',
+                data: projectData({
+                    name: INCOMING_PROJECT_NAME,
+                    trackId: 'incoming-track',
+                    trackName: INCOMING_TRACK_NAME,
+                }),
+                transaction: loadTransaction(),
+            });
+            await vi.waitFor(() => expect(mockPrepareCachedAudioBuffersFromIdb).toHaveBeenCalledTimes(1));
+            expect(projectStore.value).toMatchObject({ loading: true, initialized: false, dirty: false });
+
+            editTheArrangement();
+            expect(projectStore.value?.dirty).toBe(false);
+
+            bufferRead.reject(new Error('idb buffer read failed'));
+            await expect(replacement).resolves.toEqual({ status: 'aborted' });
+
+            expect(projectStore.value).toMatchObject({
+                name: OPEN_PROJECT_NAME,
+                loading: false,
+                initialized: true,
+                dirty: true,
+            });
+        });
+
+        it('keeps the incoming project clean when an ordinary edit landed during a pre-switch wait before commit', async () => {
+            await openProject(OPEN_PROJECT_NAME, OPEN_TRACK_ID, OPEN_TRACK_NAME);
+            mockPrepareCachedAudioBuffersFromIdb.mockClear();
+            const bufferRead = Promise.withResolvers<{ cancel: () => void; publish: () => void } | null>();
+            mockPrepareCachedAudioBuffersFromIdb.mockReturnValueOnce(bufferRead.promise);
+
+            const replacement = replaceProjectData({
+                context: 'loadRecentProject',
+                data: projectData({
+                    name: INCOMING_PROJECT_NAME,
+                    trackId: 'incoming-track',
+                    trackName: INCOMING_TRACK_NAME,
+                }),
+                transaction: loadTransaction(),
+            });
+            await vi.waitFor(() => expect(mockPrepareCachedAudioBuffersFromIdb).toHaveBeenCalledTimes(1));
+
+            editTheArrangement();
+            bufferRead.resolve({ cancel: vi.fn(), publish: vi.fn() });
+
+            await expect(replacement).resolves.toMatchObject({ status: 'committed' });
+            expect(projectStore.value).toMatchObject({
+                name: INCOMING_PROJECT_NAME,
+                loading: false,
+                initialized: true,
+                dirty: false,
+            });
+        });
+
+        it('restores original ready flags when overlapping replaceProjectData requests both abort', async () => {
+            await openProject(OPEN_PROJECT_NAME, OPEN_TRACK_ID, OPEN_TRACK_NAME);
+            mockPrepareCachedAudioBuffersFromIdb.mockClear();
+            const firstRead = Promise.withResolvers<{ cancel: () => void; publish: () => void } | null>();
+            const secondRead = Promise.withResolvers<{ cancel: () => void; publish: () => void } | null>();
+            mockPrepareCachedAudioBuffersFromIdb
+                .mockReturnValueOnce(firstRead.promise)
+                .mockReturnValueOnce(secondRead.promise);
+
+            let firstSuperseded = false;
+            let firstAbandoned = false;
+            const firstTx: ProjectLoadTransaction = {
+                prepare: () => Promise.resolve(true),
+                activate: () => !firstSuperseded && !firstAbandoned,
+                abandon: () => {
+                    firstAbandoned = true;
+                },
+                canActivate: () => !firstSuperseded && !firstAbandoned,
+                isCurrent: () => !firstSuperseded && !firstAbandoned,
+                signal: new AbortController().signal,
+            };
+
+            let secondAbandoned = false;
+            const secondTx: ProjectLoadTransaction = {
+                prepare: () => {
+                    firstSuperseded = true;
+                    return Promise.resolve(true);
+                },
+                activate: () => !secondAbandoned,
+                abandon: () => {
+                    secondAbandoned = true;
+                },
+                canActivate: () => !secondAbandoned,
+                isCurrent: () => !secondAbandoned,
+                signal: new AbortController().signal,
+            };
+
+            const first = replaceProjectData({
+                context: 'loadRecentProject',
+                data: projectData({ name: 'First Incoming', trackId: 't1', trackName: 'T1' }),
+                transaction: firstTx,
+            });
+            await vi.waitFor(() => expect(mockPrepareCachedAudioBuffersFromIdb).toHaveBeenCalledTimes(1));
+
+            const second = replaceProjectData({
+                context: 'loadRecentProject',
+                data: projectData({ name: 'Second Incoming', trackId: 't2', trackName: 'T2' }),
+                transaction: secondTx,
+            });
+            await vi.waitFor(() => expect(mockPrepareCachedAudioBuffersFromIdb).toHaveBeenCalledTimes(2));
+
+            firstRead.resolve(null);
+            await expect(first).resolves.toEqual({ status: 'aborted' });
+            expect(projectStore.value).toMatchObject({ loading: true, initialized: false });
+
+            secondRead.reject(new Error('second read failed'));
+            await expect(second).resolves.toEqual({ status: 'aborted' });
+
+            expect(projectStore.value).toMatchObject({
+                name: OPEN_PROJECT_NAME,
+                loading: false,
+                initialized: true,
+                dirty: false,
+            });
+
+            editTheArrangement();
+            expect(projectStore.value?.dirty).toBe(true);
+        });
+
+        it('keeps an ordinary outgoing edit dirty when a discard replacement aborts after acknowledgeAll', async () => {
+            await openProject(OPEN_PROJECT_NAME, OPEN_TRACK_ID, OPEN_TRACK_NAME);
+            mockPrepareCachedAudioBuffersFromIdb.mockClear();
+            const bufferRead = Promise.withResolvers<{ cancel: () => void; publish: () => void } | null>();
+            mockPrepareCachedAudioBuffersFromIdb.mockReturnValueOnce(bufferRead.promise);
+
+            const replacement = replaceProjectData({
+                context: 'loadRecentProject',
+                data: projectData({
+                    name: INCOMING_PROJECT_NAME,
+                    trackId: 'incoming-track',
+                    trackName: INCOMING_TRACK_NAME,
+                }),
+                outgoingProject: 'discard',
+                transaction: loadTransaction(),
+            });
+            await vi.waitFor(() => expect(mockPrepareCachedAudioBuffersFromIdb).toHaveBeenCalledTimes(1));
+            expect(projectStore.value).toMatchObject({ loading: true, initialized: false, dirty: false });
+
+            editTheArrangement();
+            expect(projectStore.value?.dirty).toBe(false);
+
+            settledTakes.count += 1;
+            mockResetCrdtProject.mockResolvedValueOnce({ status: 'refused', reason: 'not-ready' });
+            bufferRead.resolve({ cancel: vi.fn(), publish: vi.fn() });
+
+            await expect(replacement).resolves.toEqual({ status: 'aborted' });
+            expect(projectStore.value).toMatchObject({
+                name: OPEN_PROJECT_NAME,
+                loading: false,
+                initialized: true,
+                dirty: true,
+            });
+        });
+    });
+
     /**
      * A take that a replacement's own stop commits lands while `loading` is
      * true, so `markDirty` ignores it. Whether that leaves the project dirty
@@ -801,6 +980,85 @@ describe('interrupted project load dirty tracking', () => {
 
             expect(aborted.status).toBe('aborted');
             expect(projectStore.value?.dirty).toBe(false);
+        });
+
+        it('keeps a legacy non-canonical projectId matched across identity migration in settleClosedTakes before abort', async () => {
+            await openProject(OPEN_PROJECT_NAME, OPEN_TRACK_ID, OPEN_TRACK_NAME);
+            projectStore.set({
+                ...projectStore.value!,
+                projectId: 'not-a-uuid',
+                dirty: false,
+            });
+            settledTakes.count += 1;
+            vi.mocked(saveProject).mockImplementationOnce(async () => {
+                await migrateActiveProjectIdentity();
+                unsavedClosedTakes.markSavedThrough(settledTakes.count);
+                return true;
+            });
+            mockResetCrdtProject.mockImplementationOnce(() => {
+                editTheArrangement();
+                return Promise.resolve({ status: 'refused', reason: 'not-ready' });
+            });
+
+            const aborted = await replaceWithIncomingProject();
+
+            expect(aborted.status).toBe('aborted');
+            expect(isCanonicalProjectId(projectStore.value?.projectId)).toBe(true);
+            expect(projectStore.value).toMatchObject({
+                name: OPEN_PROJECT_NAME,
+                loading: false,
+                initialized: true,
+                dirty: true,
+            });
+
+            projectStore.set({ ...projectStore.value!, dirty: false });
+            editTheArrangement();
+
+            expect(projectStore.value?.dirty).toBe(true);
+        });
+
+        it('keeps an active claim matched when identity migration rolls back from a pending canonical projectId before abort', async () => {
+            await openProject(OPEN_PROJECT_NAME, OPEN_TRACK_ID, OPEN_TRACK_NAME);
+            projectStore.set({
+                ...projectStore.value!,
+                projectId: 'not-a-uuid',
+                dirty: false,
+            });
+            const persistGate = Promise.withResolvers<void>();
+            vi.mocked(persistCrdtProject).mockImplementationOnce(() => persistGate.promise);
+
+            const migration = migrateActiveProjectIdentity();
+            await vi.waitFor(() => expect(persistCrdtProject).toHaveBeenCalledOnce());
+            expect(isCanonicalProjectId(projectStore.value?.projectId)).toBe(true);
+            expect(projectStore.value?.identityMigrationPending).toBe(true);
+
+            const resetGate = Promise.withResolvers<{ status: 'refused'; reason: 'not-ready' }>();
+            mockResetCrdtProject.mockImplementationOnce(() => resetGate.promise);
+            const replacement = replaceWithIncomingProject();
+            await vi.waitFor(() => expect(mockResetCrdtProject).toHaveBeenCalledOnce());
+
+            persistGate.reject(new Error('persist failed'));
+            await expect(migration).rejects.toThrow('persist failed');
+            expect(projectStore.value).toMatchObject({
+                projectId: 'not-a-uuid',
+                identityMigrationPending: false,
+                loading: true,
+            });
+
+            editTheArrangement();
+            expect(projectStore.value?.dirty).toBe(false);
+
+            resetGate.resolve({ status: 'refused', reason: 'not-ready' });
+            const aborted = await replacement;
+
+            expect(aborted.status).toBe('aborted');
+            expect(projectStore.value).toMatchObject({
+                name: OPEN_PROJECT_NAME,
+                projectId: 'not-a-uuid',
+                loading: false,
+                initialized: true,
+                dirty: true,
+            });
         });
 
         it('does not leave the incoming project dirty when the replacement completes', async () => {

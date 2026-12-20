@@ -72,10 +72,11 @@ describe('createNativeLiveGraphBackend', () => {
         const finalize = vi.fn(() => {
             throw new Error('retired NAM start');
         });
-        await expect(backend.rollAtFinalAdmission(2.5, finalize)).resolves.toMatchObject({
+        await expect(backend.rollAtFinalAdmission(2.5, finalize)).resolves.toEqual({
             acceptance: 'rejected',
             application: 'not-applied',
             reason: 'retired NAM start',
+            attachedCrumbs: [],
         });
         expect(finalize).toHaveBeenCalledTimes(1);
         expect(applyGraphCommands).not.toHaveBeenCalled();
@@ -333,6 +334,56 @@ describe('createNativeLiveGraphBackend', () => {
         expect(uncorrelated).not.toHaveProperty('correlation');
     });
 
+    describe('onBatchApplied', () => {
+        const APPLIED_ANSWER = { acceptance: 'accepted', application: 'applied', runtimeRevision: 1, reports: [] };
+        const CONTINUING_BATCH: AudioGraphCommandBatch = {
+            schemaVersion: 1,
+            commands: [{ kind: 'set-transport', playing: true, positionSeconds: 0 }],
+        };
+
+        it('is told once after each batch the engine applied', async () => {
+            const onBatchApplied = vi.fn();
+            const backend = createNativeLiveGraphBackend({
+                transport: stubTransport(() => Promise.resolve(APPLIED_ANSWER)),
+                onBatchApplied,
+            });
+
+            await backend.apply(CONTINUING_BATCH);
+            await backend.rollAtFinalAdmission(1, () => ({ positionSeconds: 1 }));
+
+            expect(onBatchApplied).toHaveBeenCalledTimes(2);
+            backend.dispose();
+        });
+
+        it('is not told of a refused batch', async () => {
+            const onBatchApplied = vi.fn();
+            const backend = createNativeLiveGraphBackend({
+                transport: stubTransport(() =>
+                    Promise.resolve({ acceptance: 'rejected', application: 'not-applied', reason: 'refused' })
+                ),
+                onBatchApplied,
+            });
+
+            await backend.apply(CONTINUING_BATCH);
+
+            expect(onBatchApplied).not.toHaveBeenCalled();
+            backend.dispose();
+        });
+
+        it('is not told of a whole-topology replacement, which starts a session', async () => {
+            const onBatchApplied = vi.fn();
+            const backend = createNativeLiveGraphBackend({
+                transport: stubTransport(() => Promise.resolve(APPLIED_ANSWER)),
+                onBatchApplied,
+            });
+
+            await backend.apply({ ...BATCH, replaceTopology: true });
+
+            expect(onBatchApplied).not.toHaveBeenCalled();
+            backend.dispose();
+        });
+    });
+
     it('carries a refusal through with the reason the native side gave', async () => {
         const transport = stubTransport(() =>
             Promise.resolve({
@@ -406,14 +457,40 @@ describe('createNativeLiveGraphBackend', () => {
 
         const result = await createNativeLiveGraphBackend({ transport }).apply(BATCH);
 
-        // No call reached the engine, so nothing attached: the empty report is
-        // the honest one, not an omission.
+        // The transport was invoked, so a missing reply cannot prove non-admission.
         expect(result).toEqual({
             acceptance: 'rejected',
             application: 'not-applied',
+            admissionUnknown: true,
             reason: 'bridge command not exposed',
             attachedCrumbs: [],
         });
+    });
+
+    it('marks an unreadable reply after invocation when its consumer closes, and releases its lease', async () => {
+        const entered = Promise.withResolvers<void>();
+        const reply = Promise.withResolvers<unknown>();
+        let admittedLease: string | undefined;
+        const transport = stubTransport(({ batch }) => {
+            admittedLease = batch.timelineLease;
+            entered.resolve();
+            return reply.promise;
+        });
+        const timelineSampleLifecycle = vi.fn(transport.timelineSampleLifecycle);
+        const backend = createNativeLiveGraphBackend({ transport: { ...transport, timelineSampleLifecycle } });
+        const pending = backend.apply(BATCH);
+        await entered.promise;
+        backend.dispose();
+        reply.resolve({ acceptance: 'accepted', application: 'maybe' });
+        await expect(pending).resolves.toMatchObject({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            admissionUnknown: true,
+        });
+        expect(admittedLease).toEqual(expect.any(String));
+        expect(timelineSampleLifecycle.mock.calls.filter(([request]) => request.action === 'release')).toEqual([
+            [{ action: 'release', lease: admittedLease }],
+        ]);
     });
 
     it('throws on an answer that is no outcome at all, rather than passing it as a result', async () => {

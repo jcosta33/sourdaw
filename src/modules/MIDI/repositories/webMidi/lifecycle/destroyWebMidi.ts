@@ -13,6 +13,7 @@ import { setTargetTrackId } from '../setTargetTrackId';
 import { midiLearn, webMidiRuntime } from '../state';
 
 import { detachActiveInput } from './detachActiveInput';
+import { retireNativeMidiWork } from './retireNativeMidiWork';
 
 import type { GetWebMidiTrackStrip, ReleaseNativeLiveNote } from '../engineStripAccess';
 
@@ -31,14 +32,17 @@ export function destroyWebMidi(input: {
     releaseNativeNote: ReleaseNativeLiveNote;
 }): void {
     webMidiRuntime.initGeneration += 1;
+    const destroyGeneration = webMidiRuntime.initGeneration;
+    retireNativeMidiWork();
     detachActiveInput();
 
+    const unlisten = getNativeEventUnlisten();
+    if (unlisten) {
+        unlisten();
+        setNativeEventUnlisten(null);
+    }
+
     if (getNativeMode()) {
-        const unlisten = getNativeEventUnlisten();
-        if (unlisten) {
-            unlisten();
-            setNativeEventUnlisten(null);
-        }
         desktopInvoke('close_midi_input').catch(() => {});
         setNativeMode(false);
     }
@@ -70,4 +74,8 @@ export function destroyWebMidi(input: {
         },
         { persistSelection: false }
     );
+    if (webMidiRuntime.initGeneration === destroyGeneration) {
+        webMidiRuntime.storeProjectionDispose?.();
+        webMidiRuntime.storeProjectionDispose = null;
+    }
 }

@@ -268,7 +268,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         applyNoteExpression: vi.fn(),
         registerScheduledSource: vi.fn(),
         scheduleFaustNote: vi.fn(),
-        audioEngine: {
+        AudioEngineToken: {
             get context() {
                 return audioContextStub;
             },
@@ -310,6 +310,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getFactoryDrumKitByIndex: vi.fn(),
         readNativeEnginePlayheadSeconds: (): number | null => null,
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
+        releaseNativeLiveHolds: () => Promise.resolve(),
+        discardNativeLiveHoldReleases: () => Promise.resolve(),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
     };
@@ -353,6 +356,11 @@ vi.mock('../../transportControls/panicYeastRuntime', () => ({ panicYeastRuntime:
 vi.mock('../../transportControls/stopActiveRecording', () => ({
     stopActiveRecording: vi.fn(() => {
         recordingLifecycle.endRecording();
+        // The real finalizer's clearRecordingStatus publishes the recording
+        // falling edge synchronously, before its recorder flush is awaited.
+        if (transportStoreState.value) {
+            transportStoreState.value = { ...transportStoreState.value, isRecording: false };
+        }
         return heldFlush.pending ?? Promise.resolve();
     }),
 }));

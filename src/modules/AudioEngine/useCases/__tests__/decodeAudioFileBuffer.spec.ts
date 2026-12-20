@@ -24,13 +24,11 @@ vi.mock('../../repositories/audioDecoding/wasmDecoding/wasmDecodedToAudioBuffer'
     wasmDecodedToAudioBuffer: mocks.wasmDecodedToAudioBuffer,
 }));
 
-vi.mock('../../repositories/createWebAudioEngine', () => ({
-    audioEngine: {
-        context: {
-            decodeAudioData: mocks.decodeAudioData,
-        },
+const audioEngine = {
+    context: {
+        decodeAudioData: mocks.decodeAudioData,
     },
-}));
+};
 
 vi.mock('../../stores/audioBufferCache', () => ({
     audioBufferCache: { set: mocks.bufferCacheSet },
@@ -42,7 +40,7 @@ function makeFile(name: string): File {
 
 describe('decodeAudioFileBuffer', () => {
     beforeEach(() => {
-        fillAudioEngineToken();
+        fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
         vi.clearAllMocks();
         mocks.decodeAudioBytesWasm.mockResolvedValue(null);
     });

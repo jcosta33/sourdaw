@@ -31,7 +31,7 @@ import {
     type GhSession,
     type PublishingAuthorAuthorization,
 } from './githubAppIdentity.ts';
-import { type GitRunner, withIsolatedGitTransport } from './isolatedGitTransport.ts';
+import { type GitRunner, withIsolatedGitTransport, withIsolatedReadGitTransport } from './isolatedGitTransport.ts';
 import {
     assertConventionalSubject,
     assertIssueNumber,
@@ -78,6 +78,7 @@ import {
     type ReviewChangedPath,
     type ReviewDiffGroup,
 } from './reviewDiffSummary.ts';
+import { enableSharedWorktreeConfig, runSharedConfigWrite, sharedConfigWriteEnv } from './sharedGitConfig.ts';
 import {
     assertStackAcyclic,
     parseStackParents,
@@ -2188,6 +2189,21 @@ export function operatorSessionAccess(
     };
 }
 
+function readRemoteMainBaseSha(transport: GitRunner): string {
+    transport.run(['fetch', '--no-tags', GITHUB_HTTPS_REMOTE, 'refs/heads/main']);
+    return transport.capture(['rev-parse', '--verify', 'FETCH_HEAD^{commit}']);
+}
+
+export function fetchPublishBaseSha(gitPath: string, primaryRoot: string, env: NodeJS.ProcessEnv): string {
+    return withIsolatedReadGitTransport(
+        {
+            capture: (args) => spawnCapture(gitPath, args, { cwd: primaryRoot, env }),
+            run: (args) => spawnRun(gitPath, args, { cwd: primaryRoot, env }),
+        },
+        readRemoteMainBaseSha
+    );
+}
+
 export function shellPort(
     session: GhSession,
     cwd: string = process.cwd(),
@@ -2222,15 +2238,7 @@ export function shellPort(
     const operatorGh = (args: string[]) => spawnCapture(executables.gh, args, { cwd: primaryRoot, env: operatorEnv() });
     const operatorGhRun = (args: string[]) => spawnRun(executables.gh, args, { cwd: primaryRoot, env: operatorEnv() });
     return {
-        baseSha: () => {
-            withIsolatedGitTransport(repositoryGit(primaryRoot), credential, (transport) => {
-                transport.run(['fetch', GITHUB_HTTPS_REMOTE, '+refs/heads/main:refs/remotes/origin/main']);
-            });
-            return spawnCapture(executables.git, ['rev-parse', '--verify', 'refs/remotes/origin/main^{commit}'], {
-                cwd: primaryRoot,
-                env: session.env,
-            });
-        },
+        baseSha: () => withIsolatedGitTransport(repositoryGit(primaryRoot), credential, readRemoteMainBaseSha),
         worktrees: () =>
             parsePublishWorktrees(
                 spawnCapture(executables.git, ['worktree', 'list', '--porcelain', '-z'], {
@@ -2421,10 +2429,12 @@ export function shellPort(
             ghRun(updatePullRequestArgs(number, body, title));
         },
         saveAuthorModel: (branch, model) => {
-            spawnRun(executables.git, ['config', `branch.${branch}.sourdaw-author-model`, model], {
-                cwd: primaryRoot,
-                env: session.env,
-            });
+            runSharedConfigWrite(() =>
+                spawnRun(executables.git, ['config', `branch.${branch}.sourdaw-author-model`, model], {
+                    cwd: primaryRoot,
+                    env: sharedConfigWriteEnv(session.env),
+                })
+            );
         },
         readAuthorModel: (branch) => {
             const value = spawnCapture(
@@ -2734,7 +2744,7 @@ function adoptionBirthMessage(record: LaneAdoption): string {
     return `sourdaw: present PR adoption ${record.pullRequest.id} ${record.nonce}`;
 }
 
-function localAdoptionPort(runtime: TrustedPublishRuntime, env: NodeJS.ProcessEnv): AdoptionPort {
+export function localAdoptionPort(runtime: TrustedPublishRuntime, env: NodeJS.ProcessEnv): AdoptionPort {
     const primaryRoot = runtime.primaryRoot;
     const sourceCommit = runtime.originCommit;
     const git = (args: string[], directory = primaryRoot) =>
@@ -2742,10 +2752,10 @@ function localAdoptionPort(runtime: TrustedPublishRuntime, env: NodeJS.ProcessEn
             cwd: directory,
             env,
         });
-    const run = (args: string[], directory = primaryRoot) =>
-        spawnRun(runtime.gitPath, [...adoptionGitOptions(runtime.gitPath, directory, env), ...args], {
+    const run = (args: string[], directory = primaryRoot, runEnv = env) =>
+        spawnRun(runtime.gitPath, [...adoptionGitOptions(runtime.gitPath, directory, runEnv), ...args], {
             cwd: directory,
-            env,
+            env: runEnv,
         });
     const observe = (pr: number) =>
         observeAdoptedPullRequest(pr, REQUIRED_REPOSITORY, AUTHOR_BOT_NODE_ID, (args) =>
@@ -2808,7 +2818,9 @@ function localAdoptionPort(runtime: TrustedPublishRuntime, env: NodeJS.ProcessEn
                     };
                 }),
         ...adoptionReservationPort(primaryRoot, git, run, observe),
-        ...adoptionCheckoutPort(primaryRoot, git, run),
+        ...adoptionCheckoutPort(primaryRoot, git, run, (args, directory) =>
+            run(args, directory, sharedConfigWriteEnv(env))
+        ),
         now: () => new Date().toISOString(),
         nonce: randomUUID,
         log: console.log,
@@ -2873,7 +2885,8 @@ function adoptionReservationPort(
 function adoptionCheckoutPort(
     primaryRoot: string,
     git: AdoptionGit,
-    run: AdoptionRun
+    run: AdoptionRun,
+    runShared: AdoptionRun
 ): Pick<AdoptionPort, 'assertCheckout' | 'clean' | 'identity' | 'stamp' | 'model' | 'saveModel'> {
     return {
         assertCheckout: (record) => {
@@ -2897,12 +2910,15 @@ function adoptionCheckoutPort(
             return git(['status', '--porcelain=v1', '--untracked-files=all'], path) === '';
         },
         identity: (path) =>
-            git(['config', '--get', '--default', '', 'extensions.worktreeConfig'], path) === 'true' &&
+            git(['config', '--local', '--default=', '--get', 'extensions.worktreeConfig'], path) === 'true' &&
             git(['config', '--worktree', '--get', '--default', '', 'user.email'], path) === AUTHOR_BOT_COMMIT_EMAIL &&
             git(['config', '--worktree', '--get', '--default', '', 'user.name'], path) === AUTHOR_BOT_COMMIT_NAME &&
             git(['config', '--worktree', '--get', '--default', '', 'commit.gpgsign'], path) === 'false',
         stamp: (path) => {
-            run(['config', 'extensions.worktreeConfig', 'true'], path);
+            enableSharedWorktreeConfig(
+                () => git(['config', '--local', '--default=', '--get', 'extensions.worktreeConfig'], path),
+                () => runShared(['config', 'extensions.worktreeConfig', 'true'], path)
+            );
             const identity: [string, string][] = [
                 ['user.name', AUTHOR_BOT_COMMIT_NAME],
                 ['user.email', AUTHOR_BOT_COMMIT_EMAIL],
@@ -2913,7 +2929,8 @@ function adoptionCheckoutPort(
             }
         },
         model: (branch) => git(['config', '--get', '--default', '', `branch.${branch}.sourdaw-author-model`]),
-        saveModel: (branch, model) => run(['config', `branch.${branch}.sourdaw-author-model`, model]),
+        saveModel: (branch, model) =>
+            runSharedConfigWrite(() => runShared(['config', `branch.${branch}.sourdaw-author-model`, model])),
     };
 }
 
@@ -2959,14 +2976,7 @@ export async function runPublishLaneCli(args: string[]): Promise<number> {
             fail('--lane must name the exact author worktree root');
         }
     }
-    spawnRun(runtime.gitPath, ['fetch', GITHUB_HTTPS_REMOTE, '+refs/heads/main:refs/remotes/origin/main'], {
-        cwd: primaryRoot,
-        env: authorizationEnv,
-    });
-    const baseSha = spawnCapture(runtime.gitPath, ['rev-parse', '--verify', 'refs/remotes/origin/main^{commit}'], {
-        cwd: primaryRoot,
-        env: authorizationEnv,
-    });
+    const baseSha = fetchPublishBaseSha(runtime.gitPath, primaryRoot, authorizationEnv);
     const auth = await authenticatePublishingAuthor({
         primaryRoot,
         lane: { path: authenticationLane.path, branch: authenticationLane.branch },

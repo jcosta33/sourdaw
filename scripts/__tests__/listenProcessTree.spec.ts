@@ -1,0 +1,267 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { stopAppTree, type ProcessRow, type TreeDependencies } from '../listening/runner/appProcessTree.ts';
+import { settleOutput } from '../listening/runner/deviceSession.ts';
+import { createRunRecord, type RunRecord } from '../listening/runner/runRecord.ts';
+import { finalExitCode } from '../listening/runner/runScenario.ts';
+import { renderSummary } from '../listening/runner/summary.ts';
+import { createTripHandler } from '../listening/runner/watchdogTrip.ts';
+
+const SNAPSHOT = { output: 'Mac mini Speakers', input: 'BlackHole 2ch' };
+
+function newRecord(): RunRecord {
+    return createRunRecord({
+        scenarioId: 'process-tree',
+        scenarioPath: 'process-tree.json',
+        scenarioSha256: '0'.repeat(64),
+        laneHead: 'head',
+        buildInputs: [],
+        lockPath: 'lock',
+    });
+}
+
+function isAlive(pid: number): boolean {
+    try {
+        process.kill(pid, 0);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+const spawned: number[] = [];
+
+/**
+ * Stands in for Electron as Playwright launches it: a process-group leader (`detached`)
+ * with a helper child in its group. The child prints its pid, then both sleep. Nothing
+ * here touches an audio device.
+ */
+async function launchGroup(): Promise<{ root: ChildProcess; helperPid: number }> {
+    const root = spawn('/bin/sh', ['-c', 'sleep 30 & echo $!; wait'], {
+        detached: true,
+        stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    const helperPid = await new Promise<number>((resolve, reject) => {
+        root.stdout.once('data', (chunk: Buffer) => resolve(Number.parseInt(chunk.toString('utf8').trim(), 10)));
+        root.once('error', reject);
+    });
+    spawned.push(helperPid);
+    if (root.pid !== undefined) {
+        spawned.push(root.pid);
+    }
+    return { root, helperPid };
+}
+
+afterEach(() => {
+    for (const pid of spawned.splice(0)) {
+        if (isAlive(pid)) {
+            process.kill(pid, 'SIGKILL');
+        }
+    }
+});
+
+type FakeHost = { rows: ProcessRow[]; signals: string[]; clock: number };
+
+/** A fake process table: SIGKILL turns a row into a zombie unless its pid is listed as immortal. */
+function fakeDependencies(
+    host: FakeHost,
+    options: { immortal?: number[]; denied?: number[]; failList?: boolean } = {}
+): TreeDependencies {
+    return {
+        list: () => {
+            if (options.failList === true) {
+                throw new Error('ps unavailable');
+            }
+            return host.rows;
+        },
+        signal: (pid, group) => {
+            host.signals.push(group ? `group ${pid}` : `pid ${pid}`);
+            const hit = host.rows.filter((row) => (group ? row.pgid === pid : row.pid === pid));
+            if (hit.length === 0) {
+                throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' });
+            }
+            for (const row of hit) {
+                if ((options.denied ?? []).includes(row.pid)) {
+                    throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
+                }
+                if (!(options.immortal ?? []).includes(row.pid)) {
+                    row.zombie = true;
+                }
+            }
+        },
+        sleep: (ms) => {
+            host.clock += ms;
+        },
+        now: () => host.clock,
+    };
+}
+
+describe('stopAppTree', () => {
+    const appRows = (): ProcessRow[] => [
+        { pid: 100, ppid: 50, pgid: 100, zombie: false },
+        // A renderer and the audio service share the leader's group.
+        { pid: 101, ppid: 100, pgid: 100, zombie: false },
+        { pid: 102, ppid: 100, pgid: 100, zombie: false },
+        // A native host that left the group is still a descendant.
+        { pid: 103, ppid: 101, pgid: 103, zombie: false },
+        { pid: 900, ppid: 1, pgid: 900, zombie: false },
+    ];
+
+    it('kills the group and every descendant and confirms them gone, treating zombies as exited', () => {
+        const host: FakeHost = { rows: appRows(), signals: [], clock: 0 };
+
+        const stop = stopAppTree(100, fakeDependencies(host));
+
+        expect(stop).toMatchObject({ confirmed: true, survivors: [], error: null });
+        expect([...stop.members].sort()).toEqual([100, 101, 102, 103]);
+        expect(host.signals[0]).toBe('group 100');
+        expect(host.signals).toContain('pid 103');
+        expect(host.rows.find((row) => row.pid === 900)?.zombie).toBe(false);
+    });
+
+    it('finds orphaned helpers by group after the leader is gone', () => {
+        const host: FakeHost = {
+            rows: [{ pid: 101, ppid: 1, pgid: 100, zombie: false }],
+            signals: [],
+            clock: 0,
+        };
+
+        const stop = stopAppTree(100, fakeDependencies(host));
+
+        expect(stop.confirmed).toBe(true);
+        expect(stop.members).toContain(101);
+    });
+
+    it('reports survivors and no confirmation when a member outlives the bounded wait', () => {
+        const host: FakeHost = { rows: appRows(), signals: [], clock: 0 };
+
+        const stop = stopAppTree(100, fakeDependencies(host, { immortal: [102] }), 500);
+
+        expect(stop).toMatchObject({ confirmed: false, survivors: [102] });
+        expect(host.clock).toBeGreaterThanOrEqual(500);
+    });
+
+    it('records a kill the host refused and leaves that member unconfirmed', () => {
+        const host: FakeHost = {
+            rows: [
+                { pid: 100, ppid: 50, pgid: 100, zombie: false },
+                { pid: 104, ppid: 100, pgid: 104, zombie: false },
+            ],
+            signals: [],
+            clock: 0,
+        };
+
+        const stop = stopAppTree(100, fakeDependencies(host, { denied: [104] }), 200);
+
+        expect(stop).toMatchObject({ confirmed: false, survivors: [104], error: expect.stringContaining('EPERM') });
+    });
+
+    it('cannot confirm anything when the process table cannot be read', () => {
+        const host: FakeHost = { rows: appRows(), signals: [], clock: 0 };
+
+        const stop = stopAppTree(100, fakeDependencies(host, { failList: true }));
+
+        expect(stop).toMatchObject({ confirmed: false, error: expect.stringContaining('ps unavailable') });
+    });
+});
+
+describe('end-of-run output settle', () => {
+    const ok = (output: string) => ({ ok: true, readBack: output, error: null });
+
+    it('restores the snapshot when no app was launched or its tree is confirmed gone', () => {
+        const restored: string[] = [];
+        const restore = (snapshot: { output: string }) => {
+            restored.push(snapshot.output);
+            return ok(snapshot.output);
+        };
+        const hold = () => ok('BlackHole 2ch');
+
+        expect(settleOutput(SNAPSHOT, null, restore, hold).held).toBe(false);
+        expect(
+            settleOutput(
+                SNAPSHOT,
+                { root: 1, members: [1], survivors: [], confirmed: true, error: null },
+                restore,
+                hold
+            ).held
+        ).toBe(false);
+        expect(restored).toEqual(['Mac mini Speakers', 'Mac mini Speakers']);
+    });
+
+    it('holds on BlackHole and makes the run a harness failure when the tree is not confirmed gone', () => {
+        const restored: string[] = [];
+        const tree = { root: 1, members: [1, 2], survivors: [2], confirmed: false, error: null };
+        const settled = settleOutput(
+            SNAPSHOT,
+            tree,
+            (snapshot) => {
+                restored.push(snapshot.output);
+                return ok(snapshot.output);
+            },
+            () => ok('BlackHole 2ch')
+        );
+        const record = newRecord();
+        record.appTree = tree;
+        record.deviceRestore = settled.restore;
+        record.outputHeld = settled.held;
+
+        expect(restored).toEqual([]);
+        expect(settled).toMatchObject({ held: true, restore: { readBack: 'BlackHole 2ch' } });
+        expect(finalExitCode(record)).toBe(2);
+        expect(renderSummary(record)).toContain('HELD on BlackHole');
+    });
+});
+
+describe('stopping the launched app before the output is restored', () => {
+    it('restores the snapshot output only after every process in the app group has exited', async () => {
+        const { root, helperPid } = await launchGroup();
+        const aliveAtRestore: boolean[] = [];
+        const record = newRecord();
+        const trip = createTripHandler({
+            record,
+            snapshot: SNAPSHOT,
+            appPid: () => root.pid ?? null,
+            restore: (snapshot) => {
+                aliveAtRestore.push(isAlive(helperPid));
+                return { ok: true, readBack: snapshot.output, error: null };
+            },
+            // A double, so an unconfirmed stop on a loaded host never switches the real output.
+            hold: () => ({ ok: true, readBack: 'BlackHole 2ch', error: null }),
+            readInput: () => 'BlackHole 2ch',
+        });
+
+        trip('Mac mini Speakers');
+
+        expect(aliveAtRestore).toEqual([false]);
+        expect(isAlive(helperPid)).toBe(false);
+    });
+
+    it('keeps the output on BlackHole and fails the run when a member cannot be confirmed dead', () => {
+        const record = newRecord();
+        const restored: string[] = [];
+        const trip = createTripHandler({
+            record,
+            snapshot: SNAPSHOT,
+            appPid: () => 4242,
+            stopTree: (root) => ({ root, members: [root, 4243], survivors: [4243], confirmed: false, error: null }),
+            restore: (snapshot) => {
+                restored.push(snapshot.output);
+                return { ok: true, readBack: snapshot.output, error: null };
+            },
+            hold: () => {
+                restored.push('BlackHole 2ch');
+                return { ok: true, readBack: 'BlackHole 2ch', error: null };
+            },
+            readInput: () => 'BlackHole 2ch',
+        });
+
+        trip('Mac mini Speakers');
+
+        expect(restored).toEqual(['BlackHole 2ch']);
+        expect(record.watchdog).toMatchObject({ outputHeld: true, tree: { survivors: [4243] } });
+        expect(record.watchdog?.message).toContain('4243');
+        expect(finalExitCode(record)).toBe(2);
+    });
+});

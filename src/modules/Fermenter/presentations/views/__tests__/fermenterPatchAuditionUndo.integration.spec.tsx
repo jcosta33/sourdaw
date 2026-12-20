@@ -13,7 +13,6 @@ import {
     runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
 import {
-    persistDeviceParam,
     resolveEligibleDeviceWriteTarget,
     sanitizeTrackSnapshot,
     type Track,
@@ -26,7 +25,7 @@ import {
     persistDevicePatch,
     setArrangementEventBus,
 } from '#/modules/Arrangement/useCases';
-import { audioEngine } from '#/modules/AudioEngine/useCases';
+import { readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { leaveSession } from '#/modules/Collaboration/useCases';
 import {
     clearHandlerRegistry,
@@ -282,7 +281,6 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         fermenterStore.set({});
         setFermenterDependencies({
             clampDeviceParameterValue,
-            persistDeviceParam,
             persistDevicePatch,
             updateDeviceParam: audio.updateDeviceParam,
             updateDevicePatch: audio.updateDevicePatch,
@@ -1426,6 +1424,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
     it.each(['device', 'track'] as const)(
         'restores a patch before its recorded %s removal and replays the complete group',
         async (removed) => {
+            const audioEngine = readAudioEngine();
             vi.spyOn(audioEngine, 'setTrackMute').mockImplementation(() => undefined);
             vi.spyOn(audioEngine, 'setTrackGain').mockImplementation(() => undefined);
             vi.spyOn(audioEngine, 'setTrackPan').mockImplementation(() => undefined);
@@ -1499,7 +1498,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         expect(notices).toEqual([]);
     });
 
-    it('refuses a rebased patch missing its intent while preserving unrelated peer fields', async () => {
+    it('merges a pending patch over disjoint peer fields while preserving the peer fields', async () => {
         const next = patchNamed('Staged audition', 1800);
         const prepared = prepareFermenterPatchWrite({ deviceId: DEVICE_ID, patch: next, label: 'Peer rebase' });
         if (!prepared) {
@@ -1540,15 +1539,12 @@ describe('Fermenter whole-patch auditioning through Command', () => {
                 skipUndo: true,
                 skipMacroRecording: true,
             });
-            expect(result.status).toBe('conflicted');
-            if (result.status === 'conflicted') {
-                expect(result.reason).toContain('Device patch did not reach its owned written intent');
-            }
+            expect(result.status).toBe('committed');
         });
         prepared.release();
         await intervention.promise;
         expect(executions).toBe(1);
-        expect(committedPatch()).toEqual(initialPatch);
+        expect(committedPatch()).toEqual(next);
         expect(projectedTrack().devices[0]).toEqual(rawDevice());
         expect(rawDevice().name).toBe('Peer alias');
         expect(rawDevice().parameterValues.unlisted).toBe(11);

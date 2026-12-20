@@ -8,6 +8,7 @@ import { type LlmActionRejection, type SidechainRouteDeviceAdmission } from '../
 import { type ToolCallResult } from '../toolCallParser';
 
 import {
+    describeLevelArgumentRefusal,
     findProviderOutputTarget,
     findSend,
     findSidechainRoutes,
@@ -84,11 +85,9 @@ const routingStrategyDefinitions = [
             const source = findTrack(context, args.trackId);
             const bus = findProviderOutputTarget(context, args.busId);
             const existing = findSend(context, args.trackId, args.busId);
-            const level = readResolvedLevelArgument(
-                args,
-                { linear: 'level', absolute: 'levelDb', relative: 'deltaDb' },
-                { current: existing?.level, law: SEND_LEVEL_LAW, linearBounds: { min: 0, max: 1 } }
-            );
+            const keys = { linear: 'level', absolute: 'levelDb', relative: 'deltaDb' };
+            const control = { current: existing?.level, law: SEND_LEVEL_LAW, linearBounds: { min: 0, max: 1 } };
+            const level = readResolvedLevelArgument(args, keys, control);
             if (
                 level === null ||
                 !hasExactKeys(args, ['trackId', 'busId', level.statedKey]) ||
@@ -100,7 +99,8 @@ const routingStrategyDefinitions = [
                 return rejection(
                     index,
                     call.name,
-                    'Expected an available source track, distinct bus track, and finite level from 0 through 1'
+                    describeLevelArgumentRefusal(args, keys, control) ??
+                        'Expected an available source track, distinct bus track, and finite level from 0 through 1'
                 );
             }
             return {
@@ -123,11 +123,9 @@ const routingStrategyDefinitions = [
             // A send being created has no level of its own to move from, so a
             // change is measured from the full copy of the signal it taps, which
             // is what the handler resolves it against.
-            const level = readResolvedLevelArgument(
-                args,
-                { linear: 'level', absolute: 'levelDb', relative: 'deltaDb' },
-                { current: SEND_LEVEL_LAW.unity, law: SEND_LEVEL_LAW, linearBounds: { min: 0, max: 1 } }
-            );
+            const keys = { linear: 'level', absolute: 'levelDb', relative: 'deltaDb' };
+            const control = { current: SEND_LEVEL_LAW.unity, law: SEND_LEVEL_LAW, linearBounds: { min: 0, max: 1 } };
+            const level = readResolvedLevelArgument(args, keys, control);
             if (
                 level === null ||
                 !hasExactKeys(args, ['trackId', 'busId', level.statedKey]) ||
@@ -139,7 +137,8 @@ const routingStrategyDefinitions = [
                 return rejection(
                     index,
                     call.name,
-                    'Expected an available source, a distinct bus without an existing send, and a finite level from 0 through 1'
+                    describeLevelArgumentRefusal(args, keys, control) ??
+                        'Expected an available source, a distinct bus without an existing send, and a finite level from 0 through 1'
                 );
             }
             if (
