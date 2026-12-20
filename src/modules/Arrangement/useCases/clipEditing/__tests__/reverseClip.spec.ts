@@ -1375,6 +1375,58 @@ describe('reverseClip', () => {
             expect(second.reversedData[479999]).toBe(first.originalData[479999]);
         });
 
+        it('mirrors the stretched source span of each pass, not the timeline span', () => {
+            mocks.transportTempo = 120;
+            const clip: CanonicalClip = {
+                ...baseClip,
+                startBeat: 0,
+                endBeat: 4,
+                audioOffsetSeconds: 0,
+                loopEnabled: true,
+                loopLength: 1,
+                loopOriginBeat: 0,
+                stretchMode: 'timestretch',
+                stretchRatio: 0.5,
+            };
+
+            const { didWrite, publishedClip } = reverseWithBuffer(clip, 480000, 48000);
+
+            expect(didWrite).toBe(true);
+            expect(publishedClip?.audioOffsetSeconds).toBe(9.75);
+            const segments = projectAudioLoopPassSegments({
+                clip: publishedClip!,
+                loopLengthBeats: 1,
+                iterationStartBeat: 0,
+                iterationEndBeat: 4,
+                stretchRatio: 0.5,
+                tempoAtClipStart: 120,
+                secondsAtBeat: (beat) => beat * 0.5,
+            });
+            expect(segments.map((segment) => segment.sourceStartSeconds)).toEqual([9.75, 9.75, 9.75, 9.75]);
+        });
+
+        it('refuses a repeated loop whose passes consume different source spans', () => {
+            mocks.transportTempo = 120;
+            mocks.tempoMapChanges = [
+                { beat: 0, tempo: 120, curve: 'instant' },
+                { beat: 2, tempo: 60, curve: 'instant' },
+            ];
+            const clip: CanonicalClip = {
+                ...baseClip,
+                startBeat: 0,
+                endBeat: 4,
+                audioOffsetSeconds: 0,
+                loopEnabled: true,
+                loopLength: 1,
+                loopOriginBeat: 0,
+            };
+
+            const { didWrite } = reverseWithBuffer(clip, 480000, 48000);
+
+            expect(didWrite).toBe(false);
+            expect(mocks.cacheAudioBuffer).not.toHaveBeenCalled();
+        });
+
         it('refuses a currently linear partial period whose mirrored repeat would exceed the buffer', () => {
             const clip: CanonicalClip = {
                 ...baseClip,

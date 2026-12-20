@@ -898,6 +898,13 @@ describe('handleReverseClip', () => {
             expect(handleReverseClip.validationRefusalReason?.(action, context)).toBeNull();
         });
 
+        it('admits a repeated linear loop so each pass can be mirrored about its body', () => {
+            seed({ loopEnabled: true, endBeat: 4, loopLength: 2, audioOffsetSeconds: 0.5 });
+
+            expect(handleReverseClip.validate?.(action, context)).toBe(true);
+            expect(handleReverseClip.validationRefusalReason?.(action, context)).toBeNull();
+        });
+
         it.each(['', '   '])('refuses a blank supplied reversed buffer id %j', (id) => {
             seed({});
             const supplied = { ...action, payload: { clipId: 'c1', reversedBufferId: id } };
