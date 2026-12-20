@@ -328,7 +328,7 @@
             "count": 11
         },
         "sourdaw-craft/no-external-data-assertion": {
-            "count": 5
+            "count": 4
         },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
@@ -832,7 +832,7 @@
     },
     "scripts/publishLane.ts": {
         "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 25
+            "count": 23
         },
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 5

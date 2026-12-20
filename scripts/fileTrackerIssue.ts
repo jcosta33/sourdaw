@@ -54,7 +54,7 @@ export function defaultNativeStatusForTemplate(templatePath: string): 'Todo' | '
     if (BACKLOG_TEMPLATE_STEMS.has(stem)) {
         return 'Backlog';
     }
-    fail(`no native status default for issue template: ${stem}`);
+    return fail(`no native status default for issue template: ${stem}`);
 }
 
 const USAGE = 'pnpm issue:file <template> --title <title> --fields <json> [--create] [--milestone <value>]';
