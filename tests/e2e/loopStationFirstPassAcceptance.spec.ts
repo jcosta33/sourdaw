@@ -685,16 +685,15 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
         const { executeAppAction }: typeof import('../../src/modules/Command/useCases') =
             await import('/src/modules/Command/useCases/index.ts');
         const installTransportStartup = async (): Promise<void> => {
-            const [{ getSchedulerTimingDiagnostics }, { schedulerSession }, { getAudioContext }] = await Promise.all([
+            const [{ getSchedulerStartupDiagnostics }, { getAudioContext }] = await Promise.all([
                 import('/src/modules/Transport/useCases/index.ts'),
-                import('/src/modules/Transport/useCases/playheadScheduler/schedulerSession.ts'),
                 import('/src/modules/AudioEngine/useCases/index.ts'),
             ]);
             (window as WitnessWindow).__readTransportStartup = () => {
                 const context = getAudioContext();
                 const sink = 'sinkId' in context ? context.sinkId : undefined;
                 const witness = (window as WitnessWindow).__firstPassWitness;
-                const timing = getSchedulerTimingDiagnostics();
+                const { workerPresent, generation, timing } = getSchedulerStartupDiagnostics();
                 let sinkCategory = 'unavailable';
                 if (typeof sink === 'string') {
                     sinkCategory = sink === '' ? 'default' : 'explicit device';
@@ -712,8 +711,8 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
                         mirror: witness?.threeBeatStartupProgress?.() ?? null,
                     },
                     scheduler: {
-                        workerPresent: schedulerSession.worker !== null,
-                        generation: schedulerSession.generation,
+                        workerPresent,
+                        generation,
                         timing: {
                             messagesReceived: timing.messagesReceived,
                             lastSequence: timing.lastSequence,
