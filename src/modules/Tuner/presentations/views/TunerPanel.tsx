@@ -1,3 +1,4 @@
+import { presentPitch } from './presentPitch';
 import { type KeyboardEvent, type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { Activity, FileUp, Waves } from 'lucide-react';
@@ -30,8 +31,6 @@ const MODES: ReadonlyArray<{ id: DisplayMode; label: string }> = [
 const GUITAR_STRINGS = ['E2', 'A2', 'D3', 'G3', 'B3', 'E4'] as const;
 
 const ANNOUNCE_DEBOUNCE_MS = 750;
-// Match the detector’s f32 comparison at its acceptance threshold.
-const DETECTOR_CONFIDENCE_FLOOR = Math.fround(0.3);
 
 /**
  * The reference this device's DSP is actually tuning to.
@@ -73,8 +72,13 @@ function useDebouncedAnnouncement(message: string): string {
     return announced;
 }
 
-function ReliableAnnouncement({ message }: { message: string }): ReactElement {
-    return <>{useDebouncedAnnouncement(message)}</>;
+function ReliableAnnouncement({ summary, detail }: { summary: string; detail: string }): ReactElement {
+    const settledSummary = useDebouncedAnnouncement(summary);
+    const settledDetail = useDebouncedAnnouncement(detail);
+    if (!settledSummary) {
+        return <></>;
+    }
+    return <>{settledDetail === detail ? detail : settledSummary}</>;
 }
 
 function SectionCard({
@@ -137,41 +141,17 @@ export const TunerPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
     const fileInputRef = useRef<HTMLInputElement>(null);
     const a4Reference = previewA4Reference ?? storedA4Reference;
 
-    const { noteName, octave, cents, confidence, active, mode, frequency, polyStrings } = state;
-    // The worklet emits confidence in [0,1] by contract, but nothing between the SAB
-    // read and here enforces it. Clamp the displayed percentage and needle alpha.
-    const displayConfidence = Number.isFinite(confidence) ? Math.max(0, Math.min(1, confidence)) : 0;
-    const confidenceText = Number.isFinite(confidence) ? `${Math.round(displayConfidence * 100)}%` : '—';
-    const unavailableMessage = active ? 'Pitch uncertain' : 'Waiting for pitch';
-    const reliable =
-        active &&
-        Number.isFinite(confidence) &&
-        confidence > DETECTOR_CONFIDENCE_FLOOR &&
-        Number.isFinite(cents) &&
-        Number.isFinite(frequency) &&
-        frequency > 0;
-    const centsText = reliable ? `${cents >= 0 ? '+' : ''}${cents.toFixed(1)}` : '—';
-    const absoluteCents = Math.abs(cents);
-    let toneColor: string;
-    if (!reliable) {
-        toneColor = 'text-text-secondary';
-    } else if (absoluteCents <= 2) {
-        toneColor = 'text-[var(--color-accent-mint)]';
-    } else if (absoluteCents <= 10) {
-        toneColor = 'text-[var(--color-state-warning)]';
-    } else {
-        toneColor = 'text-[var(--color-state-danger)]';
-    }
-    let centerGlow: string;
-    if (!reliable) {
-        centerGlow = 'rgba(255,255,255,0.06)';
-    } else if (absoluteCents <= 2) {
-        centerGlow = 'rgba(52,220,160,0.18)';
-    } else if (absoluteCents <= 10) {
-        centerGlow = 'rgba(255,210,30,0.16)';
-    } else {
-        centerGlow = 'rgba(255,100,100,0.14)';
-    }
+    const { noteName, octave, cents, mode, polyStrings } = state;
+    const pitch = presentPitch(state);
+    const {
+        alpha: displayConfidence,
+        confidenceText,
+        reliable,
+        centsText,
+        frequencyText,
+        toneColor,
+        centerGlow,
+    } = pitch;
 
     let displayComponent = <PolyDisplay strings={polyStrings} />;
     if (mode === 'needle') {
@@ -180,20 +160,15 @@ export const TunerPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
         displayComponent = <StrobeDisplay cents={cents} active={reliable} />;
     }
 
-    let liveMessage = '';
-    if (reliable) {
-        if (absoluteCents <= 2) {
-            liveMessage = `${noteName}${octave}, center`;
-        } else {
-            liveMessage = `${noteName}${octave}, ${cents > 0 ? 'sharp' : 'flat'} ${absoluteCents.toFixed(0)} cents`;
-        }
-    }
-
     return (
         <div className="@container h-full min-h-0">
             <section aria-label="Scoring tuner panel" className="scoring-faceplate flex h-full min-h-0 flex-col">
                 <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-                    {reliable ? <ReliableAnnouncement key={liveMessage} message={liveMessage} /> : unavailableMessage}
+                    {pitch.reliable ? (
+                        <ReliableAnnouncement key={pitch.summary} summary={pitch.summary} detail={pitch.detail} />
+                    ) : (
+                        pitch.unavailableMessage
+                    )}
                 </div>
                 <header className="mx-auto grid w-full max-w-5xl shrink-0 grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 px-2 pt-1.5 pb-2 @[570px]:grid-cols-[auto_auto_minmax(0,1fr)] @[570px]:gap-x-5">
                     <div role="group" aria-label="Display mode" className="flex items-center gap-1">
@@ -246,7 +221,7 @@ export const TunerPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                         <div>
                             <dt className="sr-only">Pitch status</dt>
                             <dd className={`font-semibold ${toneColor}`}>
-                                {reliable ? (
+                                {pitch.reliable ? (
                                     <span className="text-lg @[570px]:text-2xl">
                                         <span>
                                             {noteName}
@@ -255,15 +230,13 @@ export const TunerPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                                         <span className="font-mono @[570px]:text-xl">{centsText}¢</span>
                                     </span>
                                 ) : (
-                                    unavailableMessage
+                                    pitch.unavailableMessage
                                 )}
                             </dd>
                         </div>
                         <div>
                             <dt>Pitch</dt>
-                            <dd className="font-mono text-xs whitespace-nowrap text-text-primary">
-                                {reliable ? `${frequency.toFixed(1)} Hz` : '—'}
-                            </dd>
+                            <dd className="font-mono text-xs whitespace-nowrap text-text-primary">{frequencyText}</dd>
                         </div>
                         <div>
                             <dt>Confidence</dt>
