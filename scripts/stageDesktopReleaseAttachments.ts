@@ -403,20 +403,22 @@ async function claims(
         correspondingProof = await readJson(corresponding.root, CORRESPONDING_PROOF, PROOF_JSON_BYTES);
     }
 
-    const needsProof = selected.some(({ kind }) => kind === 'source' || kind === 'legal' || kind === 'evidence');
+    const selectedMac = selected.some(
+        ({ kind, path }) =>
+            kind === 'package' &&
+            (path === macZipName(identity.version) || path === `Sourdaw-${identity.version}-arm64.dmg`)
+    );
+    const needsProof =
+        selectedMac || selected.some(({ kind }) => kind === 'source' || kind === 'legal' || kind === 'evidence');
     let proof: Json | undefined;
     let desktop: Awaited<ReturnType<typeof contentsProof>> | undefined;
     if (needsProof) {
         const root = inputRoot(selection, 'proofRoot', directory);
         proof = await readJson(root, RELEASE_PROOF);
         assertIdentity(proof, 2, identity.revision, RELEASE_PROOF);
-        const needsContents = selected.some(
-            ({ kind, path }) =>
-                kind === 'legal' ||
-                (kind === 'evidence' && path === CONTENTS_MANIFEST) ||
-                (kind === 'package' &&
-                    (path === macZipName(identity.version) || path === `Sourdaw-${identity.version}-arm64.dmg`))
-        );
+        const needsContents =
+            selectedMac ||
+            selected.some(({ kind, path }) => kind === 'legal' || (kind === 'evidence' && path === CONTENTS_MANIFEST));
         if (needsContents) {
             desktop = await contentsProof(root, proof, identity);
         }
@@ -525,6 +527,9 @@ async function main(args: string[]) {
             'Kinds and roots: package (packageRoot), source/evidence (proofRoot), legal (legalRoot and proofRoot), legal-bundle (legalRoot), corresponding-source (correspondingSourceRoot).'
         );
         console.log('Roots resolve from selection.json. Attachment paths are relative; legal paths start with legal/.');
+        console.log(
+            'Mac DMG or ZIP selections also require proofRoot containing the matching release proof and pair contents manifest.'
+        );
         console.log(
             'For legal-bundle, packageRoot must contain strict candidate files; keep the bundle in a separate legalRoot.'
         );
