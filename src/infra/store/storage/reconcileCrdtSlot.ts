@@ -1,3 +1,6 @@
+import { rowToReinsert } from './documentRowCopy';
+import { isCompleteCapturedSubtree } from './isCompleteCapturedCrdtSubtree';
+
 type MutableContainer = { [key: string]: unknown };
 
 type UnknownRecord = Record<string, unknown>;
@@ -315,8 +318,18 @@ function readChild(container: MutableContainer | unknown[], field: string | numb
     throw new Error('CRDT slot reconciliation addressed a container with the wrong key kind');
 }
 
+function canSkipUnchangedChild(base: unknown, desired: unknown, presence: unknown): boolean {
+    if (presence === uncapturedDocumentPresence) {
+        return isSameValue(base, desired);
+    }
+    return isCompleteCapturedSubtree(base, desired, presence);
+}
+
 function reconcileChild(input: ReconcileChildInput): void {
     const { container, field, fieldName, base, desired, identityByField, presence } = input;
+    if (canSkipUnchangedChild(base, desired, presence)) {
+        return;
+    }
     const current = readChild(container, field);
 
     // A desired value identical to this write's base is not this writer's
@@ -355,18 +368,16 @@ function reconcileChild(input: ReconcileChildInput): void {
         // like one whose changed sibling would have carried it down. Without a
         // snapshot every nested absence stays undecided and the early return
         // keeps the whole subtree untouched.
-        if (presence !== uncapturedDocumentPresence) {
-            reconcileEqualNode({
-                container,
-                field,
-                fieldName,
-                current,
-                base,
-                desired,
-                presence,
-                identityByField,
-            });
-        }
+        reconcileEqualNode({
+            container,
+            field,
+            fieldName,
+            current,
+            base,
+            desired,
+            presence,
+            identityByField,
+        });
         return;
     }
 
@@ -759,6 +770,10 @@ function placeRows(input: PlaceRowsInput): void {
     // their element, and with it any concurrent edit a peer is making to them.
     // A row the writer never had in hand is not its to relocate, so it stays
     // exactly where it is.
+    // Re-inserting a moved row places the reconciled row the document holds
+    // (the merge this reconcile produced), never the other side's raw row;
+    // only a row the document does not have yet comes from `desired`.
+    const reconciledRowByIdentity = new Map<string, unknown>();
     const keptInReverse: (string | null)[] = [];
     for (let index = current.length - 1; index >= 0; index -= 1) {
         const identity = identityAt(current, identify, index);
@@ -766,6 +781,7 @@ function placeRows(input: PlaceRowsInput): void {
             keptInReverse.push(identity);
             continue;
         }
+        reconciledRowByIdentity.set(identity, current[index]);
         current.splice(index, 1);
     }
 
@@ -802,8 +818,12 @@ function placeRows(input: PlaceRowsInput): void {
             continue;
         }
         const insertAt = Math.min(previousIndex + 1, order.length);
-        current.splice(insertAt, 0, desired[desiredIndex]);
-        writeAssignedFractionalLeaves(current[insertAt], desired[desiredIndex]);
+        // A live Automerge list refuses to re-insert a document object: place
+        // a plain copy carrying the reconciled row's content. The copy keeps
+        // the source numbers exactly; re-emit its fractional leaves below.
+        const inserted = rowToReinsert(identity, desired[desiredIndex], reconciledRowByIdentity);
+        current.splice(insertAt, 0, inserted);
+        writeAssignedFractionalLeaves(current[insertAt], inserted);
         order.splice(insertAt, 0, identity);
         positionsStale = true;
         previousIndex = insertAt;

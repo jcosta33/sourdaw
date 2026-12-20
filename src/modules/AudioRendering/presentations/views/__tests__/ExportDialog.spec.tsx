@@ -16,10 +16,11 @@ import { measureIntegratedLoudness } from '#/utils/audioMetering/measureIntegrat
 import { measureTruePeak } from '#/utils/audioMetering/measureTruePeak';
 
 import { type ExportByteWriter } from '../../../models/ExportAudioSource';
+import { loadExportSettings } from '../../../useCases/loadExportSettings';
 import * as normalizationUseCase from '../../../useCases/normalizeExportBuffer';
 import { renderToClip } from '../../../useCases/renderToClip';
+import { saveExportSettings } from '../../../useCases/saveExportSettings';
 import { ExportDialog } from '../ExportDialog';
-import { loadExportSettings, saveExportSettings } from '../exportSettings';
 
 type TrackStoreSubscribe = (typeof import('#/modules/Arrangement/stores'))['trackStore']['subscribe'];
 
@@ -296,6 +297,7 @@ vi.mock('#/modules/MIDI/stores', async (importOriginal) => {
     const {
         frozenMidiTakeOccurrenceOriginBeat,
         frozenMidiTakeRepeats,
+        frozenMidiTakeSourceBeat,
         isFrozenMidiTakeSource,
         isValidMidiNoteExpression,
         projectFrozenMidiTakeWindow,
@@ -306,6 +308,7 @@ vi.mock('#/modules/MIDI/stores', async (importOriginal) => {
     return {
         frozenMidiTakeOccurrenceOriginBeat,
         frozenMidiTakeRepeats,
+        frozenMidiTakeSourceBeat,
         projectFrozenMidiTakeWindow,
         resolveFrozenMidiControllerPasses,
         selectMidiNotesForRecordingPass,
@@ -355,10 +358,13 @@ vi.mock('#/modules/Automation/stores', () => ({
 
 // Export assertions spy through the `mocks.*` bindings below; every other
 // AudioEngine key in this factory is an unread graph-coverage stub (`vi.fn()`
-// and `audioEngine: {}`).
+// and `AudioEngineToken: {}`).
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        isNativeProgrammeOutputOwned: () => false,
+        requestNativeLiveClipMove: vi.fn(),
+        clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         acceptsSidechainInput: actual.acceptsSidechainInput,
         getSidechainTargetCapability: actual.getSidechainTargetCapability,
@@ -429,7 +435,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         analyzePitchForClip: vi.fn(),
         applyNoteExpression: vi.fn(),
         applyRuntimeGraphDelta: vi.fn(),
-        audioEngine: {},
+        AudioEngineToken: {},
+        readAudioEngine: vi.fn(),
         cacheAudioBuffer: vi.fn(),
         clearReportedLatency: vi.fn(),
         createRuntimeGraphTopologyFingerprint: vi.fn(),
@@ -474,6 +481,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         updateMidiFxParam: vi.fn(),
         wireSidechainRoute: vi.fn(),
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
+        releaseNativeLiveHolds: () => Promise.resolve(),
+        discardNativeLiveHoldReleases: () => Promise.resolve(),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
     };
@@ -626,11 +636,7 @@ vi.mock('#/modules/Project/useCases', () => ({
     isNativeProjectRuntimeAvailable: vi.fn(() => true),
 }));
 
-// Partial mock: only the load/save pair is stubbed. The module also exports the
-// export-format constants the dialog renders, and replacing it wholesale meant
-// every new constant silently arrived as undefined.
-vi.mock('../exportSettings', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('../exportSettings')>()),
+vi.mock('../../../useCases/loadExportSettings', () => ({
     loadExportSettings: vi.fn(() => ({
         formats: ['wav'],
         sampleRate: 44100,
@@ -639,6 +645,9 @@ vi.mock('../exportSettings', async (importOriginal) => ({
         dither: 'random',
         normalization: 'off',
     })),
+}));
+
+vi.mock('../../../useCases/saveExportSettings', () => ({
     saveExportSettings: vi.fn(),
 }));
 
@@ -2851,8 +2860,8 @@ describe('ExportDialog', () => {
         expect(bar.closest('.h-10')).not.toBeNull();
     });
 
-    it('stops before rendering and surfaces an error when native destination selection fails', async () => {
-        mocks.selectNativeAudioExportFile.mockRejectedValue(new Error('Permission denied'));
+    it('surfaces a native destination error without rendering and allows retry', async () => {
+        mocks.selectNativeAudioExportFile.mockRejectedValueOnce(new Error('Permission denied'));
 
         render(<ExportDialog open={true} onClose={vi.fn()} />);
         fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
@@ -2864,7 +2873,64 @@ describe('ExportDialog', () => {
         expect(mocks.notifyUser).toHaveBeenCalledWith('Permission denied', 'error');
         expect(mocks.notifyUser).not.toHaveBeenCalledWith(expect.anything(), 'success');
         expect(screen.queryByText(/Export complete/)).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByTestId('export-start'));
+        expect(mocks.selectNativeAudioExportFile).toHaveBeenCalledTimes(2);
+        await waitFor(() => expect(mocks.commit).toHaveBeenCalledTimes(1));
     });
+
+    it.each([
+        { destinationType: 'file', formats: ['wav'] as const, path: '/tmp/sourdaw-export.wav' },
+        { destinationType: 'directory', formats: ['wav', 'mp3'] as const, path: '/tmp/sourdaw-mixdown' },
+    ])(
+        'keeps the original export cancellable after a repeated start during native $destinationType selection',
+        async ({ destinationType, formats, path }) => {
+            vi.mocked(loadExportSettings).mockReturnValueOnce({
+                formats: [...formats],
+                sampleRate: 44100,
+                bitDepth: 24,
+                mp3BitRate: 128,
+                dither: 'random',
+                normalization: 'off',
+            });
+            const destination = createDeferred<string | null>();
+            const picker =
+                destinationType === 'file' ? mocks.selectNativeAudioExportFile : mocks.selectNativeAudioExportDirectory;
+            picker.mockReturnValue(destination.promise);
+            const encoding = createDeferred<Uint8Array>();
+            mocks.encodeWav.mockReturnValue(encoding.promise);
+
+            const view = render(<ExportDialog open={true} onClose={vi.fn()} />);
+            try {
+                const start = screen.getByTestId('export-start');
+                act(() => {
+                    fireEvent.click(start);
+                    fireEvent.click(start);
+                });
+                expect(picker).toHaveBeenCalledTimes(1);
+                expect(mocks.renderOffline).not.toHaveBeenCalled();
+
+                await act(async () => destination.resolve(path));
+                await waitFor(() => expect(mocks.encodeWav).toHaveBeenCalledTimes(1));
+                expect(mocks.renderOffline).toHaveBeenCalledTimes(1);
+
+                fireEvent.click(screen.getByRole('button', { name: /cancel export/i }));
+                await act(async () => encoding.resolve(new Uint8Array([1, 2, 3])));
+                expect(await screen.findByText('Export cancelled.')).toBeInTheDocument();
+
+                expect(mocks.commit).not.toHaveBeenCalled();
+                expect(mocks.writeNativeAudioMixdownFile).not.toHaveBeenCalled();
+                expect(mocks.encodeMp3).not.toHaveBeenCalled();
+                expect(mocks.notifyUser).not.toHaveBeenCalledWith(expect.anything(), 'success');
+            } finally {
+                view.unmount();
+                await act(async () => {
+                    destination.resolve(null);
+                    encoding.resolve(new Uint8Array());
+                });
+            }
+        }
+    );
 
     it('retires a pending native destination when Cancel closes the dialog', async () => {
         const destination = createDeferred<string | null>();
@@ -2909,6 +2975,8 @@ describe('ExportDialog', () => {
         expect(audioBufferToMp3).not.toHaveBeenCalled();
         expect(mocks.writeNativeAudioMixdownFile).not.toHaveBeenCalled();
         expect(mocks.notifyUser).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByTestId('export-start'));
+        expect(mocks.selectNativeAudioExportFile).toHaveBeenCalledTimes(2);
         await act(async () => currentDestination.resolve('/tmp/current-podcast.mp3'));
         await waitFor(() => expect(mocks.writeNativeAudioMixdownFile).toHaveBeenCalledTimes(1));
         expect(mocks.writeNativeAudioMixdownFile).toHaveBeenCalledWith(
@@ -3479,14 +3547,14 @@ describe('ExportDialog', () => {
         expect(screen.getByRole('button', { name: /export mixdown/i })).toBeEnabled();
     });
 
-    it('stops before rendering when native destination selection is cancelled', async () => {
+    it('can retry after dismissing native destination selection without rendering', async () => {
         let resolveSelection: (path: string | null) => void = () => {
             throw new Error('Destination selection was not started');
         };
         const selection = new Promise<string | null>((resolve) => {
             resolveSelection = resolve;
         });
-        mocks.selectNativeAudioExportFile.mockReturnValue(selection);
+        mocks.selectNativeAudioExportFile.mockReturnValueOnce(selection);
 
         render(<ExportDialog open={true} onClose={vi.fn()} />);
         fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
@@ -3502,6 +3570,9 @@ describe('ExportDialog', () => {
         expect(mocks.notifyUser).not.toHaveBeenCalled();
         expect(screen.queryByText('Export failed.')).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: /export mixdown/i })).toBeEnabled();
+        fireEvent.click(screen.getByTestId('export-start'));
+        expect(mocks.selectNativeAudioExportFile).toHaveBeenCalledTimes(2);
+        await waitFor(() => expect(mocks.commit).toHaveBeenCalledTimes(1));
     });
 
     describe('independent delivery target controls', () => {
@@ -3711,6 +3782,142 @@ describe('ExportDialog', () => {
             fireEvent.click(screen.getByRole('button', { name: /export stems/i }));
             expect(await screen.findByText('Export incomplete: disk full')).toBeInTheDocument();
             expect(mocks.commit).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('Fidelity loudness field labels and copy', () => {
+        function describedElements(input: HTMLElement): HTMLElement[] {
+            const ids = (input.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
+            return ids
+                .map((id) => document.getElementById(id))
+                .filter((element): element is HTMLElement => element !== null);
+        }
+
+        function describedText(input: HTMLElement): string {
+            return describedElements(input)
+                .map((element) => element.textContent ?? '')
+                .join(' ')
+                .replaceAll(/\s+/g, ' ')
+                .trim();
+        }
+
+        function describedUnit(input: HTMLElement, unit: string): HTMLElement {
+            const units = describedElements(input).filter((element) => element.textContent?.trim() === unit);
+            expect(units).toHaveLength(1);
+            const described = units[0];
+            expect(described).toBeDefined();
+            if (described === undefined) {
+                throw new Error(`Expected one ${unit} description for the field`);
+            }
+            return described;
+        }
+
+        function visibleLabel(input: HTMLElement): HTMLLabelElement {
+            expect(input.id).not.toBe('');
+            const label = document.querySelector<HTMLLabelElement>(`label[for="${input.id}"]`);
+            expect(label).not.toBeNull();
+            expect(label).toBeVisible();
+            return label!;
+        }
+
+        it('labels the true peak ceiling and explains that As mixed applies no loudness gain', () => {
+            render(<ExportDialog open onClose={vi.fn()} />);
+
+            const ceiling = screen.getByRole('spinbutton', { name: 'True peak ceiling' });
+            expect(ceiling).toHaveAccessibleName('True peak ceiling');
+            expect(ceiling).toHaveAttribute('type', 'number');
+            expect(ceiling).toHaveAttribute('min', '-20');
+            expect(ceiling).toHaveAttribute('max', '0');
+            expect(ceiling).toHaveAttribute('step', '0.1');
+            expect(ceiling).toHaveValue(-1);
+
+            const label = visibleLabel(ceiling);
+            expect(label).toHaveTextContent('True peak ceiling');
+            const unit = describedUnit(ceiling, 'dBTP');
+            expect(unit).toBeVisible();
+            expect(unit.parentElement).toBe(ceiling.parentElement);
+
+            expect(describedText(ceiling)).toContain('dBTP');
+            expect(describedText(ceiling)).toContain(
+                'The true peak ceiling applies only when loudness normalization is selected.'
+            );
+            expect(ceiling).toHaveAccessibleDescription(/dBTP/);
+            expect(ceiling).toHaveAccessibleDescription(/applies only when loudness normalization is selected/);
+
+            expect(screen.getByText(/^No loudness gain is applied in As mixed\./)).toHaveTextContent(
+                'No loudness gain is applied in As mixed. The true peak ceiling applies only when loudness normalization is selected.'
+            );
+            expect(screen.queryByText(/Measures programme loudness/)).not.toBeInTheDocument();
+            expect(screen.queryByRole('spinbutton', { name: 'Target loudness' })).not.toBeInTheDocument();
+        });
+
+        it('labels Target loudness when -14 LUFS is selected and keeps the copy in step with edits', () => {
+            render(<ExportDialog open onClose={vi.fn()} />);
+            fireEvent.click(screen.getByRole('button', { name: '-14 LUFS' }));
+
+            const target = screen.getByRole('spinbutton', { name: 'Target loudness' });
+            const ceiling = screen.getByRole('spinbutton', { name: 'True peak ceiling' });
+            expect(target).toHaveAccessibleName('Target loudness');
+            expect(target).toHaveAttribute('type', 'number');
+            expect(target).toHaveAttribute('min', '-70');
+            expect(target).toHaveAttribute('max', '-1');
+            expect(target).toHaveAttribute('step', '0.1');
+            expect(target).toHaveValue(-14);
+            expect(ceiling).toHaveAccessibleName('True peak ceiling');
+
+            const targetLabel = visibleLabel(target);
+            expect(targetLabel).toHaveTextContent('Target loudness');
+            const targetUnit = describedUnit(target, 'LUFS');
+            expect(targetUnit).toBeVisible();
+            expect(targetUnit.parentElement).toBe(target.parentElement);
+            const ceilingUnit = describedUnit(ceiling, 'dBTP');
+            expect(ceilingUnit).toBeVisible();
+
+            expect(describedText(target)).toContain('LUFS');
+            expect(describedText(target)).toContain('Measures programme loudness and inter-sample peaks');
+            expect(target).toHaveAccessibleDescription(/LUFS/);
+            expect(target).toHaveAccessibleDescription(/reach -14 LUFS without exceeding -1 dBTP/);
+            expect(ceiling).toHaveAccessibleDescription(/dBTP/);
+            expect(ceiling).toHaveAccessibleDescription(/reach -14 LUFS without exceeding -1 dBTP/);
+
+            const copy = screen.getByText(/^Measures programme loudness and inter-sample peaks/);
+            expect(copy).toHaveTextContent(
+                'Measures programme loudness and inter-sample peaks, then applies one gain to reach -14 LUFS without exceeding -1 dBTP.'
+            );
+
+            fireEvent.change(target, { target: { value: '-20' } });
+            expect(target).toHaveValue(-20);
+            expect(copy).toHaveTextContent(
+                'Measures programme loudness and inter-sample peaks, then applies one gain to reach -20 LUFS without exceeding -1 dBTP.'
+            );
+            expect(target).toHaveAccessibleDescription(/reach -20 LUFS without exceeding -1 dBTP/);
+
+            fireEvent.change(ceiling, { target: { value: '-3' } });
+            expect(ceiling).toHaveValue(-3);
+            expect(copy).toHaveTextContent(
+                'Measures programme loudness and inter-sample peaks, then applies one gain to reach -20 LUFS without exceeding -3 dBTP.'
+            );
+            expect(ceiling).toHaveAccessibleDescription(/reach -20 LUFS without exceeding -3 dBTP/);
+        });
+
+        it('removes the target field and restores the As mixed copy when normalization is switched off', () => {
+            render(<ExportDialog open onClose={vi.fn()} />);
+            fireEvent.click(screen.getByRole('button', { name: '-14 LUFS' }));
+            fireEvent.change(screen.getByRole('spinbutton', { name: 'True peak ceiling' }), {
+                target: { value: '-3' },
+            });
+            fireEvent.click(screen.getByRole('button', { name: 'As mixed' }));
+
+            expect(screen.queryByRole('spinbutton', { name: 'Target loudness' })).not.toBeInTheDocument();
+            expect(screen.queryByText('Target loudness')).not.toBeInTheDocument();
+            expect(screen.queryByText(/Measures programme loudness/)).not.toBeInTheDocument();
+            expect(screen.getByText(/^No loudness gain is applied in As mixed\./)).toHaveTextContent(
+                'No loudness gain is applied in As mixed. The true peak ceiling applies only when loudness normalization is selected.'
+            );
+            const ceiling = screen.getByRole('spinbutton', { name: 'True peak ceiling' });
+            expect(ceiling).toHaveValue(-3);
+            expect(ceiling).toHaveAccessibleDescription(/dBTP/);
+            expect(ceiling).toHaveAccessibleDescription(/applies only when loudness normalization is selected/);
         });
     });
 });

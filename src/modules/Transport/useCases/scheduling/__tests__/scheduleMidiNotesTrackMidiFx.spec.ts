@@ -11,6 +11,15 @@ import { tempoMapStore } from '../../../stores/tempoMapStore';
 import { timeSignatureMapStore } from '../../../stores/timeSignatureMapStore';
 import { scheduleMidiNotes } from '../scheduleMidiNotes';
 
+const passTransforms = vi.hoisted(() =>
+    vi.fn<typeof import('#/utils/trackMidiFx/applyTrackMidiFx').applyTrackMidiFx>()
+);
+vi.mock('#/utils/trackMidiFx/applyTrackMidiFx', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/utils/trackMidiFx/applyTrackMidiFx')>();
+    passTransforms.mockImplementation(actual.applyTrackMidiFx);
+    return { ...actual, applyTrackMidiFx: passTransforms };
+});
+
 /** Types withheld only inside tests that exercise the generic admission guard. */
 const injectedWithheldDeviceTypes = vi.hoisted(() => new Set<string>());
 
@@ -23,7 +32,7 @@ vi.mock('#/infra/release/deviceReleaseAdmission', async (importOriginal) => {
     };
 });
 
-const shouldPlayProbability = vi.hoisted(() => vi.fn((_input: { probabilityPercent: number }) => true));
+const shouldPlayProbability = vi.hoisted(() => vi.fn<typeof import('#/modules/MIDI/useCases').shouldPlayMidiEvent>());
 const registerScheduledSourceMock = vi.hoisted(() => vi.fn<(node: AudioScheduledSourceNode) => void>());
 
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
@@ -235,7 +244,7 @@ function fx(type: MidiFx['type'], parameterValues: Record<string, number>, overr
 
 /**
  * The notes each device must produce from CHORD, as [pitch, startBeat, durationBeats, velocity]. The offline route
- * spec (`scheduleTrackClipsTrackMidiFx.spec.ts`) pins the same table, so equal tables are live/offline parity.
+ * spec (`scheduleTrackClips.spec.ts`) pins the same table, so equal tables are live/offline parity.
  */
 const FX_CASES: FxCase[] = [
     {
@@ -295,13 +304,17 @@ describe('scheduleMidiNotes — track MIDI FX', () => {
         shouldPlayProbability.mockImplementation(({ probabilityPercent }) => probabilityPercent > 0);
     });
 
-    async function scheduledNotes(midiFx: MidiFx[], clipOverrides: Record<string, unknown> = {}): Promise<number[][]> {
+    async function scheduledNotes(
+        midiFx: MidiFx[],
+        clipOverrides: Record<string, unknown> = {},
+        toBeat = 4
+    ): Promise<number[][]> {
         (trackStore as { value: unknown }).value = {
             tracks: [midiTrack({ clips: [midiClip(clipOverrides)], midiFx })],
         };
-        (midiStore as { value: unknown }).value = { probabilitySeed: 7, notesByClipId: { 'clip-1': CHORD } };
+        (midiStore as { value: unknown }).value = { probabilitySeed: 0xdecafbad, notesByClipId: { 'clip-1': CHORD } };
 
-        await scheduleMidiNotes(0, 4, 0, new Set<string>(), [], defaultTransportState, 120);
+        await scheduleMidiNotes(0, toBeat, 0, new Set<string>(), [], defaultTransportState, 120);
 
         // 120 bpm: one beat is half a second.
         return vi
@@ -310,8 +323,200 @@ describe('scheduleMidiNotes — track MIDI FX', () => {
             .sort((left, right) => left[1]! - right[1]! || left[0]! - right[0]!);
     }
 
+    it('reuses the unchanged whole-pass transform across scheduler windows', async () => {
+        (trackStore as { value: unknown }).value = {
+            tracks: [midiTrack({ clips: [midiClip()], midiFx: [fx('arp', { rate: 0.5, mode: 0 })] })],
+        };
+        (midiStore as { value: unknown }).value = { probabilitySeed: 0xdecafbad, notesByClipId: { 'clip-1': CHORD } };
+        const scheduled = new Set<string>();
+        for (let fromBeat = 0; fromBeat < 4; fromBeat += 0.25) {
+            await scheduleMidiNotes(fromBeat, fromBeat + 0.25, 0, scheduled, [], defaultTransportState, 120);
+        }
+        const played = vi
+            .mocked(scheduleNote)
+            .mock.calls.map((call) => [call[2], call[3] * 2, call[4] * 2, call[5]])
+            .sort((left, right) => left[1]! - right[1]! || left[0]! - right[0]!);
+
+        expect(played).toEqual([
+            [60, 1, 0.5, 100],
+            [64, 1.5, 0.5, 100],
+        ]);
+        expect(passTransforms).toHaveBeenCalledTimes(1);
+    });
+
+    it('invalidates a pass after note and chain replacements', async () => {
+        const clip = midiClip();
+        const originalFx = [fx('velocity', { scale: 0.5, offset: 0 })];
+        const setTrack = (midiFx: MidiFx[]) => {
+            (trackStore as { value: unknown }).value = { tracks: [midiTrack({ clips: [clip], midiFx })] };
+        };
+        const setNotes = (notes: typeof CHORD) => {
+            (midiStore as { value: unknown }).value = {
+                probabilitySeed: 0xdecafbad,
+                notesByClipId: { 'clip-1': notes },
+            };
+        };
+        const run = (from: number) =>
+            scheduleMidiNotes(from, from + 1, 0, new Set<string>(), [], defaultTransportState, 120);
+        setTrack(originalFx);
+        setNotes([{ ...CHORD[0]!, startBeat: 0.25 }]);
+        await run(0);
+        setNotes([
+            { ...CHORD[0]!, pitch: 62, startBeat: 1.25 },
+            { ...CHORD[0]!, id: 'later', pitch: 65, startBeat: 2.25 },
+            { ...CHORD[0]!, id: 'last', pitch: 67, startBeat: 3.25 },
+        ]);
+        await run(1);
+        setTrack([fx('velocity', { scale: 0.25, offset: 0 })]);
+        await run(2);
+        setTrack([fx('velocity', { scale: 0.25, offset: 0 }, { bypassed: true })]);
+        await run(3);
+
+        expect(vi.mocked(scheduleNote).mock.calls.map((call) => [call[2], call[5]])).toEqual([
+            [60, 50],
+            [62, 50],
+            [65, 25],
+            [67, 100],
+        ]);
+        expect(passTransforms).toHaveBeenCalledTimes(4);
+    });
+
+    it('invalidates a pass when the selected recording pass changes', async () => {
+        const midiFx = [fx('velocity', { scale: 0.5, offset: 0 })];
+        const notes = [
+            { ...CHORD[0]!, startBeat: 0.25, recordingPassIndex: 0 },
+            { ...CHORD[1]!, startBeat: 1.25, recordingPassIndex: 1 },
+        ];
+        (midiStore as { value: unknown }).value = { probabilitySeed: 0xdecafbad, notesByClipId: { 'clip-1': notes } };
+        const setPass = (index: number) => {
+            (trackStore as { value: unknown }).value = {
+                tracks: [midiTrack({ clips: [midiClip({ midiTakeRecordingPassIndex: index })], midiFx })],
+            };
+        };
+        setPass(0);
+        await scheduleMidiNotes(0, 1, 0, new Set<string>(), [], defaultTransportState, 120);
+        setPass(1);
+        await scheduleMidiNotes(1, 2, 0, new Set<string>(), [], defaultTransportState, 120);
+        expect(vi.mocked(scheduleNote).mock.calls.map((call) => [call[2], call[5]])).toEqual([
+            [60, 50],
+            [64, 50],
+        ]);
+        expect(passTransforms).toHaveBeenCalledTimes(2);
+    });
+
+    it('invalidates a frozen pass when fragment geometry changes', async () => {
+        const source = {
+            sourceClipId: 'source-clip',
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+            rows: {
+                notes: { present: true as const, value: CHORD },
+                controlChanges: { present: false as const, value: [] },
+                pitchBends: { present: false as const, value: [] },
+            },
+        };
+        vi.mocked(resolveClipsWithComping).mockImplementation((_trackId, clips) =>
+            clips.map((clip) => ({
+                ...clip,
+                regionStartBeat: clip.startBeat,
+                regionEndBeat: clip.endBeat,
+                sourceStartBeat: 0,
+                midiTakeSource: source,
+            }))
+        );
+        const midiFx = [fx('arp', { rate: 0.5, mode: 0 })];
+        (midiStore as { value: unknown }).value = { probabilitySeed: 0xdecafbad, notesByClipId: {} };
+        const setClip = (endBeat: number) => {
+            (trackStore as { value: unknown }).value = {
+                tracks: [midiTrack({ clips: [midiClip({ endBeat })], midiFx })],
+            };
+        };
+        setClip(4);
+        await scheduleMidiNotes(0, 0.25, 0, new Set<string>(), [], defaultTransportState, 120);
+        await scheduleMidiNotes(0.25, 0.5, 0, new Set<string>(), [], defaultTransportState, 120);
+        expect(passTransforms).toHaveBeenCalledTimes(1);
+        setClip(1.75);
+        await scheduleMidiNotes(1, 1.75, 0, new Set<string>(), [], defaultTransportState, 120);
+        expect(vi.mocked(scheduleNote).mock.calls.map((call) => [call[2], call[3] * 2, call[4] * 2])).toEqual([
+            [60, 1, 0.5],
+            [64, 1.5, 0.25],
+        ]);
+        expect(passTransforms).toHaveBeenCalledTimes(2);
+    });
+
     it.each(FX_CASES)('plays $name as the law says', async ({ midiFx, expected }) => {
         expect(await scheduledNotes(midiFx)).toEqual(expected);
+    });
+
+    it('rolls a frozen fragment on its source clip key and later occurrence', async () => {
+        // This is the same second-repeat roll the native and offline specs exercise with the real selector.
+        shouldPlayProbability.mockImplementation((input) => {
+            if (input.probabilityPercent === 100) {
+                return true;
+            }
+            return (
+                input.projectProbabilitySeed === 0xdecafba5 &&
+                input.clipId === 'source-clip:midi-fx:fx-probability' &&
+                input.eventId === 'selected-row' &&
+                input.absoluteOccurrenceIndex === 1
+            );
+        });
+        vi.mocked(resolveClipsWithComping).mockImplementation((_trackId, clips) =>
+            clips.map((clip) => ({
+                ...clip,
+                regionStartBeat: clip.startBeat,
+                regionEndBeat: clip.endBeat,
+                sourceStartBeat: 0,
+                midiTakeId: 'selected',
+                midiTakeRecordingPassIndex: 1,
+                midiTakeSource: {
+                    sourceClipId: 'source-clip',
+                    sourceEntryBeat: 5,
+                    sourceEndBeat: 9,
+                    phaseHeadBeat: 0,
+                    passLengthBeats: 4,
+                    occurrenceOriginDepthBeats: 0,
+                    rows: {
+                        notes: {
+                            present: true,
+                            value: [
+                                {
+                                    id: 'selected-row',
+                                    pitch: 67,
+                                    startBeat: 5.5,
+                                    duration: 1,
+                                    velocity: 100,
+                                    recordingPassIndex: 1,
+                                },
+                            ],
+                        },
+                        controlChanges: { present: false, value: [] },
+                        pitchBends: { present: false, value: [] },
+                    },
+                },
+            }))
+        );
+
+        const played = await scheduledNotes(
+            [fx('probability', { chance: 50, seed: 8 })],
+            { endBeat: 8, loopEnabled: true, loopLength: 4 },
+            8
+        );
+
+        expect(played).toEqual([[67, 4.5, 1, 100]]);
+        const firstPass = {
+            projectProbabilitySeed: 0xdecafba5,
+            clipId: 'source-clip:midi-fx:fx-probability',
+            eventId: 'selected-row',
+            probabilityPercent: 50,
+            absoluteOccurrenceIndex: 0,
+        };
+        const fxRolls = shouldPlayProbability.mock.calls
+            .map(([input]) => input)
+            .filter(({ probabilityPercent }) => probabilityPercent === 50);
+        expect(fxRolls).toEqual([firstPass, { ...firstPass, absoluteOccurrenceIndex: 1 }]);
     });
 
     it('applies the chain to every pass of a looping clip', async () => {

@@ -15,6 +15,32 @@ import {
 } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
+import {
+    GUARD_FAILURES_DIR,
+    guardFailureReceiptPath,
+    parseGuardFailureReceipt,
+    type GuardFailureReceipt,
+} from './guardFailureReceipt.ts';
+
+export {
+    GUARD_FAILURES_DIR,
+    guardFailureReceiptPath,
+    isGuardFailureReason,
+    parseGuardFailureReceipt,
+    type GuardFailureReason,
+    type GuardFailureReceipt,
+    type GuardOriginalEvidence,
+} from './guardFailureReceipt.ts';
+
+/** Journal digests retain historical hexadecimal values and tag general-review values. */
+export function isReviewPublicationDigest(value: unknown, allowUppercase = false): value is string {
+    if (typeof value !== 'string') {
+        return false;
+    }
+    const digest = value.startsWith('general-v1:') ? value.slice('general-v1:'.length) : value;
+    return (allowUppercase ? /^[0-9a-f]{64}$/iu : /^[0-9a-f]{64}$/u).test(digest);
+}
+
 /**
  * The conventional-commit types a change may carry. One list serves three readers: the pull-request
  * title pattern, the type segment of a lane branch, and `lane:open --type`. `style` is deliberately
@@ -336,25 +362,6 @@ export type CanonicalIssueReference = {
     relationship: IssueRelationship;
 };
 
-export type DeliveryReceiptPayload = {
-    schemaVersion?: 1 | 2;
-    pullRequest: number;
-    head: string;
-    bodySha256: string;
-    closingIssue?: number;
-    ciAdmissionMode?: 'advisory' | 'required';
-    observedCiState?:
-        | 'successful'
-        | 'failed'
-        | 'pending'
-        | 'absent'
-        | 'skipped'
-        | 'cancelled'
-        | 'unstable'
-        | 'malformed'
-        | 'unavailable';
-};
-
 /**
  * A closing keyword followed by `#N`, `owner/repo#N`, or a full GitHub issue or pull-request URL;
  * GitHub links and closes on the URL form as well, so detection must see it to fail closed.
@@ -365,15 +372,6 @@ const CLOSING_RELATIONSHIP_PATTERN =
     /^(?:close(?:s|d)?|fix(?:es|ed)?|resolve(?:s|d)?):?\s+(?:#([1-9][0-9]*)|([\w.-]+\/[\w.-]+)#([1-9][0-9]*))$/i;
 const RELATED_RELATIONSHIP_PATTERN = /^Related #([1-9][0-9]*)$/;
 const CANONICAL_CLOSING_RELATIONSHIP_PATTERN = /^Closes (?:#([1-9][0-9]*)|([\w.-]+\/[\w.-]+)#([1-9][0-9]*))$/;
-const DELIVERY_RECEIPT_NAMESPACE = 'sourdaw-delivery-receipt:';
-const DELIVERY_RECEIPT_MARKER_PREFIX = `<!-- ${DELIVERY_RECEIPT_NAMESPACE}`;
-const DELIVERY_RECEIPT_V1_PREFIX = '<!-- sourdaw-delivery-receipt:v1';
-const DELIVERY_RECEIPT_V1_PATTERN =
-    /^<!-- sourdaw-delivery-receipt:v1\npull-request: ([1-9][0-9]*)\nhead: ([A-Za-z0-9._-]{1,128})\nbody-sha256: ([0-9a-f]{64})\nclosing-issue: (none|[1-9][0-9]*)\n-->$/;
-const DELIVERY_RECEIPT_V2_PREFIX = '<!-- sourdaw-delivery-receipt:v2';
-const DELIVERY_RECEIPT_V2_PATTERN =
-    /^<!-- sourdaw-delivery-receipt:v2\npull-request: ([1-9][0-9]*)\nhead: ([A-Za-z0-9._-]{1,128})\nbody-sha256: ([0-9a-f]{64})\nclosing-issue: (none|[1-9][0-9]*)(?:\nci-admission-mode: (advisory|required)(?:\nobserved-ci-state: (successful|failed|pending|absent|skipped|cancelled|unstable|malformed|unavailable))?)?\n-->$/;
-
 type ClosingReference = { issue: string; repository?: string };
 type IssueReference = ClosingReference & { label: 'Closes' | 'Related' };
 
@@ -517,127 +515,6 @@ export function canonicalIssueReferenceFromBody(body: string, repository: string
     }
     assertIssueClosingReferences(body, issue, reference.relationship, repository);
     return { issue, relationship: reference.relationship };
-}
-
-export function composeDeliveryReceipt(payload: DeliveryReceiptPayload): string {
-    const schemaVersion = payload.schemaVersion ?? 2;
-    assertSafeIssueNumber(payload.pullRequest, 'delivery receipt pull request');
-    if (!/^[A-Za-z0-9._-]{1,128}$/.test(payload.head)) {
-        fail('delivery receipt head is invalid');
-    }
-    if (!/^[0-9a-f]{64}$/.test(payload.bodySha256)) {
-        fail('delivery receipt body digest is invalid');
-    }
-    if (payload.closingIssue !== undefined) {
-        assertSafeIssueNumber(payload.closingIssue, 'delivery receipt closing issue');
-    }
-
-    if (schemaVersion === 1) {
-        if (payload.ciAdmissionMode !== undefined || payload.observedCiState !== undefined) {
-            fail('delivery receipt v1 cannot carry CI metadata');
-        }
-        return [
-            DELIVERY_RECEIPT_V1_PREFIX,
-            `pull-request: ${payload.pullRequest}`,
-            `head: ${payload.head}`,
-            `body-sha256: ${payload.bodySha256}`,
-            `closing-issue: ${payload.closingIssue === undefined ? 'none' : String(payload.closingIssue)}`,
-            '-->',
-        ].join('\n');
-    }
-
-    if (payload.ciAdmissionMode === undefined && payload.observedCiState !== undefined) {
-        fail('delivery receipt observed CI state requires an admission mode');
-    }
-    if (payload.ciAdmissionMode === 'advisory' && payload.observedCiState === undefined) {
-        fail('delivery receipt advisory mode requires an observed CI state');
-    }
-    if (payload.ciAdmissionMode === 'required' && payload.observedCiState !== undefined) {
-        fail('delivery receipt required mode cannot carry an advisory CI state');
-    }
-
-    const visibleLines = [
-        `Delivery receipt for PR #${payload.pullRequest}.`,
-        '',
-        `- Head: \`${payload.head}\``,
-        `- Pull request body SHA-256: \`${payload.bodySha256}\``,
-        `- Closing issue: ${payload.closingIssue === undefined ? 'None.' : `#${payload.closingIssue}`}`,
-        ...(payload.ciAdmissionMode === undefined ? [] : [`- CI admission: ${payload.ciAdmissionMode}`]),
-        ...(payload.ciAdmissionMode === 'advisory' ? [`- Observed CI state: ${payload.observedCiState}`] : []),
-        '',
-    ];
-    const hiddenLines = [
-        DELIVERY_RECEIPT_V2_PREFIX,
-        `pull-request: ${payload.pullRequest}`,
-        `head: ${payload.head}`,
-        `body-sha256: ${payload.bodySha256}`,
-        `closing-issue: ${payload.closingIssue === undefined ? 'none' : String(payload.closingIssue)}`,
-        ...(payload.ciAdmissionMode === undefined ? [] : [`ci-admission-mode: ${payload.ciAdmissionMode}`]),
-        ...(payload.ciAdmissionMode === 'advisory' ? [`observed-ci-state: ${payload.observedCiState}`] : []),
-        '-->',
-    ];
-    return [...visibleLines, ...hiddenLines].join('\n');
-}
-
-export function parseDeliveryReceipt(body: string): DeliveryReceiptPayload | undefined {
-    if (body.startsWith(DELIVERY_RECEIPT_V1_PREFIX)) {
-        const match = DELIVERY_RECEIPT_V1_PATTERN.exec(body);
-        if (match === null) {
-            fail('invalid delivery receipt');
-        }
-        const pullRequest = Number(match[1]);
-        const head = match[2] ?? '';
-        const bodySha256 = match[3] ?? '';
-        const rawClosingIssue = match[4];
-        const closingIssue = rawClosingIssue === 'none' ? undefined : Number(rawClosingIssue);
-        const payload = { schemaVersion: 1 as const, pullRequest, head, bodySha256, closingIssue };
-        if (composeDeliveryReceipt(payload) !== body) {
-            fail('non-canonical delivery receipt');
-        }
-        return payload;
-    }
-
-    const reservedNamespaceIndex = body.indexOf(DELIVERY_RECEIPT_NAMESPACE);
-    if (reservedNamespaceIndex < 0) {
-        return undefined;
-    }
-
-    const reservedMarkerIndex = body.indexOf(DELIVERY_RECEIPT_MARKER_PREFIX);
-    const receiptIndex = body.indexOf(DELIVERY_RECEIPT_V2_PREFIX);
-    if (receiptIndex < 0 || reservedMarkerIndex !== receiptIndex) {
-        fail('unsupported delivery receipt');
-    }
-    const hiddenReceipt = body.slice(receiptIndex);
-    const match = DELIVERY_RECEIPT_V2_PATTERN.exec(hiddenReceipt);
-    if (match === null) {
-        fail('invalid delivery receipt');
-    }
-    const pullRequest = Number(match[1]);
-    const head = match[2] ?? '';
-    const bodySha256 = match[3] ?? '';
-    const rawClosingIssue = match[4];
-    const ciAdmissionMode = match[5] as DeliveryReceiptPayload['ciAdmissionMode'];
-    const observedCiState = match[6] as DeliveryReceiptPayload['observedCiState'];
-    const closingIssue = rawClosingIssue === 'none' ? undefined : Number(rawClosingIssue);
-    const payload = {
-        schemaVersion: 2 as const,
-        pullRequest,
-        head,
-        bodySha256,
-        closingIssue,
-        ...(ciAdmissionMode === undefined ? {} : { ciAdmissionMode }),
-        ...(observedCiState === undefined ? {} : { observedCiState }),
-    };
-    if (composeDeliveryReceipt(payload) !== body) {
-        fail('non-canonical delivery receipt');
-    }
-    return payload;
-}
-
-function assertSafeIssueNumber(value: number, label: string): void {
-    if (!Number.isSafeInteger(value) || value <= 0) {
-        fail(`${label} must be a safe positive integer`);
-    }
 }
 
 /** The relationship lines that name `issue`, ignoring lines that relate the body to other issues. */
@@ -834,134 +711,6 @@ export function composeReviewCommentBody(content: ReviewCommentContent, context 
         fail(`${context} is ${byteLength} bytes, exceeding the ${REVIEW_COMMENT_MAX_BYTES}-byte limit`);
     }
     return body;
-}
-
-export const GUARD_FAILURES_DIR = '.agents/guard-failures';
-export type GuardFailureReason = 'leak' | 'memory' | 'monitor' | 'pressure' | 'timeout';
-
-export type GuardFailureReceipt = {
-    version: 1;
-    lane: string;
-    branch: string;
-    headSha: string;
-    failedAt: string;
-    reason: GuardFailureReason;
-    command: string;
-    args: string[];
-    cwd?: string;
-    // The final storage census of a leak, so a stopped lane can be triaged from its receipt.
-    census?: string;
-    profile: string;
-    peakRssBytes: number;
-    maxRssBytes: number;
-    durationMs: number;
-};
-
-const GUARD_FAILURE_REASONS = new Set<GuardFailureReason>(['leak', 'memory', 'monitor', 'pressure', 'timeout']);
-
-export function isGuardFailureReason(value: unknown): value is GuardFailureReason {
-    return typeof value === 'string' && GUARD_FAILURE_REASONS.has(value as GuardFailureReason);
-}
-
-export function parseGuardFailureReceipt(raw: string, label = 'guard-failure receipt'): GuardFailureReceipt {
-    let parsed: unknown;
-    try {
-        parsed = JSON.parse(raw);
-    } catch {
-        fail(`${label} is not valid JSON`);
-    }
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-        fail(`${label} must be a JSON object`);
-    }
-    const candidate = parsed as Record<string, unknown>;
-    if (candidate.version !== 1) {
-        fail(`${label} version must be 1`);
-    }
-    if (!isGuardFailureReason(candidate.reason)) {
-        fail(`${label} reason is invalid`);
-    }
-    if (typeof candidate.lane !== 'string' || candidate.lane.trim() === '') {
-        fail(`${label} lane is invalid`);
-    }
-    if (typeof candidate.branch !== 'string' || candidate.branch.trim() === '') {
-        fail(`${label} branch is invalid`);
-    }
-    if (typeof candidate.headSha !== 'string' || !/^[0-9a-f]{40}$/i.test(candidate.headSha)) {
-        fail(`${label} headSha must be a 40-character hex commit SHA`);
-    }
-    if (typeof candidate.failedAt !== 'string' || candidate.failedAt.trim() === '') {
-        fail(`${label} failedAt is invalid`);
-    }
-    if (typeof candidate.command !== 'string' || candidate.command.trim() === '') {
-        fail(`${label} command is invalid`);
-    }
-    if (!Array.isArray(candidate.args) || !candidate.args.every((arg) => typeof arg === 'string')) {
-        fail(`${label} args must be an array of strings`);
-    }
-    if (candidate.cwd !== undefined && (typeof candidate.cwd !== 'string' || !isAbsolute(candidate.cwd))) {
-        fail(`${label} cwd must be an absolute path`);
-    }
-    if (candidate.census !== undefined && typeof candidate.census !== 'string') {
-        fail(`${label} census must be a string`);
-    }
-    if (typeof candidate.profile !== 'string' || candidate.profile.trim() === '') {
-        fail(`${label} profile is invalid`);
-    }
-    if (
-        typeof candidate.peakRssBytes !== 'number' ||
-        !Number.isFinite(candidate.peakRssBytes) ||
-        candidate.peakRssBytes < 0
-    ) {
-        fail(`${label} peakRssBytes must be a non-negative number`);
-    }
-    if (
-        typeof candidate.maxRssBytes !== 'number' ||
-        !Number.isFinite(candidate.maxRssBytes) ||
-        candidate.maxRssBytes < 0
-    ) {
-        fail(`${label} maxRssBytes must be a non-negative number`);
-    }
-    if (
-        typeof candidate.durationMs !== 'number' ||
-        !Number.isFinite(candidate.durationMs) ||
-        candidate.durationMs < 0
-    ) {
-        fail(`${label} durationMs must be a non-negative number`);
-    }
-    return {
-        version: 1,
-        lane: candidate.lane,
-        branch: candidate.branch,
-        headSha: candidate.headSha,
-        failedAt: candidate.failedAt,
-        reason: candidate.reason,
-        command: candidate.command,
-        args: candidate.args,
-        ...(candidate.cwd === undefined ? {} : { cwd: candidate.cwd }),
-        ...(candidate.census === undefined ? {} : { census: candidate.census }),
-        profile: candidate.profile,
-        peakRssBytes: candidate.peakRssBytes,
-        maxRssBytes: candidate.maxRssBytes,
-        durationMs: candidate.durationMs,
-    };
-}
-
-export function guardFailureReceiptPath(primaryRoot: string, laneName: string): string {
-    return join(primaryRoot, GUARD_FAILURES_DIR, `${laneName}.json`);
-}
-
-export function readGuardFailureReceipt(primaryRoot: string, laneName: string): GuardFailureReceipt | undefined {
-    const receiptPath = guardFailureReceiptPath(primaryRoot, laneName);
-    let content: string;
-    try {
-        content = readFileSync(receiptPath, 'utf8');
-    } catch (error: unknown) {
-        if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT') {
-            return undefined;
-        }
-        throw error;
-    }
-    return parseGuardFailureReceipt(content, receiptPath);
 }
 
 export function canonicalPath(path: string, resolveExisting: (path: string) => string): string {
@@ -1334,12 +1083,32 @@ function readGuardFailureEvidence(path: string): string {
         throw error;
     }
     try {
-        if (!fstatSync(fd).isFile()) {
+        const descriptor = fstatSync(fd);
+        const current = lstatSync(path);
+        if (
+            !descriptor.isFile() ||
+            !current.isFile() ||
+            current.isSymbolicLink() ||
+            descriptor.dev !== current.dev ||
+            descriptor.ino !== current.ino
+        ) {
             fail('guard failure evidence is redirected');
         }
         return readFileSync(fd, 'utf8');
     } finally {
         closeSync(fd);
+    }
+}
+
+export function readGuardFailureReceipt(primaryRoot: string, laneName: string): GuardFailureReceipt | undefined {
+    const path = guardFailureReceiptPath(primaryRoot, laneName);
+    try {
+        return parseGuardFailureReceipt(readGuardFailureEvidence(path), path);
+    } catch (error) {
+        if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+            return undefined;
+        }
+        throw error;
     }
 }
 

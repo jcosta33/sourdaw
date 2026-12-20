@@ -16,6 +16,7 @@ import { type nativeTimelineMaterialLeases } from '../../repositories/nativeGrap
 import { getSelectedInputId } from '../audioDeviceSelection/getSelectedInputId';
 import { effectiveMasterGain } from '../engineAccess/masterGainState';
 
+import { flushPendingLiveHoldReleasesAfterApply } from './flushPendingLiveHoldReleasesAfterApply';
 import { logProgrammeExclusions } from './logProgrammeExclusions';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { type LiveGraphProgramme } from './projectLiveGraphProgramme';
@@ -140,6 +141,7 @@ function createSessionBackend(
         materialOwner,
         captureNativeAdmission,
         acquireNativeSampleBank: getAudioDeviceRuntimeSink().acquireNativeSampleBank,
+        onBatchApplied: flushPendingLiveHoldReleasesAfterApply,
     });
 }
 
@@ -152,12 +154,13 @@ function captureNativeAdmission(batch: AudioGraphCommandBatch): (() => void) | u
                 command.devices.some((device) => device.grinderModel !== undefined)
         );
     if (!carriesModel) {
-        return undefined;
+        return batch.nativeLiveClipMoveAdmission;
     }
     const project = trackStore.value;
     const backend = nativeLiveGraphSession.backend;
     const epoch = nativeLiveGraphSession.rearmEpoch;
     return () => {
+        batch.nativeLiveClipMoveAdmission?.();
         if (
             trackStore.value !== project ||
             nativeLiveGraphSession.backend !== backend ||

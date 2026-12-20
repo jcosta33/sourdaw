@@ -27,6 +27,20 @@ function readImportStemSetIds(action: ActionOf<'importStemSet'>): readonly strin
     return ids;
 }
 
+// A clip move names the track it lands on as well as the clip. The registry target rule `moves` is an
+// object array, so static authority names nothing for it and the owner lookup finds only the source track.
+function readClipMoveTargetIds(moves: readonly { clipId: string; trackId: string }[]): readonly string[] {
+    return moves.flatMap((move) => [move.clipId, move.trackId]);
+}
+
+function readMoveClipsIds(action: ActionOf<'moveClips'>): readonly string[] {
+    return readClipMoveTargetIds(action.payload.moves);
+}
+
+function readRestoreClipMovesIds(action: ActionOf<'restoreClipMoves'>): readonly string[] {
+    return readClipMoveTargetIds(action.payload.movedClips);
+}
+
 function readCopyMidiArticulationsTrackIds(action: ActionOf<'copyMidiArticulations'>): readonly string[] {
     return [action.payload.trackId];
 }
@@ -204,6 +218,7 @@ const affectedIdsByActionType: { readonly [Type in AppActionType]: AffectedIdRea
     setLoopEnabled: unaffected,
     setMetronomeEnabled: unaffected,
     restoreLoopRegion: unaffected,
+    restoreTimeSignatureChanges: unaffected,
     addClip: unaffected,
     moveClip: unaffected,
     restoreClipPlacement: unaffected,
@@ -223,8 +238,8 @@ const affectedIdsByActionType: { readonly [Type in AppActionType]: AffectedIdRea
     discardDrawnClip: unaffected,
     restoreDrawnClip: unaffected,
     duplicateClipAt: unaffected,
-    moveClips: unaffected,
-    restoreClipMoves: unaffected,
+    moveClips: { before: readMoveClipsIds, after: noIds },
+    restoreClipMoves: { before: readRestoreClipMovesIds, after: noIds },
     addDevice: { before: noIds, after: readAddDeviceIds },
     bypassDevice: unaffected,
     removeDevice: unaffected,
@@ -498,6 +513,7 @@ const affectedIdsByActionType: { readonly [Type in AppActionType]: AffectedIdRea
     compareToReference: unaffected,
     toggleControlRoomMono: unaffected,
     toggleControlRoomDim: unaffected,
+    setAuditionOutput: unaffected,
     switchMonitor: unaffected,
     getMentorTips: unaffected,
     searchSamples: unaffected,
@@ -529,6 +545,7 @@ const affectedIdsByActionType: { readonly [Type in AppActionType]: AffectedIdRea
     elasticToggleMarkerLock: unaffected,
     elasticSetTool: unaffected,
     toggleNodeView: unaffected,
+    setClapAuxReturn: unaffected,
     setControlSurface: unaffected,
     addCvOutput: unaffected,
     removeCvOutput: unaffected,

@@ -11,6 +11,9 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { type ProductionBrief } from './ProductionBrief';
 
+type StableClapAuxReturn = NonNullable<Extract<AppAction, { type: 'setClapAuxReturn' }>['payload']['route']>;
+export type ProjectClapAuxReturn = StableClapAuxReturn | readonly [StableClapAuxReturn, StableClapAuxReturn];
+
 /** MIDI's take-source wire value, read off a take-lane action because a model may not import `events/`. */
 type MidiTakeSourceSnapshot = NonNullable<
     Extract<
@@ -19,13 +22,14 @@ type MidiTakeSourceSnapshot = NonNullable<
     >['payload']['before']['lanes'][number]['takes'][number]['midiSource']
 >;
 
-/**
- * The schema version written into every new `.sourdaw` file by the current
- * build. Bump this whenever the serialized shape changes in a way that older
- * builds cannot read, and add the corresponding migration so older files can
- * still be loaded.
- */
-export const CURRENT_PROJECT_VERSION = 2;
+/** Version 2 adds the canonical project identity and supports zero or one CLAP return. */
+export const CANONICAL_PROJECT_ID_VERSION = 2;
+
+/** A file with two CLAP returns requires this version so earlier builds refuse it. */
+export const PAIRED_CLAP_RETURNS_PROJECT_VERSION = 3;
+
+/** Latest supported schema. Writers use the lowest schema that represents the snapshot. */
+export const CURRENT_PROJECT_VERSION = PAIRED_CLAP_RETURNS_PROJECT_VERSION;
 
 /**
  * The oldest schema version this build is still able to load. Files at a
@@ -136,6 +140,7 @@ export type ProjectData = {
     timeSignatureMap?: ProjectTimeSignatureMap;
     takeLanes?: ProjectTakeLaneStoreState;
     sidechainRoutes?: ProjectSidechainRoute[];
+    clapAuxReturn?: ProjectClapAuxReturn;
     /**
      * Durable half of ControlSurface's MIDI Learn state (the same projection
      * its CRDT slot persists): the learned controller mappings, without the

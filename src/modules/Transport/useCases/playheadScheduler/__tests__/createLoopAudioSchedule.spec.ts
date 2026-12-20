@@ -9,7 +9,8 @@ const fixture = vi.hoisted(() => ({
         id: string;
         kind: string;
         muted: boolean;
-        sends: never[];
+        disabled?: boolean;
+        sends: { busId: string; preFader: boolean }[];
         freezeState: { status: string; frozenBufferId?: string };
         clips: { id: string; type: string; startBeat: number; endBeat: number; audioBufferId: string }[];
     }[],
@@ -33,7 +34,11 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     gainEnvelopeStore: { value: null },
 }));
 vi.mock('#/modules/Arrangement/useCases', () => ({
-    resolveClipsWithComping: (_id: string, clips: unknown[]) => clips,
+    resolveClipsWithComping: (
+        _id: string,
+        clips: { startBeat: number; endBeat: number }[],
+        window?: { fromBeat: number; toBeat: number }
+    ) => (window ? clips.filter((clip) => clip.startBeat < window.toBeat && clip.endBeat > window.fromBeat) : clips),
 }));
 vi.mock('#/modules/MIDI/stores', () => ({
     midiStore: {
@@ -126,6 +131,7 @@ beforeEach(() => {
             id: 'track',
             kind: 'audio',
             muted: false,
+            disabled: false,
             sends: [],
             freezeState: { status: 'unfrozen' },
             clips: [{ id: 'clip', type: 'audio', startBeat: 0, endBeat: 4, audioBufferId: 'buffer' }],
@@ -133,6 +139,40 @@ beforeEach(() => {
     ];
 });
 describe('loop buffer work and lifetime ownership', () => {
+    it('excludes a disabled unmuted audio track from loop-audio playback, while scheduling an enabled one', () => {
+        fixture.tracks[0]!.disabled = true;
+
+        const disabledCoverage = make().refill(input());
+        expect(disabledCoverage.windows).toBe(0);
+        expect(emitted).toEqual([]);
+
+        fixture.tracks[0]!.disabled = false;
+        const enabledCoverage = make().refill(input());
+        expect(enabledCoverage.windows).toBeGreaterThan(0);
+        expect(emitted.length).toBeGreaterThan(0);
+    });
+    it('excludes a muted audio track whose pre-fader send targets a disabled bus, while scheduling when the bus is enabled', () => {
+        fixture.tracks[0]!.muted = true;
+        fixture.tracks[0]!.sends = [{ busId: 'bus-1', preFader: true }];
+        fixture.tracks.push({
+            id: 'bus-1',
+            kind: 'bus',
+            muted: false,
+            disabled: true,
+            sends: [],
+            freezeState: { status: 'unfrozen' },
+            clips: [],
+        });
+
+        const disabledBusCoverage = make().refill(input());
+        expect(disabledBusCoverage.windows).toBe(0);
+        expect(emitted).toEqual([]);
+
+        fixture.tracks[1]!.disabled = false;
+        const enabledBusCoverage = make().refill(input());
+        expect(enabledBusCoverage.windows).toBeGreaterThan(0);
+        expect(emitted.length).toBeGreaterThan(0);
+    });
     it('admits an active MIDI track carrying an audio clip to the loop programme', () => {
         fixture.tracks[0]!.kind = 'midi';
 

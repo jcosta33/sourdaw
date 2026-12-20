@@ -1,11 +1,13 @@
+import { inject } from '#/infra/di/inject';
 import { type RecordingMidiAdmission } from '#/modules/Arrangement/stores';
-import { audioEngine } from '#/modules/AudioEngine/useCases';
+import { AudioEngineToken } from '#/modules/AudioEngine/useCases';
 import { readBeatAtSamples } from '#/modules/Transport/stores';
 
 import { getMpeEnabled } from '../../repositories/webMidi/getMpeEnabled';
 import { activeNotes } from '../../repositories/webMidi/state';
 import { appendRecordedMidiNote } from '../appendRecordedMidiNote';
 import { createMidiNote } from '../createMidiNote';
+import { bufferHeldOverdubMidiNote } from '../recordedControllerTake/bufferHeldOverdubMidiNote';
 
 import { createRecordedAdmittedMidiNote } from './createRecordedAdmittedMidiNote';
 import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
@@ -20,51 +22,80 @@ type SealHeldRecordedMidiNotesInput = {
     admissions?: readonly RecordingMidiAdmission[];
     endSourceBeat?: number;
     exclusiveEndSourceBeat?: number;
+    /** Per-admission Stop ends at the overdub placement's own coordinate. */
+    placementEnds?: ReadonlyMap<string, { endSourceBeat: number; exclusiveEndSourceBeat?: number }>;
+    landing?: 'take-commit' | 'overdub-pass';
 };
 
-/** Close registered held keys inside the recording's existing Stop commit. */
-export function sealHeldRecordedMidiNotes({
-    clipId,
-    trackId,
-    endAudioTime,
-    admissions = [],
-    endSourceBeat,
-    exclusiveEndSourceBeat,
-}: SealHeldRecordedMidiNotesInput): void {
-    const stoppedAt = endAudioTime ?? audioEngine.context.currentTime;
-    for (const admitted of admissions) {
-        if (admitted.clipId !== clipId || admitted.trackId !== trackId || admitted.onsetAudioTime >= stoppedAt) {
-            continue;
-        }
-        const note = createRecordedAdmittedMidiNote(admitted, stoppedAt, endSourceBeat, exclusiveEndSourceBeat);
-        if (note) {
-            appendRecordedMidiNote({ clipId, note });
-        }
+type SealHeldRecordedContext = {
+    clipId: string;
+    trackId: string;
+    stoppedAt: number;
+    admissions: readonly RecordingMidiAdmission[];
+    endSourceBeat?: number;
+    exclusiveEndSourceBeat?: number;
+    placementEnds?: ReadonlyMap<string, { endSourceBeat: number; exclusiveEndSourceBeat?: number }>;
+    landing: 'take-commit' | 'overdub-pass';
+};
+
+function landHeldRecordedNote(
+    context: SealHeldRecordedContext,
+    note: Parameters<typeof appendRecordedMidiNote>[0]['note']
+): void {
+    if (context.landing === 'overdub-pass') {
+        bufferHeldOverdubMidiNote({ clipId: context.clipId, note });
+    } else {
+        appendRecordedMidiNote({ clipId: context.clipId, note });
     }
-    for (const held of activeNotes.values()) {
+}
+
+function sealHeldAdmittedNotes(context: SealHeldRecordedContext): void {
+    for (const admitted of context.admissions) {
         if (
-            held.recordingExcluded ||
-            held.trackId !== trackId ||
-            held.recordingClipId !== clipId ||
-            held.startTime >= stoppedAt
+            admitted.clipId !== context.clipId ||
+            admitted.trackId !== context.trackId ||
+            admitted.onsetAudioTime >= context.stoppedAt
         ) {
             continue;
         }
-        if (admissions.some((admitted) => admitted.id === held.recordingAdmissionId)) {
+        const placementEnd = context.placementEnds?.get(admitted.id);
+        const note = createRecordedAdmittedMidiNote(
+            admitted,
+            context.stoppedAt,
+            placementEnd?.endSourceBeat ?? context.endSourceBeat,
+            placementEnd ? placementEnd.exclusiveEndSourceBeat : context.exclusiveEndSourceBeat
+        );
+        if (note) {
+            landHeldRecordedNote(context, note);
+        }
+    }
+}
+
+function sealHeldActiveNotes(context: SealHeldRecordedContext): void {
+    for (const held of activeNotes.values()) {
+        if (
+            held.recordingExcluded ||
+            held.trackId !== context.trackId ||
+            held.recordingClipId !== context.clipId ||
+            held.startTime >= context.stoppedAt
+        ) {
+            continue;
+        }
+        if (context.admissions.some((admitted) => admitted.id === held.recordingAdmissionId)) {
             continue;
         }
         const placement = resolveRecordingPlacement(midiMessageHandlerDependencies, {
-            trackId,
+            trackId: context.trackId,
             admittedBeat: held.startBeat,
         });
         if (
             !placement ||
-            placement.clipId !== clipId ||
-            recordingMidiAdmissionPort.isRecordingMidiInputExcluded(held.startTime, trackId, placement.clipId)
+            placement.clipId !== context.clipId ||
+            recordingMidiAdmissionPort.isRecordingMidiInputExcluded(held.startTime, context.trackId, placement.clipId)
         ) {
             continue;
         }
-        const durationSeconds = stoppedAt - held.startTime;
+        const durationSeconds = context.stoppedAt - held.startTime;
         const secondsToBeats = (seconds: number): number => {
             if (placement.flatTimeline) {
                 return (seconds * placement.defaultTempo) / 60;
@@ -83,9 +114,36 @@ export function sealHeldRecordedMidiNotes({
             ),
             channel: held.channel,
         };
-        appendRecordedMidiNote({
-            clipId,
-            note: getMpeEnabled() ? withRecordedNoteExpression(note, held, secondsToBeats) : note,
-        });
+        landHeldRecordedNote(context, getMpeEnabled() ? withRecordedNoteExpression(note, held, secondsToBeats) : note);
     }
 }
+
+/**
+ * Close registered held keys inside the recording's existing Stop commit.
+ */
+export const sealHeldRecordedMidiNotes = inject({ audioEngine: AudioEngineToken })(
+    ({ audioEngine }) =>
+        function sealHeldRecordedMidiNotes({
+            clipId,
+            trackId,
+            endAudioTime,
+            admissions = [],
+            endSourceBeat,
+            exclusiveEndSourceBeat,
+            placementEnds,
+            landing = 'take-commit',
+        }: SealHeldRecordedMidiNotesInput): void {
+            const context: SealHeldRecordedContext = {
+                clipId,
+                trackId,
+                stoppedAt: endAudioTime ?? audioEngine.context.currentTime,
+                admissions,
+                endSourceBeat,
+                exclusiveEndSourceBeat,
+                placementEnds,
+                landing,
+            };
+            sealHeldAdmittedNotes(context);
+            sealHeldActiveNotes(context);
+        }
+);

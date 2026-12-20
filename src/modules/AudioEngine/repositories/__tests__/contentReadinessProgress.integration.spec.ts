@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createMockAudioContext, type MockAudioContext } from '#/helpers/__tests__/audioContext.mock';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { logger } from '#/infra/logger/appLogger';
 import { defaultTrackState } from '#/modules/Arrangement/stores';
 import { createTrack, setTrackState } from '#/modules/Arrangement/useCases';
@@ -20,10 +21,9 @@ import { setAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
 import { importWorkletProcessor } from '../../testing/importWorkletProcessor';
 import { installWorkletGlobals } from '../../testing/wasmViewGrowthHarness';
 import { computeLevainZoneTables } from '../../transformers/computeLevainZoneTables';
+import { createAudioEngineTopologyTestHarness as createAudioEngine } from '../../useCases/__tests__/createAudioEngineTopologyTestHarness';
 import { buildLevainZoneTables } from '../../useCases/buildLevainZoneTables';
 import { registerNativeSampleBanks } from '../nativeGraph/registerNativeSampleBanks';
-
-import { createAudioEngineTopologyTestHarness as createAudioEngine } from './createAudioEngineTopologyTestHarness';
 
 import type { LevainNodeResult } from '../../engine/LevainNode';
 
@@ -114,7 +114,12 @@ function createPort(): MessagePort {
     }
     endWorklets.push(() => emit({ type: 'disposed' }));
     return {
-        postMessage(message: { type: string; loadToken?: number; sampleId?: number }) {
+        postMessage(message: { type: string; loadToken?: number; sampleId?: number; start?: number }) {
+            if (message.type === 'zoneDescriptorChunk') {
+                queueMicrotask(() =>
+                    emit({ type: 'zoneDescriptorChunkWritten', loadToken: message.loadToken, start: message.start })
+                );
+            }
             if (message.type === 'zoneTableChunk') {
                 queueMicrotask(() => emit({ type: 'zoneTableChunkWritten', loadToken: message.loadToken }));
             }
@@ -479,6 +484,7 @@ describe('live Levain content progress', () => {
             ],
         });
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             registerLevainDevice: ({ deviceId, device, port, onProgress }) =>
                 registerLevainDevice(deviceId, device, port, (epoch, progress) => {
                     progressEvents.push({ deviceId, epoch, progress, atMs: Date.now() });
@@ -490,8 +496,7 @@ describe('live Levain content progress', () => {
     });
 
     afterEach(() => {
-        configureLevainZoneTableBuilder(null);
-        setAudioDeviceRuntimeSink({});
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         setTrackState(defaultTrackState);
         vi.unstubAllGlobals();
         vi.useRealTimers();

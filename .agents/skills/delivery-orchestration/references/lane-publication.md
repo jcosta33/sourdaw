@@ -149,9 +149,17 @@ app: what to open, click, play, or export, and what they should see or hear. Pro
 only those steps — unit, E2E, typecheck, lint, and CI runs do not belong beside them, because the
 reviewer does not re-run them and the checks list already shows them. Internal or developer work
 with no app surface exercises the tool an operator runs and what it prints or refuses, not the specs
-covering it; only a test-only change names its specs. The template has no Screenshots section;
-agents never attach one. Exclude session diaries, unpublished rounds, mutation tables, and test-run
-inventories. The author brief's approach and reasoning stay out of the body.
+covering it; only a test-only change names its specs.
+
+When a screenshot helps the reader find a control or recognize an expected state, include it beside
+the relevant written step in `--test`. Use an existing GitHub attachment URL and describe what
+the image shows, for example `![Cue output selector in the mixer](https://github.com/user-attachments/assets/<uuid>)`.
+To obtain the URL, an authorized uploader can drop a public-safe image into GitHub's PR editor
+and copy the resulting attachment URL. GitHub hosts the image independently of the lane. The
+step should still explain where to go, what to do and what to expect when the image is unavailable.
+[GitHub file attachments](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/attaching-files)
+
+Exclude session diaries, unpublished rounds, mutation tables, and test-run inventories. The author brief's approach and reasoning stay out of the body.
 
 ## Models and tracker metadata
 
@@ -176,6 +184,21 @@ commit identity without using a credential. Run `pnpm lane:identity` to restamp 
 
 ## Issue filing and reconciliation
 
+Use GitHub issues for planning handed to future agents. Never use a plan file.
+Leave assigned legacy files in `.agents/specs/` until their work is done and add
+nothing there. The public issue body is authoritative. Delete the local copy after filing.
+
+Use the schema in `.github/ISSUE_TEMPLATE/*.yml`. Preview the fields before adding
+`--create` to publish.
+
+```sh
+pnpm issue:file <template> --title "…" --fields <json> [--milestone <m>] [--project <p>] [--create]
+```
+
+Attach parent and child issues as GitHub sub-issues after creation. Bound PRs close
+their issue by default. Publish an individual slice with `lane:publish --relates`
+to leave the umbrella issue open.
+
 Every issue needs priority, status, and descriptive labels. On `issue:file`, set an applicable
 milestone by title, never UI number (validation against **open** milestones rejects it before filing),
 and roadmap project membership when applicable; leave either empty rather than force a fit.
@@ -185,20 +208,38 @@ the route label. Generic Task, Audit, Research, and Inventory forms remain neutr
 `--project "Sourdaw Features"` with `issue:file` or add the label manually when they belong there.
 Selecting Bugs or Refactors removes the Features route, and Bug or Change plan forms cannot target
 Features.
-No sanctioned script edits existing issues beyond the claim and reconciliation — `pnpm issue:claim
+The native tracker routes include claim, handback, and reconciliation — `pnpm issue:claim
 <issue>` swaps the status labels, posts its claim comment and moves the boards, and `pnpm issue:reconcile` applies
-digest-guarded body edits and closures at delivery; later corrections require manual `gh`, as does
-backfilling a pull request's own labels, milestone, or project membership when it predates
-`lane:publish`'s metadata assertion. Read live metadata
+digest-guarded body edits and closures at delivery. Limit manual `gh` writes to
+[operator corrections and eligible PR backfills](trust-boundary.md#identities-and-permissions). Read live metadata
 with `gh label list`, `gh api repos/:owner/:repo/milestones`, and `gh project list --owner <owner>`,
 never a recorded list.
+
+After a related slice delivered with `lane:publish --relates` merges, return its still-open issue
+from the protected primary using the original exact current claim token and merged PR:
+
+```
+pnpm issue:handback <issue> --pr <pr> --claim <UUID> --status <ready|tracking|needs-evidence>
+```
+
+Choose `ready` when the next work is ready, `tracking` for ongoing tracking, or `needs-evidence`
+when the next action requires evidence. The command requires the original unedited current claim,
+the merged related PR and its exact immutable native delivery receipt. A claim and PR created in the
+same timestamp second are refused because their order cannot be proven. Legacy v1 or multiple
+receipts, newer claims, successor work, incomplete inventories, and unsafe project cards refuse
+handback. Remove the delivered worktree through native cleanup before handback. The exact delivered
+branch ref may remain.
+
+It changes only issue status labels and existing project Status fields. The same-primary sanctioned
+lease serializes cooperating writers. External GitHub changes do not participate. The durable intent
+precedes the first write. A partial failure stops the operation. Inspect the reported state, resolve
+its cause and replay the exact same arguments only when that intent and state remain valid. Never blindly roll back or remove a malformed journal. Do not experiment on live issues to verify this operation.
 
 `issue:reconcile` performs the delivery-time reconciliation `deliver` does not perform itself, in two
 modes: replacing exact text in an open issue's body (an `--edits-file` JSON array of 1–64
 `{ "from", "to" }` entries, each `from` matching exactly once), or closing an issue as not planned
 with one `Superseded by #<n>.` comment naming an open replacement issue. Both refuse unless
-`--expected-body-sha256` equals the SHA-256 of the issue's current body. Later corrections to an
-issue use manual `gh` under AGENTS.md [Artifacts](../../../../AGENTS.md#artifacts).
+`--expected-body-sha256` equals the SHA-256 of the issue's current body. Follow the [operator limits](trust-boundary.md#identities-and-permissions) for later corrections.
 
 ## Stack synchronization
 

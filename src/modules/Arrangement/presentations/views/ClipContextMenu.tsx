@@ -1,14 +1,15 @@
-import { type ReactElement, useRef, useState } from 'react';
+import { type ReactElement, useId, useRef, useState } from 'react';
 
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuInlineEditor } from '#/components/daw/DawMenuInlineEditor';
 import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { DawSwatchButton } from '#/components/daw/DawSwatchButton';
 import { Row } from '#/components/layout';
+import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
 import { handleAiDenoiseClip } from '#/modules/AiGeneration/useCases';
 import { runAiActionWithToast } from '#/modules/AiRuntime/useCases';
-import { detectTempo, detectKey, describeDetectedKey } from '#/modules/AudioAnalysis/useCases';
+import { detectTempo } from '#/modules/AudioAnalysis/useCases';
 import { executeAppAction, executeAppActionBatch, executeUserAppAction } from '#/modules/Command/useCases';
 import {
     projectRevisionMatchesLiveIgnoringSaveWrites,
@@ -21,6 +22,8 @@ import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 import { CLIP_COLOR_OPTIONS } from '../../models/ColorPalette';
 import { clipSelectionStore, defaultClipSelectionState } from '../../stores/clipSelectionStore';
 import { trackStore, defaultTrackState } from '../../stores/trackStore';
+import { deleteClips } from '../../useCases/clip/deleteClips';
+import { duplicateSelectedClipsForward } from '../../useCases/clip/duplicateSelectedClipsForward';
 import { copySelectedClip } from '../../useCases/clipboard/copySelectedClip';
 import { toggleInlineEditing } from '../../useCases/clipEditing/toggleInlineEditing';
 import { selectClip } from '../../useCases/clipSelection/selectClip';
@@ -44,6 +47,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
     const clip = trackState.tracks.flatMap((track) => track.clips).find((candidate) => candidate.id === clipId);
     const [isRenaming, setIsRenaming] = useState(false);
     const [newName, setNewName] = useState(clip?.name ?? '');
+    const midiExportDisclosureId = useId();
     const isMidi = clip?.type === 'midi';
     const isAudio = clip?.type === 'audio';
     const isLocked = clip?.locked ?? false;
@@ -56,28 +60,25 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
         onClose();
     };
 
-    // Cut, Delete, and Duplicate ride the registered action boundary, like
-    // Normalize/Reverse, so semantic undo/history and collaboration semantics
-    // stay centralized.
+    // Delete and a multi-clip Duplicate share the keyboard's use cases, so the menu and the
+    // shortcut act on a selection the same way: one batch, one undo step (#3622, #8033).
     const deleteSelected = () => {
-        // Per-clip dispatch through the registered action boundary gives each
-        // clip a complete undo entry; one fresh group id per gesture makes the
-        // whole gesture a single undo step (#3622).
-        const ids = multiSelected ? selectedIds : [clipId];
-        const groupId = `clip-menu-delete-${crypto.randomUUID()}`;
-        const groupLabel = `Delete ${ids.length} clip${ids.length === 1 ? '' : 's'}`;
-        for (const id of ids) {
-            void executeUserAppAction({ type: 'removeClip', payload: { clipId: id } }, { groupId, groupLabel });
-        }
+        void deleteClips(multiSelected ? selectedIds : [clipId]).catch((error: unknown) => {
+            logger.error(new Error('Clip menu delete failed', { cause: error }));
+        });
     };
 
     const duplicateSelected = () => {
-        const ids = multiSelected ? selectedIds : [clipId];
-        const groupId = `clip-menu-duplicate-${crypto.randomUUID()}`;
-        const groupLabel = `Duplicate ${ids.length} clip${ids.length === 1 ? '' : 's'}`;
-        for (const id of ids) {
-            void executeUserAppAction({ type: 'duplicateClip', payload: { clipId: id } }, { groupId, groupLabel });
+        if (multiSelected) {
+            void duplicateSelectedClipsForward(selectedIds).catch((error: unknown) => {
+                logger.error(new Error('Clip menu duplicate failed', { cause: error }));
+            });
+            return;
         }
+        void executeUserAppAction(
+            { type: 'duplicateClip', payload: { clipId } },
+            { groupId: `clip-menu-duplicate-${crypto.randomUUID()}`, groupLabel: 'Duplicate 1 clip' }
+        );
     };
 
     const renderAudioActions = (): ReactElement => (
@@ -148,7 +149,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
                 role="menuitem"
                 onClick={act(() => {
                     if (clip?.audioBufferId) {
-                        notifyUser(describeDetectedKey(detectKey(clip.audioBufferId)));
+                        void executeUserAppAction({ type: 'detectKey', payload: { clipId } });
                     }
                 })}
             >
@@ -270,7 +271,15 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
             >
                 Reverse (Retrograde)
             </DawMenuButton>
-            <DawMenuButton role="menuitem" onClick={act(() => exportMidiClip(clipId))}>
+            <DawMenuMutedRow id={midiExportDisclosureId} className="max-w-[260px] whitespace-normal">
+                Exported MIDI uses song positions from beat 0, so a later clip keeps the silence before it. Pitch bends
+                are omitted.
+            </DawMenuMutedRow>
+            <DawMenuButton
+                role="menuitem"
+                aria-describedby={midiExportDisclosureId}
+                onClick={act(() => exportMidiClip(clipId))}
+            >
                 Export as MIDI…
             </DawMenuButton>
             <DawMenuSeparator className="border-border/50" />

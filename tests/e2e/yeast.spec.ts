@@ -31,39 +31,35 @@ test.describe('Yeast (MIDI FX rack panel)', () => {
         await launch_new_project(page);
     });
 
-    test('Opening Yeast renders the Play deck with no processors loaded yet', async ({ page }) => {
+    test('opens Phrase with the rack frame and an empty processor rack', async ({ page }) => {
         await open_yeast_panel(page);
-
-        const arpToggle = page.getByRole('button', { name: /^Arp (On|Off)$/ });
-        await expect(arpToggle).toHaveText('Arp Off');
+        const panel = page.getByRole('region', { name: 'Yeast rack panel' });
+        const arpToggle = panel.getByRole('button', { name: 'Arp Off' });
+        await expect(panel.getByRole('button', { name: 'Phrase', exact: true })).toHaveAttribute(
+            'aria-pressed',
+            'true'
+        );
         await expect(arpToggle).toHaveAttribute('aria-pressed', 'false');
 
-        const rackRead = page.locator('section').filter({ hasText: 'Rack read' });
-        await expect(rackRead.getByText('No processors yet.')).toBeVisible();
+        await panel.getByRole('button', { name: 'Rack', exact: true }).click();
+        await expect(panel.getByRole('region', { name: 'Rack chain' }).getByText('No processors yet.')).toBeVisible();
+        await expect(arpToggle).toBeVisible();
     });
 
-    test('Adding the arpeggiator from the sprout shelf lights it up as a live rack processor', async ({ page }) => {
+    test('adding the arpeggiator from Rack updates the chain and arpeggiator toggle', async ({ page }) => {
         await open_yeast_panel(page);
+        const panel = page.getByRole('region', { name: 'Yeast rack panel' });
+        await panel.getByRole('button', { name: 'Rack', exact: true }).click();
 
-        const rackRead = page.locator('section').filter({ hasText: 'Rack read' });
-        await expect(rackRead.getByText('No processors yet.')).toBeVisible();
+        const chain = panel.getByRole('region', { name: 'Rack chain' });
+        await expect(chain.getByText('No processors yet.')).toBeVisible();
+        await panel.getByRole('button', { name: '+ Arpeggiator', exact: true }).click();
 
-        // The Play deck's "Arp On/Off" toggle mirrors the same processor list,
-        // so the sprout shelf's "+ Arpeggiator" chip is a second, independent
-        // control surface for the same state — driving it here proves the
-        // rack (not just one button) reacts to a real interaction.
-        await page.getByRole('button', { name: '+ Arpeggiator' }).click();
-
-        await expect(rackRead.getByText('No processors yet.')).not.toBeVisible();
-        // Exact + case-sensitive: the rack row also renders the processor's
-        // lowercase `type` field ("arpeggiator") right below its name.
-        await expect(rackRead.getByText('Arpeggiator', { exact: true })).toBeVisible();
-        await expect(rackRead.getByText('Live')).toBeVisible();
-
-        // The Play deck's toggle reflects the same processors list, confirming
-        // the state change is store-wide rather than local to the shelf chip.
-        const arpToggle = page.getByRole('button', { name: /^Arp (On|Off)$/ });
-        await expect(arpToggle).toHaveText('Arp On');
-        await expect(arpToggle).toHaveAttribute('aria-pressed', 'true');
+        await expect(chain.getByRole('button', { name: 'Inspect Arpeggiator' })).toBeVisible();
+        await expect(chain.getByRole('button', { name: 'Arpeggiator enabled' })).toHaveAttribute(
+            'aria-pressed',
+            'true'
+        );
+        await expect(panel.getByRole('button', { name: 'Arp On' })).toHaveAttribute('aria-pressed', 'true');
     });
 });

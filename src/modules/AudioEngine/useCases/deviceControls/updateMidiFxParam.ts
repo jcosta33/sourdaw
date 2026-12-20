@@ -1,5 +1,5 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { readAudioEngine } from '../engineAccess/readAudioEngine';
 
 export function updateMidiFxParam(trackId: string, fxId: string, paramId: string, value: number): void {
-    audioEngine.updateMidiFxParam(trackId, fxId, paramId, value);
+    readAudioEngine().updateMidiFxParam(trackId, fxId, paramId, value);
 }

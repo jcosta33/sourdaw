@@ -772,4 +772,77 @@ describe('prepareAutomationTimeOperation', () => {
         expect(failedRevert.revert()).toBe(false);
         expect(failedRevert.apply()).toBe(false);
     });
+
+    it('keeps preservedClipIds lanes unshifted while shifting track-wide and non-preserved clip lanes', () => {
+        const preservedLane = lane({
+            id: 'lane-preserved',
+            clipId: 'clip-split',
+            points: [point(2, 0.2), point(10, 0.8)],
+        });
+        const shiftedClipLane = lane({ id: 'lane-other', clipId: 'clip-other', points: [point(6, 0.5)] });
+        const trackLane = lane({ id: 'lane-track', points: [point(6, 0.4)] });
+        delete trackLane.clipId;
+        const preparedState: AutomationStoreState = { lanes: [preservedLane, shiftedClipLane, trackLane] };
+        mocks.state.value = preparedState;
+
+        const transaction = prepareAutomationTimeOperation({
+            operation: { type: 'insert', atBeat: 4, durationBeats: 4 },
+            owners: [owner('track-1', true, ['clip-split', 'clip-other'])],
+            preservedClipIds: ['clip-split'],
+        });
+
+        expect(transaction).toHaveProperty('status', 'ready');
+        expect(transaction.hasChanges).toBe(true);
+        expect(transaction.apply()).toBe(true);
+        const appliedLanes = mocks.state.value?.lanes ?? [];
+        expect(appliedLanes[0]?.points.map(({ beat }) => beat)).toEqual([2, 10]);
+        expect(appliedLanes[1]?.points.map(({ beat }) => beat)).toEqual([10]);
+        expect(appliedLanes[2]?.points.map(({ beat }) => beat)).toEqual([10]);
+
+        expect(transaction.revert()).toBe(true);
+        expect(mocks.state.value).toBe(preparedState);
+    });
+
+    it('reports no changes when only a preserved clip lane has points at or after atBeat', () => {
+        const preservedLane = lane({ id: 'lane-preserved', clipId: 'clip-split', points: [point(10, 0.8)] });
+        const preparedState: AutomationStoreState = { lanes: [preservedLane] };
+        mocks.state.value = preparedState;
+
+        const transaction = prepareAutomationTimeOperation({
+            operation: { type: 'insert', atBeat: 4, durationBeats: 4 },
+            owners: [owner('track-1', true, ['clip-split'])],
+            preservedClipIds: ['clip-split'],
+        });
+
+        expect(transaction).toHaveProperty('status', 'ready');
+        expect(transaction.hasChanges).toBe(false);
+        expect(transaction.inversePlan).toBeNull();
+        expect(transaction.apply()).toBe(false);
+        expect(transaction.revert()).toBe(false);
+        expect(mocks.state.value).toBe(preparedState);
+        expect(mocks.set).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        { label: 'a non-array list', preservedClipIds: 'clip-1' },
+        { label: 'a blank clip id', preservedClipIds: [' '] },
+        { label: 'an id also in removedClipIds', preservedClipIds: ['clip-removed'] },
+        { label: 'an id also in clipIdMigrations source', preservedClipIds: ['clip-source'] },
+        { label: 'an id also in clipIdMigrations target', preservedClipIds: ['clip-target'] },
+    ])('rejects $label in preservedClipIds before touching state', ({ preservedClipIds }) => {
+        const preparedState: AutomationStoreState = { lanes: [lane({ points: [point(3, 0.2)] })] };
+        mocks.state.value = preparedState;
+
+        const transaction = prepareRuntimeInput({
+            operation: { type: 'insert', atBeat: 0, durationBeats: 2 },
+            owners: [owner('track-1', true, ['clip-1', 'clip-source'])],
+            removedClipIds: ['clip-removed'],
+            clipIdMigrations: [{ sourceClipId: 'clip-source', targetClipId: 'clip-target' }],
+            preservedClipIds,
+        });
+
+        expect(transaction.status).toBe('rejected');
+        expect(transaction.hasChanges).toBe(false);
+        expect(mocks.set).not.toHaveBeenCalled();
+    });
 });

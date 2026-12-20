@@ -11,12 +11,11 @@ import {
 import { notifyUser } from '../../../../utils/Notification/notifyUser';
 import { AdjustmentBusNode } from '../../engine/AdjustmentBusNode';
 import { RuntimeGraphMutationFailure, RuntimeGraphMutationRejected } from '../../engine/TrackNode';
-import { inputMonitoringSession } from '../audioRecorder/inputMonitoringSession';
-
 import {
     createAudioEngineTopologyTestHarness as createAudioEngine,
     type AudioEngineTopologyTestHarness,
-} from './createAudioEngineTopologyTestHarness';
+} from '../../useCases/__tests__/createAudioEngineTopologyTestHarness';
+import { inputMonitoringSession } from '../audioRecorder/inputMonitoringSession';
 
 import type { AudioEngine, BuiltinDeviceNode } from '../../models/AudioEngineState';
 import type {
@@ -543,6 +542,23 @@ function createTrackStripInitialization(
         parameters: [],
     };
 }
+
+describe('Cue output lifetime', () => {
+    it('retires an admitted Cue when the public context is replaced', async () => {
+        const original = createMockAudioContext();
+        Object.assign(original.destination, { maxChannelCount: 4 });
+        const engine = createAudioEngine(asAudioContext(original));
+        const intent = engine.beginAudioPreviewIntent();
+        expect(engine.admitCuePreview(intent)).toBe(true);
+        const replacement = createMockAudioContext();
+        expect(Reflect.set(engine, 'context', asAudioContext(replacement))).toBe(true);
+        expect(intent.signal.aborted).toBe(true);
+        expect(engine.getCueAvailability()).toBe('unavailable');
+        expect(engine.auditionMainOutput).toBe(replacement.destination);
+        expect(engine.resolveCuePreview(intent)).toBeNull();
+        await engine.dispose();
+    });
+});
 
 describe('AudioEngine', () => {
     let engine: AudioEngineTopologyTestHarness;

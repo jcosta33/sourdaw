@@ -17,7 +17,7 @@ async function hashMediaWindows(
     source: { size?: number; slice?: (start: number, end: number) => { arrayBuffer: () => Promise<ArrayBuffer> } },
     byteLength: number,
     checkCurrent: () => void,
-    write?: (bytes: Uint8Array<ArrayBuffer>) => Promise<void>
+    write?: (bytes: Uint8Array<ArrayBuffer>) => void | Promise<void>
 ): Promise<string> {
     checkCurrent();
     if (source.size !== byteLength || !source.slice) {
@@ -46,13 +46,32 @@ async function hashMediaWindows(
 async function verifyStoredMedia(
     file: ProjectFileSnapshot,
     entry: ProjectMediaFile,
-    checkCurrent: () => void
+    checkCurrent: () => void,
+    write?: (bytes: Uint8Array<ArrayBuffer>) => void | Promise<void>
 ): Promise<void> {
     checkCurrent();
-    if ((await hashMediaWindows(file, entry.byteLength, checkCurrent)) !== entry.sha256) {
+    if ((await hashMediaWindows(file, entry.byteLength, checkCurrent, write)) !== entry.sha256) {
         throw new Error(`Project file failed integrity verification: ${entry.path}`);
     }
     checkCurrent();
+}
+
+async function readStoredMedia(
+    file: ProjectFileSnapshot,
+    entry: ProjectMediaFile,
+    checkCurrent: () => void
+): Promise<Uint8Array> {
+    let destination: Uint8Array | undefined;
+    let offset = 0;
+    await verifyStoredMedia(file, entry, checkCurrent, (bytes) => {
+        destination ??= new Uint8Array(entry.byteLength);
+        destination.set(bytes, offset);
+        offset += bytes.byteLength;
+    });
+    if (!destination) {
+        throw new Error(`Project original has no bytes: ${entry.path}`);
+    }
+    return destination;
 }
 
 async function stageOriginalMedia(
@@ -152,4 +171,4 @@ async function writeMediaFiles(
     return entries;
 }
 
-export const projectOriginalMedia = { verify: verifyStoredMedia, write: writeMediaFiles };
+export const projectOriginalMedia = { read: readStoredMedia, verify: verifyStoredMedia, write: writeMediaFiles };

@@ -1,7 +1,21 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+    closeSync,
+    constants,
+    existsSync,
+    mkdtempSync,
+    openSync,
+    readFileSync,
+    readSync,
+    realpathSync,
+    rmSync,
+    unlinkSync,
+    writeFileSync,
+    writeSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { performance } from 'node:perf_hooks';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -62,6 +76,94 @@ afterEach(() => {
     for (const root of roots.splice(0)) {
         rmSync(root, { recursive: true, force: true });
     }
+});
+
+describe('fixture pressure correlation', () => {
+    it.each([
+        {
+            label: 'complete slow window',
+            mode: 'complete',
+            duration: 1500,
+            expectedReads: 4,
+            expected: [
+                'pressure window_ms=1500.000 opening_offset_ms=-4.000 closing_offset_ms=4.000 system_cpu_psi_us=10 system_io_psi_us=20 own_cgroup_throttled_count=2 own_cgroup_throttled_us=30',
+            ],
+        },
+        {
+            label: 'missing closing samples',
+            mode: 'missing',
+            duration: 1500,
+            expectedReads: 3,
+            expected: [
+                'pressure window_ms=1500.000 opening_offset_ms=-4.000 closing_offset_ms=3.000 system_cpu_psi_us=unavailable system_io_psi_us=unavailable own_cgroup_throttled_count=unavailable own_cgroup_throttled_us=unavailable',
+            ],
+        },
+        {
+            label: 'changed cgroup membership',
+            mode: 'changed',
+            duration: 1500,
+            expectedReads: 4,
+            expected: [
+                'pressure window_ms=1500.000 opening_offset_ms=-4.000 closing_offset_ms=4.000 system_cpu_psi_us=10 system_io_psi_us=20 own_cgroup_throttled_count=unavailable own_cgroup_throttled_us=unavailable',
+            ],
+        },
+        {
+            label: 'counter reset',
+            mode: 'reset',
+            duration: 1500,
+            expectedReads: 4,
+            expected: [
+                'pressure window_ms=1500.000 opening_offset_ms=-4.000 closing_offset_ms=4.000 system_cpu_psi_us=unavailable system_io_psi_us=unavailable own_cgroup_throttled_count=unavailable own_cgroup_throttled_us=unavailable',
+            ],
+        },
+        { label: 'healthy window', mode: 'complete', duration: 500, expectedReads: 0, expected: [] },
+    ])('$label', ({ mode, duration, expectedReads, expected }) => {
+        let clock = 0;
+        let closing = false;
+        let closingReads = 0;
+        const lines: string[] = [];
+        const read: PressureReader = (path) => {
+            clock++;
+            if (closing) {
+                closingReads++;
+            }
+            if (closing && mode === 'missing') {
+                return undefined;
+            }
+            if (path === '/proc/self/cgroup') {
+                if (closing && mode === 'changed') {
+                    return '0::/other\n';
+                }
+                return '0::/test\n';
+            }
+            if (path.endsWith('cpu.stat')) {
+                if (closing && mode === 'reset') {
+                    return 'nr_throttled 1\nthrottled_usec 1\n';
+                }
+                return `nr_throttled ${closing ? 5 : 3}\nthrottled_usec ${closing ? 50 : 20}\n`;
+            }
+            if (closing && mode === 'reset') {
+                return 'some avg10=0.00 avg60=0.00 avg300=0.00 total=1\n';
+            }
+            let value = closing ? 40 : 20;
+            if (path.endsWith('/cpu')) {
+                value = closing ? 20 : 10;
+            }
+            return `some avg10=0.00 avg60=0.00 avg300=0.00 total=${value}\n`;
+        };
+        const collector = pressureCollector(
+            read,
+            () => clock,
+            (line) => lines.push(line)
+        );
+        collector.open();
+        collector.start();
+        clock += duration;
+        closing = true;
+        collector.close();
+        expect(lines).toEqual(expected);
+        expect(closingReads).toBe(expectedReads);
+    });
 });
 
 describe('stack lineage admission', () => {
@@ -210,8 +312,364 @@ describe('stack lineage admission', () => {
     });
 });
 
+// Trace2 writes into an unlinked nonblocking FIFO. The kernel bounds the producer even if Git
+// never returns; if the FIFO fills, Git drops tracing and the incomplete record is unavailable.
+// Collection runs after the case; a blocked Git or stopped runner loses the pending trace summary.
+type TraceSample = { before: number; after: number; wallBefore: number; wallAfter: number };
+type TraceEvent = {
+    event?: unknown;
+    sid?: unknown;
+    time?: unknown;
+    t_abs?: unknown;
+    t_rel?: unknown;
+    child_id?: unknown;
+};
+
+function traceTime(value: unknown): number | undefined {
+    if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/.test(value)) {
+        return undefined;
+    }
+    const millis = Date.parse(value);
+    return Number.isFinite(millis) ? millis + Number(value.slice(-4, -1)) / 1000 : undefined;
+}
+
+function traceSummary(raw: string, sample: TraceSample): string {
+    try {
+        if (!raw.endsWith('\n') || raw.length > 65536) {
+            return 'unavailable';
+        }
+        const lines = raw.trimEnd().split('\n');
+        if (lines.length > 256) {
+            return 'unavailable';
+        }
+        const events: TraceEvent[] = lines.map((line) => JSON.parse(line));
+        const top = events.find((event) => event.event === 'start');
+        if (typeof top?.sid !== 'string' || top.sid.includes('/')) {
+            return 'unavailable';
+        }
+        if (
+            events.some((event) => typeof event.sid === 'string' && !event.sid.includes('/') && event.sid !== top.sid)
+        ) {
+            return 'unavailable';
+        }
+        const own = events.filter((event) => event.sid === top.sid);
+        const versions = own.filter((event) => event.event === 'version');
+        const starts = own.filter((event) => event.event === 'start');
+        const exits = own.filter((event) => event.event === 'exit');
+        const ends = own.filter((event) => event.event === 'atexit');
+        if (versions.length !== 1 || starts.length !== 1 || exits.length !== 1 || ends.length !== 1) {
+            return 'unavailable';
+        }
+        const order = own.filter((event) => ['version', 'start', 'exit', 'atexit'].includes(String(event.event)));
+        if (order.map((event) => event.event).join(',') !== 'version,start,exit,atexit') {
+            return 'unavailable';
+        }
+        const version = traceTime(versions[0]?.time);
+        const start = traceTime(starts[0]?.time);
+        const end = traceTime(ends[0]?.time);
+        const startSeconds = starts[0]?.t_abs;
+        const exitSeconds = exits[0]?.t_abs;
+        const endSeconds = ends[0]?.t_abs;
+        if (
+            version === undefined ||
+            end === undefined ||
+            typeof startSeconds !== 'number' ||
+            typeof exitSeconds !== 'number' ||
+            typeof endSeconds !== 'number'
+        ) {
+            return 'unavailable';
+        }
+        const duration = sample.after - sample.before;
+        const origin = end - endSeconds * 1000;
+        const pre = origin - sample.before;
+        const after = sample.after - end;
+        const git = endSeconds * 1000;
+        const exit = exitSeconds * 1000;
+        if (![duration, pre, after, git, exit, startSeconds].every((n) => Number.isFinite(n) && n >= 0 && n < 60000)) {
+            return 'unavailable';
+        }
+        if (
+            startSeconds * 1000 > exit ||
+            exit > git ||
+            version < origin - 2 ||
+            version > origin + startSeconds * 1000 + 2 ||
+            (start !== undefined && Math.abs(start - (origin + startSeconds * 1000)) > 2) ||
+            Math.abs(sample.wallAfter - sample.wallBefore - duration) > 3 ||
+            Math.abs(sample.wallBefore - sample.before) > 3 ||
+            Math.abs(sample.wallAfter - sample.after) > 3
+        ) {
+            return 'unavailable';
+        }
+        const childSummary = summarizeChildren(own, git);
+        return `call ${duration.toFixed(3)}ms pre ${pre.toFixed(3)}ms git ${git.toFixed(3)}ms exit ${exit.toFixed(3)}ms post ${after.toFixed(3)}ms ${childSummary} wall-tolerance 3ms`;
+    } catch {
+        return 'unavailable';
+    }
+}
+
+function summarizeChildren(events: TraceEvent[], git: number): string {
+    const children = new Set<number>();
+    const seen = new Set<number>();
+    const times: number[] = [];
+    for (const event of events) {
+        if (event.event === 'child_ready') {
+            return 'children unavailable';
+        }
+        if (event.event !== 'child_start' && event.event !== 'child_exit') {
+            continue;
+        }
+        if (
+            typeof event.child_id !== 'number' ||
+            !Number.isInteger(event.child_id) ||
+            event.child_id < 0 ||
+            event.child_id > 255
+        ) {
+            return 'children unavailable';
+        }
+        if (event.event === 'child_start') {
+            if (seen.has(event.child_id)) {
+                return 'children unavailable';
+            }
+            seen.add(event.child_id);
+            children.add(event.child_id);
+        } else {
+            if (
+                !children.has(event.child_id) ||
+                typeof event.t_rel !== 'number' ||
+                !Number.isFinite(event.t_rel) ||
+                event.t_rel < 0 ||
+                event.t_rel * 1000 > git + 2
+            ) {
+                return 'children unavailable';
+            }
+            children.delete(event.child_id);
+            times.push(event.t_rel * 1000);
+        }
+    }
+    if (children.size > 0 || times.length > 32) {
+        return 'children unavailable';
+    }
+    return `children ${times.length} child-max ${Math.max(0, ...times).toFixed(3)}ms child-coverage unverified`;
+}
+
+type TraceCapture = { fd: number; sample?: TraceSample };
+function gitTrace(recorder: Recorder) {
+    const ids = [6, 8, 9, 10, 11] as const;
+    const captures = new Map<number, TraceCapture>();
+    let attempted = false;
+    const close = (fd: number) => {
+        try {
+            closeSync(fd);
+            return true;
+        } catch {
+            return false;
+        }
+    };
+    function prepare(root: string) {
+        attempted = true;
+        if (
+            process.platform !== 'linux' ||
+            Object.keys(process.env).some((key) =>
+                /^GIT_(DIR|WORK_TREE|COMMON_DIR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|INDEX_FILE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|TEMPLATE_DIR|EXEC_PATH|CONFIG_|TRACE)/i.test(
+                    key
+                )
+            )
+        ) {
+            return;
+        }
+        const paths = ids.map((id) => join(root, '.git', `trace-${id}`));
+        try {
+            execFileSync('mkfifo', ['-m', '600', ...paths], { timeout: 1000, stdio: 'ignore' });
+            for (let i = 0; i < ids.length; i++) {
+                const id = ids[i];
+                const path = paths[i];
+                if (id === undefined || path === undefined) {
+                    throw new Error('missing FIFO');
+                }
+                const fd = openSync(path, constants.O_RDWR | constants.O_NONBLOCK);
+                captures.set(id, { fd });
+                unlinkSync(path);
+            }
+        } catch {
+            for (const path of paths) {
+                try {
+                    unlinkSync(path);
+                } catch {
+                    continue;
+                }
+            }
+            for (const capture of captures.values()) {
+                close(capture.fd);
+            }
+            captures.clear();
+        }
+    }
+    function run(id: number, operation: (fd?: number) => string): string {
+        const capture = captures.get(id);
+        if (!capture) {
+            return operation();
+        }
+        const wallBefore = Date.now();
+        const before = performance.timeOrigin + performance.now();
+        try {
+            return operation(capture.fd);
+        } finally {
+            const after = performance.timeOrigin + performance.now();
+            const wallAfter = Date.now();
+            capture.sample = { before, after, wallBefore, wallAfter };
+        }
+    }
+    function finish() {
+        if (!attempted) {
+            return;
+        }
+        const collectionStart = process.hrtime.bigint();
+        for (const id of ids) {
+            const capture = captures.get(id);
+            let summary = 'unavailable';
+            if (capture) {
+                try {
+                    const buffer = Buffer.alloc(65537);
+                    const bytes = readSync(capture.fd, buffer, 0, buffer.length, null);
+                    if (capture.sample && bytes <= 65536) {
+                        summary = traceSummary(buffer.subarray(0, bytes).toString('utf8'), capture.sample);
+                    }
+                } catch {
+                    summary = 'unavailable';
+                }
+                if (!close(capture.fd)) {
+                    summary = 'unavailable';
+                }
+            }
+            recorder.trace(`${id} ${summary}`);
+        }
+        const collectionMs = Number(process.hrtime.bigint() - collectionStart) / 1e6;
+        recorder.trace(
+            `collection ${Number.isFinite(collectionMs) && collectionMs < 60000 ? `${collectionMs.toFixed(3)}ms` : 'unavailable'}`
+        );
+    }
+    return { prepare, run, finish };
+}
+
+type Recorder = {
+    run: <T>(name: string, operation: () => T) => T;
+    phase: (name: string) => void;
+    trace: (message: string) => void;
+};
+
+function timingRecorder(): Recorder {
+    const origin = process.hrtime.bigint();
+    let ordinal = 0;
+    let descriptor: 1 | 2 | undefined = 2;
+    const tryWrite = (fd: 1 | 2, message: string): boolean => {
+        try {
+            writeSync(fd, message);
+            return true;
+        } catch {
+            return false;
+        }
+    };
+    const emit = (message: string, prefix = 'stack-fixture') => {
+        if (descriptor === undefined) {
+            return;
+        }
+        const record = `[${prefix}] ${message}\n`;
+        if (tryWrite(descriptor, record)) {
+            return;
+        }
+        if (descriptor === 2) {
+            descriptor = 1;
+            if (tryWrite(1, '[stack-fixture-recorder] stderr unavailable, using stdout\n') && tryWrite(1, record)) {
+                return;
+            }
+        }
+        descriptor = undefined;
+    };
+    const offset = (time: bigint) => Number(time - origin) / 1e6;
+    return {
+        run: (name, operation) => {
+            const id = ++ordinal;
+            const start = process.hrtime.bigint();
+            emit(`${id} ${name} start ${offset(start).toFixed(3)}ms`);
+            try {
+                const result = operation();
+                const end = process.hrtime.bigint();
+                emit(
+                    `${id} ${name} return ${offset(end).toFixed(3)}ms duration ${(Number(end - start) / 1e6).toFixed(
+                        3
+                    )}ms`
+                );
+                return result;
+            } catch (error) {
+                const end = process.hrtime.bigint();
+                emit(
+                    `${id} ${name} throw ${offset(end).toFixed(3)}ms duration ${(Number(end - start) / 1e6).toFixed(
+                        3
+                    )}ms`
+                );
+                throw error;
+            }
+        },
+        phase: (name) => emit(`phase ${name} ${offset(process.hrtime.bigint()).toFixed(3)}ms`),
+        trace: (message) => emit(message, 'stack-fixture-trace'),
+    };
+}
+
 function git(root: string, ...args: string[]): string {
-    return execFileSync('git', args, {
+    return gitWithRecorder(undefined, root, args);
+}
+
+const gitOperationNames = new Map([
+    ['init', 'git-init'],
+    ['add', 'git-add'],
+    ['commit', 'git-commit'],
+    ['checkout', 'git-checkout'],
+    ['rev-parse', 'git-rev-parse'],
+    ['status', 'git-status'],
+    ['merge', 'git-merge'],
+    ['diff', 'git-diff'],
+    ['rm', 'git-rm'],
+]);
+
+function tracedGitCommand(
+    args: string[],
+    options: { cwd: string; encoding: 'utf8'; env: NodeJS.ProcessEnv },
+    fd: number
+): string {
+    const result = spawnSync('git', args, {
+        ...options,
+        env: {
+            ...options.env,
+            GIT_TRACE2_EVENT: '3',
+            GIT_TRACE2_DST_DEBUG: '0',
+            GIT_TRACE2_EVENT_NESTING: '1',
+            GIT_TRACE2_EVENT_BRIEF: '1',
+        },
+        stdio: ['pipe', 'pipe', 'pipe', fd],
+    });
+    if (result.stderr) {
+        process.stderr.write(result.stderr);
+    }
+    if (result.error) {
+        throw Object.assign(result.error, result);
+    }
+    if (result.status !== 0) {
+        throw Object.assign(
+            new Error(`Command failed: ${['git', ...args].join(' ')}${result.stderr ? `\n${result.stderr}` : ''}`),
+            result
+        );
+    }
+    return result.stdout;
+}
+
+function gitWithRecorder(
+    recorder: Recorder | undefined,
+    root: string,
+    args: string[],
+    trace?: ReturnType<typeof gitTrace>,
+    id?: number
+): string {
+    const options = {
         cwd: root,
         encoding: 'utf8',
         env: {
@@ -223,23 +681,143 @@ function git(root: string, ...args: string[]): string {
             GIT_COMMITTER_NAME: 'Stack test',
             GIT_COMMITTER_EMAIL: 'stack@example.test',
         },
-    }).trim();
+    } as const;
+    const run = () => {
+        if (!trace || !id) {
+            return execFileSync('git', args, options);
+        }
+        return trace.run(id, (fd) => {
+            if (fd === undefined) {
+                return execFileSync('git', args, options);
+            }
+            return tracedGitCommand(args, options, fd);
+        });
+    };
+    const output = recorder ? recorder.run(gitOperationNames.get(args[0] ?? '') ?? 'git-other', run) : run();
+    return output.trim();
 }
 
-function fixture(pinned = true) {
-    const root = mkdtempSync(join(tmpdir(), 'sourdaw-stack-git-'));
+type PressureSample = { cpu?: number; io?: number; throttled?: number; throttledUsec?: number; membership?: string };
+type PressureReader = (path: string) => string | undefined;
+
+function boundedPressureRead(path: string): string | undefined {
+    let fd: number | undefined;
+    let result: string | undefined;
+    try {
+        if (path.startsWith('/sys/fs/cgroup/') && !realpathSync(path).startsWith('/sys/fs/cgroup/')) {
+            return undefined;
+        }
+        fd = openSync(path, 'r');
+        const buffer = Buffer.alloc(4097);
+        const size = readSync(fd, buffer, 0, buffer.length, null);
+        if (size <= 4096 && size > 0 && buffer[size - 1] === 10) {
+            result = buffer.subarray(0, size).toString('utf8');
+        }
+    } catch {
+        result = undefined;
+    } finally {
+        if (fd !== undefined) {
+            try {
+                closeSync(fd);
+            } catch {
+                result = undefined;
+            }
+        }
+    }
+    return result;
+}
+
+function pressureSample(read: PressureReader): PressureSample {
+    const counter = (value: string | undefined, pattern: RegExp): number | undefined => {
+        const matches = value ? [...value.matchAll(pattern)] : [];
+        if (matches.length !== 1) {
+            return undefined;
+        }
+        const number = Number(matches[0]?.[1]);
+        return Number.isSafeInteger(number) && number >= 0 ? number : undefined;
+    };
+    const cpu = counter(read('/proc/pressure/cpu'), /^some [^\n]*\btotal=(\d+)(?:\s|$)/gm);
+    const io = counter(read('/proc/pressure/io'), /^some [^\n]*\btotal=(\d+)(?:\s|$)/gm);
+    const memberships =
+        read('/proc/self/cgroup')
+            ?.split('\n')
+            .filter((line) => line.startsWith('0::')) ?? [];
+    const membership = memberships.length === 1 ? memberships[0]?.slice(3) : undefined;
+    const segments = membership?.slice(1).split('/') ?? [];
+    if (
+        !membership?.startsWith('/') ||
+        (membership !== '/' &&
+            segments.some((part) => !/^[A-Za-z0-9_.-]+$/.test(part) || part === '.' || part === '..'))
+    ) {
+        return { cpu, io };
+    }
+    const stat = read(`/sys/fs/cgroup${membership === '/' ? '' : membership}/cpu.stat`);
+    return {
+        cpu,
+        io,
+        membership,
+        throttled: counter(stat, /^nr_throttled (\d+)$/gm),
+        throttledUsec: counter(stat, /^throttled_usec (\d+)$/gm),
+    };
+}
+
+function pressureCollector(read: PressureReader, now: () => number, emit: (line: string) => void) {
+    let opening: PressureSample | undefined;
+    let openingAt = 0;
+    let start = 0;
+    return {
+        open: () => {
+            openingAt = now();
+            opening = pressureSample(read);
+        },
+        start: () => {
+            start = now();
+        },
+        close: () => {
+            const end = now();
+            const duration = end - start;
+            if (!opening || !Number.isFinite(duration) || duration < 1000) {
+                return;
+            }
+            const closing = pressureSample(read);
+            const closingAt = now();
+            const delta = (a: number | undefined, b: number | undefined) =>
+                a !== undefined && b !== undefined && b >= a ? String(b - a) : 'unavailable';
+            const sameGroup = opening.membership !== undefined && opening.membership === closing.membership;
+            emit(
+                `pressure window_ms=${duration.toFixed(3)} opening_offset_ms=${(openingAt - start).toFixed(3)} closing_offset_ms=${(closingAt - end).toFixed(3)} system_cpu_psi_us=${delta(opening.cpu, closing.cpu)} system_io_psi_us=${delta(opening.io, closing.io)} own_cgroup_throttled_count=${sameGroup ? delta(opening.throttled, closing.throttled) : 'unavailable'} own_cgroup_throttled_us=${sameGroup ? delta(opening.throttledUsec, closing.throttledUsec) : 'unavailable'}`
+            );
+        },
+    };
+}
+
+function fixture(
+    pinned = true,
+    recorder?: Recorder,
+    trace?: ReturnType<typeof gitTrace>,
+    pressure?: ReturnType<typeof pressureCollector>
+) {
+    const run = <T>(name: string, operation: () => T) => (recorder ? recorder.run(name, operation) : operation());
+    recorder?.phase('fixture-start');
+    const root = run('fixture-mkdtemp', () => mkdtempSync(join(tmpdir(), 'sourdaw-stack-git-')));
     roots.push(root);
+    const git = (root: string, ...args: string[]) => gitWithRecorder(recorder, root, args);
     git(root, 'init', '-b', 'main');
-    writeFileSync(join(root, 'base'), 'base\n');
+    run('write-base', () => writeFileSync(join(root, 'base'), 'base\n'));
     git(root, 'add', '.');
     git(root, 'commit', '-m', 'chore: base');
-    git(root, 'checkout', '-b', 'agent/parent');
-    writeFileSync(join(root, 'parent'), 'parent\n');
-    git(root, 'add', '.');
-    git(root, 'commit', '-m', 'feat: parent');
-    const forkHead = git(root, 'rev-parse', 'HEAD');
-    git(root, 'checkout', '-b', 'agent/child');
-    writeFileSync(join(root, 'child'), 'child\n');
+    trace?.prepare(root);
+    const tracedGit = (id: number, ...args: string[]) => gitWithRecorder(recorder, root, args, trace, id);
+    pressure?.open();
+    tracedGit(6, 'checkout', '-b', 'agent/parent');
+    pressure?.start();
+    run('write-parent', () => writeFileSync(join(root, 'parent'), 'parent\n'));
+    tracedGit(8, 'add', '.');
+    tracedGit(9, 'commit', '-m', 'feat: parent');
+    const forkHead = tracedGit(10, 'rev-parse', 'HEAD');
+    tracedGit(11, 'checkout', '-b', 'agent/child');
+    pressure?.close();
+    run('write-child', () => writeFileSync(join(root, 'child'), 'child\n'));
     git(root, 'add', '.');
     git(root, 'commit', '-m', 'feat: child');
     const childHead = git(root, 'rev-parse', 'HEAD');
@@ -255,7 +833,9 @@ function fixture(pinned = true) {
         main: () => git(root, 'rev-parse', 'main'),
         parents: () => [remote],
         isAncestor: (a, d) => {
-            const result = spawnSync('git', ['merge-base', '--is-ancestor', a, d], { cwd: root });
+            const result = run('git-is-ancestor', () =>
+                spawnSync('git', ['merge-base', '--is-ancestor', a, d], { cwd: root })
+            );
             if (result.status !== 0 && result.status !== 1) {
                 throw new Error('ancestor query failed');
             }
@@ -270,8 +850,10 @@ function fixture(pinned = true) {
             saved = next;
         },
     };
+    recorder?.phase('fixture-ready');
     return {
         root,
+        git: (...args: string[]) => git(root, ...args),
         stack,
         childHead,
         port,
@@ -281,6 +863,37 @@ function fixture(pinned = true) {
         saved: () => saved,
     };
 }
+
+describe('stack fixture Trace2 summary', () => {
+    it('separates start, Git, exit and child time and rejects incomplete evidence', () => {
+        const base = Date.parse('2026-12-10T00:00:00.000Z');
+        const sample = { before: base, after: base + 120, wallBefore: base, wallAfter: base + 120 };
+        const records = [
+            { event: 'version', sid: 'test', time: '2026-12-10T00:00:00.020000Z' },
+            { event: 'start', sid: 'test', t_abs: 0.02 },
+            { event: 'child_start', sid: 'test', child_id: 4 },
+            { event: 'child_exit', sid: 'test', child_id: 4, t_rel: 0.025 },
+            { event: 'exit', sid: 'test', t_abs: 0.09 },
+            { event: 'atexit', sid: 'test', time: '2026-12-10T00:00:00.110000Z', t_abs: 0.1 },
+        ];
+        const encode = (values: unknown[]) => `${values.map((value) => JSON.stringify(value)).join('\n')}\n`;
+        expect(traceSummary(encode(records), sample)).toBe(
+            'call 120.000ms pre 10.000ms git 100.000ms exit 90.000ms post 10.000ms children 1 child-max 25.000ms child-coverage unverified wall-tolerance 3ms'
+        );
+        expect(traceSummary(encode(records.slice(0, -1)), sample)).toBe('unavailable');
+        expect(traceSummary('{bad}\n', sample)).toBe('unavailable');
+        expect(traceSummary(encode([records[1], records[0], ...records.slice(2)]), sample)).toBe('unavailable');
+        expect(traceSummary(encode([...records, { event: 'version', sid: 'other' }]), sample)).toBe('unavailable');
+        expect(traceSummary(encode(records.filter((record) => record.event !== 'child_exit')), sample)).toContain(
+            'children unavailable'
+        );
+        expect(traceSummary(encode(records).repeat(2000), sample)).toBe('unavailable');
+        expect(traceSummary(encode(records), { ...sample, wallAfter: base + 200 })).toBe('unavailable');
+        expect(
+            traceSummary(encode([...records.slice(0, 4), ...records.slice(2, 4), ...records.slice(4)]), sample)
+        ).toContain('children unavailable');
+    });
+});
 
 describe('ordinary merge stack synchronization', () => {
     it.each(['delete', 'revert', 'edit'])('preserves a later main %s after the parent squash lands', (change) => {
@@ -360,25 +973,42 @@ describe('ordinary merge stack synchronization', () => {
     });
 
     it('rejects publication and approval after manually merging only landed main without final parent history', () => {
-        const f = fixture();
-        git(f.root, 'checkout', 'agent/parent');
-        git(f.root, 'rm', 'parent');
-        writeFileSync(join(f.root, 'retained'), 'retained\n');
-        git(f.root, 'add', '.');
-        git(f.root, 'commit', '-m', 'fix: remove obsolete parent');
-        const finalParent = git(f.root, 'rev-parse', 'HEAD');
-        git(f.root, 'checkout', 'main');
-        git(f.root, 'merge', '--squash', 'agent/parent');
-        git(f.root, 'commit', '-m', 'feat: landed parent');
-        const landedParent = git(f.root, 'rev-parse', 'HEAD');
-        f.setParent({ ...parent, headSha: finalParent, state: 'MERGED', mergeCommit: landedParent });
-        git(f.root, 'checkout', 'agent/child');
-        git(f.root, 'merge', '--no-ff', '--no-edit', landedParent);
-        const childHead = f.port.head();
-        expect(f.port.isAncestor(landedParent, childHead)).toBe(true);
-        expect(f.port.isAncestor(finalParent, childHead)).toBe(false);
-        expect(() => stackPublicationBase(f.stack, childHead, landedParent, f.port)).toThrow(/reconciliation/);
-        expect(() => assertLandedStackParent(f.stack, childHead, landedParent, f.port)).toThrow(/reconciliation/);
+        const recorder = timingRecorder();
+        const trace = gitTrace(recorder);
+        try {
+            let pressure: ReturnType<typeof pressureCollector> | undefined;
+            if (process.platform === 'linux') {
+                pressure = pressureCollector(boundedPressureRead, () => performance.now(), recorder.trace);
+            }
+            const f = fixture(true, recorder, trace, pressure);
+            recorder.phase('final-parent-start');
+            f.git('checkout', 'agent/parent');
+            f.git('rm', 'parent');
+            recorder.run('write-retained', () => writeFileSync(join(f.root, 'retained'), 'retained\n'));
+            f.git('add', '.');
+            f.git('commit', '-m', 'fix: remove obsolete parent');
+            const finalParent = f.git('rev-parse', 'HEAD');
+            recorder.phase('landed-main-start');
+            f.git('checkout', 'main');
+            f.git('merge', '--squash', 'agent/parent');
+            f.git('commit', '-m', 'feat: landed parent');
+            const landedParent = f.git('rev-parse', 'HEAD');
+            f.setParent({ ...parent, headSha: finalParent, state: 'MERGED', mergeCommit: landedParent });
+            recorder.phase('child-merge-start');
+            f.git('checkout', 'agent/child');
+            f.git('merge', '--no-ff', '--no-edit', landedParent);
+            const childHead = f.port.head();
+            recorder.phase('ancestry-start');
+            expect(f.port.isAncestor(landedParent, childHead)).toBe(true);
+            expect(f.port.isAncestor(finalParent, childHead)).toBe(false);
+            recorder.phase('publication-refusal');
+            expect(() => stackPublicationBase(f.stack, childHead, landedParent, f.port)).toThrow(/reconciliation/);
+            recorder.phase('approval-refusal');
+            expect(() => assertLandedStackParent(f.stack, childHead, landedParent, f.port)).toThrow(/reconciliation/);
+            recorder.phase('case-complete');
+        } finally {
+            trace.finish();
+        }
     });
 
     it.each(['parent', 'landed', 'main'])(
@@ -540,7 +1170,7 @@ describe('ordinary merge stack synchronization', () => {
                 if (args.includes('for-each-ref')) {
                     return '';
                 }
-                return args.includes('FETCH_HEAD^{commit}') ? fork : main;
+                return args.includes('refs/sourdaw/fetch-parent^{commit}') ? fork : main;
             },
             run: (command, args, options) => {
                 writes.push({ command, args, cwd: options?.cwd, env: options?.env });
@@ -552,7 +1182,12 @@ describe('ordinary merge stack synchronization', () => {
         port.save(descriptor);
         expect(readLaneStack(root, descriptor.childBranch)).toEqual(descriptor);
         expect(writes.every((call) => call.command === '/trusted/git')).toBe(true);
-        expect(writes[0]?.args.slice(-3)).toEqual(['fetch', 'https://github.com/jcosta33/sourdaw.git', fork]);
+        expect(writes[0]?.args.slice(-4)).toEqual([
+            'fetch',
+            '--no-tags',
+            'https://github.com/jcosta33/sourdaw.git',
+            `+${fork}:refs/sourdaw/fetch-parent`,
+        ]);
         expect(writes[1]?.args.at(-1)).toBe('+refs/heads/main:refs/remotes/origin/main');
         expect(writes.slice(0, 2).every((call) => call.cwd === root && call.env === session.env)).toBe(true);
         expect(writes[2]).toMatchObject({ cwd: join(root, 'child'), env: localEnv });
@@ -565,9 +1200,137 @@ describe('ordinary merge stack synchronization', () => {
             reads.some(
                 (args) =>
                     args[0]?.startsWith('--git-dir=') &&
-                    args.slice(-3).join(' ') === 'rev-parse --verify FETCH_HEAD^{commit}'
+                    args.slice(-3).join(' ') === 'rev-parse --verify refs/sourdaw/fetch-parent^{commit}'
             )
         ).toBe(true);
+        expect(
+            reads.some(
+                (args) =>
+                    args[0]?.startsWith('--git-dir=') &&
+                    args.slice(-3).join(' ') === 'rev-parse --verify refs/remotes/origin/main^{commit}'
+            )
+        ).toBe(true);
+        expect(reads.flat().some((arg) => arg.includes('FETCH_HEAD'))).toBe(false);
+        expect(writes.flatMap((call) => call.args).some((arg) => arg.includes('FETCH_HEAD'))).toBe(false);
+    });
+
+    it('isolates main from concurrent primary origin/main ref overwrites', () => {
+        const f = fixture();
+        const remote = mkdtempSync(join(tmpdir(), 'sourdaw-stack-remote-'));
+        roots.push(remote);
+        git(remote, 'clone', '--no-hardlinks', f.root, '.');
+        git(remote, 'branch', 'main', 'origin/main');
+        git(remote, 'checkout', '-b', 'agent/unrelated', 'origin/main');
+        writeFileSync(join(remote, 'unrelated-only'), 'unrelated\n');
+        git(remote, 'add', '.');
+        git(remote, 'commit', '-m', 'feat: unrelated main overwrite');
+        const otherMain = git(remote, 'rev-parse', 'HEAD');
+        git(f.root, 'checkout', 'main');
+        const mainHead = git(f.root, 'rev-parse', 'HEAD');
+        git(f.root, 'update-ref', 'refs/remotes/origin/main', mainHead);
+        const childLane = mkdtempSync(join(tmpdir(), 'sourdaw-stack-child-'));
+        roots.push(childLane);
+        git(f.root, 'worktree', 'add', childLane, 'agent/child');
+        git(f.root, 'worktree', 'lock', '--reason', 'active:sourdaw-author', childLane);
+        const port = syncParentShellPort({
+            lane: childLane,
+            branch: 'agent/child',
+            primaryRoot: f.root,
+            gitPath: 'git',
+            ghPath: 'fixture-gh',
+            localEnv: process.env,
+            session: { configDir: join(f.root, 'session'), env: { GH_TOKEN: 'ghs_fixture' }, dispose: () => undefined },
+            capture: (_command, args, options) => git(options?.cwd ?? f.root, ...args),
+            run: (_command, args, options) => {
+                const local = args.map((arg) => (arg === GITHUB_HTTPS_REMOTE ? remote : arg));
+                git(options?.cwd ?? childLane, ...local);
+                if (args.includes('fetch') && args.includes('+refs/heads/main:refs/remotes/origin/main')) {
+                    git(f.root, 'fetch', remote, otherMain);
+                    git(f.root, 'update-ref', 'refs/remotes/origin/main', otherMain);
+                }
+            },
+        });
+        expect(port.main()).toBe(mainHead);
+        expect(git(f.root, 'rev-parse', 'refs/remotes/origin/main')).toBe(otherMain);
+    });
+
+    it('isolates fetchParent from concurrent primary FETCH_HEAD overwrites', () => {
+        const f = fixture();
+        const remote = mkdtempSync(join(tmpdir(), 'sourdaw-stack-remote-'));
+        roots.push(remote);
+        git(remote, 'clone', '--no-hardlinks', f.root, '.');
+        git(remote, 'checkout', '-b', 'agent/parent', 'origin/agent/parent');
+        writeFileSync(join(remote, 'remote-only'), 'remote\n');
+        git(remote, 'add', '.');
+        git(remote, 'commit', '-m', 'feat: remote parent');
+        const remoteHead = git(remote, 'rev-parse', 'HEAD');
+        git(remote, 'checkout', '-b', 'agent/unrelated', 'origin/main');
+        writeFileSync(join(remote, 'unrelated-only'), 'unrelated\n');
+        git(remote, 'add', '.');
+        git(remote, 'commit', '-m', 'feat: unrelated branch');
+        const unrelatedHead = git(remote, 'rev-parse', 'HEAD');
+        expect(spawnSync('git', ['cat-file', '-e', remoteHead], { cwd: f.root }).status).not.toBe(0);
+        expect(spawnSync('git', ['cat-file', '-e', unrelatedHead], { cwd: f.root }).status).not.toBe(0);
+        git(f.root, 'checkout', 'main');
+        const childLane = mkdtempSync(join(tmpdir(), 'sourdaw-stack-child-'));
+        roots.push(childLane);
+        git(f.root, 'worktree', 'add', childLane, 'agent/child');
+        git(f.root, 'worktree', 'lock', '--reason', 'active:sourdaw-author', childLane);
+        const port = syncParentShellPort({
+            lane: childLane,
+            branch: 'agent/child',
+            primaryRoot: f.root,
+            gitPath: 'git',
+            ghPath: 'fixture-gh',
+            localEnv: process.env,
+            session: { configDir: join(f.root, 'session'), env: { GH_TOKEN: 'ghs_fixture' }, dispose: () => undefined },
+            capture: (_command, args, options) => git(options?.cwd ?? f.root, ...args),
+            run: (_command, args, options) => {
+                const local = args.map((arg) => (arg === GITHUB_HTTPS_REMOTE ? remote : arg));
+                git(options?.cwd ?? childLane, ...local);
+                if (args.includes('fetch') && args.some((arg) => arg.includes(remoteHead))) {
+                    git(f.root, 'fetch', remote, unrelatedHead);
+                }
+            },
+        });
+        expect(() => port.fetchParent('agent/parent', remoteHead)).not.toThrow();
+        expect(git(f.root, 'rev-parse', 'FETCH_HEAD')).toBe(unrelatedHead);
+        expect(git(childLane, 'cat-file', '-t', remoteHead)).toBe('commit');
+    });
+
+    it('refuses fetchParent when the fetched object resolves to a commit different from expectedHead', () => {
+        const f = fixture();
+        const remote = mkdtempSync(join(tmpdir(), 'sourdaw-stack-remote-'));
+        roots.push(remote);
+        git(remote, 'clone', '--no-hardlinks', f.root, '.');
+        git(remote, 'checkout', '-b', 'agent/parent', 'origin/agent/parent');
+        writeFileSync(join(remote, 'remote-only'), 'remote\n');
+        git(remote, 'add', '.');
+        git(remote, 'commit', '-m', 'feat: remote parent');
+        const remoteHead = git(remote, 'rev-parse', 'HEAD');
+        git(remote, 'tag', '-a', 'v-parent', '-m', 'tag', remoteHead);
+        const tagSha = git(remote, 'rev-parse', 'refs/tags/v-parent');
+        expect(tagSha).not.toBe(remoteHead);
+        git(f.root, 'checkout', 'main');
+        const childLane = mkdtempSync(join(tmpdir(), 'sourdaw-stack-child-'));
+        roots.push(childLane);
+        git(f.root, 'worktree', 'add', childLane, 'agent/child');
+        git(f.root, 'worktree', 'lock', '--reason', 'active:sourdaw-author', childLane);
+        const port = syncParentShellPort({
+            lane: childLane,
+            branch: 'agent/child',
+            primaryRoot: f.root,
+            gitPath: 'git',
+            ghPath: 'fixture-gh',
+            localEnv: process.env,
+            session: { configDir: join(f.root, 'session'), env: { GH_TOKEN: 'ghs_fixture' }, dispose: () => undefined },
+            capture: (_command, args, options) => git(options?.cwd ?? f.root, ...args),
+            run: (_command, args, options) => {
+                const local = args.map((arg) => (arg === GITHUB_HTTPS_REMOTE ? remote : arg));
+                git(options?.cwd ?? childLane, ...local);
+            },
+        });
+        expect(() => port.fetchParent('agent/parent', tagSha)).toThrow(/stack parent moved during fetch/);
     });
 
     it('removes inherited squash changes from the final diff and preserves the old child tip', () => {

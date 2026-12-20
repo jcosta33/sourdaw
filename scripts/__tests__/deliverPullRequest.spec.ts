@@ -61,6 +61,7 @@ import {
     run,
 } from '../deliverPullRequest';
 import { refreshCommitGraph } from '../deliveryGit.ts';
+import { composeDeliveryReceipt, parseDeliveryReceipt, type ManualTestReport } from '../deliveryReceipt.ts';
 import {
     AUTHOR_BOT_NODE_ID,
     AUTHOR_MINT_PERMISSIONS,
@@ -73,7 +74,6 @@ import {
     type GitHubJsonClient,
     type MintPermissions,
 } from '../githubAppIdentity.ts';
-import { composeDeliveryReceipt } from '../prContract.ts';
 import { reviewBundlePath } from '../reviewBundleLocator.ts';
 import { summarizeGateWorkflow } from '../trustedGithubWriteBootstrap.ts';
 
@@ -675,6 +675,7 @@ function stackedDeliveryPort(finalSettings: MergeSettings, primaryRoot: string) 
     };
     const port = shellPort('jcosta33/sourdaw', shell, {
         primaryRoot,
+        reviewPolicy: () => ({ general: false, base: 'base' }),
         mergeCapture: (command, args) => {
             mergeCaptures.push({ command, args });
             return shell.capture(command, args);
@@ -896,10 +897,6 @@ const VALIDATION_WORKFLOW_SOURCE = readFileSync(
  */
 const LIVE_CALLED_SOURCES: Record<string, string> = {
     './.github/workflows/validation.yml': VALIDATION_WORKFLOW_SOURCE,
-    './.github/workflows/heavy-gates.yml': readFileSync(
-        join(import.meta.dirname, '../../.github/workflows/heavy-gates.yml'),
-        'utf8'
-    ),
 };
 
 /** The required-mode examples use a static matrix, which that dormant parser can expand exactly. */
@@ -1115,6 +1112,18 @@ function deliveryReceiptBody(
     ].join('\n');
 }
 
+function manualReportFixture(head: string): ManualTestReport {
+    return {
+        head,
+        tested: [
+            { action: 'Replay a saved clip', observed: 'The clip played once at the loop seam', outcome: 'passed' },
+        ],
+        untested: [{ behavior: 'Record physical input', reason: 'This machine has no input device' }],
+    };
+}
+
+const fixtureHeadForPort = new WeakMap<DeliveryPort, () => string>();
+
 function visibleDeliveryReceiptBody(
     pullRequestNumber: number,
     head: string,
@@ -1138,6 +1147,7 @@ function visibleDeliveryReceiptBody(
         closingIssue,
         ciAdmissionMode: 'advisory',
         observedCiState,
+        manualTestReport: manualReportFixture(head),
     });
 }
 
@@ -1153,6 +1163,7 @@ function requiredDeliveryReceiptBody(
         bodySha256: createHash('sha256').update(pullRequestBody).digest('hex'),
         closingIssue,
         ciAdmissionMode: 'required',
+        manualTestReport: manualReportFixture(head),
     });
 }
 
@@ -1510,6 +1521,12 @@ function fakePort(input: FakeInput = {}) {
             calls.push(`complete:${issueNumber}`);
         },
     };
+    fixtureHeadForPort.set(port, () => {
+        const open = primary.find(
+            (entry) => !(entry instanceof Error) && entry.state === 'OPEN' && entry.mergeable !== 'UNKNOWN'
+        );
+        return open === undefined || open instanceof Error ? 'head' : open.headRefOid;
+    });
     return {
         port,
         calls,
@@ -1530,7 +1547,8 @@ function deliverPullRequest(
     },
     markRemoteMutationKnownAbsent?: () => void
 ): void {
-    deliverPullRequestWithTracker(number, port, tracker, markRemoteMutationKnownAbsent);
+    const report = manualReportFixture(fixtureHeadForPort.get(port)?.() ?? 'head');
+    deliverPullRequestWithTracker(number, port, tracker, markRemoteMutationKnownAbsent, report);
 }
 
 function deliverPullRequestWithRequiredCi(
@@ -1540,7 +1558,8 @@ function deliverPullRequestWithRequiredCi(
         complete: (issueNumber: number) => expect.fail(`unexpected issue completion: ${issueNumber}`),
     }
 ): void {
-    deliverPullRequestWithRequiredCiAndTracker(number, port, tracker);
+    const report = manualReportFixture(fixtureHeadForPort.get(port)?.() ?? 'head');
+    deliverPullRequestWithRequiredCiAndTracker(number, port, tracker, undefined, report);
 }
 
 function initializeDeliveryLockRepository(root: string): void {
@@ -4651,7 +4670,7 @@ describe('pull-request delivery', () => {
             retryBody: relationshipBody('Closes #2372'),
             retryMergeStateStatus: 'CLEAN',
             expectedIssue: 2372,
-            expectedCiState: 'successful',
+            expectedReceiptCount: 2,
         },
         {
             label: 'body drift',
@@ -4659,7 +4678,7 @@ describe('pull-request delivery', () => {
             retryBody: relationshipBody('Closes #2373'),
             retryMergeStateStatus: 'CLEAN',
             expectedIssue: 2373,
-            expectedCiState: 'successful',
+            expectedReceiptCount: 2,
         },
         {
             label: 'CI drift',
@@ -4667,7 +4686,7 @@ describe('pull-request delivery', () => {
             retryBody: relationshipBody('Closes #2372'),
             retryMergeStateStatus: 'UNSTABLE',
             expectedIssue: 2372,
-            expectedCiState: 'unstable',
+            expectedReceiptCount: 1,
         },
     ] satisfies Array<{
         label: string;
@@ -4675,10 +4694,10 @@ describe('pull-request delivery', () => {
         retryBody: string;
         retryMergeStateStatus: 'CLEAN' | 'UNSTABLE';
         expectedIssue: number;
-        expectedCiState: 'successful' | 'unstable';
+        expectedReceiptCount: number;
     }>)(
         'restores the pre-final-fetch prepared authority when the final fetch throws before any snapshot, so a later $label retry can deliver',
-        ({ retryHead, retryBody, retryMergeStateStatus, expectedIssue, expectedCiState }) => {
+        ({ retryHead, retryBody, retryMergeStateStatus, expectedIssue, expectedReceiptCount }) => {
             const closes = relationshipBody('Closes #2372');
             const retryHeadCheckRuns =
                 retryMergeStateStatus === 'UNSTABLE'
@@ -4709,14 +4728,16 @@ describe('pull-request delivery', () => {
 
             deliverPullRequest(42, port, tracker);
 
-            expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(2);
+            expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(expectedReceiptCount);
             expect(calls).toContain(`merge:42:${retryHead}`);
             expect(calls).toContain(`complete:${expectedIssue}`);
-            expect(receipts.map(({ id }) => id)).toEqual(['IC_delivery_42_1', 'IC_delivery_42_2']);
+            expect(receipts.map(({ id }) => id)).toEqual(
+                ['IC_delivery_42_1', 'IC_delivery_42_2'].slice(0, expectedReceiptCount)
+            );
             expect(persistedReceiptAuthority()).toEqual({
                 phase: 'terminal',
-                receiptId: 'IC_delivery_42_2',
-                receiptBody: visibleDeliveryReceiptBody(42, retryHead, retryBody, expectedIssue, expectedCiState),
+                receiptId: `IC_delivery_42_${expectedReceiptCount}`,
+                receiptBody: visibleDeliveryReceiptBody(42, retryHead, retryBody, expectedIssue, 'successful'),
                 postMergeValidation: persistedPostMergeValidation(retryHead, retryBody, expectedIssue),
             });
         }
@@ -6697,7 +6718,7 @@ describe('pull-request delivery', () => {
         expect(calls.filter((call) => call === 'complete:2372')).toHaveLength(1);
     });
 
-    it('reuses a stable current visible v2 receipt when proof shows the historical authority is complete and current', () => {
+    it('reuses a stable current v3 receipt when proof shows the historical authority is complete and current', () => {
         const closes = relationshipBody('Closes #2372');
         const currentReceipt = {
             id: 'IC_current_visible_v2',
@@ -6969,7 +6990,7 @@ describe('pull-request delivery', () => {
         expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
     });
 
-    it('accepts adjacent legacy and visible receipts carrying the same immutable delivery identity', () => {
+    it('appends a report-bearing receipt after legacy same-key receipts before open delivery', () => {
         const closes = relationshipBody('Closes #2372');
         const legacyReceipt = {
             id: 'IC_delivery_42_v1',
@@ -6994,7 +7015,7 @@ describe('pull-request delivery', () => {
             createdAt: '2026-08-21T00:00:01Z',
             updatedAt: '2026-08-21T00:00:01Z',
         };
-        const { port, calls, tracker } = fakePort({
+        const { port, calls, receipts, tracker } = fakePort({
             primary: [pullRequest({ body: closes }), pullRequest({ body: closes })],
             receipts: [legacyReceipt, visibleReceipt],
         });
@@ -7003,10 +7024,15 @@ describe('pull-request delivery', () => {
 
         expect(calls).toContain('merge:42:head');
         expect(calls).toContain('complete:2372');
-        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(0);
+        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
+        expect(receipts.map(({ body }) => body)).toEqual([
+            legacyReceipt.body,
+            visibleReceipt.body,
+            visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'successful'),
+        ]);
     });
 
-    it('posts a fresh current v2 receipt when the newest same-key v2 state no longer exactly matches the expected state', () => {
+    it('reuses the latest same-key report-bearing receipt when the advisory state changed', () => {
         const closes = relationshipBody('Closes #2372');
         const receipt = (
             id: string,
@@ -7025,25 +7051,21 @@ describe('pull-request delivery', () => {
             primary: [pullRequest({ body: closes }), pullRequest({ body: closes })],
             dependentSets: [[]],
             receipts: [
-                receipt('IC_delivery_42_v2_success', 'successful', '2026-08-21T00:00:00Z'),
-                receipt('IC_delivery_42_v2_failed', 'failed', '2026-08-21T00:00:01Z'),
+                receipt('IC_delivery_42_v3_success', 'successful', '2026-08-21T00:00:00Z'),
+                receipt('IC_delivery_42_v3_failed', 'failed', '2026-08-21T00:00:01Z'),
             ],
         });
 
         deliverPullRequest(42, port, tracker);
 
-        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
-        expect(receipts.map(({ id }) => id)).toEqual([
-            'IC_delivery_42_v2_success',
-            'IC_delivery_42_v2_failed',
-            'IC_delivery_42_3',
-        ]);
-        expect(receipts[2]?.body).toBe(visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'successful'));
+        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(0);
+        expect(receipts.map(({ id }) => id)).toEqual(['IC_delivery_42_v3_success', 'IC_delivery_42_v3_failed']);
+        expect(calls).toContain('receipt-authority:write:terminal:IC_delivery_42_v3_failed');
         expect(calls).toContain('merge:42:head');
         expect(calls).toContain('complete:2372');
     });
 
-    it('appends current v2 authority after mixed failed v2 and trailing v1 lineage', () => {
+    it('appends report-bearing authority after mixed failed v2 and trailing v1 lineage', () => {
         const closes = relationshipBody('Closes #2372');
         const failedVisibleReceipt = {
             id: 'IC_delivery_42_v2_failed',
@@ -7082,7 +7104,7 @@ describe('pull-request delivery', () => {
         expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
     });
 
-    it('appends a successful advisory retry after a failed observation for the same immutable delivery key', () => {
+    it('keeps the staged report after a failed advisory observation becomes successful', () => {
         const closes = relationshipBody('Closes #2372');
         const receipt = (id: string, observedCiState: 'successful' | 'failed'): DeliveryReceiptComment => ({
             id,
@@ -7102,7 +7124,8 @@ describe('pull-request delivery', () => {
 
         expect(calls).toContain('merge:42:head');
         expect(calls).toContain('complete:2372');
-        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
+        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(0);
+        expect(calls).toContain('receipt-authority:write:terminal:IC_failed');
     });
 
     it('reuses a frozen successful advisory receipt across a later failed observation without posting a replacement', () => {
@@ -7275,7 +7298,7 @@ describe('pull-request delivery', () => {
         expect(calls).toContain('PR #42 was already merged; repaired 0 remaining dependent(s)');
     });
 
-    it('posts and persists a current-body v2 receipt instead of reusing a stale body-digest receipt on the same head and issue', () => {
+    it('posts and persists a current-body v3 receipt instead of reusing a stale body-digest receipt on the same head and issue', () => {
         const staleBody = relationshipBody('Closes #2372\nOld note.');
         const currentBody = relationshipBody('Closes #2372\nCurrent note.');
         const staleDigestReceipt = {
@@ -7807,22 +7830,18 @@ describe('pull-request delivery', () => {
         expect(calls.filter((call) => call.startsWith('checks:'))).not.toEqual([]);
     });
 
-    it('carries the live affected workflow without consulting its runtime matrix under advisory admission', async () => {
+    it('carries the live workflow without consulting its gate read under advisory admission', async () => {
         const liveSummary = JSON.parse(await gateWorkflowSummary(LIVE_WORKFLOW_SOURCE, LIVE_CALLED_SOURCES)) as {
             called: Record<string, { jobs?: Record<string, unknown> }>;
         };
-        expect(Object.keys(liveSummary.called).sort()).toEqual([
-            './.github/workflows/heavy-gates.yml',
-            './.github/workflows/validation.yml',
-        ]);
+        expect(Object.keys(liveSummary.called).sort()).toEqual(['./.github/workflows/validation.yml']);
         const liveWorkflow = parse(LIVE_WORKFLOW_SOURCE) as {
             jobs?: Record<string, { name?: unknown; needs?: unknown }>;
         };
-        expect(liveWorkflow.jobs?.gate?.needs).toContain('e2e-build');
-        expect(liveWorkflow.jobs?.['e2e-build']?.name).toBe('Shared E2E build');
-        expect(liveSummary.called['./.github/workflows/heavy-gates.yml']?.jobs).toHaveProperty('e2e');
-        const runtimeMatrixRefusal = await refusalErrorFor(LIVE_WORKFLOW_SOURCE, LIVE_CALLED_SOURCES);
-        const { port, calls } = fakePort({ gateRequiredCheckNames: runtimeMatrixRefusal });
+        expect(liveWorkflow.jobs?.gate?.needs).toEqual(['scope', 'validation', 'codeql']);
+        expect(liveWorkflow.jobs).not.toHaveProperty('e2e-build');
+        const advisoryGateReadRefusal = new Error('the gate read must not run under advisory admission');
+        const { port, calls } = fakePort({ gateRequiredCheckNames: advisoryGateReadRefusal });
 
         deliverPullRequest(42, port);
 
@@ -7831,7 +7850,7 @@ describe('pull-request delivery', () => {
 
         const blocked = fakePort({
             primary: [pullRequest({ mergeStateStatus: 'BLOCKED' })],
-            gateRequiredCheckNames: runtimeMatrixRefusal,
+            gateRequiredCheckNames: advisoryGateReadRefusal,
             headCheckRuns: [checkRun({ status: 'IN_PROGRESS', conclusion: null })],
             requiredStatusCheckContexts: ['Gate'],
         });
@@ -8344,15 +8363,9 @@ describe('pull-request delivery', () => {
         });
     });
 
-    it.each([
-        { finalMergeStateStatus: 'UNSTABLE', observedCiState: 'unstable' },
-        { finalMergeStateStatus: 'DIRTY', observedCiState: 'failed' },
-    ] satisfies Array<{
-        finalMergeStateStatus: 'UNSTABLE' | 'DIRTY';
-        observedCiState: 'unstable' | 'failed';
-    }>)(
-        'replaces the staged advisory receipt when the final same-head snapshot drifts to $finalMergeStateStatus',
-        ({ finalMergeStateStatus, observedCiState }) => {
+    it.each(['UNSTABLE', 'DIRTY'] as const)(
+        'keeps the staged manual report when the final same-head snapshot drifts to %s',
+        (finalMergeStateStatus) => {
             const closes = relationshipBody('Closes #2372');
             const finalHeadCheckRuns =
                 finalMergeStateStatus === 'UNSTABLE'
@@ -8369,22 +8382,21 @@ describe('pull-request delivery', () => {
 
             deliverPullRequest(42, port, tracker);
 
-            expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(2);
+            expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
             expect(calls.lastIndexOf('add-receipt:42')).toBeLessThan(calls.indexOf('merge:42:head'));
             expect(receipts.map((receipt) => receipt.body)).toEqual([
                 visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'successful'),
-                visibleDeliveryReceiptBody(42, 'head', closes, 2372, observedCiState),
             ]);
             expect(persistedReceiptAuthority()).toEqual({
                 phase: 'terminal',
-                receiptId: 'IC_delivery_42_2',
-                receiptBody: visibleDeliveryReceiptBody(42, 'head', closes, 2372, observedCiState),
+                receiptId: 'IC_delivery_42_1',
+                receiptBody: visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'successful'),
                 postMergeValidation: persistedPostMergeValidation('head', closes, 2372),
             });
         }
     );
 
-    it('recovers the replacement advisory receipt after a final CI-drift restaging merge response is lost, without posting a third receipt', () => {
+    it('recovers the original report receipt after advisory CI drift and a lost merge response', () => {
         const closes = relationshipBody('Closes #2372');
         const { port, calls, receipts, persistedReceiptAuthority, tracker } = fakePort({
             primary: [
@@ -8407,27 +8419,26 @@ describe('pull-request delivery', () => {
         expect(() => deliverPullRequest(42, port, tracker)).toThrow(/merge response lost/i);
         expect(receipts.map((receipt) => receipt.body)).toEqual([
             visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'successful'),
-            visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'unstable'),
         ]);
         expect(persistedReceiptAuthority()).toEqual({
             phase: 'prepared',
-            receiptId: 'IC_delivery_42_2',
-            receiptBody: visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'unstable'),
+            receiptId: 'IC_delivery_42_1',
+            receiptBody: visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'successful'),
             postMergeValidation: persistedPostMergeValidation('head', closes, 2372),
         });
         expect(calls).not.toContain('complete:2372');
 
         deliverPullRequest(42, port, tracker);
 
-        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(2);
-        expect(calls).toContain('receipt-authority:read:prepared:IC_delivery_42_2');
-        expect(calls).toContain('receipt-authority:write:merge-authorized:IC_delivery_42_2');
-        expect(calls).toContain('receipt-authority:write:terminal:IC_delivery_42_2');
+        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
+        expect(calls).toContain('receipt-authority:read:prepared:IC_delivery_42_1');
+        expect(calls).toContain('receipt-authority:write:merge-authorized:IC_delivery_42_1');
+        expect(calls).toContain('receipt-authority:write:terminal:IC_delivery_42_1');
         expect(calls).toContain('complete:2372');
         expect(persistedReceiptAuthority()).toEqual({
             phase: 'terminal',
-            receiptId: 'IC_delivery_42_2',
-            receiptBody: visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'unstable'),
+            receiptId: 'IC_delivery_42_1',
+            receiptBody: visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'successful'),
             postMergeValidation: persistedPostMergeValidation('head', closes, 2372),
         });
     });
@@ -8873,16 +8884,16 @@ describe('pull-request delivery', () => {
      * through the alias, never as a satisfying success.
      */
     it('merges an UNSTABLE head whose cancelled unit shard was retired by the raw template skip name', () => {
-        expect(gatingCheckNames.has('Validation / Unit suite 3/6')).toBe(true);
-        expect(gatingSkipAliases.get('Validation / Unit suite 3/6')).toBe(
-            'Validation / Unit suite ${{ matrix.shard }}/6'
+        expect(gatingCheckNames.has('Validation / Unit suite 8/8')).toBe(true);
+        expect(gatingSkipAliases.get('Validation / Unit suite 8/8')).toBe(
+            'Validation / Unit suite ${{ matrix.shard }}/8'
         );
         const { port, calls } = fakePort({
             primary: [pullRequest({ mergeStateStatus: 'UNSTABLE' }), pullRequest({ mergeStateStatus: 'UNSTABLE' })],
             headCheckRuns: withGatedCoverage([
-                checkRun({ name: 'Validation / Unit suite 3/6', conclusion: 'CANCELLED', startedAt: PUSH_RUN_START }),
+                checkRun({ name: 'Validation / Unit suite 8/8', conclusion: 'CANCELLED', startedAt: PUSH_RUN_START }),
                 checkRun({
-                    name: 'Validation / Unit suite ${{ matrix.shard }}/6',
+                    name: 'Validation / Unit suite ${{ matrix.shard }}/8',
                     conclusion: 'SKIPPED',
                     startedAt: REVIEW_RUN_START,
                 }),
@@ -8904,9 +8915,9 @@ describe('pull-request delivery', () => {
         const { port, calls } = fakePort({
             primary: [pullRequest({ mergeStateStatus: 'UNSTABLE' })],
             headCheckRuns: [
-                checkRun({ name: 'Validation / Unit suite 3/6', conclusion: 'CANCELLED', startedAt: REVIEW_RUN_START }),
+                checkRun({ name: 'Validation / Unit suite 8/8', conclusion: 'CANCELLED', startedAt: REVIEW_RUN_START }),
                 checkRun({
-                    name: 'Validation / Unit suite ${{ matrix.shard }}/6',
+                    name: 'Validation / Unit suite ${{ matrix.shard }}/8',
                     conclusion: 'SKIPPED',
                     startedAt: PUSH_RUN_START,
                 }),
@@ -8922,7 +8933,7 @@ describe('pull-request delivery', () => {
         }
 
         expect(String(thrown)).toBe(
-            'Error: PR #42 merge state is UNSTABLE and check Validation / Unit suite 3/6 was cancelled and never succeeded on head'
+            'Error: PR #42 merge state is UNSTABLE and check Validation / Unit suite 8/8 was cancelled and never succeeded on head'
         );
         expect(calls).not.toContain('merge:42:head');
     });
@@ -10755,8 +10766,7 @@ describe('gating check names', () => {
 
     /**
      * The dormant required-mode reader still derives the same static check names as an independent
-     * YAML parse. The live affected lane has a runtime matrix that cannot be expanded from workflow
-     * source alone, so it is tested as an explicit refusal below.
+     * YAML parse. The live workflow is derived in its own case below.
      */
     it('derives the same static gating set as the yaml package does', async () => {
         const expected = parserGatingCheckNames(STATIC_REQUIRED_WORKFLOW_SOURCE, STATIC_CALLED_SOURCES);
@@ -10767,12 +10777,11 @@ describe('gating check names', () => {
         expect(expected.length).toBeGreaterThan(0);
     });
 
-    it('refuses to invent check names for the live affected runtime matrix', async () => {
-        expect(await refusalFor(LIVE_WORKFLOW_SOURCE, LIVE_CALLED_SOURCES)).toBe(
-            'Error: the e2e job in ./.github/workflows/heavy-gates.yml declares its matrix as ' +
-                'the expression ${{ fromJSON(inputs.matrix) }}, so the names GitHub reports for its jobs ' +
-                'cannot be derived from the workflow'
-        );
+    it('derives the live gating set without any end-to-end check', async () => {
+        const names = [...(await gatingNamesFor(LIVE_WORKFLOW_SOURCE, LIVE_CALLED_SOURCES))];
+
+        expect(names.length).toBeGreaterThan(0);
+        expect(names.filter((name) => /end-to-end|e2e|playwright/i.test(name))).toEqual([]);
     });
 
     /**
@@ -10788,9 +10797,152 @@ describe('gating check names', () => {
     });
 });
 
+describe('manual delivery evidence', () => {
+    const head = 'b'.repeat(40);
+    const report = manualReportFixture(head);
+
+    it.each([
+        ['missing', undefined, /requires --manual-test-report/],
+        ['stale', manualReportFixture('c'.repeat(40)), /different head/],
+    ] as const)(
+        'refuses a %s report before releasing stale authority or admitting a lint measurement',
+        (_name, evidence, expectedMessage) => {
+            const closes = relationshipBody('Closes #2372');
+            const previousHead = 'd'.repeat(40);
+            const retainedAuthority = {
+                phase: 'prepared',
+                receiptId: 'IC_previous_head',
+                receiptBody: visibleDeliveryReceiptBody(42, previousHead, closes, 2372, 'successful'),
+                postMergeValidation: persistedPostMergeValidation(previousHead, closes, 2372),
+            } satisfies PersistedDeliveryReceiptAuthority;
+            const { port, calls, receipts, tracker, lintLedgerReads, persistedReceiptAuthority } = fakePort({
+                primary: [pullRequest({ headRefOid: head, body: closes })],
+                persistedReceiptAuthority: retainedAuthority,
+            });
+
+            let refusal: unknown;
+            try {
+                deliverPullRequestWithTracker(42, port, tracker, undefined, evidence);
+            } catch (error) {
+                refusal = error;
+            }
+
+            expect({
+                lintLedgerReads,
+                authorityMutations: calls.filter(
+                    (call) => call.startsWith('receipt-authority:write:') || call.startsWith('receipt-authority:clear:')
+                ),
+            }).toEqual({ lintLedgerReads: [], authorityMutations: [] });
+            expect(persistedReceiptAuthority()).toEqual(retainedAuthority);
+            expect(receipts).toEqual([]);
+            expect(calls).not.toContain(`merge:42:${head}`);
+            expect(refusal).toBeInstanceOf(Error);
+            expect(refusal).toMatchObject({ message: expect.stringMatching(expectedMessage) });
+        }
+    );
+
+    it('writes the tested and unavailable behavior before merging, reuses it on retry, and refuses changed evidence', () => {
+        const snapshot = pullRequest({ headRefOid: head });
+        const { port, calls, receipts, tracker } = fakePort({ primary: Array.from({ length: 5 }, () => snapshot) });
+        const merge = port.merge;
+        port.merge = () => {
+            throw new Error('merge transport unavailable');
+        };
+        const deliver = (evidence: ManualTestReport) =>
+            deliverPullRequestWithTracker(42, port, tracker, undefined, evidence);
+
+        expect(() => deliver(report)).toThrow('merge transport unavailable');
+        expect(receipts).toHaveLength(1);
+        const originalBody = receipts[0]?.body ?? '';
+        expect(originalBody).toContain('### Manual test report');
+        expect(originalBody).toContain('Tested Replay a saved clip — Observed The clip played once at the loop seam');
+        expect(originalBody).toContain('Untested Record physical input — This machine has no input device');
+        expect(parseDeliveryReceipt(originalBody)?.manualTestReport).toEqual(report);
+
+        const changed = {
+            ...report,
+            untested: [{ behavior: 'Record physical input', reason: 'The audio device was unavailable' }],
+        };
+        expect(() => deliver(changed)).toThrow(/receipt changed|report differs/);
+        expect(receipts).toHaveLength(1);
+
+        port.merge = (...args) => {
+            expect(receipts.map(({ body }) => body)).toEqual([originalBody]);
+            merge(...args);
+        };
+        deliver(report);
+        expect(calls).toContain(`merge:42:${head}`);
+        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
+    });
+});
+
 describe('delivery CLI', () => {
     it('parses one pull-request number', () => {
         expect(parseCliArgs(['42'])).toEqual({ number: 42, help: false });
+    });
+
+    it('accepts a bounded exact-head manual report supplied as JSON', () => {
+        const report = {
+            head: 'a'.repeat(40),
+            tested: [
+                { action: 'Replay a saved clip', observed: 'The clip plays once at the loop seam', outcome: 'passed' },
+            ],
+            untested: [{ behavior: 'Record physical input', reason: 'This machine has no input device' }],
+        };
+        expect(parseCliArgs(['42', '--manual-test-report', JSON.stringify(report)])).toEqual({
+            number: 42,
+            help: false,
+            manualTestReport: report,
+        });
+    });
+
+    it.each([
+        [
+            'short head',
+            { ...manualReportFixture('a'.repeat(40)), head: 'a'.repeat(12) },
+            /full lowercase reviewed head SHA/,
+        ],
+        ['no evidence', { head: 'a'.repeat(40), tested: [], untested: [] }, /at least one/],
+        [
+            'failed check',
+            {
+                ...manualReportFixture('a'.repeat(40)),
+                tested: [{ action: 'Replay a saved clip', observed: 'The clip stayed silent', outcome: 'failed' }],
+            },
+            /failed or invalid outcome/,
+        ],
+        [
+            'blank reason',
+            { head: 'a'.repeat(40), tested: [], untested: [{ behavior: 'Record input', reason: ' ' }] },
+            /blank/,
+        ],
+        [
+            'credential in observed result',
+            {
+                ...manualReportFixture('a'.repeat(40)),
+                tested: [{ action: 'Print result', observed: ['gh', 'p_', 'synthetic'].join(''), outcome: 'passed' }],
+            },
+            /contains a GitHub token/,
+        ],
+    ] as const)('rejects a malformed manual report with %s', (_name, report, error) => {
+        expect(() => parseCliArgs(['42', '--manual-test-report', JSON.stringify(report)])).toThrow(error);
+    });
+
+    it('refuses a repeated outcome that would hide a failed check', () => {
+        const report = JSON.stringify(manualReportFixture('a'.repeat(40))).replace(
+            '"outcome":"passed"',
+            '"outcome":"failed","outcome":"passed"'
+        );
+        expect(() => parseCliArgs(['42', '--manual-test-report', report])).toThrow(/unique keys/);
+    });
+
+    it('accepts a report that gives a concrete reason all checks were unavailable', () => {
+        const report = {
+            head: 'a'.repeat(40),
+            tested: [],
+            untested: [{ behavior: 'Record physical input', reason: 'This machine has no audio input device' }],
+        };
+        expect(parseCliArgs(['42', '--manual-test-report', JSON.stringify(report)]).manualTestReport).toEqual(report);
     });
 
     it('parses the exact retained-lock recovery route', () => {
@@ -10802,7 +10954,7 @@ describe('delivery CLI', () => {
         );
     });
 
-    it('prints both supported top-level delivery forms', async () => {
+    it('prints the supported delivery and recovery forms', async () => {
         const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
 
         await expect(runDeliverCli(['--help'])).resolves.toBe(0);
@@ -10810,15 +10962,16 @@ describe('delivery CLI', () => {
         expect(log).toHaveBeenCalledExactlyOnceWith(
             [
                 'Usage:',
-                '  pnpm deliver <pr-number>',
+                '  pnpm deliver <pr-number> --manual-test-report <json>',
+                '  pnpm deliver <pr-number> (already-merged recovery)',
                 '  pnpm deliver --recover-lock <pr-number> --owner <owner-oid>',
             ].join('\n')
         );
     });
 
     it.each([
-        [['42', '--unknown'], /unknown option/],
-        [['0'], /usage/],
+        [['42', '--unknown'], /unknown delivery option/],
+        [['0'], /usage/i],
         [['--help', '--unknown'], /help takes no other arguments/],
     ])('rejects malformed arguments %#', (args, message) => {
         expect(() => parseCliArgs(args)).toThrow(message);
@@ -11043,6 +11196,47 @@ describe('delivery author authentication', () => {
         }
         return { baseSha, headSha: run(['rev-parse', 'HEAD']) };
     }
+
+    it('threads the CLI report through the coordinator to the author receipt before merging', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-deliver-manual-evidence-'));
+        try {
+            const { baseSha, headSha } = commitRange(root, 'scripts/deliverPullRequest.ts');
+            const report = manualReportFixture(headSha);
+            const snapshot = pullRequest({ baseRefOid: baseSha, headRefOid: headSha });
+            const { port, calls, receipts } = fakePort({ primary: [snapshot, snapshot] });
+            const { dependencies } = classificationDependencies({
+                root,
+                baseSha,
+                headSha,
+                events: [],
+                authorMints: [],
+            });
+            const classificationPort = dependencies.deliveryPort;
+            let classified = false;
+            dependencies.deliveryPort = (...args) => {
+                if (classified) {
+                    return port;
+                }
+                classified = true;
+                return classificationPort(...args);
+            };
+            dependencies.deliver = deliverPullRequestWithTracker;
+
+            await expect(
+                runDeliverCli(['42', '--manual-test-report', JSON.stringify(report)], dependencies)
+            ).resolves.toBe(0);
+
+            expect(receipts).toHaveLength(1);
+            expect(parseDeliveryReceipt(receipts[0]?.body ?? '')).toMatchObject({
+                head: headSha,
+                manualTestReport: report,
+            });
+            expect(calls).toContain(`merge:42:${headSha}`);
+            expect(calls.indexOf('add-receipt:42')).toBeLessThan(calls.indexOf(`merge:42:${headSha}`));
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    }, 30_000);
 
     /**
      * Records every mint request and answers like GitHub would: the installation token carries
@@ -13325,7 +13519,7 @@ describe('delivery shell boundary', () => {
                     },
                     run: () => undefined,
                 },
-                { primaryRoot }
+                { primaryRoot, reviewPolicy: () => ({ general: false, base: 'base' }) }
             );
 
             expect(() => deliverPullRequest(42, port)).toThrow(/delivery receipt authority could not be verified/i);

@@ -13,7 +13,7 @@ import {
     setArrangementEventBus,
 } from '#/modules/Arrangement/useCases';
 import {
-    audioEngine,
+    readAudioEngine,
     configureRuntimeGraphProjectRevisionValidator,
     configureRuntimeGraphTopologyValidator,
     getDeviceChainTailSeconds,
@@ -1074,7 +1074,7 @@ describe('backing-vocal plate workflow', () => {
         await cloudSession.clear();
         removeCrdtDoc('root');
         localStorage.removeItem('sourdaw:command-batch-idempotency:v1');
-        audioEngine.setUseCaseDeviceCollaborators(null);
+        readAudioEngine().setUseCaseDeviceCollaborators(null);
         vi.unstubAllGlobals();
     });
 

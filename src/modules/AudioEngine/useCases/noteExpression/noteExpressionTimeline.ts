@@ -19,6 +19,8 @@ export type ChannelBendPoint = {
      * head carries from before it (a trimmed-off clip head's row), which was recorded earlier than it plays.
      */
     recordedBeat: number;
+    /** A carry sounded again when the source rewound inside the clip. It takes effect at `frame`. */
+    replayedAtLoopRestart?: true;
     /** Signed 14-bit wire delta, -8192..8191. */
     value: number;
     /** The depth `value` is read against, in semitones. */

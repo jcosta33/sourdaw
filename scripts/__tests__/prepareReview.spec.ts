@@ -1,12 +1,27 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    realpathSync,
+    rmSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
 import * as githubAppIdentity from '../githubAppIdentity.ts';
-import { REVIEWER_BOT_NODE_ID, spawnCapture, type GhSession } from '../githubAppIdentity.ts';
+import {
+    REVIEWER_BOT_NODE_ID,
+    githubAuthorizationGitEnv,
+    githubChildEnv,
+    spawnCapture,
+    type GhSession,
+} from '../githubAppIdentity.ts';
 import {
     installBundleAtomically,
     isProcessAlive,
@@ -25,7 +40,11 @@ import { formatReviewDiffSummary, summarizeReviewDiff } from '../reviewDiffSumma
 import { parseReviewDocument } from '../reviewDocumentParser.ts';
 import { prepareReviewDossierPublication } from '../reviewPublicationBinding.ts';
 import { parseReviewRiskPlan } from '../reviewRiskPolicy.ts';
-import { REVIEW_ROUND_FREEZE_THRESHOLD } from '../reviewRoundEscalation.ts';
+import {
+    REVIEW_ROUND_FREEZE_THRESHOLD,
+    reviewRoundEscalationWarning,
+    reviewRoundFreezeFlag,
+} from '../reviewRoundEscalation.ts';
 
 /**
  * Fixture teardown. `rmSync` retries because the real-git case's tree can still be settling when the
@@ -98,7 +117,74 @@ function fakePort(root: string) {
     return { port, calls, logs, files };
 }
 
+describe('review entry with inherited Git configuration', () => {
+    it('resolves its real root under inherited Git redirection', () => {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-review-root-')));
+        try {
+            git(root, 'init', '-b', 'main');
+            const session = { configDir: root, env: githubAuthorizationGitEnv(), dispose: () => undefined };
+            vi.stubEnv('GIT_DIR', join(root, 'wrong'));
+            vi.stubEnv('GIT_CONFIG_COUNT', '1');
+            vi.stubEnv('GIT_CONFIG_KEY_0', 'credential.helper');
+            vi.stubEnv('GIT_CONFIG_VALUE_0', '!false');
+            expect(shellPort(session, root).primaryRoot()).toBe(root);
+        } finally {
+            vi.unstubAllEnvs();
+            removeTempRoot(root);
+        }
+    });
+
+    it('checks the pinned closure before reaching missing reviewer credentials', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-entry-'));
+        try {
+            git(root, 'init', '-b', 'main');
+            git(root, 'config', 'user.email', 'review-test@example.com');
+            git(root, 'config', 'user.name', 'Review Test');
+            const sourceRoot = join(import.meta.dirname, '..', '..');
+            const sourceEntry = join(sourceRoot, 'scripts', 'prepareReviewEntry.ts');
+            for (const path of trustedExecutingPaths(sourceEntry)) {
+                mkdirSync(join(root, path, '..'), { recursive: true });
+                writeFileSync(join(root, path), readFileSync(join(sourceRoot, path)));
+            }
+            commitAll(root, 'pin review entry');
+            git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+            const entry = join(root, 'scripts', 'prepareReviewEntry.ts');
+            const env = {
+                ...githubAuthorizationGitEnv(),
+                GIT_DIR: join(root, 'wrong'),
+                GIT_CONFIG_COUNT: '1',
+                GIT_CONFIG_KEY_0: 'credential.helper',
+                GIT_CONFIG_VALUE_0: '!false',
+            };
+            const execute = () =>
+                execFileSync(process.execPath, [entry, '42'], { cwd: root, env, encoding: 'utf8', stdio: 'pipe' });
+            expect(execute).toThrow('missing reviewer credentials file');
+            const pinnedScript = join(root, 'scripts', 'prepareReview.ts');
+            writeFileSync(pinnedScript, `${readFileSync(pinnedScript, 'utf8')}\n// drift\n`);
+            expect(execute).toThrow('scripts/prepareReview.ts does not match origin/main');
+        } finally {
+            removeTempRoot(root);
+        }
+    });
+});
+
 describe('review prepare', () => {
+    it('generates a general bundle without a risk plan only when trusted policy selects it', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-general-bundle-'));
+        try {
+            const { port } = fakePort(root);
+            port.generalReviewPolicy = (base) => base === 'mergebasesha';
+            const bundle = prepareReview(42, port);
+            const manifest = JSON.parse(readFileSync(join(bundle, 'manifest.json'), 'utf8'));
+            expect(manifest.reviewPolicy).toBe('general-v1');
+            expect(manifest.generated).not.toContain('risk-plan.json');
+            expect(existsSync(join(bundle, 'risk-plan.json'))).toBe(false);
+            expect(existsSync(join(bundle, 'diff.patch'))).toBe(true);
+        } finally {
+            removeTempRoot(root);
+        }
+    });
+
     it('installs the exact non-UTF8 patch bytes produced by real Git', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-bytes-'));
         try {
@@ -110,7 +196,10 @@ describe('review prepare', () => {
             writeFileSync(join(root, 'source.txt'), Buffer.from([0xff, 0xfe, 0x0a]));
             const head = commitAll(root, 'non-UTF8 source');
             const expected = execFileSync('git', ['diff', `${base}...${head}`], { cwd: root });
-            const actual = shellPort({ configDir: root, env: process.env, dispose: () => undefined }, root);
+            const actual = shellPort(
+                { configDir: root, env: githubChildEnv('fixture-token', root), dispose: () => undefined },
+                root
+            );
             const { port } = fakePort(root);
             port.pullRequest = () => pullRequest({ baseRefOid: base, headRefOid: head });
             port.mergeBase = actual.mergeBase;
@@ -122,7 +211,7 @@ describe('review prepare', () => {
             const publication = publicationShellPort(
                 {
                     configDir: root,
-                    env: { ...process.env, GH_TOKEN: ['ghs', 'fixture'].join('_') },
+                    env: githubChildEnv(['ghs', 'fixture'].join('_'), root),
                     dispose: () => undefined,
                 },
                 root,
@@ -133,7 +222,10 @@ describe('review prepare', () => {
                     if (args.includes('fetch')) {
                         return '';
                     }
-                    return spawnCapture(command, args, options);
+                    return spawnCapture(command, args, {
+                        ...options,
+                        env: options?.env ?? githubAuthorizationGitEnv(),
+                    });
                 }
             );
             const document = parseReviewDocument({
@@ -296,32 +388,29 @@ describe('review prepare', () => {
         [REVIEW_ROUND_FREEZE_THRESHOLD - 1, false],
         [REVIEW_ROUND_FREEZE_THRESHOLD, true],
         [REVIEW_ROUND_FREEZE_THRESHOLD + 1, true],
-    ])('logs the freeze flag after %s request-changes rounds, naming the freeze once reached', (rounds, frozen) => {
-        const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-'));
-        const { port, logs } = fakePort(root);
-        port.reviews = () =>
-            Array.from({ length: rounds }, (_, index) => ({
-                id: index + 1,
-                state: 'CHANGES_REQUESTED',
-                commitId: 'headsha',
-                actorNodeId: REVIEWER_BOT_NODE_ID,
-                body: 'round',
-            }));
-        port.reviewComments = () => [];
-        try {
-            prepareReview(42, port);
-            expect(logs).toContain(
-                `review-round-freeze:42:request-changes=${rounds}:threshold=${REVIEW_ROUND_FREEZE_THRESHOLD}`
-            );
-            expect(
-                logs.includes(
-                    'review-round-freeze:42:frozen; review:publish will refuse, respin the change as a fresh PR'
-                )
-            ).toBe(frozen);
-        } finally {
-            removeTempRoot(root);
+    ])(
+        'logs the freeze flag after %s request-changes rounds and the escalation warning once reached',
+        (rounds, escalated) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-'));
+            const { port, logs } = fakePort(root);
+            port.reviews = () =>
+                Array.from({ length: rounds }, (_, index) => ({
+                    id: index + 1,
+                    state: 'CHANGES_REQUESTED',
+                    commitId: 'headsha',
+                    actorNodeId: REVIEWER_BOT_NODE_ID,
+                    body: 'round',
+                }));
+            port.reviewComments = () => [];
+            try {
+                prepareReview(42, port);
+                expect(logs).toContain(reviewRoundFreezeFlag(42, rounds));
+                expect(logs.includes(reviewRoundEscalationWarning(42, rounds))).toBe(escalated);
+            } finally {
+                removeTempRoot(root);
+            }
         }
-    });
+    );
 
     it('pins the trusted executing closure to the entry local-import graph', () => {
         const entryFile = join(import.meta.dirname, '..', 'prepareReviewEntry.ts');
@@ -329,6 +418,7 @@ describe('review prepare', () => {
             'scripts/canonicalRecord.ts',
             'scripts/evidenceSafety.ts',
             'scripts/githubAppIdentity.ts',
+            'scripts/guardFailureReceipt.ts',
             'scripts/isolatedGitTransport.ts',
             'scripts/prContract.ts',
             'scripts/prepareReview.ts',
@@ -341,6 +431,8 @@ describe('review prepare', () => {
             'scripts/reviewDossierChain.ts',
             'scripts/reviewDossierReassessed.ts',
             'scripts/reviewDossierViews.ts',
+            'scripts/reviewGeneralDossier.ts',
+            'scripts/reviewPolicyMarker.ts',
             'scripts/reviewRepair.ts',
             'scripts/reviewRiskPolicy.ts',
             'scripts/reviewRoundEscalation.ts',
@@ -489,7 +581,11 @@ describe('review prepare', () => {
             writeFileSync(join(root, 'main-only.ts'), 'main one\nmain two\nmain three\n');
             const advancedMain = commitAll(root, 'advance main');
 
-            const session: GhSession = { configDir: join(root, '.gh'), env: process.env, dispose: () => undefined };
+            const session: GhSession = {
+                configDir: join(root, '.gh'),
+                env: githubChildEnv('fixture-token', join(root, '.gh')),
+                dispose: () => undefined,
+            };
             const actualShell = shellPort(session, root);
             const { port, files } = fakePort(root);
             port.pullRequest = () => pullRequest({ baseRefOid: advancedMain, headRefOid: childHead });

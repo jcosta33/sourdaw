@@ -1,5 +1,6 @@
 import { createDurableAssetIndexedDb } from '../repositories/durableAssetIndexedDb';
 import { createDurableAssetRepository } from '../repositories/durableAssetRepository';
+import { repairCommittedFolderOriginal } from '../repositories/repairCommittedFolderOriginal';
 
 const { hashBlob } = createDurableAssetIndexedDb();
 
@@ -7,21 +8,10 @@ const { hashBlob } = createDurableAssetIndexedDb();
 export async function restoreProjectOriginalMedia(
     projectId: string,
     media: ReadonlyMap<string, Uint8Array>,
-    shouldContinue: () => boolean
+    shouldContinue: () => boolean,
+    provenance?: 'committed-folder'
 ): Promise<void> {
-    // A later corrupt entry must not add earlier originals to an already open project owner.
-    for (const [hash, bytes] of media) {
-        if (!shouldContinue()) {
-            throw new Error('Project replacement superseded original media restoration');
-        }
-        const actualHash = await hashBlob(new Blob([Uint8Array.from(bytes)]));
-        if (!shouldContinue()) {
-            throw new Error('Project replacement superseded original media restoration');
-        }
-        if (actualHash !== hash) {
-            throw new Error(`Project directory original hash mismatch: ${hash}`);
-        }
-    }
+    await verifyIncomingOriginals(media, shouldContinue);
     const repository = createDurableAssetRepository(projectId);
     for (const [hash, bytes] of media) {
         if (!shouldContinue()) {
@@ -32,6 +22,10 @@ export async function restoreProjectOriginalMedia(
             throw new Error('Project replacement superseded original media restoration');
         }
         if (existing.status === 'opened') {
+            continue;
+        }
+        if (existing.reason === 'stored-hash-mismatch' && provenance === 'committed-folder') {
+            await repairCommittedFolderOriginal(projectId, hash, new Blob([Uint8Array.from(bytes)]), shouldContinue);
             continue;
         }
         if (existing.reason !== 'asset-not-owned' && existing.reason !== 'missing-asset') {
@@ -69,6 +63,25 @@ export async function restoreProjectOriginalMedia(
                 }
             }
             throw error;
+        }
+    }
+}
+
+async function verifyIncomingOriginals(
+    media: ReadonlyMap<string, Uint8Array>,
+    shouldContinue: () => boolean
+): Promise<void> {
+    // A later corrupt entry must not add earlier originals to an already open project owner.
+    for (const [hash, bytes] of media) {
+        if (!shouldContinue()) {
+            throw new Error('Project replacement superseded original media restoration');
+        }
+        const actualHash = await hashBlob(new Blob([Uint8Array.from(bytes)]));
+        if (!shouldContinue()) {
+            throw new Error('Project replacement superseded original media restoration');
+        }
+        if (actualHash !== hash) {
+            throw new Error(`Project directory original hash mismatch: ${hash}`);
         }
     }
 }

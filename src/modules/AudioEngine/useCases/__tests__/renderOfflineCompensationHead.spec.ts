@@ -15,6 +15,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { type Track, type TrackStoreState } from '#/modules/Arrangement/stores';
 import { LEGACY_MIDI_PROBABILITY_SEED, type MidiStoreState } from '#/modules/MIDI/stores';
 import { type TransportState } from '#/modules/Transport/stores';
@@ -24,6 +25,7 @@ import {
     type NativeGraphTransport,
     type RenderGraphOfflineInput,
 } from '../../repositories/nativeGraph/nativeGraphTransport';
+import { configureAudioDeviceRuntimeSink } from '../configureAudioDeviceRuntimeSink';
 import { externalLatencyRegistry } from '../latencyCompensation/compensation/externalLatencyRegistry';
 import { captureOfflineRenderInput } from '../offlineRender/captureOfflineRenderInput';
 import { renderOfflineInput } from '../offlineRender/renderOfflineInput';
@@ -70,6 +72,13 @@ vi.mock('../../stores/audioBufferCache', () => ({
     },
 }));
 vi.mock('#/modules/Routing/stores', () => ({
+    clapAuxReturnKey: () => 'null',
+    getClapAuxReturns: () => [],
+    readPersistedClapAuxReturn: () => undefined,
+    isClapAuxReturn: vi.fn(() => false),
+    isPersistedClapAuxReturn: () => false,
+    readClapAuxReturn: () => null,
+    readClapAuxReturnWitness: vi.fn(() => undefined),
     sidechainStore: { value: { routes: [] } },
 }));
 vi.mock('../offlineRender/selectOfflineRenderEngine', () => ({
@@ -146,6 +155,7 @@ class PrintingOfflineAudioContext {
             buffer: null,
             playbackRate: makeParam(),
             connect: vi.fn(),
+            disconnect: vi.fn(),
             start: (when: number, offset = 0, duration = Infinity) => {
                 this.started.push({ buffer: source.buffer, when, offset, duration });
             },
@@ -154,11 +164,11 @@ class PrintingOfflineAudioContext {
     }
 
     createGain() {
-        return { gain: makeParam(), connect: vi.fn() };
+        return { gain: makeParam(), connect: vi.fn(), disconnect: vi.fn() };
     }
 
     createDelay() {
-        return { delayTime: { value: 0 }, connect: vi.fn() };
+        return { delayTime: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() };
     }
 
     startRendering(): Promise<AudioBuffer> {
@@ -180,14 +190,18 @@ class PrintingOfflineAudioContext {
 }
 
 function makeStrip(trackId: string): OfflineTrackStrip {
-    const makeNode = () => ({ connect: vi.fn(), gain: makeParam() });
+    const makeNode = () => ({ connect: vi.fn(), disconnect: vi.fn(), gain: makeParam() });
     return {
         trackId,
         inputNode: makeNode() as unknown as GainNode,
         preFaderTap: makeNode() as unknown as GainNode,
         faderNode: makeNode() as unknown as GainNode,
         postFaderGain: makeNode() as unknown as GainNode,
-        panNode: { connect: vi.fn(), pan: { ...makeParam(), value: 0 } } as unknown as StereoPannerNode,
+        panNode: {
+            connect: vi.fn(),
+            disconnect: vi.fn(),
+            pan: { ...makeParam(), value: 0 },
+        } as unknown as StereoPannerNode,
         outputNode: makeNode() as unknown as GainNode,
         deviceEntries: [],
     };
@@ -361,6 +375,7 @@ const exportOptions = { durationBeats: REGION_SECONDS, sampleRate: SAMPLE_RATE, 
 describe('an export prints its latency compensation from the head', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         createdContextFrames.length = 0;
         vi.stubGlobal('AudioBuffer', SnapshotAudioBuffer);
         vi.stubGlobal('OfflineAudioContext', PrintingOfflineAudioContext);

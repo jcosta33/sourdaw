@@ -1,20 +1,19 @@
 name: Validation
 
-# Validation called by health-gates.yml for the required Gate. Browser smoke
-# uses the same deterministic affected plan as the browser matrix. Nightly owns
-# full-load validation.
+# Validation called by health-gates.yml for the required Gate. It runs no
+# end-to-end tests: nightly.yml owns the browser suites and full-load validation.
 
 on:
   workflow_call:
     inputs:
-      browser:
-        description: Whether the affected plan requires browser smoke.
-        required: true
-        type: boolean
       profile:
         description: Affected paths are documentation, known review tooling, or broad.
         required: false
         default: broad
+        type: string
+      lint:
+        description: Checkout-bound lint plan. An absent or unrecognized plan runs full lint.
+        required: false
         type: string
     outputs:
       heavy:
@@ -27,7 +26,7 @@ on:
         description: Whether the head touches the collaboration server.
         value: ${{ jobs.decide.outputs.server }}
       e2e:
-        description: Whether the head touches the browser surface.
+        description: Whether the head touches the browser surface. It selects static checks only; no end-to-end test runs here.
         value: ${{ jobs.decide.outputs.e2e }}
       web:
         description: Whether the head touches the web application.
@@ -50,7 +49,7 @@ jobs:
   decide:
     name: Decide scope
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       heavy: ${{ steps.scope.outputs.heavy }}
       rust: ${{ steps.scope.outputs.rust }}
@@ -64,6 +63,7 @@ jobs:
       # paths-filter lists files through the API; no repository checkout is needed.
       - name: Filter changed paths
         id: filter
+        timeout-minutes: 2
         # A transient GitHub API failure while listing the changed files must
         # not fail the job; the retry step below re-runs this filter, and
         # `Resolve scope` fails the job when neither attempt produced verdicts.
@@ -83,6 +83,9 @@ jobs:
               - 'scripts/health-gates-server.sh'
               - 'scripts/health-gates-rust.sh'
               - 'scripts/ensurePinnedRustToolchain.sh'
+              - 'scripts/guestKernelArchives.py'
+              - '.github/actions/guest-kernel-archives/action.yml'
+              - '.github/workflows/guest-kernel-cache.yml'
               - '.github/workflows/validation.yml'
               - '.github/workflows/cargo-dependency-seed.yml'
             server:
@@ -136,6 +139,13 @@ jobs:
               - '!playwright.config.ts'
               - '!tsconfig*.json'
 
+      # A retry fired at once lands inside the same upstream outage as the
+      # first attempt and fails with it (#8045), so it waits first.
+      - name: Wait before retrying the changed-paths filter
+        timeout-minutes: 2
+        if: steps.filter.outcome == 'failure'
+        run: sleep 60
+
       # On a pull request the filter lists the changed files
       # through the GitHub REST API, which intermittently answers 500; that one
       # transient answer used to fail the whole job and block Gate (#3592). The
@@ -144,6 +154,7 @@ jobs:
       # read as an all-false scope that silently skips every lane.
       - name: Retry changed-paths filter after a transient API failure
         id: filter-retry
+        timeout-minutes: 2
         # An explicit `if` fully replaces the implicit `success()`, so this
         # runs despite the first attempt's failure.
         if: steps.filter.outcome == 'failure'
@@ -162,6 +173,9 @@ jobs:
               - 'scripts/health-gates-server.sh'
               - 'scripts/health-gates-rust.sh'
               - 'scripts/ensurePinnedRustToolchain.sh'
+              - 'scripts/guestKernelArchives.py'
+              - '.github/actions/guest-kernel-archives/action.yml'
+              - '.github/workflows/guest-kernel-cache.yml'
               - '.github/workflows/validation.yml'
               - '.github/workflows/cargo-dependency-seed.yml'
             server:
@@ -217,9 +231,9 @@ jobs:
 
       - name: Resolve scope
         id: scope
+        timeout-minutes: 1
         env:
           EVENT: ${{ github.event_name }}
-          BROWSER: ${{ inputs.browser }}
           PROFILE: ${{ inputs.profile }}
           # The retry attempt's verdict wins; its empty outputs (it never ran,
           # or it failed too) fall through to the first attempt's, and both
@@ -233,7 +247,7 @@ jobs:
           set -euo pipefail
           # An empty verdict means both filter attempts failed or never ran;
           # letting it read as `false` would skip every lane under a green job.
-          for verdict in "$RUST" "$SERVER" "$E2E" "$WEB" "$UNCLASSIFIED" "$BROWSER"; do
+          for verdict in "$RUST" "$SERVER" "$E2E" "$WEB" "$UNCLASSIFIED"; do
             if [ "$verdict" != "true" ] && [ "$verdict" != "false" ]; then
               printf 'No scope verdict: both "Filter changed paths" and "Retry changed-paths filter after a transient API failure" failed or produced no output.\n' >&2
               exit 1
@@ -255,15 +269,10 @@ jobs:
             e2e=true
             web=true
           fi
-          e2e=$BROWSER
           tooling=false
           if [ "$EVENT" = "pull_request" ]; then
             case "$PROFILE" in
               docs|tooling)
-                if [ "$BROWSER" != "false" ]; then
-                  printf 'Narrow profile conflicts with browser selection\n' >&2
-                  exit 1
-                fi
                 rust=false
                 server=false
                 e2e=false
@@ -274,12 +283,16 @@ jobs:
           fi
           # `code` is the one question the scope-independent jobs ask: does this
           # head carry anything but prose? Only a change that claims no scope at
-          # all — documentation — answers no.
+          # all — documentation — answers no. A broad pull-request profile is the
+          # planner's own verdict that the head is not prose, so it answers yes
+          # even when no path filter claims the change (a non-Markdown file under
+          # docs/, say); lint and boundaries must never skip it.
           code=false
           if [ "$rust" = "true" ] || [ "$server" = "true" ] || [ "$e2e" = "true" ] || [ "$web" = "true" ]; then
             code=true
           fi
           if [ "$tooling" = "true" ]; then code=true; fi
+          if [ "$EVENT" = "pull_request" ] && [ "$PROFILE" = "broad" ]; then code=true; fi
           {
             printf 'heavy=%s\n' "$heavy"
             printf 'rust=%s\n' "$rust"
@@ -366,7 +379,7 @@ jobs:
         run: pnpm typecheck:electron
 
       - name: Format
-        run: pnpm exec prettier --check "src/**/*.{ts,tsx}" "scripts/**/*.ts" "electron/**/*.ts"
+        run: node scripts/checkAffectedFormat.ts
 
       - name: Command argument schemas
         if: needs.decide.outputs.tooling != 'true'
@@ -455,7 +468,8 @@ jobs:
         env:
           SOURDAW_LINT_CONCURRENCY: auto
           SOURDAW_LINT_THREADS: '0'
-        run: pnpm lint:full
+          PR_LINT_PLAN: ${{ inputs.lint }}
+        run: node scripts/prLintScope.ts
 
   boundaries:
     name: Module boundaries
@@ -491,7 +505,7 @@ jobs:
         run: pnpm deps:validate
 
   unit:
-    name: Unit suite ${{ matrix.shard }}/6
+    name: Unit suite ${{ matrix.shard }}/8
     needs: decide
     if: (needs.decide.outputs.web == 'true')
     runs-on: ubuntu-latest
@@ -499,7 +513,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -552,13 +566,11 @@ jobs:
         id: run_shard
         env:
           VITEST_MAX_WORKERS: 2
-        run: node scripts/runIsolatedUnitShard.ts coverage-shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/6
+        run: node scripts/runIsolatedUnitShard.ts coverage-shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/8
 
-      # The shard failure is already fatal above; this only names which of the
-      # six it was, in the annotation list and the run summary, so a reader
-      # does not open six logs to find the one that failed. `!cancelled()`
-      # replaces the implicit `success()` that a failed shard would otherwise
-      # skip this step on.
+      # The shard failure is already fatal above. The annotation and summary
+      # point to the failed shard's log. `!cancelled()` lets this step run after
+      # the shard fails.
       - name: Report shard failure
         if: ${{ !cancelled() && steps.run_shard.outcome == 'failure' }}
         env:
@@ -663,54 +675,6 @@ jobs:
       # profile, whose unit shards run them isolated.
       - name: Run script suite
         run: pnpm test:run scripts --exclude='**/releaseProof.spec.ts' --exclude='**/agentDeliveryScripts.spec.ts' --exclude='**/resourceGuardStorage.spec.ts' --exclude='**/resourceGuard.spec.ts' --exclude='**/resourceGuardShowOutput.spec.ts'
-
-  smoke:
-    name: Offline browser smoke
-    needs: decide
-    # Every product PR runs the offline startup, save/reopen, playback and undo
-    # proof. The affected browser matrix runs separately in heavy-gates.yml.
-    if: github.event.pull_request != null && needs.decide.outputs.e2e == 'true'
-    runs-on: ubuntu-latest
-    container:
-      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
-      options: --init --ipc=host
-    defaults:
-      run:
-        shell: bash
-    timeout-minutes: 45
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # Verify the selected native pnpm before exposing its executable.
-      # Keep setup ahead of Node's pnpm store cache; use npm/pnpm acquisition
-      # rather than the Corepack download path that failed in #3851.
-      - name: Set up pnpm
-        uses: ./.github/actions/setup-pnpm
-        with:
-          package_json_file: package.json
-
-      - name: Set up Node
-        timeout-minutes: 3
-        continue-on-error: true
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      # The immutable image contains browsers and their OS libraries. Verify the
-      # resolved package can launch them without per-job apt or binary downloads.
-      - name: Verify preinstalled browser runtime
-        timeout-minutes: 2
-        run: node scripts/verifyPlaywrightRuntime.ts 1.65.1
-
-      # No retries: a smoke set that needs a second attempt is not the fast
-      # deterministic signal this job exists to give.
-      - name: Run offline smoke set
-        run: pnpm test:e2e tests/e2e/smoke.spec.ts --retries=0
 
   build:
     name: Production build
@@ -998,10 +962,13 @@ jobs:
           CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && steps.cargo-index.outputs.cache-hit == 'true' && 'true' || 'false' }}
         run: cargo test --package daw-core --package daw-dsp --package daw-engine --all-features
 
-      - name: Test scanning canonical Windows paths
+      # The whole plugin host suite, unfiltered: the scanner's walk, link and
+      # bound rows open folders through Windows handles that refuse every
+      # spelling but the canonical one, and only a run here observes that.
+      - name: Test the plugin host crate
         env:
           CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && steps.cargo-index.outputs.cache-hit == 'true' && 'true' || 'false' }}
-        run: cargo test --locked --package daw-plugin-host --lib scanner::tests::scan_directory_accepts_a_canonicalized_windows_root -- --exact
+        run: cargo test --locked --package daw-plugin-host --all-features
 
   native-linux:
     name: Native crate (Linux)
@@ -1090,34 +1057,40 @@ jobs:
       # The kernel is unpacked, never installed: the host keeps its own.
       # linux-modules carries every module of the 7.0 generic kernel, snd-seq
       # included; the archive publishes no linux-modules-extra for it.
-      - name: Fetch a generic kernel with the ALSA sequencer
+      - name: Install sequencer guest tools
         shell: bash
         timeout-minutes: 15
+        run: sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- apt-get install -y --no-install-recommends qemu-system-x86 virtme-ng busybox-static python3-apt
+
+      - name: Fetch a generic kernel with the ALSA sequencer
+        id: guest-kernel
+        uses: ./.github/actions/guest-kernel-archives
+        timeout-minutes: 15
+
+      - name: Unpack the verified guest kernel
+        shell: bash
+        timeout-minutes: 5
+        env:
+          KERNEL_VERSION: ${{ steps.guest-kernel.outputs.kernel }}
+          KERNEL_ARCHIVES: ${{ steps.guest-kernel.outputs.directory }}
         run: |
           set -euo pipefail
-          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- apt-get install -y --no-install-recommends qemu-system-x86 virtme-ng busybox-static
-          kernel_version=$(apt-cache depends linux-image-virtual | sed -n 's/^ *Depends: linux-image-\([0-9][^ ]*-generic\)$/\1/p')
-          if [ -z "$kernel_version" ] || [ "$(printf '%s\n' "$kernel_version" | wc -l)" -ne 1 ]; then
-            echo "::error::linux-image-virtual must depend on exactly one generic kernel image, got: ${kernel_version:-none}"
-            exit 1
-          fi
           guest_root="$RUNNER_TEMP/guest-kernel"
-          mkdir -p "$guest_root/debs"
-          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- env --chdir="$guest_root/debs" apt-get download "linux-image-$kernel_version" "linux-modules-$kernel_version"
-          for package in "$guest_root"/debs/*.deb; do
+          mkdir -p "$guest_root"
+          for package in "${KERNEL_ARCHIVES:?missing kernel archives}"/*.deb; do
             dpkg-deb -x "$package" "$guest_root"
           done
           # vng reads a kernel's modules from <root>/lib/modules beside its image
           # and boots without any when that is absent; the packages ship them
           # under usr/lib, and the guest's 9p and virtiofs drivers are modules.
           ln -s usr/lib "$guest_root/lib"
-          depmod -b "$guest_root" "$kernel_version"
-          test -r "$guest_root/boot/vmlinuz-$kernel_version"
+          depmod -b "$guest_root" "$KERNEL_VERSION"
+          test -r "$guest_root/boot/vmlinuz-$KERNEL_VERSION"
           if [ -z "$(find "$guest_root" -path '*/sound/core/seq/snd-seq.ko*' -print -quit)" ]; then
-            echo "::error::the generic kernel $kernel_version ships no snd-seq module"
+            echo "::error::the generic kernel $KERNEL_VERSION ships no snd-seq module"
             exit 1
           fi
-          echo "GUEST_KERNEL=$guest_root/boot/vmlinuz-$kernel_version" >> "$GITHUB_ENV"
+          echo "GUEST_KERNEL=$guest_root/boot/vmlinuz-$KERNEL_VERSION" >> "$GITHUB_ENV"
 
       # The rule GitHub documents for hosted Linux runners. Without it QEMU
       # falls back to emulation, which is slower but runs the same tests.
@@ -1485,7 +1458,7 @@ jobs:
 
   validation-gate:
     name: Validation result
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     needs:
       - decide
       - static
@@ -1494,7 +1467,6 @@ jobs:
       - unit
       - unit-coverage
       - tooling-unit
-      - smoke
       - build
       - rust
       - native-macos
@@ -1508,7 +1480,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Require selected validation jobs to succeed
-        if: ${{ always() }}
+        if: ${{ !cancelled() }}
         env:
           RESULTS: ${{ toJSON(needs) }}
           PULL_REQUEST: ${{ github.event.pull_request != null }}
@@ -1519,7 +1491,7 @@ jobs:
               if $flag == "true" then "success"
               elif $flag == "false" then "skipped"
               else error("missing scope verdict") end;
-            (keys | sort) == (["decide", "static", "lint", "boundaries", "unit", "unit-coverage", "tooling-unit", "smoke", "build", "rust", "native-macos", "native-windows", "native-linux", "native-windows-crate", "native-parity", "dependency-review", "pr-secrets"] | sort) and
+            (keys | sort) == (["decide", "static", "lint", "boundaries", "unit", "unit-coverage", "tooling-unit", "build", "rust", "native-macos", "native-windows", "native-linux", "native-windows-crate", "native-parity", "dependency-review", "pr-secrets"] | sort) and
             .decide.result == "success" and .static.result == "success" and
             (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling] | all(. == "true" or . == "false")) and
             .lint.result == selected(.decide.outputs.code) and
@@ -1534,6 +1506,5 @@ jobs:
             .["native-linux"].result == selected(.decide.outputs.rust) and
             .["native-windows-crate"].result == selected(.decide.outputs.rust) and
             .["native-parity"].result == selected(if .decide.outputs.rust == "true" or .decide.outputs.web == "true" then "true" else "false" end) and
-            .smoke.result == (if $pr == "true" then selected(.decide.outputs.e2e) elif $pr == "false" then "skipped" else error("missing PR verdict") end) and
             .["dependency-review"].result == selected($pr) and
             .["pr-secrets"].result == selected($pr)'

@@ -4,7 +4,6 @@ import { migrateTrimmedClipPassTakes } from '#/modules/Arrangement/useCases';
 import {
     clearRuntimeCachedAudioBuffers,
     getAudioContext,
-    importCachedAudioBuffers,
     prepareCachedAudioBuffersFromIdb,
 } from '#/modules/AudioEngine/useCases';
 import { clearUndoHistory, executeAppAction, reconcileSessionUndoForProject } from '#/modules/Command/useCases';
@@ -13,7 +12,6 @@ import {
     compactProject,
     DOC_PREFIX_ROOT,
     getCrdtDoc,
-    loadCrdtProject,
     persistCrdtProject,
     projectCrdtToStores,
     startCrdtAutoSave,
@@ -26,12 +24,12 @@ import {
 } from '../../repositories/project/projectDirectoryBinding';
 import { projectLoadFailureStore } from '../../stores/projectLoadFailureStore';
 import { projectStore } from '../../stores/projectStore';
-import { finishProjectLoading } from '../finishProjectLoading';
 import { getDurableProjectOwnerId } from '../getDurableProjectOwnerId';
 import { reportProjectLoadFailure } from '../reportProjectLoadFailure';
 
 import { setAutoSaveHandle } from './helpers/autoSaveHandle';
 import { collectTrackStateAudioBufferIds } from './helpers/collectTrackStateAudioBufferIds';
+import { loadIncomingProjectSource, type PreparedDirectoryAudio } from './helpers/loadIncomingProjectSource';
 import { markProjectDurabilityPending } from './helpers/markProjectDurabilityPending';
 import {
     type OutgoingProjectDisposition,
@@ -40,13 +38,11 @@ import {
 import { resetModuleStoresToDefault } from './helpers/resetModuleStoresToDefault';
 import { runProjectLoadTransaction, type ProjectLoadTransaction } from './helpers/runProjectLoadTransaction';
 import { stopActiveAutoSave } from './helpers/stopActiveAutoSave';
-import { switchToDirectoryDocument } from './helpers/switchToDirectoryDocument';
-import { unsavedClosedTakes } from './helpers/unsavedClosedTakes';
 import { verifyAudioBufferReferences } from './helpers/verifyAudioBufferReferences';
 import { migrateActiveProjectIdentity } from './migrateActiveProjectIdentity';
 import { prepareProjectDirectoryRead, type PreparedProjectDirectoryRead } from './projectDirectoryRead';
-import { projectIdentityTransitionDependencies } from './projectIdentityTransitionDependencies';
 import { projectOriginalMediaPort } from './projectOriginalMediaPort';
+import { readProjectIdentityTransitionDependencies } from './readProjectIdentityTransitionDependencies';
 import { whenProjectIdentityTransitionDependenciesConfigured } from './whenProjectIdentityTransitionDependenciesConfigured';
 
 const { loadProjectDirectoryBinding, rememberProjectDirectoryRoot } = projectDirectoryBinding;
@@ -61,7 +57,6 @@ type LoadProjectInput = {
     shouldContinue?: () => boolean;
 };
 
-type PreparedDirectoryAudio = NonNullable<Awaited<ReturnType<typeof importCachedAudioBuffers>>>;
 type PreparedBuffers =
     PreparedDirectoryAudio | NonNullable<Awaited<ReturnType<typeof prepareCachedAudioBuffersFromIdb>>>;
 
@@ -87,28 +82,6 @@ async function resolveBootDirectory(
     }
     const directory = await prepareProjectDirectoryRead(binding, canActivate);
     return { binding, directory };
-}
-
-async function prepareDirectoryAudio(
-    directory: PreparedProjectDirectoryRead,
-    canProceedBeforeSwitch: () => boolean,
-    isTransactionCurrent: () => boolean
-): Promise<PreparedDirectoryAudio | null> {
-    await projectOriginalMediaPort.restore(directory.projectId, directory.media, canProceedBeforeSwitch);
-    if (!canProceedBeforeSwitch()) {
-        return null;
-    }
-    const prepared = await importCachedAudioBuffers({
-        audioContext: getAudioContext(),
-        buffers: directory.frozenAudioBuffers,
-        decodedBuffers: directory.decodedAudioBuffers,
-        cacheIds: [...Object.keys(directory.decodedAudioBuffers), ...Object.keys(directory.frozenAudioBuffers)],
-        // Retained past the authority switch by `prepared.publish()`; must track
-        // transaction ownership rather than pre-switch `shouldProceed` (e.g.
-        // `discardProjectChanges`), matching `replaceProjectData`.
-        shouldContinue: isTransactionCurrent,
-    });
-    return prepared && canProceedBeforeSwitch() ? prepared : null;
 }
 
 type HydrateLoadedProjectInput = {
@@ -280,21 +253,24 @@ export async function loadProject({
     if (!canActivate()) {
         return false;
     }
-    try {
-        if (!(await transaction.prepare()) || !canContinue() || !transaction.activate()) {
-            transaction.abandon();
-            return false;
-        }
-    } catch (error) {
-        transaction.abandon();
-        logger.error(new Error('Failed to end collaboration before loading project', { cause: error }));
+    const sourceOutcome = await loadIncomingProjectSource({
+        directory,
+        explicit,
+        outgoingProject,
+        yieldsToInFlight: providedTransaction === undefined,
+        canContinue,
+        canProceedBeforeSwitch,
+        isTransactionCurrent,
+        transaction,
+    });
+    if (sourceOutcome.status === 'aborted') {
         return false;
     }
 
-    let preparedDirectoryAudio: PreparedDirectoryAudio | null = null;
-    let replacedDirectory: ReplacedProject | null = null;
+    const preparedDirectoryAudio: PreparedDirectoryAudio | null = sourceOutcome.preparedDirectoryAudio;
+    const replacedDirectory: ReplacedProject | null = sourceOutcome.replacedDirectory;
     let directoryResetFinalized = false;
-    let loadingSetByThisLoad = false;
+    let loadingSetByThisLoad = sourceOutcome.loadingSetByThisLoad;
 
     async function finalizeDirectoryReset(): Promise<boolean> {
         if (replacedDirectory === null || directoryResetFinalized) {
@@ -313,60 +289,6 @@ export async function loadProject({
                 new Error('[loadProject] Project directory reset finalization failed', { cause: finalizeError })
             );
             return false;
-        }
-    }
-
-    if (directory) {
-        try {
-            preparedDirectoryAudio = await prepareDirectoryAudio(
-                directory,
-                canProceedBeforeSwitch,
-                isTransactionCurrent
-            );
-            if (!preparedDirectoryAudio) {
-                return false;
-            }
-        } catch (error) {
-            if (!canProceedBeforeSwitch()) {
-                return false;
-            }
-            logger.error(new Error('[loadProject] CRDT load failed; preserving persisted project', { cause: error }));
-            throw error;
-        }
-        const switched = await switchToDirectoryDocument({
-            directory,
-            explicit,
-            outgoingProject,
-            canProceedBeforeSwitch,
-            isTransactionCurrent,
-        });
-        if (switched.status === 'aborted') {
-            return false;
-        }
-        replacedDirectory = switched.replaced;
-        loadingSetByThisLoad = switched.loadingSetByThisLoad;
-    } else {
-        try {
-            const loaded = await loadCrdtProject({ shouldCommit: canProceedBeforeSwitch });
-            if (!loaded) {
-                if (!canProceedBeforeSwitch()) {
-                    return false;
-                }
-                finishProjectLoading();
-                return false;
-            }
-            if (!isTransactionCurrent()) {
-                return false;
-            }
-            if (outgoingProject === 'discard') {
-                unsavedClosedTakes.acknowledgeAll();
-            }
-        } catch (error) {
-            if (!canProceedBeforeSwitch()) {
-                return false;
-            }
-            logger.error(new Error('[loadProject] CRDT load failed; preserving persisted project', { cause: error }));
-            throw error;
         }
     }
 
@@ -440,7 +362,7 @@ export async function loadProject({
             return false;
         }
         if (durableOwnerId) {
-            await projectIdentityTransitionDependencies.resumeDurableAssetOwnerHandoffsAfterProjectLoad?.({
+            await readProjectIdentityTransitionDependencies().resumeDurableAssetOwnerHandoffsAfterProjectLoad?.({
                 ownerId: durableOwnerId,
                 isCurrent: () => isTransactionCurrent() && getDurableProjectOwnerId() === durableOwnerId,
                 signal: transaction.signal,

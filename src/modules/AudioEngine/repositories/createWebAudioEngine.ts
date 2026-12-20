@@ -1,3 +1,4 @@
+import { createDependencyToken } from '#/infra/di/DependencyToken';
 import { runAllEffects } from '#/utils/runEffects';
 
 import { createAdjustmentLayerRuntime } from '../engine/AdjustmentLayerRuntime';
@@ -5,6 +6,7 @@ import { createDeviceReadinessDiagnostics } from '../engine/deviceReadinessDiagn
 
 import { stopInputMonitoring } from './audioRecorder/stopInputMonitoring';
 import { createAudioPreview } from './webAudioEngine/createAudioPreview';
+import { createAuditionOutput } from './webAudioEngine/createAuditionOutput';
 import { createEngineDeviceCollaborators } from './webAudioEngine/createEngineDeviceCollaborators';
 import { createEngineDiagnostics } from './webAudioEngine/createEngineDiagnostics';
 import { createEngineLifecycle } from './webAudioEngine/createEngineLifecycle';
@@ -76,13 +78,16 @@ export type WebAudioEngineInternals = {
  * is read only after composition returns. The AudioContext opens inside the
  * lifecycle unit, before any other unit builds a node.
  */
-export function composeWebAudioEngine(providedContext?: AudioContext): {
+export function composeWebAudioEngine(
+    isFaustModule: (deviceType: string) => boolean,
+    providedContext?: AudioContext
+): {
     engine: AudioEngine;
     internals: WebAudioEngineInternals;
 } {
     const runtimeGraph = createRuntimeGraphRevision();
     const deviceReadinessDiagnostics = createDeviceReadinessDiagnostics();
-    const deviceCollaborators = createEngineDeviceCollaborators();
+    const deviceCollaborators = createEngineDeviceCollaborators(isFaustModule);
     const transportClock = createTransportClock({ readSampleRate: () => lifecycle.context().sampleRate });
     const lifecycle = createEngineLifecycle({
         providedContext,
@@ -93,12 +98,35 @@ export function composeWebAudioEngine(providedContext?: AudioContext): {
         readDisposalEffects: () => [
             () => lifecycle.postShutdownToWorklets(),
             () => resetGraph(),
+            () => globalThis.navigator?.mediaDevices?.removeEventListener('devicechange', onDeviceChange),
+            () => outputContext.removeEventListener?.('sinkchange', onDeviceChange),
+            () => outputContext.removeEventListener?.('statechange', onContextStateChange),
+            () => output?.dispose(),
             ...lifecycle.master().disposeEffects(),
             () => transportClock.release(),
         ],
     });
     const readContext = lifecycle.context;
     const isFallback = lifecycle.isFallback;
+    const outputContext = readContext();
+    const output = isFallback() ? null : createAuditionOutput(outputContext);
+    if (output) {
+        lifecycle.master().monitorDimNode.disconnect();
+        lifecycle.master().monitorDimNode.connect(output.main);
+    }
+    const onDeviceChange = () => {
+        if (readContext() === outputContext) {
+            output?.refresh();
+        }
+    };
+    globalThis.navigator?.mediaDevices?.addEventListener('devicechange', onDeviceChange);
+    readContext().addEventListener?.('sinkchange', onDeviceChange);
+    const onContextStateChange = () => {
+        if (outputContext.state === 'closed') {
+            onDeviceChange();
+        }
+    };
+    readContext().addEventListener?.('statechange', onContextStateChange);
 
     const scheduledSources = createScheduledSources({
         readContext,
@@ -110,6 +138,8 @@ export function composeWebAudioEngine(providedContext?: AudioContext): {
         readContext,
         readProgrammeGate: () => lifecycle.master().previewProgrammeGate,
         readMonitorMono: () => lifecycle.master().monitorMonoNode,
+        readMainOutput: () =>
+            readContext() === outputContext ? (output?.main ?? readContext().destination) : readContext().destination,
         isDisposed: lifecycle.isDisposed,
         isFallback,
     });
@@ -142,9 +172,6 @@ export function composeWebAudioEngine(providedContext?: AudioContext): {
         deviceCollaborators: deviceCollaborators.collaborators,
         readTransportBuffer: transportClock.sharedBuffer,
         getAdjustmentBusForTrack: (trackId) => adjustmentRuntime.getBusInputForTrack(trackId),
-        ensureTrackStripThroughEngine: (trackId) => {
-            engine.ensureTrackStrip(trackId);
-        },
     });
     const { trackNodes, busNodes } = strips;
 
@@ -271,6 +298,7 @@ export function composeWebAudioEngine(providedContext?: AudioContext): {
             return lifecycle.context();
         },
         set context(context: AudioContext) {
+            output?.invalidate();
             lifecycle.replaceContext(context);
         },
         get masterGainNode() {
@@ -285,6 +313,29 @@ export function composeWebAudioEngine(providedContext?: AudioContext): {
         get masterAnalyserRight() {
             return lifecycle.master().analyserRight;
         },
+        get auditionMainOutput() {
+            if (readContext() !== outputContext) {
+                return readContext().destination;
+            }
+            return output?.main ?? readContext().destination;
+        },
+        getCueAvailability: () =>
+            readContext() === outputContext ? (output?.availability() ?? 'unavailable') : 'unavailable',
+        subscribeCueAvailability: (listener) => output?.subscribe(listener) ?? (() => {}),
+        admitCuePreview: (intent) => readContext() === outputContext && (output?.admitCue(intent) ?? false),
+        resolveCuePreview: (intent) => (readContext() === outputContext ? (output?.resolveCue(intent) ?? null) : null),
+        isCuePreviewCurrent: (intent) => readContext() === outputContext && (output?.isCueCurrent(intent) ?? false),
+        invalidateCueOutput: () => {
+            output?.invalidate();
+        },
+        refreshCueOutput: onDeviceChange,
+        beginCueOutputSwitch: () => output?.beginSwitch() ?? true,
+        endCueOutputSwitch: () => {
+            if (readContext() === outputContext) {
+                output?.endSwitch();
+            }
+        },
+        setCueNativeOwned: (owned) => output?.setNativeOwned(owned),
         get audioPreviewOutput() {
             return lifecycle.master().monitorMonoNode;
         },
@@ -472,8 +523,8 @@ export function composeWebAudioEngine(providedContext?: AudioContext): {
     return { engine, internals };
 }
 
-const importTimeEngine = composeWebAudioEngine();
-
-export const audioEngine = importTimeEngine.engine;
-/** The import-time engine's internals, for browser specs that drive it; never re-exported from a barrel. */
-export const audioEngineInternals = importTimeEngine.internals;
+/** Where the composition root parks the running engine's internals, for browser specs that drive it; never re-exported from a barrel. */
+export const AudioEngineInternalsToken = createDependencyToken<WebAudioEngineInternals>(
+    'AudioEngineInternals',
+    'createAudioEngine in src/modules/AudioEngine/useCases/engineAccess/createAudioEngine.ts'
+);

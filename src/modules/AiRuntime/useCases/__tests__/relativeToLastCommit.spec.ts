@@ -7,10 +7,16 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
-import { getArrangementHandlers, getMixRecipeCatalog, setArrangementEventBus } from '#/modules/Arrangement/useCases';
+import {
+    getArrangementHandlers,
+    getAutomationParameterRange,
+    getAutomationParameterUnavailableReason,
+    getMixRecipeCatalog,
+    setArrangementEventBus,
+} from '#/modules/Arrangement/useCases';
 import { removeTrackStrip } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
-import { getAutomationHandlers } from '#/modules/Automation/useCases';
+import { getAutomationHandlers, setAutomationParameterRangeResolver } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -68,6 +74,7 @@ import { literalMetricIntakeTurn } from './metricGoalWorkflowFixture';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
+    setAutomationParameterRangeResolver(getAutomationParameterRange, getAutomationParameterUnavailableReason);
 });
 
 registerDeviceEnginePorts();

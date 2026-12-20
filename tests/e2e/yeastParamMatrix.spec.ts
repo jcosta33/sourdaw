@@ -21,18 +21,13 @@ async function openYeastPanel(page: Page): Promise<void> {
 }
 
 async function addArpeggiator(page: Page): Promise<void> {
-    await page.getByRole('button', { name: '+ Arpeggiator' }).click();
-    const arpToggle = page.getByRole('button', { name: /^Arp (On|Off)$/ });
+    const panel = page.getByRole('region', { name: 'Yeast rack panel' });
+    const arpToggle = panel.getByRole('button', { name: /^Arp (On|Off)$/ });
+    await arpToggle.click();
     await expect(arpToggle).toHaveText('Arp On');
-    // The deck re-renders its arp controls as the processor lands; let it
-    // settle before addressing them.
-    await page.waitForTimeout(1000);
 }
 
-// The param matrix became assertable when the panel decks started binding
-// stored processor params (#1936): before that, every knob rendered a
-// hardcoded literal and no interaction could observably change the panel.
-test.describe('Yeast arp param matrix — Play and Shape decks', () => {
+test.describe('Yeast Phrase arpeggiator controls', () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
         await setupWorkspace(page);
@@ -75,15 +70,12 @@ test.describe('Yeast arp param matrix — Play and Shape decks', () => {
         await expect(latch).toHaveAttribute('aria-pressed', 'true');
     });
 
-    test('Shape deck knobs bind the arpeggiator params', async ({ page }) => {
-        await page.getByRole('button', { name: /Shape/ }).click();
-
+    test('Gate and Swing knobs bind the arpeggiator params', async ({ page }) => {
         const gate = page.getByRole('slider', { name: 'Gate' });
         await expect(gate).toHaveAttribute('aria-valuenow', '0.8');
         await gate.focus();
         await page.keyboard.press('ArrowUp');
-        const after = Number(await gate.getAttribute('aria-valuenow'));
-        expect(after).toBeGreaterThan(0.8);
+        await expect.poll(async () => Number(await gate.getAttribute('aria-valuenow'))).toBeGreaterThan(0.8);
 
         const swing = page.getByRole('slider', { name: 'Swing' });
         await expect(swing).toHaveAttribute('aria-valuenow', '0');

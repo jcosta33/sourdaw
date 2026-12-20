@@ -16,6 +16,7 @@ import { getCommandHandler } from './getCommandHandler';
 import { recordAction } from './macro/recording/recordAction';
 import { normalizeSingletonUndoGroups } from './normalizeSingletonUndoGroups';
 import { REDO_NOT_APPLIED } from './redoResult';
+import { runCallbackTransition } from './runCallbackTransition';
 import { runUndoRedoExclusive } from './undoRedo';
 import { runPreparedUndoReplay } from './undoReplayPreparationPort';
 import { undoTreeMoveTo } from './undoTree/undoTreeMoveTo';
@@ -117,8 +118,23 @@ function conflictedRedo(blocked: true | undefined): RedoOutcome {
     return { status: 'conflict' };
 }
 
+/** A refused preparation is a blocked refusal; every other failure is the replay's own. */
+async function runPreparedRedo(
+    entries: readonly UndoEntry[],
+    replay: () => Promise<RedoOutcome>
+): Promise<RedoOutcome> {
+    try {
+        return await runPreparedUndoReplay({ entries }, replay);
+    } catch (error) {
+        if (error instanceof AppActionBlockedError) {
+            return conflictedRedo(true);
+        }
+        throw error;
+    }
+}
+
 function executeActionGroupRedo(entries: readonly UndoEntry[]): Promise<RedoOutcome> {
-    return runPreparedUndoReplay({ entries }, () => replayActionGroupRedo(entries));
+    return runPreparedRedo(entries, () => replayActionGroupRedo(entries));
 }
 
 async function replayActionGroupRedo(entries: readonly UndoEntry[]): Promise<RedoOutcome> {
@@ -172,12 +188,12 @@ async function replayActionGroupRedo(entries: readonly UndoEntry[]): Promise<Red
 }
 
 function executeRedo(entry: UndoEntry): Promise<RedoOutcome> {
-    return runPreparedUndoReplay({ entries: [entry] }, () => replayRedo(entry));
+    return runPreparedRedo([entry], () => replayRedo(entry));
 }
 
 async function replayRedo(entry: UndoEntry): Promise<RedoOutcome> {
     if (entry.kind === 'callback') {
-        if (entry.redo() === REDO_NOT_APPLIED) {
+        if (!runCallbackTransition(entry.redo, REDO_NOT_APPLIED, { entry })) {
             return { status: 'not-applied' };
         }
         return { status: 'applied', committed: true };
@@ -187,6 +203,7 @@ async function replayRedo(entry: UndoEntry): Promise<RedoOutcome> {
         undoEntryId: entry.id,
         skipUndo: true,
         skipMacroRecording: true,
+        replaysRecordedAction: true,
         source: entry.source,
     };
     let committed = false;

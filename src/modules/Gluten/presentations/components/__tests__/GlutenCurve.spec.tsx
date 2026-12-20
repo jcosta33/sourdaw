@@ -103,7 +103,7 @@ describe('GlutenCurve — canvas attributes', () => {
 });
 
 describe('GlutenCurve — threshold drag interaction', () => {
-    it('fires onThresholdChange with clamped dB value on drag', () => {
+    it.each([1, 0.625])('maps a threshold drag at scale %s to the same logical value', (scale) => {
         const onThresholdChange = vi.fn();
         const { container } = render(
             <GlutenCurve
@@ -122,17 +122,17 @@ describe('GlutenCurve — threshold drag interaction', () => {
         canvas.getBoundingClientRect = () => ({
             left: 0,
             top: 0,
-            width: 340,
-            height: 180,
-            right: 340,
-            bottom: 180,
+            width: 340 * scale,
+            height: 180 * scale,
+            right: 340 * scale,
+            bottom: 180 * scale,
             x: 0,
             y: 0,
             toJSON: () => ({}),
         });
 
-        fireEvent.pointerDown(canvas, { clientY: 50, pointerId: 1 });
-        fireEvent.pointerMove(canvas, { clientY: 30, pointerId: 1 });
+        fireEvent.pointerDown(canvas, { clientY: 50 * scale, pointerId: 1 });
+        fireEvent.pointerMove(canvas, { clientY: 30 * scale, pointerId: 1 });
 
         expect(onThresholdChange).toHaveBeenCalledTimes(1);
         const value = onThresholdChange.mock.calls[0]?.[0];
@@ -227,4 +227,43 @@ describe('GlutenCurve — threshold drag interaction', () => {
         fireEvent.pointerDown(canvas, { pointerId: 1 });
         expect(canvas.style.cursor).toBe('grabbing');
     });
+});
+
+it.each([
+    [0, 1],
+    [8, 0.625],
+])('anchors the handle with knee %i at scale %f and restores cancelled previews', (knee, scale) => {
+    const change = vi.fn();
+    const { getByRole } = render(
+        <GlutenCurve
+            threshold={-24}
+            ratio={4}
+            knee={knee}
+            makeup={6}
+            grDb={0}
+            inputDb={-12}
+            width={340}
+            height={180}
+            onThresholdChange={change}
+        />
+    );
+    const canvas = getByRole('img');
+    canvas.getBoundingClientRect = () => new DOMRect(0, 0, 340 * scale, 180 * scale);
+    const start = { pointerId: 2, clientX: 202 * scale, clientY: (knee === 0 ? 58 : 60) * scale };
+    fireEvent.pointerDown(canvas, start);
+    fireEvent.pointerMove(canvas, start);
+    expect(change).not.toHaveBeenCalled();
+    fireEvent.pointerMove(canvas, { ...start, clientY: start.clientY - 16 * scale });
+    expect(change).toHaveBeenLastCalledWith(-18, true);
+    fireEvent.pointerCancel(canvas, start);
+    expect(change).toHaveBeenLastCalledWith(-24, true);
+    fireEvent.pointerUp(canvas, start);
+    expect(change).toHaveBeenCalledTimes(2);
+    fireEvent.pointerDown(canvas, start);
+    fireEvent.pointerMove(canvas, { ...start, clientY: start.clientY + 16 * scale });
+    fireEvent.pointerUp(canvas, start);
+    expect(change.mock.calls.slice(2)).toEqual([
+        [-30, true],
+        [-30, false],
+    ]);
 });

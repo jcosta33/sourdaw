@@ -29,6 +29,7 @@ export const TemplateCard = ({ template, preview, onSelect, disabled = false }: 
     return (
         <button
             type="button"
+            aria-label={template.name}
             disabled={disabled}
             onClick={() => onSelect(template.id)}
             className={cn(

@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { lstatSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 import { runCleanup } from './cleanupLanes.ts';
+import { DELIVER_USAGE, parseCliArgs } from './deliverCliArgs.ts';
 import {
     GITHUB_ACTIONS_APP_NODE_ID,
     isNullableString,
@@ -23,6 +24,18 @@ import {
 } from './deliverLedgerMeasurement.ts';
 import { ledgerMeasurementReadShellPort, ledgerMeasurementRefShellPort } from './deliverLedgerMeasurementShell.ts';
 import { refreshCommitGraph, trustedDeliveryGitEnv } from './deliveryGit.ts';
+import {
+    assertManualTestReportForHead,
+    composeDeliveryReceipt,
+    parseDeliveryReceipt,
+    sameDeliveryReceiptKey,
+    sameDeliveryReceiptMode,
+    sameExactDeliveryReceipt,
+    sameManualTestReport,
+    type DeliveryReceiptPayload,
+    type ManualTestReport,
+} from './deliveryReceipt.ts';
+import { readDeliveryReviewAuthorization } from './deliveryReviewAuthorization.ts';
 import {
     AUTHOR_BOT_NODE_ID,
     AUTHOR_MINT_PERMISSIONS,
@@ -49,12 +62,9 @@ import {
     assertConventionalSubject,
     assertPullRequestBody,
     canonicalIssueReferenceFromBody,
-    composeDeliveryReceipt,
     fail,
-    parseDeliveryReceipt,
     PR_STATE,
     TRUSTED_GATE_WORKFLOW_ENV,
-    type DeliveryReceiptPayload,
 } from './prContract.ts';
 import {
     type PullRequestMutationSerialization,
@@ -72,10 +82,12 @@ import {
     type DeliveryLockRecoveryDependencies,
     type DeliveryLockRecoveryTrustedLauncher,
 } from './recoverDeliveryLock.ts';
-import { reviewBundlePath } from './reviewBundleLocator.ts';
-import { authorizedEvidenceDigest, parseReviewDossier } from './reviewDossier.ts';
-import { deliveryAuthorization, type RecordedDeliveryAuthorization } from './reviewDossierViews.ts';
 import { completeTrackerIssue, type ReconcileTrackerIssuePort } from './trackerIssueReconciliation.ts';
+import { parseJsonWithoutDuplicateMembers } from './uniqueKeyJson.ts';
+
+import type { RecordedDeliveryAuthorization } from './reviewDossierViews.ts';
+
+export { parseCliArgs, type DeliverCliArgs } from './deliverCliArgs.ts';
 
 export type HeadCheckRun = {
     name: string;
@@ -223,53 +235,6 @@ export type DeliveryAuthorizationBinding =
  * instant may still be delivered on a plan-less bundle.
  */
 export const RISK_PLAN_POLICY_CUTOVER = '2026-09-19T06:51:45Z';
-
-/**
- * A plan-less bundle is legacy only when its head-bound manifest says it never generated one.
- * The original producer wrote only pr, baseSha, and headSha. Later producers recorded generated;
- * a present generated list or baseRefName still has to be valid.
- */
-function assertLegacyReviewBundle(number: number, head: string, bundle: string): void {
-    const manifestPath = join(bundle, 'manifest.json');
-    let contents: string;
-    try {
-        contents = readFileSync(manifestPath, 'utf8');
-    } catch {
-        fail(`PR #${number} review bundle manifest at ${manifestPath} is missing or unreadable`);
-    }
-    const manifest = parseJson<unknown>(contents, `PR #${number} review bundle manifest at ${manifestPath}`);
-    const generated =
-        isRecord(manifest) &&
-        Array.isArray(manifest.generated) &&
-        manifest.generated.every((entry): entry is string => typeof entry === 'string')
-            ? manifest.generated
-            : undefined;
-    const originalManifest =
-        isRecord(manifest) &&
-        Object.keys(manifest).length === 3 &&
-        !Object.hasOwn(manifest, 'generated') &&
-        !Object.hasOwn(manifest, 'baseRefName');
-    if (
-        !isRecord(manifest) ||
-        manifest.pr !== number ||
-        manifest.headSha !== head ||
-        (Object.hasOwn(manifest, 'baseRefName') &&
-            (typeof manifest.baseRefName !== 'string' || manifest.baseRefName.trim() === '')) ||
-        typeof manifest.baseSha !== 'string' ||
-        manifest.baseSha === '' ||
-        (generated === undefined && !originalManifest)
-    ) {
-        fail(`PR #${number} review bundle manifest at ${manifestPath} has invalid provenance`);
-    }
-    if (generated?.includes('risk-plan.json')) {
-        fail(
-            `missing review risk plan at ${join(bundle, 'risk-plan.json')}; the bundle manifest records generating it`
-        );
-    }
-    if (existsSync(join(bundle, 'dossier.json'))) {
-        fail(`PR #${number} review bundle has a dossier but no risk plan at ${join(bundle, 'risk-plan.json')}`);
-    }
-}
 
 export type DeliveryReceiptAuthorityExpectation =
     { mode: 'absent' } | { mode: 'present'; authority: PersistedDeliveryReceiptAuthority };
@@ -788,8 +753,8 @@ function unretiredFailedCheckRun(checkRuns: HeadCheckRun[]): HeadCheckRun | unde
  * Only a later attempt that itself reached a verdict retires an earlier one. A non-verdict
  * conclusion and a still-running rerun decide nothing, so reading either as the newer word would
  * drop a real failure out of the evidence — the one direction this rule must never move.
- * health-gates.yml no longer subscribes to `pull_request_review`, and the heavy workflow's
- * validation lane runs only on approved reviews, so a non-approved review event mints only
+ * health-gates.yml no longer subscribes to `pull_request_review`, and the validation workflow's
+ * review run happens only on approved reviews, so a non-approved review event mints only
  * skipped check runs on the head — no green verdict, and a skip never retires a failure here;
  * a skipped later attempt from any other path would still be the same shape. Were a
  * skip allowed to retire, it would stamp a fresh non-verdict over a genuine failing execution and
@@ -1738,10 +1703,11 @@ function expectedDeliveryReceipt(
     pullRequest: PullRequestSnapshot,
     closingIssue: number | undefined,
     ciAdmissionMode: CiAdmissionMode,
-    checks: CheckEvidencePort
+    checks: CheckEvidencePort,
+    manualTestReport?: ManualTestReport
 ): DeliveryReceiptPayload {
     return {
-        schemaVersion: 2,
+        manualTestReport,
         pullRequest: pullRequest.number,
         head: pullRequest.headRefOid,
         bodySha256: bodySha256(pullRequest.body),
@@ -1850,48 +1816,18 @@ function observedCheckRunState(
     return PENDING_CHECK_STATUSES.has(check.status) ? 'pending' : 'malformed';
 }
 
-function sameDeliveryReceiptKey(left: DeliveryReceiptPayload, right: DeliveryReceiptPayload): boolean {
-    return (
-        left.pullRequest === right.pullRequest &&
-        left.head === right.head &&
-        left.bodySha256 === right.bodySha256 &&
-        left.closingIssue === right.closingIssue
-    );
-}
-
-function sameExactDeliveryReceipt(left: DeliveryReceiptPayload, right: DeliveryReceiptPayload): boolean {
-    if (!sameDeliveryReceiptKey(left, right)) {
-        return false;
-    }
-    if (left.schemaVersion === 1 || right.schemaVersion === 1) {
-        return left.schemaVersion === 1 && right.schemaVersion === 1;
-    }
-    if (left.ciAdmissionMode !== right.ciAdmissionMode) {
-        return false;
-    }
-    if (left.ciAdmissionMode !== 'advisory') {
-        return true;
-    }
-    return left.observedCiState === right.observedCiState;
-}
-
-function sameDeliveryReceiptMode(left: DeliveryReceiptPayload, right: DeliveryReceiptPayload): boolean {
-    if (!sameDeliveryReceiptKey(left, right)) {
-        return false;
-    }
-    if (left.schemaVersion === 1 || right.schemaVersion === 1) {
-        return true;
-    }
-    return left.ciAdmissionMode === right.ciAdmissionMode;
-}
-
 function frozenCurrentDeliveryReceiptPayload(
     number: number,
     receiptBody: string,
     expected: DeliveryReceiptPayload
 ): DeliveryReceiptPayload {
     const payload = parseDeliveryReceipt(receiptBody);
-    if (payload === undefined || payload.schemaVersion === 1 || !sameDeliveryReceiptMode(payload, expected)) {
+    if (
+        payload === undefined ||
+        payload.schemaVersion === 1 ||
+        !sameDeliveryReceiptMode(payload, expected) ||
+        !sameManualTestReport(payload, expected)
+    ) {
         fail(`PR #${number} delivery receipt changed during delivery`);
     }
     return payload;
@@ -1905,18 +1841,18 @@ function assertCompatibleDeliveryReceiptLineage(
     lineage: DeliveryReceiptComment[],
     pullRequest: Pick<PullRequestSnapshot, 'number' | 'headRefOid'>
 ): void {
-    const seenV2ByKey = new Map<string, DeliveryReceiptPayload>();
+    const visibleReceiptsByKey = new Map<string, DeliveryReceiptPayload>();
     for (const comment of lineage) {
         const payload = assertDeliveryReceiptForHead(comment, pullRequest);
         if (payload.schemaVersion === 1) {
             continue;
         }
         const key = deliveryReceiptKey(payload);
-        const previous = seenV2ByKey.get(key);
+        const previous = visibleReceiptsByKey.get(key);
         if (previous !== undefined && !sameDeliveryReceiptMode(previous, payload)) {
             fail(`PR #${pullRequest.number} has an invalid delivery receipt lineage`);
         }
-        seenV2ByKey.set(key, payload);
+        visibleReceiptsByKey.set(key, payload);
     }
 }
 
@@ -1930,6 +1866,9 @@ function assertExpectedDeliveryReceiptAuthority(
     }
     for (const comment of lineage) {
         const payload = assertDeliveryReceiptForHead(comment, pullRequest);
+        if (payload.manualTestReport !== undefined && !sameManualTestReport(payload, expected)) {
+            fail('manual test report differs from the prior delivery receipt for this head');
+        }
         if (!sameDeliveryReceiptKey(payload, expected) || payload.schemaVersion === 1) {
             continue;
         }
@@ -1954,7 +1893,13 @@ function authoritativeEquivalentDeliveryReceipt(
     if (newest === undefined) {
         return undefined;
     }
-    if (sameExactDeliveryReceipt(assertDeliveryReceiptForHead(newest, pullRequest), expected)) {
+    const newestPayload = assertDeliveryReceiptForHead(newest, pullRequest);
+    if (
+        sameExactDeliveryReceipt(newestPayload, expected) ||
+        (expected.manualTestReport !== undefined &&
+            sameDeliveryReceiptMode(newestPayload, expected) &&
+            sameManualTestReport(newestPayload, expected))
+    ) {
         return newest;
     }
     return undefined;
@@ -2279,7 +2224,11 @@ function releaseStaleFrozenDeliveryReceiptAuthorityBeforeOpenRetry(
         return;
     }
     if (current.phase === 'prepared' && current.postMergeValidation !== undefined) {
-        if (samePreparedDeliveryInputsForOpenRetry(pullRequest, current)) {
+        if (
+            samePreparedDeliveryInputsForOpenRetry(pullRequest, current) &&
+            current.receiptBody !== undefined &&
+            parseDeliveryReceipt(current.receiptBody)?.manualTestReport !== undefined
+        ) {
             return;
         }
         replacePersistedDeliveryReceiptAuthorityIfUnchanged(
@@ -2497,7 +2446,7 @@ function readStableExactDeliveryReceipt(
     if (first === undefined || second === undefined) {
         fail(`PR #${pullRequest.number} delivery receipt changed during delivery`);
     }
-    if (first.id !== second.id) {
+    if (first.id !== second.id || first.body !== second.body) {
         fail(`PR #${pullRequest.number} delivery receipt changed during delivery`);
     }
     assertDeliveryReceiptForHead(second, pullRequest);
@@ -2656,7 +2605,7 @@ function readStrictStableEquivalentDeliveryReceipt(
         }
         fail(`PR #${pullRequest.number} delivery receipt changed during delivery`);
     }
-    if (first.id !== second.id) {
+    if (first.id !== second.id || first.body !== second.body) {
         fail(`PR #${pullRequest.number} delivery receipt changed during delivery`);
     }
     return second;
@@ -2805,9 +2754,10 @@ function ensureDeliveryReceipt(
     pullRequest: PullRequestSnapshot,
     closingIssue: number | undefined,
     port: DeliveryPort,
-    ciAdmissionMode: CiAdmissionMode
+    ciAdmissionMode: CiAdmissionMode,
+    manualTestReport?: ManualTestReport
 ): DeliveryReceiptComment {
-    const expected = expectedDeliveryReceipt(pullRequest, closingIssue, ciAdmissionMode, port);
+    const expected = expectedDeliveryReceipt(pullRequest, closingIssue, ciAdmissionMode, port, manualTestReport);
     const expectedBody = composeDeliveryReceipt(expected);
     const persistedAuthority = port.readDeliveryReceiptAuthority(pullRequest.number);
     const currentPersistedAuthority =
@@ -2855,6 +2805,9 @@ function ensureDeliveryReceipt(
     if (receipt === undefined) {
         receipt =
             historical === undefined ? undefined : tryStableHistoricalDeliveryReceipt(pullRequest, port, expected);
+        if (receipt !== undefined) {
+            expectedReceipt = assertDeliveryReceiptForHead(receipt, pullRequest);
+        }
     }
     if (
         receipt === undefined &&
@@ -3054,7 +3007,8 @@ function deliverPullRequestWithCiAdmission(
     port: DeliveryPort,
     tracker: TrackerCompletionPort,
     ciAdmissionMode: CiAdmissionMode,
-    markRemoteMutationKnownAbsent?: () => void
+    markRemoteMutationKnownAbsent?: () => void,
+    manualTestReport?: ManualTestReport
 ): void {
     port.fetch();
     const rawInitial = port.pullRequest(number);
@@ -3126,13 +3080,14 @@ function deliverPullRequestWithCiAdmission(
         port.log(`PR #${number} was already merged; repaired ${remaining.length} remaining dependent(s)`);
         return;
     }
-    releaseStaleFrozenDeliveryReceiptAuthorityBeforeOpenRetry(initial, port);
     validateBaseBranch(initial);
     const initialTrackerTarget = trackerCompletionTarget(initial);
     validatePullRequest(initial, port, ciAdmissionMode);
     const initialReview = port.reviewState(number, initial.headRefOid);
     validateReview(number, initialReview);
     validateDeliveryAuthorization(initial, initialReview, port);
+    assertManualTestReportForHead(manualTestReport, initial.headRefOid);
+    releaseStaleFrozenDeliveryReceiptAuthorityBeforeOpenRetry(initial, port);
     // After the review checks: a dispatch runs the approved head's code in main's scope.
     validateLintLedgerCrossing(initial, port);
 
@@ -3142,7 +3097,7 @@ function deliverPullRequestWithCiAdmission(
     }
     port.log(`review size: ${initial.changedFiles} file(s), +${initial.additions}/-${initial.deletions}`);
 
-    const receipt = ensureDeliveryReceipt(initial, initialTrackerTarget, port, ciAdmissionMode);
+    const receipt = ensureDeliveryReceipt(initial, initialTrackerTarget, port, ciAdmissionMode, manualTestReport);
     const receiptPayload = assertDeliveryReceiptForHead(receipt, initial);
     const preparedPostMergeValidation = persistedPreparedPostMergeValidation(initial, initialTrackerTarget);
     const authorityBeforeFinalFetchArming = port.readDeliveryReceiptAuthority(number);
@@ -3219,7 +3174,13 @@ function deliverPullRequestWithCiAdmission(
                     validateDependent(port.pullRequest(dependent.number), dependent);
                 }
 
-                const finalReceipt = ensureDeliveryReceipt(finalSnapshot, finalTrackerTarget, port, ciAdmissionMode);
+                const finalReceipt = ensureDeliveryReceipt(
+                    finalSnapshot,
+                    finalTrackerTarget,
+                    port,
+                    ciAdmissionMode,
+                    manualTestReport
+                );
                 const finalReceiptPayload = assertDeliveryReceiptForHead(finalReceipt, finalSnapshot);
                 const preMergeArmedAuthority = preparedDeliveryReceiptAuthority(
                     finalReceipt,
@@ -3303,9 +3264,17 @@ export function deliverPullRequest(
     number: number,
     port: DeliveryPort,
     tracker: TrackerCompletionPort,
-    markRemoteMutationKnownAbsent?: () => void
+    markRemoteMutationKnownAbsent?: () => void,
+    manualTestReport?: ManualTestReport
 ): void {
-    deliverPullRequestWithCiAdmission(number, port, tracker, ACTIVE_CI_ADMISSION_MODE, markRemoteMutationKnownAbsent);
+    deliverPullRequestWithCiAdmission(
+        number,
+        port,
+        tracker,
+        ACTIVE_CI_ADMISSION_MODE,
+        markRemoteMutationKnownAbsent,
+        manualTestReport
+    );
 }
 
 /** Retained as the snapshot-backed cutover path if CI becomes merge-authoritative again. */
@@ -3313,9 +3282,17 @@ export function deliverPullRequestWithRequiredCi(
     number: number,
     port: DeliveryPort,
     tracker: TrackerCompletionPort,
-    markRemoteMutationKnownAbsent?: () => void
+    markRemoteMutationKnownAbsent?: () => void,
+    manualTestReport?: ManualTestReport
 ): void {
-    deliverPullRequestWithCiAdmission(number, port, tracker, 'required', markRemoteMutationKnownAbsent);
+    deliverPullRequestWithCiAdmission(
+        number,
+        port,
+        tracker,
+        'required',
+        markRemoteMutationKnownAbsent,
+        manualTestReport
+    );
 }
 
 function capture(command: string, args: string[], options: { trim?: boolean } = {}): string {
@@ -3941,6 +3918,7 @@ export function shellPort(
         helperDir?: string;
         primaryRoot?: string;
         markRemoteMutationAttempt?: PullRequestRemoteMutationBoundary['markRemoteMutationAttempt'];
+        reviewPolicy?: (head: string) => { general: boolean; base: string };
     } = {}
 ): DeliveryPort {
     const [owner, name] = repository.split('/');
@@ -4037,23 +4015,8 @@ export function shellPort(
         requiredStatusCheckContexts: () => readRequiredStatusCheckContexts(repository, shell),
         reviewState: (number, expectedHead) =>
             readPullRequestReviewState(number, expectedHead, repository, (args) => shell.capture('gh', args)),
-        reviewBundleDeliveryAuthorization: (number, head) => {
-            const bundle = reviewBundlePath(primaryRoot, number, head);
-            if (!existsSync(join(bundle, 'risk-plan.json'))) {
-                assertLegacyReviewBundle(number, head, bundle);
-                return { kind: 'legacy' };
-            }
-            const dossierPath = join(bundle, 'dossier.json');
-            if (!existsSync(dossierPath)) {
-                fail(`PR #${number} review bundle carries a risk plan but no dossier at ${dossierPath}`);
-            }
-            const dossier = parseReviewDossier(parseJson(readFileSync(dossierPath, 'utf8'), 'review dossier'));
-            return {
-                kind: 'required',
-                authorization: deliveryAuthorization(dossier),
-                dossierDigest: authorizedEvidenceDigest(dossier),
-            };
-        },
+        reviewBundleDeliveryAuthorization: (number, head) =>
+            readDeliveryReviewAuthorization(primaryRoot, number, head, shell.capture, options.reviewPolicy),
         dependents: (baseBranch) => {
             const pages = parseJson<
                 Array<
@@ -4192,34 +4155,6 @@ export function shellPort(
     };
 }
 
-const DELIVER_USAGE = [
-    'Usage:',
-    '  pnpm deliver <pr-number>',
-    '  pnpm deliver --recover-lock <pr-number> --owner <owner-oid>',
-].join('\n');
-
-export type DeliverCliArgs = { number?: number; recoverLockArgs?: string[]; help: boolean };
-
-export function parseCliArgs(args: string[]): DeliverCliArgs {
-    if (args[0] === '--help') {
-        if (args.length !== 1) {
-            fail('--help takes no other arguments');
-        }
-        return { help: true };
-    }
-    if (args[0] === '--recover-lock') {
-        return { help: false, recoverLockArgs: args.slice(1) };
-    }
-    const number = Number(args[0]);
-    if (!Number.isSafeInteger(number) || number <= 0) {
-        fail('usage: pnpm deliver <pr-number>');
-    }
-    if (args.length !== 1) {
-        fail(`unknown option: ${args[1] ?? ''}`);
-    }
-    return { number, help: false };
-}
-
 export type DeliveryAuthentication = {
     minted: { token: string; login: string; actorNodeId: string; permissions: Record<string, string> };
     session: { configDir: string; env: NodeJS.ProcessEnv; dispose: () => void };
@@ -4281,184 +4216,10 @@ function isPersistedPreparedPostMergeValidation(value: unknown): value is Persis
     );
 }
 
-function skipJsonWhitespace(source: string, index: number): number {
-    while (index < source.length && /\s/u.test(source[index] ?? '')) {
-        index += 1;
-    }
-    return index;
-}
-
-function readJsonStringToken(source: string, start: number): { value: string; end: number } {
-    if (source[start] !== '"') {
-        throw new Error('expected JSON string');
-    }
-    let index = start + 1;
-    while (index < source.length) {
-        const character = source[index];
-        if (character === '"') {
-            const end = index + 1;
-            return { value: JSON.parse(source.slice(start, end)) as string, end };
-        }
-        if (character === '\\') {
-            index += 2;
-            continue;
-        }
-        if (character === undefined || character < ' ') {
-            throw new Error('invalid JSON string');
-        }
-        index += 1;
-    }
-    throw new Error('unterminated JSON string');
-}
-
-function readJsonNumberEnd(source: string, start: number): number {
-    let index = start;
-    if (source[index] === '-') {
-        index += 1;
-    }
-    const firstDigit = source[index];
-    if (firstDigit === '0') {
-        index += 1;
-    } else {
-        if (firstDigit === undefined || firstDigit < '1' || firstDigit > '9') {
-            throw new Error('invalid JSON number');
-        }
-        index += 1;
-        while (index < source.length) {
-            const digit = source[index];
-            if (digit === undefined || digit < '0' || digit > '9') {
-                break;
-            }
-            index += 1;
-        }
-    }
-    if (source[index] === '.') {
-        index += 1;
-        const fractionDigit = source[index];
-        if (fractionDigit === undefined || fractionDigit < '0' || fractionDigit > '9') {
-            throw new Error('invalid JSON number');
-        }
-        index += 1;
-        while (index < source.length) {
-            const digit = source[index];
-            if (digit === undefined || digit < '0' || digit > '9') {
-                break;
-            }
-            index += 1;
-        }
-    }
-    const exponent = source[index];
-    if (exponent === 'e' || exponent === 'E') {
-        index += 1;
-        const sign = source[index];
-        if (sign === '+' || sign === '-') {
-            index += 1;
-        }
-        const exponentDigit = source[index];
-        if (exponentDigit === undefined || exponentDigit < '0' || exponentDigit > '9') {
-            throw new Error('invalid JSON number');
-        }
-        index += 1;
-        while (index < source.length) {
-            const digit = source[index];
-            if (digit === undefined || digit < '0' || digit > '9') {
-                break;
-            }
-            index += 1;
-        }
-    }
-    return index;
-}
-
-function readJsonLiteralEnd(source: string, start: number, literal: 'true' | 'false' | 'null'): number {
-    if (!source.startsWith(literal, start)) {
-        throw new Error(`invalid JSON literal ${literal}`);
-    }
-    return start + literal.length;
-}
-
-function scanJsonValueForDuplicateMembers(source: string, start: number): number {
-    const index = skipJsonWhitespace(source, start);
-    const character = source[index];
-    if (character === '{') {
-        return scanJsonObjectForDuplicateMembers(source, index);
-    }
-    if (character === '[') {
-        return scanJsonArrayForDuplicateMembers(source, index);
-    }
-    if (character === '"') {
-        return readJsonStringToken(source, index).end;
-    }
-    if (character === 't') {
-        return readJsonLiteralEnd(source, index, 'true');
-    }
-    if (character === 'f') {
-        return readJsonLiteralEnd(source, index, 'false');
-    }
-    if (character === 'n') {
-        return readJsonLiteralEnd(source, index, 'null');
-    }
-    return readJsonNumberEnd(source, index);
-}
-
-function scanJsonObjectForDuplicateMembers(source: string, start: number): number {
-    let index = skipJsonWhitespace(source, start + 1);
-    const keys = new Set<string>();
-    if (source[index] === '}') {
-        return index + 1;
-    }
-    while (true) {
-        const key = readJsonStringToken(source, index);
-        if (keys.has(key.value)) {
-            throw new Error(`duplicate key ${key.value}`);
-        }
-        keys.add(key.value);
-        index = skipJsonWhitespace(source, key.end);
-        if (source[index] !== ':') {
-            throw new Error('expected object colon');
-        }
-        index = scanJsonValueForDuplicateMembers(source, index + 1);
-        index = skipJsonWhitespace(source, index);
-        if (source[index] === '}') {
-            return index + 1;
-        }
-        if (source[index] !== ',') {
-            throw new Error('expected object comma');
-        }
-        index = skipJsonWhitespace(source, index + 1);
-    }
-}
-
-function scanJsonArrayForDuplicateMembers(source: string, start: number): number {
-    let index = skipJsonWhitespace(source, start + 1);
-    if (source[index] === ']') {
-        return index + 1;
-    }
-    while (true) {
-        index = scanJsonValueForDuplicateMembers(source, index);
-        index = skipJsonWhitespace(source, index);
-        if (source[index] === ']') {
-            return index + 1;
-        }
-        if (source[index] !== ',') {
-            throw new Error('expected array comma');
-        }
-        index = skipJsonWhitespace(source, index + 1);
-    }
-}
-
-function parseJsonWithoutDuplicateMembers<Value>(source: string): Value {
-    const end = scanJsonValueForDuplicateMembers(source, 0);
-    if (skipJsonWhitespace(source, end) !== source.length) {
-        throw new Error('unexpected trailing JSON content');
-    }
-    return JSON.parse(source) as Value;
-}
-
 function parseDeliveryReceiptAuthority(contents: string, number: number): DeliveryReceiptAuthority {
     let value: unknown;
     try {
-        value = parseJsonWithoutDuplicateMembers<unknown>(contents);
+        value = parseJsonWithoutDuplicateMembers(contents);
     } catch {
         fail(`PR #${number} delivery receipt authority is malformed`);
     }
@@ -4774,7 +4535,8 @@ export type DeliveryCoordinatorDependencies = {
         number: number,
         port: DeliveryPort,
         tracker: TrackerCompletionPort,
-        markRemoteMutationKnownAbsent?: () => void
+        markRemoteMutationKnownAbsent?: () => void,
+        manualTestReport?: ManualTestReport
     ) => void;
 };
 
@@ -4857,7 +4619,8 @@ function markTrackerMutationAttempts(
 
 export async function coordinateDelivery(
     number: number,
-    dependencies: DeliveryCoordinatorDependencies = defaultDeliveryCoordinatorDependencies(process.cwd())
+    dependencies: DeliveryCoordinatorDependencies = defaultDeliveryCoordinatorDependencies(process.cwd()),
+    manualTestReport?: ManualTestReport
 ): Promise<void> {
     const primaryRoot = dependencies.primaryRoot();
     const deliveredHead = await dependencies.serializeDelivery(
@@ -4911,7 +4674,8 @@ export async function coordinateDelivery(
                                     trackerPort
                                 ),
                         },
-                        markRemoteMutationKnownAbsent
+                        markRemoteMutationKnownAbsent,
+                        manualTestReport
                     );
                 } catch (error) {
                     if (!(error instanceof LedgerMeasurementDispatchRequired)) {
@@ -4988,6 +4752,10 @@ export async function runDeliverCli(args: string[], dependencies?: DeliverCliDep
     if (parsed.number === undefined) {
         fail('usage: pnpm deliver <pr-number>');
     }
-    await coordinateDelivery(parsed.number, isDeliveryCoordinatorDependencies(dependencies) ? dependencies : undefined);
+    await coordinateDelivery(
+        parsed.number,
+        isDeliveryCoordinatorDependencies(dependencies) ? dependencies : undefined,
+        parsed.manualTestReport
+    );
     return 0;
 }

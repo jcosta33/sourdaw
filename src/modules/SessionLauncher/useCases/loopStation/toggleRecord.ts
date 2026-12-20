@@ -1,41 +1,47 @@
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { loopStationStore } from '../../stores/loopStationStore';
+import { loopStationStore, type LoopSlot } from '../../stores/loopStationStore';
 
 import { beginLoopStationFirstPass } from './beginLoopStationFirstPass';
+import { beginLoopStationOverdub } from './beginLoopStationOverdub';
 import { loopSlotAudio } from './loopSlotAudio';
 import { stopSlot } from './stopSlot';
 import { triggerSlot } from './triggerSlot';
-import { updateLoopSlot } from './updateLoopSlot';
 
-export function toggleRecord(slotId: string): void {
+export function toggleRecord(slotId: string, feedback = 100): void {
     const slot = loopStationStore.value?.slots.find((candidate) => candidate.id === slotId);
     if (!slot) {
         return;
     }
-    switch (slot.state) {
-        case 'empty':
-            beginLoopStationFirstPass(slot);
-            return;
-        case 'stopped':
-            if (slot.layers.length === 0) {
-                beginLoopStationFirstPass(slot);
-            } else {
-                triggerSlot(slotId);
-            }
-            return;
-        case 'finishing':
-            return;
-        case 'waiting':
-        case 'recording':
-            finishRecording(slotId);
-            return;
-        case 'playing':
-            notifyUser('This slot already holds a first pass.', 'info');
-            return;
-        case 'overdubbing':
-            updateLoopSlot(slotId, (current) => ({ ...current, state: 'playing' }));
+    const { state } = slot;
+    if (state === 'empty' || (state === 'stopped' && slot.layers.length === 0)) {
+        beginLoopStationFirstPass(slot);
+        return;
     }
+    if (state === 'stopped') {
+        triggerSlot(slotId);
+        return;
+    }
+    if (state === 'waiting' || state === 'recording') {
+        finishRecording(slotId);
+        return;
+    }
+    recordOverExistingLoop(slot, feedback);
+}
+
+function recordOverExistingLoop(slot: LoopSlot, feedback: number): void {
+    if (slot.state === 'ready') {
+        notifyUser('This slot already holds a first pass.', 'info');
+        return;
+    }
+    if (slot.state !== 'playing' && slot.state !== 'overdubbing') {
+        return;
+    }
+    if (!Number.isFinite(feedback) || feedback < 0 || feedback > 100) {
+        notifyUser('Overdub feedback must be between 0 and 100%.', 'warning');
+        return;
+    }
+    beginLoopStationOverdub(slot, feedback / 100);
 }
 
 function finishRecording(slotId: string): void {

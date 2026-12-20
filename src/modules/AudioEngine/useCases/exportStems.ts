@@ -5,9 +5,11 @@ import {
     type getTrackEligibility,
 } from '#/modules/Arrangement/stores';
 import { sidechainStore } from '#/modules/Routing/stores';
+import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 
 import { createExportError } from '../errors/ExportError';
 import { isFaustDeviceExportError } from '../errors/FaustDeviceExportError';
+import { isOfflineCompensatedDeviceDroppedError } from '../errors/OfflineCompensatedDeviceDroppedError';
 import { isOfflineDeviceLatencyMismatchError } from '../errors/OfflineDeviceLatencyMismatchError';
 import { isOfflineGrinderSetupError } from '../errors/OfflineGrinderSetupError';
 import { clampRenderFrameCount } from '../repositories/clampRenderFrameCount';
@@ -26,6 +28,7 @@ import { canPreemptAgentRender } from './offlineRender/canPreemptAgentRender';
 import { captureLiveLatencyInput } from './offlineRender/captureLiveLatencyInput';
 import { checkCancel } from './offlineRender/checkCancel';
 import { collectDeviceRuntimeFailures } from './offlineRender/collectDeviceRuntimeFailures';
+import { connectOfflinePadOutputs } from './offlineRender/connectOfflinePadOutputs';
 import { connectOfflineToasterPadRoutes } from './offlineRender/connectOfflineToasterPadRoutes';
 import { MIN_RENDER_TIMEOUT_MS, RENDER_TIMEOUT_MULTIPLIER } from './offlineRender/constants';
 import { createOfflineTrackStrip } from './offlineRender/createOfflineTrackStrip';
@@ -36,6 +39,7 @@ import { endExportCancellationScope } from './offlineRender/endExportCancellatio
 import { isCancelRequested } from './offlineRender/isCancelRequested';
 import { planPrintedLatencyFrames } from './offlineRender/planPrintedLatencyFrames';
 import { prepareOfflineContext } from './offlineRender/prepareOfflineContext';
+import { refuseUnsupportedClapAuxReturn } from './offlineRender/refuseUnsupportedClapAuxReturn';
 import { renderInSegments } from './offlineRender/renderInSegments';
 import { resolveHistoryAwareRenderContext } from './offlineRender/resolveHistoryAwareRenderContext';
 import { resolveOfflineDeviceLatency } from './offlineRender/resolveOfflineDeviceLatency';
@@ -96,7 +100,8 @@ function isDeviceRefusal(error: unknown): boolean {
     return (
         isFaustDeviceExportError(error) ||
         isOfflineGrinderSetupError(error) ||
-        isOfflineDeviceLatencyMismatchError(error)
+        isOfflineDeviceLatencyMismatchError(error) ||
+        isOfflineCompensatedDeviceDroppedError(error)
     );
 }
 
@@ -201,6 +206,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
             projectClipControllers,
             projectChannelBend,
         } = renderContext;
+        refuseUnsupportedClapAuxReturn(tracks);
         const stems = new Map<string, AudioBuffer>();
         // FX-9 — read once; each stem then plans only the routes that key a device
         // it actually renders.
@@ -295,6 +301,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
             const stemDurationSeconds = durationSeconds + shiftFrames / sampleRate;
             const stemHistoryFrameCount = historyFrameCount + shiftFrames;
             const offlineCtx = new OfflineAudioContext(2, frameCount + shiftFrames, sampleRate);
+            const sum = offlineDeterministicSum(offlineCtx);
             // The frame scheduler for this stem's context. One instance per
             // `OfflineAudioContext` comes back from the factory, so this stem's
             // Faust devices share it rather than colliding on shared frames.
@@ -334,7 +341,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                 // module registered afterwards is registered too late.
                 await prepareOfflineContext({
                     offlineCtx,
-                    tracks: groupedTracks,
+                    tracks: [...groupedTracks, ...stemSidechain.keySourceTracks],
                     onWarning,
                 });
                 for (const groupedTrack of groupedTracks) {
@@ -362,11 +369,9 @@ export const exportStems: ExportStemsFn = async function exportStems(
                         trackStripsById,
                         deviceEntriesByTrack,
                     });
-                    for (const pad of groupedPads) {
-                        trackStripsById.get(pad.id)?.outputNode.connect(strip.inputNode);
-                    }
+                    connectOfflinePadOutputs(groupedPads, trackStripsById, strip.inputNode, sum);
                 }
-                strip.outputNode.connect(offlineCtx.destination);
+                sum.connect(strip.outputNode, offlineCtx.destination);
 
                 // FX-9 — the key sources: built and scheduled so the detector sees real
                 // program, but deliberately never connected to `offlineCtx.destination`.
@@ -397,6 +402,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                 if (stemSidechain.routes.length > 0) {
                     connectOfflineSidechainRoutes({
                         offlineCtx,
+                        connector: sum,
                         routes: stemSidechain.routes,
                         trackStripsById,
                         deviceEntriesByTrack,

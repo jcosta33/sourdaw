@@ -29,7 +29,14 @@ const registry = new Map<string, new () => GrandBouleProcessorLike>();
 ) => {
     registry.set(name, proc);
 };
-(globalThis as unknown as { currentFrame: number }).currentFrame = 12_800;
+const FIRST_QUANTUM_FRAME = 12_800;
+const RENDER_QUANTUM_FRAMES = 128;
+
+function setCurrentFrame(frame: number): void {
+    (globalThis as unknown as { currentFrame: number }).currentFrame = frame;
+}
+
+setCurrentFrame(FIRST_QUANTUM_FRAME);
 
 type GrandBouleProcessorLike = {
     port: {
@@ -347,6 +354,7 @@ describe('GrandBouleProcessor (real instance)', () => {
 
             Atomics.store(controlInts, 6, 8);
             Atomics.add(controlInts, 5, 1);
+            setCurrentFrame(FIRST_QUANTUM_FRAME + RENDER_QUANTUM_FRAMES);
             proc.process([], [[new Float32Array(4), new Float32Array(4)]]);
             const flushClock = { contextFrame: 0, readHead: 0 };
             const flushPublished = readGrandBouleConsumerClock(new Int32Array(syncSab), flushClock);
@@ -355,9 +363,10 @@ describe('GrandBouleProcessor (real instance)', () => {
                 consumeOrder: ['sync', 'read'],
                 flushOrder: ['sync', 'read'],
                 flushPublished: true,
-                flushClock: { contextFrame: 12_804, readHead: 8 },
+                flushClock: { contextFrame: FIRST_QUANTUM_FRAME + RENDER_QUANTUM_FRAMES + 4, readHead: 8 },
             });
         } finally {
+            setCurrentFrame(FIRST_QUANTUM_FRAME);
             storeSpy.mockRestore();
         }
     });

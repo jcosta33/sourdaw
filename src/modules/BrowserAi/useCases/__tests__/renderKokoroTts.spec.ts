@@ -595,6 +595,11 @@ describe('renderKokoroTts', () => {
         await expect(callRender({ speakerId: 'am_michael' })).rejects.toThrow(
             /Failed to fetch Kokoro voice embedding for "am_michael": Not Found/
         );
+        sha256ArrayBuffer.mockResolvedValue(voice_hash('am_michael'));
+        stub_fetch_ok(voice_embedding_buffer());
+        await callRender({ speakerId: 'am_michael' });
+        expect(fetch).toHaveBeenCalledOnce();
+        expect(runKokoroTts).toHaveBeenCalledOnce();
     });
 
     it('should reject an unknown voice before reading or fetching artifacts', async () => {
@@ -615,6 +620,32 @@ describe('renderKokoroTts', () => {
         sha256ArrayBuffer.mockResolvedValue('0'.repeat(64));
 
         await expect(callRender({ speakerId: 'bf_isabella' })).rejects.toThrow(/failed SHA-256 verification/);
+    });
+
+    it('selects independent style slices and clamps the token index from a verified cached voice', async () => {
+        const buffer = voice_embedding_buffer();
+        const values = new Float32Array(buffer);
+        values.fill(0.25, 256, 512);
+        values.fill(0.75, values.length - 256);
+        sha256ArrayBuffer.mockResolvedValue(voice_hash('af_bella'));
+        stub_fetch_ok(buffer);
+        textToKokoroInputIds.mockReturnValueOnce({ inputIds: [1n], tokenCount: 1, warnings: [] });
+        await callRender({ speakerId: 'af_bella' });
+        const first = runKokoroTts.mock.calls[0]![0].style;
+        expect(first).toHaveLength(256);
+        expect(first[0]).toBe(0.25);
+        first.fill(99);
+
+        textToKokoroInputIds.mockReturnValueOnce({ inputIds: [1n], tokenCount: 9999, warnings: [] });
+        await callRender({ speakerId: 'af_bella' });
+        const second = runKokoroTts.mock.calls[1]![0].style;
+        expect(second).toHaveLength(256);
+        expect(second[0]).toBe(0.75);
+        expect(second.buffer).not.toBe(first.buffer);
+        textToKokoroInputIds.mockReturnValueOnce({ inputIds: [1n], tokenCount: 1, warnings: [] });
+        await callRender({ speakerId: 'af_bella' });
+        expect(runKokoroTts.mock.calls[2]![0].style[0]).toBe(0.25);
+        expect(fetch).toHaveBeenCalledOnce();
     });
 
     it('should include targetDurationSec in the cache key calculation', async () => {

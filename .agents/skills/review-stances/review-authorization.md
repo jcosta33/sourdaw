@@ -72,11 +72,10 @@ entry, never a fixture that supplies a preselected binding, and require refusal 
     covering a head already moved at inspection does not reach it. Hold the landed review exact across both
     inspections, change the PR state or head before the final authorization read, and require a publication-only
     dossier with zero review POSTs; keep an open, unchanged PR as the positive authorization control.
-11. **A minted token must admit every mutation its script performs (#4411).** Runs: orchestrator. `review:confirm`
+11. **A minted token must admit every mutation its script performs (#4411).** `review:confirm`
     resolved threads through a reviewer token minted `contents: read`; GitHub gates `resolveReviewThread` on
     repository write access, so every confirm failed with "Resource not accessible by integration" and the
     universal author-side `Done` fallback masked it. For every GitHub mutation a shipped script performs, the
-    orchestrator proves the minted permission set admits that mutation class by resolving or creating one real
-    thread under the minted identity in a fixture repository before the flow lands. The reviewer checks at the
-    fixed commit that each mutation the diff adds is listed beside a permission in the minting request whose
+    minted permission set must admit that mutation class by resolving or creating one real
+    thread under the minted identity in a fixture repository before the flow lands. Check at the fixed commit that each mutation the diff adds is listed beside a permission in the minting request whose
     documented GitHub scope admits it.

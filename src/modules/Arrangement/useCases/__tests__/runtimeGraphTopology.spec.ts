@@ -1,6 +1,8 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 import { TrackDummy } from '../../__tests__/TrackDummy';
+import { FERMENTER_DESCRIPTOR } from '../../models/PluginDescriptors/FermenterDescriptor';
+import { GRINDER_DESCRIPTOR } from '../../models/PluginDescriptors/GrinderDescriptor';
 import { runtimeGraphTopology, type RuntimeGraphTopologyNode } from '../runtimeGraphTopology';
 
 const mocks = vi.hoisted(() => ({
@@ -116,6 +118,141 @@ describe('runtime graph project topology', () => {
         expect(runtimeGraphTopology.matchesNode(track, webAudio)).toBe(false);
         expect(runtimeGraphTopology.matchesCurrentProject([webAudio])).toBe(true);
         expect(runtimeGraphTopology.matchesCurrentProject([project])).toBe(false);
+    });
+
+    it('keeps the Grinder Web Audio shape stable when a preset persists additional fields', () => {
+        const defaults = Object.fromEntries(
+            GRINDER_DESCRIPTOR.parameters.map(({ id, defaultValue }) => [id, defaultValue])
+        );
+        const declaredIds = Object.keys(defaults).sort((left, right) => left.localeCompare(right));
+        const grinder = { id: 'grinder-1', type: 'grinder', name: 'Grinder', bypassed: false };
+        const hosted = {
+            id: 'hosted-1',
+            type: 'external-plugin',
+            name: 'Hosted effect',
+            bypassed: false,
+            externalInstanceId: 'instance-1',
+            parameterValues: { mix: 0.5 },
+        };
+        const beforePreset = TrackDummy.create({
+            devices: [{ ...grinder, parameterValues: defaults }, hosted],
+        });
+        const afterPreset = TrackDummy.create({
+            devices: [
+                { ...grinder, parameterValues: { ...defaults, gain: 3, gateEnabled: 0, mic1Enabled: 1 } },
+                hosted,
+            ],
+        });
+        const expected = {
+            id: beforePreset.id,
+            kind: beforePreset.kind,
+            devices: [
+                { id: grinder.id, type: grinder.type, parameterIds: declaredIds },
+                {
+                    id: hosted.id,
+                    type: hosted.type,
+                    externalInstanceId: hosted.externalInstanceId,
+                    parameterIds: ['mix'],
+                },
+            ],
+        };
+        const project = runtimeGraphTopology.createNode(afterPreset);
+        expect(project.devices[0]?.parameterIds).toEqual(
+            [...declaredIds, 'gateEnabled', 'mic1Enabled'].sort((left, right) => left.localeCompare(right))
+        );
+        expect(runtimeGraphTopology.matchesNode(afterPreset, project)).toBe(true);
+        expect(runtimeGraphTopology.matchesNode(beforePreset, project)).toBe(false);
+        expect(runtimeGraphTopology.createWebAudioNode(beforePreset)).toEqual(expected);
+        expect(runtimeGraphTopology.createWebAudioNode(afterPreset)).toEqual(expected);
+
+        mocks.getAllTracks.mockReturnValue([afterPreset]);
+        expect(runtimeGraphTopology.matchesCurrentProject([expected])).toBe(true);
+        expect(runtimeGraphTopology.matchesCurrentProject([project])).toBe(false);
+        expect(
+            runtimeGraphTopology.matchesCurrentProject([{ ...expected, devices: [...expected.devices].reverse() }])
+        ).toBe(false);
+    });
+
+    it('requires all and only declared Grinder controls even when the project omits stored defaults', () => {
+        const track = TrackDummy.create({
+            devices: [
+                {
+                    id: 'grinder-1',
+                    type: 'grinder',
+                    name: 'Grinder',
+                    bypassed: false,
+                    parameterValues: { gain: 3, gateEnabled: 0, mic1Enabled: 1 },
+                },
+            ],
+        });
+        mocks.getAllTracks.mockReturnValue([track]);
+        const declaredIds = GRINDER_DESCRIPTOR.parameters
+            .map(({ id }) => id)
+            .sort((left, right) => left.localeCompare(right));
+        const expectedNode = (parameterIds: readonly string[]): RuntimeGraphTopologyNode => ({
+            id: track.id,
+            kind: track.kind,
+            devices: [{ id: 'grinder-1', type: 'grinder', parameterIds }],
+        });
+
+        expect(runtimeGraphTopology.matchesCurrentProject([expectedNode(declaredIds)])).toBe(true);
+        expect(
+            runtimeGraphTopology.matchesCurrentProject([expectedNode(declaredIds.filter((id) => id !== 'outputGain'))])
+        ).toBe(false);
+        const withPatchField = [...declaredIds, 'gateEnabled'].sort((left, right) => left.localeCompare(right));
+        expect(runtimeGraphTopology.matchesCurrentProject([expectedNode(withPatchField)])).toBe(false);
+    });
+
+    it('keeps Fermenter physical controls stable across sparse preset writes while retaining project identity', () => {
+        const fermenter = { id: 'fermenter-1', type: 'fermenter', name: 'Fermenter', bypassed: false };
+        const effect = {
+            id: 'effect-1',
+            type: 'external-plugin',
+            name: 'Hosted effect',
+            bypassed: false,
+            externalInstanceId: 'instance-1',
+            parameterValues: { mix: 0.5 },
+        };
+        const before = TrackDummy.create({ kind: 'midi', devices: [{ ...fermenter, parameterValues: {} }, effect] });
+        const after = TrackDummy.create({
+            id: before.id,
+            kind: 'midi',
+            devices: [{ ...fermenter, parameterValues: { ampAttack: 0.003, ampRelease: 0.2 } }, effect],
+        });
+        const declaredIds = FERMENTER_DESCRIPTOR.parameters.map(({ id }) => id).sort((a, b) => a.localeCompare(b));
+        expect(new Set(declaredIds).size).toBe(declaredIds.length);
+        expect(declaredIds.length).toBeLessThanOrEqual(128);
+        const physical = runtimeGraphTopology.createWebAudioNode(before);
+        expect(physical.devices).toEqual([
+            { id: fermenter.id, type: fermenter.type, parameterIds: declaredIds },
+            { id: effect.id, type: effect.type, externalInstanceId: 'instance-1', parameterIds: ['mix'] },
+        ]);
+        expect(runtimeGraphTopology.createWebAudioNode(after)).toEqual(physical);
+        const project = runtimeGraphTopology.createNode(after);
+        expect(project.devices[0]?.parameterIds).toEqual(['ampAttack', 'ampRelease']);
+        expect(runtimeGraphTopology.matchesNode(after, project)).toBe(true);
+        expect(runtimeGraphTopology.matchesNode(before, project)).toBe(false);
+        mocks.getAllTracks.mockReturnValue([after]);
+        expect(runtimeGraphTopology.matchesCurrentProject([physical])).toBe(true);
+        expect(
+            runtimeGraphTopology.matchesCurrentProject([{ ...physical, devices: [...physical.devices].reverse() }])
+        ).toBe(false);
+        expect(
+            runtimeGraphTopology.matchesCurrentProject([
+                {
+                    ...physical,
+                    devices: [{ ...physical.devices[0]!, parameterIds: declaredIds.slice(1) }, physical.devices[1]!],
+                },
+            ])
+        ).toBe(false);
+        expect(
+            runtimeGraphTopology.matchesCurrentProject([
+                {
+                    ...physical,
+                    devices: [physical.devices[0]!, { ...physical.devices[1]!, externalInstanceId: 'foreign' }],
+                },
+            ])
+        ).toBe(false);
     });
 
     it('does not hide unknown device types from Web Audio construction', () => {

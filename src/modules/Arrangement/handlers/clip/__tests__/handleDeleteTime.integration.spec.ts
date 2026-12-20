@@ -41,6 +41,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
 import {
+    getChordTrackHandlers,
     getMidiGrooveHandlers,
     getMidiNoteTransformHandlers,
     isValidMidiTimeStateRestorePlan,
@@ -60,6 +61,12 @@ import { audioSourceSnapshotAtBeat, type AudioSourceTile } from '#/utils/audioSo
 import { type HandlerSessionActionEntry } from '#/utils/handlerContract';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
+import {
+    arrangeMapsAroundTimeEdit,
+    countUndoEntriesIn,
+    expectedOriginalMaps,
+    readMapsAroundTimeEdit,
+} from '../../../__tests__/timeEditMapFixture';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { createTake, createTakeLane, type Take, type TakeLane } from '../../../models/TakeLane';
 import { gainEnvelopeStore } from '../../../stores/gainEnvelopeStore';
@@ -114,6 +121,7 @@ function hydrateProductionContracts(): void {
         getAutomationHandlers(),
         getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
         getMidiNoteTransformHandlers(),
+        getChordTrackHandlers(),
         getMidiGrooveHandlers(),
         getProjectHandlers(),
         getTransportHandlers(),
@@ -1021,6 +1029,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
             getAutomationHandlers(),
             getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
             getMidiNoteTransformHandlers(),
+            getChordTrackHandlers(),
             getMidiGrooveHandlers(),
             getProjectHandlers(),
             getTransportHandlers(),
@@ -1051,6 +1060,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
             getAutomationHandlers(),
             getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
             getMidiNoteTransformHandlers(),
+            getChordTrackHandlers(),
             getMidiGrooveHandlers(),
             getProjectHandlers(),
             getTransportHandlers(),
@@ -1711,4 +1721,30 @@ describe('Delete Time take ownership through Command and CRDT', () => {
             expect(undoStore.value).toBe(history);
         }
     );
+
+    it('restores the meter list, tempo map and automation points on undo, redo and a reload followed by undo', async () => {
+        hydrateProductionContracts();
+        arrangeMapsAroundTimeEdit();
+        const original = expectedOriginalMaps();
+        expect(readMapsAroundTimeEdit()).toEqual(original);
+
+        await executeAppAction({ type: 'deleteTime', payload: { startBeat: 8, endBeat: 12 } });
+        const deleted = readMapsAroundTimeEdit();
+        expect(deleted.meters).toEqual([original.meters[0], { ...original.meters[1], beat: 12 }]);
+        expect(deleted.tempo).toEqual([original.tempo[0], { ...original.tempo[1], beat: 12 }]);
+        expect(deleted.automationPoints).not.toEqual(original.automationPoints);
+
+        await undo();
+        expect(readMapsAroundTimeEdit()).toEqual(original);
+
+        await redo();
+        expect(readMapsAroundTimeEdit()).toEqual(deleted);
+
+        await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
+        projectCrdtToStores({ resetProjections: true });
+        hydrateProductionContracts();
+        expect(readMapsAroundTimeEdit()).toEqual(deleted);
+        await undo();
+        expect(readMapsAroundTimeEdit()).toEqual(original);
+    });
 });

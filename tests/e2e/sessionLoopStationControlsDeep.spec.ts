@@ -44,7 +44,7 @@ test.describe('Loop station controls — fixed length & stop all (state depth)',
         await waitForLoopStationInputFrames(page);
 
         // recording -> playing (records the first layer).
-        await record.click();
+        await region.getByRole('button', { name: 'Finish slot 1', exact: true }).click();
         await expect(region.getByText('Play', { exact: true })).toBeVisible();
 
         // stopAllSlots maps playing -> stopped; observe the slot state label.

@@ -1,6 +1,13 @@
-import { type LevelResolution, resolveSendLevelFields } from '#/utils/audioLevelLaw';
+import {
+    ADMITTED,
+    assessLevelResolution,
+    type LevelAssessment,
+    type LevelResolution,
+    REFUSED_BY_GUARD,
+    resolveSendLevelFields,
+} from '#/utils/audioLevelLaw';
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { getTrackEligibility } from '../../stores/trackEligibility';
 import { setSend } from '../../useCases/device/sendManagement/setSend';
@@ -15,43 +22,57 @@ function requestedLevel(action: SetSendAction, currentLevel: number): LevelResol
     return resolveSendLevelFields(action.payload, currentLevel);
 }
 
+function findExistingSend(action: SetSendAction, context: HandlerValidationContext) {
+    const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
+    // A second `setSend` on the same send in one batch must predict from what
+    // an earlier action in it will leave the send at: `validate` runs for
+    // every action in the batch before any `execute`, so a live-only read
+    // here would reject a legal compounding batch — including a grouped
+    // undo's own atomic replay of two `setSend` inverses — as conflicted.
+    const plannedSend = getPlannedTrackState(context, action.payload.trackId)?.sends.find(
+        (send) => send.busId === action.payload.busId
+    );
+    return plannedSend ?? track?.sends.find((send) => send.busId === action.payload.busId);
+}
+
+function expectationsHold(action: SetSendAction, existing: { level: number; preFader: boolean }): boolean {
+    return (
+        (action.payload.expectedLevel === undefined || existing.level === action.payload.expectedLevel) &&
+        (action.payload.expectedPreFader === undefined || existing.preFader === action.payload.expectedPreFader)
+    );
+}
+
+function assessRequest(action: SetSendAction, context: HandlerValidationContext): LevelAssessment {
+    const state = getTrackStoreState();
+    const track = state?.tracks.find((candidate) => candidate.id === action.payload.trackId);
+    const target = state?.tracks.find((candidate) => candidate.id === action.payload.busId);
+    const eligible =
+        !!track &&
+        !!target &&
+        getTrackEligibility(track.kind).acceptsSend &&
+        getTrackEligibility(target.kind).acceptsRoutingEndpoint;
+    if (!eligible) {
+        // `execute`'s own eligibility branch reports a graceful `no-write`
+        // unless a caller staked an expectation on the send existing; validate
+        // must let that pass through rather than turn it into a batch conflict.
+        return action.payload.expectedLevel === undefined && action.payload.expectedPreFader === undefined
+            ? ADMITTED
+            : REFUSED_BY_GUARD;
+    }
+    const existing = findExistingSend(action, context);
+    if (!existing || !expectationsHold(action, existing)) {
+        return REFUSED_BY_GUARD;
+    }
+    return assessLevelResolution(requestedLevel(action, existing.level));
+}
+
 export const handleSetSend = createHandler<'setSend'>({
     canReapplyAfterDivergence: (action) =>
         action.payload.expectedLevel !== undefined && action.payload.expectedPreFader !== undefined,
-    validate: (action, context) => {
-        const state = getTrackStoreState();
-        const track = state?.tracks.find((candidate) => candidate.id === action.payload.trackId);
-        const target = state?.tracks.find((candidate) => candidate.id === action.payload.busId);
-        const eligible =
-            !!track &&
-            !!target &&
-            getTrackEligibility(track.kind).acceptsSend &&
-            getTrackEligibility(target.kind).acceptsRoutingEndpoint;
-        if (!eligible) {
-            // `execute`'s own eligibility branch reports a graceful `no-write`
-            // unless a caller staked an expectation on the send existing; validate
-            // must let that pass through rather than turn it into a batch conflict.
-            return action.payload.expectedLevel === undefined && action.payload.expectedPreFader === undefined;
-        }
-        // A second `setSend` on the same send in one batch must predict from what
-        // an earlier action in it will leave the send at: `validate` runs for
-        // every action in the batch before any `execute`, so a live-only read
-        // here would reject a legal compounding batch — including a grouped
-        // undo's own atomic replay of two `setSend` inverses — as conflicted.
-        const plannedSend = getPlannedTrackState(context, action.payload.trackId)?.sends.find(
-            (send) => send.busId === action.payload.busId
-        );
-        const existing = plannedSend ?? track.sends.find((send) => send.busId === action.payload.busId);
-        if (!existing) {
-            return false;
-        }
-        if (
-            (action.payload.expectedLevel !== undefined && existing.level !== action.payload.expectedLevel) ||
-            (action.payload.expectedPreFader !== undefined && existing.preFader !== action.payload.expectedPreFader)
-        ) {
-            return false;
-        }
-        return requestedLevel(action, existing.level).ok;
+    validate: (action, context) => assessRequest(action, context).admitted,
+    validationRefusalReason: (action, context) => {
+        const assessment = assessRequest(action, context);
+        return assessment.admitted ? null : assessment.reason;
     },
     execute: (alpha) => {
         const state = getTrackStoreState();
