@@ -32,7 +32,7 @@ test.describe('Crust metering layout', () => {
         await expect(targetButton).toBeVisible();
         await targetButton.click();
         const listbox = page.getByRole('listbox', { name: 'Streaming loudness targets' });
-        await listbox.getByRole('option', { name: 'Spotify / Apple Music', exact: true }).click();
+        await listbox.getByRole('option', { name: /Spotify \/ Apple Music/ }).click();
 
         const region = page.getByRole('region', { name: 'Crust controls' });
         await expect(region).toBeVisible();
