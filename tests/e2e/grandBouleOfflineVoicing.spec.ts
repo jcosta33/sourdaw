@@ -52,7 +52,7 @@ async function captureMix(page: Page, info: TestInfo, label: string): Promise<Fl
         }, bytes.toString('base64'));
         expect(decoded.sampleRate).toBe(44_100);
         expect(decoded.samples).toHaveLength(352_800);
-        await dialog.getByRole('button', { name: 'Close' }).click();
+        await expect(dialog).toBeHidden({ timeout: 10_000 });
         return Float32Array.from(decoded.samples);
     } finally {
         await capture.dispose();
