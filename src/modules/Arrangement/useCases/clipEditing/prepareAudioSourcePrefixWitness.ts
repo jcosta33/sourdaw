@@ -170,7 +170,7 @@ function captureWitness(
     readonly ownerWitness: TempoSourceOwnerWitness;
     readonly commitValidation: HandlerCommitValidation;
 } | null {
-    const requests = [...owners.values()].map(({ owner, fields }) => ({ owner, fields: [...fields] }));
+    const requests = Array.from(owners.values(), ({ owner, fields }) => ({ owner, fields: [...fields] }));
     const beforeValues = captureTempoSourceOwnerValues(document, requests);
     const readValues = captureTempoSourceOwnerValues(sourceContext(read), requests);
     const afterValues = captureTempoSourceOwnerValues(sourceContext(state), requests);
