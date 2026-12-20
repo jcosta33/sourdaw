@@ -390,6 +390,12 @@ describe('delivery entry points', () => {
         expect(
             cli('worker', 'resume', 'worker', {}, legacy).slices.find((slice: { id: string }) => slice.id === 'b').state
         ).toBe('complete');
+        expect(() => cli('worker', 'complete', 'worker', { sliceId: 'c', ...done }, legacy)).toThrow(
+            'dependency incomplete'
+        );
+        expect(
+            cli('worker', 'resume', 'worker', {}, legacy).slices.find((slice: { id: string }) => slice.id === 'c').state
+        ).toBe('active');
         expect(() => cli('worker', 'reserve', 'worker', { sliceId: 'c', handoffId: 'c-brief' }, legacy)).toThrow(
             'dependency incomplete'
         );
