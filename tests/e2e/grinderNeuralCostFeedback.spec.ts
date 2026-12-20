@@ -47,6 +47,24 @@ test('neural cost feedback follows the selected mode and CPU budget', async ({ p
         await expect(inactiveLabels.nth(1)).toBeVisible();
         await expect(activeLabels).toHaveCount(0);
         await expect(page.getByText(/^Warmup \d+% · Estimated neural cost 35% \(inactive\)$/)).toBeVisible();
+        const dialog = page.getByRole('dialog', { name: 'Grinder', exact: true });
+        await dialog.getByRole('separator', { name: 'Resize Grinder width', exact: true }).press('Home');
+        await dialog.getByRole('separator', { name: 'Resize Grinder height', exact: true }).press('Home');
+        await expect
+            .poll(async () => {
+                const bounds = await dialog.boundingBox();
+                if (bounds === null) {
+                    throw new Error('Grinder dialog has no bounds');
+                }
+                return [Math.round(bounds.width), Math.round(bounds.height)];
+            })
+            .toEqual([320, 160]);
+        for (const label of await inactiveLabels.all()) {
+            await expect.poll(() => label.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+            await expect
+                .poll(() => label.evaluate((element) => element.scrollHeight <= element.clientHeight))
+                .toBe(true);
+        }
     } finally {
         const closePanel = page.getByRole('button', { name: 'Close Grinder', exact: true });
         if (await closePanel.isVisible()) {
