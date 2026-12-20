@@ -96,6 +96,46 @@ type ExportDialogProps = {
     onClose: () => void;
 };
 
+const isBrowserExportUnavailable = (mode: ExportMode): boolean =>
+    mode !== 'render-to-clip' && !isNativeProjectRuntimeAvailable() && !isBrowserExportAvailable();
+
+const getExportStatusDetail = (showExportError: boolean, browserExportUnavailable: boolean): string => {
+    if (showExportError) {
+        return 'Export failed';
+    }
+    if (browserExportUnavailable) {
+        return 'Save File picker unavailable';
+    }
+    return isNativeProjectRuntimeAvailable() ? 'Ready on desktop' : 'Ready in browser';
+};
+
+const getBrowserExportDescriptionId = (browserExportUnavailable: boolean): string | undefined => {
+    if (!browserExportUnavailable) {
+        return undefined;
+    }
+    return BROWSER_EXPORT_UNAVAILABLE_ID;
+};
+
+const BrowserExportUnavailableNotice = ({ unavailable }: { unavailable: boolean }): ReactElement => (
+    <Stack
+        id={BROWSER_EXPORT_UNAVAILABLE_ID}
+        gap={1}
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className={unavailable ? 'animate-in fade-in duration-300' : 'sr-only'}
+    >
+        {unavailable ? (
+            <>
+                <span className="text-xs font-medium text-amber-300">Audio export unavailable in this browser</span>
+                <Row className="rounded-lg border border-amber-900/30 bg-amber-950/20 px-3 text-xs text-amber-300">
+                    {BROWSER_EXPORT_UNAVAILABLE_DESCRIPTION}
+                </Row>
+            </>
+        ) : null}
+    </Stack>
+);
+
 const clearTimers = (timers: Set<ReturnType<typeof setTimeout>>): void => {
     for (const timer of timers) {
         clearTimeout(timer);
@@ -309,8 +349,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
         notesByClipId: midi.notesByClipId,
     });
     // Mixdown and stems write through a browser Save File destination; render to clip stays in the project.
-    const browserExportUnavailable =
-        mode !== 'render-to-clip' && !isNativeProjectRuntimeAvailable() && !isBrowserExportAvailable();
+    const browserExportUnavailable = isBrowserExportUnavailable(mode);
+    const browserExportDescriptionId = getBrowserExportDescriptionId(browserExportUnavailable);
 
     const resolveRange = (tracks: readonly Track[]): { startBeat: number; durationBeats: number } => {
         const projectMaxBeat = Math.max(16, ...tracks.flatMap((t) => t.clips.map((c) => c.endBeat)));
@@ -978,12 +1018,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
     // failure message wraps to several lines and needs the slot to grow, so the
     // container drops to min-height exactly when this error branch renders.
     const showExportError = !exporting && progress !== 100 && errorText !== '';
-    let exportStatusDetail = isNativeProjectRuntimeAvailable() ? 'Ready on desktop' : 'Ready in browser';
-    if (showExportError) {
-        exportStatusDetail = 'Export failed';
-    } else if (browserExportUnavailable) {
-        exportStatusDetail = 'Save File picker unavailable';
-    }
+    const exportStatusDetail = getExportStatusDetail(showExportError, browserExportUnavailable);
 
     const renderExportStatus = (): ReactElement => {
         if (exporting || progress === 100) {
@@ -1099,7 +1134,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                         (mode !== 'render-to-clip' && formats.size === 0) ||
                         isExportActive()
                     }
-                    aria-describedby={browserExportUnavailable ? BROWSER_EXPORT_UNAVAILABLE_ID : undefined}
+                    aria-describedby={browserExportDescriptionId}
                     className="shadow-[0_0_15px_rgba(234,88,12,0.3)] transition-all hover:shadow-[0_0_20px_rgba(249,115,22,0.5)]"
                 >
                     <Flame className="mr-1.5 size-3.5 opacity-80" />
@@ -1119,7 +1154,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
             }}
         >
             <DialogContent
-                aria-describedby={browserExportUnavailable ? BROWSER_EXPORT_UNAVAILABLE_ID : undefined}
+                aria-describedby={browserExportDescriptionId}
                 className="max-h-[calc(100vh-2rem)] w-[min(620px,calc(100vw-2rem))] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-xl border border-orange-900/40 bg-surface-base p-0 shadow-[0_0_40px_rgba(234,88,12,0.1)] sm:max-w-[620px]"
                 showCloseButton={!exporting && progress !== 100}
             >
@@ -1142,25 +1177,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                 </DialogHeader>
 
                 <DawDialogBody scrollable className="gap-4 bg-transparent px-6 py-5 scroll-pb-5">
-                    <Stack
-                        id={BROWSER_EXPORT_UNAVAILABLE_ID}
-                        gap={1}
-                        role="status"
-                        aria-live="polite"
-                        aria-atomic="true"
-                        className={browserExportUnavailable ? 'animate-in fade-in duration-300' : 'sr-only'}
-                    >
-                        {browserExportUnavailable ? (
-                            <>
-                                <span className="text-xs font-medium text-amber-300">
-                                    Audio export unavailable in this browser
-                                </span>
-                                <Row className="rounded-lg border border-amber-900/30 bg-amber-950/20 px-3 text-xs text-amber-300">
-                                    {BROWSER_EXPORT_UNAVAILABLE_DESCRIPTION}
-                                </Row>
-                            </>
-                        ) : null}
-                    </Stack>
+                    <BrowserExportUnavailableNotice unavailable={browserExportUnavailable} />
                     <DawDialogSection tone="warm" title="Export type">
                         <Grid cols={3} gap={2}>
                             <Button
