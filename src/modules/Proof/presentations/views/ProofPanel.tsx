@@ -104,33 +104,41 @@ const ProofDeskMetrics = ({ deviceId }: { deviceId: string }): ReactElement => {
     return (
         <div className="grid min-w-0 grid-cols-2 gap-2 @md:grid-cols-4">
             <DawPluginMetricTile
+                compact
                 className="min-w-0"
-                labelClassName="text-xs"
+                labelClassName="text-xs tracking-normal"
                 detailClassName="text-xs leading-tight"
+                valueClassName="text-[13px]"
                 label="In"
                 value={`${formatLufs(inputLufs)} LUFS`}
                 detail="400 ms · after input trim"
             />
             <DawPluginMetricTile
+                compact
                 className="min-w-0"
-                labelClassName="text-xs"
+                labelClassName="text-xs tracking-normal"
                 detailClassName="text-xs leading-tight"
+                valueClassName="text-[13px]"
                 label="Out"
                 value={`${formatLufs(outputLufs)} LUFS`}
                 detail="400 ms output"
             />
             <DawPluginMetricTile
+                compact
                 className="min-w-0"
-                labelClassName="text-xs"
+                labelClassName="text-xs tracking-normal"
                 detailClassName="text-xs leading-tight"
+                valueClassName="text-[13px]"
                 label="Integrated"
                 value={`${formatLufs(integratedLufs)} LUFS`}
                 detail="Since reset · held in A"
             />
             <DawPluginMetricTile
+                compact
                 className="min-w-0"
-                labelClassName="text-xs"
+                labelClassName="text-xs tracking-normal"
                 detailClassName="text-xs leading-tight"
+                valueClassName="text-[13px]"
                 label="Peak"
                 value={`${formatDb(truePeakDb)} dBTP`}
                 detail="Maximum true peak since reset"
@@ -145,7 +153,8 @@ const ProofQuickReadMeters = ({ deviceId }: { deviceId: string }): ReactElement 
     const shortTerm = useProofMeter(deviceId, (state) => state.outputStLufs);
     const limiterGrDb = useProofMeter(deviceId, (state) => state.limiterGrDb);
 
-    const readoutClass = 'flex-col items-start gap-1 rounded border border-border/50 bg-surface-inset px-2 py-1';
+    const readoutClass =
+        'flex-col items-start gap-1 rounded border border-border/50 bg-surface-inset px-2 py-1 @md:flex-row @md:items-center @md:justify-between';
 
     return (
         <>
@@ -505,10 +514,12 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                         </DawPluginChip>
                     ))}
                 </div>
-                <section aria-label="Listening comparison" className="proof-window min-w-0 space-y-2 p-3">
+                <section aria-label="Listening comparison" className="proof-window min-w-0 space-y-1 p-2">
                     <div className="flex flex-wrap items-center gap-2">
                         <ProofAbCompareChip deviceId={deviceId} />
-                        <span className="text-xs">A: dry after input trim with last gain match · B: wet</span>
+                        <span className="text-xs">
+                            With Proof enabled: A dry after input trim, last gain match · B wet
+                        </span>
                         <DawPluginChip
                             type="button"
                             tone="mint"
@@ -518,7 +529,7 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                         >
                             Reset meters
                         </DawPluginChip>
-                        <div className="flex shrink-0 items-center gap-2">
+                        <div className="flex shrink-0 items-center gap-2 @md:ml-auto">
                             <RotaryKnob
                                 value={patch.limCeiling}
                                 aria-label="Master limiter ceiling"
@@ -539,13 +550,12 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                     </div>
                     <ProofDeskMetrics deviceId={deviceId} />
                     <p className="text-xs">
-                        Reset clears Integrated, Peak and LRA. In A, Integrated, LRA and processing-stage readings are
-                        held.
+                        Reset clears Integrated, Peak and LRA. In A, Integrated, LRA and downstream stage readings hold.
                     </p>
+                    <div className="grid min-w-0 grid-cols-2 gap-1 @md:grid-cols-4">
+                        <ProofQuickReadMeters deviceId={deviceId} />
+                    </div>
                 </section>
-                <div className="proof-window grid w-full max-w-[56rem] min-w-0 grid-cols-2 gap-2 p-3 @md:grid-cols-4">
-                    <ProofQuickReadMeters deviceId={deviceId} />
-                </div>
                 <ProofNormalizationAlert deviceId={deviceId} patch={patch} />
                 <ProofSectionContent
                     section={section}

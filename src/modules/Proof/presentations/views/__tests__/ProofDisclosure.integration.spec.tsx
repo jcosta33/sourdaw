@@ -822,15 +822,16 @@ describe('Proof cumulative disclosure in project truth', () => {
         expect(desk.getByRole('button', { name: 'A/B compare' })).toBeVisible();
         expect(desk.getByRole('slider', { name: 'Master limiter ceiling' })).toBeVisible();
         expect(desk.getByText('Ceiling -1.0 dBTP')).toBeVisible();
+        expect(desk.getByText('With Proof enabled: A dry after input trim, last gain match · B wet')).toBeVisible();
         expect(desk.getByText('400 ms · after input trim')).toBeVisible();
         expect(desk.getByText('400 ms output')).toBeVisible();
         expect(desk.getByText('Since reset · held in A')).toBeVisible();
         expect(desk.getByText('Maximum true peak since reset')).toBeVisible();
-        expect(desk.getByText('-18.0 LUFS')).toBeVisible();
-        expect(desk.getByText('-14.0 LUFS')).toBeVisible();
-        expect(desk.getByText('-15.0 LUFS')).toBeVisible();
-        expect(desk.getByText('-2.0 dBTP')).toBeVisible();
-        expect(screen.getByText('4.0 LU')).toBeVisible();
+        expect(desk.getByText('In', { exact: true }).parentElement).toHaveTextContent('-18.0 LUFS');
+        expect(desk.getByText('Out', { exact: true }).parentElement).toHaveTextContent('-14.0 LUFS');
+        expect(desk.getByText('Integrated', { exact: true }).parentElement).toHaveTextContent('-15.0 LUFS');
+        expect(desk.getByText('Peak', { exact: true }).parentElement).toHaveTextContent('-2.0 dBTP');
+        expect(desk.getByText('LRA · since reset', { exact: true }).parentElement).toHaveTextContent('4.0 LU');
         act(() =>
             updateProofMeters('a', {
                 ...getProofState('a'),
@@ -841,11 +842,11 @@ describe('Proof cumulative disclosure in project truth', () => {
                 lra: 5,
             })
         );
-        expect(desk.getByText('-20.0 LUFS')).toBeVisible();
-        expect(desk.getByText('-16.0 LUFS')).toBeVisible();
-        expect(desk.getByText('-17.0 LUFS')).toBeVisible();
-        expect(desk.getByText('-3.0 dBTP')).toBeVisible();
-        expect(screen.getByText('5.0 LU')).toBeVisible();
+        expect(desk.getByText('In', { exact: true }).parentElement).toHaveTextContent('-20.0 LUFS');
+        expect(desk.getByText('Out', { exact: true }).parentElement).toHaveTextContent('-16.0 LUFS');
+        expect(desk.getByText('Integrated', { exact: true }).parentElement).toHaveTextContent('-17.0 LUFS');
+        expect(desk.getByText('Peak', { exact: true }).parentElement).toHaveTextContent('-3.0 dBTP');
+        expect(desk.getByText('LRA · since reset', { exact: true }).parentElement).toHaveTextContent('5.0 LU');
         const compare = desk.getByRole('button', { name: 'A/B compare' });
         fireEvent.click(compare);
         expect(compare).toHaveAttribute('aria-pressed', 'true');
