@@ -33,7 +33,7 @@ import type { YeastProcessorProjectionItem, YeastRuntimeStatus } from '../models
 
 // Browser playback can spend one bounded pre-roll on a cold Worker handshake.
 const BROWSER_PLAY_STARTUP_TIMEOUT_MS = 250;
-const YEAST_RUNTIME_SESSION_VERSION = 11;
+const YEAST_RUNTIME_SESSION_VERSION = 10;
 
 const session = createHmrPersistentState<YeastRuntimeSession>('yeast.runtime', () =>
     createYeastRuntimeSession(YEAST_RUNTIME_SESSION_VERSION)
@@ -46,6 +46,9 @@ if (!(session.previewBindings instanceof Map)) {
     session.previewBindings = new Map();
 }
 
+session.preparedWorker ??= null;
+session.startupController ??= null;
+
 // Retained pre-v9 sessions either use the pitch-only host note-off contract,
 // predate the preview sidecar listener, or deliver preview inline with scheduler
 // replies. A same-version HMR evaluation also owns fresh listener closures, so
@@ -53,16 +56,18 @@ if (!(session.previewBindings instanceof Map)) {
 // module's preview tap.
 const retainedRuntimeNeedsRebind =
     session.version === YEAST_RUNTIME_SESSION_VERSION &&
-    (session.node !== null ||
-        session.nodePromise !== null ||
-        (session.preparedWorker !== null && session.preparedWorker !== undefined));
+    (session.node !== null || session.nodePromise !== null || session.preparedWorker !== null);
 if (session.version !== YEAST_RUNTIME_SESSION_VERSION || retainedRuntimeNeedsRebind) {
     retirePreparedWorker();
     retireOrdinaryStartup();
     const staleNode = session.node;
     const retainedRuntimeMayOwnOutput = session.context !== null || session.nodePromise !== null || staleNode !== null;
-    const pendingNotesOff = collectActiveOutputNotes(session, session.generation);
-    const hadActiveOutputNotes = pendingNotesOff.length > 0;
+    const compatible = session.version === YEAST_RUNTIME_SESSION_VERSION;
+    const priorNotesOff = compatible && Array.isArray(session.pendingNotesOff) ? session.pendingNotesOff : [];
+    const priorPanic = compatible && session.pendingOutputPanic === true;
+    const activeNotesOff = collectActiveOutputNotes(session, session.generation);
+    const pendingNotesOff = [...priorNotesOff, ...activeNotesOff];
+    const hadActiveOutputNotes = activeNotesOff.length > 0;
     advanceRuntimeDiscontinuityEpoch();
     retirePreviewBindings(staleNode);
     session.version = YEAST_RUNTIME_SESSION_VERSION;
@@ -83,7 +88,7 @@ if (session.version !== YEAST_RUNTIME_SESSION_VERSION || retainedRuntimeNeedsReb
     session.onNotesOff = null;
     session.pendingNotesOff = pendingNotesOff;
     session.onOutputPanic = null;
-    session.pendingOutputPanic = retainedRuntimeMayOwnOutput || hadActiveOutputNotes;
+    session.pendingOutputPanic = priorPanic || retainedRuntimeMayOwnOutput || hadActiveOutputNotes;
     session.pendingAllNotesOff = null;
     session.activeOutputNotes = new Map();
     session.activeOutputVoiceCount = 0;

@@ -140,7 +140,7 @@ describe('yeastRuntime HMR migration', () => {
         const runtime = await import('../yeastRuntime');
         const panicOutputNotes = vi.fn();
 
-        expect(legacySession.version).toBe(11);
+        expect(legacySession.version).toBe(10);
         expect(legacySession.generation).toBe(oldGeneration + 1);
         expect(oldNode.destroy).toHaveBeenCalledTimes(1);
         expect(legacySession.context).toBeNull();
@@ -212,7 +212,7 @@ describe('yeastRuntime HMR migration', () => {
         const runtime = await import('../yeastRuntime');
         const panicOutputNotes = vi.fn();
 
-        expect(retainedSession.version).toBe(11);
+        expect(retainedSession.version).toBe(10);
         expect(retainedSession.generation).toBe(generation + 1);
         expect(retainedSession.projection).toBe(projection);
         expect(retainedSession.activeOutputNotes).toEqual(new Map());
@@ -286,6 +286,41 @@ describe('yeastRuntime HMR migration', () => {
         expect(retainedSession.generation).toBe(8);
     });
 
+    it('delivers a retained idle v10 panic without manufacturing releases', async () => {
+        retainedHmrState.value = {
+            version: 10,
+            context: null,
+            node: null,
+            nodePromise: null,
+            projection: [],
+            appliedProjection: null,
+            processTail: Promise.resolve(),
+            generation: 8,
+            discontinuityEpoch: 0,
+            sourceDiscontinuityEpoch: undefined,
+            projectionRevision: 0,
+            appliedProjectionRevision: 0,
+            status: 'uninitialized',
+            error: undefined,
+            onNotesOff: null,
+            pendingNotesOff: [],
+            onOutputPanic: null,
+            pendingOutputPanic: true,
+            pendingAllNotesOff: null,
+            activeOutputNotes: new Map(),
+            activeOutputVoiceCount: 0,
+            previewBindings: new Map(),
+        };
+        const runtime = await import('../yeastRuntime');
+        const releases = vi.fn();
+        const panic = vi.fn();
+        runtime.setYeastRuntimeNotesOffHandler(releases);
+        runtime.setYeastRuntimeOutputPanicHandler(panic);
+        runtime.setYeastRuntimeOutputPanicHandler(panic);
+        expect(releases).not.toHaveBeenCalled();
+        expect(panic).toHaveBeenCalledTimes(1);
+    });
+
     it('delivers deferred v10 releases before notes collected from the retained active worker', async () => {
         const context = {} as BaseAudioContext;
         const worker = makeWorker(context);
@@ -345,7 +380,7 @@ describe('yeastRuntime HMR migration', () => {
         const controller = new AbortController();
         const raw = makeWorker(context);
         const retainedSession = {
-            version: 11,
+            version: 10,
             context,
             node: null,
             nodePromise: null,
@@ -386,7 +421,7 @@ describe('yeastRuntime HMR migration', () => {
             { id: 'arp-1', type: 'arpeggiator', bypassed: false, params: { rate_denom: 16 } },
         ];
         const retainedSession: LegacyRuntimeSession = {
-            version: 11,
+            version: 10,
             context,
             node: retainedWorker,
             nodePromise: null,
@@ -425,7 +460,7 @@ describe('yeastRuntime HMR migration', () => {
             lifecycle.push('destroy');
         });
         retainedHmrState.value = {
-            version: 11,
+            version: 10,
             context,
             node: retainedWorker,
             nodePromise: null,
