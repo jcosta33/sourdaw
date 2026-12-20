@@ -218,15 +218,12 @@ function readmitFreshReplacements(
             freshStarts.set(pid, host.processStartedAt(pid));
         }
     }
-    for (const pid of changedTrackedStarts(tracked, freshStarts).keys()) {
+    for (const [pid, replacementStartedAt] of changedTrackedStarts(tracked, freshStarts)) {
         replaced.add(pid);
         const startedAt = tracked.get(pid);
-        const replacementStartedAt = freshStarts.get(pid);
-        if (startedAt !== undefined && replacementStartedAt !== undefined) {
+        if (startedAt !== undefined) {
             recordProcessReplacement(tree, pid, startedAt, replacementStartedAt);
-        }
-        if (!replacements.has(pid)) {
-            uncertain.add(pid);
+            replacements.set(pid, replacementStartedAt);
         }
     }
     const verified = new Map<number, string>();
@@ -301,6 +298,15 @@ function sampleProcessRows(
     }
     for (const pid of tree.pending.keys()) {
         uncertain.add(pid);
+    }
+    // A failed ESRCH probe proves the uncertain identity is gone rather than
+    // unknown; it no longer blocks sampling or retains replacement pending state.
+    for (const pid of uncertain) {
+        if (probeProcess(pid, host).state !== 'absent') {
+            continue;
+        }
+        uncertain.delete(pid);
+        tree.pending.delete(pid);
     }
     const blocked = new Set(Array.from(replaced).filter((pid) => !admitted.has(pid)));
     const seeds = [rootPid, ...tracked.keys()].filter((pid) => !replaced.has(pid));
