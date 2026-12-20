@@ -2183,6 +2183,7 @@ pub struct CaptureLifecycleDriver {
     retired_adoptions: Receiver<Consumer<RetiredGraphObjects>>,
     output: Box<[f32; MAX_CALLBACK_FRAMES * 2]>,
     refuse_input: bool,
+    sample_rate: f32,
     worker_shutdown: Sender<()>,
 }
 
@@ -2200,10 +2201,13 @@ struct FixtureCaptureStream {
     capture: CaptureFn,
     _errors: StreamErrorFn,
     qualification: Option<crate::device::SourceQualification>,
+    sample_rate: f32,
 }
 
 #[cfg(feature = "command-capture-fixture")]
-thread_local! { static FIXTURE_STARTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+thread_local! {
+    static FIXTURE_STARTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 #[cfg(feature = "command-capture-fixture")]
 struct FixtureInput;
@@ -2283,6 +2287,7 @@ impl OpenInput for FixtureOpenInput {
             capture,
             _errors: on_error,
             qualification: self.qualification,
+            sample_rate: self.rate,
         })
     }
 }
@@ -2304,7 +2309,7 @@ impl CaptureLifecycleDriver {
             if self.refuse_input {
                 answer_project_or_capture::<RefusedFixtureInput>(
                     &mut self.project_take,
-                    48_000.0,
+                    self.sample_rate,
                     &mut self.capture,
                     &mut self.pending,
                     command,
@@ -2312,7 +2317,7 @@ impl CaptureLifecycleDriver {
             } else {
                 answer_project_or_capture::<FixtureInput>(
                     &mut self.project_take,
-                    48_000.0,
+                    self.sample_rate,
                     &mut self.capture,
                     &mut self.pending,
                     command,
@@ -2322,7 +2327,7 @@ impl CaptureLifecycleDriver {
         if self.refuse_input {
             answer_project_or_capture::<RefusedFixtureInput>(
                 &mut self.project_take,
-                48_000.0,
+                self.sample_rate,
                 &mut self.capture,
                 &mut self.pending,
                 OwnerCommand::ProjectTakeTick,
@@ -2330,7 +2335,7 @@ impl CaptureLifecycleDriver {
         } else {
             answer_project_or_capture::<FixtureInput>(
                 &mut self.project_take,
-                48_000.0,
+                self.sample_rate,
                 &mut self.capture,
                 &mut self.pending,
                 OwnerCommand::ProjectTakeTick,
@@ -2346,6 +2351,16 @@ impl CaptureLifecycleDriver {
         if let Some(take) = self.project_take.take() {
             take.interrupt();
         }
+    }
+
+    pub fn project_stream_rate(&mut self, route: usize) -> Option<f32> {
+        Some(
+            self.project_take
+                .as_mut()?
+                .fixture_streams()
+                .get(route)?
+                .sample_rate,
+        )
     }
 
     pub fn project_stream_epoch(&mut self, route: usize) -> Option<u64> {
@@ -2497,6 +2512,7 @@ pub(crate) fn capture_lifecycle_driver(
     retired_adoptions: Receiver<Consumer<RetiredGraphObjects>>,
     refuse_input: bool,
     capture_clock: CaptureClock,
+    sample_rate: f32,
 ) -> Result<CaptureLifecycleParts, AudioThreadError> {
     let (owner_tx, owner_commands) = mpsc::channel();
     let (watch_stop_tx, _) = mpsc::channel();
@@ -2520,7 +2536,7 @@ pub(crate) fn capture_lifecycle_driver(
         new_output_buffer_frames_slot(),
         new_output_path_frames_slot(),
         capture_clock,
-        48_000.0,
+        sample_rate,
     );
     renderer.retired_capture_tx = Some(retired_capture_tx);
     let (events_tx, events) = engine_event_channel();
@@ -2535,7 +2551,7 @@ pub(crate) fn capture_lifecycle_driver(
         project_take: None,
         pending: Some(PendingCapture {
             capture_event_tx: Some(events_tx),
-            sample_rate: 48_000.0,
+            sample_rate,
             feed_tx,
             input_latency_slot: Arc::clone(&latency),
             capture_refusal_slot: Arc::clone(&refusal),
@@ -2552,6 +2568,7 @@ pub(crate) fn capture_lifecycle_driver(
         retired_adoptions,
         output: Box::new([0.0; MAX_CALLBACK_FRAMES * 2]),
         refuse_input,
+        sample_rate,
         worker_shutdown,
     };
     Ok(CaptureLifecycleParts {
