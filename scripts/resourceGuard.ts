@@ -462,6 +462,19 @@ function resourceReservationRoot(root: string): string {
     return join(root, reservationName);
 }
 
+// Pin ps lstart to C's fixed 24-character English layout while preserving the
+// inherited timezone and character-set locale. LC_ALL would override LC_TIME, so
+// move its effective character-set value to LC_CTYPE before removing it.
+export function psStartTimeEnvironment(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+    const env = { ...source };
+    if (env.LC_ALL !== undefined && env.LC_ALL !== '') {
+        env.LC_CTYPE = env.LC_ALL;
+    }
+    delete env.LC_ALL;
+    env.LC_TIME = 'C';
+    return env;
+}
+
 function processStartedAt(pid: number): string | undefined {
     if (platform() === 'win32') {
         const result = spawnSync(
@@ -476,7 +489,10 @@ function processStartedAt(pid: number): string | undefined {
         );
         return result.status === 0 ? result.stdout.trim() || undefined : undefined;
     }
-    const result = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8' });
+    const result = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
+        encoding: 'utf8',
+        env: psStartTimeEnvironment(),
+    });
     if (result.status !== 0) {
         return undefined;
     }
@@ -1080,9 +1096,9 @@ export function parseMemAvailableBytes(meminfo: string): number | undefined {
     return match?.[1] === undefined ? undefined : Number(match[1]) * 1024;
 }
 
-// lstart's width and text depend on the inherited locale; keeping it in the
-// same census row as the parent edge makes the process identity and its
-// authority one coherent observation.
+// LC_TIME is pinned to C by psStartTimeEnvironment, so lstart is the fixed
+// 24-character English timestamp; keeping it in the same census row as the
+// parent edge makes the process identity and its authority one coherent observation.
 const psColumns = 'pid=,ppid=,pgid=,rss=,lstart=,command=';
 
 export function psSamplingArgs(hostPlatform: NodeJS.Platform, sessionToken: string | undefined): string[] {
@@ -1104,7 +1120,7 @@ export function psSamplingArgs(hostPlatform: NodeJS.Platform, sessionToken: stri
 export function parsePsProcessCensus(stdout: string, sessionToken?: string): ProcessRow[] {
     const rows: ProcessRow[] = [];
     for (const line of stdout.split('\n')) {
-        const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(.+?\b\d{4})\s+(.*)$/.exec(line);
+        const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(.{24})\s+(.*)$/.exec(line);
         if (match === null) {
             continue;
         }
@@ -1162,7 +1178,12 @@ function processCensus(sessionToken?: string): { rows: ProcessRow[]; rawOutput?:
         }
     }
     const samplingArgs = psSamplingArgs(platform(), sessionToken);
-    const result = spawnSync('ps', samplingArgs, { encoding: 'utf8', timeout: 5_000, maxBuffer: 16 * 1024 * 1024 });
+    const result = spawnSync('ps', samplingArgs, {
+        encoding: 'utf8',
+        timeout: 5_000,
+        maxBuffer: 16 * 1024 * 1024,
+        env: psStartTimeEnvironment(),
+    });
     if (result.status !== 0) {
         return undefined;
     }
