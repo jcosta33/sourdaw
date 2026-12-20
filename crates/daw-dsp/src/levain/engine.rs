@@ -2957,9 +2957,9 @@ mod tests {
     }
 
     /// Drive CC1 to `value` and snap the smoothed position to its S-curved
-    /// target, the settled weighting for that CC1. The smoother advances once
-    /// per render quantum, so waiting blocks for it to settle is not a test of
-    /// the weighting law (and its rate is its own issue).
+    /// target, the settled weighting for that CC1. This is the production
+    /// reset_cc1_step seam, so the weighting-law tests need not wait out the
+    /// crossfade time constant.
     fn settled_cc1(engine: &mut LevainEngine, value: u8) {
         engine.handle_cc(1, value);
         let target = engine.expression.crossfader.cc1_target();
@@ -3309,6 +3309,86 @@ mod tests {
                 state_512.1
             );
         }
+    }
+
+    /// Several target changes inside one quantum must telescope: the same
+    /// timeline driven as aligned `process_block` spans gives the same state.
+    #[test]
+    fn repeated_mid_quantum_cc_changes_keep_the_elapsed_time_state() {
+        let mut segmented = LevainEngine::new(SAMPLE_RATE, 8);
+        segmented.handle_cc(1, 127);
+        segmented.expression.crossfader.reset_cc1_step(0.0);
+        assert!(segmented.begin_render_quantum(512));
+        let mut left = [0.0_f32; 512];
+        let mut right = [0.0_f32; 512];
+        let mut rendered = 0usize;
+        for (span, cc1, cc11) in [
+            (100usize, None, None),
+            (100, Some(0), Some(0)),
+            (100, Some(127), Some(127)),
+            (100, Some(0), Some(0)),
+            (112, None, None),
+        ] {
+            if let Some(value) = cc1 {
+                segmented.handle_cc(1, value);
+            }
+            if let Some(value) = cc11 {
+                segmented.handle_cc(11, value);
+            }
+            assert!(segmented.process_render_span(
+                &mut left[rendered..rendered + span],
+                &mut right[rendered..rendered + span]
+            ));
+            rendered += span;
+        }
+        assert_eq!(rendered, 512);
+
+        let mut blocks = LevainEngine::new(SAMPLE_RATE, 8);
+        blocks.handle_cc(1, 127);
+        blocks.expression.crossfader.reset_cc1_step(0.0);
+        let mut offset = 0usize;
+        for (span, cc1, cc11) in [
+            (100usize, None, None),
+            (100, Some(0), Some(0)),
+            (100, Some(127), Some(127)),
+            (100, Some(0), Some(0)),
+            (112, None, None),
+        ] {
+            if let Some(value) = cc1 {
+                blocks.handle_cc(1, value);
+            }
+            if let Some(value) = cc11 {
+                blocks.handle_cc(11, value);
+            }
+            blocks.process_block(
+                &mut left[offset..offset + span],
+                &mut right[offset..offset + span],
+                &[],
+            );
+            offset += span;
+        }
+        assert_eq!(offset, 512);
+
+        let segmented_state = (
+            segmented.expression.crossfader.current_cc1(),
+            segmented.expression.cc11_gain.current,
+        );
+        let block_state = (
+            blocks.expression.crossfader.current_cc1(),
+            blocks.expression.cc11_gain.current,
+        );
+        assert!(
+            (segmented_state.0 - block_state.0).abs() < 1e-4,
+            "three CC1 changes in one 512 quantum must telescope to the aligned-block state:              {} vs {}",
+            segmented_state.0,
+            block_state.0
+        );
+        assert!(
+            (segmented_state.1 - block_state.1).abs() < 1e-4,
+            "three CC11 changes in one 512 quantum must telescope to the aligned-block state:              {} vs {}",
+            segmented_state.1,
+            block_state.1
+        );
     }
 
     /// Matches the #8250 contract: unrelated event spans add no smoothing
