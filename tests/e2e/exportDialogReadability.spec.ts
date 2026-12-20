@@ -43,7 +43,7 @@ type TileGeometry = { id: string; rectangle: Rectangle; texts: TileTextGeometry[
 type ContrastSample = { name: string; label: number; description: number };
 
 function escapeRegExp(value: string): string {
-    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return value.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function relativeLuminance(red: number, green: number, blue: number): number {
@@ -163,7 +163,7 @@ async function readFormatGeometry(dialog: Locator): Promise<TileGeometry[]> {
                 texts: Array.from(tile.children)
                     .filter((child): child is HTMLDivElement => child instanceof HTMLDivElement)
                     .map((child) => ({
-                        text: child.textContent ?? '',
+                        text: child.textContent,
                         rectangle: toRectangle(child.getBoundingClientRect()),
                         scrollWidth: child.scrollWidth,
                         clientWidth: child.clientWidth,
