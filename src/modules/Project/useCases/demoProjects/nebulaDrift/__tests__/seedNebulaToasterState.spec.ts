@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { seedNebulaToasterState } from '../createNebulaDriftDemo';
+import { seedNebulaToasterState } from '../seedNebulaToasterState';
 
 import type { Track } from '#/modules/Arrangement/stores';
 

@@ -13,14 +13,7 @@
  * Toaster folder + pad tracks use **muted oklch** strip/clip colors (not the kit’s bright PAD_COLORS).
  */
 import { assertReleaseAdmittedDevices } from '#/infra/release/deviceReleaseAdmission';
-import {
-    createTrack,
-    getTrackStoreState,
-    projectTrackToLiveStrip,
-    restoreMarkerSnapshot,
-    setDeviceState,
-    setTrackState,
-} from '#/modules/Arrangement/useCases';
+import { createTrack, projectTrackToLiveStrip, restoreMarkerSnapshot } from '#/modules/Arrangement/useCases';
 import { waitForDevices } from '#/modules/AudioEngine/useCases';
 import { createAutomationLane, restoreAutomationSnapshot } from '#/modules/Automation/useCases';
 import { addChordEvent, replaceChordTrackState, setMidiStoreState } from '#/modules/MIDI/useCases';
@@ -44,7 +37,8 @@ import { createMidiClip } from '../demoUtils/createMidiClip';
 import { note } from '../demoUtils/note';
 import { syncArrangement } from '../demoUtils/syncArrangement';
 
-import type { Track } from '#/modules/Arrangement/stores';
+import { seedNebulaToasterState } from './seedNebulaToasterState';
+
 import type { MidiNote } from '../../../models/DemoProjectTypes';
 
 const TB = 380;
@@ -103,26 +97,6 @@ function addDev(time: { devices?: unknown[] }, type: string, name: string, param
             parameterValues: params,
         },
     ];
-}
-
-/** Commit the demo's tracks and seed the authored default Toaster kit when the device has none. */
-export function seedNebulaToasterState(tracks: Track[], toasterFolder: Track, selectedTrackId: string): Track[] {
-    setTrackState({ tracks, selectedTrackId });
-    const device = toasterFolder.devices[0];
-    if (device === undefined) {
-        throw new Error(`The "${toasterFolder.name}" folder has no device to carry its Toaster state.`);
-    }
-    if (device.deviceState === undefined) {
-        const content = templateDeviceContent.read('createNebulaDriftDemo');
-        if (!setDeviceState({ deviceId: device.id, state: content.toasterDeviceState() })) {
-            throw new Error(`The "${toasterFolder.name}" Toaster is missing from the committed track state.`);
-        }
-    }
-    const committedTracks = getTrackStoreState()?.tracks;
-    if (committedTracks === undefined) {
-        throw new Error('The Nebula Drift tracks were not committed.');
-    }
-    return committedTracks;
 }
 
 /** Section boundaries (beats) for generative patterns */
