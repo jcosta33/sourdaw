@@ -109,6 +109,7 @@ vi.mock('#/modules/MIDI/useCases', async () => {
         canPrepareMidiClipGlueState: vi.fn(),
         downloadMidiFile: actual.downloadMidiFile,
         commitRecordedControllers: actual.commitRecordedControllers,
+        endRecordedControllerTake: actual.endRecordedControllerTake,
         discardRecordedControllers: actual.discardRecordedControllers,
         planRecordedControllers: actual.planRecordedControllers,
         duplicateClipNotes: actual.duplicateClipNotes,
