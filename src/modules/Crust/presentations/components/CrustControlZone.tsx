@@ -7,7 +7,6 @@ import { DawPluginToggle } from '#/components/daw/DawPluginToggle';
 import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
 import { RotaryKnob, type GestureAuthority } from '#/components/daw/RotaryKnob';
 import { Grid, Row, Stack } from '#/components/layout';
-import { Button } from '#/components/ui/button';
 import { Slider } from '#/components/ui/slider';
 import { cn } from '#/utils/Styles/cn';
 
@@ -47,7 +46,7 @@ const SectionLabel = ({ children }: { children: string }): ReactElement => (
 
 function fmtKnob(v: number, unit?: string): string {
     if (unit === 'ms') {
-        return v === 0 ? 'Auto' : `${v.toFixed(0)}ms`;
+        return `${Number(v.toFixed(1))} ms`;
     }
     if (unit === 'dB') {
         return `${v > 0 ? '+' : ''}${v.toFixed(1)}`;
@@ -101,9 +100,13 @@ const Knob = ({
             size="sm"
             tone="copper"
         />
-        <span className="text-nano text-muted-foreground leading-none">{label}</span>
+        <span className={cn(unit === 'ms' ? 'text-micro' : 'text-nano', 'text-muted-foreground leading-none')}>
+            {label}
+        </span>
         {unit !== undefined ? (
-            <span className="text-[6px] font-mono text-muted-foreground">{fmtKnob(value, unit)}</span>
+            <span className={cn(unit === 'ms' ? 'text-micro' : 'text-[6px]', 'font-mono text-muted-foreground')}>
+                {fmtKnob(value, unit)}
+            </span>
         ) : null}
     </Stack>
 );
@@ -153,8 +156,8 @@ const AutoKnob = ({
             size="sm"
             tone="copper"
         />
-        <span className="text-nano text-muted-foreground leading-none">{label}</span>
-        <span className="text-[6px] font-mono text-muted-foreground">{auto ? 'Auto' : `${value.toFixed(0)}ms`}</span>
+        <span className="text-micro text-muted-foreground leading-none">{label}</span>
+        <span className="text-micro font-mono text-muted-foreground">{auto ? 'Auto' : `${value.toFixed(0)}ms`}</span>
         <DawPluginToggle
             id={toggleId}
             pressed={auto}
@@ -250,17 +253,6 @@ const SliderRow = ({
 
 // ── Algorithm data ────────────────────────────────────────────────────────────
 
-const ALGORITHMS = [
-    { id: 'transparent', label: 'Transparent', desc: 'Clean ceiling, no color' },
-    { id: 'punchy', label: 'Punchy', desc: 'Snap & edge, rhythm' },
-    { id: 'dynamic', label: 'Dynamic', desc: 'Enhances transients' },
-    { id: 'allround', label: 'Allround', desc: 'Balanced loudness' },
-    { id: 'aggressive', label: 'Aggressive', desc: 'Pushes hard' },
-    { id: 'bus', label: 'Bus', desc: 'Glue and pump' },
-    { id: 'safe', label: 'Safe', desc: 'Zero distortion' },
-    { id: 'wall', label: 'Wall', desc: 'Max ceiling' },
-] as const;
-
 const SAT_ALGORITHMS = ['soft', 'hard', 'tape', 'tube', 'fold'] as const;
 
 const DITHER_OPTIONS: readonly { id: CrustDither; label: string }[] = [
@@ -273,59 +265,6 @@ const DITHER_OPTIONS: readonly { id: CrustDither; label: string }[] = [
 ];
 
 const isCrustDither = (value: string): value is CrustDither => DITHER_OPTIONS.some((option) => option.id === value);
-
-const STYLE_TILES = [
-    { id: 'transparent' as const, label: 'TRANSPARENT', sub: 'Preserves dynamics for any mix' },
-    { id: 'punchy' as const, label: 'PUNCHY', sub: 'Snap & punch for rhythmic mixes' },
-    { id: 'loud' as const, label: 'LOUD', sub: 'Maximum loudness' },
-];
-
-const StyleTile = ({
-    active,
-    label,
-    subtitle,
-    onClick,
-}: {
-    active: boolean;
-    label: string;
-    subtitle: string;
-    onClick: () => void;
-}): ReactElement => (
-    <Button
-        variant="bare"
-        size="bare"
-        type="button"
-        className={cn(
-            'flex min-w-0 flex-col items-center justify-start whitespace-normal rounded-md border border-l-[3px] px-1.5 py-1.5 text-center transition-colors',
-            active
-                ? 'border-[var(--color-accent-cyan)]/45 bg-white/[0.045] text-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]'
-                : 'border-white/8 bg-black/20 text-foreground hover:border-white/14'
-        )}
-        onClick={onClick}
-        aria-pressed={active}
-        aria-label={`Style ${label}`}
-    >
-        <span className="max-w-full whitespace-nowrap text-caption font-semibold leading-tight">{label}</span>
-        <span className="mt-1 max-w-full break-words text-micro leading-snug text-foreground">{subtitle}</span>
-    </Button>
-);
-
-export const CrustStyleControls = ({ patch, setParam }: { patch: CrustPatch; setParam: Setter }): ReactElement => (
-    <Grid gap={1.5} className="@sm:grid-cols-3" role="group" aria-label="Limiter style">
-        {STYLE_TILES.map((tile) => {
-            const active = patch.style === tile.id;
-            return (
-                <StyleTile
-                    key={tile.id}
-                    active={active}
-                    label={tile.label}
-                    subtitle={tile.sub}
-                    onClick={() => setParam(CRUST_PARAM_IDS.style, tile.id)}
-                />
-            );
-        })}
-    </Grid>
-);
 
 const ChannelLinkControls = ({ patch, setParam, gestureAuthority, onCancel }: SectionProps): ReactElement => (
     <Stack gap={1}>
@@ -351,28 +290,7 @@ const ChannelLinkControls = ({ patch, setParam, gestureAuthority, onCancel }: Se
 );
 
 const LimiterControls = ({ patch, setParam, gestureAuthority, onCancel }: SectionProps): ReactElement => (
-    <Grid gap={2} className="items-start @3xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)]">
-        {/* Algorithm pills */}
-        <div>
-            <SectionLabel>Algorithm</SectionLabel>
-            <Row align="stretch" wrap gap={1}>
-                {ALGORITHMS.map((a) => (
-                    <DawPluginChip
-                        key={a.id}
-                        active={patch.algorithm === a.id}
-                        tone="steel"
-                        size="xs"
-                        onClick={() => setParam(CRUST_PARAM_IDS.algorithm, a.id)}
-                    >
-                        {a.label}
-                    </DawPluginChip>
-                ))}
-            </Row>
-            <div className="text-nano text-muted-foreground mt-0.5 min-h-[10px]">
-                {ALGORITHMS.find((a) => a.id === patch.algorithm)?.desc ?? ''}
-            </div>
-        </div>
-
+    <Grid gap={2} className="items-start @3xl:grid-cols-2">
         {/* Timing knobs */}
         <Row align="end" wrap gap={2}>
             <Knob
