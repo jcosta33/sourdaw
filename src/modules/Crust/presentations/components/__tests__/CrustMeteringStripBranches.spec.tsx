@@ -232,10 +232,15 @@ describe('short-term and momentary loudness', () => {
     });
 });
 
-it('shows no loudness data or target delta for non-finite readings', () => {
+it('shows no loudness data or target delta for NaN readings', () => {
     render(
         <CrustMeteringStrip
-            {...defaultProps({ lufsIntegrated: NaN, lufsShortTerm: NaN, lufsMomentary: NaN, lufsTarget: -14 })}
+            {...defaultProps({
+                lufsIntegrated: Number.NaN,
+                lufsShortTerm: Number.NaN,
+                lufsMomentary: Number.NaN,
+                lufsTarget: -14,
+            })}
         />
     );
     expect(screen.getByLabelText('Integrated LUFS: no data')).toHaveTextContent('—');
