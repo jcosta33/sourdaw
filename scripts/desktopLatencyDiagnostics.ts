@@ -122,7 +122,7 @@ export type PluginLiveSample = { title: string; elapsedMs: number };
  * The next gate the driver checks — a running master meter — holds on an
  * empty project too, so it cannot tell "the plugin loaded" from "nothing is
  * on this track at all". `hasLivePluginOnTrack` reads the two engine-dot
- * counts that only move once a device is actually instantiated on a track,
+ * counts against the fresh-project and loaded-plugin census,
  * so a load click that silently failed is caught here instead of producing a
  * baseline over a silent app with no hint why.
  */

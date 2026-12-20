@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { confirmPluginLive } from '../desktopLatencyConnect.ts';
 
-const live = 'Engine: ready device instances: 1, audio track strips: 1';
+const live = 'Engine: ready device instances: 1, audio track strips: 2';
+const stale = 'Engine: ready device instances: 1, audio track strips: 1';
 
 afterEach(() => {
     vi.restoreAllMocks();
@@ -76,6 +77,20 @@ describe('packaged plugin live diagnostic', () => {
         const error = await result;
         ok(error instanceof Error);
         expect(error.message).toContain('engine title "waiting" at 14750 ms');
+        await vi.runAllTimersAsync();
+        expect(evaluate).toHaveBeenCalledTimes(60);
+    });
+
+    it('rejects the stale one-strip title until expiry and retains the last sample', async () => {
+        vi.useFakeTimers();
+        const evaluate = vi.fn().mockResolvedValue(stale);
+        const result = confirmPluginLive(evaluate, []).catch((error: Error) => error);
+        await vi.advanceTimersByTimeAsync(15_000);
+        const error = await result;
+        ok(error instanceof Error);
+        expect(error.message).toContain('did not complete within 15000 ms');
+        expect(error.message).toContain(`engine title "${stale}" at 14750 ms`);
+        expect(evaluate).toHaveBeenCalledTimes(60);
         await vi.runAllTimersAsync();
         expect(evaluate).toHaveBeenCalledTimes(60);
     });
