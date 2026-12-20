@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { type FermenterNodeResult } from '../../../engine/FermenterNode';
 import { type ToasterNodeResult } from '../../../engine/ToasterNode';
 import { offlineWorkletPlans } from '../../offlineScheduler/offlineWorkletPlans';
 import { prepareOfflineWorkletPlans } from '../../offlineScheduler/prepareOfflineWorkletPlans';
@@ -28,6 +29,9 @@ import { NATIVE_DSP_DEVICE_FACTORIES } from '../nativeDspDeviceFactories';
 type Recorded = { method: 'noteOn' | 'noteOff'; args: (number | undefined)[] };
 
 const recorded: Recorded[] = [];
+let fermenterNodeOverrides: Partial<
+    Pick<FermenterNodeResult, 'admitOfflineNotes' | 'destroy' | 'ready' | 'workletNode'>
+> = {};
 let toasterNodeOverrides: Partial<Pick<ToasterNodeResult, 'admitOfflineNotes' | 'destroy' | 'ready' | 'workletNode'>> =
     {};
 
@@ -55,7 +59,7 @@ function makeRecordingNode() {
 // second, driftable copy.
 vi.mock('../../../engine/FermenterNode', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../../engine/FermenterNode')>()),
-    createFermenterNode: vi.fn(() => Promise.resolve(makeRecordingNode())),
+    createFermenterNode: vi.fn(() => Promise.resolve({ ...makeRecordingNode(), ...fermenterNodeOverrides })),
 }));
 vi.mock('../../../engine/ToasterNode', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../../engine/ToasterNode')>()),
@@ -92,6 +96,7 @@ describe('native DSP note bindings map the named request onto each device own no
     beforeEach(() => {
         recorded.length = 0;
         toasterNodeOverrides = {};
+        fermenterNodeOverrides = {};
     });
 
     afterEach(() => {
@@ -170,6 +175,37 @@ describe('native DSP note bindings map the named request onto each device own no
             { method: 'noteOn', args: [4, 100, 38, 480] },
             { method: 'noteOff', args: [4, 960, undefined, undefined] },
         ]);
+    });
+
+    it('registers and disposes the Fermenter offline plan', async () => {
+        const context = makeOfflineContext();
+        const { workletNode } = makeRecordingNode();
+        const admitOfflineNotes = vi.fn().mockResolvedValue(undefined);
+        const destroy = vi.fn();
+        fermenterNodeOverrides = { workletNode, admitOfflineNotes, destroy };
+
+        const node = await buildNode('fermenter', context);
+        expect(offlineWorkletPlans.get(context)?.get(workletNode)).toBe(admitOfflineNotes);
+        node.destroy?.();
+        expect(destroy).toHaveBeenCalledTimes(1);
+        expect(offlineWorkletPlans.get(context)?.has(workletNode)).toBe(false);
+    });
+
+    it('destroys a failed or unavailable Fermenter before registering a plan', async () => {
+        const context = makeOfflineContext();
+        const destroy = vi.fn();
+        fermenterNodeOverrides = { destroy };
+        await expect(buildNode('fermenter', context)).rejects.toThrow(
+            'Fermenter offline note admission is unavailable'
+        );
+        expect(destroy).toHaveBeenCalledTimes(1);
+        expect(offlineWorkletPlans.has(context)).toBe(false);
+
+        const error = new Error('Fermenter startup failed');
+        fermenterNodeOverrides = { destroy, ready: Promise.reject(error), admitOfflineNotes: vi.fn() };
+        await expect(buildNode('fermenter', context)).rejects.toBe(error);
+        expect(destroy).toHaveBeenCalledTimes(2);
+        expect(offlineWorkletPlans.has(context)).toBe(false);
     });
 
     it('registers the Toaster plan under its context and worklet until disposal', async () => {

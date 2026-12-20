@@ -453,3 +453,87 @@ describe('FermenterProcessor scheduled-note sample offsets', () => {
         expect(applied).toEqual([]);
     });
 });
+
+describe('Fermenter offline note admission', () => {
+    beforeEach(() => {
+        resetGrowableMemory(memory, HEAP_BYTES);
+        applied.length = 0;
+        pendingEventCount = 0;
+        vi.stubGlobal('currentFrame', 0);
+    });
+
+    afterEach(() => {
+        vi.stubGlobal('currentFrame', 0);
+    });
+
+    it('queues frame zero and preserves same-frame release, retrigger and expression order', async () => {
+        const proc = await loadProcessor('offline');
+        send(proc, {
+            type: 'admit-offline-fermenter-notes',
+            notes: [
+                { type: 'noteOn', note: 60, velocity: 100, channel: 2, sampleFrame: 0 },
+                { type: 'noteOff', note: 60, channel: 2, sampleFrame: 137 },
+                { type: 'noteOn', note: 60, velocity: 90, channel: 2, sampleFrame: 137 },
+                {
+                    type: 'noteExpression',
+                    note: 60,
+                    channel: 2,
+                    bendSemitones: 1,
+                    pressure: 0.5,
+                    slide: 0,
+                    sampleFrame: 137,
+                },
+            ],
+        });
+        expect(proc.port.postMessage).toHaveBeenCalledWith({ type: 'offline-fermenter-notes-admitted' });
+        expect(renderBlocks(proc, 2)).toEqual([
+            { kind: 'on', note: 60, velocity: 100, channel: 2, offset: 0, absoluteFrame: 0 },
+            { kind: 'off', note: 60, channel: 2, offset: 9, absoluteFrame: 137 },
+            { kind: 'on', note: 60, velocity: 90, channel: 2, offset: 9, absoluteFrame: 137 },
+            { kind: 'expression', note: 60, channel: 2, offset: 9, absoluteFrame: 137 },
+        ]);
+    });
+
+    it('admits a complete offline plan beyond the live queue limit', async () => {
+        const proc = await loadProcessor('offline');
+        const notes = Array.from({ length: 32_769 }, (_, sampleFrame) => ({
+            type: 'noteOff',
+            note: 60,
+            sampleFrame,
+        }));
+        send(proc, { type: 'admit-offline-fermenter-notes', notes });
+        expect(proc._queue).toHaveLength(notes.length);
+        expect(proc.port.postMessage).toHaveBeenCalledTimes(2);
+        expect(proc.port.postMessage).toHaveBeenLastCalledWith({ type: 'offline-fermenter-notes-admitted' });
+    });
+
+    it.each([
+        { mode: 'live' as const, notes: [] },
+        { mode: 'offline' as const, notes: [{ type: 'noteOff', note: 60, sampleFrame: -1 }] },
+        {
+            mode: 'offline' as const,
+            notes: [
+                { type: 'noteOff', note: 60, sampleFrame: 2 },
+                { type: 'noteOff', note: 60, sampleFrame: 1 },
+            ],
+        },
+        { mode: 'offline' as const, notes: [{ type: 'noteOff', note: 60, sampleFrame: 0.5 }] },
+    ])('refuses invalid admission $mode $notes', async ({ mode, notes }) => {
+        const proc = await loadProcessor(mode);
+        send(proc, { type: 'admit-offline-fermenter-notes', notes });
+        expect(proc._faulted).toBe(true);
+        expect(applied).toHaveLength(0);
+        expect(proc.port.postMessage).not.toHaveBeenCalledWith({ type: 'offline-fermenter-notes-admitted' });
+    });
+
+    it.each(['repeat', 'late'] as const)('refuses %s admission', async (reason) => {
+        const proc = await loadProcessor('offline');
+        if (reason === 'repeat') {
+            send(proc, { type: 'admit-offline-fermenter-notes', notes: [] });
+        } else {
+            proc.process([], [makeChannels(2, FRAMES)]);
+        }
+        send(proc, { type: 'admit-offline-fermenter-notes', notes: [] });
+        expect(proc._faulted).toBe(true);
+    });
+});
