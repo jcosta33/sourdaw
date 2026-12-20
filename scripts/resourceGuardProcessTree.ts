@@ -278,9 +278,28 @@ function retireAbsentTrackedProcesses(
         if (probeProcess(pid, host).state !== 'absent') {
             continue;
         }
+        const startedAt = tree.identities.get(pid);
+        if (startedAt !== undefined) {
+            invalidateProcessIdentity(tree, pid, startedAt);
+        }
         tree.identities.delete(pid);
-        tree.invalidated.delete(pid);
         tree.pending.delete(pid);
+    }
+}
+
+function restoreInvalidatedTrackedProcesses(tree: ProcessTreeState, rows: ProcessRow[]): void {
+    const rowPids = new Set(rows.map((row) => row.pid));
+    for (const [pid, starts] of tree.invalidated) {
+        if (tree.identities.has(pid) || !rowPids.has(pid)) {
+            continue;
+        }
+        let startedAt: string | undefined;
+        for (const candidate of starts) {
+            startedAt = candidate;
+        }
+        if (startedAt !== undefined) {
+            tree.identities.set(pid, startedAt);
+        }
     }
 }
 
@@ -294,8 +313,12 @@ function sampleProcessRows(
     const tracked = tree.identities;
     // Exited descendants otherwise remain tracked forever, so every reuse of
     // their PIDs looks like a fresh replacement. A pid referenced by this
-    // observation is kept; only a conclusive ESRCH probe retires it.
+    // observation is kept; only a conclusive ESRCH probe retires it, retaining
+    // its invalidated start for later replacement validation.
     retireAbsentTrackedProcesses(rootPid, tree, rows, host);
+    // A retired PID that reappears as a row must be checked as a replacement
+    // against its retained identity, not enlisted from the current edge.
+    restoreInvalidatedTrackedProcesses(tree, rows);
     const replacements = observeProcessReplacements(tree, rows, host);
     const replaced = new Set(Array.from(tracked.keys()).filter((pid) => processIdentityInvalidated(tree, pid)));
     const possible = selectProcessRows(
@@ -324,6 +347,7 @@ function sampleProcessRows(
             }
         } else {
             currentRows = freshRows;
+            restoreInvalidatedTrackedProcesses(tree, freshRows);
             readmitFreshReplacements(rootPid, tree, freshRows, replacements, replaced, uncertain, admitted, host);
         }
     }
