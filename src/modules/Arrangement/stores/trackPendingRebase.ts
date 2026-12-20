@@ -10,6 +10,7 @@ export type TrackPendingRebaseInput<TState extends { tracks: Track[] }> = {
     hydratedValue: TState;
     flushBaseUnknown: boolean;
     baseDocumentPresence: CrdtSlotPresence | undefined;
+    document?: unknown;
 };
 
 /**
@@ -39,12 +40,20 @@ export function rebasePendingTracks<TState extends { tracks: Track[] }>(
     if (input.baseValue === null || input.flushBaseUnknown) {
         return input.hydratedValue;
     }
-    const hydratedValue = includeLegacyVcaRows(input.hydratedValue, input.pendingValue);
+    const legacyRows = includeLegacyVcaRows({
+        hydrated: input.hydratedValue,
+        pending: input.pendingValue,
+        document: input.document,
+        presence: input.baseDocumentPresence,
+        decodeTracks: dependencies.decodeTracks,
+    });
+    const hydratedValue = legacyRows.hydrated;
+    const pendingValue = legacyRows.pending;
     const merged = projectPendingFlush({
         key: 'tracks',
         baseValue: input.baseValue,
         pendingValue: hydratedValue,
-        authorityValue: input.pendingValue,
+        authorityValue: pendingValue,
         replayable: true,
         toDurable: dependencies.toDurable,
         identityByField: dependencies.identityByField,
@@ -64,7 +73,7 @@ export function rebasePendingTracks<TState extends { tracks: Track[] }>(
     const reconciled = mergeRecordFields({
         base: input.baseValue,
         authority: hydratedValue,
-        pending: input.pendingValue,
+        pending: pendingValue,
         merged: rebased,
         identityByField: dependencies.identityByField,
     }) as TState;
@@ -92,26 +101,150 @@ export function rebasePendingTracks<TState extends { tracks: Track[] }>(
  */
 const ATOMIC_STATE_RECORD_FIELDS: ReadonlySet<string> = new Set(['freezeState']);
 
-/**
- * A legacy dormant `vca` track is not a TrackKind, so the snapshot sanitizer
- * drops it from the hydrated (authority) value while the document still holds
- * the row and the pending write carries it. Restore those rows on the
- * authority side before reconciling: otherwise the swapped reconcile reads
- * the projection loss as an authority deletion and drops the pending edit.
- */
 function isLegacyVcaTrack(track: Track): boolean {
     const kind: unknown = Reflect.get(track, 'kind');
     return kind === 'vca';
 }
 
-function includeLegacyVcaRows<TState extends { tracks: Track[] }>(hydrated: TState, pending: TState): TState {
-    const missing = pending.tracks.filter(
-        (track) => isLegacyVcaTrack(track) && !hydrated.tracks.some((known) => known.id === track.id)
-    );
-    if (missing.length === 0) {
-        return hydrated;
+function documentTrackRows(document: unknown): Track[] {
+    if (typeof document !== 'object' || document === null) {
+        return [];
     }
-    return { ...hydrated, tracks: [...hydrated.tracks, ...missing] };
+    const slot: unknown = Reflect.get(document, 'tracks');
+    if (typeof slot !== 'object' || slot === null) {
+        return [];
+    }
+    const rows: unknown = Reflect.get(slot, 'tracks');
+    if (!Array.isArray(rows)) {
+        return [];
+    }
+    return rows.filter((row): row is Track => typeof row === 'object' && row !== null && !Array.isArray(row));
+}
+
+/**
+ * A legacy dormant `vca` track is not a TrackKind, so the snapshot sanitizer
+ * drops it from the hydrated (authority) value while the document still holds
+ * the row and the pending write carries it. Restore those rows on the authority
+ * side before reconciling: otherwise the swapped reconcile reads the projection
+ * loss as an authority deletion and drops the pending edit. The authority's own
+ * document row is the content (a peer edit survives; a peer deletion stays
+ * deleted), placed where the pending order had it so its restoration is not
+ * read as a reorder.
+ */
+function presenceTrackIds(presence: CrdtSlotPresence | undefined): Set<string> {
+    const slot = presence?.slot;
+    if (typeof slot !== 'object' || slot === null) {
+        return new Set();
+    }
+    const rows: unknown = Reflect.get(slot, 'tracks');
+    if (!Array.isArray(rows)) {
+        return new Set();
+    }
+    const ids = new Set<string>();
+    for (const row of rows) {
+        if (typeof row !== 'object' || row === null) {
+            continue;
+        }
+        const id: unknown = Reflect.get(row, 'id');
+        if (typeof id === 'string') {
+            ids.add(id);
+        }
+    }
+    return ids;
+}
+
+function restoredLegacyVcaRows(
+    missing: Track[],
+    authorityById: Map<string, Track>,
+    presenceIds: Set<string>
+): Map<string, Track> {
+    const restored = new Map<string, Track>();
+    for (const track of missing) {
+        const authorityRow = authorityById.get(track.id);
+        if (authorityRow) {
+            restored.set(track.id, authorityRow);
+            continue;
+        }
+        if (!presenceIds.has(track.id)) {
+            // The document never held this row: it is the writer's own legacy
+            // seed, so its pending content stands in for the authority.
+            restored.set(track.id, track);
+        }
+    }
+    return restored;
+}
+
+function omitLegacyVcaRowsDeletedByAuthority<TState extends { tracks: Track[] }>(
+    pending: TState,
+    missing: Track[],
+    restoredById: Map<string, Track>
+): TState {
+    const deletedIds = new Set(missing.filter((track) => !restoredById.has(track.id)).map((track) => track.id));
+    if (deletedIds.size === 0) {
+        return pending;
+    }
+    return { ...pending, tracks: pending.tracks.filter((track) => !deletedIds.has(track.id)) };
+}
+
+function insertRestoredLegacyVcaRows(
+    hydrated: Track[],
+    hydratedIds: Set<string>,
+    pending: Track[],
+    restoredById: Map<string, Track>
+): Track[] {
+    const anchored = new Map<string, Track[]>();
+    const trailing: Track[] = [];
+    for (const [index, track] of pending.entries()) {
+        const row = restoredById.get(track.id);
+        if (!row) {
+            continue;
+        }
+        const anchor = pending.slice(index + 1).find((later) => hydratedIds.has(later.id));
+        if (!anchor) {
+            trailing.push(row);
+            continue;
+        }
+        const bucket = anchored.get(anchor.id);
+        if (bucket) {
+            bucket.push(row);
+        } else {
+            anchored.set(anchor.id, [row]);
+        }
+    }
+    const tracks: Track[] = [];
+    for (const track of hydrated) {
+        const before = anchored.get(track.id);
+        if (before) {
+            tracks.push(...before);
+        }
+        tracks.push(track);
+    }
+    tracks.push(...trailing);
+    return tracks;
+}
+
+function includeLegacyVcaRows<TState extends { tracks: Track[] }>(input: {
+    hydrated: TState;
+    pending: TState;
+    document: unknown;
+    presence: CrdtSlotPresence | undefined;
+    decodeTracks: (value: TState) => Track[];
+}): { hydrated: TState; pending: TState } {
+    const { hydrated, pending, document, presence, decodeTracks } = input;
+    const hydratedIds = new Set(hydrated.tracks.map((track) => track.id));
+    const missing = pending.tracks.filter((track) => isLegacyVcaTrack(track) && !hydratedIds.has(track.id));
+    if (missing.length === 0) {
+        return { hydrated, pending };
+    }
+    const decodedDocument = decodeTracks({ ...hydrated, tracks: documentTrackRows(document) });
+    const authorityById = new Map(decodedDocument.map((track) => [track.id, track]));
+    const restoredById = restoredLegacyVcaRows(missing, authorityById, presenceTrackIds(presence));
+    const nextPending = omitLegacyVcaRowsDeletedByAuthority(pending, missing, restoredById);
+    if (restoredById.size === 0) {
+        return { hydrated, pending: nextPending };
+    }
+    const tracks = insertRestoredLegacyVcaRows(hydrated.tracks, hydratedIds, pending.tracks, restoredById);
+    return { hydrated: { ...hydrated, tracks }, pending: nextPending };
 }
 
 type RecordMergeInput = {

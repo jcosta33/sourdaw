@@ -38,6 +38,23 @@ function createDocumentPort(initial: RootDocument) {
     };
 }
 
+function legacyVcaTrack(): Track {
+    const vca = createTrack({ id: 'track-legacy-vca', name: 'Legacy VCA', kind: 'audio' });
+    Object.defineProperty(vca, 'kind', { value: 'vca', configurable: true, enumerable: true, writable: true });
+    return vca;
+}
+
+function seedLegacyVcaPending(document: ReturnType<typeof createDocumentPort>): void {
+    const state = readTracks();
+    const tracks = structuredClone(state.tracks);
+    const vca = document.readTrack('track-legacy-vca');
+    if (!vca) {
+        throw new Error('Expected the legacy vca track in the document');
+    }
+    tracks.splice(1, 0, vca);
+    trackStore.set({ ...state, tracks });
+}
+
 function baselineDoc(): RootDocument {
     return {
         tracks: {
@@ -522,5 +539,96 @@ describe('trackStore pending rebase over a peer change', () => {
             threshold: -12,
             ratio: 4,
         });
+    });
+
+    it('keeps a legacy dormant vca row at its pending position across a peer rename', () => {
+        const initial = baselineDoc();
+        initial.tracks!.tracks.splice(1, 0, legacyVcaTrack());
+        const document = createDocumentPort(initial);
+        configureAutomergeStoragePort(document.port);
+        resetAutomergeStorageProjections('root');
+        trackStore.hydrate();
+
+        expect(readTracks().tracks.map((track) => track.id)).toEqual(['track-drums', 'track-bass']);
+        const state = readTracks();
+        const tracks = structuredClone(state.tracks);
+        const vca = document.readTrack('track-legacy-vca');
+        if (!vca) {
+            throw new Error('Expected the legacy vca track in the document');
+        }
+        tracks.splice(1, 0, vca);
+        const localDrums = tracks.find((track) => track.id === 'track-drums');
+        if (!localDrums) {
+            throw new Error('Expected the drums track');
+        }
+        localDrums.gain = 0.25;
+        trackStore.set({ ...state, tracks });
+
+        document.applyPeerChange((draft) => {
+            const peerDrums = draft.tracks?.tracks.find((track) => track.id === 'track-drums');
+            if (!peerDrums) {
+                throw new Error('Expected the drums track');
+            }
+            peerDrums.name = 'Drums Renamed';
+        });
+        trackStore.hydrate({ keepLocalRuntimeState: true });
+
+        expect(readTracks().tracks.map((track) => track.id)).toEqual(['track-drums', 'track-legacy-vca', 'track-bass']);
+        expect(trackById('track-drums').gain).toBe(0.25);
+        expect(trackById('track-drums').name).toBe('Drums Renamed');
+        flushAutomergeStorageWrites();
+        expect(document.document().tracks?.tracks.map((track) => track.id)).toEqual([
+            'track-drums',
+            'track-legacy-vca',
+            'track-bass',
+        ]);
+    });
+
+    it('keeps a peer edit to a legacy dormant vca row while rebasing a pending edit', () => {
+        const initial = baselineDoc();
+        initial.tracks!.tracks.splice(1, 0, legacyVcaTrack());
+        const document = createDocumentPort(initial);
+        configureAutomergeStoragePort(document.port);
+        resetAutomergeStorageProjections('root');
+        trackStore.hydrate();
+        seedLegacyVcaPending(document);
+
+        document.applyPeerChange((draft) => {
+            const peerVca = draft.tracks?.tracks.find((track) => track.id === 'track-legacy-vca');
+            if (!peerVca) {
+                throw new Error('Expected the legacy vca track');
+            }
+            peerVca.name = 'Peer VCA';
+        });
+        trackStore.hydrate({ keepLocalRuntimeState: true });
+
+        expect(trackById('track-legacy-vca').name).toBe('Peer VCA');
+        expect(readTracks().tracks.map((track) => track.id)).toEqual(['track-drums', 'track-legacy-vca', 'track-bass']);
+    });
+
+    it('does not resurrect a legacy dormant vca row a peer deleted', () => {
+        const initial = baselineDoc();
+        initial.tracks!.tracks.splice(1, 0, legacyVcaTrack());
+        const document = createDocumentPort(initial);
+        configureAutomergeStoragePort(document.port);
+        resetAutomergeStorageProjections('root');
+        trackStore.hydrate();
+        seedLegacyVcaPending(document);
+
+        document.applyPeerChange((draft) => {
+            const rows = draft.tracks?.tracks;
+            if (!rows) {
+                return;
+            }
+            const index = rows.findIndex((track) => track.id === 'track-legacy-vca');
+            if (index >= 0) {
+                rows.splice(index, 1);
+            }
+        });
+        trackStore.hydrate({ keepLocalRuntimeState: true });
+
+        expect(readTracks().tracks.map((track) => track.id)).toEqual(['track-drums', 'track-bass']);
+        flushAutomergeStorageWrites();
+        expect(document.document().tracks?.tracks.map((track) => track.id)).toEqual(['track-drums', 'track-bass']);
     });
 });
