@@ -1080,6 +1080,9 @@ describe('package scripts and gitignore', () => {
         expect(pkg.scripts['issue:reconcile']).toBe('node scripts/trustedGithubWriteBootstrap.ts issue:reconcile');
         expect(pkg.scripts['issue:claim']).toBe('node scripts/trustedGithubWriteBootstrap.ts issue:claim');
         expect(pkg.scripts['issue:release']).toBe('node scripts/trustedGithubWriteBootstrap.ts issue:release');
+        expect(pkg.scripts['issue:migrate-status']).toBe(
+            'node scripts/trustedGithubWriteBootstrap.ts issue:migrate-status'
+        );
         expect(pkg.scripts['lane:remove']).toBe('node scripts/removeLane.ts');
         expect(pkg.scripts['lane:cleanup']).toBe('node scripts/cleanupLanesCli.ts');
         expect(pkg.scripts['lane:cleanup:install']).toBe('node scripts/installCleanupLanes.ts');
@@ -1753,6 +1756,24 @@ describe('package scripts and gitignore', () => {
                 expected: [
                     'scripts/trustedGithubWriteBootstrap.ts',
                     'scripts/releaseTrackerIssue.ts',
+                    'scripts/issueStatus.ts',
+                    'scripts/claimTrackerIssue.ts',
+                    'scripts/reconcileTrackerIssue.ts',
+                    'scripts/trackerIssueReconciliation.ts',
+                    'scripts/githubAppIdentity.ts',
+                    'scripts/tokenBearingChildPlacement.ts',
+                    'scripts/prContract.ts',
+                    'scripts/guardFailureReceipt.ts',
+                ],
+            },
+            {
+                command: 'issue:migrate-status' as const,
+                entry: 'scripts/migrateTrackerStatus.ts',
+                required: 'scripts/trackerStatusMigration.ts',
+                expected: [
+                    'scripts/trustedGithubWriteBootstrap.ts',
+                    'scripts/migrateTrackerStatus.ts',
+                    'scripts/trackerStatusMigration.ts',
                     'scripts/issueStatus.ts',
                     'scripts/claimTrackerIssue.ts',
                     'scripts/reconcileTrackerIssue.ts',
@@ -3246,7 +3267,7 @@ describe('package scripts and gitignore', () => {
                 expect(result.stderr).toMatch(/usage: trustedGithubWriteBootstrap\.ts/i);
                 // The usage must name every command `parseCommand` accepts, not a subset of them.
                 expect(result.stderr).toContain(
-                    'usage: trustedGithubWriteBootstrap.ts <deliver|issue:claim|issue:release|issue:handback|issue:reconcile|lane:publish|lane:sync-parent|pr:supersede|review:accept|review:publish|review:publish:recover|review:repair|review:confirm|review:resolve|review:shadow-status|pr:retire|ruleset:harden|branch:prune|release:cut>'
+                    'usage: trustedGithubWriteBootstrap.ts <deliver|issue:claim|issue:release|issue:migrate-status|issue:handback|issue:reconcile|lane:publish|lane:sync-parent|pr:supersede|review:accept|review:publish|review:publish:recover|review:repair|review:confirm|review:resolve|review:shadow-status|pr:retire|ruleset:harden|branch:prune|release:cut>'
                 );
                 expect(result.stderr).not.toMatch(/trusted ps executable|protected primary checkout/i);
             } finally {
@@ -3397,6 +3418,7 @@ describe('package scripts and gitignore', () => {
         'lane:publish',
         'issue:claim',
         'issue:release',
+        'issue:migrate-status',
         'issue:reconcile',
         'review:accept',
         'review:publish',
@@ -3429,6 +3451,7 @@ describe('package scripts and gitignore', () => {
             'deliver',
             'issue:claim',
             'issue:release',
+            'issue:migrate-status',
             'issue:reconcile',
             'lane:publish',
             'review:accept',
@@ -3483,6 +3506,22 @@ describe('package scripts and gitignore', () => {
         expect(trustedDependencyPaths('issue:release')).toEqual([
             'scripts/trustedGithubWriteBootstrap.ts',
             'scripts/releaseTrackerIssue.ts',
+            'scripts/issueStatus.ts',
+            'scripts/claimTrackerIssue.ts',
+            'scripts/reconcileTrackerIssue.ts',
+            'scripts/trackerIssueReconciliation.ts',
+            'scripts/githubAppIdentity.ts',
+            'scripts/tokenBearingChildPlacement.ts',
+            'scripts/prContract.ts',
+            'scripts/guardFailureReceipt.ts',
+        ]);
+    });
+
+    it('pins the issue:migrate-status trusted closure exactly', () => {
+        expect(trustedDependencyPaths('issue:migrate-status')).toEqual([
+            'scripts/trustedGithubWriteBootstrap.ts',
+            'scripts/migrateTrackerStatus.ts',
+            'scripts/trackerStatusMigration.ts',
             'scripts/issueStatus.ts',
             'scripts/claimTrackerIssue.ts',
             'scripts/reconcileTrackerIssue.ts',

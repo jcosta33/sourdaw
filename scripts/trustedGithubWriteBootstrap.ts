@@ -34,6 +34,7 @@ export type TrustedGithubWriteCommand =
     | 'deliver'
     | 'issue:claim'
     | 'issue:release'
+    | 'issue:migrate-status'
     | 'issue:handback'
     | 'issue:reconcile'
     | 'lane:publish'
@@ -302,6 +303,18 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/tokenBearingChildPlacement.ts',
         ...prContractSources,
     ],
+    'issue:migrate-status': [
+        'scripts/trustedGithubWriteBootstrap.ts',
+        'scripts/migrateTrackerStatus.ts',
+        'scripts/trackerStatusMigration.ts',
+        'scripts/issueStatus.ts',
+        'scripts/claimTrackerIssue.ts',
+        'scripts/reconcileTrackerIssue.ts',
+        'scripts/trackerIssueReconciliation.ts',
+        'scripts/githubAppIdentity.ts',
+        'scripts/tokenBearingChildPlacement.ts',
+        ...prContractSources,
+    ],
     'issue:handback': [
         'scripts/trustedGithubWriteBootstrap.ts',
         'scripts/handbackTrackerIssue.ts',
@@ -506,6 +519,7 @@ export const commandEntries: Record<TrustedGithubWriteCommand, { path: string; r
     deliver: { path: 'scripts/deliverPullRequest.ts', runner: 'runDeliverCli' },
     'issue:claim': { path: 'scripts/claimTrackerIssue.ts', runner: 'runClaimTrackerIssueCli' },
     'issue:release': { path: 'scripts/releaseTrackerIssue.ts', runner: 'runReleaseTrackerIssueCli' },
+    'issue:migrate-status': { path: 'scripts/migrateTrackerStatus.ts', runner: 'runMigrateTrackerStatusCli' },
     'issue:handback': { path: 'scripts/handbackTrackerIssue.ts', runner: 'runHandbackTrackerIssueCli' },
     'issue:reconcile': { path: 'scripts/reconcileTrackerIssue.ts', runner: 'runReconcileTrackerIssueCli' },
     'lane:publish': { path: 'scripts/publishLane.ts', runner: 'runPublishLaneCli' },
@@ -6515,6 +6529,7 @@ function parseCommand(value: string | undefined): TrustedGithubWriteCommand {
         value === 'deliver' ||
         value === 'issue:claim' ||
         value === 'issue:release' ||
+        value === 'issue:migrate-status' ||
         value === 'issue:handback' ||
         value === 'issue:reconcile' ||
         value === 'lane:publish' ||
@@ -6535,7 +6550,7 @@ function parseCommand(value: string | undefined): TrustedGithubWriteCommand {
         return value;
     }
     throw new Error(
-        'usage: trustedGithubWriteBootstrap.ts <deliver|issue:claim|issue:release|issue:handback|issue:reconcile|lane:publish|lane:sync-parent|pr:supersede|review:accept|review:publish|review:publish:recover|review:repair|review:confirm|review:resolve|review:shadow-status|pr:retire|ruleset:harden|branch:prune|release:cut> [args...]'
+        'usage: trustedGithubWriteBootstrap.ts <deliver|issue:claim|issue:release|issue:migrate-status|issue:handback|issue:reconcile|lane:publish|lane:sync-parent|pr:supersede|review:accept|review:publish|review:publish:recover|review:repair|review:confirm|review:resolve|review:shadow-status|pr:retire|ruleset:harden|branch:prune|release:cut> [args...]'
     );
 }
 

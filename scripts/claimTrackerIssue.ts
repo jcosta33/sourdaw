@@ -417,7 +417,7 @@ export type TrustedClaimRuntime = {
 
 export function trustedClaimRuntime(
     env: NodeJS.ProcessEnv = process.env,
-    command: 'issue:claim' | 'issue:release' = 'issue:claim'
+    command: 'issue:claim' | 'issue:release' | 'issue:migrate-status' = 'issue:claim'
 ): TrustedClaimRuntime {
     const primaryRoot = env[TRUSTED_PRIMARY_ROOT_ENV];
     const gitPath = env[TRUSTED_GIT_PATH_ENV];
