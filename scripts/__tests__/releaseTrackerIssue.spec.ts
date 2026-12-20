@@ -85,7 +85,10 @@ type ReleaseIssueOptions = {
 function fakeReleaseIssue(options: ReleaseIssueOptions = {}) {
     const currentState = options.state ?? 'OPEN';
     let currentStatus: unknown = options.status === undefined ? statusNamed('In progress') : options.status;
-    let timeline: TimelineEntry[] = [...(options.timeline ?? [])];
+    let timeline: TimelineEntry[] = [];
+    if (options.timeline !== undefined) {
+        timeline = [...options.timeline];
+    }
     let nativeReads = 0;
 
     function nativeResponse(): string {
@@ -160,11 +163,19 @@ function fakeReleaseIssue(options: ReleaseIssueOptions = {}) {
 }
 
 function alterIssue(response: string, mutate: (issue: Record<string, unknown>) => void): string {
-    const parsed = JSON.parse(response) as {
-        data: { repository: { issue: Record<string, unknown> } };
-    };
+    const parsed: unknown = JSON.parse(response);
+    if (!isRecord(parsed) || !isRecord(parsed.data) || !isRecord(parsed.data.repository)) {
+        throw new Error('alterIssue expected a repository issue response');
+    }
+    if (!isRecord(parsed.data.repository.issue)) {
+        throw new Error('alterIssue expected a repository issue object');
+    }
     mutate(parsed.data.repository.issue);
     return JSON.stringify(parsed);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 describe('release tracker issue', () => {

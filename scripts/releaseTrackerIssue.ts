@@ -3,14 +3,6 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import {
-    REQUIRED_REPOSITORY,
-    assertTrustedExecutingBlob,
-    authenticateOrchestratorSession,
-    githubAuthorizationGitEnv,
-    originMainBlob,
-    spawnCapture,
-} from './githubAppIdentity.ts';
-import {
     activeClaimTokens,
     isValidClaimToken,
     operatorClaimComments,
@@ -23,6 +15,14 @@ import {
     type Gh,
     type TimelineEntry,
 } from './claimTrackerIssue.ts';
+import {
+    REQUIRED_REPOSITORY,
+    assertTrustedExecutingBlob,
+    authenticateOrchestratorSession,
+    githubAuthorizationGitEnv,
+    originMainBlob,
+    spawnCapture,
+} from './githubAppIdentity.ts';
 import { readIssueNativeState, setIssueStatus, type IssueNativeState, type IssueNativeStatus } from './issueStatus.ts';
 import { fail } from './prContract.ts';
 import { withRepositoryTrackerMutationLease } from './reconcileTrackerIssue.ts';
