@@ -105,6 +105,22 @@ describe('LUFSMeter — default props', () => {
 describe('LUFSMeter — canvas backing follows the delivered box on resize', () => {
     const OriginalResizeObserver = globalThis.ResizeObserver;
 
+    const resizeEntry = (target: Element, width: number, height: number): ResizeObserverEntry => {
+        const boxSize: ResizeObserverSize = { blockSize: height, inlineSize: width };
+        return {
+            target,
+            contentRect: DOMRectReadOnly.fromRect({ width, height }),
+            borderBoxSize: [boxSize],
+            contentBoxSize: [boxSize],
+            devicePixelContentBoxSize: [boxSize],
+        };
+    };
+    const observerDouble: ResizeObserver = {
+        observe: () => {},
+        unobserve: () => {},
+        disconnect: () => {},
+    };
+
     it('rescales the backing store for a changed box and disconnects on unmount', () => {
         const callbacks: ResizeObserverCallback[] = [];
         const disconnect = vi.fn();
@@ -137,30 +153,14 @@ describe('LUFSMeter — canvas backing follows the delivered box on resize', () 
                 throw new Error('LUFSMeter did not observe its canvas');
             }
             act(() => {
-                callback(
-                    [
-                        {
-                            target: canvas,
-                            contentRect: DOMRectReadOnly.fromRect({ width: 60, height: 66 }),
-                        } as ResizeObserverEntry,
-                    ],
-                    {} as ResizeObserver
-                );
+                callback([resizeEntry(canvas, 60, 66)], observerDouble);
             });
             expect(canvas.width).toBe(120);
             expect(canvas.height).toBe(132);
             expect(setTransform).toHaveBeenCalledTimes(1);
 
             act(() => {
-                callback(
-                    [
-                        {
-                            target: canvas,
-                            contentRect: DOMRectReadOnly.fromRect({ width: 120, height: 44 }),
-                        } as ResizeObserverEntry,
-                    ],
-                    {} as ResizeObserver
-                );
+                callback([resizeEntry(canvas, 120, 44)], observerDouble);
             });
             expect(canvas.width).toBe(240);
             expect(canvas.height).toBe(88);
