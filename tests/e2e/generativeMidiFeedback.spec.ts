@@ -62,6 +62,7 @@ async function readScreenshotPixels(page: Page, png: Buffer): Promise<number[]> 
 
 /** Every pixel of the button's painted background, against the composited label ink. */
 async function minimumButtonLabelContrast(button: Locator): Promise<number> {
+    await button.scrollIntoViewIfNeeded();
     const state = await button.evaluate((element: HTMLElement) => {
         let opacity = 1;
         let current: HTMLElement | null = element;
@@ -75,7 +76,24 @@ async function minimumButtonLabelContrast(button: Locator): Promise<number> {
     await button.evaluate((element: HTMLElement) => element.setAttribute('data-contrast-probe', 'true'));
     let png: Buffer;
     try {
-        png = await button.screenshot({ style: HIDE_GLYPH_PAINT });
+        const box = await button.boundingBox();
+        if (box === null) {
+            throw new Error('Could not locate the Generate MIDI button');
+        }
+        // The label sits on the painted interior: the rounded corners blend the
+        // button surface with the page behind it and carry no glyph. Six pixels
+        // also clear the border ring. Settle the enabled transition first.
+        const inset = 6;
+        png = await button.page().screenshot({
+            animations: 'disabled',
+            clip: {
+                x: box.x + inset,
+                y: box.y + inset,
+                width: box.width - inset * 2,
+                height: box.height - inset * 2,
+            },
+            style: HIDE_GLYPH_PAINT,
+        });
     } finally {
         await button.evaluate((element: HTMLElement) => element.removeAttribute('data-contrast-probe'));
     }
