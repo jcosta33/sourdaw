@@ -13,6 +13,7 @@ import { removeClip } from '../../../useCases/clip/removeClip';
 import { cutSelectedClip } from '../../../useCases/clipboard/cutSelectedClip';
 import { normalizeClip } from '../../../useCases/clipEditing/normalizeClip';
 import { reverseClip } from '../../../useCases/clipEditing/reverseClip';
+import { exportMidiClip } from '../../../useCases/exportMidiClip';
 import { ClipContextMenu } from '../ClipContextMenu';
 
 type TrackStoreSubscribe = (typeof import('../../../stores/trackStore'))['trackStore']['subscribe'];
@@ -152,6 +153,10 @@ vi.mock('../../../useCases/clipEditing/reverseClip', () => ({
     reverseClip: vi.fn(),
 }));
 
+vi.mock('../../../useCases/exportMidiClip', () => ({
+    exportMidiClip: vi.fn(),
+}));
+
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeAppAction: vi.fn(),
@@ -195,14 +200,20 @@ vi.mock('#/components/daw/DawContextMenuSurface', () => ({
 }));
 
 vi.mock('#/components/daw/DawMenuParts', () => ({
-    DawMenuButton: ({ children, onClick, disabled, shortcut }: any) => (
-        <button onClick={onClick} disabled={disabled} data-shortcut={shortcut}>
+    DawMenuButton: ({ children, onClick, disabled, shortcut, id, 'aria-describedby': ariaDescribedBy }: any) => (
+        <button
+            onClick={onClick}
+            disabled={disabled}
+            id={id}
+            aria-describedby={ariaDescribedBy}
+            data-shortcut={shortcut}
+        >
             {children}
         </button>
     ),
     DawMenuSectionLabel: ({ children }: any) => <div>{children}</div>,
     DawMenuSeparator: () => <hr />,
-    DawMenuMutedRow: ({ children }: any) => <div>{children}</div>,
+    DawMenuMutedRow: ({ children, id }: any) => <div id={id}>{children}</div>,
     DawMenuDisabledRow: ({ children }: any) => <div>{children}</div>,
 }));
 
@@ -348,6 +359,29 @@ describe('ClipContextMenu', () => {
     it('should render without crashing', () => {
         render(<ClipContextMenu x={100} y={100} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
         expect(screen.getByText(/Split/i)).toBeInTheDocument();
+    });
+
+    it('describes the MIDI export item with its song-position and pitch-bend disclosure', () => {
+        const disclosure =
+            'Exported MIDI uses song positions from beat 0, so a later clip keeps the silence before it. Pitch bends are omitted.';
+
+        render(<ClipContextMenu x={0} y={0} clipId="midi1" splitBeat={4} onClose={mockOnClose} />);
+
+        const exportItem = screen.getByRole('button', { name: 'Export as MIDI…' });
+        const disclosureRow = screen.getByText(disclosure);
+        expect(exportItem).toHaveAccessibleDescription(disclosure);
+        expect(disclosureRow).toBeVisible();
+        expect(exportItem.previousElementSibling).toBe(disclosureRow);
+    });
+
+    it('exports the menu clip as MIDI and closes the menu', () => {
+        render(<ClipContextMenu x={0} y={0} clipId="midi1" splitBeat={4} onClose={mockOnClose} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Export as MIDI…' }));
+
+        expect(exportMidiClip).toHaveBeenCalledOnce();
+        expect(exportMidiClip).toHaveBeenCalledWith('midi1');
+        expect(mockOnClose).toHaveBeenCalledOnce();
     });
 
     it('should render at correct position', () => {

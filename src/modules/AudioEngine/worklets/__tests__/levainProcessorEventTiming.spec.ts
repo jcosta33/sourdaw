@@ -341,7 +341,10 @@ describe('shipped LevainProcessor event timing', () => {
         const split = await render(0, [1, 63, 63, 1], true);
 
         expect(stereoOnsets(stock)).toEqual([0, 0]);
-        expect(firstStereoDifferences(stock, opposite)).toEqual([0, 0]);
+        // Both layer samples start at the same 0.5 value, so under the
+        // equal-power pair law the swapped weights give the same first frame;
+        // the CC1 response shows from the next frame on.
+        expect(firstStereoDifferences(stock, opposite)).toEqual([1, 1]);
         expect(firstStereoDifferences(stock, split)).toEqual([-1, -1]);
     });
 

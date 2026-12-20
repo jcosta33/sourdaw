@@ -74,7 +74,6 @@ function createCapturedDeviceReplayContract(
 function createOwnerEntryReplayContract(
     actionType:
         | 'addChordEvent'
-        | 'addTimeSignatureChange'
         | 'clearChordTrack'
         | 'commitRecording'
         | 'createPatternInstance'
@@ -84,11 +83,13 @@ function createOwnerEntryReplayContract(
         | 'editTempoMap'
         | 'humanizeNotes'
         | 'insertTime'
-        | 'removeTimeSignatureChange'
+        | 'moveChordEvent'
+        | 'removeChordEvent'
         | 'reverseClip'
         | 'scaleVelocities'
         | 'toggleChordTrack'
         | 'unfreezeTrack'
+        | 'updateChordEvent'
         | 'zoomTracksVertical'
         | 'toggleLoop'
         | 'toggleSoloSafe'
@@ -201,15 +202,16 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createOwnerEntryReplayContract('addChordEvent'),
         createOwnerEntryReplayContract('humanizeNotes'),
         createOwnerEntryReplayContract('scaleVelocities'),
-        // Not agent commands either: a person's time edits, meter changes, chord-track edits, pattern
-        // instance edits, clip reversal and unfreeze undo across a reload through their own entry validators.
+        // Not agent commands either: a person's time edits, chord-track edits, pattern instance edits, clip
+        // reversal and unfreeze undo across a reload through their own entry validators.
         createOwnerEntryReplayContract('deleteTime'),
         createOwnerEntryReplayContract('insertTime'),
         createOwnerEntryReplayContract('duplicateTimeRange'),
-        createOwnerEntryReplayContract('addTimeSignatureChange'),
-        createOwnerEntryReplayContract('removeTimeSignatureChange'),
         createOwnerEntryReplayContract('clearChordTrack'),
         createOwnerEntryReplayContract('toggleChordTrack'),
+        createOwnerEntryReplayContract('moveChordEvent'),
+        createOwnerEntryReplayContract('updateChordEvent'),
+        createOwnerEntryReplayContract('removeChordEvent'),
         createOwnerEntryReplayContract('createPatternInstance'),
         createOwnerEntryReplayContract('detachPatternInstance'),
         createOwnerEntryReplayContract('reverseClip'),
