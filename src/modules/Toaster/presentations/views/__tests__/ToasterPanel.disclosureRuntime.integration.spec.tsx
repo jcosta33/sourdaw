@@ -833,6 +833,27 @@ describe('Toaster sections keep the real performance connected', () => {
                 expect(effectiveEngine(oldKit)).toBeDefined();
                 expect(effectiveEngine(preset)).toBe(effectiveEngine(oldKit));
                 const oldHistory = structuredClone(commandUseCases.captureUndoHistory());
+                const newKit = fromToasterKitState(after);
+                const oldPad = oldKit.pads[14];
+                const newPad = newKit.pads[14];
+                if (!oldPad || !newPad) {
+                    throw new Error('Expected diagnostic pads');
+                }
+                expect(oldPad.name).toBe('Perc 1');
+                expect(newPad.name).toBe('Low FM Block');
+                const projectedEngine = projectToasterKitToEngineMessages({ kit: newKit }).findLast(
+                    (message) => message.type === 'padParam' && message.pad === 14 && message.name === 'engine_type'
+                );
+                if (!projectedEngine || projectedEngine.type !== 'padParam') {
+                    throw new Error('Expected replacement pad engine projection');
+                }
+                const oldEngine = projectToasterKitToEngineMessages({ kit: oldKit }).findLast(
+                    (message) => message.type === 'padParam' && message.pad === 14 && message.name === 'engine_type'
+                );
+                if (!oldEngine || oldEngine.type !== 'padParam') {
+                    throw new Error('Expected original pad engine projection');
+                }
+                expect(projectedEngine.value).not.toBe(oldEngine.value);
                 async function gate(): Promise<void> {
                     entered.resolve();
                     await release.promise;
@@ -868,6 +889,10 @@ describe('Toaster sections keep the real performance connected', () => {
                 } as const;
                 const sibling = { type: 'setTempo', payload: { bpm: 120 } } as const;
                 const actions = phase === 'post-commit' ? [sibling, factory] : [factory, sibling];
+                current.setParam.mockClear();
+                current.setPadParam.mockClear();
+                other.setParam.mockClear();
+                other.setPadParam.mockClear();
                 const pending = commandUseCases.executeAppActionBatch(actions);
                 batch = pending;
                 const reachedGate = await Promise.race([entered.promise.then(() => true), pending.then(() => false)]);
@@ -878,10 +903,15 @@ describe('Toaster sections keep the real performance connected', () => {
                     expect(visible?.deviceState).toEqual(after);
                     expect(selectedState().kit).toEqual(fromToasterKitState(after));
                     expect(selectedState().kit.name).toBe(preset.name);
+                    expect(current.setPadParam).toHaveBeenCalledWith(14, projectedEngine.name, projectedEngine.value);
                 } else {
                     expect(publishedChunk()).toEqual(before);
-                    expect(visible?.deviceState ?? null).toEqual(before);
+                    expect(visible?.deviceState).toEqual(after);
                     expect(selectedState().kit).toEqual(oldKit);
+                    expect(current.setParam).not.toHaveBeenCalled();
+                    expect(current.setPadParam).not.toHaveBeenCalled();
+                    expect(other.setParam).not.toHaveBeenCalled();
+                    expect(other.setPadParam).not.toHaveBeenCalled();
                 }
                 expect(visible?.id).toBe(DEVICE_ID);
                 expect(resolveEligibleDeviceWriteTarget(DEVICE_ID)).toMatchObject({
@@ -890,6 +920,11 @@ describe('Toaster sections keep the real performance connected', () => {
                     deviceId: DEVICE_ID,
                 });
                 render(<ToasterPanel deviceId={DEVICE_ID} />);
+                const expectedName = phase === 'post-commit' ? newPad.name : oldPad.name;
+                expect(
+                    screen.getByRole('button', { name: `Trigger ${expectedName}`, exact: true })
+                ).toBeInTheDocument();
+                expect(screen.getByTestId('toaster-pad-0')).toHaveAttribute('aria-pressed', 'true');
                 view('Pattern');
                 fireEvent.click(screen.getByRole('button', { name: '16 Levels mode' }));
                 fireEvent.change(screen.getByRole('combobox', { name: '16 Levels target' }), {
@@ -917,6 +952,11 @@ describe('Toaster sections keep the real performance connected', () => {
                         trackStore.value?.tracks[0]?.devices.find((item) => item.id === DEVICE_ID)?.deviceState ?? null
                     ).toEqual(before);
                     expect(commandUseCases.captureUndoHistory()).toEqual(oldHistory);
+                    expect(selectedState().kit).toEqual(oldKit);
+                    expect(current.setParam).not.toHaveBeenCalled();
+                    expect(current.setPadParam).not.toHaveBeenCalled();
+                    expect(other.setParam).not.toHaveBeenCalled();
+                    expect(other.setPadParam).not.toHaveBeenCalled();
                     expect(held?.lock).toEqual(lock);
                 } else {
                     expect(outcome).toMatchObject({ status: 'committed' });
@@ -926,6 +966,7 @@ describe('Toaster sections keep the real performance connected', () => {
                     ).toEqual(after);
                     expect(selectedState().kit).toEqual(fromToasterKitState(after));
                     expect(selectedState().kit.name).toBe(preset.name);
+                    expect(current.setPadParam).toHaveBeenCalledWith(14, projectedEngine.name, projectedEngine.value);
                     expect(activeNoteRepeatSessions.get(DEVICE_ID)).toBe(held);
                     if (phase === 'post-commit') {
                         expect(held?.lock).toEqual(lock);
