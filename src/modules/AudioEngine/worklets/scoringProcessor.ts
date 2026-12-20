@@ -42,9 +42,6 @@ type ScoringMsg =
     | { type: 'import-scala'; id: string; text: string }
     | { type: 'import-tun'; id: string; text: string };
 
-// The silent drain ages only the detector after input disconnects, for the
-// existing three-second silence acceptance span; it never renders to output.
-const DETECTOR_DRAIN_SECONDS = 3;
 const MAX_PROCESS_FRAMES = 1024;
 
 /**
@@ -84,7 +81,8 @@ class ScoringProcessor extends AudioWorkletProcessor {
      * no reader benefit.
      */
     _telemetryStale = false;
-    _drainFramesRemaining = 0;
+    // Detector history needs a reset even when no telemetry slot exists.
+    _hasAnalysis = false;
     _frameCount = 0;
     _telemetryInterval = 4; // send telemetry every N process calls (~21ms at 128 samples/48kHz)
     _sabView: Float32Array | null = null;
@@ -192,6 +190,21 @@ class ScoringProcessor extends AudioWorkletProcessor {
         const input = inputs[0];
         const output = outputs[0];
 
+        const in0 = input?.[0];
+        if (!in0 || in0.length === 0) {
+            this._clearTelemetry();
+            if (this._hasAnalysis && this._instance && !this._faulted) {
+                try {
+                    this._instance.reset_analysis();
+                    this._hasAnalysis = false;
+                } catch {
+                    this._faulted = true;
+                    reportProcessFault(this.port, this._processFault, this._clock.frame, 'process-failed');
+                }
+            }
+            return true;
+        }
+
         // Bypassed, the tuner does nothing: no analysis, no telemetry, and the
         // dry signal reaches the output unchanged (the sibling shape — see
         // proofChamberProcessor). The detector has no audible state to protect,
@@ -211,32 +224,6 @@ class ScoringProcessor extends AudioWorkletProcessor {
             // concurrent poll cannot read the cleared flag beside a stale
             // frequency.
             this._clearTelemetry();
-            return true;
-        }
-        const in0 = input?.[0];
-        if (!in0 || in0.length === 0) {
-            this._clearTelemetry();
-            const frames = output?.[0]?.length ?? 0;
-            if (
-                this._drainFramesRemaining > 0 &&
-                frames > 0 &&
-                frames <= MAX_PROCESS_FRAMES &&
-                this._instance &&
-                this._memory
-            ) {
-                try {
-                    const leftPtr = this._instance.get_left_ptr();
-                    const rightPtr = this._instance.get_right_ptr();
-                    const memory = this._memory.buffer;
-                    this._leftView.get(memory, leftPtr, frames).fill(0);
-                    this._rightView.get(memory, rightPtr, frames).fill(0);
-                    this._instance.process(frames);
-                    this._drainFramesRemaining = Math.max(0, this._drainFramesRemaining - frames);
-                } catch {
-                    this._faulted = true;
-                    reportProcessFault(this.port, this._processFault, this._clock.frame, 'process-failed');
-                }
-            }
             return true;
         }
         if (!output || output.length === 0) {
@@ -279,7 +266,7 @@ class ScoringProcessor extends AudioWorkletProcessor {
 
             inst.process(frames);
             this._telemetryStale = true;
-            this._drainFramesRemaining = Math.ceil(sampleRate * DETECTOR_DRAIN_SECONDS);
+            this._hasAnalysis = true;
 
             // Re-read the live buffer AFTER process(): a Rust-side allocation can
             // grow the linear memory mid-call and detach the previous buffer, so the

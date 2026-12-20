@@ -209,6 +209,66 @@ describe('shipped ScoringProcessor short reconnect', () => {
             expect(view[7] > 0 && view[8] === 1).toBe(false);
         }
         expect(Atomics.load(seq, 31)).toBeGreaterThan(before + 2);
+        const frequency = quanta === 1125 ? 82.41 : 110;
+        feedTone(frequency);
+        expect(view[0]).toBe(1);
+        expect(view[6]).toBe(quanta === 1125 ? 40 : 45);
+    });
+});
+
+describe('shipped ScoringProcessor reset configuration', () => {
+    it('retains tone, mute and reference settings across disconnect', async () => {
+        const { processor, view, input, output, feedTone } = await makeGuitarFixture();
+        send(processor, { type: 'param', name: 'reference', value: 432 });
+        feedTone(108);
+        expect(view[0]).toBe(1);
+        expect(view[6]).toBe(45);
+        const calibratedCents = view[2]!;
+        expect(Number.isFinite(calibratedCents)).toBe(true);
+        send(processor, { type: 'param', name: 'tone', value: 1 });
+        send(processor, { type: 'param', name: 'mute', value: 1 });
+        processor.process([input], [output]);
+        const detached = makeChannels(2, FRAMES);
+        processor.process([[]], [detached]);
+        expect(detached.every((channel) => channel.every((sample) => sample === 0))).toBe(true);
+        const distinct = makeChannels(2, FRAMES, (channel) => channel === 0 ? 0.7 : -0.4);
+        processor.process([distinct], [output]);
+        expect(output[0]!.some((sample) => sample !== 0)).toBe(true);
+        expect(output[0]).toEqual(output[1]);
+        send(processor, { type: 'param', name: 'tone', value: 0 });
+        send(processor, { type: 'param', name: 'mute', value: 0 });
+        feedTone(108);
+        expect(view[0]).toBe(1);
+        expect(view[6]).toBe(45);
+        expect(Number.isFinite(view[2])).toBe(true);
+        expect(Math.abs(view[2]! - calibratedCents)).toBeLessThan(5);
+    });
+});
+
+describe('shipped ScoringProcessor immediate alternate note', () => {
+    it('does not publish the old note when a new note follows one empty quantum', async () => {
+        const { processor, view, seq, feedTone } = await makeGuitarFixture();
+        feedTone(82.41, 1123);
+        expect(view[0]).toBe(1);
+        expect(view[8]).toBe(1);
+        processor.process([[]], [makeChannels(2, FRAMES)]);
+        const generation = Atomics.load(seq, 31);
+        const input = makeChannels(2, FRAMES, (channel, frame) => {
+            const sample = 0.5 * Math.sin((2 * Math.PI * 110 * frame) / 48000);
+            return channel === 0 ? sample : sample * 0.5;
+        });
+        const output = makeChannels(2, FRAMES);
+        processor.process([input], [output]);
+        expect(output[0]).toEqual(input[0]);
+        expect(output[1]).toEqual(input[1]);
+        expect(Atomics.load(seq, 31)).toBeGreaterThan(generation);
+        expect(view[0]).toBe(0);
+        expect(view[7] > 0 && view[8] === 1).toBe(false);
+        feedTone(110);
+        expect(view[0]).toBe(1);
+        expect(view[6]).toBe(45);
+        expect(view[11]).toBe(1);
+        expect(view[8]).toBe(0);
     });
 });
 

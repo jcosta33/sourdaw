@@ -22,6 +22,11 @@ impl DcBlocker {
         }
     }
 
+    pub(crate) fn reset(&mut self) {
+        self.prev_in = 0.0;
+        self.prev_out = 0.0;
+    }
+
     #[inline]
     pub fn process(&mut self, input: f32) -> f32 {
         let input = if input.is_finite() {
@@ -67,6 +72,11 @@ impl Bandpass {
         self.k = 1.0 / q;
     }
 
+    pub(crate) fn reset(&mut self) {
+        self.ic1 = 0.0;
+        self.ic2 = 0.0;
+    }
+
     #[inline]
     pub fn process(&mut self, input: f32) -> f32 {
         let input = if input.is_finite() { input } else { 0.0 };
@@ -107,6 +117,10 @@ impl RmsTracker {
             rms_sq: 0.0,
             coeff: (-1.0 / (time_constant * sample_rate)).exp(),
         }
+    }
+
+    pub(crate) fn reset(&mut self) {
+        self.rms_sq = 0.0;
     }
 
     #[inline]
