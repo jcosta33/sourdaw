@@ -840,17 +840,10 @@ describe('semantic light theme', () => {
         }
     });
 
-    it('keeps the plain-text Crust channel labels readable on their raised surface', () => {
-        const labels = Array.from(meteringSource.matchAll(/<span className="([^"]*)">([LR])<\/span>/gu), (match) => ({
-            className: match[1] ?? '',
-            label: match[2],
-        }));
-        expect(labels.map(({ label }) => label)).toEqual(['L', 'R']);
-
-        for (const { className } of labels) {
-            expect(className).toContain('text-muted-foreground');
-            expect(className).not.toContain('text-muted-foreground/');
-        }
+    it('keeps the plain-text Crust meter labels readable on their raised surface', () => {
+        expect(meteringSource).toContain('shortLabel="Peak"');
+        expect(meteringSource).toContain('shortLabel="GR"');
+        expect(meteringSource).toContain('text-nano font-mono text-muted-foreground');
         for (const themeBlock of [tokens, lightBlock]) {
             const foreground = readToken(themeBlock, '--color-text-secondary');
             const background = readToken(themeBlock, '--surface-raised');
@@ -863,8 +856,8 @@ describe('semantic light theme', () => {
             meterColorSource
         )?.[1];
         expect(grTextSource).toContain("return 'var(--color-text-primary)';");
-        expect(meteringSource).toContain('const grTextColorValue = grTextColor(grDb);');
-        expect(meteringSource).toContain('style={{ color: grTextColorValue }}');
+        expect(meteringSource).toContain('textColor={grTextColor(grDb)}');
+        expect(meteringSource).toContain('style={{ color: textColor }}');
 
         for (const themeBlock of [tokens, lightBlock]) {
             const foreground = readToken(themeBlock, '--color-text-primary');
