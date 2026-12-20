@@ -104,7 +104,7 @@ test.describe('Crust metering layout', () => {
                 throw new Error('Expected both meters');
             }
             const validValue = value.textContent;
-            const validDelta = delta.textContent?.replace(/\s+/g, '') ?? '';
+            const validDelta = delta.textContent?.replaceAll(/\s+/g, '') ?? '';
             if (validDelta !== '(0.0)') {
                 throw new Error('Unexpected target delta');
             }

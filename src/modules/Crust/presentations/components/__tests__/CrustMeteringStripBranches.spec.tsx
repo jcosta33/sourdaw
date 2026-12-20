@@ -193,7 +193,7 @@ describe('processed peak severity', () => {
         render(<CrustMeteringStrip {...defaultProps({ outputDb })} />);
         const fill = screen.getByRole('meter', { name: 'Processed peak' }).firstElementChild;
         if (!(fill instanceof HTMLElement)) {
-            throw new Error('Processed peak fill is missing');
+            throw new TypeError('Processed peak fill is missing');
         }
         expect(fill.style.backgroundColor).toBe(color);
     });
