@@ -1,5 +1,7 @@
+import { TRACK_MIDI_FX_PARAMETERS } from '#/utils/trackMidiFx/trackMidiFxDevice';
+
 import { migrateStoredDeviceParameterValues } from '../../models/StoredDeviceParameterMigration';
-import { type Device, type Send, type TrackKind } from '../../models/Track';
+import { type Device, type MidiFxDevice, type Send, type TrackKind } from '../../models/Track';
 import { type TrackTemplate } from '../../models/TrackTemplate';
 
 import { storage } from './helpers';
@@ -122,6 +124,40 @@ function validateStoredDevices(value: unknown): Device[] | null {
     return devices;
 }
 
+function validateStoredMidiFx(value: unknown): MidiFxDevice[] | null {
+    if (!Array.isArray(value)) {
+        return null;
+    }
+    const effects: MidiFxDevice[] = [];
+    for (const effect of value) {
+        if (
+            !isRecord(effect) ||
+            typeof effect.id !== 'string' ||
+            typeof effect.name !== 'string' ||
+            !isMidiFxType(effect.type) ||
+            typeof effect.bypassed !== 'boolean'
+        ) {
+            return null;
+        }
+        const parameterValues = validateStoredParameterValues(effect.parameterValues);
+        if (parameterValues === null) {
+            return null;
+        }
+        effects.push({
+            id: effect.id,
+            name: effect.name,
+            type: effect.type,
+            bypassed: effect.bypassed,
+            parameterValues,
+        });
+    }
+    return effects;
+}
+
+function isMidiFxType(value: unknown): value is keyof typeof TRACK_MIDI_FX_PARAMETERS {
+    return typeof value === 'string' && Object.hasOwn(TRACK_MIDI_FX_PARAMETERS, value);
+}
+
 function validateStoredSend(value: unknown): Send | null {
     if (!isRecord(value)) {
         return null;
@@ -168,6 +204,7 @@ function validateStoredTrackTemplate(value: unknown): TrackTemplate | null {
     }
 
     const devices = validateStoredDevices(value.devices);
+    const midiFx = Object.hasOwn(value, 'midiFx') ? validateStoredMidiFx(value.midiFx) : [];
     const sends = validateStoredSends(value.sends);
 
     if (
@@ -176,6 +213,7 @@ function validateStoredTrackTemplate(value: unknown): TrackTemplate | null {
         typeof value.category !== 'string' ||
         !isTrackKind(value.trackKind) ||
         devices === null ||
+        midiFx === null ||
         sends === null ||
         typeof value.gain !== 'number' ||
         !Number.isFinite(value.gain) ||
@@ -194,6 +232,7 @@ function validateStoredTrackTemplate(value: unknown): TrackTemplate | null {
         category: value.category,
         trackKind: value.trackKind,
         devices,
+        midiFx,
         sends,
         gain: value.gain,
         pan: value.pan,

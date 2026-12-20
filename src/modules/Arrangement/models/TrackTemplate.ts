@@ -1,4 +1,4 @@
-import { type Device, type Send, type TrackKind } from './Track';
+import { type Device, type MidiFxDevice, type Send, type TrackKind } from './Track';
 
 export type TrackTemplate = {
     id: string;
@@ -6,6 +6,7 @@ export type TrackTemplate = {
     category: string;
     trackKind: TrackKind;
     devices: Device[];
+    midiFx: MidiFxDevice[];
     sends: Send[];
     gain: number;
     pan: number;

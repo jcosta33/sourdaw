@@ -452,11 +452,17 @@ const AddTrackMenu = (): ReactElement => {
         void executeUserAppAction({ type: 'addTrack', payload: { kind } });
     };
 
-    const templates = getTrackTemplates();
+    const [templates, setTemplates] = useState(getTrackTemplates);
 
     return (
         <div data-testid="add-track-button">
-            <DropdownMenu>
+            <DropdownMenu
+                onOpenChange={(open) => {
+                    if (open) {
+                        setTemplates(getTrackTemplates());
+                    }
+                }}
+            >
                 <Tooltip>
                     <TooltipTrigger asChild>
                         <DropdownMenuTrigger asChild>

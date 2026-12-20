@@ -42,6 +42,7 @@ describe('saveTrackAsTemplate', () => {
             name: 'Template 1',
             category: 'User',
             trackKind: 'audio',
+            midiFx: [],
             devices: [],
             sends: [],
             gain: 0.8,
@@ -138,6 +139,7 @@ describe('saveTrackAsTemplate', () => {
             category: 'User',
             createdAt: 1_800_000_000,
             trackKind: 'midi',
+            midiFx: [],
             devices: [device],
             sends: [send],
             gain: 0.6,
@@ -156,6 +158,22 @@ describe('saveTrackAsTemplate', () => {
         expect(savedTemplates).not.toBe(loadedTemplates);
         expect(trackTemplateCache.templates).toBe(savedTemplates);
         expect(loadedTemplates).toEqual([createTemplate({ id: 'existing-template', name: 'Existing' })]);
+    });
+
+    it('copies MIDI effects and their parameters independently from the source', () => {
+        const track = TrackDummy.create({
+            id: 'track-1',
+            kind: 'midi',
+            midiFx: [{ id: 'fx-1', name: 'Arp', type: 'arp', bypassed: false, parameterValues: { rate: 0.5 } }],
+        });
+        vi.mocked(getTrackById).mockReturnValue(track);
+        vi.mocked(loadTrackTemplates).mockReturnValue([]);
+        const saved = saveTrackAsTemplate(track.id, 'MIDI');
+        expect(saved?.midiFx).toEqual(track.midiFx);
+        expect(saved?.midiFx[0]).not.toBe(track.midiFx[0]);
+        expect(saved?.midiFx[0]?.parameterValues).not.toBe(track.midiFx[0]?.parameterValues);
+        track.midiFx[0]!.parameterValues.rate = 1;
+        expect(saved?.midiFx[0]?.parameterValues.rate).toBe(0.5);
     });
 
     it('should append to the existing cache without reloading templates', () => {

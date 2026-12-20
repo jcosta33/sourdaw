@@ -38,6 +38,11 @@ export function loadTrackTemplate(templateId: string): void {
             // instance id are overwritten.
             externalInstanceId: copyExternalInstanceId(device),
         })),
+        midiFx: template.midiFx.map((effect) => ({
+            ...effect,
+            id: `midifx-${crypto.randomUUID()}`,
+            parameterValues: { ...effect.parameterValues },
+        })),
         sends: template.sends.map((send) => ({ ...send })),
         gain: template.gain,
         pan: template.pan,

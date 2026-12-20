@@ -16,6 +16,7 @@ describe('getTrackTemplates', () => {
             name: 'Template 1',
             category: 'User',
             trackKind: 'audio',
+            midiFx: [],
             devices: [],
             sends: [],
             gain: 0.8,
