@@ -686,6 +686,7 @@ const DEFAULT_SOURCES: Record<NativeDspDeviceType, DeviceDefaults> = {
                 shape: 'object',
                 resolved: 26,
                 unresolved: [
+                    'globalRouting',
                     'crossoverMode',
                     'distortionMode',
                     'drive',
@@ -734,6 +735,7 @@ const DEFAULT_SOURCES: Record<NativeDspDeviceType, DeviceDefaults> = {
                     'mix',
                     'inputGain',
                     'outputGain',
+                    'globalRouting',
                     'bandCount',
                     'crossoverFreq1',
                     'crossoverFreq2',
@@ -1087,7 +1089,7 @@ const LABEL_UNION_PARAMS: readonly { readonly deviceId: NativeDspDeviceType; rea
     [
         { deviceId: 'grinder', paramIds: ['engineMode'] },
         { deviceId: 'gluten', paramIds: ['topology', 'style', 'detection', 'stereoMode', 'blendTopology'] },
-        { deviceId: 'bacteria', paramIds: ['crossoverMode', 'distortionMode', 'filterMode'] },
+        { deviceId: 'bacteria', paramIds: ['crossoverMode', 'distortionMode', 'filterMode', 'globalRouting'] },
         { deviceId: 'dutch-oven', paramIds: ['algorithm'] },
     ];
 
