@@ -81,8 +81,8 @@ function formatDb(v: number): string {
     return `${v > 0 ? '+' : ''}${v.toFixed(1)}`;
 }
 
-const SECTIONS = ['Macros', 'EQ', 'Dynamics', 'Imager', 'Exciter', 'Limiter', 'Signal Chain', 'Metering'] as const;
-type ProofSection = (typeof SECTIONS)[number];
+const TRAILING_SECTIONS = ['Signal Chain', 'Metering'] as const;
+type ProofSection = 'Macros' | (typeof MODULE_LABELS)[number] | (typeof TRAILING_SECTIONS)[number];
 
 // ── Meter leaves ─────────────────────────────────────────────────────────────
 //
@@ -381,6 +381,21 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
     const section = selection.deviceId === deviceId ? selection.section : 'Macros';
     const presetValue = PROOF_PRESETS.some((preset) => preset.id === patch.presetId) ? patch.presetId : '';
 
+    const renderSectionChip = (name: ProofSection): ReactElement => (
+        <DawPluginChip
+            key={name}
+            type="button"
+            active={section === name}
+            aria-pressed={section === name}
+            className={section === name ? 'underline' : ''}
+            tone="mint"
+            size="sm"
+            onClick={() => setSelection({ deviceId, section: name })}
+        >
+            {name}
+        </DawPluginChip>
+    );
+
     return (
         <Stack
             as="section"
@@ -481,20 +496,18 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                     />
                     <span className="text-xs">Ceiling {patch.limCeiling.toFixed(1)} dBTP</span>
                 </div>
-                <div role="group" aria-label="Proof editor sections" className="flex flex-wrap gap-1">
-                    {SECTIONS.map((name) => (
-                        <DawPluginChip
-                            key={name}
-                            type="button"
-                            active={section === name}
-                            aria-pressed={section === name}
-                            tone="mint"
-                            size="sm"
-                            onClick={() => setSelection({ deviceId, section: name })}
-                        >
-                            {name}
-                        </DawPluginChip>
-                    ))}
+                <div role="group" aria-label="Proof editor sections" className="flex flex-wrap items-center gap-1">
+                    {renderSectionChip('Macros')}
+                    <div
+                        role="group"
+                        aria-label="Processing stages in signal order"
+                        className="flex min-w-0 flex-wrap items-center gap-1"
+                    >
+                        <span className="text-xs text-muted-foreground">Signal order</span>
+                        {/* Restored and edited chain orders are validated as unique module IDs. */}
+                        {patch.chainOrder.map((moduleId) => renderSectionChip(MODULE_LABELS[moduleId]!))}
+                    </div>
+                    {TRAILING_SECTIONS.map(renderSectionChip)}
                 </div>
                 <ProofDeskMetrics deviceId={deviceId} />
                 <DawPluginReadoutList className="proof-window min-w-0 p-3">
