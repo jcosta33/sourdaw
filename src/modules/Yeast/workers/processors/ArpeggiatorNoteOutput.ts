@@ -1,5 +1,6 @@
 import { type MidiEvent } from '../../models/MidiEvent';
 import { type ActiveNote, ScheduledEventQueue } from '../MidiProcessor';
+
 import type { YeastPreviewDecisionSink } from '../YeastPreviewSidecar';
 
 export type GeneratedNoteOn = MidiEvent & {

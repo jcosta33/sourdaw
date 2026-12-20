@@ -24,13 +24,14 @@ import {
 import { YEAST_PREVIEW_CAPACITY } from '../../models/YeastPreviewSnapshot';
 import { BaseMidiProcessor } from '../BaseMidiProcessor';
 import { LCG_MAX, nextLcg } from '../lcgRandom';
-import { ArpeggiatorNoteOutput, type GeneratedNoteOn } from './ArpeggiatorNoteOutput';
 import {
     type MidiProcessorParams,
     EMIT_FALLBACK_BLOCK_SPAN_SAMPLES,
     resolveBlockEndSamples,
     ScheduledEventQueue,
 } from '../MidiProcessor';
+
+import { ArpeggiatorNoteOutput, type GeneratedNoteOn } from './ArpeggiatorNoteOutput';
 
 import type { YeastPreviewDecisionSink } from '../YeastPreviewSidecar';
 
