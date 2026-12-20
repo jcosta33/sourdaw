@@ -70,6 +70,9 @@ files, and safe fast-forward synchronization with `origin/main`. Keep loose file
   own I/O. Only repository roots and `src/utils/desktopBridge.ts` may call the desktop bridge.
 - Isolate worklets from app code, helpers and desktop IPC. Audio-thread code must never
   allocate, lock or block. Respect narrowly documented, test-guarded domain exceptions.
+- Each rule about a kind or state lives once in the module that owns it; callers ask instead of
+  re-deriving it. Vendor and library types stop at the adapter or repository boundary and do not
+  become models, events or public contracts.
 
 ### Code craft
 
@@ -78,6 +81,11 @@ Prefer small pure functions, immutable data, composition and early returns. Extr
 that need explanation. Comment on non-obvious mechanics or reasons. Choose clear,
 conventional constructs over clever shortcuts. React Compiler owns memoization.
 Do not add `useMemo`, `useCallback`, `React.memo` or `forwardRef`.
+
+A port, migration or automated rewrite of audio, timing or project-format behavior preserves
+the old behavior, edge cases and public types unless the task changes them. Do not silently
+drop a throw, title, label or locale key. Run the rewritten code and compare behavior and
+public types before and after through the entry point callers use.
 
 ## Resource Safety
 

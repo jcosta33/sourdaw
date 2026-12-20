@@ -54,7 +54,9 @@ A UI case never wraps its body in `if (await locator.isVisible().catch(() => fal
 
 Choose inputs that a plausible wrong implementation fails. Use unsorted distinct values for an order statistic, unequal frame counts for an accumulation, and competing rows for a carry or tolerance rule. Include the cases that must stay rejected when loosening a validator.
 
-**Why:** sorted, equal or lone inputs let the wrong algorithm return the same answer.
+Draw fixtures from the tested layer's own generic factories, not from a shipped device, preset, project or other feature data, unless that feature is the subject. Product fixtures change for reasons the subject does not own.
+
+**Why:** sorted, equal or lone inputs let the wrong algorithm return the same answer; a shipped feature fixture couples the case to content the subject does not own.
 
 **Enforced by:** review only; the mutation probe of rule 1 exposes a non-discriminating fixture.
 
