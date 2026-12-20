@@ -268,9 +268,6 @@ pub struct LevainEngine {
 
     render_quantum: RenderQuantum,
 
-    /// Scratch buffer for dynamic layer gains.
-    layer_gains: [f32; MAX_VEL_LAYERS],
-
     /// Pedal-release note-offs waiting for their staggered delay to elapse:
     /// (note, cc1_at_noteoff, remaining_samples). Fixed-size so staggering
     /// costs no audio-thread allocation.
@@ -313,7 +310,6 @@ impl LevainEngine {
             num_articulations: 1,
             num_mics: 1,
             render_quantum: RenderQuantum::default(),
-            layer_gains: [0.0; MAX_VEL_LAYERS],
             pending_staggered_releases: [(0, 0.0, 0); MAX_STAGGERED_RELEASES],
             pending_staggered_count: 0,
             elapsed_samples: 0,
@@ -580,9 +576,6 @@ impl LevainEngine {
             tone.reset();
         }
         self.fallback.enabled = false;
-        self.expression
-            .crossfader
-            .configure(3, ExpressionConfig::default().cc1_curve);
         self.retired_bank = Some(RetiredBank::from_pending(pending));
         true
     }
@@ -829,9 +822,6 @@ impl LevainEngine {
         self.num_mics = num_mics;
         // Disable fallback — real samples are loaded
         self.fallback.enabled = false;
-        self.expression
-            .crossfader
-            .configure(3, ExpressionConfig::default().cc1_curve);
         Ok(())
     }
 
@@ -1300,14 +1290,13 @@ impl LevainEngine {
                 self.expression.vibrato.onset_delay = value.clamp(0.0, 2.0)
             }
             "expression_dynamic_crossfade_time" => {
-                // Reconfigure the crossfader alpha — store crossfade_time and rebuild.
-                let num_layers = self.expression.crossfader.num_layers;
+                // Reconfigure the crossfader alpha — rebuild it at the new time.
                 let curve = self.expression.crossfader.curve;
                 self.expression.crossfader = super::expression::DynamicCrossfader::new(
                     self.sample_rate,
                     value.clamp(0.001, 2.0),
                 );
-                self.expression.crossfader.configure(num_layers, curve);
+                self.expression.crossfader.curve = curve;
             }
 
             // ── Performance intelligence ─────────────────────────────
@@ -1578,15 +1567,10 @@ impl LevainEngine {
     }
 
     fn update_dynamic_layer_gains(&mut self) {
-        self.expression
-            .crossfader
-            .get_layer_gains(&mut self.layer_gains);
+        let cc1 = self.expression.crossfader.tick();
         for voice in &mut self.voice_pool.voices {
             if voice.layer_active {
-                voice.update_dynamic_layer_gains(
-                    self.layer_gains[voice.dynamic_layer_primary_idx],
-                    self.layer_gains[voice.dynamic_layer_secondary_idx],
-                );
+                voice.update_dynamic_layer_gains(cc1);
             }
         }
     }
@@ -1602,10 +1586,7 @@ impl LevainEngine {
             self.sample_rate,
         );
         if voice.layer_active {
-            voice.update_dynamic_layer_gains(
-                self.layer_gains[voice.dynamic_layer_primary_idx],
-                self.layer_gains[voice.dynamic_layer_secondary_idx],
-            );
+            voice.update_dynamic_layer_gains(self.expression.crossfader.current_cc1());
         }
     }
 
@@ -1767,68 +1748,91 @@ impl LevainEngine {
         self.trigger_release_if_available(note, cc1, lookahead);
     }
 
-    /// Look up velocity-adjacent zones for the CC1 dynamic-layer crossfade
-    /// (audit F6). The engine's dynamic-layer count partitions 0..1 evenly
-    /// the same way `DynamicCrossfader::configure` does, so the note's own
-    /// trigger velocity names which partition it nominally belongs to, and
-    /// the immediate neighbour — if a genuinely different zone exists there
-    /// on any mic position that sounds the note — is the layer CC1 can blend
-    /// towards. Each such position gets its own adjacent zone; the others keep
-    /// their primary alone. Returns `None` when the bank only authored one
-    /// zone across that neighbourhood (the common case), so behaviour is
-    /// unchanged unless a bank genuinely offers more than one velocity layer.
+    /// Look up the authored zone beside a note's own velocity layer for the
+    /// CC1 dynamic-layer crossfade (audit F6). The primary zone's own `vel`
+    /// range is the layer boundary: the next layer is the zone authoring the
+    /// velocity just past that boundary, probed through the same
+    /// articulation/mic/note lookup that chose the primary. That reads the
+    /// bank's real layer layout — shipped banks author two, three or four
+    /// uneven velocity layers — instead of partitioning velocity into a
+    /// fixed count of equal slots.
+    ///
+    /// Each mic position prefers its layer above the note's own, else the one
+    /// below; a position whose primary is a borrowed velocity-gap alias has
+    /// no authored layer and is skipped. Returns `None` when no loaded
+    /// position has a different authored layer next to the note's own, so
+    /// single-layer banks behave as before.
     fn find_adjacent_layer_zones(
         &self,
         articulation: ArticulationId,
         note: u8,
         primary: &NoteZones,
         velocity: u8,
-    ) -> Option<(usize, usize, [Option<Zone>; MAX_MIC_POSITIONS])> {
-        let num_layers = self.expression.crossfader.num_layers;
-        if num_layers < 2 {
-            return None;
-        }
-        let vel_norm = velocity as f32 / 127.0;
-        let primary_idx = ((vel_norm * num_layers as f32) as usize).min(num_layers - 1);
-
-        let neighbours = [
-            (primary_idx + 1 < num_layers).then_some(primary_idx + 1),
-            (primary_idx > 0).then(|| primary_idx - 1),
-        ];
-
-        for neighbour_idx in neighbours.into_iter().flatten() {
-            let representative_velocity = (((neighbour_idx as f32 + 0.5) / num_layers as f32)
-                * 127.0)
-                .round()
-                .clamp(0.0, 127.0) as u8;
-            let mut adjacent = [None; MAX_MIC_POSITIONS];
-            for (mic, layer) in adjacent[..primary.mic_count()].iter_mut().enumerate() {
-                let Some(primary_zone) = primary.zone(mic) else {
-                    continue;
-                };
-                // A borrowed attack has no authored layer at this velocity; another
-                // take in its borrowed band must not become a CC1 blend.
-                if self
-                    .zone_map
-                    .lookup(articulation, mic as MicId, note, velocity)
-                    .is_empty()
-                {
-                    continue;
-                }
-                *layer = self
-                    .zone_map
-                    .lookup(articulation, mic as MicId, note, representative_velocity)
-                    .iter()
-                    .filter(|&&zone_id| zone_id != primary_zone.id)
-                    .filter_map(|&zone_id| self.zone_map.get_zone(zone_id))
-                    .find(|zone| !zone.is_release)
-                    .copied();
+    ) -> Option<[Option<Zone>; MAX_MIC_POSITIONS]> {
+        let mut adjacent = [None; MAX_MIC_POSITIONS];
+        for (mic, layer) in adjacent[..primary.mic_count()].iter_mut().enumerate() {
+            let Some(primary_zone) = primary.zone(mic) else {
+                continue;
+            };
+            // A borrowed attack has no authored layer at this velocity; another
+            // take in its borrowed band must not become a CC1 blend.
+            if self
+                .zone_map
+                .lookup(articulation, mic as MicId, note, velocity)
+                .is_empty()
+            {
+                continue;
             }
-            if adjacent.iter().any(Option::is_some) {
-                return Some((primary_idx, neighbour_idx, adjacent));
+            let mut found = None;
+            if primary_zone.vel.hi < 127 {
+                found = self.adjacent_zone_at(
+                    articulation,
+                    mic as MicId,
+                    note,
+                    primary_zone,
+                    primary_zone.vel.hi + 1,
+                );
             }
+            if found.is_none() && primary_zone.vel.lo > 0 {
+                found = self.adjacent_zone_at(
+                    articulation,
+                    mic as MicId,
+                    note,
+                    primary_zone,
+                    primary_zone.vel.lo - 1,
+                );
+            }
+            *layer = found;
         }
-        None
+        if adjacent.iter().any(Option::is_some) {
+            Some(adjacent)
+        } else {
+            None
+        }
+    }
+
+    /// The zone at one mic position covering `candidate_velocity` that belongs
+    /// to a different authored velocity layer than `primary`. A round-robin
+    /// take in the same layer never becomes a CC1 blend.
+    fn adjacent_zone_at(
+        &self,
+        articulation: ArticulationId,
+        mic: MicId,
+        note: u8,
+        primary: &Zone,
+        candidate_velocity: u8,
+    ) -> Option<Zone> {
+        self.zone_map
+            .lookup(articulation, mic, note, candidate_velocity)
+            .iter()
+            .filter_map(|&zone_id| self.zone_map.get_zone(zone_id))
+            .find(|zone| {
+                !zone.is_release
+                    && zone.id != primary.id
+                    && zone.vel.contains(candidate_velocity)
+                    && (zone.vel.lo != primary.vel.lo || zone.vel.hi != primary.vel.hi)
+            })
+            .copied()
     }
 
     /// Attach the velocity-adjacent zones (if any) found by
@@ -1841,19 +1845,16 @@ impl LevainEngine {
         primary: &NoteZones,
         velocity: u8,
     ) {
-        let Some((primary_idx, secondary_idx, adjacent)) =
-            self.find_adjacent_layer_zones(articulation, note, primary, velocity)
+        let Some(adjacent) = self.find_adjacent_layer_zones(articulation, note, primary, velocity)
         else {
             return;
         };
         let voice = &mut self.voice_pool.voices[voice_idx];
         for (mic, zone) in adjacent.iter().enumerate() {
-            if let Some(zone) = zone {
-                voice.set_dynamic_layer(mic, zone, note, &self.sample_pool);
+            if let (Some(zone), Some(primary_zone)) = (zone, primary.zone(mic)) {
+                voice.set_dynamic_layer(mic, zone, primary_zone, note, &self.sample_pool);
             }
         }
-        voice.dynamic_layer_primary_idx = primary_idx;
-        voice.dynamic_layer_secondary_idx = secondary_idx;
     }
 }
 

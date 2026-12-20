@@ -773,12 +773,14 @@ pub struct LevainVoice {
     layer_attached: [bool; MAX_MIC_POSITIONS],
     /// Whether any position has a dynamic layer attached.
     pub layer_active: bool,
-    layer_gain_primary: f32,
-    layer_gain_secondary: f32,
-    /// Indices into the engine's per-block `layer_gains` for the primary
-    /// zone and `layer_secondary` above.
-    pub dynamic_layer_primary_idx: usize,
-    pub dynamic_layer_secondary_idx: usize,
+    /// CC1 blend weights per mic position for the primary zone and the
+    /// attached dynamic layer above.
+    layer_gain_primary: [f32; MAX_MIC_POSITIONS],
+    layer_gain_secondary: [f32; MAX_MIC_POSITIONS],
+    /// Normalized velocity-range centre of each position's primary zone and
+    /// attached dynamic layer: the voice's own CC1 dynamic window.
+    layer_primary_center: [f32; MAX_MIC_POSITIONS],
+    layer_secondary_center: [f32; MAX_MIC_POSITIONS],
 
     /// Amplitude envelope.
     pub amp_env: AdsrEnvelope,
@@ -848,6 +850,12 @@ pub struct LevainVoice {
     pub sample_rate: f32,
 }
 
+/// Where a zone's velocity layer sits on the normalized CC1 dynamic axis: the
+/// midpoint of its authored velocity range.
+fn velocity_layer_center(vel: VelRange) -> f32 {
+    (vel.lo as f32 + vel.hi as f32) * 0.5 / 127.0
+}
+
 impl LevainVoice {
     pub fn new(sample_rate: f32) -> Self {
         let energy_decay = (-1.0 / (0.022675 * sample_rate)).exp();
@@ -869,10 +877,10 @@ impl LevainVoice {
             layer_secondary: std::array::from_fn(|_| SamplePlayback::new()),
             layer_attached: [false; MAX_MIC_POSITIONS],
             layer_active: false,
-            layer_gain_primary: 1.0,
-            layer_gain_secondary: 0.0,
-            dynamic_layer_primary_idx: 0,
-            dynamic_layer_secondary_idx: 0,
+            layer_gain_primary: [1.0; MAX_MIC_POSITIONS],
+            layer_gain_secondary: [0.0; MAX_MIC_POSITIONS],
+            layer_primary_center: [0.0; MAX_MIC_POSITIONS],
+            layer_secondary_center: [0.0; MAX_MIC_POSITIONS],
             amp_env: AdsrEnvelope::new(sample_rate),
             amp_env_patch: AdsrParams::default(),
             envelope_scaling: EnvelopeScaling::IDENTITY,
@@ -973,8 +981,10 @@ impl LevainVoice {
         }
         self.layer_active = false;
         self.layer_attached = [false; MAX_MIC_POSITIONS];
-        self.layer_gain_primary = 1.0;
-        self.layer_gain_secondary = 0.0;
+        self.layer_gain_primary = [1.0; MAX_MIC_POSITIONS];
+        self.layer_gain_secondary = [0.0; MAX_MIC_POSITIONS];
+        self.layer_primary_center = [0.0; MAX_MIC_POSITIONS];
+        self.layer_secondary_center = [0.0; MAX_MIC_POSITIONS];
         for layer in self.layer_secondary.iter_mut() {
             layer.active = false;
         }
@@ -1232,7 +1242,14 @@ impl LevainVoice {
     /// can blend towards (audit F6). Independent of `crossfade_playback`,
     /// which legato owns, so the two features never contend for one stream
     /// slot.
-    pub fn set_dynamic_layer(&mut self, mic: usize, zone: &Zone, note: u8, pool: &SamplePool) {
+    pub fn set_dynamic_layer(
+        &mut self,
+        mic: usize,
+        zone: &Zone,
+        primary: &Zone,
+        note: u8,
+        pool: &SamplePool,
+    ) {
         let Some(layer) = self.layer_secondary.get_mut(mic) else {
             return;
         };
@@ -1243,17 +1260,29 @@ impl LevainVoice {
             pool,
             self.sample_rate,
         );
+        self.layer_primary_center[mic] = velocity_layer_center(primary.vel);
+        self.layer_secondary_center[mic] = velocity_layer_center(zone.vel);
         self.layer_attached[mic] = true;
         self.layer_active = true;
     }
 
     /// Update this block's CC1-derived blend weights for the primary zone and
-    /// the attached dynamic layer. Set once per block by the engine from its
-    /// `layer_gains`; a no-op unless `set_dynamic_layer` attached a second
-    /// stream.
-    pub fn update_dynamic_layer_gains(&mut self, primary: f32, secondary: f32) {
-        self.layer_gain_primary = primary;
-        self.layer_gain_secondary = secondary;
+    /// the attached dynamic layer. `cc1` is the engine's smoothed 0..1 CC1
+    /// position; each attached position's two weights span its own pair's
+    /// velocity-range centres. A no-op on positions without an attached layer.
+    pub fn update_dynamic_layer_gains(&mut self, cc1: f32) {
+        for mic in 0..MAX_MIC_POSITIONS {
+            if !self.layer_attached[mic] {
+                continue;
+            }
+            let (primary, secondary) = super::expression::dynamic_layer_gains(
+                cc1,
+                self.layer_primary_center[mic],
+                self.layer_secondary_center[mic],
+            );
+            self.layer_gain_primary[mic] = primary;
+            self.layer_gain_secondary[mic] = secondary;
+        }
     }
 
     pub fn update_vibrato_block(
@@ -1435,8 +1464,8 @@ impl LevainVoice {
             for (mic, mic_sample) in sample.iter_mut().enumerate().take(mics) {
                 if self.layer_attached[mic] {
                     let layer_sample = self.layer_secondary[mic].read_sample(pool);
-                    *mic_sample = *mic_sample * self.layer_gain_primary
-                        + layer_sample * self.layer_gain_secondary;
+                    *mic_sample = *mic_sample * self.layer_gain_primary[mic]
+                        + layer_sample * self.layer_gain_secondary[mic];
                 }
             }
         }
@@ -2635,7 +2664,7 @@ mod tests {
             1.0,
             &pool,
         );
-        voice.set_dynamic_layer(0, &zone_alt, 71, &pool);
+        voice.set_dynamic_layer(0, &zone_alt, &zone, 71, &pool);
         assert!(
             (voice.layer_secondary[0].base_speed - expected).abs() < 1e-9,
             "dynamic-layer base speed {} missing the ratio",
