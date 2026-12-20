@@ -166,6 +166,13 @@ function arrangeIdenticalAudioAlternatives(includeInactive: boolean): void {
         enabled: true,
         points: [{ id: 'env-point', beatOffset: 1, gainDb: -6 }],
     });
+    if (includeInactive) {
+        setEnvelope('clip-inactive', {
+            clipId: 'clip-inactive',
+            enabled: true,
+            points: [{ id: 'env-inactive-point', beatOffset: 1, gainDb: -6 }],
+        });
+    }
     flushAutomergeStorageWrites();
 }
 
