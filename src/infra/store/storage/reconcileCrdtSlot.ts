@@ -1,3 +1,4 @@
+import { rowToReinsert } from './documentRowCopy';
 import { isCompleteCapturedSubtree } from './isCompleteCapturedCrdtSubtree';
 
 type MutableContainer = { [key: string]: unknown };
@@ -769,6 +770,10 @@ function placeRows(input: PlaceRowsInput): void {
     // their element, and with it any concurrent edit a peer is making to them.
     // A row the writer never had in hand is not its to relocate, so it stays
     // exactly where it is.
+    // Re-inserting a moved row places the reconciled row the document holds
+    // (the merge this reconcile produced), never the other side's raw row;
+    // only a row the document does not have yet comes from `desired`.
+    const reconciledRowByIdentity = new Map<string, unknown>();
     const keptInReverse: (string | null)[] = [];
     for (let index = current.length - 1; index >= 0; index -= 1) {
         const identity = identityAt(current, identify, index);
@@ -776,6 +781,7 @@ function placeRows(input: PlaceRowsInput): void {
             keptInReverse.push(identity);
             continue;
         }
+        reconciledRowByIdentity.set(identity, current[index]);
         current.splice(index, 1);
     }
 
@@ -812,8 +818,12 @@ function placeRows(input: PlaceRowsInput): void {
             continue;
         }
         const insertAt = Math.min(previousIndex + 1, order.length);
-        current.splice(insertAt, 0, desired[desiredIndex]);
-        writeAssignedFractionalLeaves(current[insertAt], desired[desiredIndex]);
+        // A live Automerge list refuses to re-insert a document object: place
+        // a plain copy carrying the reconciled row's content. The copy keeps
+        // the source numbers exactly; re-emit its fractional leaves below.
+        const inserted = rowToReinsert(identity, desired[desiredIndex], reconciledRowByIdentity);
+        current.splice(insertAt, 0, inserted);
+        writeAssignedFractionalLeaves(current[insertAt], inserted);
         order.splice(insertAt, 0, identity);
         positionsStale = true;
         previousIndex = insertAt;
