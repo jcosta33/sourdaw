@@ -1,4 +1,4 @@
-import { clone } from '@automerge/automerge';
+import { change, clone } from '@automerge/automerge';
 import { waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
@@ -11,20 +11,27 @@ import {
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import { createTrack, projectTrackToLiveStrip } from '#/modules/Arrangement/useCases';
 import { configureAudioDeviceRuntimeSink, createAudioEngine } from '#/modules/AudioEngine/useCases';
+import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import {
+    agentProjectInspectionPort,
     captureProjectRootIdentity,
     createCrdtDoc,
     getCrdtDoc,
+    inspectCurrentAgentProjectRepairState,
     mutateCrdtDoc,
+    projectCrdtToStores,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     replaceCrdtDoc,
+    replaceCrdtDocInLineage,
     resetCrdtProjectAuthority,
     setupProjectionBridge,
 } from '#/modules/CrdtDocument/useCases';
 
+import { captureAgentProjectInspectionState } from '../captureCommandBatchPreflightState';
 import { initDeviceStateReconciliation } from '../initDeviceStateReconciliation';
 import { registerProjectSlotProjections } from '../registerProjectSlotProjections';
+import { fillActionDispatchRegisteredPorts } from './fillActionDispatchRegisteredPorts';
 import { fillAudioEngineToken } from './fillAudioEngineToken';
 
 // Only the carrier construction is substituted; graph admission and projection are real.
@@ -55,7 +62,10 @@ vi.mock('#/modules/AudioEngine/engine/CrumbsNode', async (importOriginal) => {
     };
 });
 
-type Root = { tracks: { tracks: Track[] } };
+type Root = {
+    tracks: { selectedTrackId: string | null; tracks: Track[] };
+    timeSignatureMap: { changes: Array<{ beat: number; denominator: number; id: string; numerator: number }> };
+};
 let stop: (() => void) | undefined;
 let stopProjection: (() => void) | undefined;
 let engine: ReturnType<typeof createAudioEngine> | undefined;
@@ -69,17 +79,21 @@ afterEach(async () => {
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         removeCrdtDoc('root');
         configureAutomergeStoragePort(null);
+        agentProjectRepairStateStore.set(null);
         vi.unstubAllGlobals();
     }
 });
 
 it('retries a blocked Crumbs slot after an actual same-root change without rebuilding the healthy slot', async () => {
+    fillActionDispatchRegisteredPorts();
     configureAutomergeStoragePort(null);
     resetCrdtProjectAuthority('Crumbs retirement retry');
     removeCrdtDoc('root');
     createCrdtDoc('root');
     registerCrdtStorageRuntime();
     registerProjectSlotProjections();
+    agentProjectInspectionPort.setProvider(captureAgentProjectInspectionState);
+    agentProjectRepairStateStore.set(null);
     configureAudioDeviceRuntimeSink({
         ...createNoopAudioDeviceRuntimeSink(),
         prepareCrumbsDevice: async () => 'ready',
@@ -100,8 +114,6 @@ it('retries a blocked Crumbs slot after an actual same-root change without rebui
     engine = createAudioEngine();
     fillAudioEngineToken(engine);
     await engine.initialize();
-    stop = initDeviceStateReconciliation();
-    stopProjection = setupProjectionBridge();
     const healthy = createTrack({ id: 'healthy', name: 'Healthy', kind: 'midi', withoutDefaultDevice: true });
     const blocked = createTrack({ id: 'blocked', name: 'Blocked', kind: 'midi', withoutDefaultDevice: true });
     healthy.devices = [
@@ -110,8 +122,26 @@ it('retries a blocked Crumbs slot after an actual same-root change without rebui
     blocked.devices = [
         { id: 'blocked-crumbs', name: 'Crumbs', type: 'builtin-crumbs', bypassed: false, parameterValues: {} },
     ];
-    trackStore.set({ tracks: [healthy, blocked], selectedTrackId: null, ghostClips: [] });
+    const master = createTrack({ id: 'master', name: 'Master', kind: 'master', withoutDefaultDevice: true });
+    master.outputId = 'hw_out';
+    const initialRoot = getCrdtDoc<Root>('root');
+    if (!initialRoot) {
+        throw new Error('Expected initial root');
+    }
+    replaceCrdtDocInLineage({
+        id: 'root',
+        doc: change(clone(initialRoot), (draft) => {
+            draft.tracks = { selectedTrackId: null, tracks: [master, healthy, blocked] };
+            draft.timeSignatureMap = { changes: [{ beat: 0, denominator: 4, id: 'ts-0', numerator: 4 }] };
+        }),
+    });
+    projectCrdtToStores({ resetProjections: true });
+    expect(inspectCurrentAgentProjectRepairState()).toBeNull();
+    expect(getCrdtDoc<Root>('root')?.tracks.tracks.map((track) => track.id)).toEqual(['master', 'healthy', 'blocked']);
+    expect(trackStore.value?.tracks.find((track) => track.id === 'healthy')?.name).toBe('Healthy');
     flushAutomergeStorageWrites();
+    stop = initDeviceStateReconciliation();
+    stopProjection = setupProjectionBridge();
     const healthyAdmission = projectTrackToLiveStrip({ trackId: healthy.id });
     const blockedAdmission = projectTrackToLiveStrip({ trackId: blocked.id });
     expect(healthyAdmission).toMatchObject({ acceptance: 'accepted', application: 'applied' });
@@ -151,7 +181,7 @@ it('retries a blocked Crumbs slot after an actual same-root change without rebui
     mutateCrdtDoc<Root>({
         id: 'root',
         changeFn: (doc) => {
-            const first = doc.tracks.tracks[0];
+            const first = doc.tracks.tracks.find((track) => track.id === 'healthy');
             if (!first) {
                 throw new Error('Expected healthy track');
             }
@@ -159,7 +189,10 @@ it('retries a blocked Crumbs slot after an actual same-root change without rebui
         },
     });
     expect(captureProjectRootIdentity()).toBe(newRoot);
-    await waitFor(() => expect(trackStore.value?.tracks[0]?.name).toBe('Healthy edited'));
+    expect(inspectCurrentAgentProjectRepairState()).toBeNull();
+    await waitFor(() =>
+        expect(trackStore.value?.tracks.find((track) => track.id === 'healthy')?.name).toBe('Healthy edited')
+    );
     await waitFor(() => {
         expect(engine?.getTrackStrip('blocked')?.deviceNodes[0]).not.toBe(inertBlocked);
         expect(engine?.getTrackStrip('blocked')?.deviceNodes[0]?.crumbsControls?.ready).toBe(true);
