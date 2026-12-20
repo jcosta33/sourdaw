@@ -317,7 +317,7 @@ describe('pad capabilities against shipped Toaster PCM', () => {
         expect(render(kit, pad, 'decay', 0.5, true)).toEqual(render(kit, pad, 'decay', 1, true));
     });
 
-    it('hypothesis: open FM hat levels 1 and 4 span its physical decay floor', () => {
+    it('open FM hat levels 1 and 4 span its physical decay floor', () => {
         const { kit, pad } = variant('hihat-fm-open', () => {});
         const floor = (0.25 - 0.01) / 0.79;
         expect(render(kit, pad, 'decay', 1 / 16, true)).toEqual(render(kit, pad, 'decay', 4 / 16, true));

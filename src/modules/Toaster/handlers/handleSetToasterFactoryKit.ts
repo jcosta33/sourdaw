@@ -11,6 +11,9 @@ import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type ToasterFactoryKitAction } from '../events/toasterAppActions';
+import { captureToasterDeviceLifetime } from '../stores/toasterStore';
+import { clearToasterRepeatLock } from '../useCases/clearToasterRepeatLock';
+import { activeNoteRepeatSessions } from '../useCases/noteRepeatState';
 import { reconcileToasterKitFromProject } from '../useCases/reconcileToasterKitFromProject';
 
 import {
@@ -86,11 +89,14 @@ function admit(action: ToasterFactoryKitAction, context?: HandlerValidationConte
 
 function writeKitChunk(
     { deviceId, before, after }: ToasterFactoryKitAction['payload'],
-    proof: ReturnType<Admission['start']> | undefined
+    proof: ReturnType<Admission['start']> | undefined,
+    preview: boolean
 ): HandlerExecutionResult {
     const expected = { deviceState: before, parameterValues: {} };
     const next = { deviceState: after, parameterValues: {} };
     let validationTransferred = false;
+    const lifetime = preview ? null : captureToasterDeviceLifetime(deviceId);
+    const heldSession = preview ? undefined : activeNoteRepeatSessions.get(deviceId);
     try {
         if (!applyDevicePatchState({ deviceId, expected, next }) || (proof && !proof.captureWrittenState(next))) {
             return { status: 'conflict' };
@@ -98,6 +104,14 @@ function writeKitChunk(
         const transition = projectTransitionEpoch.captureEditAuthority();
         const reconcile = (): void => {
             if (transition.isCurrent()) {
+                if (
+                    lifetime &&
+                    heldSession &&
+                    captureToasterDeviceLifetime(deviceId) === lifetime &&
+                    activeNoteRepeatSessions.get(deviceId) === heldSession
+                ) {
+                    clearToasterRepeatLock(deviceId);
+                }
                 reconcileToasterKitFromProject(deviceId, { committedReplacement: true });
             }
         };
@@ -136,7 +150,7 @@ export const handleSetToasterFactoryKit = createHandler<'setToasterFactoryKit'>(
         if (!preview && !proof) {
             return { status: 'conflict' };
         }
-        return writeKitChunk(action.payload, proof);
+        return writeKitChunk(action.payload, proof, preview);
     },
     describe: (action, context) => {
         // Single-action replay calls describe before execution without running validate.

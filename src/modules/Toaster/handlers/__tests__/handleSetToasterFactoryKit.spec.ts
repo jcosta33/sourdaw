@@ -1,14 +1,17 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
     applyDevicePatchState,
     captureDevicePatchCommitValidation,
     getPlannedDevicePatchState,
 } from '#/modules/Arrangement/useCases';
+import { projectTransitionEpoch } from '#/modules/Project/stores';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 
+import * as toasterStore from '../../stores/toasterStore';
 import { getToasterPresetDeviceState } from '../../useCases/getToasterPresetDeviceState';
+import { activeNoteRepeatSessions } from '../../useCases/noteRepeatState';
 import { handleSetToasterFactoryKit } from '../handleSetToasterFactoryKit';
 
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
@@ -58,6 +61,139 @@ beforeEach(() => {
     });
     vi.mocked(applyDevicePatchState).mockReturnValue(true);
     captureWrittenState.mockReturnValue(true);
+});
+
+describe('factory kit held Repeat commit effects', () => {
+    let currentProject: boolean;
+    let lifetime: object | null;
+
+    beforeEach(() => {
+        vi.useFakeTimers();
+        currentProject = true;
+        lifetime = {};
+        vi.spyOn(projectTransitionEpoch, 'captureEditAuthority').mockReturnValue({ isCurrent: () => currentProject });
+        vi.spyOn(toasterStore, 'captureToasterDeviceLifetime').mockImplementation(() => lifetime);
+        activeNoteRepeatSessions.set('device', {
+            deviceId: 'device',
+            padIndex: 0,
+            velocity: 127,
+            lock: { name: 'decay', value: 0.25 },
+            timeoutId: setTimeout(() => {}, 1000),
+            nextTriggerTime: 1,
+            intervalSec: 0.125,
+        });
+    });
+    afterEach(() => {
+        activeNoteRepeatSessions.clear();
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+    });
+    it.each(['afterCommit', 'afterAmbiguousCommit'] as const)('clears only the held lock on %s', async (callback) => {
+        expect(handleSetToasterFactoryKit.validate?.(action, context())).toBe(true);
+        const result = await handleSetToasterFactoryKit.execute(action);
+        if (!result || result.status !== 'written') {
+            throw new Error('Expected written result');
+        }
+        const held = activeNoteRepeatSessions.get('device');
+        expect(result[callback]).toBeTypeOf('function');
+        await result[callback]?.();
+        expect(activeNoteRepeatSessions.get('device')).toBe(held);
+        expect(held?.lock).toBeUndefined();
+        expect(held).toMatchObject({ padIndex: 0, velocity: 127, intervalSec: 0.125, nextTriggerTime: 1 });
+    });
+    it.each(['afterCommit', 'afterAmbiguousCommit'] as const)(
+        'preserves the lock for isolated preview %s',
+        async (callback) => {
+            const preview = context(undefined, true);
+            expect(handleSetToasterFactoryKit.validate?.(action, preview)).toBe(true);
+            const result = await handleSetToasterFactoryKit.execute(action, preview);
+            if (!result || result.status !== 'written') {
+                throw new Error('Expected preview write');
+            }
+            expect(result[callback]).toBeTypeOf('function');
+            await result[callback]?.();
+            expect(activeNoteRepeatSessions.get('device')?.lock).toEqual({ name: 'decay', value: 0.25 });
+        }
+    );
+    it('clears the held lock for direct undo and redo replay admission', async () => {
+        const inverse = { ...action, payload: { ...action.payload, before: after, after: null } } satisfies AppAction;
+        vi.mocked(getPlannedDevicePatchState).mockReturnValue({
+            kind: 'device',
+            trackId: 'track',
+            deviceId: 'device',
+            deviceIds: ['device'],
+            frozen: false,
+            deviceType: DEVICE_TYPE_IDS.toaster,
+            state: { deviceState: after, parameterValues: {} },
+        });
+        handleSetToasterFactoryKit.describe(inverse);
+        const undo = await handleSetToasterFactoryKit.execute(inverse);
+        if (!undo || undo.status !== 'written' || !undo.afterCommit) {
+            throw new Error('Expected undo write and callback');
+        }
+        await undo.afterCommit();
+        const held = activeNoteRepeatSessions.get('device');
+        expect(held?.lock).toBeUndefined();
+        if (!held) {
+            throw new Error('Expected held session');
+        }
+        held.lock = { name: 'decay', value: 0.25 };
+        vi.mocked(getPlannedDevicePatchState).mockReturnValue({
+            kind: 'device',
+            trackId: 'track',
+            deviceId: 'device',
+            deviceIds: ['device'],
+            frozen: false,
+            deviceType: DEVICE_TYPE_IDS.toaster,
+            state: { deviceState: null, parameterValues: {} },
+        });
+        handleSetToasterFactoryKit.describe(action);
+        const redo = await handleSetToasterFactoryKit.execute(action);
+        if (!redo || redo.status !== 'written' || !redo.afterCommit) {
+            throw new Error('Expected redo write and callback');
+        }
+        await redo.afterCommit();
+        expect(held.lock).toBeUndefined();
+    });
+    it('preserves the lock for rejected writes', () => {
+        vi.mocked(applyDevicePatchState).mockReturnValue(false);
+        expect(handleSetToasterFactoryKit.validate?.(action, context())).toBe(true);
+        expect(handleSetToasterFactoryKit.execute(action)).toEqual({ status: 'conflict' });
+        expect(activeNoteRepeatSessions.get('device')?.lock).toEqual({ name: 'decay', value: 0.25 });
+    });
+    it.each([
+        ['lifetime', 'afterCommit'],
+        ['project', 'afterCommit'],
+        ['session', 'afterCommit'],
+        ['absent-lifetime', 'afterCommit'],
+        ['lifetime', 'afterAmbiguousCommit'],
+        ['project', 'afterAmbiguousCommit'],
+        ['session', 'afterAmbiguousCommit'],
+        ['absent-lifetime', 'afterAmbiguousCommit'],
+    ] as const)('preserves a later hold when %s changes at %s', async (change, callback) => {
+        if (change === 'absent-lifetime') {
+            lifetime = null;
+        }
+        expect(handleSetToasterFactoryKit.validate?.(action, context())).toBe(true);
+        const result = await handleSetToasterFactoryKit.execute(action);
+        if (!result || result.status !== 'written') {
+            throw new Error('Expected written result');
+        }
+        if (change === 'project') {
+            currentProject = false;
+        } else if (change === 'session') {
+            const previous = activeNoteRepeatSessions.get('device');
+            if (!previous) {
+                throw new Error('Expected held session');
+            }
+            activeNoteRepeatSessions.set('device', { ...previous });
+        } else {
+            lifetime = {};
+        }
+        expect(result[callback]).toBeTypeOf('function');
+        await result[callback]?.();
+        expect(activeNoteRepeatSessions.get('device')?.lock).toEqual({ name: 'decay', value: 0.25 });
+    });
 });
 
 describe('factory kit handler admission and write proof', () => {

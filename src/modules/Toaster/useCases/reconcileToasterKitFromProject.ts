@@ -9,6 +9,7 @@ import { discardPendingToasterKitUpdates, loadKit, toasterStore } from '../store
 import { getToasterControls } from './getToasterControls';
 import { loadToasterKitPreset } from './loadToasterKit';
 import { observePublishedToasterKit } from './observePublishedToasterKit';
+import { reconcileToasterRepeatLock } from './reconcileToasterRepeatLock';
 import { writeToasterKitScalar } from './toasterParamBridge/writeToasterKitScalar';
 import { toasterRefusalEpisodes } from './toasterRefusalEpisodes';
 
@@ -39,6 +40,9 @@ export function reconcileToasterKitFromProject(
         return;
     }
 
+    if (state && !committedReplacement) {
+        reconcileToasterRepeatLock(deviceId, state.kit, kit);
+    }
     toasterRefusalEpisodes.end(deviceId);
     markToasterKitCommitted(kit);
     if (state && !committedReplacement && isMasterGainOnlyChange(state.kit, kit)) {

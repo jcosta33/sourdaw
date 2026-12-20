@@ -35,6 +35,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 }));
 
 vi.mock('../../stores/toasterStore', () => ({
+    toasterStore: { value: {} },
     updatePad: vi.fn(),
 }));
 

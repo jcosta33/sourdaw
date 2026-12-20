@@ -1,8 +1,10 @@
 import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 
 import { TOASTER_PAD_COUNT } from '../models/ToasterKit';
+import { toasterStore } from '../stores/toasterStore';
 
 import { get16LevelsTarget } from './get16LevelsTarget';
+import { getToasterPadDecayRange } from './getToasterPadDecayRange';
 import { type NoteRepeatRate } from './noteRepeat';
 import { startNoteRepeat } from './startNoteRepeat';
 import { triggerToasterPad, type LivePadLock } from './triggerPad';
@@ -26,9 +28,13 @@ export function trigger16Level(
         case 'tune':
             lock = { name: 'tune', value: -24 + normalized * 48 };
             break;
-        case 'decay':
-            lock = { name: 'decay', value: normalized };
+        case 'decay': {
+            const kit = toasterStore.value?.[deviceId]?.kit;
+            const pad = kit?.pads[session.padIndex];
+            const range = kit && pad ? getToasterPadDecayRange(kit, pad) : { min: 0, max: 1 };
+            lock = { name: 'decay', value: range.min + normalized * (range.max - range.min) };
             break;
+        }
         case 'filter':
             lock = {
                 name: 'filterCutoff',

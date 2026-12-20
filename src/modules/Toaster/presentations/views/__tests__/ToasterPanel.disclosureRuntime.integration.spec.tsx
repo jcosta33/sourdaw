@@ -511,7 +511,7 @@ describe('Toaster sections keep the real performance connected', () => {
         }
     );
 
-    it('hypothesis: open FM hat levels 1 and 4 span its physical decay floor', async () => {
+    it('open FM hat levels 1 and 4 span its physical decay floor', async () => {
         const disposeProject = await prepareMasterProject();
         try {
             await act(async () => {

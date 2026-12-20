@@ -56,6 +56,7 @@ import { setStepProbability } from '../../useCases/stepModifications/setStepProb
 import { setStepRetrigger } from '../../useCases/stepModifications/setStepRetrigger';
 import { stopNoteRepeat } from '../../useCases/stopNoteRepeat';
 import { stopSequencer } from '../../useCases/stopSequencer';
+import { CLOSED_FM_HIT_MAX } from '../../useCases/toasterPadDecayBounds';
 import { setToasterKitParam } from '../../useCases/toasterParamBridge/setToasterKitParam';
 import { setToasterPadParam } from '../../useCases/toasterParamBridge/setToasterPadParam';
 import { trigger16Level } from '../../useCases/trigger16Level';
@@ -147,9 +148,6 @@ const Knob = ({
 );
 
 type PadCapabilities = ReturnType<typeof getToasterPadCapabilities> | null;
-
-// The closed FM hat caps the DSP decay at 60 ms (hihat.rs).
-const CLOSED_FM_HIT_MAX = (0.06 - 0.01) / 0.79;
 
 function getEffectiveTarget(target: SixteenLevelsTarget, capabilities: PadCapabilities): SixteenLevelsTarget {
     if ((target === 'tune' && !capabilities?.tune) || (target === 'decay' && !capabilities?.hit)) {
