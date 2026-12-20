@@ -499,6 +499,17 @@ function processStartedAt(pid: number): string | undefined {
     return result.stdout.trim() || undefined;
 }
 
+function processStartedAtInherited(pid: number): string | undefined {
+    if (platform() === 'win32') {
+        return processStartedAt(pid);
+    }
+    const result = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8' });
+    if (result.status !== 0) {
+        return undefined;
+    }
+    return result.stdout.trim() || undefined;
+}
+
 function isCurrentProcess(owner: LockOwner): boolean {
     return isSameProcess(owner.pid, owner.processStartedAt, processTreeHost);
 }
@@ -1219,6 +1230,7 @@ const processTreeHost: ProcessTreeHost = {
     platform,
     processTable,
     processStartedAt,
+    processStartedAtInherited,
     kill: (pid, signal) => process.kill(pid, signal),
     terminateWindowsTree: (pid) => {
         spawnSync('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });

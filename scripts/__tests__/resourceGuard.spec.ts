@@ -62,6 +62,7 @@ import {
 import {
     createProcessTreeState,
     isSameProcess,
+    observeProcessIdentity,
     processTreeAlive,
     sampleProcessTree,
     terminateProcessTree,
@@ -69,6 +70,7 @@ import {
     type ProcessTreeHost,
     type ProcessTreeObservation,
 } from '../resourceGuardProcessTree';
+import { storageIdentityState } from '../resourceGuardStorageProcessProof';
 import { parseArgs as parseLintArgs } from '../runLint';
 
 import { collectRelativeImportClosure, inspectModuleSpecifiers } from './fixtures/resourceGuardImportClosure';
@@ -773,6 +775,72 @@ describe('resource admission', () => {
         }
     });
 
+    it('keeps a live validation lock held by an old localized identity', () => {
+        const root = fixtureRoot('legacy-lock');
+        const previous = {
+            LANG: process.env.LANG,
+            LC_ALL: process.env.LC_ALL,
+            LC_TIME: process.env.LC_TIME,
+            LC_CTYPE: process.env.LC_CTYPE,
+        };
+        const restore = (name: keyof typeof previous) => {
+            const value = previous[name];
+            if (value === undefined) {
+                delete process.env[name];
+            } else {
+                process.env[name] = value;
+            }
+        };
+        try {
+            process.env.LANG = 'de_DE.UTF-8';
+            delete process.env.LC_ALL;
+            delete process.env.LC_TIME;
+            delete process.env.LC_CTYPE;
+            const oldStart = spawnSync('ps', ['-o', 'lstart=', '-p', String(process.pid)], {
+                encoding: 'utf8',
+            }).stdout.trim();
+            expect(oldStart).not.toBe('');
+            const lockPath = join(root, 'sourdaw-validation.lock');
+            mkdirSync(lockPath);
+            writeFileSync(
+                join(lockPath, 'owner.json'),
+                JSON.stringify({
+                    token: 'old-localized-owner',
+                    pid: process.pid,
+                    cwd: '/tmp',
+                    command: 'old guard',
+                    startedAt: '2020-01-01',
+                    processStartedAt: oldStart,
+                })
+            );
+
+            expect(() => acquireResourceLock({ root })).toThrow(/validation is busy/);
+
+            const currentStart = spawnSync('ps', ['-o', 'lstart=', '-p', String(process.pid)], {
+                encoding: 'utf8',
+                env: psStartTimeEnvironment(),
+            }).stdout.trim();
+            writeFileSync(
+                join(lockPath, 'owner.json'),
+                JSON.stringify({
+                    token: 'current-owner',
+                    pid: process.pid,
+                    cwd: '/tmp',
+                    command: 'current guard',
+                    startedAt: '2020-01-01',
+                    processStartedAt: currentStart,
+                })
+            );
+            expect(() => acquireResourceLock({ root })).toThrow(/validation is busy/);
+        } finally {
+            restore('LANG');
+            restore('LC_ALL');
+            restore('LC_TIME');
+            restore('LC_CTYPE');
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
     it('never reclaims while another process owns recovery', () => {
         const root = fixtureRoot('reaper');
         try {
@@ -956,11 +1024,18 @@ describe('process table sampling', () => {
 describe('process identity ownership', () => {
     type ProcessRows = NonNullable<ReturnType<ProcessTreeHost['processTable']>>;
 
-    function fixture(rows: ProcessRows, starts: Array<[number, string]>, probeErrors = new Map<number, string>()) {
+    function fixture(
+        rows: ProcessRows,
+        starts: Array<[number, string]>,
+        probeErrors = new Map<number, string>(),
+        inheritedStarts?: Array<[number, string]>
+    ) {
         const identities = new Map(starts);
+        const inheritedIdentities = new Map(inheritedStarts ?? []);
         const signals: Array<[number, Parameters<typeof process.kill>[1]]> = [];
         const windowsTrees: number[] = [];
         const identityQueries: number[] = [];
+        const inheritedQueries: number[] = [];
         const host: ProcessTreeHost = {
             platform: () => 'linux',
             processTable: () => rows,
@@ -987,7 +1062,13 @@ describe('process identity ownership', () => {
                 return true;
             },
         };
-        return { host, signals, windowsTrees, identityQueries };
+        if (inheritedStarts !== undefined) {
+            host.processStartedAtInherited = (pid) => {
+                inheritedQueries.push(pid);
+                return inheritedIdentities.get(pid);
+            };
+        }
+        return { host, signals, windowsTrees, identityQueries, inheritedQueries };
     }
 
     function row(
@@ -1011,6 +1092,7 @@ describe('process identity ownership', () => {
 
     const originalStart = 'Mon Nov  9 10:00:00 2026';
     const replacementStart = 'Tue Nov 10 10:00:00 2026';
+    const legacyLocalizedStart = 'So. 20 Dez. 13:47:40 2026';
 
     function reusedDescendant() {
         const rows = [
@@ -1123,6 +1205,77 @@ describe('process identity ownership', () => {
 
         expect(sampleProcessTree(100, tree, 'session', host)).toBe(1);
         expect(identityQueries).toEqual([100]);
+    });
+
+    it('recognizes a legacy localized stored start through the inherited ps read', () => {
+        const { host } = fixture([row(200, 1, 200, 30)], [[200, originalStart]], undefined, [
+            [200, legacyLocalizedStart],
+        ]);
+
+        expect(observeProcessIdentity(200, legacyLocalizedStart, host)).toMatchObject({
+            storedStartedAt: legacyLocalizedStart,
+            currentStartedAt: originalStart,
+            state: 'matching',
+        });
+        expect(isSameProcess(200, legacyLocalizedStart, host)).toBe(true);
+        expect(storageIdentityState({ pid: 200, startedAt: legacyLocalizedStart }, undefined, host)).toBe('alive');
+        expect(observeProcessIdentity(200, originalStart, host).state).toBe('matching');
+        expect(isSameProcess(200, originalStart, host)).toBe(true);
+        expect(storageIdentityState({ pid: 200, startedAt: originalStart }, undefined, host)).toBe('alive');
+
+        const withoutInherited = fixture([row(200, 1, 200, 30)], [[200, originalStart]]);
+        expect(observeProcessIdentity(200, legacyLocalizedStart, withoutInherited.host).state).toBe('reused');
+        expect(isSameProcess(200, legacyLocalizedStart, withoutInherited.host)).toBe(false);
+    });
+
+    it('keeps legacy localized tracked identities live without replacements or uncertainty', () => {
+        const rows = [row(100, 1, 100, 1, false, originalStart), row(200, 100, 100, 30, false, originalStart)];
+        const { host, signals } = fixture(
+            rows,
+            [
+                [100, originalStart],
+                [200, originalStart],
+            ],
+            undefined,
+            [
+                [100, legacyLocalizedStart],
+                [200, legacyLocalizedStart],
+            ]
+        );
+        const tracked = new Map([
+            [100, legacyLocalizedStart],
+            [200, legacyLocalizedStart],
+        ]);
+        const tree = createProcessTreeState(tracked);
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBe(31);
+        expect(tracked.get(100)).toBe(legacyLocalizedStart);
+        expect(tracked.get(200)).toBe(legacyLocalizedStart);
+        expect(tree.invalidated.size).toBe(0);
+        expect(tree.pending.size).toBe(0);
+        expect(processTreeAlive(100, tree, 'session', host)).toBe(true);
+
+        const owner = {
+            token: 'fixture',
+            pid: 100,
+            cwd: 'fixture',
+            command: 'fixture',
+            startedAt: originalStart,
+            processStartedAt: legacyLocalizedStart,
+            reservedRssBytes: 1024,
+            processToken: 'session',
+            childPid: 100,
+            childStartedAt: legacyLocalizedStart,
+            trackedProcesses: [{ pid: 100, startedAt: legacyLocalizedStart }],
+            invalidatedProcesses: [],
+            pendingProcesses: [],
+            orphanUntil: 0,
+        };
+        expect(reservationRssBytes(owner, host)).toBe(31);
+        expect(reservationIsLive(owner, host)).toBe(true);
+
+        terminateProcessTree(100, 'SIGTERM', tree, 'session', host);
+        expect(signals.map(([pid]) => pid).sort((left, right) => left - right)).toEqual([-100, 100, 200]);
     });
 
     it.each(['RSS sampling', 'termination', 'liveness'] as const)(

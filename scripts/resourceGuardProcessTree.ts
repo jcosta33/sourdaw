@@ -22,6 +22,9 @@ export type ProcessTreeHost = {
     platform: () => NodeJS.Platform;
     processTable: (sessionToken?: string) => ProcessRow[] | undefined;
     processStartedAt: (pid: number) => string | undefined;
+    // Legacy locale-formatted start reader for token compatibility with
+    // records made before LC_TIME was pinned to C.
+    processStartedAtInherited?: (pid: number) => string | undefined;
     kill: typeof process.kill;
     terminateWindowsTree: (pid: number) => void;
 };
@@ -94,6 +97,18 @@ export function sampleProcessTree(
     return sampleProcessRows(rootPid, tree, rows, sessionToken, host).rssBytes;
 }
 
+function matchesStoredStart(
+    host: Pick<ProcessTreeHost, 'processStartedAtInherited'>,
+    pid: number,
+    storedStartedAt: string,
+    currentStartedAt: string | undefined
+): boolean {
+    if (currentStartedAt === storedStartedAt) {
+        return true;
+    }
+    return host.processStartedAtInherited?.(pid) === storedStartedAt;
+}
+
 function readTrackedStarts(
     tracked: Map<number, string>,
     rows: ProcessRow[],
@@ -108,8 +123,15 @@ function readTrackedStarts(
     }
     const starts = new Map<number, string | undefined>();
     for (const pid of tracked.keys()) {
-        if (relevantPids.has(pid)) {
-            starts.set(pid, rowsByPid.get(pid)?.startedAt ?? host.processStartedAt(pid));
+        if (!relevantPids.has(pid)) {
+            continue;
+        }
+        const storedStartedAt = tracked.get(pid);
+        const currentStartedAt = rowsByPid.get(pid)?.startedAt ?? host.processStartedAt(pid);
+        if (storedStartedAt !== undefined && matchesStoredStart(host, pid, storedStartedAt, currentStartedAt)) {
+            starts.set(pid, storedStartedAt);
+        } else {
+            starts.set(pid, currentStartedAt);
         }
     }
     return starts;
@@ -158,7 +180,7 @@ function observeProcessReplacements(tree: ProcessTreeState, rows: ProcessRow[], 
     for (const [pid, pending] of tree.pending) {
         if (tracked.get(pid) === pending.startedAt) {
             const currentStart = host.processStartedAt(pid);
-            if (currentStart !== undefined && currentStart !== pending.startedAt) {
+            if (currentStart !== undefined && !matchesStoredStart(host, pid, pending.startedAt, currentStart)) {
                 replacements.set(pid, currentStart);
             } else if (currentStart === undefined && probeProcess(pid, host).state === 'absent') {
                 tree.pending.delete(pid);
@@ -195,7 +217,7 @@ function recheckOwnershipAnchors(
             // Check the parent anchors after candidate checks, which may themselves
             // observe a parent replacement. Unknown anchors cannot grant readmission.
             const currentStart = host.processStartedAt(pid);
-            if (currentStart === startedAt) {
+            if (matchesStoredStart(host, pid, startedAt, currentStart)) {
                 anchors.add(pid);
             } else {
                 authorityBlocked.add(pid);
@@ -240,7 +262,8 @@ function readmitFreshReplacements(
     }
     const verified = new Map<number, string>();
     for (const [pid, startedAt] of replacements) {
-        if (freshStarts.get(pid) === startedAt && host.processStartedAt(pid) === startedAt) {
+        const currentStart = host.processStartedAt(pid);
+        if (freshStarts.get(pid) === startedAt && matchesStoredStart(host, pid, startedAt, currentStart)) {
             verified.set(pid, startedAt);
         } else {
             uncertain.add(pid);
@@ -346,7 +369,7 @@ function processIdentityReplaced(pid: number, tracked: Map<number, string>, host
         return false;
     }
     const currentStart = host.processStartedAt(pid);
-    return currentStart !== undefined && currentStart !== storedStart;
+    return currentStart !== undefined && !matchesStoredStart(host, pid, storedStart, currentStart);
 }
 
 export function isSameProcess(pid: number, startedAt: string | undefined, host: ProcessTreeHost): boolean {
@@ -393,15 +416,19 @@ function probeProcess(pid: number, host: Pick<ProcessTreeHost, 'kill'>): Process
 export function observeProcessIdentity(
     pid: number,
     storedStartedAt: string | undefined,
-    host: Pick<ProcessTreeHost, 'kill' | 'processStartedAt'>
+    host: Pick<ProcessTreeHost, 'kill' | 'processStartedAt' | 'processStartedAtInherited'>
 ): ProcessIdentityObservation {
     const signalZero = probeProcess(pid, host);
     const currentStartedAt = signalZero.state === 'absent' ? undefined : host.processStartedAt(pid);
     let state: ProcessIdentityObservation['state'] = 'unknown';
     if (signalZero.state === 'absent') {
         state = 'absent';
-    } else if (storedStartedAt !== undefined && currentStartedAt !== undefined) {
-        state = storedStartedAt === currentStartedAt ? 'matching' : 'reused';
+    } else if (storedStartedAt !== undefined) {
+        if (matchesStoredStart(host, pid, storedStartedAt, currentStartedAt)) {
+            state = 'matching';
+        } else if (currentStartedAt !== undefined) {
+            state = 'reused';
+        }
     }
     return { pid, storedStartedAt, currentStartedAt, state, signalZero };
 }
@@ -432,7 +459,8 @@ export function terminateProcessTree(
         if (sampled?.uncertain.has(trackedPid) || processIdentityInvalidated(tree, trackedPid)) {
             continue;
         }
-        if (host.processStartedAt(trackedPid) !== startedAt) {
+        const currentStart = host.processStartedAt(trackedPid);
+        if (!matchesStoredStart(host, trackedPid, startedAt, currentStart)) {
             continue;
         }
         try {
