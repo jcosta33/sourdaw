@@ -60,7 +60,7 @@ function baseState(): PanelState {
             instrumentId: 'violin-1',
             instrumentFamily: 'Strings',
             articulations: defaultPatch.articulations,
-            currentArticulation: '',
+            currentArticulation: defaultPatch.currentArticulation,
             expression: {},
             legato: { enabled: false },
             humanize: { amount: 0 },
@@ -123,7 +123,8 @@ vi.mock('#/components/daw/DawReadoutRow', () => ({
     ),
 }));
 
-vi.mock('../../components/ArticulationList', () => ({
+vi.mock('../../components/ArticulationList', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../components/ArticulationList')>()),
     ArticulationList: () => <div data-testid="articulation-list">Articulation List</div>,
 }));
 
@@ -239,14 +240,14 @@ describe('LevainPanel', () => {
 
         panelState = {
             ...panelState,
-            patch: createDefaultPatch('cello'),
+            patch: { ...createDefaultPatch('cello'), currentArticulation: 'staccato' },
             loadedMicPositions: ['room'],
             sampleLoadError: null,
             currentArticulationDisplay: 'Staccato',
         };
         rerender(<LevainPanel deviceId="test-device" />);
         expect(detail).toHaveTextContent('Cellos');
-        expect(detail).toHaveTextContent('Staccato');
+        expect(within(detail).getByRole('combobox', { name: 'Selected patch articulation' })).toHaveValue('staccato');
         expect(screen.getByRole('status', { name: 'Samples' })).toHaveTextContent('Samples: Ready');
         expect(screen.getByRole('region', { name: 'Selection detail' })).toBe(detail);
         expect(screen.getByRole('region', { name: 'Instrument results' })).toBe(results);
@@ -452,10 +453,20 @@ it.each([1, 6])('reaches every section and keeps the original macro routes at le
 
     const detail = screen.getByRole('region', { name: 'Selection detail' });
     expect(detail).toHaveTextContent('Selected patch articulation');
-    expect(detail).toHaveTextContent('Long');
-    panelState = { ...panelState, uiLevel: uiLevel === 1 ? 6 : 1, currentArticulationDisplay: 'Tremolo' };
+    expect(within(detail).getByRole('combobox', { name: 'Selected patch articulation' })).toHaveValue('sustain');
+    panelState = {
+        ...panelState,
+        patch: {
+            ...createDefaultPatch('violin-1'),
+            micPositions: basePatchMicPositions(),
+            macros: macroControls.map(([, value]) => value),
+            currentArticulation: 'tremolo',
+        },
+        uiLevel: uiLevel === 1 ? 6 : 1,
+        currentArticulationDisplay: 'Tremolo',
+    };
     rerender(<LevainPanel deviceId="test-device" />);
-    expect(detail).toHaveTextContent('Tremolo');
+    expect(within(detail).getByRole('combobox', { name: 'Selected patch articulation' })).toHaveValue('tremolo');
     expect(screen.getByRole('region', { name: 'Mics' })).toHaveTextContent('Selected micClose');
 
     for (const [index, [name, value, nextValue]] of macroControls.entries()) {
@@ -544,4 +555,14 @@ it.each([1, 6])('keeps Space unavailable and the other macro routes connected wi
         expect(setMacroWithAudio).toHaveBeenLastCalledWith('test-device', index, expect.any(Number));
     }
     expect(setMacroWithAudio).toHaveBeenCalledTimes(7);
+});
+
+it('routes the persistent articulation selector to the device without writing on navigation', () => {
+    render(<LevainPanel deviceId="test-device" />);
+    const selector = screen.getByRole('combobox', { name: 'Selected patch articulation' });
+    expect(selector).toHaveValue('sustain');
+    openSection('Articulations');
+    expect(selectLevainArticulation).not.toHaveBeenCalled();
+    fireEvent.change(selector, { target: { value: 'staccato' } });
+    expect(selectLevainArticulation).toHaveBeenCalledWith('test-device', 'staccato');
 });

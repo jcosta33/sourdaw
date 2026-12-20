@@ -250,8 +250,21 @@ describe('LevainPanel edits reach the live engine', () => {
         // raw type. A fix that reached the engine by routing around the store
         // mutator would send 13 and leave this reading "Long".
         expect(levainStore.value?.[DEVICE_ID]?.currentArticulationDisplay).toBe('Tremolo');
-        expect(screen.getByRole('region', { name: 'Selection detail' })).toHaveTextContent('Tremolo');
+        expect(screen.getByRole('combobox', { name: 'Selected patch articulation' })).toHaveValue('tremolo');
+        expect(screen.getByRole('combobox', { name: 'Selected patch articulation' })).toHaveDisplayValue('Tremolo D1');
         expect(levainStore.value?.[DEVICE_ID]?.patch.currentArticulation).toBe('tremolo');
+    });
+
+    it('routes the inline choice to the engine and reconciles the detailed grid', async () => {
+        render(<LevainPanel deviceId={DEVICE_ID} />);
+        const selector = screen.getByRole('combobox', { name: 'Selected patch articulation' });
+        expect(selector).toHaveValue('sustain');
+        await act(async () => fireEvent.change(selector, { target: { value: 'tremolo' } }));
+        expect(selector).toHaveValue('tremolo');
+        expect(selector).toHaveDisplayValue('Tremolo D1');
+        expect(lastLiveValue(setParam, 'current_articulation')).toBe(13);
+        openArticulations();
+        expect(screen.getByRole('button', { name: /Tremolo/ })).toHaveAttribute('aria-pressed', 'true');
     });
 
     it('does not send to a device the write boundary rejects', async () => {
