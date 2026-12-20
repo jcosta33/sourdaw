@@ -1165,6 +1165,28 @@ describe('TunerPanel', () => {
         }
     });
 
+    it('keeps the settled summary text node during magnitude jitter', () => {
+        vi.useFakeTimers();
+        try {
+            fixtureState.cents = 8;
+            const view = render(<TunerPanel deviceId={mockDeviceId} />);
+            const live = screen.getByRole('status');
+            act(() => {
+                vi.advanceTimersByTime(750);
+            });
+            fixtureState.cents = 9;
+            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+            const summaryNode = live.firstChild;
+            expect(live).toHaveTextContent('A4, sharp');
+            fixtureState.cents = 8;
+            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+            expect(live.firstChild).toBe(summaryNode);
+            expect(live).toHaveTextContent('A4, sharp');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('stops the strobe when confidence falls below the detector floor', () => {
         const context = document.createElement('canvas').getContext('2d');
         if (!context) {

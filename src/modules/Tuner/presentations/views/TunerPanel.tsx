@@ -63,24 +63,24 @@ function selectA4Reference(state: TrackStoreState | null, deviceId: string): num
  * values.
  */
 function useDebouncedAnnouncement(message: string): string {
-    const [announced, setAnnounced] = useState('');
-
+    const [state, setState] = useState({ message, settled: false });
+    if (state.message !== message) {
+        setState({ message, settled: false });
+    }
     useEffect(() => {
-        const timer = setTimeout(() => setAnnounced(message), ANNOUNCE_DEBOUNCE_MS);
+        const timer = setTimeout(() => setState({ message, settled: true }), ANNOUNCE_DEBOUNCE_MS);
         return () => clearTimeout(timer);
     }, [message]);
-
-    return announced;
-}
-
-function SettledPitchDetail({ detail, summary }: { detail: string; summary: string }): ReactElement {
-    const settledDetail = useDebouncedAnnouncement(detail);
-    return <>{settledDetail || summary}</>;
+    if (state.message !== message || !state.settled) {
+        return '';
+    }
+    return message;
 }
 
 function ReliableAnnouncement({ summary, detail }: { summary: string; detail: string }): ReactElement {
     const settledSummary = useDebouncedAnnouncement(summary);
-    return <SettledPitchDetail key={detail} detail={detail} summary={settledSummary} />;
+    const settledDetail = useDebouncedAnnouncement(detail);
+    return <>{settledDetail || settledSummary}</>;
 }
 
 function SectionCard({
