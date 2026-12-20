@@ -34,7 +34,10 @@ function matchesPedals(patch: GrinderPatch, base: GrinderPatch, bypasses: Record
         }
         const expected = pre[0] ?? post[0];
         const current = (pre.length === 1 ? patch.prePedals : patch.postPedals).filter((pedal) => pedal.id === id);
-        if (current.length !== 1 || current[0]?.type !== expected?.type || current[0]?.enabled !== enabled) {
+        if (
+            current.length !== 1 ||
+            !current.some((pedal) => pedal.type === expected?.type && pedal.enabled === enabled)
+        ) {
             return false;
         }
     }
