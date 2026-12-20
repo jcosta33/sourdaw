@@ -59,7 +59,9 @@ test('neural cost feedback follows the selected mode and CPU budget', async ({ p
                 return [Math.round(bounds.width), Math.round(bounds.height)];
             })
             .toEqual([320, 160]);
+        await expect(inactiveLabels).toHaveCount(2);
         for (const label of await inactiveLabels.all()) {
+            await expect(label).toBeVisible();
             await expect.poll(() => label.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
             await expect
                 .poll(() => label.evaluate((element) => element.scrollHeight <= element.clientHeight))
