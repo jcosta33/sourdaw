@@ -460,6 +460,17 @@ describe('global time operations retire per-clip satellite data', () => {
         };
         setWarpState('inactive-straddler', initialWarp);
         registerRealAutomationDependencies();
+        const inactiveClipsNow = () => {
+            const state = mocks.trackState.value as {
+                tracks: Array<{
+                    alternatives: Array<{
+                        id: string;
+                        clips: Array<{ id: string; startBeat: number; endBeat: number }>;
+                    }>;
+                }>;
+            };
+            return state.tracks[0]?.alternatives.find((alternative) => alternative.id === 'alt-inactive')?.clips ?? [];
+        };
 
         const initialResult = executeGlobalTimeOperation({
             operation: { type: 'insert', atBeat: 4, durationBeats: 4 },
@@ -468,18 +479,16 @@ describe('global time operations retire per-clip satellite data', () => {
         if (initialResult.status !== 'applied') {
             throw new Error('Expected an applied insert');
         }
-        const transformed = (
-            mocks.trackState.value as {
-                tracks: Array<{ alternatives: Array<{ id: string; clips: Array<{ id: string }> }> }>;
-            }
-        ).tracks[0];
-        const inactiveAlternative = transformed?.alternatives.find((alternative) => alternative.id === 'alt-inactive');
-        const rightClipId = inactiveAlternative?.clips[1]?.id;
+        const appliedInactiveClips = structuredClone(inactiveClipsNow());
+        const rightClipId = appliedInactiveClips[1]?.id;
         expect(rightClipId).toBeDefined();
         if (rightClipId === undefined) {
             throw new Error('Expected an inactive-alternative right fragment clip id');
         }
-        expect(inactiveAlternative?.clips.map((clip) => clip.id)).toEqual(['inactive-straddler', rightClipId]);
+        expect(appliedInactiveClips.map((clip) => [clip.id, clip.startBeat, clip.endBeat])).toEqual([
+            ['inactive-straddler', 0, 4],
+            [rightClipId, 8, 20],
+        ]);
 
         const leftEnvelope = getEnvelope('inactive-straddler');
         expect(leftEnvelope?.points.map((point) => point.beatOffset)).toEqual([2, 4, 10]);
@@ -500,6 +509,9 @@ describe('global time operations retire per-clip satellite data', () => {
 
         const transaction = createUndoableGlobalTimeOperation({ initialResult });
         transaction.undo();
+        expect(inactiveClipsNow().map((clip) => [clip.id, clip.startBeat, clip.endBeat])).toEqual([
+            ['inactive-straddler', 0, 16],
+        ]);
         expect(getAutomationLanes()).toEqual([initialLane]);
         expect(getEnvelope('inactive-straddler')).toEqual(initialEnvelope);
         expect(getEnvelope(rightClipId)).toBeUndefined();
@@ -507,6 +519,7 @@ describe('global time operations retire per-clip satellite data', () => {
         expect(warpStates.has(rightClipId)).toBe(false);
 
         transaction.redo();
+        expect(inactiveClipsNow()).toEqual(appliedInactiveClips);
         expect(
             getAutomationLanes()
                 .find((lane) => lane.clipId === rightClipId)

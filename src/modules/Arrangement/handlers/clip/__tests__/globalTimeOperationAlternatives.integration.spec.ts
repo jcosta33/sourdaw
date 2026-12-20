@@ -40,14 +40,21 @@ import {
     prepareTimelineMapStateRestore,
     prepareTimelineMapTimeOperation,
 } from '#/modules/Transport/useCases';
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerContract';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { type Clip, type Track } from '../../../models/Track';
+import { setEnvelope } from '../../../stores/gainEnvelopeStore';
 import { trackStore } from '../../../stores/trackStore';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
+import {
+    prepareTimeOperationStateRestore,
+    timeOperationRestorePlan,
+} from '../../../useCases/timeOperations/prepareTimeOperationStateRestore';
+import { reverseRestorePlan } from '../../../useCases/timeOperations/reverseRestorePlan';
 import { setTimeOperationDependencies } from '../../../useCases/timeOperations/timeOperationDependencies';
+import { isDeleteTimeSessionEntry } from '../validateClipEditSessionEntries';
 
 beforeEach(() => {
     fillActionDispatchRegisteredPorts();
@@ -122,6 +129,46 @@ function arrangeAlternatives(): void {
     flushAutomergeStorageWrites();
 }
 
+function arrangeIdenticalAudioAlternatives(includeInactive: boolean): void {
+    const clip = (id: string) =>
+        ClipDummy.create({
+            id,
+            trackId: 'track-1',
+            name: 'Same Audio Clip',
+            type: 'audio',
+            startBeat: 5,
+            endBeat: 16,
+            audioBufferId: 'buffer-1',
+        });
+    trackStore.set({
+        tracks: [
+            TrackDummy.create({
+                id: 'track-1',
+                name: 'Alternatives Track',
+                kind: 'audio',
+                activeAlternativeId: 'alt-active',
+                clips: [clip('clip-active')],
+                alternatives: [
+                    { id: 'alt-active', name: 'Active', clips: [] },
+                    {
+                        id: 'alt-inactive',
+                        name: 'Inactive',
+                        clips: includeInactive ? [clip('clip-inactive')] : [],
+                    },
+                ],
+            }),
+        ],
+        selectedTrackId: 'track-1',
+        ghostClips: [],
+    });
+    setEnvelope('clip-active', {
+        clipId: 'clip-active',
+        enabled: true,
+        points: [{ id: 'env-point', beatOffset: 1, gainDb: -6 }],
+    });
+    flushAutomergeStorageWrites();
+}
+
 function requireTrack(): Track {
     const track = trackStore.value?.tracks[0];
     if (!track) {
@@ -153,6 +200,12 @@ function shapes(clips: readonly Clip[]) {
 function laneBeats(): number[] {
     return (automationStore.value?.lanes ?? []).flatMap((lane) => lane.points.map((point) => point.beat));
 }
+
+const lockedAlternativeTimeActions: readonly { name: string; action: AppAction }[] = [
+    { name: 'Delete Time', action: { type: 'deleteTime', payload: { startBeat: 4, endBeat: 8 } } },
+    { name: 'Insert Time', action: { type: 'insertTime', payload: { atBeat: 4, durationBeats: 2 } } },
+    { name: 'Duplicate Time Range', action: { type: 'duplicateTimeRange', payload: { startBeat: 4, endBeat: 8 } } },
+];
 
 async function expectUndoRedoRoundTrip(
     action: AppAction,
@@ -284,48 +337,83 @@ describe('global time edits across track alternatives through Command and CRDT',
         );
     });
 
-    it('refuses a locked clip in an inactive alternative on lone dispatch and batch without moving anything', async () => {
-        trackStore.set({
-            tracks: [
-                TrackDummy.create({
-                    id: 'track-1',
-                    name: 'Alternatives Track',
-                    kind: 'midi',
-                    activeAlternativeId: 'alt-active',
-                    clips: [midiClip('active-movable', 'Active Movable', 8, 12)],
-                    alternatives: [
-                        { id: 'alt-active', name: 'Active', clips: [] },
-                        {
-                            id: 'alt-inactive',
-                            name: 'Inactive',
-                            clips: [midiClip('inactive-locked', 'Alternative Locked Clip', 8, 12, { locked: true })],
-                        },
-                    ],
-                }),
-            ],
-            selectedTrackId: 'track-1',
-            ghostClips: [],
-        });
-        flushAutomergeStorageWrites();
-        const action: AppAction = { type: 'deleteTime', payload: { startBeat: 4, endBeat: 8 } };
-        const before = structuredClone(trackStore.value);
-        const historyBefore = undoHistoryStore.value?.past.length ?? 0;
-        const refusal =
-            'Clip "Alternative Locked Clip" on track "Alternatives Track" is locked and this edit would move it';
+    it.each(lockedAlternativeTimeActions)(
+        'refuses a locked clip in an inactive alternative for $name on lone dispatch and batch without moving anything',
+        async ({ action }) => {
+            trackStore.set({
+                tracks: [
+                    TrackDummy.create({
+                        id: 'track-1',
+                        name: 'Alternatives Track',
+                        kind: 'midi',
+                        activeAlternativeId: 'alt-active',
+                        clips: [midiClip('active-movable', 'Active Movable', 8, 12)],
+                        alternatives: [
+                            { id: 'alt-active', name: 'Active', clips: [] },
+                            {
+                                id: 'alt-inactive',
+                                name: 'Inactive',
+                                clips: [
+                                    midiClip('inactive-locked', 'Alternative Locked Clip', 8, 12, { locked: true }),
+                                ],
+                            },
+                        ],
+                    }),
+                ],
+                selectedTrackId: 'track-1',
+                ghostClips: [],
+            });
+            flushAutomergeStorageWrites();
+            const before = structuredClone(trackStore.value);
+            const historyBefore = undoHistoryStore.value?.past.length ?? 0;
+            const refusal =
+                'Clip "Alternative Locked Clip" on track "Alternatives Track" is locked and this edit would move it';
 
-        await expect(executeAppAction(action, { source: 'prompt' })).rejects.toMatchObject({
-            name: 'AppActionConflictError',
-            reason: expect.stringContaining(refusal),
-        });
-        expect(structuredClone(trackStore.value)).toEqual(before);
-        expect(undoHistoryStore.value?.past.length ?? 0).toBe(historyBefore);
+            await expect(executeAppAction(action, { source: 'prompt' })).rejects.toMatchObject({
+                name: 'AppActionConflictError',
+                reason: expect.stringContaining(refusal),
+            });
+            expect(structuredClone(trackStore.value)).toEqual(before);
+            expect(undoHistoryStore.value?.past.length ?? 0).toBe(historyBefore);
 
-        const batchResult = await executeAppActionBatch([action], { source: 'prompt' });
-        expect(batchResult).toMatchObject({
-            status: 'conflicted',
-            reason: expect.stringContaining(refusal),
-        });
-        expect(structuredClone(trackStore.value)).toEqual(before);
-        expect(undoHistoryStore.value?.past.length ?? 0).toBe(historyBefore);
+            const batchResult = await executeAppActionBatch([action], { source: 'prompt' });
+            expect(batchResult).toMatchObject({
+                status: 'conflicted',
+                reason: expect.stringContaining(refusal),
+            });
+            expect(structuredClone(trackStore.value)).toEqual(before);
+            expect(undoHistoryStore.value?.past.length ?? 0).toBe(historyBefore);
+        }
+    );
+
+    it.each([
+        { name: 'a single active clip', includeInactive: false },
+        { name: 'an identical inactive-alternative twin', includeInactive: true },
+    ])('keeps the delete time session plan valid with $name', async ({ includeInactive }) => {
+        arrangeIdenticalAudioAlternatives(includeInactive);
+        await executeAppAction({ type: 'deleteTime', payload: { startBeat: 4, endBeat: 8 } });
+        const entry = undoHistoryStore.value?.past[0] as HandlerSessionActionEntry | undefined;
+        if (!entry) {
+            throw new Error('Expected the delete time session entry');
+        }
+        if (
+            entry.inverseAction?.type !== 'restoreTimeOperationState' ||
+            entry.redoAction?.type !== 'restoreTimeOperationState'
+        ) {
+            throw new Error('Expected restore-time-operation actions');
+        }
+        const inversePlan = entry.inverseAction.payload.plan;
+        const redoPlan = entry.redoAction.payload.plan;
+
+        expect(isDeleteTimeSessionEntry(entry)).toBe(true);
+        expect(timeOperationRestorePlan.isValid(inversePlan, { startBeat: 4, endBeat: 8 })).toBe(true);
+        expect(timeOperationRestorePlan.isValid(redoPlan, { startBeat: 4, endBeat: 8 })).toBe(true);
+        expect(timeOperationRestorePlan.isValid(reverseRestorePlan(inversePlan), { startBeat: 4, endBeat: 8 })).toBe(
+            true
+        );
+        const undoPreparation = prepareTimeOperationStateRestore(inversePlan);
+        expect(undoPreparation.status).toBe('ready');
+        expect(undoPreparation.apply()).toBe(true);
+        expect(prepareTimeOperationStateRestore(redoPlan).status).toBe('ready');
     });
 });

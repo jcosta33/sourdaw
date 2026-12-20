@@ -2,7 +2,7 @@ import { batchStoreUpdates } from '#/infra/store/createStore';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { hasExactAudioSourceFields } from '#/utils/hasExactAudioSourceFields';
 
-import { type Clip } from '../../models/Track';
+import { type Clip, type Track } from '../../models/Track';
 import { getHeldClips } from '../../models/TrackAlternativeClips';
 import { getTrackState, type TrackState } from '../../repositories/track/getTrackState';
 import { setTrackState } from '../../repositories/track/setTrackState';
@@ -293,6 +293,23 @@ function rightSurvivorMatches(candidate: Clip, original: Clip, expected: Clip): 
     return timeOperationStateCodec.valuesEqual(ownerFacets(candidate), ownerFacets(expectedOwner));
 }
 
+function collectDeletedSatelliteNextClips(track: Track, nextTrack: Track): ReadonlyMap<string, readonly Clip[]> {
+    const nextClipsByClipId = new Map<string, readonly Clip[]>();
+    for (const clip of track.clips) {
+        nextClipsByClipId.set(clip.id, nextTrack.clips);
+    }
+    for (const alternative of track.alternatives) {
+        if (alternative.id === track.activeAlternativeId) {
+            continue;
+        }
+        const nextClips = nextTrack.alternatives.find((candidate) => candidate.id === alternative.id)?.clips ?? [];
+        for (const clip of alternative.clips) {
+            nextClipsByClipId.set(clip.id, nextClips);
+        }
+    }
+    return nextClipsByClipId;
+}
+
 function deletedSatelliteOwners(
     before: TrackState,
     after: TrackState,
@@ -313,6 +330,7 @@ function deletedSatelliteOwners(
         if (!nextTrack) {
             continue;
         }
+        const nextClipsByClipId = collectDeletedSatelliteNextClips(track, nextTrack);
         for (const clip of getHeldClips(track)) {
             if (afterIds.has(clip.id) || clip.startBeat < range.startBeat || clip.startBeat >= range.endBeat) {
                 continue;
@@ -326,7 +344,7 @@ function deletedSatelliteOwners(
             }
             // Only the exact right survivor produced by Delete Time owns the
             // source's satellites. A changed local id alone is no authority.
-            const survivors = getHeldClips(nextTrack).filter(
+            const survivors = (nextClipsByClipId.get(clip.id) ?? []).filter(
                 (candidate) =>
                     !beforeIds.has(candidate.id) &&
                     afterIdCounts.get(candidate.id) === 1 &&

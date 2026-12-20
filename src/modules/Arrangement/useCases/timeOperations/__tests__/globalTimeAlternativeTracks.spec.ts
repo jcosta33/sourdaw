@@ -184,6 +184,35 @@ describe('global time edits across track alternatives', () => {
         expect(mocks.setTrackState).not.toHaveBeenCalled();
     });
 
+    it('rejects duplicate held clip ids between the active row and an inactive alternative', () => {
+        const track = alternativeTrack({
+            activeClips: [midiClip('shared-clip', 4, 6)],
+            inactiveClips: [midiClip('shared-clip', 4, 6)],
+        });
+        setTrack(track);
+        registerDependencies();
+
+        const result = executeGlobalTimeOperation({
+            operation: { type: 'insert', atBeat: 4, durationBeats: 2 },
+        });
+
+        expect(result.status).toBe('rejected');
+        expect(mocks.setTrackState).not.toHaveBeenCalled();
+    });
+
+    it('rejects a track whose active alternative id names no alternative', () => {
+        const track = alternativeTrack({ activeClips: [], inactiveClips: [] });
+        setTrack({ ...track, activeAlternativeId: 'missing-alternative' });
+        registerDependencies();
+
+        const result = executeGlobalTimeOperation({
+            operation: { type: 'insert', atBeat: 4, durationBeats: 2 },
+        });
+
+        expect(result.status).toBe('rejected');
+        expect(mocks.setTrackState).not.toHaveBeenCalled();
+    });
+
     it('deletes the same geometry from the inactive alternative and reserves its identities', () => {
         const stale = midiClip('active-stale', 0, 3);
         const active = [
