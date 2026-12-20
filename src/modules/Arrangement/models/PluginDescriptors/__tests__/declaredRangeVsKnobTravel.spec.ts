@@ -2635,6 +2635,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
                 'crossoverSlope',
                 'distortionMode',
                 'filterMode',
+                'globalRouting',
                 'lfo1Shape',
                 'lfo2Shape',
                 'macro1',

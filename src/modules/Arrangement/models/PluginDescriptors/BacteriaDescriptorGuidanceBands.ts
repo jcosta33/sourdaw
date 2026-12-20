@@ -88,7 +88,9 @@ export const BACTERIA_BANDS_PARAMETER_GUIDANCE: Readonly<Record<string, DevicePa
         'Chooses Serial, Parallel or Mid/Side routing for the active bands.',
         0,
         1,
-        ['Positions 0, 1 and 2 select Serial, Parallel and Mid/Side respectively.'],
+        [
+            'Positions 0, 1 and 2 select Serial, Parallel and Mid/Side respectively; bandCount sets how many bands the routing uses.',
+        ],
         ['Changing routing can change the processing latency; timed automation is unavailable.'],
         noExternalModulation
     ),
