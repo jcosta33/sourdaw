@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { nativeSampleBankKey } from '#/app/nativeSampleBanks';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
+import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import {
@@ -165,6 +168,7 @@ describe('LevainPanel edits reach the live engine', () => {
     }
 
     beforeEach(async () => {
+        configureAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), nativeSampleBankKey });
         fillCommandRegisteredPorts();
         fillCrdtDocumentRegisteredPorts();
         configureAutomergeStoragePort(null);
@@ -213,6 +217,7 @@ describe('LevainPanel edits reach the live engine', () => {
     });
 
     afterEach(() => {
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         clearHandlerRegistry();
         clearUndoHistory();
         removeCrdtDoc('root');
