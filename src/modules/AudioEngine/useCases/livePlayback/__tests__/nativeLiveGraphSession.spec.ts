@@ -3855,17 +3855,11 @@ async function setupDenseLoopScenario(
             loopRegion: { ...oldLoop, endSeconds: (8 * 60) / 140 },
         };
         let superseded = false;
+        let freshnessThrows = 0;
         let rootCurrent = true;
         const priorSource = nativeLiveGraphSession.clipProgrammeSource;
         let locate: ReturnType<typeof repositionNativeLiveGraphSession> | undefined;
         mocks.applyPreparedLoop.mockImplementationOnce(async () => {
-            const edited = promoted.map((track, index) =>
-                index === 0 ? { ...track, name: 'Renamed during dispatch', gain: 0.75 } : track
-            );
-            trackStore.set({ tracks: [...edited, empty, master], selectedTrackId: null, ghostClips: [] });
-            if (followup === 'unknown') {
-                throw new Error('prepared IPC response lost');
-            }
             if (followup === 'freshness-throw') {
                 superseded = true;
                 return {
@@ -3873,6 +3867,13 @@ async function setupDenseLoopScenario(
                     graph: { acceptance: 'rejected', application: 'not-applied', reason: 'refused' },
                     maps: null,
                 };
+            }
+            const edited = promoted.map((track, index) =>
+                index === 0 ? { ...track, name: 'Renamed during dispatch', gain: 0.75 } : track
+            );
+            trackStore.set({ tracks: [...edited, empty, master], selectedTrackId: null, ghostClips: [] });
+            if (followup === 'unknown') {
+                throw new Error('prepared IPC response lost');
             }
             if (followup === 'retired-root') {
                 rootCurrent = false;
@@ -3926,6 +3927,7 @@ async function setupDenseLoopScenario(
             transportMaps: next,
             preparedAdmission: () => {
                 if (superseded) {
+                    freshnessThrows++;
                     throw new Error('Transport maps changed during prepared loop admission');
                 }
                 return locate ? 'notApplicable' : 'eligible';
@@ -3934,6 +3936,7 @@ async function setupDenseLoopScenario(
         });
         return {
             result,
+            freshnessThrows,
             priorSource,
             next,
             ordinaryBefore,
@@ -3964,8 +3967,10 @@ async function setupDenseLoopScenario(
 
 describe('updateNativeLiveGraphSessionTransportMaps', () => {
     it('keeps the previous source when freshness throws after a confirmed no-push', async () => {
-        const { result, priorSource, next, ordinaryBefore, cleanup } = await setupDenseLoopScenario('freshness-throw');
+        const { result, freshnessThrows, priorSource, next, ordinaryBefore, cleanup } =
+            await setupDenseLoopScenario('freshness-throw');
         try {
+            expect(freshnessThrows).toBe(1);
             expect(result.outcome).toBe('declined');
             expect(nativeLiveGraphSession.clipProgrammeSource).toBe(priorSource);
             expect(nativeLiveGraphSession.preparedLoopHold).toBe(false);
