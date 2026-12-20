@@ -30,6 +30,9 @@ outcomes and exceptions. See [ADR 0026](.agents/decisions/0026-ownership-by-exce
   contradictory contracts. Check existing ownership first. Keep the assignment focused.
   Within scope, give sizeable fixes their own lanes and batch small unrelated fixes in a hygiene lane.
   For work left behind, file or update an actionable issue with evidence and a next step.
+- Filing an issue is optional for work you can do now: make the change instead. Create an
+  issue only when the work cannot be handled now and needs an owner or next step, or when an
+  epic is explicitly requested. Never file an issue to journal or validate a direct change.
 
 ### Decisions
 
@@ -155,6 +158,10 @@ Keep private scratch work outside checkouts in the [artifact workspace](docs/age
 Use [GitHub issues](.agents/skills/delivery-orchestration/references/lane-publication.md#issue-filing-and-reconciliation)
 for future work. Limit manual corrections to the [allowed operations](.agents/skills/delivery-orchestration/references/trust-boundary.md#identities-and-permissions).
 The tracker is public. Record durable decisions in `.agents/decisions/` and its ledger.
+
+The native issue status is the workflow state: Todo is validated and claimable, In progress is
+claimed, In review is GitHub-advanced, and Backlog is not ready. The `status:*` labels are retired.
+Tracker-facing vocabulary is "epic", not "campaign".
 
 ### Docs
 

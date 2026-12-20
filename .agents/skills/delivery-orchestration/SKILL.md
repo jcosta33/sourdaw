@@ -20,8 +20,8 @@ same route.
 
 Run these commands from the protected primary checkout:
 
-- Lane and tracker writes — `lane:publish`, `lane:sync-parent`, `issue:claim`, `issue:handback`, `issue:reconcile`,
-  `branch:prune`, `pr:supersede`, `pr:retire`.
+- Lane and tracker writes — `lane:publish`, `lane:sync-parent`, `issue:claim`, `issue:release`,
+  `issue:migrate-status`, `issue:handback`, `issue:reconcile`, `branch:prune`, `pr:supersede`, `pr:retire`.
 - Review and delivery — `review:publish`, `review:publish:recover`, `review:repair`,
   `review:confirm`, `review:shadow-status`, `deliver`.
 - Release and ruleset — `release:cut` and `ruleset:harden`, which plans without `--apply`.
@@ -55,7 +55,9 @@ credentials after the check. When the primary check fails, report the blocker.
    `--stack-on <absolute-parent-lane>`. Publish the parent first and verify the combined
    outcome on the final synchronized head before main-only delivery.
    If opening prints a guidance warning, read the instructions at the named lane revision before proceeding.
-3. For an issue-bound lane, run `pnpm issue:claim <issue>` from the primary. Verify the claim
+3. For an issue-bound lane, run `pnpm issue:claim <issue>` from the primary. Only an open issue
+   whose native status is Todo is claimable; a successful claim elects one claim comment and sets
+   the native status to In progress. No status labels or boards are involved. Verify the claim
    succeeds before assigning work. For an issueless change, the lane and early PR establish the
    claim. Follow [tracker requirements](references/lane-publication.md#issue-filing-and-reconciliation) for longer work.
 
