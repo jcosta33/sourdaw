@@ -56,7 +56,28 @@ export function rebasePendingTracks<TState extends { tracks: Track[] }>(
     // legacy-value fill key that absence already reads as. Decode the merged
     // tracks back to the store shape, as `fromCrdt` does for a plain hydrate.
     const rebased = { ...input.hydratedValue, tracks: dependencies.decodeTracks(merged) };
-    // A merge that changed nothing is still this write: prepared-state writers
-    // check their next state by reference after the set.
-    return valuesEqual(rebased, input.pendingValue) ? input.pendingValue : rebased;
+    // The decode writes an optional field as an own `undefined` key where the
+    // write's own state omitted it: both read the same. A merge that changed
+    // nothing is still this write — prepared-state writers check their next
+    // state by reference after the set — so keep the intended state object.
+    if (valuesEqual(withoutUndefinedKeys(rebased), withoutUndefinedKeys(input.pendingValue))) {
+        return input.pendingValue;
+    }
+    return rebased;
+}
+
+function withoutUndefinedKeys(value: unknown): unknown {
+    if (Array.isArray(value)) {
+        return value.map(withoutUndefinedKeys);
+    }
+    if (typeof value === 'object' && value !== null) {
+        const result: Record<string, unknown> = {};
+        for (const [key, entry] of Object.entries(value)) {
+            if (entry !== undefined) {
+                result[key] = withoutUndefinedKeys(entry);
+            }
+        }
+        return result;
+    }
+    return value;
 }
