@@ -81,7 +81,10 @@ function stageRecording(
         const startBeat = provisionalRecordingBeat(track.kind, trackRecordBeat, audioClock);
         const overdubClips = recordingOverdubMidiTargets(track, recordBeat, transportState);
         if (overdubClips.length > 0) {
-            for (const clip of overdubClips) {
+            // Placement may later select any MIDI clip of the track: the
+            // start-beat intersect, a loop rescue, or the nearest clip. Capture
+            // every one so the admission can honour the clip placement picked.
+            for (const clip of track.clips.filter((candidate) => candidate.type === 'midi')) {
                 if (overdubClipIds.has(clip.id)) {
                     continue;
                 }

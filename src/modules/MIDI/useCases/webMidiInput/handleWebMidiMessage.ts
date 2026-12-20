@@ -21,7 +21,9 @@ import { handleWebMidiChannelPressure } from './handleWebMidiChannelPressure';
 import { handleWebMidiNoteOff } from './handleWebMidiNoteOff';
 import { handleWebMidiNoteOn } from './handleWebMidiNoteOn';
 import { handleWebMidiPitchBend } from './handleWebMidiPitchBend';
+import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
 import { recordingMidiAdmissionPort } from './recordingMidiAdmissionPort';
+import { resolveRecordingPlacement } from './resolveRecordingPlacement';
 import { resolveBendRangeSemitones } from './resolveBendRangeSemitones';
 import { resolveInputEventTime, type CapturedInputEventTime } from './resolveInputEventTime';
 
@@ -238,6 +240,13 @@ function handleAdmittedNoteOn(
                 audioTime: timeStamp.audioTime,
                 position: captureCompensatedRecordingPosition(trackId, timeStamp.audioTime),
                 initialExpression: captureRecordingMemberExpression(channel),
+                // The raw admitted beat, as the controller path reads it:
+                // placement latency-compensates internally, so both select
+                // the same clip for the same instant.
+                clipId: resolveRecordingPlacement(midiMessageHandlerDependencies, {
+                    trackId,
+                    admittedBeat: position.beat,
+                })?.clipId,
             });
         }
     }

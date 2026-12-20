@@ -415,9 +415,9 @@ export async function stopRecording(
             landing: 'overdub-pass',
         });
     }
-    // A Pause flipped isRecording before Stop, so its falling edge already landed. An
-    // overdub-only stop has no recording clip commit to keep in order, so settle its
-    // pass here; a later falling edge finds the buffer gone.
+    // An overdub-only stop has no recording clip commit to keep in order, so settle
+    // its pass here. A later recording falling edge (clearRecordingStatus, after
+    // this finalizer) finds the buffer gone.
     if (liveOverdubTargets.length > 0 && (transportStore.value?.isRecording !== true || clipIds.length === 0)) {
         void endRecordedControllerTake();
     }

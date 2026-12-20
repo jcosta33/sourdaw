@@ -20,6 +20,11 @@ export function admitRecordingMidiNoteOn(input: {
     audioTime: number;
     position: EventPosition;
     initialExpression?: RecordingMidiAdmission['initialExpression'];
+    /**
+     * Clip `resolveRecordingPlacement` picks for the raw admitted beat; an
+     * overdub accepts only its own captured target.
+     */
+    clipId?: string;
 }): RecordingMidiAdmission | null {
     if (!recordingCommitGroups.reconcileAdmission(undefined, input.trackId)) {
         return null;
@@ -51,10 +56,7 @@ export function admitRecordingMidiNoteOn(input: {
             const live = track.clips.find((candidate) => candidate.id === target.clipId && candidate.type === 'midi');
             return live ? [live] : [];
         });
-        clip =
-            liveTargets.find(
-                (candidate) => input.position.beat >= candidate.startBeat && input.position.beat < candidate.endBeat
-            ) ?? liveTargets[0];
+        clip = liveTargets.find((candidate) => candidate.id === input.clipId);
         overdubAdmission = clip !== undefined;
     }
     if (
