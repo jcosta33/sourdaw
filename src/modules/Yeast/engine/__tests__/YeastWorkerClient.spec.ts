@@ -1662,6 +1662,44 @@ describe('createYeastWorker — ready and terminal lifecycle', () => {
         expect(lastWorker().terminate).toHaveBeenCalledTimes(1);
     });
 
+    it('uses the default 90 ms cold startup deadline', async () => {
+        acknowledgeReady = false;
+        const creation = createYeastWorkerClient(makeContext());
+        const rejection = creation.catch((error: unknown) => error);
+        await vi.advanceTimersByTimeAsync(89);
+        expect(lastWorker().terminate).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(await rejection).toEqual(
+            expect.objectContaining({ message: 'YeastWorker startup timed out after 90ms' })
+        );
+        expect(lastWorker().terminate).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['process', 'projection'] as const)(
+        'keeps the %s deadline at 90 ms after extended startup',
+        async (kind) => {
+            acknowledgeReady = false;
+            const creation = createYeastWorkerClient(makeContext(), { timeoutMs: 250 });
+            await vi.advanceTimersByTimeAsync(120);
+            replyReady(lastWorker());
+            const node = await creation;
+            const pending =
+                kind === 'process' ? node.processBlock([], 0, 128, transport, 'track-a') : node.setProjection([]);
+            let failure: unknown;
+            void pending.catch((error: unknown) => {
+                failure = error;
+            });
+            await vi.advanceTimersByTimeAsync(89);
+            expect(failure).toBeUndefined();
+            await vi.advanceTimersByTimeAsync(1);
+            expect(failure).toEqual(expect.any(Error));
+            expect(String(failure)).toMatch(
+                kind === 'process' ? /processBlock timed out/ : /projection acknowledgement timed out/
+            );
+            node.destroy();
+        }
+    );
+
     it('terminates a pending startup synchronously when its owner aborts', async () => {
         acknowledgeReady = false;
         const controller = new AbortController();

@@ -262,6 +262,64 @@ describe('yeastRuntime', () => {
         await expect(prepared).resolves.toEqual([]);
     });
 
+    it('spends one enabled cold attempt across racks and split windows, then recovers ordinary output', async () => {
+        const runtime = await loadRuntime();
+        const context = {} as BaseAudioContext;
+        const winner = makeNode(context);
+        const transformed: MidiEvent[] = [
+            {
+                timeSamples: 512,
+                kind: { type: 'noteOn', channel: 2, note: 72, velocity: 99 },
+                noteInstanceId: 'recovered',
+            },
+        ];
+        winner.processBlock.mockResolvedValueOnce(transformed);
+        createNode.mockRejectedValueOnce(new Error('startup timed out')).mockResolvedValueOnce(winner);
+        let spent = false;
+        const ticket = {
+            isCurrent: () => true,
+            claimColdStart: () => {
+                if (spent) {
+                    return false;
+                }
+                spent = true;
+                return true;
+            },
+            allowExtendedStartup: true,
+        };
+        const outcomes: Array<MidiEvent[] | null> = [];
+        for (const [frame, ppqPosition] of [
+            [0, 0],
+            [256, 4],
+        ] as const) {
+            for (const [rackId, trackId] of [
+                ['rack-a', 'track-a'],
+                ['rack-b', 'track-b'],
+            ] as const) {
+                const input = makeRuntimeBlockInput(context);
+                outcomes.push(
+                    await runtime.processYeastRuntimeTransaction({
+                        ...input,
+                        rackId,
+                        routeId: trackId,
+                        trackId,
+                        blockStartSamples: frame,
+                        blockEndSamples: frame + 128,
+                        transport: { ...input.transport, ppqPosition },
+                        browserPlayStartup: ticket,
+                    })
+                );
+            }
+        }
+        expect(outcomes).toEqual([null, null, null, null]);
+        expect(createNode).toHaveBeenCalledTimes(1);
+        expect(createNode.mock.calls[0]![1]).toEqual(expect.objectContaining({ timeoutMs: 250 }));
+        const recovery = { ...makeRuntimeBlockInput(context), blockStartSamples: 512, blockEndSamples: 640 };
+        await expect(runtime.processYeastRuntimeTransaction(recovery)).resolves.toEqual(transformed);
+        expect(createNode).toHaveBeenCalledTimes(2);
+        expect(createNode.mock.calls[1]![1]).not.toHaveProperty('timeoutMs');
+    });
+
     it('does not let a stale prepared Worker replace its successor', async () => {
         const runtime = await loadRuntime();
         const context = {} as BaseAudioContext;
@@ -270,14 +328,27 @@ describe('yeastRuntime', () => {
         const winner = makeNode(context);
         let current = true;
         const ticket = { isCurrent: () => current, claimColdStart: () => true, allowExtendedStartup: true };
-        createNode.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(winner);
+        const transformed: MidiEvent[] = [
+            { timeSamples: 11, kind: { type: 'noteOn', channel: 2, note: 72, velocity: 99 }, noteInstanceId: 'winner' },
+        ];
+        winner.processBlock.mockResolvedValueOnce(transformed);
+        let signal: AbortSignal | undefined;
+        createNode
+            .mockImplementationOnce((_context: BaseAudioContext, options: { signal: AbortSignal }) => {
+                signal = options.signal;
+                return pending.promise;
+            })
+            .mockImplementationOnce(() => {
+                expect(signal?.aborted).toBe(true);
+                return Promise.resolve(winner);
+            });
         const input = makeRuntimeBlockInput(context);
         const stale = runtime.processYeastRuntimeTransaction({ ...input, browserPlayStartup: ticket });
         current = false;
         const replacement = runtime.processYeastRuntimeTransaction(input);
         pending.resolve(staleNode);
         await expect(stale).resolves.toBeNull();
-        await expect(replacement).resolves.toEqual([]);
+        await expect(replacement).resolves.toEqual(transformed);
         expect(staleNode.destroy).toHaveBeenCalledTimes(1);
         expect(winner.processBlock).toHaveBeenCalledTimes(1);
         expect(runtime.getYeastRuntimeStatus()).toBe('ready');

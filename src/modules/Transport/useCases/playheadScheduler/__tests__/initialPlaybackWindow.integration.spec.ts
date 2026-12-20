@@ -14,6 +14,7 @@ import { playheadClockRef } from '../../../stores/playheadClockRef';
 import { kitSwing } from '../../scheduling/kitSwing';
 import { liveMidiProcessor } from '../../scheduling/liveMidiProcessor';
 import { metronomeSchedulingState } from '../../scheduling/metronomeSchedulingState';
+import { prepareInitialMidiWindow } from '../../scheduling/prepareInitialMidiWindow';
 import { notePanicParticipants } from '../../transportControls/notePanicParticipants';
 import { startPlayback } from '../../transportControls/startPlayback';
 import { stopPlayback } from '../../transportControls/stopPlayback';
@@ -333,6 +334,10 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
         setPluginParameter: actual.setPluginParameter,
         isFaustInstrumentModule: () => false,
     };
+});
+vi.mock('../../scheduling/prepareInitialMidiWindow', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../scheduling/prepareInitialMidiWindow')>();
+    return { prepareInitialMidiWindow: vi.fn(actual.prepareInitialMidiWindow) };
 });
 vi.mock('#/modules/Yeast/useCases', () => ({
     processYeastMidi: vi.fn(),
@@ -780,6 +785,76 @@ describe('initial browser playback window', () => {
         }
     });
 
+    it('shares the cold attempt across two Yeast racks on both sides of a loop seam', async () => {
+        seedSeam();
+        const first = midiTrack('yeast-track', 'yeast-midi', true);
+        first.clips.push(midiClip('yeast-incoming', 0));
+        const second = midiTrack('yeast-second', 'yeast-second-out', true);
+        second.devices = [{ id: 'yeast-rack-second', type: 'yeast' }];
+        second.clips.push(midiClip('yeast-second-in', 0));
+        trackStoreState.value = {
+            tracks: [
+                ...(trackStoreState.value?.tracks ?? []).filter(
+                    (track) =>
+                        typeof track !== 'object' || track === null || !('id' in track) || track.id !== 'yeast-track'
+                ),
+                first,
+                second,
+            ],
+        };
+        midiStoreState.value = {
+            ...midiStoreState.value,
+            notesByClipId: {
+                ...midiStoreState.value?.notesByClipId,
+                'yeast-incoming': [{ id: 'first-in', pitch: 71, startBeat: 0, duration: 0.05, velocity: 100 }],
+                'yeast-second-out': [{ id: 'second-out', pitch: 69, startBeat: 0, duration: 0.05, velocity: 100 }],
+                'yeast-second-in': [{ id: 'second-in', pitch: 73, startBeat: 0, duration: 0.05, velocity: 100 }],
+            },
+            probabilitySeed: 1,
+        };
+        const claims: Array<{ rackId: string | undefined; ppq: number; claimed: boolean; allowed: boolean }> = [];
+        vi.mocked(processYeastMidi).mockImplementation(async (input) => {
+            if (input.browserPlayStartup) {
+                claims.push({
+                    rackId: input.rackId,
+                    ppq: input.transport.ppqPosition,
+                    claimed: input.browserPlayStartup.claimColdStart(),
+                    allowed: input.browserPlayStartup.allowExtendedStartup,
+                });
+            }
+            return [...input.events];
+        });
+        let claimsAtRoll: typeof claims = [];
+        const onRoll = vi.fn<(contextSeconds: number, beat: number) => void>(() => {
+            claimsAtRoll = [...claims];
+        });
+        await startPlayback(onRoll);
+        expect(claimsAtRoll[0]).toEqual(expect.objectContaining({ rackId: 'yeast-rack', claimed: true }));
+        expect(claimsAtRoll.slice(1).every((claim) => !claim.claimed)).toBe(true);
+        expect(claimsAtRoll.every((claim) => claim.allowed)).toBe(true);
+        expect(claimsAtRoll).toEqual(claims);
+        expect(claimsAtRoll.map((claim) => `${claim.rackId}:${claim.ppq < 1 ? 'incoming' : 'outgoing'}`)).toEqual(
+            expect.arrayContaining([
+                'yeast-rack:outgoing',
+                'yeast-rack:incoming',
+                'yeast-rack-second:outgoing',
+                'yeast-rack-second:incoming',
+            ])
+        );
+        expect(notes.map(({ pitch, time }) => ({ pitch, frame: Math.round(time * 48_000) }))).toEqual(
+            expect.arrayContaining([
+                { pitch: 60, frame: 388800 },
+                { pitch: 67, frame: 388800 },
+                { pitch: 69, frame: 388800 },
+                { pitch: 71, frame: 392400 },
+                { pitch: 72, frame: 392400 },
+                { pitch: 73, frame: 392400 },
+            ])
+        );
+        expect(notes).toHaveLength(6);
+        expect(onRoll).toHaveBeenCalledExactlyOnceWith(8.1, 1.5);
+    });
+
     it('waits for the real seam panic before choosing one future anchor for both passes', async () => {
         seedSeam();
         const ready = Promise.withResolvers<void>();
@@ -1054,6 +1129,77 @@ describe('initial browser playback window', () => {
             }
         }
     );
+
+    it('waits for both initial punch admission and Yeast preparation before rolling', async () => {
+        trackStoreState.value = {
+            tracks: programmeTracks().map((track) => ({ ...track, armed: track.id === 'audio-track' })),
+        };
+        transportStoreState.value = {
+            ...defaultTransportState,
+            tempo: 120,
+            playheadPosition: 1.5,
+            preRollEnabled: false,
+            punchInEnabled: true,
+            punchInBeat: 1,
+            punchOutBeat: 2,
+        };
+        const clip: ReturnType<typeof startRecording>[number] = {
+            id: 'recording-clip',
+            trackId: 'audio-track',
+            name: 'Recording',
+            type: 'audio',
+            startBeat: 1.5,
+            endBeat: 1.5,
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            gain: 1,
+            color: '',
+            locked: false,
+            muted: false,
+        };
+        vi.mocked(startRecording).mockImplementation(() => {
+            trackStoreState.value = { tracks: programmeTracks(clip) };
+            return [clip];
+        });
+        const recorder = Promise.withResolvers<boolean>();
+        const worker = Promise.withResolvers<void>();
+        vi.mocked(startAudioRecording).mockReturnValueOnce(recorder.promise);
+        vi.mocked(processYeastMidi).mockImplementation(async (input) => {
+            await worker.promise;
+            return [...input.events];
+        });
+        const onRoll = vi.fn<(contextSeconds: number, beat: number) => void>();
+        const playback = startPlayback(onRoll);
+        try {
+            await vi.waitFor(() => {
+                expect(startAudioRecording).toHaveBeenCalled();
+                expect(processYeastMidi).toHaveBeenCalled();
+            });
+            await vi.waitFor(() => expect(prepareInitialMidiWindow).toHaveBeenCalled());
+            const preparedWindow = vi.mocked(prepareInitialMidiWindow).mock.results.at(-1)?.value;
+            if (!preparedWindow) {
+                throw new Error('Initial MIDI preparation was not started');
+            }
+            worker.resolve();
+            expect(await preparedWindow).not.toBeNull();
+            await new Promise<void>((resolve) => setImmediate(resolve));
+            expect(onRoll).not.toHaveBeenCalled();
+            expect(playheadClockRef.audioTimeSeconds).toBe(0);
+            expect(notes).toEqual([]);
+            expect(sources).toHaveLength(0);
+            ctxTime.now = 10;
+            recorder.resolve(true);
+            await playback;
+            expect(onRoll).toHaveBeenCalledExactlyOnceWith(10.1, 1.5);
+            expect(transportStoreState.value?.isRecording).toBe(true);
+            expect(notes.map(({ pitch }) => pitch)).toEqual([60, 62, 67]);
+            expect(sources).toHaveLength(1);
+        } finally {
+            recorder.resolve(true);
+            worker.resolve();
+            await playback;
+        }
+    });
 
     it('holds registered gesture capture at the requested beat across a tempo switch while Yeast waits', async () => {
         tempoMapStoreState.value = {
