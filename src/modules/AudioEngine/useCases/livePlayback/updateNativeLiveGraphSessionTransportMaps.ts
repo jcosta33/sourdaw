@@ -223,7 +223,7 @@ function canHoldLoopWriters(tracks: readonly Track[]): boolean {
         session.startsPending === 0 &&
         transportStore.value?.isPlaying === true &&
         session.audibleCarrier &&
-        [...stripIdsHoldingLiveClips(tracks)].every((id) => session.carriedStripIds.has(id)) &&
+        stripIdsHoldingLiveClips(tracks.filter((track) => !session.carriedStripIds.has(track.id))).size === 0 &&
         session.inputMonitorTrackIds.length === 0 &&
         !audibleInput &&
         !noteSource &&
@@ -247,6 +247,21 @@ function canPrepareTempoLoop(tracks: readonly Track[]): boolean {
         nativeLiveGraphSession.loopProjection === 'exact' &&
         canHoldLoopWriters(tracks)
     );
+}
+
+function disarmEmptyRearms(automationEpoch: number, midiEpoch: number): void {
+    if (
+        nativeLiveAutomationWriter.epoch === automationEpoch &&
+        (nativeLiveAutomationWriter.pass?.targets.length ?? 0) === 0 &&
+        (nativeLiveAutomationWriter.pass?.loopTargets?.length ?? 0) === 0
+    )
+        disarmNativeLiveAutomationWriter();
+    if (
+        nativeLiveMidiWriter.epoch === midiEpoch &&
+        (nativeLiveMidiWriter.pass?.targets.length ?? 0) === 0 &&
+        nativeLiveMidiWriter.owedClears.size === 0
+    )
+        disarmNativeLiveMidiWriter();
 }
 
 type PreparedAttempt = 'notApplicable' | UpdateNativeLiveGraphSessionTransportMapsResult;
@@ -441,6 +456,12 @@ async function tryPreparedTempoLoop(input: UpdateNativeLiveGraphSessionTransport
         notifyUser('Stop and play again to refresh native playback for this tempo edit.', 'warning');
         return { outcome: 'updated', admittedBatch: result.maps.admittedBatch };
     }
+    if (!projectOwner.isCurrent()) {
+        session.loopProjection = 'acceptedPending';
+        disarmOwnedEmptyWriters();
+        notifyUser('Stop and play again to refresh native playback for this tempo edit.', 'warning');
+        return { outcome: 'updated', admittedBatch: result.maps.admittedBatch };
+    }
     try {
         admission?.();
     } catch {
@@ -459,9 +480,16 @@ async function tryPreparedTempoLoop(input: UpdateNativeLiveGraphSessionTransport
             provenAfterBatch: result.maps.admittedBatch,
             positionSeconds: observed.positionSeconds,
         });
-        await rearmNativeLiveMidiWriterInPlace({ positionSeconds: observed.positionSeconds });
-        if (sameSession()) {
+        const midiRearm = rearmNativeLiveMidiWriterInPlace({ positionSeconds: observed.positionSeconds });
+        const rearmedAutomation = nativeLiveAutomationWriter.epoch;
+        const rearmedMidi = nativeLiveMidiWriter.epoch;
+        await midiRearm;
+        if (sameSession() && projectOwner.isCurrent()) {
             session.preparedLoopHold = false;
+        } else if (sameSession()) {
+            disarmEmptyRearms(rearmedAutomation, rearmedMidi);
+            session.loopProjection = 'acceptedPending';
+            notifyUser('Stop and play again to refresh native playback for this tempo edit.', 'warning');
         }
     } catch (error) {
         if (sameSession()) {
@@ -481,6 +509,9 @@ export function updateNativeLiveGraphSessionTransportMaps(
             return { outcome: 'declined', reason: 'no live native graph session' };
         }
         const owner = nativeLiveGraphSession.backend;
+        if (input.recordingOwner && !input.recordingOwner.isCurrent()) {
+            return { outcome: 'declined', reason: 'the native project owner was replaced' };
+        }
         if (nativeLiveGraphSession.loopProjection === 'unknown') {
             return { outcome: 'declined', reason: 'native loop admission is unknown; stop and play again' };
         }
@@ -556,7 +587,13 @@ export function updateNativeLiveGraphSessionTransportMaps(
 
         if (held) {
             const current = () => {
-                if (!ownsHeldProject()) return false;
+                if (!ownsHeldProject()) {
+                    if (ownsHeldSession()) {
+                        nativeLiveGraphSession.loopProjection = 'acceptedPending';
+                        notifyUser('Stop and play again to refresh native playback for this tempo edit.', 'warning');
+                    }
+                    return false;
+                }
                 try {
                     input.preparedAdmission?.();
                     return true;
@@ -583,7 +620,7 @@ export function updateNativeLiveGraphSessionTransportMaps(
                     ? await waitForNativeFence({ fence, incarnation, ownsInput: owns, isReady: () => true })
                     : null;
             if (!position || fence === null || !owns()) {
-                if (owns()) {
+                if (ownsHeldSession()) {
                     nativeLiveGraphSession.loopProjection = 'acceptedPending';
                     notifyUser('Stop and play again to refresh native playback for this tempo edit.', 'warning');
                 }
@@ -600,7 +637,15 @@ export function updateNativeLiveGraphSessionTransportMaps(
                     provenAfterBatch: fence,
                     positionSeconds: position.positionSeconds,
                 });
-                await rearmNativeLiveMidiWriterInPlace({ positionSeconds: position.positionSeconds });
+                const midiRearm = rearmNativeLiveMidiWriterInPlace({ positionSeconds: position.positionSeconds });
+                const rearmedAutomation = nativeLiveAutomationWriter.epoch;
+                const rearmedMidi = nativeLiveMidiWriter.epoch;
+                await midiRearm;
+                if (ownsHeldSession() && !ownsHeldProject()) {
+                    disarmEmptyRearms(rearmedAutomation, rearmedMidi);
+                    nativeLiveGraphSession.loopProjection = 'acceptedPending';
+                    notifyUser('Stop and play again to refresh native playback for this tempo edit.', 'warning');
+                }
             } catch (error) {
                 if (ownsHeldSession()) {
                     nativeLiveGraphSession.loopProjection = 'acceptedPending';

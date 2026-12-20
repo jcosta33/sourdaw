@@ -3757,7 +3757,7 @@ describe('startNativeLiveGraphSession', () => {
 });
 
 describe('updateNativeLiveGraphSessionTransportMaps', () => {
-    it.each(['shrink', 'undo', 'unknown', 'no-echo'] as const)(
+    it.each(['shrink', 'undo', 'unknown', 'no-echo', 'retired-root', 'locate'] as const)(
         'submits the 48-track 64-clip native programme, then %s',
         async (followup) => {
             const identity = 'dc0f62d1-dc26-4c5c-81db-36130c1466e4:1';
@@ -3856,12 +3856,16 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
                     loopRegion: { ...oldLoop, endSeconds: (8 * 60) / 140 },
                 };
                 let superseded = false;
+                let rootCurrent = true;
+                let locate: ReturnType<typeof repositionNativeLiveGraphSession> | undefined;
                 mocks.applyPreparedLoop.mockImplementationOnce(async () => {
                     const edited = promoted.map((track, index) =>
                         index === 0 ? { ...track, name: 'Renamed during dispatch', gain: 0.75 } : track
                     );
                     trackStore.set({ tracks: [...edited, empty, master], selectedTrackId: null, ghostClips: [] });
                     if (followup === 'unknown') throw new Error('prepared IPC response lost');
+                    if (followup === 'retired-root') rootCurrent = false;
+                    if (followup === 'locate') locate = repositionNativeLiveGraphSession({ positionSeconds: 9 });
                     if (followup === 'shrink' || followup === 'undo') {
                         transportStore.set({ ...transportStore.value!, tempo: followup === 'shrink' ? 160 : 120 });
                         superseded = true;
@@ -3905,11 +3909,11 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
                     transportMaps: next,
                     preparedAdmission: () => {
                         if (superseded) throw new Error('Transport maps changed during prepared loop admission');
-                        return 'eligible';
+                        return locate ? 'notApplicable' : 'eligible';
                     },
-                    recordingOwner: { identity: 'test-root', isCurrent: () => true },
+                    recordingOwner: { identity: 'test-root', isCurrent: () => rootCurrent },
                 });
-                if (followup === 'unknown' || followup === 'no-echo') {
+                if (followup === 'unknown' || followup === 'no-echo' || followup === 'retired-root') {
                     expect(result.outcome).toBe(followup === 'unknown' ? 'declined' : 'updated');
                     expect(nativeLiveGraphSession.loopProjection).toBe(
                         followup === 'unknown' ? 'unknown' : 'acceptedPending'
@@ -3925,6 +3929,15 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
                     });
                     expect(blocked.outcome).toBe('declined');
                     expect(mocks.applyPreparedLoop).toHaveBeenCalledTimes(1);
+                    expect(mocks.setEngineTransportMaps).toHaveBeenCalledTimes(ordinaryBefore);
+                    return;
+                }
+                if (followup === 'locate') {
+                    expect(result).toEqual({ outcome: 'updated', admittedBatch: 3 });
+                    expect(await locate).toEqual({ outcome: 'repositioned' });
+                    expect(appliedBatches().at(-1)?.commands).toEqual([
+                        { kind: 'set-transport', playing: true, positionSeconds: 9 },
+                    ]);
                     expect(mocks.setEngineTransportMaps).toHaveBeenCalledTimes(ordinaryBefore);
                     return;
                 }

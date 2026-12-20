@@ -127,6 +127,53 @@ describe('createNativeLiveGraphBackend', () => {
             outcome: 'failed',
             graph: { admissionUnknown: true },
         });
+        applyPreparedLoop.mockResolvedValueOnce({
+            eligibility: 'eligible',
+            graph: { acceptance: 'rejected', application: 'not-applied', reason: 'refused' },
+            maps: null,
+        });
+        await expect(applyPreparedNativeLoop(backend, input)).resolves.toMatchObject({
+            outcome: 'failed',
+            graph: { acceptance: 'rejected', application: 'not-applied' },
+        });
+        for (const graph of [
+            { acceptance: 'rejected', application: 'applied' },
+            { acceptance: 'rejected', application: 'not-applied', admittedBatch: 8 },
+            { acceptance: 'rejected', application: 'not-applied', engineIncarnation: input.engineIncarnation },
+        ]) {
+            applyPreparedLoop.mockResolvedValueOnce({ eligibility: 'eligible', graph, maps: null });
+            await expect(applyPreparedNativeLoop(backend, input)).resolves.toMatchObject({
+                outcome: 'failed',
+                graph: { admissionUnknown: true },
+            });
+        }
+        applyPreparedLoop.mockResolvedValueOnce({
+            eligibility: 'eligible',
+            graph: {
+                acceptance: 'accepted',
+                application: 'applied',
+                runtimeRevision: 3,
+                admittedBatch: 8,
+                engineIncarnation: input.engineIncarnation,
+                reports: [],
+            },
+            maps: {
+                sampleRate: 48000,
+                tempoSegments: 1,
+                timeSignatureSegments: 1,
+                loopEnabled: true,
+                authoredLoopFramesMatch: true,
+                admittedBatch: 9,
+            },
+        });
+        await expect(applyPreparedNativeLoop(backend, input)).resolves.toMatchObject({
+            outcome: 'failed',
+            graph: { admissionUnknown: true },
+        });
+        const acceptedMismatchLease = applyPreparedLoop.mock.calls.at(-1)?.[0].batch.timelineLease;
+        expect(
+            timelineSampleLifecycle.mock.calls.filter(([request]) => request.action === 'release')
+        ).not.toContainEqual([{ action: 'release', lease: acceptedMismatchLease }]);
         backend.dispose();
     });
 

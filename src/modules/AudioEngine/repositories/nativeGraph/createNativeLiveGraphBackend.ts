@@ -562,6 +562,17 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
                     if (payload.eligibility !== 'eligible') {
                         throw new Error('Native prepared loop returned unknown eligibility');
                     }
+                    if (typeof payload.graph === 'object' && payload.graph !== null) {
+                        const wireGraph = payload.graph as Record<string, unknown>;
+                        if (
+                            wireGraph.acceptance === 'rejected' &&
+                            (wireGraph.application !== 'not-applied' ||
+                                'admittedBatch' in wireGraph ||
+                                'engineIncarnation' in wireGraph)
+                        ) {
+                            throw new Error('Native prepared loop returned contradictory rejection evidence');
+                        }
+                    }
                     const graph = readAppliedResult(payload.graph, input.batch);
                     if (graph.acceptance === 'accepted' && !material.isClosed()) {
                         await material.accept(claim);

@@ -243,6 +243,34 @@ describe('re-placing the clip programme when the loop region moves', () => {
         expect(prepareNativeTempoLoopProgramme(incompleteLoop, LOOP)).toBeNull();
     });
 
+    it('places canonical trimmed and fully anchored loop sources in the prepared programme', () => {
+        installSession(['compensated']);
+        const source = nativeLiveGraphSession.clipProgrammeSource!;
+        const trimmed = { ...audioClip('compensated', 0, 2), audioOffsetSeconds: 0.75, audioOffsetBeats: 1.5 };
+        const looped = {
+            ...audioClip('compensated', 4, 6, 'looped'),
+            loopEnabled: true,
+            loopLengthBeats: 2,
+            audioOffsetSeconds: 0.5,
+            audioLoopStartSeconds: 0.5,
+            audioLoopPassEntrySeconds: 0.5,
+            audioLoopPassOriginBeat: 4,
+        };
+        const track = createTrack('compensated', [trimmed, looped]);
+        const plan = prepareNativeTempoLoopProgramme(
+            { ...source, tempoReprojectionSafe: true, stripTracks: [track] },
+            LOOP
+        );
+        const scheduled = plan?.commands.filter((command) => command.kind === 'schedule-clip');
+        expect(scheduled).toBeDefined();
+        expect(scheduled).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({ playback: expect.objectContaining({ sourceOffsetSeconds: 0.75 }) }),
+                expect.objectContaining({ playback: expect.objectContaining({ sourceOffsetSeconds: 0.5 }) }),
+            ])
+        );
+    });
+
     it('records that an applied frozen programme cannot prove a plain source history', () => {
         const track = createTrack('frozen', [audioClip('frozen', 0, 2)]);
         const programme = readLiveGraphProgramme({
