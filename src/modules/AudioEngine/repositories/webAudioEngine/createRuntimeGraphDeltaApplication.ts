@@ -73,10 +73,20 @@ export function createRuntimeGraphDeltaApplication(
     function initializeRetiredCrumbsFromSnapshot(input: unknown, token: symbol): RetiredCrumbsInitializationResult {
         const compilation = compileRuntimeGraphDelta(input);
         if (compilation.status === 'invalid') {
-            return rejectRuntimeGraphDelta(compilation.reason);
+            return {
+                status: 'discarded',
+                graph: { acceptance: 'rejected', application: 'not-applied', reason: compilation.reason },
+            };
         }
         if (compilation.delta.command !== 'initialize-track-strip') {
-            return rejectRuntimeGraphDelta('Runtime strip initialization requires an initialization snapshot');
+            return {
+                status: 'discarded',
+                graph: {
+                    acceptance: 'rejected',
+                    application: 'not-applied',
+                    reason: 'Runtime strip initialization requires an initialization snapshot',
+                },
+            };
         }
         return stripInitialization.rehydrateRetiredCrumbs(compilation.delta, token);
     }

@@ -261,5 +261,9 @@ function rehydrate(p: Context, token: symbol): string[] {
 
 export function createTrackCrumbsWorkletLifecycle(ports: Ports) {
     const p: Context = { ...ports, retired: new WeakMap() };
-    return { retire: (token: symbol) => retire(p, token), rehydrate: (token: symbol) => rehydrate(p, token) };
+    return {
+        retire: (token: symbol) => retire(p, token),
+        rehydrate: (token: symbol) => rehydrate(p, token),
+        has: (token: symbol) => !p.isDisposed() && p.readDeviceNodes().some((node) => p.retired.get(node) === token),
+    };
 }

@@ -235,45 +235,79 @@ function hydrateUnroutedStrip({
     }
 }
 
-function rehydrateRetiredCrumbs(
+function retiredSourceMatches(
     ports: RuntimeTrackStripInitializationPorts,
     delta: RuntimeGraphTrackStripInitializationDelta,
-    token: symbol
-): RetiredCrumbsInitializationResult {
+    token: symbol,
+    owner: { source: RuntimeGraphDeltaNode; existing: TrackNode }
+): boolean {
+    const { source, existing } = owner;
+    return (
+        ports.isCurrentCrumbsRetirement(token) &&
+        ports.readTrackNode(source.id) === existing &&
+        existing.hasRetiredCrumbsWorklets(token) &&
+        existing.strip.outputId !== undefined &&
+        matchesExistingStrip(existing, source, delta.output, ports.readToasterPadBinding(source.id))
+    );
+}
+
+function retiredTargetMatches(
+    ports: RuntimeTrackStripInitializationPorts,
+    delta: RuntimeGraphTrackStripInitializationDelta
+): boolean {
+    const plan = delta.nodes[1];
+    if (!plan) {
+        return true;
+    }
+    const target = ports.readTrackNode(plan.id);
+    return !target || matchesRuntimeDeviceChainTopology(target.strip, plan);
+}
+
+function discardRetired(reason: string): RetiredCrumbsInitializationResult {
+    return { status: 'discarded', graph: { acceptance: 'rejected', application: 'not-applied', reason } };
+}
+
+function assertRetiredMutationReady(
+    ports: RuntimeTrackStripInitializationPorts,
+    delta: RuntimeGraphTrackStripInitializationDelta,
+    token: symbol,
+    owner: { source: RuntimeGraphDeltaNode; existing: TrackNode }
+): void {
+    if (!retiredSourceMatches(ports, delta, token, owner) || !retiredTargetMatches(ports, delta)) {
+        throw new RuntimeGraphMutationRejected(
+            'Live source strip changed before Crumbs rehydration',
+            new Error('stale strip')
+        );
+    }
     const refusal = admitRuntimeGraphDelta(ports, delta.correlation, delta.nodes, 'initialization');
-    if (refusal) {
-        return refusal;
-    }
-    const source = delta.nodes[0];
-    if (!source) {
-        return rejectRuntimeGraphDelta('Compiled runtime graph initialization has no source strip');
-    }
-    const existing = ports.readTrackNode(source.id);
-    if (
-        !existing ||
-        existing.strip.outputId === undefined ||
-        !matchesExistingStrip(existing, source, delta.output, ports.readToasterPadBinding(source.id))
-    ) {
-        return rejectRuntimeGraphDelta('Live source strip does not match the compiled initialization snapshot');
-    }
     const destination = admitDestinationStrip(ports, delta);
-    if (destination) {
-        return destination;
+    if (refusal?.application === 'applied' || destination?.application === 'applied') {
+        throw new Error('Unexpected applied admission result');
     }
+    if (refusal || destination) {
+        throw new RuntimeGraphMutationRejected(
+            'Live admission changed before Crumbs rehydration',
+            new Error('admission changed')
+        );
+    }
+    if (!retiredSourceMatches(ports, delta, token, owner) || !retiredTargetMatches(ports, delta)) {
+        throw new RuntimeGraphMutationRejected(
+            'Live ownership changed during Crumbs admission',
+            new Error('stale owner')
+        );
+    }
+}
+
+function applyRetiredCrumbs(
+    ports: RuntimeTrackStripInitializationPorts,
+    delta: RuntimeGraphTrackStripInitializationDelta,
+    token: symbol,
+    owner: { source: RuntimeGraphDeltaNode; existing: TrackNode }
+): RetiredCrumbsInitializationResult {
+    const { source, existing } = owner;
     try {
         const result = ports.mutateRuntimeGraph(() => {
-            if (
-                !ports.isCurrentCrumbsRetirement(token) ||
-                ports.readTrackNode(source.id) !== existing ||
-                existing.strip.outputId === undefined ||
-                !matchesExistingStrip(existing, source, delta.output, ports.readToasterPadBinding(source.id)) ||
-                admitDestinationStrip(ports, delta)
-            ) {
-                throw new RuntimeGraphMutationRejected(
-                    'Live source strip changed before Crumbs rehydration',
-                    new Error('stale strip')
-                );
-            }
+            assertRetiredMutationReady(ports, delta, token, { source, existing });
             const deviceIds = existing.rehydrateRetiredCrumbsWorklets(token);
             if (deviceIds.length === 0) {
                 throw new RuntimeGraphMutationRejected(
@@ -283,19 +317,76 @@ function rehydrateRetiredCrumbs(
             }
             return { value: deviceIds, changed: true };
         });
+        if (!ports.isCurrentCrumbsRetirement(token)) {
+            return {
+                status: 'discarded',
+                graph: {
+                    acceptance: 'accepted',
+                    application: 'needs-reconcile',
+                    compensation: 'not-attempted',
+                    correlation: delta.correlation,
+                    runtimeRevision: result.runtimeRevision,
+                    reason: 'Crumbs root changed during rehydration',
+                },
+            };
+        }
         return {
-            acceptance: 'accepted',
-            application: 'applied',
-            correlation: delta.correlation,
-            runtimeRevision: result.runtimeRevision,
+            status: 'rehydrated',
+            graph: {
+                acceptance: 'accepted',
+                application: 'applied',
+                correlation: delta.correlation,
+                runtimeRevision: result.runtimeRevision,
+            },
             deviceIds: result.value,
         };
     } catch (error) {
         if (error instanceof RuntimeGraphMutationFailure) {
             ports.recordRuntimeGraphMutation(error.mutation);
         }
-        return classifyInitializationFailure(delta, error, ports.readRevision());
+        const graph = classifyInitializationFailure(delta, error, ports.readRevision());
+        if (graph.application === 'applied') {
+            return discardRetired('Unexpected applied failure result');
+        }
+        if (
+            error instanceof RuntimeGraphMutationRejected &&
+            retiredSourceMatches(ports, delta, token, { source, existing }) &&
+            retiredTargetMatches(ports, delta)
+        ) {
+            return { status: 'retry', graph };
+        }
+        return { status: 'discarded', graph };
     }
+}
+
+function rehydrateRetiredCrumbs(
+    ports: RuntimeTrackStripInitializationPorts,
+    delta: RuntimeGraphTrackStripInitializationDelta,
+    token: symbol
+): RetiredCrumbsInitializationResult {
+    const source = delta.nodes[0];
+    const existing = source && ports.readTrackNode(source.id);
+    if (!source || !existing || !retiredSourceMatches(ports, delta, token, { source, existing })) {
+        return discardRetired('Retired Crumbs source is no longer current');
+    }
+    if (!retiredTargetMatches(ports, delta)) {
+        return discardRetired('Retired Crumbs destination topology changed');
+    }
+    const refusal = admitRuntimeGraphDelta(ports, delta.correlation, delta.nodes, 'initialization');
+    if (refusal) {
+        if (refusal.application === 'applied') {
+            return discardRetired('Unexpected applied admission result');
+        }
+        return { status: 'retry', graph: refusal };
+    }
+    const destination = admitDestinationStrip(ports, delta);
+    if (destination) {
+        if (destination.application === 'applied') {
+            return discardRetired('Unexpected applied destination result');
+        }
+        return { status: 'retry', graph: destination };
+    }
+    return applyRetiredCrumbs(ports, delta, token, { source, existing });
 }
 
 /**

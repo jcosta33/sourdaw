@@ -55,6 +55,8 @@ describe('initDeviceStateReconciliation', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.project.mockReset();
+        mocks.project.mockReturnValue({ status: 'discarded' });
         mocks.captureRootIdentity.mockReturnValue('root-0');
         stop = initDeviceStateReconciliation();
     });
@@ -165,6 +167,119 @@ describe('initDeviceStateReconciliation', () => {
             trackId: 'new',
             token: newestToken,
         });
+    });
+
+    it('retries only a temporary refusal after a later same-root change', async () => {
+        const listener = mocks.subscribeRoot.mock.calls.at(-1)?.[0];
+        if (!listener) {
+            throw new Error('Expected root listener');
+        }
+        mocks.retireWorklets.mockReturnValueOnce({
+            token: Symbol('root'),
+            trackIds: ['healthy', 'blocked', 'permanent'],
+            diagnostics: [],
+        });
+        mocks.project.mockImplementation((input) => {
+            if (
+                input.trackId === 'blocked' &&
+                mocks.project.mock.calls.filter(([call]) => call.trackId === 'blocked').length === 1
+            ) {
+                return { status: 'retry' };
+            }
+            if (input.trackId === 'permanent') {
+                return { status: 'discarded' };
+            }
+            return { status: 'rehydrated' };
+        });
+        mocks.captureRootIdentity.mockReturnValue('root-1');
+        listener();
+        documentOriginListener()('root');
+        await flushSweep();
+        documentOriginListener()('root');
+        await flushSweep();
+        expect(mocks.project.mock.calls.map(([input]) => input.trackId)).toEqual([
+            'healthy',
+            'blocked',
+            'permanent',
+            'blocked',
+        ]);
+        documentOriginListener()('root');
+        await flushSweep();
+        expect(mocks.project).toHaveBeenCalledTimes(4);
+    });
+
+    it('continues other current tracks when a projection throws and does not retry the thrown track', () => {
+        const queued: Array<() => void> = [];
+        const scheduler = vi
+            .spyOn(globalThis, 'queueMicrotask')
+            .mockImplementation((callback) => queued.push(callback));
+        try {
+            const listener = mocks.subscribeRoot.mock.calls.at(-1)?.[0];
+            if (!listener) {
+                throw new Error('Expected root listener');
+            }
+            mocks.retireWorklets.mockReturnValueOnce({
+                token: Symbol('root'),
+                trackIds: ['fault', 'healthy'],
+                diagnostics: [],
+            });
+            mocks.project
+                .mockImplementationOnce(() => {
+                    throw new Error('uncertain');
+                })
+                .mockReturnValue({ status: 'rehydrated' });
+            mocks.captureRootIdentity.mockReturnValue('root-1');
+            listener();
+            documentOriginListener()('root');
+            const sweep = queued.shift();
+            if (!sweep) {
+                throw new Error('Expected queued sweep');
+            }
+            expect(sweep).toThrow('uncertain');
+            expect(mocks.project.mock.calls.map(([input]) => input.trackId)).toEqual(['fault', 'healthy']);
+            documentOriginListener()('root');
+            queued.shift()?.();
+            expect(mocks.project).toHaveBeenCalledTimes(2);
+        } finally {
+            scheduler.mockRestore();
+        }
+    });
+
+    it('does not resume pending tracks after disposal', async () => {
+        const listener = mocks.subscribeRoot.mock.calls.at(-1)?.[0];
+        if (!listener) {
+            throw new Error('Expected root listener');
+        }
+        mocks.captureRootIdentity.mockReturnValue('root-1');
+        listener();
+        documentOriginListener()('root');
+        stop?.();
+        stop = undefined;
+        await flushSweep();
+        expect(mocks.project).not.toHaveBeenCalled();
+    });
+
+    it('stops the old track loop when a new root installs during projection', async () => {
+        const listener = mocks.subscribeRoot.mock.calls.at(-1)?.[0];
+        if (!listener) {
+            throw new Error('Expected root listener');
+        }
+        mocks.retireWorklets
+            .mockReturnValueOnce({ token: Symbol('B'), trackIds: ['first', 'stale'], diagnostics: [] })
+            .mockReturnValueOnce({ token: Symbol('C'), trackIds: ['new'], diagnostics: [] });
+        mocks.project.mockImplementationOnce(() => {
+            mocks.captureRootIdentity.mockReturnValue('root-C');
+            listener();
+            return { status: 'retry' };
+        });
+        mocks.captureRootIdentity.mockReturnValue('root-B');
+        listener();
+        documentOriginListener()('root');
+        await flushSweep();
+        expect(mocks.project.mock.calls.map(([input]) => input.trackId)).toEqual(['first']);
+        documentOriginListener()('root');
+        await flushSweep();
+        expect(mocks.project.mock.calls.map(([input]) => input.trackId)).toEqual(['first', 'new']);
     });
 
     it('registers and disposes the live sample subscription', () => {

@@ -151,4 +151,10 @@ export type RuntimeGraphDeltaResult =
       }>;
 
 /** Dedicated retirement admission carries the recreated device ids on success. */
-export type RetiredCrumbsInitializationResult = RuntimeGraphDeltaResult & Readonly<{ deviceIds?: readonly string[] }>;
+export type RetiredCrumbsInitializationResult =
+    | Readonly<{
+          status: 'rehydrated';
+          graph: Extract<RuntimeGraphDeltaResult, { application: 'applied' }>;
+          deviceIds: readonly string[];
+      }>
+    | Readonly<{ status: 'retry' | 'discarded'; graph: Exclude<RuntimeGraphDeltaResult, { application: 'applied' }> }>;

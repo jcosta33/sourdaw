@@ -10,9 +10,36 @@ import {
 import { configureCrumbsSampleProjectAccess, reconcileCrumbsDeviceStatesFromProject } from '#/modules/Crumbs/useCases';
 import { reconcileLevainDeviceStatesFromProject } from '#/modules/Levain/useCases';
 import { reconcileToasterKitsFromProject } from '#/modules/Toaster/useCases';
+import { runAllEffects } from '#/utils/runEffects';
 
 import { createCrumbsSampleProjectAccess } from './createCrumbsSampleProjectAccess';
 import { initCrumbsSamplePush } from './initCrumbsSamplePush';
+
+type RetiredCrumbsPending = {
+    root: string;
+    retirement: ReturnType<typeof retireCrumbsWorkletsForRootReplacement>;
+    pending: Set<string>;
+};
+
+function processRetiredCrumbs(current: RetiredCrumbsPending, isCurrent: () => boolean, clear: () => void): void {
+    const effects = [...current.pending].map((trackId) => () => {
+        if (!isCurrent()) {
+            return;
+        }
+        current.pending.delete(trackId);
+        const result = projectTrackToLiveStrip({ mode: 'retired-crumbs', trackId, token: current.retirement.token });
+        if (isCurrent() && result.status === 'retry') {
+            current.pending.add(trackId);
+        }
+    });
+    try {
+        runAllEffects(effects);
+    } finally {
+        if (isCurrent() && current.pending.size === 0) {
+            clear();
+        }
+    }
+}
 
 /**
  * Re-run the Toaster, Levain and Crumbs device sweeps on every change to the
@@ -50,7 +77,7 @@ export function initDeviceStateReconciliation(): () => void {
     const disposeSampleAccess = configureCrumbsSampleProjectAccess(sampleAccess.capture);
     const disposeSamplePush = initCrumbsSamplePush();
     let root = captureProjectRootIdentity();
-    let retired: { root: string; retirement: ReturnType<typeof retireCrumbsWorkletsForRootReplacement> } | undefined;
+    let retired: RetiredCrumbsPending | undefined;
     let changedRoot: string | undefined;
     function scheduleSweep(): void {
         if (sweepScheduled) {
@@ -67,10 +94,13 @@ export function initDeviceStateReconciliation(): () => void {
             reconcileCrumbsDeviceStatesFromProject();
             const current = retired;
             if (current && current.root === changedRoot && current.root === captureProjectRootIdentity()) {
-                retired = undefined;
-                for (const trackId of current.retirement.trackIds) {
-                    projectTrackToLiveStrip({ mode: 'retired-crumbs', trackId, token: current.retirement.token });
-                }
+                processRetiredCrumbs(
+                    current,
+                    () => subscribed && retired === current && captureProjectRootIdentity() === current.root,
+                    () => {
+                        retired = undefined;
+                    }
+                );
             }
         });
     }
@@ -84,7 +114,7 @@ export function initDeviceStateReconciliation(): () => void {
         if (root !== installed || captureProjectRootIdentity() !== installed) {
             return;
         }
-        retired = { root: installed, retirement };
+        retired = { root: installed, retirement, pending: new Set(retirement.trackIds) };
         for (const diagnostic of retirement.diagnostics) {
             logger.warn(diagnostic);
         }
@@ -100,6 +130,7 @@ export function initDeviceStateReconciliation(): () => void {
     });
     return () => {
         subscribed = false;
+        retired = undefined;
         unsubscribe();
         unsubscribeRoot();
         disposeSamplePush();

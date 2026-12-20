@@ -1355,6 +1355,9 @@ export class TrackNode {
     public retireCrumbsWorklets(token: symbol): { found: boolean; changed: boolean } {
         return this._crumbsLifecycle.retire(token);
     }
+    public hasRetiredCrumbsWorklets(token: symbol): boolean {
+        return this._crumbsLifecycle.has(token);
+    }
     public rehydrateRetiredCrumbsWorklets(token: symbol): string[] {
         return this._crumbsLifecycle.rehydrate(token);
     }

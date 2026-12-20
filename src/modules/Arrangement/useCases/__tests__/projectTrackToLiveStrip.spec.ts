@@ -23,10 +23,13 @@ const mocks = vi.hoisted(() => ({
         runtimeRevision: 1,
     })),
     initializeRetiredCrumbsFromSnapshot: vi.fn(() => ({
-        acceptance: 'accepted' as const,
-        application: 'applied' as const,
-        correlation: { appRevision: 0, projectRevision: 'project-revision-1' },
-        runtimeRevision: 1,
+        status: 'rehydrated' as const,
+        graph: {
+            acceptance: 'accepted' as const,
+            application: 'applied' as const,
+            correlation: { appRevision: 0, projectRevision: 'project-revision-1' },
+            runtimeRevision: 1,
+        },
         deviceIds: ['retired'],
     })),
     ensureTrackStrip: vi.fn(),

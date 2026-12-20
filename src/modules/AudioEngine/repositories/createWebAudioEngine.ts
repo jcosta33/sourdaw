@@ -417,7 +417,10 @@ export function composeWebAudioEngine(
         },
         initializeRetiredCrumbsFromSnapshot: (input, token) => {
             if (crumbsRootToken !== token) {
-                return { acceptance: 'rejected', application: 'not-applied', reason: 'Stale Crumbs root token' };
+                return {
+                    status: 'discarded',
+                    graph: { acceptance: 'rejected', application: 'not-applied', reason: 'Stale Crumbs root token' },
+                };
             }
             return runtimeGraphDeltas.initializeRetiredCrumbsFromSnapshot(input, token);
         },
