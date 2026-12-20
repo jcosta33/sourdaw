@@ -121,7 +121,7 @@ describe('insertPolyphonicMidiNotes', () => {
         expect(options.shouldExecute()).toBe(false);
     });
 
-    function placedNotes(): Array<{ pitch: number; startBeat: number; duration: number; velocity: number }> {
+    function placedNotes() {
         return mocks.executeAppActionBatch.mock.calls.flatMap(([actions]) =>
             actions.flatMap((action) => (action.type === 'addNotes' ? action.payload.notes : []))
         );
