@@ -41,6 +41,7 @@ import {
     type ElectronRuntimeContract,
 } from './electronRuntimeContract.ts';
 import { REQUIRED_FUSES } from './flipElectronFuses.ts';
+import { desktopFfmpegDigests } from './macosFfmpegProvenance.ts';
 import {
     DesktopDmgCleanupError,
     assertDesktopPairTree,
@@ -139,7 +140,7 @@ class FileReadLimitError extends Error {
     }
 }
 
-const { machOError, validateMachO, validatePackagedFuses } = createMacPayloadVerifier(readZipBuffer, {
+const { validateMachO, validatePackagedFuses } = createMacPayloadVerifier(readZipBuffer, {
     machLoadCommandBytes: RELEASE_PROOF_TYPE_LIMITS.machLoadCommandBytes,
     fuseWireBytes: RELEASE_PROOF_TYPE_LIMITS.fuseWireBytes,
     hashChunkBytes: HASH_CHUNK_BYTES,
@@ -3068,13 +3069,14 @@ type DesktopSnapshot = {
     archiveSha256: string;
     rendererFiles: Record<string, string>;
     ffmpegSha256: string;
+    runtimeFfmpegSha256: string;
 };
 
 function requiredFuseClaims(): Record<string, boolean> {
     return Object.fromEntries([...REQUIRED_FUSES].map(([fuse, enabled]) => [FuseV1Options[fuse], enabled]));
 }
 
-function desktopSnapshot(archive: string): DesktopSnapshot {
+function desktopSnapshot(archive: string, root: string, contract: ElectronRuntimeContract): DesktopSnapshot {
     const errors: string[] = [];
     const entries = zipEntries(archive, errors);
     validateArchivePaths(entries, 'desktop archive', errors, true);
@@ -3135,12 +3137,20 @@ function desktopSnapshot(archive: string): DesktopSnapshot {
         if (errors.length > 0) {
             throw new Error(errors.join('\n'));
         }
+        const ffmpegDigests = desktopFfmpegDigests(
+            root,
+            temporary,
+            ffmpeg,
+            contract,
+            ELECTRON_RUNTIME_FFMPEG,
+            readBoundedFile
+        );
         return {
             appTree: desktopAppTree(appRoot),
             files: fileMap(resources),
             archiveSha256: sha256File(archive),
             rendererFiles,
-            ffmpegSha256: sha256File(ffmpeg),
+            ...ffmpegDigests,
         };
     } finally {
         assertOwnedPathCleanup(removeOwnedPath(temporary, temporaryIdentity), 'desktop proof extraction directory');
@@ -3230,23 +3240,10 @@ function validateDesktopArchiveContents(
         !sameValue(receipt.fuses, requiredFuseClaims()) ||
         electron?.revision !== runtimeContract.revision ||
         electron.ffmpegPath !== ELECTRON_RUNTIME_FFMPEG ||
-        electron.ffmpegSha256 !== snapshot.ffmpegSha256 ||
+        electron.ffmpegSha256 !== snapshot.runtimeFfmpegSha256 ||
         !sameValue(rendererFiles, snapshot.rendererFiles)
     ) {
         errors.push('desktop build receipt does not match the packaged renderer and Electron runtime');
-    }
-    const runtimeFfmpeg = resolve(root, ...ELECTRON_RUNTIME_FFMPEG.split('/'));
-    if (!existsSync(runtimeFfmpeg) || !lstatSync(runtimeFfmpeg).isFile()) {
-        errors.push('installed Electron runtime libffmpeg.dylib is missing');
-    } else {
-        validateMachO(runtimeFfmpeg, MH_DYLIB, 'installed Electron runtime libffmpeg.dylib', errors);
-        if (
-            containedRealPath(root, runtimeFfmpeg, 'installed Electron runtime libffmpeg.dylib', errors) ===
-                undefined ||
-            sha256File(runtimeFfmpeg) !== snapshot.ffmpegSha256
-        ) {
-            errors.push('packaged libffmpeg.dylib does not match the installed Electron runtime used by desktop:build');
-        }
     }
 
     const sourceFiles = [
@@ -3563,7 +3560,7 @@ async function validateDesktop(
         let snapshot: DesktopSnapshot | undefined;
         if (artifactPath !== undefined) {
             try {
-                snapshot = desktopSnapshot(artifactPath.snapshotPath);
+                snapshot = desktopSnapshot(artifactPath.snapshotPath, root, runtimeContract);
             } catch (error) {
                 errors.push(error instanceof Error ? error.message : String(error));
             }
@@ -4093,22 +4090,12 @@ export async function assembleReleaseProof(
             expectedDesktopArtifactName(root),
             sha256ContainedRegularFile
         );
-        const desktop = desktopSnapshot(desktopArtifactOut);
+        const desktop = desktopSnapshot(desktopArtifactOut, root, runtimeContract);
         assertDesktopPairTree(desktop.appTree, desktopDmgTree(dmgOut, dmgMount));
         if (!sameValue(desktop.rendererFiles, rendererFiles)) {
             throw new Error('packaged app.asar renderer does not match the exact desktop build dist');
         }
-        const runtimeFfmpeg = resolve(root, ...ELECTRON_RUNTIME_FFMPEG.split('/'));
-        const runtimeFfmpegError = machOError(runtimeFfmpeg, MH_DYLIB);
-        if (runtimeFfmpegError !== undefined) {
-            throw new Error(`installed Electron runtime libffmpeg.dylib is invalid: ${runtimeFfmpegError}`);
-        }
-        const runtimeFfmpegSha256 = sha256File(runtimeFfmpeg);
-        if (runtimeFfmpegSha256 !== desktop.ffmpegSha256) {
-            throw new Error(
-                'packaged libffmpeg.dylib does not match the installed Electron runtime used by desktop:build'
-            );
-        }
+        const runtimeFfmpegSha256 = desktop.runtimeFfmpegSha256;
         const runtimeManifest = join(desktopDir, 'ELECTRON-SOURCES.json');
         cpSync(resolve(root, 'public/legal/ELECTRON-SOURCES.json'), runtimeManifest);
         const contentsManifest = join(desktopDir, 'desktop-contents-manifest.json');

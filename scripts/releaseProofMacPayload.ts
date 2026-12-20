@@ -127,5 +127,5 @@ export function createMacPayloadVerifier(
         }
     }
 
-    return { machOError, validateMachO, validatePackagedFuses };
+    return { validateMachO, validatePackagedFuses };
 }

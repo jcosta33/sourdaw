@@ -11281,7 +11281,7 @@
             "count": 1
         },
         "sourdaw-craft/no-silent-catch": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/Command/stores/midiTransformRegistry.ts": {
@@ -12738,7 +12738,7 @@
     },
     "src/modules/Crust/presentations/components/CrustControlZone.tsx": {
         "eslint/max-lines-per-function": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/Crust/presentations/components/CrustGainStrip.tsx": {
