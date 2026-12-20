@@ -1,7 +1,12 @@
+import { env } from 'node:process';
+
+import { type Page } from '@playwright/test';
+
+import { isBuiltE2eShardRun } from '../../scripts/e2eServerIdentity';
+
+import { buildSineWav } from './audioClipFixture';
 import { expect, test } from './e2eTest';
 import { launch_from_template, setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
-
-import type { Page } from '@playwright/test';
 
 /**
  * #8436 — the Analysis dock's LUFS and Phase Correlation cards must keep
@@ -9,11 +14,20 @@ import type { Page } from '@playwright/test';
  * its integrated numeric readout, and Phase Correlation draws a full-width
  * meter; both cards used fixed dimensions that ignored the wrapped header
  * and the content they stacked, so the card body clipped the reading.
+ *
+ * The measured-loudness leg plays an imported tone so the wider "-NN.N LUFS"
+ * value is exercised; the canvas backing store must match its rendered box
+ * and the readout must stay on one line without horizontal overflow. The
+ * usable-height floor keeps the widened LUFS card header pinned.
  */
+
+const ENTRY = isBuiltE2eShardRun(env) ? '/e2e/persisted-hydration.js' : '/tests/e2e/persistedHydrationEntry.ts';
+const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 type Rect = { top: number; bottom: number; left: number; right: number; width: number; height: number };
 
 type DockGeometry = {
+    dpr: number;
     dockHeight: number;
     scroll: {
         viewport: Rect;
@@ -27,9 +41,15 @@ type DockGeometry = {
         body: Rect;
         canvas: Rect;
         readout: Rect;
+        readoutRow: Rect;
         label: Rect;
         ariaLabel: string;
         readoutText: string;
+        canvasAttrWidth: number;
+        canvasAttrHeight: number;
+        readoutLineCount: number;
+        readoutRowClientWidth: number;
+        readoutRowScrollWidth: number;
     };
     phase: { card: Rect; body: Rect; meter: Rect; canvas: Rect };
 };
@@ -87,6 +107,7 @@ async function readDockGeometry(page: Page): Promise<DockGeometry> {
             spans.find((span) => span.textContent?.trim() === 'I') ?? null,
             'LUFS integrated label'
         );
+        const readoutRow = required(lufsReadout.parentElement, 'LUFS readout row');
         const phaseMeter = required(phaseCard.querySelector<HTMLElement>('[role="meter"]'), 'Phase correlation meter');
         const phaseCanvas = required(phaseCard.querySelector<HTMLCanvasElement>('canvas'), 'Phase correlation canvas');
         const row = required(lufsCard.parentElement, 'Analysis card row');
@@ -94,6 +115,7 @@ async function readDockGeometry(page: Page): Promise<DockGeometry> {
         const rowRect = row.getBoundingClientRect();
 
         return {
+            dpr: window.devicePixelRatio,
             dockHeight: required(tabpanel.parentElement, 'bottom dock surface').getBoundingClientRect().height,
             scroll: {
                 viewport: rectOf(viewport),
@@ -107,9 +129,15 @@ async function readDockGeometry(page: Page): Promise<DockGeometry> {
                 body: rectOf(bodyOf(lufsCard)),
                 canvas: rectOf(lufsCanvas),
                 readout: rectOf(lufsReadout),
+                readoutRow: rectOf(readoutRow),
                 label: rectOf(lufsLabel),
                 ariaLabel: lufsCanvas.getAttribute('aria-label') ?? '',
                 readoutText: lufsReadout.textContent?.trim() ?? '',
+                canvasAttrWidth: lufsCanvas.width,
+                canvasAttrHeight: lufsCanvas.height,
+                readoutLineCount: lufsReadout.getClientRects().length,
+                readoutRowClientWidth: readoutRow.clientWidth,
+                readoutRowScrollWidth: readoutRow.scrollWidth,
             },
             phase: {
                 card: rectOf(phaseCard),
@@ -144,6 +172,24 @@ function expectReadingsFitted(geometry: DockGeometry): void {
     expectInside(geometry.phase.meter, geometry.phase.body, 'Phase Correlation meter in its body');
     expectInside(geometry.phase.canvas, geometry.phase.card, 'Phase Correlation canvas in its card');
     expectInside(geometry.phase.canvas, geometry.phase.body, 'Phase Correlation canvas in its body');
+
+    // The widened LUFS card leaves the canvas enough room above the readout;
+    // a width-reverted 80px card collapses it below this floor.
+    expect(geometry.lufs.canvas.height, 'LUFS canvas usable height').toBeGreaterThanOrEqual(40);
+    // The canvas backing store is the rendered CSS box at the viewport DPR.
+    expect(geometry.lufs.canvasAttrWidth, 'LUFS canvas backing-store width').toBe(
+        Math.round(geometry.lufs.canvas.width * geometry.dpr)
+    );
+    expect(geometry.lufs.canvasAttrHeight, 'LUFS canvas backing-store height').toBe(
+        Math.round(geometry.lufs.canvas.height * geometry.dpr)
+    );
+    // The wider measured "-NN.N LUFS" value stays on one line inside its row.
+    expect(geometry.lufs.readoutLineCount, 'LUFS numeric readout line count').toBe(1);
+    expect(geometry.lufs.readout.height, 'LUFS numeric readout single-line height').toBeLessThan(20);
+    expect(geometry.lufs.readoutRowScrollWidth, 'LUFS readout row scroll width').toBeLessThanOrEqual(
+        geometry.lufs.readoutRowClientWidth
+    );
+    expectInside(geometry.lufs.readout, geometry.lufs.readoutRow, 'LUFS numeric readout in its row');
 }
 
 async function ensureTogglePressed(page: Page, testId: string): Promise<void> {
@@ -169,8 +215,7 @@ async function dragDockEdge(page: Page, deltaY: number): Promise<void> {
     await page.mouse.up();
 }
 
-test('LUFS and Phase Correlation readings stay inside their cards through dock resize', async ({ page }) => {
-    test.setTimeout(180_000);
+async function openAnalysisDock(page: Page): Promise<void> {
     await page.setViewportSize({ width: 1500, height: 940 });
     await setupWorkspace(page);
     await launch_from_template({ page, template_name: /EDM/i });
@@ -185,10 +230,12 @@ test('LUFS and Phase Correlation readings stay inside their cards through dock r
     await expect(page.getByRole('heading', { name: 'Phase Correlation', exact: true })).toBeVisible();
     await expect.poll(async () => (await readDockGeometry(page)).lufs.canvas.height).toBeGreaterThan(0);
     await expect.poll(async () => (await readDockGeometry(page)).phase.canvas.height).toBeGreaterThan(0);
+}
 
-    // Drag the top edge up until every Analysis card fits with space below.
+async function enlargeDockUntilCardsFit(page: Page): Promise<DockGeometry> {
     const separator = page.getByRole('separator', { name: 'Resize mixer panel' });
     await expect(separator).toBeVisible();
+
     let geometry = await readDockGeometry(page);
     let drags = 0;
     while (drags < 8 && !(geometry.scroll.contentFits && geometry.scroll.spaceBelowContent > 4)) {
@@ -204,27 +251,12 @@ test('LUFS and Phase Correlation readings stay inside their cards through dock r
     expect(geometry.scroll.spaceBelowContent).toBeGreaterThan(4);
     expectInside(geometry.lufs.card, geometry.scroll.viewport, 'LUFS card in the enlarged dock viewport');
     expectInside(geometry.phase.card, geometry.scroll.viewport, 'Phase Correlation card in the enlarged dock viewport');
+    return geometry;
+}
 
-    expectReadingsFitted(geometry);
-
-    // The accessible reading keeps its established three-value shape and the
-    // visible integrated readout agrees with the integrated measurement.
-    const reading = '(?:-∞|-?\\d+\\.\\d+)';
-    expect(geometry.lufs.ariaLabel).toMatch(
-        new RegExp(`^LUFS: Momentary ${reading}, Short-term ${reading}, Integrated ${reading}$`)
-    );
-    const integrated = /Integrated (.*)$/.exec(geometry.lufs.ariaLabel)?.[1] ?? '';
-    expect(geometry.lufs.readoutText).toContain(integrated);
-
-    await test.info().attach('analysis-dock-enlarged-geometry.json', {
-        contentType: 'application/json',
-        body: JSON.stringify(geometry, null, 2),
-    });
-
-    // Shrink with the separator's own keyboard controls: the cards still fit
-    // their own boxes even when the dock starts scrolling the list.
+async function shrinkAndRestoreDock(page: Page, enlargedHeight: number): Promise<void> {
+    const separator = page.getByRole('separator', { name: 'Resize mixer panel' });
     await separator.focus();
-    const enlargedHeight = geometry.dockHeight;
     for (let press = 0; press < 10; press += 1) {
         await separator.press('ArrowDown');
     }
@@ -251,4 +283,142 @@ test('LUFS and Phase Correlation readings stay inside their cards through dock r
     const restored = await readDockGeometry(page);
     expect(restored.scroll.contentFits).toBe(true);
     expectReadingsFitted(restored);
+}
+
+async function addAudioTrackAndImportTone(page: Page): Promise<string> {
+    const beforeIds = await page.evaluate(async (entry) => {
+        const { arrangement }: typeof import('./persistedHydrationEntry') = await import(entry);
+        return (arrangement.trackStore.value?.tracks ?? []).map((track) => track.id);
+    }, ENTRY);
+
+    await page.keyboard.press(`${MOD}+k`);
+    const input = page.getByTestId('command-palette-input');
+    await input.fill('Add Audio Track');
+    await page.getByRole('option', { name: 'Add Audio Track' }).waitFor({ state: 'visible' });
+    await input.press('Enter');
+
+    await expect
+        .poll(async () =>
+            page.evaluate(async (entry) => {
+                const { arrangement }: typeof import('./persistedHydrationEntry') = await import(entry);
+                return (arrangement.trackStore.value?.tracks ?? []).length;
+            }, ENTRY)
+        )
+        .toBe(beforeIds.length + 1);
+
+    const trackId = await page.evaluate(
+        async ({ entry, beforeIds: existingIds }) => {
+            const { arrangement }: typeof import('./persistedHydrationEntry') = await import(entry);
+            const added = (arrangement.trackStore.value?.tracks ?? []).find(
+                (track) => track.kind === 'audio' && !existingIds.includes(track.id)
+            );
+            if (!added) {
+                throw new Error('Added audio track is missing from the track store');
+            }
+            return added.id;
+        },
+        { entry: ENTRY, beforeIds }
+    );
+
+    const trackList = page.getByRole('grid', { name: /Track list/i }).first();
+    const row = trackList.locator(`[role="row"][data-track-id="${trackId}"]`);
+    await row.scrollIntoViewIfNeeded();
+    await row.click({ button: 'right' });
+    await page.getByRole('menu').waitFor({ state: 'visible' });
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('menuitem', { name: /Import Audio/i }).click();
+    await (
+        await chooser
+    ).setFiles({
+        name: 'analysis-lufs-tone.wav',
+        mimeType: 'audio/wav',
+        buffer: buildSineWav(8),
+    });
+
+    await expect
+        .poll(async () =>
+            page.evaluate(
+                async ({ entry, trackId: addedTrackId }) => {
+                    const { arrangement, audio, crdt }: typeof import('./persistedHydrationEntry') = await import(
+                        entry
+                    );
+                    const track = arrangement.trackStore.value?.tracks.find(
+                        (candidate) => candidate.id === addedTrackId
+                    );
+                    const clip = track?.clips.find((candidate) => candidate.type === 'audio');
+                    const raw = crdt.getCrdtDoc<{ tracks: NonNullable<typeof arrangement.trackStore.value> }>('root');
+                    return Boolean(
+                        clip?.audioBufferId &&
+                        raw?.tracks.tracks
+                            .find((item) => item.id === addedTrackId)
+                            ?.clips.some((item) => item.id === clip.id) &&
+                        audio.getCachedAudioBuffer({ bufferId: clip.audioBufferId })
+                    );
+                },
+                { entry: ENTRY, trackId }
+            )
+        )
+        .toBe(true);
+    return trackId;
+}
+
+async function playMeasuredLoudness(page: Page): Promise<void> {
+    await addAudioTrackAndImportTone(page);
+
+    const lufsCanvas = page.locator('#bottom-dock-tabpanel canvas[aria-label^="LUFS:"]');
+    await page.getByTestId('transport-play').click();
+    await expect
+        .poll(async () => /Integrated -?\d+\.\d+/.test((await lufsCanvas.getAttribute('aria-label')) ?? ''), {
+            timeout: 30_000,
+        })
+        .toBe(true);
+
+    const playing = await readDockGeometry(page);
+    const integrated = /Integrated (-?\d+\.\d+)/.exec(playing.lufs.ariaLabel)?.[1];
+    if (!integrated) {
+        throw new Error(`No finite integrated LUFS reading: ${playing.lufs.ariaLabel}`);
+    }
+    expect(playing.lufs.readoutText, 'visible integrated LUFS readout').toBe(`${integrated} LUFS`);
+    expect(playing.lufs.readoutLineCount, 'playing LUFS readout line count').toBe(1);
+    expect(playing.lufs.readoutRowScrollWidth, 'playing LUFS readout row scroll width').toBeLessThanOrEqual(
+        playing.lufs.readoutRowClientWidth
+    );
+    expectReadingsFitted(playing);
+    await test.info().attach('analysis-dock-playing-geometry.json', {
+        contentType: 'application/json',
+        body: JSON.stringify(playing, null, 2),
+    });
+
+    await page.getByTestId('transport-stop').click();
+    await expect(page.getByTestId('transport-play')).toHaveAttribute('aria-label', 'Play');
+}
+
+test('LUFS and Phase Correlation readings stay inside their cards through dock resize', async ({ page }) => {
+    test.setTimeout(240_000);
+    await openAnalysisDock(page);
+
+    const geometry = await enlargeDockUntilCardsFit(page);
+    expectReadingsFitted(geometry);
+
+    // The accessible reading keeps its established three-value shape and the
+    // visible integrated readout agrees with the integrated measurement.
+    const reading = '(?:-∞|-?\\d+\\.\\d+)';
+    expect(geometry.lufs.ariaLabel).toMatch(
+        new RegExp(`^LUFS: Momentary ${reading}, Short-term ${reading}, Integrated ${reading}$`)
+    );
+    const integrated = /Integrated (.*)$/.exec(geometry.lufs.ariaLabel)?.[1] ?? '';
+    expect(geometry.lufs.readoutText).toContain(integrated);
+
+    await test.info().attach('analysis-dock-enlarged-geometry.json', {
+        contentType: 'application/json',
+        body: JSON.stringify(geometry, null, 2),
+    });
+
+    // Shrink with the separator's own keyboard controls: the cards still fit
+    // their own boxes even when the dock starts scrolling the list.
+    await shrinkAndRestoreDock(page, geometry.dockHeight);
+
+    // A real audio clip drives the meter out of its silence floor so the
+    // wider measured "-NN.N LUFS" value goes through the same layout.
+    await playMeasuredLoudness(page);
 });
