@@ -619,9 +619,12 @@ describe('toggleRecording', () => {
             endBeat: 14,
         });
 
-        // A delivered take is kept: no retirement and no failure notice.
+        // A delivered take is kept, with only the browser capture limit notice.
         expect(mocks.discardRecording).not.toHaveBeenCalled();
-        expect(mocks.notifyUser).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'Browser recording in Arrangement captures one input channel per audio track.',
+            'info'
+        );
     });
 
     it('holds the take resident from before its cache write until its commit settles (#6003)', async () => {

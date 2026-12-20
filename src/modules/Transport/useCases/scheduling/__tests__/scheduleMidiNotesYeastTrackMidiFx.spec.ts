@@ -15,6 +15,15 @@ import { kitSwing } from '../kitSwing';
 import { liveMidiProcessor } from '../liveMidiProcessor';
 import { scheduleMidiNotes } from '../scheduleMidiNotes';
 
+const passTransforms = vi.hoisted(() =>
+    vi.fn<typeof import('#/utils/trackMidiFx/applyTrackMidiFx').applyTrackMidiFx>()
+);
+vi.mock('#/utils/trackMidiFx/applyTrackMidiFx', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/utils/trackMidiFx/applyTrackMidiFx')>();
+    passTransforms.mockImplementation(actual.applyTrackMidiFx);
+    return { ...actual, applyTrackMidiFx: passTransforms };
+});
+
 // The engine and Arrangement barrels are mocked whole here, so the composition
 // root's registrar cannot load; the device ports it registers are filled
 // directly, from the Yeast and Toaster barrels this spec doubles. Scheduling a
@@ -51,7 +60,7 @@ vi.mock('#/infra/release/deviceReleaseAdmission', async (importOriginal) => {
     };
 });
 
-const shouldPlayProbability = vi.hoisted(() => vi.fn((_input: { probabilityPercent: number }) => true));
+const shouldPlayProbability = vi.hoisted(() => vi.fn<typeof import('#/modules/MIDI/useCases').shouldPlayMidiEvent>());
 const registerScheduledSourceMock = vi.hoisted(() => vi.fn<(node: AudioScheduledSourceNode) => void>());
 
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
@@ -378,24 +387,17 @@ describe('scheduleMidiNotes — track MIDI FX on a Yeast track', () => {
     // 120 bpm: one beat is half a second. Windows tile the clip, as the playhead scheduler's ticks do.
     const WINDOW_BEATS = 0.25;
 
-    async function scheduledNotes(midiFx: MidiFx[]): Promise<number[][]> {
+    async function scheduledNotes(midiFx: MidiFx[], clipOverrides: Record<string, unknown> = {}): Promise<number[][]> {
         const track = midiTrack({
-            clips: [midiClip()],
+            clips: [midiClip(clipOverrides)],
             devices: [{ id: 'yeast-rack', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
             midiFx,
         });
         (trackStore as { value: unknown }).value = { tracks: [track] };
-        (midiStore as { value: unknown }).value = { probabilitySeed: 7, notesByClipId: { 'clip-1': CHORD } };
+        (midiStore as { value: unknown }).value = { probabilitySeed: 0xdecafbad, notesByClipId: { 'clip-1': CHORD } };
+        const scheduled = new Set<string>();
         for (let fromBeat = 0; fromBeat < 4; fromBeat += WINDOW_BEATS) {
-            await scheduleMidiNotes(
-                fromBeat,
-                fromBeat + WINDOW_BEATS,
-                0,
-                new Set<string>(),
-                [],
-                defaultTransportState,
-                120
-            );
+            await scheduleMidiNotes(fromBeat, fromBeat + WINDOW_BEATS, 0, scheduled, [], defaultTransportState, 120);
         }
         return vi
             .mocked(scheduleNote)
@@ -403,8 +405,46 @@ describe('scheduleMidiNotes — track MIDI FX on a Yeast track', () => {
             .sort((left, right) => left[1]! - right[1]! || left[0]! - right[0]!);
     }
 
+    it('reuses the unchanged whole-pass transform across scheduler windows', async () => {
+        const played = await scheduledNotes([fx('arp', { rate: 0.5, mode: 0 })]);
+
+        expect(played).toEqual([
+            [60, 1, 0.5, 100],
+            [64, 1.5, 0.5, 100],
+        ]);
+        expect(passTransforms).toHaveBeenCalledTimes(1);
+    });
+
     it.each(FX_CASES)('plays $name as the law says', async ({ midiFx, expected }) => {
         expect(await scheduledNotes(midiFx)).toEqual(expected);
+    });
+
+    it('rolls the raw Yeast loop on each absolute occurrence', async () => {
+        const { shouldPlayMidiEvent } =
+            await vi.importActual<typeof import('#/modules/MIDI/useCases')>('#/modules/MIDI/useCases');
+        shouldPlayProbability.mockImplementation(shouldPlayMidiEvent);
+
+        const played = await scheduledNotes([fx('probability', { chance: 50, seed: 8 })], {
+            loopEnabled: true,
+            loopLength: 2,
+        });
+
+        expect(played).toEqual([
+            [64, 1, 1, 100],
+            [60, 3, 1, 100],
+        ]);
+        const firstNoteRolls = shouldPlayProbability.mock.calls
+            .map(([input]) => input)
+            .filter(({ eventId, probabilityPercent }) => eventId === 'c4' && probabilityPercent === 50);
+        for (const roll of firstNoteRolls) {
+            expect(roll).toMatchObject({
+                projectProbabilitySeed: 0xdecafba5,
+                clipId: 'clip-1:midi-fx:fx-probability',
+            });
+        }
+        expect(new Set(firstNoteRolls.map(({ absoluteOccurrenceIndex }) => absoluteOccurrenceIndex))).toEqual(
+            new Set([0, 1])
+        );
     });
 
     it('applies the chain to the notes of a frozen take', async () => {

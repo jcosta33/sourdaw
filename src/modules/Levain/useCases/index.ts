@@ -14,3 +14,5 @@ export { registerLevainDevice } from './levainParamBridge/registerLevainDevice';
 export { unregisterLevainDevice } from './levainParamBridge/unregisterLevainDevice';
 export { captureOfflineLevain } from './captureOfflineLevain';
 export { resetLevainForProject } from './resetLevainForProject';
+
+export { levainParameterPersistencePort } from './levainParameterPersistencePort';

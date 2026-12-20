@@ -71,7 +71,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const sourceRoot = join(repoRoot, 'src');
 
 /**
- * The five contract-folder barrels (ADR 0006, ADR 0070). A module's public surface
+ * The five contract-folder barrels (ADR 0006, ADR 0074). A module's public surface
  * is only ever one of these, so this list is the population definition, not a sample.
  */
 export const allBarrelKinds = ['useCases', 'stores', 'events', 'ports', 'presentations/views'] as const;
@@ -172,13 +172,11 @@ const exemptions: ReadonlyArray<ExemptionRow> = [
         spec: 'src/modules/MIDI/useCases/webMidiInput/__tests__/initWebMidi.spec.ts',
         barrel: '#/modules/Arrangement/stores',
         missingKeys: [
-            'addWarpMarker',
             'adjustmentLayerStore',
             'clampDeviceParamWrite',
             'deriveEffectiveAudibility',
             'deriveVcaMultiplier',
             'getVcaGroupsState',
-            'getWarpState',
             'shouldCreateLiveTrackStrip',
             'takeLaneStore',
         ],
@@ -188,13 +186,11 @@ const exemptions: ReadonlyArray<ExemptionRow> = [
         spec: 'src/modules/TimelineEditor/presentations/views/ClipView/__tests__/AutomationLane.spec.tsx',
         barrel: '#/modules/Arrangement/stores',
         missingKeys: [
-            'addWarpMarker',
             'adjustmentLayerStore',
             'clampDeviceParamWrite',
             'deriveEffectiveAudibility',
             'deriveVcaMultiplier',
             'getVcaGroupsState',
-            'getWarpState',
             'shouldCreateLiveTrackStrip',
             'takeLaneStore',
         ],
@@ -203,7 +199,7 @@ const exemptions: ReadonlyArray<ExemptionRow> = [
     {
         spec: 'src/modules/Transport/useCases/__tests__/ensureTrackStrips.spec.ts',
         barrel: '#/modules/Arrangement/stores',
-        missingKeys: ['clipSelectionStore', 'updateClipInStore'],
+        missingKeys: ['clipSelectionStore'],
         reason: "Reachable via this spec's graph but never read by its tests (verified passing).",
     },
     {

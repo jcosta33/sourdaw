@@ -1,5 +1,20 @@
 # Lane operations
 
+## Author lane setup
+
+Use `pnpm lane:open` from the [claim procedure](../SKILL.md#a-claim). The default
+is `.agents/worktrees/`. The command uses `git worktree add`, records the actual
+author model as branch metadata and locks the checkout as `active:sourdaw-author`.
+It stamps the author App identity without minting a token or running `gh`.
+`pnpm lane:identity` restamps it.
+
+Enable hooks with `git config core.hooksPath .githooks`. Use a conventional
+`type(scope)!: subject` of at most 100 characters without control characters or
+issue-closing keywords. Keep failed checkpoint receipts private.
+
+For browser work derive a lane-unique `SOURDAW_E2E_PORT` from the slug. Verify the
+server belongs to this checkout through warmup and the UI scripts.
+
 ## Checkpoint receipts
 
 For owned staging and checkpoint commits, run `node scripts/gitCheckpoint.ts add -- <paths>` or

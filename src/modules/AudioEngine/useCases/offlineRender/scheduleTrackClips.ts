@@ -13,6 +13,7 @@ import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
 import { isBeatInEnabledClipLoopWindow, resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { PITCH_BEND_MAX, PITCH_BEND_MIN } from '#/utils/midiData';
+import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 // Not `#/modules/Arrangement/useCases`. This file is the single edge that decides whether the
 // 43-module knot (Arrangement, Transport, Collaboration, CrdtDocument, Yeast, MIDI, AudioEngine, …)
 // is a cycle: importing that barrel here reds `deps:validate` with ~200 no-circular rows.
@@ -52,9 +53,9 @@ import { getDefaultBendRangeSemitones } from '../noteExpression/getDefaultBendRa
 import { projectNoteExpressionCurves } from '../noteExpression/projectNoteExpressionCurves';
 import { builtinSynthVoice } from '../scheduling/builtinSynthVoice';
 
-import { applyPassMidiFx } from './applyPassMidiFx';
 import { type captureOfflineSchedulingInput } from './captureOfflineSchedulingInput';
 import { YIELD_EVERY_N_NOTES } from './constants';
+import { createOfflineVoiceLeaf } from './createOfflineVoiceLeaf';
 import { drivesTrackMixer } from './drivesTrackMixer';
 import { getSourceOccurrenceOffset } from './getSourceOccurrenceOffset';
 import { type OfflineRenderSessionSource } from './OfflineRenderSource';
@@ -369,7 +370,7 @@ export async function scheduleTrackClips({
             onWarning,
             deviceLatencyMs: compensationInput?.deviceLatencyMs,
         });
-        trackPanNode.connect(destination);
+        offlineDeterministicSum(offlineCtx).connect(trackPanNode, destination);
     }
 
     // Apply the same region/latency corrections clip scheduling gets, so
@@ -805,38 +806,41 @@ export async function scheduleTrackClips({
             } else if (kitDef) {
                 voice.scheduleDrumKitNote(
                     offlineCtx,
-                    trackInputNode,
+                    createOfflineVoiceLeaf(offlineCtx, trackInputNode),
                     kitDef,
                     note.pitch,
                     startTime,
                     note.velocity,
                     note.clipGain,
-                    drumKitGain
+                    drumKitGain,
+                    offlineDeterministicSum(offlineCtx).connect
                 );
             } else if (drumKit) {
                 voice.scheduleKitNote(
                     offlineCtx,
-                    trackInputNode,
+                    createOfflineVoiceLeaf(offlineCtx, trackInputNode),
                     drumKit,
                     note.pitch,
                     startTime,
                     duration,
                     note.velocity,
                     note.clipGain,
-                    drumKitGain
+                    drumKitGain,
+                    offlineDeterministicSum(offlineCtx).connect
                 );
             } else {
                 const mpe = resolveScheduledMpe(note);
                 voice.scheduleNoteOffline(
                     offlineCtx,
-                    trackInputNode,
+                    createOfflineVoiceLeaf(offlineCtx, trackInputNode),
                     note.pitch,
                     startTime,
                     duration,
                     note.velocity,
                     synthParams!,
                     mpe,
-                    note.clipGain
+                    note.clipGain,
+                    offlineDeterministicSum(offlineCtx).connect
                 );
             }
 
@@ -941,11 +945,9 @@ export async function scheduleTrackClips({
                         sourceNotes: applyTrackMidiFx({
                             midiFx: yeastSourceTrack.midiFx,
                             notes: window.notes,
-                            pass: {
-                                projectProbabilitySeed: midi.probabilitySeed,
-                                clipId: frozenSource.sourceClipId,
-                                absoluteOccurrenceIndex,
-                            },
+                            clip,
+                            projectProbabilitySeed: midi.probabilitySeed,
+                            absoluteOccurrenceIndex,
                             selectProbability: selectMidiEventProbability,
                         })
                             .filter((note) =>
@@ -979,11 +981,9 @@ export async function scheduleTrackClips({
                     sourceNotes: applyTrackMidiFx({
                         midiFx: yeastSourceTrack.midiFx,
                         notes: sourceNotes,
-                        pass: {
-                            projectProbabilitySeed: midi.probabilitySeed,
-                            clipId: clip.id,
-                            absoluteOccurrenceIndex,
-                        },
+                        clip,
+                        projectProbabilitySeed: midi.probabilitySeed,
+                        absoluteOccurrenceIndex,
                         selectProbability: selectMidiEventProbability,
                     }).filter(
                         (note) =>
@@ -1178,14 +1178,13 @@ export async function scheduleTrackClips({
                 if (frozenSource && !frozenWindow) {
                     throw new Error('Invalid frozen MIDI take window');
                 }
-                const acceptedSourceNotes = applyPassMidiFx({
-                    track: sourceTrack,
+                const acceptedSourceNotes = applyTrackMidiFx({
+                    midiFx: sourceTrack.midiFx,
                     notes: frozenWindow?.notes ?? sourceNotes,
+                    clip,
                     projectProbabilitySeed: midi.probabilitySeed,
-                    selectProbability: selectMidiEventProbability,
-                    clipId: clip.id,
-                    frozenSource,
                     absoluteOccurrenceIndex,
+                    selectProbability: selectMidiEventProbability,
                 }).filter((note) =>
                     selectMidiEventProbability({
                         projectProbabilitySeed: midi.probabilitySeed,

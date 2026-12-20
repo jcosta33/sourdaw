@@ -468,7 +468,7 @@ describe('automation lane binding in one agent batch', () => {
             (expectedProjectRevision) => captureProjectRevision() === expectedProjectRevision
         );
         configureRuntimeGraphTopologyValidator(runtimeGraphTopology.matchesCurrentProject);
-        setAutomationParameterRangeResolver(getAutomationParameterRange);
+        setAutomationParameterRangeResolver(getAutomationParameterRange, () => null);
         clearHandlerRegistry();
         registerHandlerMap(getAutomationHandlers());
         clearUndoHistory();

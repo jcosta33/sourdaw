@@ -1,4 +1,5 @@
 pub(crate) mod dormant_attach_wake;
+pub(crate) mod hosted_reload;
 pub mod latency_watcher;
 pub mod native_bridge;
 pub mod plugin_editor_asks;

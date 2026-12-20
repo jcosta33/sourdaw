@@ -92,10 +92,10 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     >(() => ({ status: 'missing' })),
     clipSelectionStore: { value: { selectedClipId: null, selectedClipIds: [], marqueeSelection: null } },
     readMusicalRange: vi.fn(),
-    zoomTimeline: vi.fn(),
 }));
 
 vi.mock('#/modules/Arrangement/useCases', () => ({
+    zoomTimelineBy: vi.fn(),
     acceptGhostClip: vi.fn(),
     dismissGhostClip: vi.fn(),
     deleteTimeRange: vi.fn(),

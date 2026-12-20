@@ -45,7 +45,7 @@ function ranged(value: unknown): value is Record<string, unknown> & { startBeat:
         value.endBeat >= value.startBeat
     );
 }
-function ownerKey(owner: Owner): string {
+function ownerKey(owner: Pick<Owner, 'trackId' | 'collection' | 'alternativeId' | 'clipId'>): string {
     return JSON.stringify([owner.trackId, owner.collection, owner.alternativeId, owner.clipId]);
 }
 function pick(value: Record<string, unknown>, keys: readonly string[]) {
@@ -378,6 +378,39 @@ const takeInputs = [
     'passSourceEndSeconds',
 ];
 
+type ClipDelta = TempoAudioSourcePromotionSnapshot['clips'][number];
+
+function clipCoverageMatches(neededOwners: Owner[], deltas: readonly ClipDelta[]): boolean {
+    if (neededOwners.length === 0) {
+        return true;
+    }
+    const candidates = new Map<string, ClipDelta[]>();
+    for (const [index, delta] of deltas.entries()) {
+        // Array.some skips sparse slots; entries yields them.
+        if (!(index in deltas)) {
+            continue;
+        }
+        const key = ownerKey(delta);
+        const existing = candidates.get(key);
+        if (existing) {
+            existing.push(delta);
+        } else {
+            candidates.set(key, [delta]);
+        }
+    }
+    return neededOwners.every(
+        (owner) =>
+            candidates
+                .get(ownerKey(owner))
+                ?.some(
+                    (delta) =>
+                        valuesEqual(pick(owner.clip, clipInputs), delta.inputs) &&
+                        (valuesEqual(pick(owner.clip, clipFields), delta.before) ||
+                            valuesEqual(pick(owner.clip, clipFields), delta.after))
+                ) ?? false
+    );
+}
+
 /** Completeness is a read-set guard. Existing per-owner guards authorize writes. */
 export function tempoAudioSourceCoverageMatches(
     document: Readonly<Record<string, unknown>>,
@@ -391,16 +424,7 @@ export function tempoAudioSourceCoverageMatches(
         return needed.clips.length + needed.takes.length + needed.regions.length + needed.gaps.length === 0;
     }
     return (
-        needed.clips.every((owner) =>
-            promotion.clips.some(
-                (delta) =>
-                    ownerKey(owner) ===
-                        JSON.stringify([delta.trackId, delta.collection, delta.alternativeId, delta.clipId]) &&
-                    valuesEqual(pick(owner.clip, clipInputs), delta.inputs) &&
-                    (valuesEqual(pick(owner.clip, clipFields), delta.before) ||
-                        valuesEqual(pick(owner.clip, clipFields), delta.after))
-            )
-        ) &&
+        clipCoverageMatches(needed.clips, promotion.clips) &&
         needed.takes.every((owner) =>
             promotion.takes.some(
                 (delta) =>

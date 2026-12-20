@@ -6,6 +6,7 @@ import { handleCreatePatternInstance } from '../handleCreatePatternInstance';
 
 type StubTrack = {
     id: string;
+    name: string;
     kind: string;
     frozen?: boolean;
     clips: { id: string; type: string }[];
@@ -37,6 +38,7 @@ function seedProject(overrides: { sourceType?: string; destinationKind?: string;
         tracks: [
             {
                 id: 'midi-track',
+                name: 'MIDI Track',
                 kind: overrides.destinationKind ?? 'midi',
                 frozen: overrides.frozen,
                 clips: [{ id: 'source-clip', type: overrides.sourceType ?? 'midi' }],
@@ -78,7 +80,7 @@ describe('handleCreatePatternInstance', () => {
             { destinationKind: 'audio' },
             'Track "midi-track" is not a MIDI track, so it cannot host a pattern instance',
         ],
-        ['a frozen destination', {}, { frozen: true }, 'Track "midi-track" is frozen'],
+        ['a frozen destination', {}, { frozen: true }, 'Track "MIDI Track" is frozen'],
         ['a negative start beat', { startBeat: -1 }, undefined, 'The start beat must be a finite, non-negative beat'],
         [
             'a non-finite start beat',

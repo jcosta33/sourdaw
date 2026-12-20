@@ -4,18 +4,17 @@
 
 // ----------------------------------------------------------------------------
 // `pnpm deps:validate` runs scripts/check-dependency-boundaries.mjs. The script
-// executes every cruise with --no-cache and compares current error evidence to
-// its exact baseline, rejecting both new and stale rows:
+// executes every cruise with --no-cache and rejects every error row:
 //   1) this main cruise (value + tagged type-only edges; warnings remain visible)
-//   2) .dependency-cruiser.reachability.cjs (causal component → useCases edges)
-//   3) .dependency-cruiser.types.cjs (type-only boundary edges)
-//   4) .dependency-cruiser.tests.cjs (test-inclusive barrel boundaries)
+//   2) scripts/boundaries/dependency-cruiser.reachability.cjs (causal component → useCases edges)
+//   3) scripts/boundaries/dependency-cruiser.types.cjs (type-only boundary edges)
+//   4) scripts/boundaries/dependency-cruiser.tests.cjs (test-inclusive barrel boundaries)
 //   5) the contract-folder re-export register (static `export … from` rows over
-//      every contract-folder file, baseline-compared like a cruise, so a private
+//      every contract-folder file, compared against its required ledger, so a private
 //      models/repositories/transformers symbol reaches a contract surface only
 //      through a registered publication — dependency edges cannot see re-exports)
 //   6) the module tier register (static module-pair edges checked against
-//      .dependency-cruiser.module-tiers.cjs, plus every module-level cycle,
+//      scripts/boundaries/dependency-cruiser.module-tiers.cjs, plus every module-level cycle,
 //      which file-level no-circular cannot see), compared exactly against that
 //      manifest's reasoned allowances instead of a baseline file
 // ----------------------------------------------------------------------------
@@ -30,7 +29,7 @@
 //     import { trackStore }      from '#/modules/Arrangement/stores';
 //     import type { FooEvent }   from '#/modules/Arrangement/events';
 //     import { ArrangementView } from '#/modules/Arrangement/presentations/views';
-//     import { configureX }      from '#/modules/Arrangement/ports'; // src/app and tests only (ADR 0070)
+//     import { configureX }      from '#/modules/Arrangement/ports'; // src/app and tests only (ADR 0074)
 //
 //   cross-module-index-only accepts ONLY the contract-folder form
 //   (<module>/<contract>/index.ts). The old root-barrel form (<module>/index.ts,
@@ -62,7 +61,7 @@ const {
     SPEC_FILE_RE,
     STORY_FILE_RE,
     DESKTOP_IPC_ONLY_IN_REPOSITORIES,
-} = require('./.dependency-cruiser.shared.cjs');
+} = require('./scripts/boundaries/dependency-cruiser.shared.cjs');
 
 // Private presentation subfolders
 const PRIVATE_PRESENTATION_FOLDERS =
@@ -130,7 +129,7 @@ module.exports = {
             comment:
                 'Cross-module imports must target a contract-folder barrel: ' +
                 '<module>/useCases/index.ts, <module>/stores/index.ts, ' +
-                '<module>/events/index.ts, <module>/ports/index.ts (composition root only, ADR 0070), ' +
+                '<module>/events/index.ts, <module>/ports/index.ts (composition root only, ADR 0074), ' +
                 'or <module>/presentations/views/index.ts. ' +
                 'Direct imports into models/, repositories/, handlers/, or any non-barrel path are forbidden.',
             from: {
@@ -249,7 +248,7 @@ module.exports = {
             severity: 'error',
             comment:
                 'Contract barrels must not re-export types from useCases/. Both cruises enforce it: this main ' +
-                'cruise emits type-only edges (tsPreCompilationDeps: specify), and .dependency-cruiser.types.cjs ' +
+                'cruise emits type-only edges (tsPreCompilationDeps: specify), and scripts/boundaries/dependency-cruiser.types.cjs ' +
                 'sources this definition from here by name, so it must stay in this file.',
             from: {
                 path: '^(src/modules/[^/]+)/(index|(useCases|events|stores|ports|presentations/views)/index)\\.ts$',
@@ -465,7 +464,7 @@ module.exports = {
             comment:
                 'Domain models are pure module-owned data. They must not import useCases, stores, events, IO, ' +
                 'handlers, services, validators, transformers, presentation, engine, worklets, workers, or runtime ' +
-                'from any module. Existing Command catalog violations are explicit baseline debt.',
+                'from any module.',
             from: {
                 path: '^' + MODULE_ROOT.slice(1) + 'models/.+' + SOURCE_FILE_RE,
             },
@@ -655,6 +654,14 @@ module.exports = {
             },
         },
 
+        {
+            name: 'audio-engine-no-plugin-host-usecases',
+            severity: 'error',
+            comment: 'AudioEngine runtime receives PluginHost commands and registry facts through its collaborators.',
+            from: { path: '^src/modules/AudioEngine/engine/.+' + SOURCE_FILE_RE },
+            to: { path: '^src/modules/PluginHost/useCases/.+' + SOURCE_FILE_RE },
+        },
+
         // --------------------------------------------------------------------
         // React confinement
         // --------------------------------------------------------------------
@@ -794,7 +801,7 @@ module.exports = {
             severity: 'error',
             comment:
                 "A module's ports/ barrel exports the fills of its registered ports. Only the composition root " +
-                'fills a port (ADR 0065, ADR 0070), so only src/app and test helpers may import a ports barrel; ' +
+                'fills a port (ADR 0065, ADR 0074), so only src/app and test helpers may import a ports barrel; ' +
                 'any other importer could replace a collaborator the composition root registered.',
             from: {
                 path: '^src/',
@@ -860,7 +867,7 @@ module.exports = {
             comment:
                 'Production code must not depend on test helpers under __tests__/ or testing/. Those helpers are ' +
                 'exempt from the ports-barrel and re-export checks, so a production import would let one carry a ' +
-                'registered-port fill onto a contract barrel (ADR 0070).',
+                'registered-port fill onto a contract barrel (ADR 0074).',
             from: {
                 path: '^src/',
                 pathNot: [SPEC_FILE_RE, '/__tests__/', '/testing/'],
@@ -958,7 +965,7 @@ module.exports = {
         // pnpm-resolved package path. doNotFollow (below) still prevents traversal
         // *into* node_modules while keeping the from→package leaf edge visible.
         // Emit type-only edges (import type / type-position references) into the
-        // main graph and tag them, matching .dependency-cruiser.types.cjs. Flipped
+        // main graph and tag them, matching scripts/boundaries/dependency-cruiser.types.cjs. Flipped
         // from the previous default (transpile-only: type-only edges invisible to
         // the main cruise). Under 'specify' the main cruise sees the same graph the
         // types cruise does, so type-only boundary violations can no longer slip

@@ -21,10 +21,9 @@ import { setAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
 import { importWorkletProcessor } from '../../testing/importWorkletProcessor';
 import { installWorkletGlobals } from '../../testing/wasmViewGrowthHarness';
 import { computeLevainZoneTables } from '../../transformers/computeLevainZoneTables';
+import { createAudioEngineTopologyTestHarness as createAudioEngine } from '../../useCases/__tests__/createAudioEngineTopologyTestHarness';
 import { buildLevainZoneTables } from '../../useCases/buildLevainZoneTables';
 import { registerNativeSampleBanks } from '../nativeGraph/registerNativeSampleBanks';
-
-import { createAudioEngineTopologyTestHarness as createAudioEngine } from './createAudioEngineTopologyTestHarness';
 
 import type { LevainNodeResult } from '../../engine/LevainNode';
 
@@ -115,7 +114,12 @@ function createPort(): MessagePort {
     }
     endWorklets.push(() => emit({ type: 'disposed' }));
     return {
-        postMessage(message: { type: string; loadToken?: number; sampleId?: number }) {
+        postMessage(message: { type: string; loadToken?: number; sampleId?: number; start?: number }) {
+            if (message.type === 'zoneDescriptorChunk') {
+                queueMicrotask(() =>
+                    emit({ type: 'zoneDescriptorChunkWritten', loadToken: message.loadToken, start: message.start })
+                );
+            }
             if (message.type === 'zoneTableChunk') {
                 queueMicrotask(() => emit({ type: 'zoneTableChunkWritten', loadToken: message.loadToken }));
             }

@@ -24,6 +24,9 @@ import { isHydratableProjectData } from '../../helpers/isHydratableProjectData';
 
 import type { ProjectDirectoryHandle } from '../../../../repositories/project/projectDirectory';
 
+const SAVE_FAILED_NOTICE = 'Save failed — your latest changes could not be persisted.';
+const notifications: { message: string; level: string }[] = [];
+
 beforeEach(() => {
     fillCommandRegisteredPorts();
     fillCrdtDocumentRegisteredPorts();
@@ -671,7 +674,17 @@ describe('project directory save and cold Recent open', () => {
             configurable: true,
             value: () => Promise.resolve(folder.root),
         });
-        injectDependencies(notifyUser, { eventBus: { emit: vi.fn(() => Promise.resolve()) } });
+        notifications.length = 0;
+        injectDependencies(notifyUser, {
+            eventBus: {
+                emit: vi.fn((event: string, payload: { message: string; level: string }) => {
+                    if (event === 'ui.notify') {
+                        notifications.push({ message: payload.message, level: payload.level });
+                    }
+                    return Promise.resolve();
+                }),
+            },
+        });
         clearHandlerRegistry();
         localStorage.clear();
         sessionStorage.clear();
@@ -2362,5 +2375,56 @@ describe('project directory save and cold Recent open', () => {
             (await fixture.projectDirectory.read(fixture.runtime.directory, fixture.runtime.projectId)).manifest
                 .generation
         ).toBe(fixture.prior.manifest.generation);
+    }, 70_000);
+
+    it('keeps a superseded background folder write dirty and calm, then saves the latest edit', async () => {
+        const runtime = await createSavedDirectoryProject();
+        const track = runtime.arrangementStores.trackStore.value?.tracks[0];
+        if (!track) {
+            throw new Error('Expected a saved-directory track');
+        }
+        runtime.arrangement.renameTrack(track.id, 'Edited before the background save');
+        runtime.project.markDirty();
+
+        const entered = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        runtime.directory.writeRange = async () => {
+            entered.resolve();
+            await release.promise;
+        };
+        const { logger } = await import('#/infra/logger/appLogger');
+        const warn = vi.spyOn(logger, 'warn');
+        const saving = runtime.project.saveProject();
+        try {
+            const first = await Promise.race([
+                entered.promise.then(() => 'write' as const),
+                saving.then((saved) => `settled:${saved}` as const),
+            ]);
+            expect(first).toBe('write');
+            runtime.arrangement.renameTrack(track.id, 'Edited during the directory write');
+            runtime.project.markDirty();
+        } finally {
+            release.resolve();
+        }
+
+        expect(await saving).toBe(false);
+        expect(runtime.projectStores.projectStore.value?.dirty).toBe(true);
+        expect(notifications.filter(({ message }) => message === SAVE_FAILED_NOTICE)).toEqual([]);
+        expect(persistenceFailureMessages(warn)).toEqual([]);
+
+        runtime.directory.writeRange = undefined;
+        expect(await runtime.project.saveProject()).toBe(true);
+        expect(runtime.projectStores.projectStore.value?.dirty).toBe(false);
+
+        const { projectDirectory } = await import('../../../../repositories/project/projectDirectory');
+        const saved = await projectDirectory.read(runtime.directory, runtime.projectId);
+        const snapshot: unknown = JSON.parse(saved.snapshot);
+        if (!isHydratableProjectData(snapshot)) {
+            throw new Error('Expected the saved directory snapshot');
+        }
+        const activeArrangementId = runtime.projectStores.arrangementStore.value?.activeArrangementId;
+        const savedTracks =
+            snapshot.arrangements?.find((entry) => entry.id === activeArrangementId)?.tracks?.tracks ?? [];
+        expect(savedTracks.map((savedTrack) => savedTrack.name)).toContain('Edited during the directory write');
     }, 70_000);
 });

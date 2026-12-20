@@ -1,13 +1,25 @@
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { type MidiNote } from '../../models/MidiNote';
 import { quantizeMidiNoteLengths } from '../../transformers/quantizeMidiNoteLengths';
 import { quantizeNoteLengths } from '../../useCases/midiNoteTransforms/quantizeNoteLengths';
 import { getWritableMidiClipReplayGuardForBatch } from '../getWritableMidiClipReplayGuard';
 
+import { isMidiNoteTransformSessionEntry } from './isMidiNoteTransformSessionEntry';
 import { prepareMidiNoteTransformUndo } from './prepareMidiNoteTransformUndo';
 
-function prepareQuantizeNoteLengths(action: Extract<AppAction, { type: 'quantizeNoteLengths' }>) {
+type QuantizeNoteLengthsAction = Extract<AppAction, { type: 'quantizeNoteLengths' }>;
+
+function transformQuantizeNoteLengths(action: QuantizeNoteLengthsAction, notes: readonly MidiNote[]): MidiNote[] {
+    return quantizeMidiNoteLengths({
+        notes,
+        gridSize: action.payload.gridSize,
+        noteIds: action.payload.noteIds,
+    });
+}
+
+function prepareQuantizeNoteLengths(action: QuantizeNoteLengthsAction) {
     const label =
         action.payload.noteIds && action.payload.noteIds.length > 0
             ? 'Quantize selected note lengths'
@@ -15,12 +27,7 @@ function prepareQuantizeNoteLengths(action: Extract<AppAction, { type: 'quantize
     return prepareMidiNoteTransformUndo({
         clipId: action.payload.clipId,
         label,
-        transform: (notes) =>
-            quantizeMidiNoteLengths({
-                notes,
-                gridSize: action.payload.gridSize,
-                noteIds: action.payload.noteIds,
-            }),
+        transform: (notes) => transformQuantizeNoteLengths(action, notes),
     });
 }
 
@@ -37,5 +44,16 @@ export const handleQuantizeNoteLengths = createHandler<'quantizeNoteLengths'>({
     },
     describe: (action) => prepareQuantizeNoteLengths(action).description,
     isNoop: (action) => prepareQuantizeNoteLengths(action).isNoop,
+    validateSessionEntry: (entry) => {
+        const { action } = entry;
+        if (action.type !== 'quantizeNoteLengths') {
+            return false;
+        }
+        return isMidiNoteTransformSessionEntry({
+            entry,
+            clipId: action.payload.clipId,
+            transform: (notes) => transformQuantizeNoteLengths(action, notes),
+        });
+    },
     undoable: true,
 });

@@ -194,9 +194,42 @@ describe('LibraryBrowser', () => {
         setSearchQuery('');
     });
 
-    it('should render without crashing', () => {
-        render(<LibraryBrowser preview={mocks.preview} />);
-        expect(document.body).toBeTruthy();
+    it('hides the empty-library picker and disables the toolbar without folder access', () => {
+        vi.stubGlobal('showDirectoryPicker', undefined);
+        try {
+            render(<LibraryBrowser preview={mocks.preview} />);
+            expect(screen.getByRole('button', { name: 'Connect Folder' })).toBeDisabled();
+            expect(screen.queryByRole('button', { name: 'Connect Sample Folder' })).not.toBeInTheDocument();
+            expect(screen.getByText('Open the desktop app to connect a sample folder.')).toBeVisible();
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('offers both desktop folder controls without a browser picker', () => {
+        vi.stubGlobal('showDirectoryPicker', undefined);
+        vi.stubGlobal('sourdaw', {});
+        try {
+            render(<LibraryBrowser preview={mocks.preview} />);
+            expect(screen.getByRole('button', { name: 'Connect Folder' })).toBeEnabled();
+            expect(screen.getByRole('button', { name: 'Connect Sample Folder' })).toBeEnabled();
+            expect(screen.queryByText(/browser.*folder access/i)).not.toBeInTheDocument();
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('enables the toolbar and opens the picker from an empty library with folder access', () => {
+        const picker = vi.fn().mockRejectedValue(new DOMException('cancel', 'AbortError'));
+        vi.stubGlobal('showDirectoryPicker', picker);
+        try {
+            render(<LibraryBrowser preview={mocks.preview} />);
+            expect(screen.getByRole('button', { name: 'Connect Folder' })).toBeEnabled();
+            fireEvent.click(screen.getByRole('button', { name: 'Connect Sample Folder' }));
+            expect(picker).toHaveBeenCalledOnce();
+        } finally {
+            vi.unstubAllGlobals();
+        }
     });
 
     it('should handle store state', () => {

@@ -794,6 +794,7 @@ async function installRolledSession(input: {
     nativeLiveGraphSession.clipProgrammeSource = clipProgrammeSource({
         ...input,
         exclusions: installed.programme.exclusions,
+        projectedFlatTempoBpm: installed.programme.flatTempoBpm,
     });
     nativeLiveGraphSession.programmeCarrier = !defersClaim && reboundStripIds.size > 0 && !shadowed;
     nativeLiveGraphSession.auditionOutputSuppressed = nativeLiveGraphSession.auditionOwner !== null;
@@ -806,6 +807,7 @@ async function installRolledSession(input: {
     const parkedReason = await rollNativeSessionTransport({
         backend,
         stripTracks: topology.stripTracks,
+        installedSends: rebound.commands.filter((command) => command.kind === 'add-send'),
         attachedInstanceIds: installed.attachedInstanceIds,
         carriedStripIds: reboundStripIds,
         transportMaps: session.transportMaps,

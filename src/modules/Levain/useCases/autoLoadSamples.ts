@@ -90,6 +90,7 @@ export async function autoLoadLevainSamples(
                     expectedInstrumentId: instrumentId,
                     nodePort,
                     buildZoneTables: configuredLevainZoneTableBuilder.build,
+                    velocityFallback: true,
                     lod: WEB_LOD,
                     onProgress: (progress) => {
                         if (signal?.aborted) {

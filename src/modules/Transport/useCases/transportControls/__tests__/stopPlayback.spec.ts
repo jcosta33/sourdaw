@@ -63,6 +63,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     stopNativeLiveGraphSession: vi.fn(() => Promise.resolve({ outcome: 'declined', reason: 'no session' })),
 }));
 vi.mock('#/modules/MIDI/useCases', () => ({
+    captureEventPositionAt: vi.fn(),
     resetMidiState: vi.fn(),
     adaptGrooveTemplateForConsumer: vi.fn(),
     getGrooveTemplate: vi.fn(),
@@ -311,6 +312,22 @@ describe('stopPlayback', () => {
 
         expect(update).toHaveBeenCalledWith({ isPlaying: false, isRecording: false, playheadPosition: 4 });
         expect(playheadPositionRef.current).toBe(4);
+    });
+
+    it('checks the current state after scheduler teardown before suppressing a resting write', async () => {
+        let current = { ...defaultTransportState, isPlaying: false, playheadPosition: 0 };
+        vi.mocked(getTransportState).mockImplementation(() => current);
+        vi.mocked(stopPlayheadScheduler).mockImplementationOnce(() => {
+            current = { ...current, playheadPosition: 2 };
+        });
+
+        await stopPlayback();
+
+        expect(updateTransportState).toHaveBeenCalledWith({
+            isPlaying: false,
+            isRecording: false,
+            playheadPosition: 0,
+        });
     });
 
     it('returns the recording flush without touching transport when no transport state exists', async () => {

@@ -1,20 +1,24 @@
+import { execFileSync } from 'node:child_process';
 import {
     existsSync,
     type linkSync,
+    lstatSync,
     mkdtempSync,
     mkdirSync,
     readdirSync,
     readFileSync,
+    readlinkSync,
     realpathSync,
     renameSync,
     rmSync,
     symlinkSync,
+    statSync,
     utimesSync,
     writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { afterAll, describe, expect, it, type TestContext, vi } from 'vitest';
@@ -59,10 +63,13 @@ import {
     processTreeAlive,
     sampleProcessTree,
     terminateProcessTree,
+    waitForProcessTreeExit,
     type ProcessTreeHost,
+    type ProcessTreeObservation,
 } from '../resourceGuardProcessTree';
 import { parseArgs as parseLintArgs } from '../runLint';
 
+import { collectRelativeImportClosure, inspectModuleSpecifiers } from './fixtures/resourceGuardImportClosure';
 import { readSignalAcknowledgement, startSignalFixture } from './fixtures/resourceGuardSignalHarness';
 
 function fixtureRoot(label: string): string {
@@ -1553,6 +1560,63 @@ describe('process identity ownership', () => {
         expect(signals.some(([pid]) => pid === 200)).toBe(startedAt !== undefined);
     });
 
+    it('accepts one conclusive exit census without rescanning', async () => {
+        const { host } = fixture([], []);
+        const processTable = vi
+            .fn<ProcessTreeHost['processTable']>()
+            .mockReturnValueOnce([])
+            .mockReturnValue(undefined);
+        host.processTable = processTable;
+        const observations: ProcessTreeObservation[] = [];
+
+        expect(
+            await waitForProcessTreeExit(100, createProcessTreeState(), 'session', 0, host, (observation) =>
+                observations.push(observation)
+            )
+        ).toBe(true);
+        expect(processTable).toHaveBeenCalledTimes(1);
+        expect(observations).toEqual([
+            { census: 'available', processGroupProbe: { state: 'absent', errno: 'ESRCH' }, blockedBy: 'none' },
+        ]);
+    });
+
+    it.each([
+        { first: 'owned process', final: 'clean' },
+        { first: 'unavailable', final: 'clean' },
+        { first: 'owned process', final: 'unavailable' },
+        { first: 'unavailable', final: 'unavailable' },
+    ])('uses the final deadline exit census after $first proof becomes $final', async ({ first, final }) => {
+        const { host } = fixture([], []);
+        const processTable = vi
+            .fn<ProcessTreeHost['processTable']>()
+            .mockReturnValueOnce(first === 'owned process' ? [row(100, 1, 100, 1)] : undefined)
+            .mockReturnValueOnce(final === 'clean' ? [] : undefined);
+        host.processTable = processTable;
+        const observations: ProcessTreeObservation[] = [];
+
+        expect(
+            await waitForProcessTreeExit(100, createProcessTreeState(), 'session', 0, host, (observation) =>
+                observations.push(observation)
+            )
+        ).toBe(final === 'clean');
+        expect(processTable).toHaveBeenCalledTimes(2);
+        let expectedObservation: ProcessTreeObservation;
+        if (final === 'clean') {
+            expectedObservation = {
+                census: 'available',
+                processGroupProbe: { state: 'absent', errno: 'ESRCH' },
+                blockedBy: 'none',
+            };
+        } else {
+            expectedObservation = {
+                census: 'unavailable',
+                processGroupProbe: { state: 'unobserved' },
+                blockedBy: 'census',
+            };
+        }
+        expect(observations).toEqual([expectedObservation]);
+    });
+
     it('keeps an unavailable census fail-closed', () => {
         const { host } = fixture([], []);
         host.processTable = () => undefined;
@@ -2277,14 +2341,14 @@ describe('resource CLI', () => {
 
 describe('default budgets', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
     it.each([
-        { profile: 'broad' as const, command: 'pnpm', args: ['typecheck:test'], expected: 9216 * 1024 ** 2 },
+        { profile: 'broad' as const, command: 'pnpm', args: ['typecheck:test'], expected: 10240 * 1024 ** 2 },
         {
             profile: 'broad' as const,
             command: 'pnpm',
             args: ['run', 'typecheck:test'],
-            expected: 9216 * 1024 ** 2,
+            expected: 10240 * 1024 ** 2,
         },
-        { profile: 'focused' as const, command: 'pnpm', args: ['typecheck:test'], expected: 9216 * 1024 ** 2 },
+        { profile: 'focused' as const, command: 'pnpm', args: ['typecheck:test'], expected: 10240 * 1024 ** 2 },
         {
             profile: 'focused' as const,
             command: 'pnpm',
@@ -2339,13 +2403,13 @@ describe('default budgets', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
             profile: 'broad' as const,
             command: 'pnpm',
             args: ['--config.verify-deps-before-run=false', 'typecheck:test'],
-            expected: 9216 * 1024 ** 2,
+            expected: 10240 * 1024 ** 2,
         },
         {
             profile: 'broad' as const,
             command: 'pnpm',
             args: ['--config.verify-deps-before-run=false', 'run', 'typecheck:test'],
-            expected: 9216 * 1024 ** 2,
+            expected: 10240 * 1024 ** 2,
         },
         {
             profile: 'focused' as const,
@@ -2375,7 +2439,7 @@ describe('default budgets', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
             profile: 'broad' as const,
             command: 'pnpm',
             args: ['--silent', 'run', 'typecheck:test'],
-            expected: 9216 * 1024 ** 2,
+            expected: 10240 * 1024 ** 2,
         },
         {
             profile: 'focused' as const,
@@ -2405,7 +2469,7 @@ describe('default budgets', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
                 availableMemoryBytes: abundantMemoryBytes,
             });
             expect(typecheckResult.code).toBe(0);
-            expect(typecheckResult.maxRssBytes).toBe(9216 * 1024 ** 2);
+            expect(typecheckResult.maxRssBytes).toBe(10240 * 1024 ** 2);
 
             const prefixedResult = await runIsolatedGuardedCommand({
                 command: 'pnpm',
@@ -2416,7 +2480,7 @@ describe('default budgets', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
                 availableMemoryBytes: abundantMemoryBytes,
             });
             expect(prefixedResult.code).toBe(0);
-            expect(prefixedResult.maxRssBytes).toBe(9216 * 1024 ** 2);
+            expect(prefixedResult.maxRssBytes).toBe(10240 * 1024 ** 2);
 
             const e2eResult = await runIsolatedGuardedCommand({
                 command: 'pnpm',
@@ -5150,6 +5214,171 @@ describe('guard failure stop enforcement', { timeout: GUARDED_CASE_TIMEOUT_MS },
             }
         });
 
+        it('preserves a census-only replacement at the recovery claim boundary', async () => {
+            const fixture = staleReceiptLane('recover-census-replacement', ['test:run', 'test.spec.ts']);
+            const replacement = { ...fixture.receipt, census: 'replacement census' };
+            let replacementBytes = '';
+            try {
+                const code = await runGuardCli(['--recover'], {
+                    cwd: fixture.lane.worktreePath,
+                    detectLane: () => fixture.lane,
+                    assertModulesPreflight: () => undefined,
+                    runCommand: async () => fakeResult({ code: 0 }),
+                    clearReceiptPorts: {
+                        renameSync: (source, target) => {
+                            writeGuardFailureReceipt(fixture.repoRoot, replacement);
+                            replacementBytes = readFileSync(source, 'utf8');
+                            renameSync(source, target);
+                        },
+                    },
+                    log: () => undefined,
+                    error: () => undefined,
+                });
+                expect(code).toBe(1);
+                expect(readFileSync(guardFailureReceiptPath(fixture.repoRoot, fixture.laneName), 'utf8')).toBe(
+                    replacementBytes
+                );
+            } finally {
+                rmSync(fixture.repoRoot, { recursive: true, force: true });
+            }
+        });
+
+        it.each(['identical bytes', 'invalid bytes', 'new evidence'] as const)(
+            'preserves a replacement with %s at the recovery claim boundary',
+            async (kind) => {
+                const fixture = staleReceiptLane(`recover-replaced-${kind.replaceAll(' ', '-')}`, [
+                    'test:run',
+                    'test.spec.ts',
+                ]);
+                const path = guardFailureReceiptPath(fixture.repoRoot, fixture.laneName);
+                let replacementBytes = '';
+                try {
+                    const code = await runGuardCli(['--recover'], {
+                        cwd: fixture.lane.worktreePath,
+                        detectLane: () => fixture.lane,
+                        assertModulesPreflight: () => undefined,
+                        runCommand: async () => fakeResult({ code: 0 }),
+                        clearReceiptPorts: {
+                            renameSync: (source, target) => {
+                                if (kind === 'invalid bytes') {
+                                    const candidate = `${path}.fixture`;
+                                    writeFileSync(candidate, '{broken');
+                                    renameSync(candidate, path);
+                                } else if (kind === 'identical bytes') {
+                                    writeGuardFailureReceipt(fixture.repoRoot, fixture.receipt);
+                                } else {
+                                    writeGuardFailureReceipt(fixture.repoRoot, {
+                                        ...fixture.receipt,
+                                        original: {
+                                            reason: 'timeout',
+                                            phase: 'unavailable',
+                                            run: null,
+                                            process: 'unknown',
+                                            storage: 'unavailable',
+                                        },
+                                    });
+                                }
+                                replacementBytes = readFileSync(path, 'utf8');
+                                renameSync(source, target);
+                            },
+                        },
+                        log: () => undefined,
+                        error: () => undefined,
+                    });
+                    expect(code).toBe(1);
+                    expect(readFileSync(path, 'utf8')).toBe(replacementBytes);
+                } finally {
+                    rmSync(fixture.repoRoot, { recursive: true, force: true });
+                }
+            }
+        );
+
+        it('preserves a claimed symlink replacement and its target during recovery', async () => {
+            const fixture = staleReceiptLane('recover-symlink-replacement', ['test:run', 'test.spec.ts']);
+            const path = guardFailureReceiptPath(fixture.repoRoot, fixture.laneName);
+            const target = join(fixture.repoRoot, 'target.txt');
+            const candidate = join(fixture.repoRoot, 'replacement-link');
+            const targetBytes = 'disposable target content';
+            writeFileSync(target, targetBytes);
+            symlinkSync(target, candidate);
+            const targetLinks = statSync(target).nlink;
+            try {
+                const code = await runGuardCli(['--recover'], {
+                    cwd: fixture.lane.worktreePath,
+                    detectLane: () => fixture.lane,
+                    assertModulesPreflight: () => undefined,
+                    runCommand: async () => fakeResult({ code: 0 }),
+                    clearReceiptPorts: {
+                        renameSync: (source, destination) => {
+                            renameSync(candidate, path);
+                            renameSync(source, destination);
+                        },
+                    },
+                    log: () => undefined,
+                    error: () => undefined,
+                });
+                expect(code).toBe(1);
+                expect(lstatSync(path).isSymbolicLink()).toBe(true);
+                expect(readlinkSync(path)).toBe(target);
+                expect(readFileSync(target, 'utf8')).toBe(targetBytes);
+                expect(statSync(target).nlink).toBe(targetLinks);
+            } finally {
+                rmSync(fixture.repoRoot, { recursive: true, force: true });
+            }
+        });
+
+        it.each([
+            { route: 'recovery', kind: 'legacy' },
+            { route: 'recovery', kind: 'original' },
+            { route: 'ordinary', kind: 'legacy' },
+            { route: 'ordinary', kind: 'original' },
+        ] as const)('keeps $kind evidence after a failed $route run', async ({ route, kind }) => {
+            const fixture = staleReceiptLane(`${route}-evidence-${kind}`, ['test:run', 'test.spec.ts']);
+            const original = {
+                reason: 'timeout' as const,
+                phase: 'running' as const,
+                run: {
+                    token: '11111111-1111-4111-8111-111111111111',
+                    supervisor: { pid: 111, startedAt: 'original-start' },
+                    directoryIdentity: '1:11',
+                },
+                process: 'unknown' as const,
+                storage: 'held' as const,
+            };
+            const laterEvidence = {
+                phase: 'running' as const,
+                run: {
+                    token: '22222222-2222-4222-8222-222222222222',
+                    supervisor: { pid: 222, startedAt: 'later-start' },
+                    directoryIdentity: '2:22',
+                },
+                process: 'exited' as const,
+                storage: 'removed' as const,
+            };
+            writeGuardFailureReceipt(
+                fixture.repoRoot,
+                kind === 'original' ? { ...fixture.receipt, original } : fixture.receipt
+            );
+            try {
+                const argv = route === 'recovery' ? ['--recover'] : ['--', 'pnpm', 'test:run', 'test.spec.ts'];
+                const code = await runGuardCli(argv, {
+                    cwd: fixture.lane.worktreePath,
+                    detectLane: () => fixture.lane,
+                    assertModulesPreflight: () => undefined,
+                    runCommand: async () => fakeResult({ code: 1, reason: 'memory', cleanupEvidence: laterEvidence }),
+                    log: () => undefined,
+                    error: () => undefined,
+                });
+                expect(code).toBe(1);
+                const updated = readGuardFailureReceipt(fixture.repoRoot, fixture.laneName);
+                expect(updated?.headSha).toBe(fixture.lane.headSha);
+                expect(updated?.reason).toBe('memory');
+                expect(updated?.original).toEqual(kind === 'original' ? original : undefined);
+            } finally {
+                rmSync(fixture.repoRoot, { recursive: true, force: true });
+            }
+        });
+
         it('keeps a refused receipt byte-identical during recovery', async () => {
             const repoRoot = fixtureRoot('recover-refused-bytes');
             const laneName = 'agent-111-recover-refused-bytes';
@@ -6094,5 +6323,147 @@ describe('guard failure stop enforcement', { timeout: GUARDED_CASE_TIMEOUT_MS },
                 rmSync(repoRoot, { recursive: true, force: true });
             }
         });
+    });
+});
+
+describe('guard before node_modules exists', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
+    it('imports only node builtins or relative paths in resourceGuard closure', () => {
+        const repositoryRoot = join(import.meta.dirname, '..', '..');
+        const closure = collectRelativeImportClosure(repositoryRoot, 'scripts/resourceGuard.ts');
+        expect(closure.length).toBeGreaterThan(1);
+        for (const file of closure) {
+            const content = readFileSync(join(repositoryRoot, file), 'utf8');
+            const { specifiers, computedDynamic } = inspectModuleSpecifiers(file, content);
+            expect(computedDynamic, file).toEqual([]);
+            for (const spec of specifiers) {
+                expect(spec.startsWith('node:') || spec.startsWith('.')).toBe(true);
+            }
+        }
+    });
+
+    it('resolves pnpm script name and max RSS bytes for pnpm install --offline --frozen-lockfile', () => {
+        expect(pnpmScriptName('pnpm', ['install', '--offline', '--frozen-lockfile'])).toBe('install');
+        expect(
+            resolveDefaultMaxRssBytes({
+                profile: 'focused',
+                command: 'pnpm',
+                args: ['install', '--offline', '--frozen-lockfile'],
+            })
+        ).toBe(4 * 1024 ** 3);
+    });
+
+    it('runs guard CLI and --recover via real Node without node_modules existing in temp fixture', () => {
+        const sandbox = realpathSync(
+            mkdtempSync(join(process.platform === 'win32' ? tmpdir() : '/tmp', 'sourdaw-guard-no-modules-'))
+        );
+        try {
+            const primary = join(sandbox, 'repo');
+            const home = join(sandbox, 'home');
+            const resourceRoot = join(sandbox, 'resource-root');
+            const tempDir = join(sandbox, 'tmp');
+            mkdirSync(primary, { recursive: true });
+            mkdirSync(home, { recursive: true });
+            mkdirSync(resourceRoot, { recursive: true });
+            mkdirSync(tempDir, { recursive: true });
+
+            const repositoryRoot = join(import.meta.dirname, '..', '..');
+            const closure = collectRelativeImportClosure(repositoryRoot, 'scripts/resourceGuard.ts');
+            for (const file of closure) {
+                const destination = join(primary, file);
+                mkdirSync(dirname(destination), { recursive: true });
+                writeFileSync(destination, readFileSync(join(repositoryRoot, file), 'utf8'));
+            }
+            writeFileSync(
+                join(primary, 'package.json'),
+                JSON.stringify({ name: 'no-modules-fixture', private: true, type: 'module' })
+            );
+            writeFileSync(join(primary, 'pnpm-workspace.yaml'), 'packages:\n  - .\nverifyDepsBeforeRun: error\n');
+
+            const gitEnv: NodeJS.ProcessEnv = {
+                ...process.env,
+                GIT_CONFIG_GLOBAL: '/dev/null',
+                GIT_CONFIG_NOSYSTEM: '1',
+            };
+            execFileSync('git', ['init', '-b', 'main'], { cwd: primary, env: gitEnv });
+            execFileSync('git', ['config', 'user.name', 'Fixture'], { cwd: primary, env: gitEnv });
+            execFileSync('git', ['config', 'user.email', 'fixture@example.test'], { cwd: primary, env: gitEnv });
+            execFileSync('git', ['add', '.'], { cwd: primary, env: gitEnv });
+            execFileSync('git', ['commit', '-m', 'chore: base'], { cwd: primary, env: gitEnv });
+
+            execFileSync('git', ['worktree', 'add', '-b', 'fix/no-modules', '.agents/worktrees/fix--no-modules'], {
+                cwd: primary,
+                env: gitEnv,
+            });
+            execFileSync(
+                'git',
+                ['worktree', 'lock', '--reason', 'active:sourdaw-author', '.agents/worktrees/fix--no-modules'],
+                { cwd: primary, env: gitEnv }
+            );
+
+            const lane = join(primary, '.agents', 'worktrees', 'fix--no-modules');
+            expect(existsSync(join(lane, 'node_modules'))).toBe(false);
+            expect(existsSync(join(primary, 'node_modules'))).toBe(false);
+
+            const isolatedEnv: NodeJS.ProcessEnv = {
+                ...process.env,
+                SOURDAW_RESOURCE_ROOT: resourceRoot,
+                HOME: home,
+                TMPDIR: tempDir,
+                TMP: tempDir,
+                TEMP: tempDir,
+                GIT_CONFIG_GLOBAL: '/dev/null',
+                GIT_CONFIG_NOSYSTEM: '1',
+            };
+            delete isolatedEnv.SOURDAW_RESOURCE_SESSION;
+            delete isolatedEnv.SOURDAW_PROCESS_SESSION;
+
+            execFileSync(
+                process.execPath,
+                [
+                    'scripts/resourceGuard.ts',
+                    '--profile',
+                    'focused',
+                    '--max-rss-mib',
+                    '512',
+                    '--',
+                    process.execPath,
+                    '-e',
+                    "process.getBuiltinModule('node:fs').writeFileSync('ran.txt', 'ok')",
+                ],
+                { cwd: lane, env: isolatedEnv, encoding: 'utf8' }
+            );
+            expect(readFileSync(join(lane, 'ran.txt'), 'utf8')).toBe('ok');
+
+            const headSha = execFileSync('git', ['rev-parse', 'HEAD'], {
+                cwd: lane,
+                env: isolatedEnv,
+                encoding: 'utf8',
+            }).trim();
+            writeGuardFailureReceipt(primary, {
+                version: 1,
+                lane: 'fix--no-modules',
+                branch: 'fix/no-modules',
+                headSha,
+                failedAt: '2026-12-14T00:00:00.000Z',
+                reason: 'memory',
+                command: process.execPath,
+                args: ['-e', "process.getBuiltinModule('node:fs').writeFileSync('recovered.txt', 'ok')"],
+                cwd: lane,
+                profile: 'focused',
+                peakRssBytes: 600 * 1024 ** 2,
+                maxRssBytes: 512 * 1024 ** 2,
+                durationMs: 100,
+            });
+
+            execFileSync(process.execPath, ['scripts/resourceGuard.ts', '--recover'], {
+                cwd: lane,
+                env: isolatedEnv,
+                encoding: 'utf8',
+            });
+            expect(readFileSync(join(lane, 'recovered.txt'), 'utf8')).toBe('ok');
+            expect(readGuardFailureReceipt(primary, 'fix--no-modules')).toBeUndefined();
+        } finally {
+            rmSync(sandbox, { recursive: true, force: true });
+        }
     });
 });

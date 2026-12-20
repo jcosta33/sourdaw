@@ -9,22 +9,39 @@ import { readMidiFile } from '../importMidiFile';
  * — a worker that answers with an error, and a worker that never answers at
  * all — directly observable.
  */
+type PostMessage = (message: { type: string; buffer: ArrayBuffer }, transfer: ArrayBuffer[]) => void;
+
 type WorkerStub = {
     onmessage: ((event: MessageEvent) => void) | null;
     onerror: ((event: { message: string }) => void) | null;
-    postMessage: ReturnType<typeof vi.fn>;
+    dispatchEvent: EventTarget['dispatchEvent'];
+    addEventListener: EventTarget['addEventListener'];
+    removeEventListener: EventTarget['removeEventListener'];
+    postMessage: ReturnType<typeof vi.fn<PostMessage>>;
     terminate: ReturnType<typeof vi.fn>;
 };
 
 const workers: WorkerStub[] = [];
+let sendError: unknown;
 
-class StubWorker implements WorkerStub {
+class StubWorker extends EventTarget implements WorkerStub {
     onmessage: ((event: MessageEvent) => void) | null = null;
     onerror: ((event: { message: string }) => void) | null = null;
-    postMessage = vi.fn();
+    addEventListener = vi.fn(super.addEventListener.bind(this));
+    removeEventListener = vi.fn(super.removeEventListener.bind(this));
+    postMessage = vi.fn<PostMessage>(() => {
+        if (sendError instanceof Error) {
+            throw sendError;
+        }
+        if (sendError !== undefined) {
+            // eslint-disable-next-line @typescript-eslint/only-throw-error -- fixture exercises normalization of a non-Error send failure
+            throw sendError;
+        }
+    });
     terminate = vi.fn();
 
     constructor() {
+        super();
         workers.push(this);
     }
 }
@@ -46,12 +63,83 @@ const originalWorker = Reflect.get(globalThis, 'Worker') as unknown;
 describe('readMidiFile', () => {
     beforeEach(() => {
         workers.length = 0;
+        sendError = undefined;
         Reflect.set(globalThis, 'Worker', StubWorker);
     });
 
     afterEach(() => {
         vi.useRealTimers();
         Reflect.set(globalThis, 'Worker', originalWorker);
+    });
+
+    it('retires immediately when sending throws', async () => {
+        vi.useFakeTimers();
+        sendError = new Error('send failed');
+        const settled = readMidiFile(fakeMidiFile()).catch((error: unknown) => error);
+        await vi.advanceTimersByTimeAsync(0);
+        const worker = latestWorker();
+        expect(await settled).toBe(sendError);
+        expect(worker.terminate).toHaveBeenCalledTimes(1);
+        expect(vi.getTimerCount()).toBe(0);
+        expect(worker.onmessage).toBeNull();
+        expect(worker.onerror).toBeNull();
+    });
+
+    it('normalizes a non-Error send failure and retires the worker', async () => {
+        vi.useFakeTimers();
+        sendError = 'send failed';
+        const settled = readMidiFile(fakeMidiFile()).catch((error: unknown) => error);
+        await vi.advanceTimersByTimeAsync(0);
+        const worker = latestWorker();
+        const error = await settled;
+        expect(error).toBeInstanceOf(Error);
+        expect(error).toMatchObject({ message: 'MIDI import worker could not receive the request', cause: sendError });
+        expect(worker.terminate).toHaveBeenCalledTimes(1);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('retires on an unreadable message and allows a fresh attempt', async () => {
+        vi.useFakeTimers();
+        const settled = readMidiFile(fakeMidiFile()).catch((error: unknown) => error);
+        await vi.advanceTimersByTimeAsync(0);
+        const worker = latestWorker();
+        const lateMessage = worker.onmessage;
+        const lateError = worker.onerror;
+        const listener = vi.mocked(worker.addEventListener).mock.calls.find(([type]) => type === 'messageerror')?.[1];
+        worker.dispatchEvent(new MessageEvent('messageerror'));
+        expect(listener).toBeDefined();
+        expect(worker.terminate).toHaveBeenCalledTimes(1);
+        expect(vi.getTimerCount()).toBe(0);
+        expect(worker.onmessage).toBeNull();
+        expect(worker.onerror).toBeNull();
+        expect(worker.removeEventListener).toHaveBeenCalledWith('messageerror', listener);
+        expect(await settled).toMatchObject({ _tag: 'Midi', message: 'MIDI import worker sent an unreadable message' });
+        const next = readMidiFile(fakeMidiFile());
+        await vi.advanceTimersByTimeAsync(0);
+        const nextWorker = latestWorker();
+        lateMessage?.(new MessageEvent('message', { data: { type: 'error', message: 'late' } }));
+        lateError?.({ message: 'late' });
+        worker.dispatchEvent(new MessageEvent('messageerror'));
+        if (typeof listener === 'function') {
+            listener.call(worker, new MessageEvent('messageerror'));
+        }
+        expect(worker.terminate).toHaveBeenCalledTimes(1);
+        expect(nextWorker.terminate).not.toHaveBeenCalled();
+        const call = nextWorker.postMessage.mock.calls[0];
+        if (!call) {
+            throw new TypeError('Expected the worker to receive a parse request');
+        }
+        const [request, transfer] = call;
+        expect(request.type).toBe('parse');
+        expect(transfer).toEqual([request.buffer]);
+        const timing = { format: 0, ticksPerBeat: 96, events: [], complete: true };
+        nextWorker.onmessage?.(
+            new MessageEvent('message', {
+                data: { type: 'parsed', tracks: [], declaredTrackCount: 0, truncated: false, timing },
+            })
+        );
+        await expect(next).resolves.toEqual({ tracks: [], declaredTrackCount: 0, truncated: false, timing });
+        expect(nextWorker.terminate).toHaveBeenCalledTimes(1);
     });
 
     it('resolves with the parsed tracks and truncation facts the worker posts back', async () => {
@@ -94,6 +182,17 @@ describe('readMidiFile', () => {
         );
 
         await expect(pending).rejects.toMatchObject({ message: 'Not a valid MIDI file' });
+    });
+
+    it('retires on a worker crash', async () => {
+        vi.useFakeTimers();
+        const pending = readMidiFile(fakeMidiFile());
+        await vi.advanceTimersByTimeAsync(0);
+        const worker = latestWorker();
+        worker.onerror?.({ message: 'crashed' });
+        await expect(pending).rejects.toMatchObject({ message: 'crashed', _tag: 'Midi' });
+        expect(worker.terminate).toHaveBeenCalledTimes(1);
+        expect(vi.getTimerCount()).toBe(0);
     });
 
     it('rejects instead of hanging when the worker never answers', async () => {
