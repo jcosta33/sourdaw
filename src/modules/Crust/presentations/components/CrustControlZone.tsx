@@ -157,7 +157,7 @@ const AutoKnob = ({
             tone="copper"
         />
         <span className="text-micro text-muted-foreground leading-none">{label}</span>
-        <span className="text-micro font-mono text-muted-foreground">{auto ? 'Auto' : `${value.toFixed(0)}ms`}</span>
+        <span className="text-micro font-mono text-muted-foreground">{auto ? 'Auto' : fmtKnob(value, 'ms')}</span>
         <DawPluginToggle
             id={toggleId}
             pressed={auto}
