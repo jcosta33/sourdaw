@@ -123,7 +123,13 @@ it('retries a blocked Crumbs slot after an actual same-root change without rebui
     const oldHealthy = engine.getTrackStrip('healthy')?.deviceNodes[0];
     const oldBlocked = engine.getTrackStrip('blocked')?.deviceNodes[0];
     let blockedReady = false;
-    engine.setRuntimeGraphTopologyValidator((nodes) => blockedReady || nodes[0]?.id !== 'blocked');
+    const decisions: Array<{ trackId: string | undefined; allowed: boolean }> = [];
+    engine.setRuntimeGraphTopologyValidator((nodes) => {
+        const trackId = nodes[0]?.id;
+        const allowed = blockedReady || trackId !== 'blocked';
+        decisions.push({ trackId, allowed });
+        return allowed;
+    });
     const root = getCrdtDoc<Root>('root');
     if (!root) {
         throw new Error('Expected committed root');
@@ -134,6 +140,9 @@ it('retries a blocked Crumbs slot after an actual same-root change without rebui
     expect(newRoot).not.toBe(oldRoot);
     await waitFor(() => expect(engine?.getTrackStrip('healthy')?.deviceNodes[0]).not.toBe(oldHealthy));
     await waitFor(() => expect(engine?.getTrackStrip('healthy')?.deviceNodes[0]?.crumbsControls?.ready).toBe(true));
+    await waitFor(() => expect(decisions).toContainEqual({ trackId: 'blocked', allowed: false }));
+    expect(decisions).toContainEqual({ trackId: 'healthy', allowed: true });
+    const healthyAdmissions = decisions.filter((decision) => decision.trackId === 'healthy').length;
     const rebuiltHealthy = engine.getTrackStrip('healthy')?.deviceNodes[0];
     const inertBlocked = engine.getTrackStrip('blocked')?.deviceNodes[0];
     expect(inertBlocked).not.toBe(oldBlocked);
@@ -155,5 +164,7 @@ it('retries a blocked Crumbs slot after an actual same-root change without rebui
         expect(engine?.getTrackStrip('blocked')?.deviceNodes[0]).not.toBe(inertBlocked);
         expect(engine?.getTrackStrip('blocked')?.deviceNodes[0]?.crumbsControls?.ready).toBe(true);
     });
+    expect(decisions).toContainEqual({ trackId: 'blocked', allowed: true });
+    expect(decisions.filter((decision) => decision.trackId === 'healthy')).toHaveLength(healthyAdmissions);
     expect(engine.getTrackStrip('healthy')?.deviceNodes[0]).toBe(rebuiltHealthy);
 });
