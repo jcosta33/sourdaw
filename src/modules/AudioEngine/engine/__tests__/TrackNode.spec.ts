@@ -101,7 +101,7 @@ describe('TrackNode', () => {
         expect(track.rehydrateRetiredCrumbsWorklets(first)).toEqual([]);
     });
 
-    it('restores the inert slot after a refused re-add without removing its neighbour', () => {
+    it('retries the same retired slot after a reversible re-add refusal', () => {
         const track = new TrackNode('track-1', deps);
         const oldNode = ctx.createGain();
         const neighbourNode = ctx.createGain();
@@ -124,9 +124,26 @@ describe('TrackNode', () => {
         const token = Symbol('root');
         track.retireCrumbsWorklets(token);
         const slot = track.strip.deviceNodes[0];
-        vi.spyOn(track, 'addDevice').mockReturnValue(false);
+        const add = vi.spyOn(track, 'addDevice').mockReturnValueOnce(false);
         expect(() => track.rehydrateRetiredCrumbsWorklets(token)).toThrow(RuntimeGraphMutationRejected);
         expect(track.strip.deviceNodes).toEqual([slot, neighbour]);
+        expect(old.dispose).toHaveBeenCalledOnce();
+        const replacement = ctx.createGain();
+        vi.spyOn(deps.collaborators, 'createBuiltinDeviceNode').mockReturnValue({
+            nodes: [replacement],
+            inputNode: replacement,
+            outputNode: replacement,
+            dispose: vi.fn(),
+        });
+        add.mockRestore();
+        expect(track.rehydrateRetiredCrumbsWorklets(token)).toEqual(['crumbs']);
+        expect(track.strip.deviceNodes[0]).not.toBe(slot);
+        expect(track.strip.deviceNodes[0]?.deviceId).toBe('crumbs');
+        expect(track.strip.deviceNodes[0]?.outputNode).toBe(replacement);
+        expect(track.strip.deviceNodes[1]).toBe(neighbour);
+        expect(track.getDeviceLoadState('crumbs')).toBe('ready');
+        expect(track.rehydrateRetiredCrumbsWorklets(token)).toEqual([]);
+        expect(old.dispose).toHaveBeenCalledOnce();
     });
 
     it('disconnects a throwing outgoing Crumbs carrier and retires later carriers', () => {
