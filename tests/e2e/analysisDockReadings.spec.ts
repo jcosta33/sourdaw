@@ -87,7 +87,7 @@ async function readDockGeometry(page: Page): Promise<DockGeometry> {
         const bodyOf = (card: HTMLElement): HTMLElement => {
             const body = card.children[1];
             if (!(body instanceof HTMLElement)) {
-                throw new Error('Analysis card body missing');
+                throw new TypeError('Analysis card body missing');
             }
             return body;
         };
@@ -100,7 +100,7 @@ async function readDockGeometry(page: Page): Promise<DockGeometry> {
         );
         const spans = Array.from(lufsCard.querySelectorAll('span'));
         const lufsReadout = required(
-            spans.find((span) => /LUFS$/.test(span.textContent?.trim() ?? '')) ?? null,
+            spans.find((span) => (span.textContent?.trim() ?? '').endsWith('LUFS')) ?? null,
             'LUFS numeric readout'
         );
         const lufsLabel = required(
