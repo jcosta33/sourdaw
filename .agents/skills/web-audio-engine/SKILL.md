@@ -25,11 +25,11 @@ Root sources, worklets, buses, automation targets, metering, and monitor output 
 
 ### 2. Custom real-time DSP runs in `AudioWorklet`
 
-Never `ScriptProcessorNode`. Worklet code stays isolated from app modules, helpers, and the desktop bridge. The depcruise `worklets-*` rules are **error** but match `src/modules/<M>/worklets/**` only; processors under `public/audio/worklets/` fall outside them, so nothing checks those and the isolation there rests on you.
+Never `ScriptProcessorNode`. Worklet code stays isolated from app modules, helpers, and the desktop bridge. The depcruise `worklets-*` rules cover `src/modules/<M>/worklets/**`. The dedicated `public/audio/worklets/` tree admits only portable `.js` and `.mjs` files and directories. The release inventory validates every file there, allowing only static relative imports of files in that tree and rejecting dynamic imports.
 
 **Why:** `ScriptProcessorNode` runs on the main thread; worklets run on the audio render thread and must stay isolated.
 
-**Enforced by:** dependency-cruiser `worklets-no-module-runtime-imports` and `worklets-no-app-helper-or-desktop-ipc` for `src/modules/<M>/worklets/**` only; `ScriptProcessorNode` and `public/audio/worklets/` isolation are review only.
+**Enforced by:** dependency-cruiser `worklets-no-module-runtime-imports` and `worklets-no-app-helper-or-desktop-ipc` for `src/modules/<M>/worklets/**`; `audioWorkletReleaseInventoryContract` checks the public worklet tree. `ScriptProcessorNode` is review only.
 
 ### 3. Continuous control uses `AudioParam`
 
@@ -60,6 +60,8 @@ Update the changed parameter, the changed routing edge, the affected nodes. Neve
 
 Rebuild the graph from project truth. Never piggyback on live playback state or UI timing.
 
+Own and release offline graph and resampling resources at their operation boundaries. Use `AudioBuffer` for PCM allocation. Follow the [offline ownership contract](../../../docs/architecture/01-system.md#74-runtime-state-is-runtime-owned) for cancellation, settlement and adapter-specific rules.
+
 **Why:** the live engine carries transient runtime state; reusing it makes exports non-deterministic.
 
 **Enforced by:** review only.
@@ -71,6 +73,8 @@ Never on an RT-adjacent path: unbounded allocation, locks, DOM/React updates, fi
 **Why:** a missed audio deadline is an audible dropout; UI timing is best-effort and pausable.
 
 **Enforced by:** review only.
+
+Built-in worklets with terminal render-fault handling use one per-instance preallocated record with fixed text and code and the corrected quantum frame. Latch before posting once. The browser serializes that bounded record, and later quanta do not allocate fault data or flood messages. Effects use their existing dry fallback on the faulting quantum. Instruments silence partial output. Offline-only timing faults, such as a missed Faust render quantum, retain their explicit exceptions.
 
 ### 8. Engine executes; project truth decides
 
@@ -84,6 +88,8 @@ UI displays summaries and requests changes via commands. It never owns playback 
 **Why:** conflating runtime handles with project meaning makes save/load and collaboration impossible.
 
 **Enforced by:** dependency-cruiser `presentation-no-engine-runtime-imports` and `react-only-in-presentation`.
+
+The playhead scheduler owns its timer worker and its generation. Restart advances the generation and retires queued messages and in-flight work, including when it reuses the worker. Stop and disposal send the stop command and terminate the worker. Awaited tick continuations check their generation before touching the live session, so a retired tick cannot release a successor's in-flight latch or schedule after an await. `src/modules/Transport/useCases/__tests__/playheadScheduler.spec.ts` exercises the scheduler through a worker double. `src/modules/Transport/workers/__tests__/schedulerWorker.spec.ts` exercises the timer entry point and its generation protocol.
 
 ### 9. Recording rings publish a cumulative, versioned position
 
@@ -104,6 +110,17 @@ Recording artifacts need identity independent of wall-clock time: generate one c
 For wasm-bindgen DSP, slice arguments allocate and copy in generated glue even when the TypeScript call site creates no arrays. Expose fixed input pointers and a numeric frame-count process ABI, validate every channel span before touching linear memory, cache typed views by memory-buffer identity, and refresh them both before input copy and after processing can grow memory. Rust write-pointer exports must take exclusive access and derive `*mut T` from `as_mut_ptr`; native parity code must never cast an `as_ptr`-derived `*const T` to mutable. Prove shipped steady state by wrapping the allocator export of the actual committed WASM module; a mock cannot observe generated marshalling.
 
 **Why:** generated glue allocates on the audio thread (rule 7) where the call site looks allocation-free, and a stale typed view reads detached memory after growth.
+
+**Enforced by:** review only.
+
+### 11. Derived PCM needs an owner-scoped identity
+
+When publishing derived PCM to shared storage, bind its identity to the project owner, full source
+references, and effective edit inputs. Equivalent replay must derive the same identity. A different
+owner or edit must not overwrite an earlier render needed by Undo or a saved project. See the
+[bounce identity probe](../review-stances/asset-cache-publication.md) for executable evidence.
+
+**Why:** cache and durable storage outlive individual project and history transitions.
 
 **Enforced by:** review only.
 

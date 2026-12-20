@@ -42,6 +42,7 @@ type LedgerEnforcingStep = 'Lint' | 'Size baseline only shrinks' | 'Validate the
  * measurement:
  * - `spec`: reads a live ledger and runs in the `Ledger consistency specs` step;
  * - `step`: a script that reads a live ledger and runs in the named step;
+ * - `partial`: reads a subset; the named step enforces the complete ledger;
  * - `helper`: a test helper that reads a live ledger and is reached only through listed specs;
  * - `excluded`: opens no ledger of the merged tree, for the stated reason.
  * `healthGatesWorkflow.spec.ts` derives every such file under `scripts/` and the repository root and
@@ -50,6 +51,7 @@ type LedgerEnforcingStep = 'Lint' | 'Size baseline only shrinks' | 'Validate the
 export type LedgerReader =
     | { readonly kind: 'spec' }
     | { readonly kind: 'step'; readonly step: LedgerEnforcingStep }
+    | { readonly kind: 'partial'; readonly step: LedgerEnforcingStep }
     | { readonly kind: 'helper' }
     | { readonly kind: 'excluded'; readonly reason: string };
 
@@ -90,6 +92,10 @@ export const LEDGER_READERS: Readonly<Record<string, LedgerReader>> = {
         kind: 'excluded',
         reason: "runs the boundary gate's pure functions over fixture repositories; opens no baseline",
     },
+    'scripts/__tests__/moduleDependencyDirection.spec.ts': {
+        kind: 'excluded',
+        reason: 'runs boundary scanners and dependency cruises against temporary fixtures without opening a merged-tree ledger',
+    },
     'scripts/__tests__/resourceGuard.spec.ts': {
         kind: 'excluded',
         reason: "imports runLint.ts's argument parser only; opens no ledger",
@@ -98,10 +104,17 @@ export const LEDGER_READERS: Readonly<Record<string, LedgerReader>> = {
         kind: 'excluded',
         reason: 'reads synthetic fixture ledgers, not a merged-tree ledger',
     },
+    'scripts/prChangedFilePreflight.ts': {
+        kind: 'partial',
+        step: 'Lint',
+    },
+    'scripts/__tests__/prChangedFilePreflight.spec.ts': {
+        kind: 'excluded',
+        reason: 'exercises fixture ledgers only, not the merged-tree quality budget',
+    },
     'scripts/__tests__/prValidationScope.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/__tests__/deliverPullRequest.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/__tests__/healthGatesWorkflow.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
-    'scripts/repositoryToolingPaths.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/agent-campaign/evidenceGateContract.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/lintLedgerCrossing.ts': {
         kind: 'excluded',
@@ -114,7 +127,7 @@ export const LEDGER_CONSISTENCY_SPECS: readonly string[] = Object.entries(LEDGER
     .filter(([, reader]) => reader.kind === 'spec')
     .map(([path]) => path);
 
-export const GATE_WORKFLOW_FILES = ['health-gates.yml', 'validation.yml', 'heavy-gates.yml'] as const;
+export const GATE_WORKFLOW_FILES = ['health-gates.yml', 'validation.yml'] as const;
 
 function record(value: unknown, label: string): UnknownRecord {
     if (value === null || typeof value !== 'object' || Array.isArray(value)) {

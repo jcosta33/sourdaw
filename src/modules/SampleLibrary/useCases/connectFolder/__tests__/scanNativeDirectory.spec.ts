@@ -71,7 +71,7 @@ function createLibraryState(samples: SampleRecord[] = []): LibraryState {
         currentFolder: null,
         favoritesOnly: false,
         folderTrees: {},
-        roots: [],
+        roots: [createNativeRoot()],
         samples,
         scanProgress: 0,
         scanning: false,

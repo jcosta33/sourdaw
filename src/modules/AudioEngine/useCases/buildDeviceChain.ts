@@ -7,6 +7,7 @@ import {
     isFaustInstrumentModule,
     isFaustModule,
 } from '#/modules/PluginHost/useCases';
+import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 
 import { getAudioDeviceRuntimeSink, type CapturedOfflineInstrument } from '../engine/audioDeviceRuntimeSink';
 import { isPluginRequiresIsolationError } from '../engine/pluginHostingErrors';
@@ -22,11 +23,9 @@ import {
 } from '../repositories/deviceStrategy/AudioDeviceStrategy';
 import { createWithheldDeviceStrategy } from '../repositories/deviceStrategy/createWithheldDeviceStrategy';
 import { isDesktopExternalPluginRuntime } from '../repositories/deviceStrategy/isDesktopExternalPluginRuntime';
-import { isEngineHostedPluginDeviceType } from '../repositories/deviceStrategy/isEngineHostedPluginDeviceType';
 import { isHostedPluginInstanceLoaded } from '../repositories/deviceStrategy/isHostedPluginInstanceLoaded';
 import { isNodelessOfflineDeviceType } from '../repositories/deviceStrategy/nodelessOfflineDeviceTypes';
 import { createDeviceRegistry, type AudioDeviceStrategy } from '../repositories/deviceStrategy/setupDeviceStrategies';
-import { isUnrenderableCatalogDeviceType } from '../repositories/deviceStrategy/unrenderableCatalogDeviceTypes';
 import { isUnsupportedDeviceTypeError } from '../repositories/deviceStrategy/unsupportedDeviceTypeError';
 import { createFaustDevice } from '../repositories/faustDeviceFactory';
 
@@ -34,6 +33,7 @@ import { readLoadedExternalInstanceIds } from './livePlayback/readLoadedExternal
 import { assertCompensatedDeviceLatency } from './offlineRender/assertCompensatedDeviceLatency';
 import { compensatedDeviceDropRefusal } from './offlineRender/compensatedDeviceDropRefusal';
 import { isOfflineInstrumentDevice } from './offlineRender/isOfflineInstrumentDevice';
+import { unrenderableDeviceRefusal } from './offlineRender/unrenderableDeviceRefusal';
 
 export type DeviceNodeEntry = {
     deviceId: string;
@@ -98,8 +98,7 @@ type RunOfflineInstrumentSetupInput = {
     logger: { warn: (message: string) => void };
     /**
      * The render's cancellation signal, when this chain belongs to a render
-     * that owns user cancellation (#4440). `undefined` for callers that do not
-     * (the freeze path): they keep the deadline-only backstop.
+     * that owns cancellation. Callers without a signal keep the deadline-only backstop.
      */
     signal?: AbortSignal;
 };
@@ -138,14 +137,13 @@ function exportCancelled(): Error {
  * instead of bricking exporting.
  *
  * The deadline remains a backstop; cancellation is the `signal` (#4440). A render
- * that owns user cancellation — mixdown or stems, via
- * `beginExportCancellationScope` — threads its scope's signal in here, and
+ * that owns cancellation threads its signal in here, and
  * Cancel aborts an in-flight fetch at the moment it fires: before the setup
  * starts (no new work), while it pends (the fetch's own signal aborts), or after
  * it resolves (the late result is discarded). Cancellation then propagates as
  * `Export cancelled` rather than degrading the device, so the render never
- * reports success over work the user stopped. Callers without a signal — the
- * freeze path — keep the deadline-only behaviour this function always had.
+ * reports success over work the user stopped. A subgraph render translates that
+ * cancellation to its own error. Callers without a signal keep deadline-only behaviour.
  *
  * The catch exists because throwing here is worse than failing. The call site is
  * inside the chain's device-creation `try`, so an exception is caught there,
@@ -271,52 +269,6 @@ export type BuildDeviceChainContext = {
 };
 
 /**
- * The user-visible reason this render cannot contain `device`, or `undefined`
- * when leaving the device out reproduces what the session plays.
- *
- * `loaded` is whether the device names an instance loaded on the desktop
- * runtime — a parameter snapshot exists for it in
- * `externalPluginParameterStore`, whether or not the native engine has
- * attached it yet. It decides the plugin arm, because a loaded instance
- * sounds live the moment the engine attaches it, which can happen after this
- * render already ran: a plugin loaded while the transport is parked has not
- * attached yet but sounds on the very next Play, so keying the refusal on the
- * narrower attach state would let that instance's offline render go dry. A
- * duplicated track, a track template, a never-loaded device and a
- * browser-build project (whose `loadPlugin` stub writes a snapshot but never
- * sounds, so the desktop-runtime gate excludes it) all carry an
- * `external-plugin` device with nothing loaded behind it, and
- * `TrackNode` then builds a unity pass-through that is silent in playback
- * too. Refusing over one of those would make a project unrenderable over a
- * device it never sounded.
- *
- * The wording names the *render* rather than one command: the same refusal
- * reaches the user through Export, Freeze, Bounce and the stems warning
- * channel, so "Export stopped" read as a lie on three of the four.
- */
-function unrenderableDeviceRefusal(device: Device, trackLabel: string, loaded: boolean): string | undefined {
-    if (isEngineHostedPluginDeviceType(device.type)) {
-        if (!loaded) {
-            return undefined;
-        }
-        return (
-            `Track "${trackLabel}" hosts the plugin "${device.name}" (${device.type}), which only the native ` +
-            `engine can render, so this render cannot include it. Bypass or remove the plugin to render without it.`
-        );
-    }
-    if (isUnrenderableCatalogDeviceType(device.type)) {
-        // Name it both ways: the rack chip the user has to find is labelled
-        // with the display name, while the type is what a bug report or a
-        // project file will show.
-        return (
-            `Track "${trackLabel}" uses the device "${device.name}" (${device.type}), which this build cannot ` +
-            `render offline, so this render cannot include it. Remove the device from the track to render without it.`
-        );
-    }
-    return undefined;
-}
-
-/**
  * Release the strategies this chain already built, before a refusal throws
  * past them.
  *
@@ -346,19 +298,266 @@ function releaseBuiltStrategies(
     }
 }
 
-/** Tear down the chain built so far and the failed device's own strategy before an export refuses. */
-function releaseRefusedBuild(
-    entries: readonly DeviceNodeEntry[],
-    strategy: AudioDeviceStrategy | undefined,
-    deviceType: string,
+/** Release a strategy that never reached the caller, without masking the original failure. */
+function releasePendingStrategy(
+    pending: { strategy: AudioDeviceStrategy; deviceType: string } | undefined,
     logger: { warn: (message: string) => void }
 ): void {
-    releaseBuiltStrategies(entries, logger);
-    try {
-        strategy?.destroy?.();
-    } catch (teardownError) {
-        logger.warn(`Device ${deviceType} threw during refused export teardown: ${String(teardownError)}`);
+    if (!pending) {
+        return;
     }
+    try {
+        pending.strategy.destroy?.();
+    } catch (teardownError) {
+        logger.warn(`${pending.deviceType} threw during refused setup teardown: ${String(teardownError)}`);
+    }
+}
+
+type ChainLogger = typeof logger;
+
+type ChainAssemblyState = {
+    entries: DeviceNodeEntry[];
+    pending?: { strategy: AudioDeviceStrategy; deviceType: string };
+};
+
+async function assembleChain({
+    ctx,
+    activeDevices,
+    inputNode,
+    outputNode,
+    context,
+    trackLabel,
+    contributesAudio,
+    loadedInstanceIds,
+    onDesktopRuntime,
+    state,
+    logger,
+}: {
+    ctx: BaseAudioContext;
+    activeDevices: Device[];
+    inputNode: AudioNode;
+    outputNode: AudioNode;
+    context: BuildDeviceChainContext;
+    trackLabel: string;
+    contributesAudio: boolean;
+    loadedInstanceIds: ReadonlySet<string>;
+    onDesktopRuntime: boolean;
+    state: ChainAssemblyState;
+    logger: ChainLogger;
+}): Promise<BuildDeviceChainOutput> {
+    let prev: AudioNode = inputNode;
+    const sum = offlineDeterministicSum(ctx);
+    for (const device of activeDevices) {
+        let strategy: AudioDeviceStrategy | undefined;
+        let releaseWithheld = false;
+        const refuseFaustFailure =
+            context.refuseFailedFaustDevices === true && contributesAudio && isFaustModule(device.type);
+        // Asked before construction, and deliberately not folded into
+        // the catch below. `findReleasedNativeDspDeviceFactory` returns
+        // nothing for a withheld type, so the registry would throw a
+        // plain `Error` here and the degrade branch could not tell
+        // "withheld by policy" from "failed to load" — which is exactly
+        // how a withheld instrument came back as the fallback synth.
+        if (!isDeviceReleaseAdmitted(device.type)) {
+            strategy = createWithheldDeviceStrategy(ctx, {
+                acceptsNotes: isOfflineInstrumentDevice(device.type),
+            });
+            state.pending = { strategy, deviceType: device.type };
+            releaseWithheld = true;
+            // Named as withholding rather than as a load failure: the
+            // user can act on the first (the device is gone from this
+            // build) and cannot act on the second.
+            context.onWarning?.(
+                `Device "${device.type}" on track "${trackLabel}" is withheld from this build. Its project ` +
+                    `data is preserved, but it renders silent and the export does not contain it.`
+            );
+        } else {
+            try {
+                strategy = await deviceRegistry.createDevice(ctx, device);
+                state.pending = { strategy, deviceType: device.type };
+
+                // A device's `parameterValues` are only the numeric half of
+                // its state. Everything an instrument needs beyond plain
+                // params — for Levain its instrument identity and its sample
+                // zones — is done by the live descriptors in
+                // `wasmDeviceRegistry`, which this path never touches:
+                // offline construction and live construction are two
+                // registries, not one builder with a flag. Levain therefore
+                // exported digital silence, playing an unconfigured engine
+                // with no zones. This is where the offline chain asks the
+                // owning module for that setup, and — unlike live
+                // registration, which is deliberately fire-and-forget —
+                // waits for it, because an `OfflineAudioContext` renders
+                // faster than real time and a load that is merely started
+                // never lands.
+                //
+                // It sits inside this `try` deliberately, so the failure
+                // domain of "this device could not be set up" is the same as
+                // "this device could not be built". `runOfflineInstrumentSetup`
+                // is what keeps that domain from being entered.
+                const workletPort = resolveWorkletPort(strategy.node.inputNode);
+                if (workletPort) {
+                    await runOfflineInstrumentSetup({
+                        device,
+                        port: workletPort,
+                        logger,
+                        prepare:
+                            context.instruments === undefined
+                                ? undefined
+                                : (context.instruments.get(device.id) ??
+                                  (() => Promise.reject(new Error(`Missing captured offline setup for ${device.id}`)))),
+                        signal: context.cancellationSignal,
+                        refuseFailure: refuseFaustFailure,
+                    });
+                }
+                assertCompensatedDeviceLatency({
+                    device,
+                    strategy,
+                    sampleRate: ctx.sampleRate,
+                    deviceLatencyMs: context.deviceLatencyMs,
+                    trackLabel,
+                });
+            } catch (error) {
+                // Cancellation unwinds the build (#4440): the catch below
+                // degrades and continues, which is exactly wrong for a
+                // render the user stopped — it would hand back a chain
+                // missing a device and let the export report success.
+                // The signal, not the error's shape, decides: only a
+                // render that threaded one can take this exit.
+                if (context.cancellationSignal?.aborted) {
+                    throw exportCancelled();
+                }
+                if (
+                    isOfflineDeviceLatencyMismatchError(error) ||
+                    (device.type === 'grinder' && contributesAudio && isOfflineGrinderSetupError(error))
+                ) {
+                    throw error;
+                }
+                if (refuseFaustFailure) {
+                    const detail = error instanceof Error ? error.message : String(error);
+                    throw createFaustDeviceExportError(
+                        `Track "${trackLabel}" could not render device "${device.name}" (${device.type}): ${detail}. ` +
+                            'No audio was exported. Restore the device or bypass it to export without it.',
+                        error
+                    );
+                }
+                const droppedRefusal = compensatedDeviceDropRefusal({
+                    device,
+                    deviceLatencyMs: context.deviceLatencyMs,
+                    sampleRate: ctx.sampleRate,
+                    contributesAudio,
+                    trackLabel,
+                    cause: error,
+                });
+                if (droppedRefusal) {
+                    throw droppedRefusal;
+                }
+                // Refuse only for a device the session is actually
+                // sounding — dropping one of those hands back a file the
+                // session does not play. A type the catalog does not know
+                // (a stale factory-preset display name), and a hosted
+                // plugin with nothing loaded, are both silent in live
+                // playback already, so dropping them offline reproduces
+                // playback exactly and degrades instead;
+                // `unrenderableDeviceRefusal` draws that line.
+                //
+                // A track whose audio cannot reach the file at all is never
+                // worth refusing over; see `contributesAudio`.
+                const loaded = isHostedPluginInstanceLoaded(device, {
+                    loadedInstanceIds,
+                    onDesktopRuntime,
+                });
+                const refusal = unrenderableDeviceRefusal(device, trackLabel, loaded);
+                if (isUnsupportedDeviceTypeError(error) && contributesAudio && refusal !== undefined) {
+                    throw createExportError(refusal, error);
+                }
+                // When the plugin fails because it requires cross-origin
+                // isolation (SharedArrayBuffer), surface a user-visible message —
+                // otherwise the device chain silently skipping the node is
+                // invisible. Other failures stay at `warn` to avoid noise for
+                // routine issues (missing assets, stale worklets during HMR, etc.).
+                let detail = String(error);
+                if (error instanceof Error) {
+                    detail = error.message;
+                }
+                if (isPluginRequiresIsolationError(error)) {
+                    logger.error(error);
+                } else {
+                    logger.warn(`Device ${device.type} failed to load: ${detail}`);
+                }
+                // A degraded device is still missing from the render, so the
+                // user has to hear about it from the export, not the console.
+                context.onWarning?.(
+                    `Device "${device.type}" on track "${trackLabel}" could not be loaded and is missing from ` +
+                        `the export: ${detail}`
+                );
+                releasePendingStrategy(state.pending, logger);
+                state.pending = undefined;
+                continue;
+            }
+        }
+
+        const dn = strategy.node;
+
+        // Instrument devices (Fermenter, Toaster, Levain) have 0 inputs — they
+        // are audio sources, not pass-through effects. Route their output INTO
+        // the current chain position (trackGain) so:
+        //   Instrument.output → trackGain → [effects] → trackPan → destination
+        // This preserves gain/pan automation on the instrument's output.
+        const isWorklet = typeof AudioWorkletNode !== 'undefined' && dn.inputNode instanceof AudioWorkletNode;
+        const isSourceNode = isWorklet && dn.inputNode.numberOfInputs === 0;
+        if (isSourceNode) {
+            // `prev` may be an effect's own wet/dry merger with its two internal
+            // inputs already full. A fresh unity mix keeps both that unmanaged
+            // input count and the connector's leaf from ever exceeding two.
+            const mix = ctx.createGain();
+            mix.gain.value = 1;
+            prev.connect(mix);
+            sum.connect(dn.outputNode, mix);
+            prev = mix;
+        } else {
+            prev.connect(dn.inputNode);
+            prev = dn.outputNode;
+        }
+
+        state.entries.push({
+            deviceId: device.id,
+            deviceType: device.type,
+            node: dn,
+            strategy,
+            contributesAudio,
+            ...(releaseWithheld ? { releaseWithheld: true as const } : {}),
+            // Proxies for legacy support (to be phased out completely soon)
+            nativeDsp: {
+                setParam: (name, value) => strategy.setParam(name, value),
+                setBypass: (bypassed) => strategy.setBypass?.(bypassed),
+            },
+            // Only devices that actually voice notes get a note surface.
+            // Attaching it unconditionally made every first device in a
+            // chain look like an instrument to the offline scheduler, so
+            // a MIDI track carrying only effects routed its notes into a
+            // no-op instead of the fallback synth (MD-4).
+            //
+            // The gate is the strategy's own `acceptsNotes` declaration,
+            // not `strategy.noteOn`. Reading the method back only looked
+            // like the same question: `NativeDspDeviceStrategy` declares
+            // `noteOn` on its prototype and forwards to an optional one
+            // on the DSP node, so the check passed for every native
+            // effect — Gluten, Proof, Bacteria — and the first of them
+            // in a rack took the track's notes into a no-op while the
+            // real instrument behind it rendered silent.
+            instrumentControls: strategy.acceptsNotes
+                ? {
+                      noteOn: (request) => strategy.noteOn?.(request),
+                      noteOff: (request) => strategy.noteOff?.(request),
+                  }
+                : undefined,
+        });
+        state.pending = undefined;
+    }
+
+    prev.connect(outputNode);
+    return state.entries;
 }
 
 /**
@@ -463,236 +662,26 @@ export const buildDeviceChain = inject({ logger })(
             // loaded instance only means something live on the desktop runtime.
             const onDesktopRuntime = isDesktopExternalPluginRuntime();
 
-            const entries: DeviceNodeEntry[] = [];
-            let prev: AudioNode = inputNode;
+            const state: ChainAssemblyState = { entries: [] };
 
-            for (const device of activeDevices) {
-                let strategy: AudioDeviceStrategy | undefined;
-                let releaseWithheld = false;
-                const refuseFaustFailure =
-                    context.refuseFailedFaustDevices === true && contributesAudio && isFaustModule(device.type);
-                // Asked before construction, and deliberately not folded into
-                // the catch below. `findReleasedNativeDspDeviceFactory` returns
-                // nothing for a withheld type, so the registry would throw a
-                // plain `Error` here and the degrade branch could not tell
-                // "withheld by policy" from "failed to load" — which is exactly
-                // how a withheld instrument came back as the fallback synth.
-                if (!isDeviceReleaseAdmitted(device.type)) {
-                    strategy = createWithheldDeviceStrategy(ctx, {
-                        acceptsNotes: isOfflineInstrumentDevice(device.type),
-                    });
-                    releaseWithheld = true;
-                    // Named as withholding rather than as a load failure: the
-                    // user can act on the first (the device is gone from this
-                    // build) and cannot act on the second.
-                    context.onWarning?.(
-                        `Device "${device.type}" on track "${trackLabel}" is withheld from this build. Its project ` +
-                            `data is preserved, but it renders silent and the export does not contain it.`
-                    );
-                } else {
-                    try {
-                        strategy = await deviceRegistry.createDevice(ctx, device);
-
-                        // A device's `parameterValues` are only the numeric half of
-                        // its state. Everything an instrument needs beyond plain
-                        // params — for Levain its instrument identity and its sample
-                        // zones — is done by the live descriptors in
-                        // `wasmDeviceRegistry`, which this path never touches:
-                        // offline construction and live construction are two
-                        // registries, not one builder with a flag. Levain therefore
-                        // exported digital silence, playing an unconfigured engine
-                        // with no zones. This is where the offline chain asks the
-                        // owning module for that setup, and — unlike live
-                        // registration, which is deliberately fire-and-forget —
-                        // waits for it, because an `OfflineAudioContext` renders
-                        // faster than real time and a load that is merely started
-                        // never lands.
-                        //
-                        // It sits inside this `try` deliberately, so the failure
-                        // domain of "this device could not be set up" is the same as
-                        // "this device could not be built". `runOfflineInstrumentSetup`
-                        // is what keeps that domain from being entered.
-                        const workletPort = resolveWorkletPort(strategy.node.inputNode);
-                        if (workletPort) {
-                            await runOfflineInstrumentSetup({
-                                device,
-                                port: workletPort,
-                                logger,
-                                prepare:
-                                    context.instruments === undefined
-                                        ? undefined
-                                        : (context.instruments.get(device.id) ??
-                                          (() =>
-                                              Promise.reject(
-                                                  new Error(`Missing captured offline setup for ${device.id}`)
-                                              ))),
-                                signal: context.cancellationSignal,
-                                refuseFailure: refuseFaustFailure,
-                            });
-                        }
-                        assertCompensatedDeviceLatency({
-                            device,
-                            strategy,
-                            sampleRate: ctx.sampleRate,
-                            deviceLatencyMs: context.deviceLatencyMs,
-                            trackLabel,
-                        });
-                    } catch (error) {
-                        // Cancellation unwinds the build (#4440): the catch below
-                        // degrades and continues, which is exactly wrong for a
-                        // render the user stopped — it would hand back a chain
-                        // missing a device and let the export report success.
-                        // The signal, not the error's shape, decides: only a
-                        // render that threaded one can take this exit, so the
-                        // freeze path's degrade contract is untouched.
-                        if (context.cancellationSignal?.aborted) {
-                            // The interrupted device's own strategy is destroyed here
-                            // too: it was built (createDevice resolved) but never
-                            // reached `entries`, and no caller-side teardown ever
-                            // sees it — the backend registers a strip's entries only
-                            // after this whole build resolves. Metered native nodes
-                            // hold one of the 64 telemetry slots from construction
-                            // until destroy, so skipping this leaks a slot per
-                            // cancelled export (#4483 review).
-                            releaseBuiltStrategies(entries, logger);
-                            try {
-                                strategy?.destroy?.();
-                            } catch {
-                                // A cancelled render must still unwind; a device that
-                                // throws on teardown cannot be allowed to mask the
-                                // cancellation with its own failure.
-                            }
-                            throw exportCancelled();
-                        }
-                        if (
-                            isOfflineDeviceLatencyMismatchError(error) ||
-                            (device.type === 'grinder' && contributesAudio && isOfflineGrinderSetupError(error))
-                        ) {
-                            releaseBuiltStrategies(entries, logger);
-                            try {
-                                strategy?.destroy?.();
-                            } catch (teardownError) {
-                                logger.warn(
-                                    `${device.type} threw during refused setup teardown: ${String(teardownError)}`
-                                );
-                            }
-                            throw error;
-                        }
-                        if (refuseFaustFailure) {
-                            releaseRefusedBuild(entries, strategy, device.type, logger);
-                            const detail = error instanceof Error ? error.message : String(error);
-                            throw createFaustDeviceExportError(
-                                `Track "${trackLabel}" could not render device "${device.name}" (${device.type}): ${detail}. ` +
-                                    'No audio was exported. Restore the device or bypass it to export without it.',
-                                error
-                            );
-                        }
-                        const droppedRefusal = compensatedDeviceDropRefusal({
-                            device,
-                            deviceLatencyMs: context.deviceLatencyMs,
-                            sampleRate: ctx.sampleRate,
-                            contributesAudio,
-                            trackLabel,
-                            cause: error,
-                        });
-                        if (droppedRefusal) {
-                            releaseRefusedBuild(entries, strategy, device.type, logger);
-                            throw droppedRefusal;
-                        }
-                        // Refuse only for a device the session is actually
-                        // sounding — dropping one of those hands back a file the
-                        // session does not play. A type the catalog does not know
-                        // (a stale factory-preset display name), and a hosted
-                        // plugin with nothing loaded, are both silent in live
-                        // playback already, so dropping them offline reproduces
-                        // playback exactly and degrades instead;
-                        // `unrenderableDeviceRefusal` draws that line.
-                        //
-                        // A track whose audio cannot reach the file at all is never
-                        // worth refusing over; see `contributesAudio`.
-                        const loaded = isHostedPluginInstanceLoaded(device, { loadedInstanceIds, onDesktopRuntime });
-                        const refusal = unrenderableDeviceRefusal(device, trackLabel, loaded);
-                        if (isUnsupportedDeviceTypeError(error) && contributesAudio && refusal !== undefined) {
-                            releaseBuiltStrategies(entries, logger);
-                            throw createExportError(refusal, error);
-                        }
-                        // When the plugin fails because it requires cross-origin
-                        // isolation (SharedArrayBuffer), surface a user-visible message —
-                        // otherwise the device chain silently skipping the node is
-                        // invisible. Other failures stay at `warn` to avoid noise for
-                        // routine issues (missing assets, stale worklets during HMR, etc.).
-                        let detail = String(error);
-                        if (error instanceof Error) {
-                            detail = error.message;
-                        }
-                        if (isPluginRequiresIsolationError(error)) {
-                            logger.error(error);
-                        } else {
-                            logger.warn(`Device ${device.type} failed to load: ${detail}`);
-                        }
-                        // A degraded device is still missing from the render, so the
-                        // user has to hear about it from the export, not the console.
-                        context.onWarning?.(
-                            `Device "${device.type}" on track "${trackLabel}" could not be loaded and is missing from ` +
-                                `the export: ${detail}`
-                        );
-                        continue;
-                    }
-                }
-
-                const dn = strategy.node;
-
-                // Instrument devices (Fermenter, Toaster, Levain) have 0 inputs — they
-                // are audio sources, not pass-through effects. Route their output INTO
-                // the current chain position (trackGain) so:
-                //   Instrument.output → trackGain → [effects] → trackPan → destination
-                // This preserves gain/pan automation on the instrument's output.
-                const isWorklet = typeof AudioWorkletNode !== 'undefined' && dn.inputNode instanceof AudioWorkletNode;
-                const isSourceNode = isWorklet && dn.inputNode.numberOfInputs === 0;
-                if (isSourceNode) {
-                    dn.outputNode.connect(prev);
-                    // Don't advance `prev` — subsequent effects chain from trackGain forward
-                } else {
-                    prev.connect(dn.inputNode);
-                    prev = dn.outputNode;
-                }
-
-                entries.push({
-                    deviceId: device.id,
-                    deviceType: device.type,
-                    node: dn,
-                    strategy,
+            try {
+                return await assembleChain({
+                    ctx,
+                    activeDevices,
+                    inputNode,
+                    outputNode,
+                    context,
+                    trackLabel,
                     contributesAudio,
-                    ...(releaseWithheld ? { releaseWithheld: true as const } : {}),
-                    // Proxies for legacy support (to be phased out completely soon)
-                    nativeDsp: {
-                        setParam: (name, value) => strategy.setParam(name, value),
-                        setBypass: (bypassed) => strategy.setBypass?.(bypassed),
-                    },
-                    // Only devices that actually voice notes get a note surface.
-                    // Attaching it unconditionally made every first device in a
-                    // chain look like an instrument to the offline scheduler, so
-                    // a MIDI track carrying only effects routed its notes into a
-                    // no-op instead of the fallback synth (MD-4).
-                    //
-                    // The gate is the strategy's own `acceptsNotes` declaration,
-                    // not `strategy.noteOn`. Reading the method back only looked
-                    // like the same question: `NativeDspDeviceStrategy` declares
-                    // `noteOn` on its prototype and forwards to an optional one
-                    // on the DSP node, so the check passed for every native
-                    // effect — Gluten, Proof, Bacteria — and the first of them
-                    // in a rack took the track's notes into a no-op while the
-                    // real instrument behind it rendered silent.
-                    instrumentControls: strategy.acceptsNotes
-                        ? {
-                              noteOn: (request) => strategy.noteOn?.(request),
-                              noteOff: (request) => strategy.noteOff?.(request),
-                          }
-                        : undefined,
+                    loadedInstanceIds,
+                    onDesktopRuntime,
+                    state,
+                    logger,
                 });
+            } catch (error) {
+                releaseBuiltStrategies(state.entries, logger);
+                releasePendingStrategy(state.pending, logger);
+                throw error;
             }
-
-            prev.connect(outputNode);
-            return entries;
         }
 );

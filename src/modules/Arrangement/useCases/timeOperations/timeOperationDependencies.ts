@@ -97,6 +97,8 @@ export type TimeOperationDependencies = {
         owners: readonly AutomationOwnerSnapshot[];
         /** Clip ids this operation removes; their clip-scoped lanes go with them. */
         removedClipIds: readonly string[];
+        /** Clip ids whose surviving clip-scoped lanes keep unshifted point beats. */
+        preservedClipIds?: readonly string[];
         /** Clip ids this operation re-keys; their clip-scoped lanes follow. */
         clipIdMigrations?: readonly { sourceClipId: string; targetClipId: string }[];
         /** Whole clip-scoped lanes this operation adds for clips it mints in the

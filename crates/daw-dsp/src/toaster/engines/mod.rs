@@ -11,6 +11,7 @@ pub mod cr78;
 pub mod cymbal;
 pub mod fm_kick;
 pub mod fm_perc;
+pub mod hand_percussion;
 pub mod hihat;
 pub mod hihat_808;
 pub mod hihat_909;
@@ -35,6 +36,7 @@ use cr78::Cr78Engine;
 use cymbal::CymbalEngine;
 use fm_kick::FmKickEngine;
 use fm_perc::FmPercEngine;
+use hand_percussion::ShakerEngine;
 use hihat::HiHatEngine;
 use hihat_808::HiHat808Engine;
 use hihat_909::{HiHat909Buffer, HiHat909Engine};
@@ -207,7 +209,7 @@ pub enum DrumSynthEngine {
     FmPerc(FmPercEngine),
     Cowbell(PercEngine),
     Clave(PercEngine),
-    Shaker(PercEngine),
+    Shaker(ShakerEngine),
     Rim(PercEngine),
     // New circuit-faithful engines
     Kick808(Kick808Engine),
@@ -275,11 +277,7 @@ impl DrumSynthEngine {
                 e.set_param("type", 1.0);
                 Self::Clave(e)
             }
-            DrumEngineType::Shaker => {
-                let mut e = PercEngine::new(sample_rate);
-                e.set_param("type", 2.0);
-                Self::Shaker(e)
-            }
+            DrumEngineType::Shaker => Self::Shaker(ShakerEngine::new(sample_rate)),
             DrumEngineType::Rim => {
                 let mut e = PercEngine::new(sample_rate);
                 e.set_param("type", 3.0);
@@ -397,8 +395,8 @@ impl DrumSynthEngine {
             Self::Perc(engine)
             | Self::Cowbell(engine)
             | Self::Clave(engine)
-            | Self::Shaker(engine)
             | Self::Rim(engine) => engine.reset_base_freq(),
+            Self::Shaker(engine) => engine.reset_base_freq(),
             _ => {}
         }
     }

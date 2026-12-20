@@ -13,7 +13,8 @@ import {
     readPullRequestMutationLockReceipt,
     withPullRequestReviewPublicationMutationLock,
 } from './pullRequestMutationLock.ts';
-import { recordRecoveredPublicationBindings } from './reviewPublicationBinding.ts';
+import { afterApprovalRoundFor, excludePriorApproval } from './reviewAfterApproval.ts';
+import { recordRecoveredPublicationBindings } from './reviewPublicationRecoveryBinding.ts';
 import { hasExactRecoveryReceipt, type RecoveryReceipt } from './reviewPublicationRecoveryReceipt.ts';
 import {
     exactOrDismissedCopy,
@@ -32,7 +33,12 @@ type AdoptionChecks = {
         dependencies: RecoverPublishReviewDependencies
     ) => AttestedRecoveryOwner;
     readDocument: (primaryRoot: string, number: number, attestation: AttestedRecoveryOwner) => ReviewDocument;
-    requireDigest: (number: number, attestation: AttestedRecoveryOwner, document: ReviewDocument) => string;
+    requireDigest: (
+        primaryRoot: string,
+        number: number,
+        attestation: AttestedRecoveryOwner,
+        document: ReviewDocument
+    ) => string;
 };
 
 function requireReviewOwner(primaryRoot: string, number: number, oid: string) {
@@ -68,7 +74,8 @@ export async function adoptLandedRecoveryReceipt(
             if (
                 adoptedOwner.expectedHead !== attestation.expectedHead ||
                 adoptedOwner.payloadDigest !== receipt.payloadDigest ||
-                adoptedOwner.reviewerActorNodeId !== attestation.expectedActorNodeId
+                adoptedOwner.reviewerActorNodeId !== attestation.expectedActorNodeId ||
+                adoptedOwner.afterApprovalId !== originalOwner.afterApprovalId
             ) {
                 fail('review-publication recovery receipt does not attest the exact adopted owner, head, and payload');
             }
@@ -84,7 +91,7 @@ export async function adoptLandedRecoveryReceipt(
                 }
                 assertRequiredRepository(dependencies.repositoryName(auth.session, primaryRoot));
                 const document = checks.readDocument(primaryRoot, number, attestation);
-                checks.requireDigest(number, attestation, document);
+                checks.requireDigest(primaryRoot, number, attestation, document);
                 const second = inspectLandedReceipt(
                     number,
                     primaryRoot,
@@ -101,6 +108,13 @@ export async function adoptLandedRecoveryReceipt(
                         state: second.state,
                         reviewId: second.reviews[0]!.id,
                         actorNodeId: attestation.expectedActorNodeId,
+                        expectedGeneral: originalOwner.payloadDigest.startsWith('general-v1:'),
+                        roundBundle: afterApprovalRoundFor(
+                            primaryRoot,
+                            number,
+                            attestation.expectedHead,
+                            originalOwner.afterApprovalId
+                        ),
                     },
                     document,
                     (dependencies.publicationPort ?? recoveryPublicationPort)(auth.session, primaryRoot)
@@ -116,6 +130,7 @@ export async function adoptLandedRecoveryReceipt(
                 expectedHead: originalOwner.expectedHead,
                 payloadDigest: originalOwner.payloadDigest,
                 reviewerActorNodeId: originalOwner.reviewerActorNodeId,
+                afterApprovalId: originalOwner.afterApprovalId,
                 ownerFence: dependencies.currentOwnerFence ?? currentMutationOwnerFence,
             },
         }
@@ -130,8 +145,26 @@ function inspectLandedReceipt(
     session: GhSession,
     dependencies: RecoverPublishReviewDependencies
 ): RecoveryInspection {
-    const inspect = () =>
-        dependencies.inspect(number, attestation.expectedActorNodeId, attestation.expectedHead, session, primaryRoot);
+    const inspect = () => {
+        const raw = dependencies.inspect(
+            number,
+            attestation.expectedActorNodeId,
+            attestation.expectedHead,
+            session,
+            primaryRoot
+        );
+        const approvalId = attestation.journaledOwner?.afterApprovalId;
+        if (approvalId === undefined) {
+            return raw;
+        }
+        return excludePriorApproval(
+            number,
+            attestation.expectedHead,
+            approvalId,
+            raw,
+            (dependencies.publicationPort ?? recoveryPublicationPort)(session, primaryRoot)
+        );
+    };
     const first = inspect();
     assertNoUnauthorizedLandedEvidence(first, document, attestation.expectedHead, attestation.expectedActorNodeId);
     assertSingleExactLandedReview(first, document, attestation.expectedHead, attestation.expectedActorNodeId);

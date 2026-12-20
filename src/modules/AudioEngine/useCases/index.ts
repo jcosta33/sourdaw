@@ -291,3 +291,6 @@ export { findUnloadedHostedPluginDevices } from './offlineRender/findUnloadedHos
 export { renderOfflineInput } from './offlineRender/renderOfflineInput';
 
 export { captureOfflineRenderRuntimeInput } from './offlineRender/captureOfflineRenderRuntimeInput';
+
+export { requestNativeLiveClipMove } from './livePlayback/requestNativeLiveClipMove';
+export { isNativeProgrammeOutputOwned } from './livePlayback/isNativeProgrammeOutputOwned';
