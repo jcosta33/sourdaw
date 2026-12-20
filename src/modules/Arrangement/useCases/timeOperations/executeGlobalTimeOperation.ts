@@ -421,6 +421,23 @@ function hasValidInsertedMarkerTimes(state: MarkerStoreState, operation: InsertG
             return false;
         }
     }
+    for (const section of state.sections) {
+        if (section.endBeat <= operation.atBeat) {
+            continue;
+        }
+        if (section.startBeat >= operation.atBeat) {
+            if (!isValidComputedTime(section.startBeat + operation.durationBeats)) {
+                return false;
+            }
+            if (!isValidComputedTime(section.endBeat + operation.durationBeats)) {
+                return false;
+            }
+            continue;
+        }
+        if (!isValidComputedTime(section.endBeat + operation.durationBeats)) {
+            return false;
+        }
+    }
     return true;
 }
 
@@ -1160,18 +1177,38 @@ function prepareDuplicatedTracks(
 }
 
 function prepareInsertedMarkerState(state: MarkerStoreState, operation: InsertGlobalTimeOperation): MarkerStoreState {
+    let changed = false;
     const markers = [];
     for (const marker of state.markers) {
         if (marker.beat < operation.atBeat) {
             markers.push(marker);
             continue;
         }
+        changed = true;
         markers.push({ ...marker, beat: marker.beat + operation.durationBeats });
     }
-    if (markers.every((marker, index) => marker === state.markers[index])) {
+    const sections = [];
+    for (const section of state.sections) {
+        if (section.endBeat <= operation.atBeat) {
+            sections.push(section);
+            continue;
+        }
+        if (section.startBeat >= operation.atBeat) {
+            changed = true;
+            sections.push({
+                ...section,
+                startBeat: section.startBeat + operation.durationBeats,
+                endBeat: section.endBeat + operation.durationBeats,
+            });
+            continue;
+        }
+        changed = true;
+        sections.push({ ...section, endBeat: section.endBeat + operation.durationBeats });
+    }
+    if (!changed) {
         return state;
     }
-    return { ...state, markers };
+    return { ...state, markers, sections };
 }
 
 function allocateRightSectionFragmentId(input: {
