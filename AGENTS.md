@@ -71,8 +71,9 @@ files, and safe fast-forward synchronization with `origin/main`. Keep loose file
 - Isolate worklets from app code, helpers and desktop IPC. Audio-thread code must never
   allocate, lock or block. Respect narrowly documented, test-guarded domain exceptions.
 - Each rule about a kind or state lives once in the module that owns it; callers ask instead of
-  re-deriving it. Vendor and library types stop at the adapter or repository boundary and do not
-  become models, events or public contracts.
+  re-deriving it. Vendor and library runtime handles and values stop at the adapter or repository
+  boundary and do not enter models, events or public data payloads. Type-only references inside
+  the module that owns the library are allowed, as are React types in presentation.
 
 ### Code craft
 
