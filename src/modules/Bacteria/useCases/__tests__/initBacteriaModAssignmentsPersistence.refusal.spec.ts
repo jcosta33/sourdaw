@@ -13,6 +13,7 @@ import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stor
 import { executeAppAction } from '#/modules/Command/useCases';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import { resetCrdtProjectAuthority } from '#/modules/CrdtDocument/useCases';
+import { createHandler } from '#/utils/createHandler';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import {
@@ -240,12 +241,13 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
             clearHandlerRegistry();
             registerHandlerMap({
                 ...arrangementHandlers,
-                setDeviceState: {
-                    ...arrangementHandlers.setDeviceState,
+                setDeviceState: createHandler<'setDeviceState'>({
+                    undoable: arrangementHandlers.setDeviceState.undoable,
+                    describe: arrangementHandlers.setDeviceState.describe,
                     execute: async () => {
                         throw new Error('Storage conflict');
                     },
-                },
+                }),
             });
 
             setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.45 });
@@ -494,14 +496,15 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
             clearHandlerRegistry();
             registerHandlerMap({
                 ...arrangementHandlers,
-                setDeviceState: {
-                    ...arrangementHandlers.setDeviceState,
+                setDeviceState: createHandler<'setDeviceState'>({
+                    undoable: arrangementHandlers.setDeviceState.undoable,
+                    describe: arrangementHandlers.setDeviceState.describe,
                     execute: async () => {
                         commit1Entered.resolve();
                         await commit1Gate.promise;
                         throw new Error('Outgoing failure');
                     },
-                },
+                }),
             });
 
             setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.35 });
