@@ -25,9 +25,9 @@ import type { trackStore } from '#/modules/Arrangement/stores';
 import type { MidiStoreState } from '#/modules/MIDI/stores';
 import type { TransportState } from '../../models/TransportState';
 import type { tempoMapStore } from '../../stores/tempoMapStore';
+import type { BrowserPlayStartup } from './liveMidiProcessor';
 import type { resolveMidiWindowClips } from './resolveMidiWindowClips';
 import type { SchedulerCancellation } from './schedulerCancellation';
-import type { BrowserPlayStartup } from './liveMidiProcessor';
 
 type SchedulerTrack = NonNullable<(typeof trackStore)['value']>['tracks'][number];
 type SelectYeastNotesForSchedulerWindowInput = {

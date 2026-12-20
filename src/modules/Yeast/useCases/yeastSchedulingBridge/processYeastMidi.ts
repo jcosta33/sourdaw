@@ -52,10 +52,14 @@ export async function processYeastMidi(input: ProcessYeastMidiInput): Promise<Mi
             projection,
             onlyWhileProjectionCurrent: onlyWhileRackCurrent,
         });
-        if (!input.browserPlayStartup || input.browserPlayStartup.isCurrent()) publishYeastRuntimeStatus(input.rackId);
+        if (!input.browserPlayStartup || input.browserPlayStartup.isCurrent()) {
+            publishYeastRuntimeStatus(input.rackId);
+        }
         output = processed ?? [...input.events];
     } catch {
-        if (!input.browserPlayStartup || input.browserPlayStartup.isCurrent()) publishYeastRuntimeStatus(input.rackId);
+        if (!input.browserPlayStartup || input.browserPlayStartup.isCurrent()) {
+            publishYeastRuntimeStatus(input.rackId);
+        }
         output = [...input.events];
     }
 

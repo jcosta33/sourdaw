@@ -8,10 +8,8 @@ import { getTempoAtBeat } from '../../models/TempoMap';
 import { getTransportState } from '../../repositories/transport/getTransportState';
 import { tempoMapStore } from '../../stores/tempoMapStore';
 import { timeSignatureMapStore } from '../../stores/timeSignatureMapStore';
-import { liveMidiProcessor } from '../scheduling/liveMidiProcessor';
+import { liveMidiProcessor, type BrowserPlayStartup } from '../scheduling/liveMidiProcessor';
 import { prepareInitialMidiWindow } from '../scheduling/prepareInitialMidiWindow';
-
-import type { BrowserPlayStartup } from '../scheduling/liveMidiProcessor';
 
 import { INITIAL_HIGH_WATER_OFFSET_BEATS, projectLoopSeamWindow } from './projectLoopSeamWindow';
 import { schedulerLookAheadBeats } from './schedulerLookAheadBeats';

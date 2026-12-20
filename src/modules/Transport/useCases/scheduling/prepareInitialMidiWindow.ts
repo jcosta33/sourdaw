@@ -7,8 +7,8 @@ import type { Track, trackStore } from '#/modules/Arrangement/stores';
 import type { midiStore } from '#/modules/MIDI/stores';
 import type { TransportState } from '../../models/TransportState';
 import type { tempoMapStore } from '../../stores/tempoMapStore';
-import type { SchedulerCancellation } from './schedulerCancellation';
 import type { BrowserPlayStartup } from './liveMidiProcessor';
+import type { SchedulerCancellation } from './schedulerCancellation';
 
 function collectEnabledBusIds(tracks: readonly Track[]): ReadonlySet<string> {
     return new Set(tracks.filter((track) => track.kind === 'bus' && !track.disabled).map((track) => track.id));
