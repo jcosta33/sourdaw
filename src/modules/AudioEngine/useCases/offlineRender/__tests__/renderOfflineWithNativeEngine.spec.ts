@@ -1603,14 +1603,17 @@ describe('Proof retained Lookahead native automation', () => {
             });
             const liveWrites: { parameter: string; frame: number; value: number }[] = [];
             for (const { target, writes } of live.entries) {
-                if (target.kind !== 'device-parameter') continue;
+                if (target.kind !== 'device-parameter') {
+                    continue;
+                }
                 for (const write of writes) {
-                    if (write.shape === 'step')
+                    if (write.shape === 'step') {
                         liveWrites.push({
                             parameter: target.parameterId,
                             frame: Math.round(write.time * 48_000),
                             value: write.value,
                         });
+                    }
                 }
             }
             const gainWrites = liveWrites.filter((write) => write.parameter === 'output_gain');
