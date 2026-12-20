@@ -3984,10 +3984,11 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
     });
 
     it('holds the accepted source when callback position reading throws', async () => {
-        const { result, priorSource, next, cleanup } = await setupDenseLoopScenario('read-throw');
+        const { result, priorSource, next, ordinaryBefore, cleanup } = await setupDenseLoopScenario('read-throw');
         try {
             expect(result).toEqual({ outcome: 'updated', admittedBatch: 3 });
             expect(nativeLiveGraphSession.clipProgrammeSource).not.toBe(priorSource);
+            expect(nativeLiveGraphSession.clipProgrammeSource?.scheduledStripIds.size).toBe(48);
             expect(nativeLiveGraphSession.loopFence).toBe(3);
             expect(nativeLiveGraphSession.loopProjection).toBe('acceptedPending');
             expect(nativeLiveGraphSession.preparedLoopHold).toBe(true);
@@ -3997,6 +3998,7 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
             const nextResult = await updateNativeLiveGraphSessionTransportMaps({ transportMaps: next });
             expect(nextResult.outcome).toBe('declined');
             expect(mocks.applyPreparedLoop).toHaveBeenCalledTimes(1);
+            expect(mocks.setEngineTransportMaps).toHaveBeenCalledTimes(ordinaryBefore);
         } finally {
             cleanup();
         }
