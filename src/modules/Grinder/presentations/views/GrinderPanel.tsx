@@ -15,6 +15,7 @@ import { trackStore, type TrackStoreState } from '#/modules/Arrangement/stores';
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { canonicalJson } from '#/utils/canonicalDigest';
 
+import { getAppliedGrinderSnapshotIndex } from '../../models/getAppliedGrinderSnapshotIndex';
 import {
     GRINDER_CAB_LIBRARY,
     GRINDER_NEURAL_LIBRARY,
@@ -932,6 +933,7 @@ function BrowserRail({
     category: string;
     setCategory: (category: string) => void;
 }): ReactElement {
+    const appliedSnapshot = getAppliedGrinderSnapshotIndex(patch);
     const categories = ['All', ...Array.from(new Set(GRINDER_PRESETS.map((preset) => preset.category)))];
     const filteredPresets = GRINDER_PRESETS.filter(
         (preset) =>
@@ -977,7 +979,7 @@ function BrowserRail({
                                 <DawPluginToggle
                                     key={snapshot.id}
                                     className="max-w-full wrap-anywhere"
-                                    pressed={patch.activeSnapshot === index}
+                                    pressed={appliedSnapshot === index}
                                     tone="cyan"
                                     size="sm"
                                     caps={false}

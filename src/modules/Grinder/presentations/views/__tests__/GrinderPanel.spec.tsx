@@ -12,6 +12,8 @@ import { grinderNeuralLibraryStore } from '../../../stores/grinderNeuralLibraryS
 import { getGrinderState, grinderStore } from '../../../stores/grinderStore';
 import { grinderParamBridgeDependencies } from '../../../useCases/grinderParamBridge/grinderParamBridgeDependencies';
 import { loadGrinderPatchWithAudio } from '../../../useCases/grinderParamBridge/loadGrinderPatchWithAudio';
+import { recallGrinderSnapshotWithAudio } from '../../../useCases/grinderParamBridge/recallGrinderSnapshotWithAudio';
+import { GRINDER_PRESETS } from '../../../useCases/grinderPresets';
 import { setGrinderParamWithAudio } from '../../../useCases/grinderParamBridge/setGrinderParamWithAudio';
 import { GrinderPanel } from '../GrinderPanel';
 
@@ -611,6 +613,8 @@ describe('GrinderPanel', () => {
                         { id: 'drive', name: 'Drive', paramOverrides: { gain: 7 }, bypassStates: { od1: true } },
                     ],
                     activeSnapshot: 1,
+                    gain: 7,
+                    prePedals: [{ id: 'od1', type: 'overdrive', enabled: true, params: {} }],
                 },
                 basePatch: DEFAULT_PATCH,
             },
@@ -627,6 +631,47 @@ describe('GrinderPanel', () => {
             'aria-pressed',
             'true'
         );
+    });
+
+    it('shows a snapshot selected only while Live Rig controls match it', async ({ onTestFinished }) => {
+        onTestFinished(() => Container.clear());
+        const liveRig = GRINDER_PRESETS.find((preset) => preset.id === 'gr-live-rig');
+        if (!liveRig) {
+            throw new Error('Missing Live Rig preset');
+        }
+        const outputs = spy<typeof grinderParamBridgeDependencies>();
+        injectDependencies(recallGrinderSnapshotWithAudio, {
+            ...grinderParamBridgeDependencies,
+            updateDeviceParam: outputs.updateDeviceParam,
+            updateDevicePatch: outputs.updateDevicePatch,
+            persistDeviceParam: outputs.persistDeviceParam,
+        });
+        grinderStore.set({ [device_id]: { patch: liveRig.patch, basePatch: liveRig.patch } });
+        setProjectTracks([grinderTrack({ gain: 6, preOverdriveOrder: 1 })]);
+        render(<GrinderPanel deviceId={device_id} />);
+        const snapshotSection = screen.getByText('Snapshots').parentElement;
+        if (!snapshotSection) {
+            throw new Error('Missing snapshot controls');
+        }
+        const clean = within(snapshotSection).getByRole('button', { name: 'Clean', exact: true });
+        const drive = within(snapshotSection).getByRole('button', { name: 'Drive', exact: true });
+        expect(clean).toHaveAttribute('aria-pressed', 'false');
+        expect(drive).toHaveAttribute('aria-pressed', 'false');
+        fireEvent.click(drive);
+        expect(getGrinderState(device_id).patch.gain).toBe(7);
+        expect(getGrinderState(device_id).patch.prePedals.find((pedal) => pedal.id === 'od1')?.enabled).toBe(true);
+        expect(drive).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.click(clean);
+        expect(getGrinderState(device_id).patch.gain).toBe(3);
+        expect(getGrinderState(device_id).patch.prePedals.find((pedal) => pedal.id === 'od1')?.enabled).toBe(false);
+        expect(clean).toHaveAttribute('aria-pressed', 'true');
+        act(() => setProjectTracks([grinderTrack({ gain: 7, preOverdriveOrder: 1, preOverdriveEnabled: 1 })]));
+        await waitFor(() => expect(getGrinderState(device_id).patch.gain).toBe(7));
+        expect(drive).toHaveAttribute('aria-pressed', 'true');
+        act(() => setProjectTracks([grinderTrack({ gain: 6, preOverdriveOrder: 1 })]));
+        await waitFor(() => expect(getGrinderState(device_id).patch.gain).toBe(6));
+        expect(clean).toHaveAttribute('aria-pressed', 'false');
+        expect(drive).toHaveAttribute('aria-pressed', 'false');
     });
 
     it('should disable the Import NAM trigger while the shared store reports an import in flight', () => {
