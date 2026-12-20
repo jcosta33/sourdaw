@@ -567,6 +567,12 @@ describe('registerDeviceEnginePorts after registration', () => {
                 levain.createLevainTemplateDeviceState(instrumentId)
             );
         }
+        expect(content.toasterDeviceState).toBe(toaster.createDefaultToasterDeviceState);
+        expect(content.toasterDeviceState()).toEqual(toaster.createDefaultToasterDeviceState());
+        expect(content.toasterDeviceState()).not.toBe(content.toasterDeviceState());
+        expect(content.toasterPadNames).toBe(toaster.getAuthoredDefaultPadNames);
+        expect(content.toasterPadNames()).toEqual(toaster.getAuthoredDefaultPadNames());
+        expect(content.toasterPadNames()).not.toBe(content.toasterPadNames());
         expect(content.defaultPadNames).toBe(toaster.getDefaultPadNames);
         const padNames = content.defaultPadNames();
         expect(padNames.length).toBeGreaterThan(0);
@@ -722,6 +728,15 @@ describe('registerDeviceEnginePorts after registration', () => {
         expect(() => project.templateDeviceContent.configure({ ...content, defaultPadNames: () => [] })).toThrow(
             /templateDeviceContent\.configure: .*differs/
         );
+        expect(() => project.templateDeviceContent.configure({ ...content, toasterPadNames: () => [] })).toThrow(
+            /templateDeviceContent\.configure: .*differs/
+        );
+        expect(() =>
+            project.templateDeviceContent.configure({
+                ...content,
+                toasterDeviceState: () => ({ version: 0, data: {} }),
+            })
+        ).toThrow(/templateDeviceContent\.configure: .*differs/);
         expect(() => project.storedDrumVoices.configure({ voicesOf: () => ({ status: 'unknown' }) })).toThrow(
             /storedDrumVoices\.configure: .*differs/
         );
