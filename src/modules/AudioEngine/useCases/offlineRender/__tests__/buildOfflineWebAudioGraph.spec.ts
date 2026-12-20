@@ -209,7 +209,11 @@ describe('buildOfflineWebAudioGraph adjustment layer independence', () => {
             expect(filters.map((filter) => filter.gain.value)).toEqual([6, 0, 0, 0, 0, -4]);
             const strip = graph.trackStripsById.get(track.id)!;
             const stripOutput = strip.outputNode as unknown as FakeNode;
-            expect(strip.outputNode.disconnect).toHaveBeenCalledWith(stripOutput.connect.mock.calls[0]![0]);
+            const replacedTarget = stripOutput.connect.mock.calls[0]![0] as unknown as FakeNode;
+            // The edge taken down is the one that reached master, not whatever
+            // the implementation happens to target first.
+            expect(resolveRootDestination(replacedTarget)).toBe(master);
+            expect(strip.outputNode.disconnect).toHaveBeenCalledWith(replacedTarget);
             const firstBusInput = vi.mocked(strip.outputNode.connect).mock.calls.at(-1)![0] as unknown as ReturnType<
                 typeof node
             >;

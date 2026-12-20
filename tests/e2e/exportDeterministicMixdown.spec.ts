@@ -51,18 +51,35 @@ function pcmData(bytes: Buffer, wav: ParsedWav): Buffer {
     return bytes.subarray(wav.dataOffset, wav.dataOffset + wav.dataLength);
 }
 
-async function expectRepeatablePcm(aPath: string, bPath: string, expectedBitDepth: BitDepth): Promise<void> {
+// The fixture project's eight-second timeline at the export's 44.1 kHz.
+const EXPECTED_EXPORT_FRAMES = 8 * 44_100;
+
+async function expectRepeatablePcm(
+    aPath: string,
+    bPath: string,
+    expectedBitDepth: BitDepth,
+    expectedFrames: number = EXPECTED_EXPORT_FRAMES
+): Promise<void> {
     const [a, b] = await Promise.all([readFile(aPath), readFile(bPath)]);
     const pa = parseWav(a);
     const pb = parseWav(b);
 
-    expect(pa.bitDepth).toBe(expectedBitDepth);
-    expect(pb.bitDepth).toBe(expectedBitDepth);
-    expect(pa.channels).toBe(2);
-    expect(pa.sampleRate).toBe(44_100);
-    expect(pa.dataLength).toBeGreaterThan(0);
+    // 24-bit WAV is integer PCM (format tag 1); 32-bit is IEEE float (tag 3).
+    const expectedAudioFormat = expectedBitDepth === 32 ? 3 : 1;
+    for (const [label, wav] of [
+        ['A', pa],
+        ['B', pb],
+    ] as const) {
+        expect(wav.audioFormat, `${label} audioFormat`).toBe(expectedAudioFormat);
+        expect(wav.bitDepth, `${label} bitDepth`).toBe(expectedBitDepth);
+        expect(wav.channels, `${label} channels`).toBe(2);
+        expect(wav.sampleRate, `${label} sampleRate`).toBe(44_100);
+        expect(wav.dataLength, `${label} dataLength`).toBeGreaterThan(0);
+        const bytesPerFrame = wav.channels * (wav.bitDepth / 8);
+        expect(wav.dataLength % bytesPerFrame, `${label} whole frames`).toBe(0);
+        expect(wav.dataLength / bytesPerFrame, `${label} frame count`).toBe(expectedFrames);
+    }
     expect(pa.dataLength).toBe(pb.dataLength);
-    expect(pa.dataLength % (pa.channels * (pa.bitDepth / 8))).toBe(0);
     expect(a.length).toBe(pa.dataOffset + pa.dataLength);
     expect(b.length).toBe(pb.dataOffset + pb.dataLength);
 
@@ -71,6 +88,7 @@ async function expectRepeatablePcm(aPath: string, bPath: string, expectedBitDept
     const nonzeroBytes = dataA.reduce((count, byte) => count + (byte === 0 ? 0 : 1), 0);
     expect(nonzeroBytes, 'exported PCM must carry signal').toBeGreaterThan(0);
     expect(dataA.equals(dataB), 'repeatable export PCM must be byte-identical').toBe(true);
+    expect(a.equals(b), 'repeatable export files must be byte-identical').toBe(true);
 }
 
 function buildToneWav(frequency: number, amplitude: number): Buffer {

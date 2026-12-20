@@ -184,12 +184,17 @@ describe('offlineDeterministicSum', () => {
         }
         const gainsAfterConnect = gains.length;
         const removed = sources[1]!;
+        // A second outgoing edge the sum does not own: disconnecting the sum
+        // edge must not take this one with it.
+        const unrelated = fakeNode('unrelated', 1);
+        removed.connect(unrelated);
 
         sum.disconnect(removed, destination as unknown as AudioNode);
 
         const reachable = reachableFromDestination(destination);
         expect(reachable.has(removed)).toBe(false);
-        expect(removed.outgoing).toHaveLength(0);
+        expect(removed.outgoing).toEqual([{ destination: unrelated, outputIndex: 0, inputIndex: 0 }]);
+        expect(unrelated.inputs[0]).toContain(removed);
         for (const [index, source] of sources.entries()) {
             if (index !== 1) {
                 expect(reachable.has(source)).toBe(true);
@@ -215,6 +220,36 @@ describe('offlineDeterministicSum', () => {
                 expect(incoming.length).toBeLessThanOrEqual(2);
             }
         }
+    });
+
+    it('keeps one source connected to two destination ports isolated per port', () => {
+        const { context, gains } = fakeContext();
+        const destination = fakeNode('destination', 2);
+        const source = fakeNode('source', 0);
+        const sum = offlineDeterministicSum(context);
+
+        sum.connect(source, destination as unknown as AudioNode, 0);
+        sum.connect(source, destination as unknown as AudioNode, 1);
+
+        expect(reachableFromDestination(destination, 0).has(source)).toBe(true);
+        expect(reachableFromDestination(destination, 1).has(source)).toBe(true);
+        expect(source.outgoing).toHaveLength(2);
+        for (const node of [...gains, destination]) {
+            for (const incoming of node.inputs) {
+                expect(incoming.length).toBeLessThanOrEqual(2);
+            }
+        }
+
+        sum.disconnect(source, destination as unknown as AudioNode, 0);
+
+        expect(reachableFromDestination(destination, 0).has(source)).toBe(false);
+        expect(reachableFromDestination(destination, 1).has(source)).toBe(true);
+        expect(source.outgoing).toHaveLength(1);
+
+        sum.disconnect(source, destination as unknown as AudioNode, 1);
+
+        expect(reachableFromDestination(destination, 1).has(source)).toBe(false);
+        expect(source.outgoing).toHaveLength(0);
     });
 
     it('keeps separate accumulators per destination input and tolerates unknown disconnects', () => {

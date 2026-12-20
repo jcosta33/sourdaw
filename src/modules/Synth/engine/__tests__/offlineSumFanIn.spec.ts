@@ -6,6 +6,7 @@ import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 import { type BuiltinSynthParams } from '../../models/BuiltinSynthTypes';
 import { type DrumKit, scheduleKitNote } from '../../useCases/drumKitSynth';
 import { scheduleDrumKitNote } from '../../useCases/drumSynthEngine/kitDefinitions/scheduleDrumKitNote';
+import { scheduleNote } from '../../useCases/scheduleNote';
 import { scheduleNoteOffline } from '../../useCases/scheduleNoteOffline';
 import { scheduleDrumVoice } from '../drumSynthVoices';
 
@@ -74,6 +75,12 @@ describe('offline built-in voice fan-in', () => {
         );
     }
 
+    function overfullShape(): string[] {
+        return overfullInputs(graph.nodes).map(
+            ({ node, inputIndex, sources }) => `${node.kind}[${inputIndex}] <- ${sources.length}`
+        );
+    }
+
     it('keeps the offline multi-layer synth mixer at most two incoming connections per input', () => {
         const nodesBefore = graph.nodes.length;
 
@@ -114,5 +121,25 @@ describe('offline built-in voice fan-in', () => {
         scheduleKitNote(context, context.destination, kit, 60, 0, 1, 100, 1, 1, connectSum);
 
         expect(overfull()).toEqual([]);
+    });
+
+    // Live playback passes no offline adapter. The raw direct fan-ins are the
+    // live topology this repair must leave untouched.
+    it('keeps the live synth mixer fan-in direct when no adapter is passed', () => {
+        scheduleNote(context, context.destination, 60, 0, 1, 100, allLayers, undefined, 1);
+
+        expect(overfullShape()).toEqual(['gain[0] <- 4']);
+    });
+
+    it('keeps the live clap filter fan-in direct when no adapter is passed', () => {
+        scheduleDrumVoice(context, context.destination, 'clap', 0, 100, 1);
+
+        expect(overfullShape()).toEqual(['biquad[0] <- 4']);
+    });
+
+    it('keeps the live hi-hat gain fan-in direct when no adapter is passed', () => {
+        scheduleDrumVoice(context, context.destination, 'closed-hh', 0, 100, 1);
+
+        expect(overfullShape()).toEqual(['gain[0] <- 6']);
     });
 });

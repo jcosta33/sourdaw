@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createFanInAudioContext, overfullInputs } from '#/helpers/__tests__/audioGraphFanIn.mock';
+import { createFanInAudioContext, type FanInNode, overfullInputs } from '#/helpers/__tests__/audioGraphFanIn.mock';
 import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 
 import { createToasterNode } from '../ToasterNode';
@@ -36,10 +36,17 @@ describe('offline Toaster internal fan-in', () => {
 
         // The live connect() and the offline pad-route helper's leaf/sum shape.
         toaster.connect(destination);
+        const connectPadOutput = toaster.connectPadOutput;
+        if (typeof connectPadOutput !== 'function') {
+            throw new Error('ToasterNode must expose connectPadOutput');
+        }
         for (let pad = 0; pad < 16; pad++) {
-            const leaf = context.createGain();
-            toaster.connectPadOutput?.(pad, leaf);
-            offlineDeterministicSum(context).connect(leaf, destination);
+            const leaf = context.createGain() as unknown as FanInNode;
+            connectPadOutput(pad, leaf as unknown as AudioNode);
+            // The pad's own output edge reached the leaf: a skipped or no-op
+            // pad route cannot leave this assertion green.
+            expect(leaf.inputs[0]?.length ?? 0, `pad ${pad} output reaches its leaf`).toBeGreaterThan(0);
+            offlineDeterministicSum(context).connect(leaf as unknown as AudioNode, destination);
         }
 
         expect(
