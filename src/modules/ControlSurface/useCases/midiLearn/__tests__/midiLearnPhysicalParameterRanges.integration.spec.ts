@@ -20,6 +20,7 @@ import {
     redo,
     setActionHistoryMetadataPort,
     undo,
+    undoRecordingSettlementPort,
     undoReplayPreparationPort,
 } from '#/modules/Command/useCases';
 import { captureProjectMutationAuthorization, captureProjectRevision } from '#/modules/CrdtDocument/useCases';
@@ -355,6 +356,7 @@ describe('MIDI Learn physical parameter ranges (C11 integration)', () => {
         productionBriefAdmissionPort.setGuard(() => ({ allowsCurrent: () => true }));
         productionBriefAdmissionPort.setSubscription(() => () => undefined);
         undoReplayPreparationPort.setProvider(() => null);
+        undoRecordingSettlementPort.setProvider(() => undefined);
         setActionHistoryMetadataPort({
             record: () => [],
             markReverted: () => ({ status: 'unavailable' }),
