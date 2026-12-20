@@ -7,39 +7,62 @@ import { describe, expect, it } from 'vitest';
 import { withRepositoryTrackerMutationLease } from '../reconcileTrackerIssue.ts';
 import {
     executeIssueHandback,
+    type HandbackClaim,
     type HandbackIntent,
     type HandbackPort,
+    type HandbackRequest,
     type HandbackState,
 } from '../trackerIssueHandback.ts';
 
-function firstBoard(state: HandbackState) {
-    const board = state.boards[0];
-    if (!board) {
-        throw new Error('fixture has no board');
-    }
-    return board;
+import type { IssueNativeState, IssueNativeStatus, WorkflowStatusName } from '../issueStatus.ts';
+
+const CLAIM = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const OTHER_CLAIM = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const STATUS_IDS: Record<WorkflowStatusName, string> = {
+    Backlog: 'id_backlog',
+    Todo: 'id_todo',
+    'In progress': 'id_in_progress',
+    'In review': 'id_in_review',
+};
+
+function workflow(name: WorkflowStatusName): IssueNativeStatus {
+    return { kind: 'workflow', name, id: STATUS_IDS[name] };
 }
 
-const request = { issue: 1, pullRequest: 2, claim: 'token', disposition: 'ready' } as const;
-function fixture() {
-    const state: HandbackState = {
-        open: true,
-        statusLabels: ['status:active'],
-        events: [
-            { id: 'a', kind: 'labeled', actor: 'bot', label: 'status:active' },
-            { id: 'c', kind: 'claim', token: 'token', createdAt: '2026-01-01' },
-        ],
-        boards: [{ itemId: 'i', projectId: 'p', archived: false, status: 'In progress' }],
+function nativeState(overrides: Partial<IssueNativeState> = {}): IssueNativeState {
+    return {
+        issueId: 'I_issue_1',
+        state: 'OPEN',
+        status: workflow('In progress'),
+        labels: ['bug'],
+        workflowStatusIds: STATUS_IDS,
+        ...overrides,
     };
+}
+
+const baseRequest: HandbackRequest = { issue: 1, pullRequest: 2, claim: CLAIM, disposition: 'ready' };
+
+function claim(overrides: Partial<HandbackClaim> = {}): HandbackClaim {
+    return {
+        commentId: 1234,
+        token: CLAIM,
+        version: 'v2',
+        released: false,
+        createdAt: '2026-01-01T00:00:00Z',
+        ...overrides,
+    };
+}
+
+function fixture(requestOverrides: Partial<HandbackRequest> = {}) {
+    const request: HandbackRequest = { ...baseRequest, ...requestOverrides };
+    const state: HandbackState = { open: true, native: nativeState(), claims: [claim()] };
     let intent: HandbackIntent | null = null;
     let successor = false;
-    let swaps = 0;
-    let moves = 0;
-    let failAfterMove = false;
+    const calls: string[] = [];
     const logs: string[] = [];
+    const counts = { intent: 0, release: 0, status: 0, label: 0 };
     const port: HandbackPort = {
-        writerActor: 'bot',
-        withLease: (cb) => cb(),
+        withLease: (callback) => callback(),
         readState: () => structuredClone(state),
         verifyDelivery: () => ({ receiptId: 'r', head: 'h', branch: 'b' }),
         assertNoSuccessor: () => {
@@ -47,219 +70,406 @@ function fixture() {
                 throw new Error('successor');
             }
         },
-        readIntent: () => intent,
+        readIntent: () => (intent === null ? null : structuredClone(intent)),
         writeIntent: (value) => {
+            counts.intent += 1;
             intent = structuredClone(value);
+            calls.push('intent');
         },
-        swapStatusLabels: (label) => {
-            swaps++;
-            state.statusLabels = [label];
-            state.events.push(
-                { id: 'l', kind: 'labeled', actor: 'bot', label },
-                { id: 'u', kind: 'unlabeled', actor: 'bot', label: 'status:active' }
-            );
-        },
-        moveBoardStatus: (_, destination) => {
-            moves++;
-            firstBoard(state).status = destination;
-            if (failAfterMove) {
-                throw new Error('interrupted');
+        releaseClaim: (value) => {
+            counts.release += 1;
+            calls.push(`release:${value.commentId}`);
+            const target = state.claims.find((candidate) => candidate.commentId === value.commentId);
+            if (!target) {
+                throw new Error('missing claim');
             }
+            target.released = true;
+        },
+        setNativeStatus: (_state, destination) => {
+            counts.status += 1;
+            calls.push(`status:${destination}`);
+            state.native.status = workflow(destination);
+        },
+        addPlainLabel: (label) => {
+            counts.label += 1;
+            calls.push(`label:${label}`);
+            state.native.labels.push(label);
         },
         log: (message) => {
             logs.push(message);
         },
     };
     return {
+        request,
         port,
+        state,
+        calls,
         logs,
-        get state() {
-            return state;
+        counts,
+        get intent() {
+            return intent;
         },
-        get swaps() {
-            return swaps;
-        },
-        get moves() {
-            return moves;
-        },
-        set successor(v: boolean) {
-            successor = v;
-        },
-        set failAfterMove(v: boolean) {
-            failAfterMove = v;
+        setSuccessor(value: boolean) {
+            successor = value;
         },
     };
 }
 
 describe('issue handback', () => {
-    it('replays a board effect without repeating edits', () => {
+    it('releases the exact claim, sets Todo and adds no label for ready', () => {
         const f = fixture();
-        f.failAfterMove = true;
-        expect(() => executeIssueHandback(request, f.port)).toThrow('interrupted');
-        expect(f.logs).toEqual([]);
-        f.failAfterMove = false;
-        executeIssueHandback(request, f.port);
-        expect([f.swaps, f.moves, firstBoard(f.state).status]).toEqual([1, 1, 'Ready']);
-        expect(f.logs).toEqual(['Issue #1 OPEN, status:ready; project p, item i: Ready']);
-        executeIssueHandback(request, f.port);
+        let released: HandbackClaim | undefined;
+        const release = f.port.releaseClaim;
+        f.port.releaseClaim = (value) => {
+            released = value;
+            release(value);
+        };
+
+        executeIssueHandback(f.request, f.port);
+
+        expect(released).toEqual(claim());
+        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Todo']);
+        expect(f.state.claims).toEqual([claim({ released: true })]);
+        expect(f.state.native.status).toEqual(workflow('Todo'));
+        expect(f.state.native.labels).toEqual(['bug']);
+        expect(f.logs).toEqual(['Issue #1 OPEN, native status Todo; released claim comment 1234']);
+    });
+
+    it.each([
+        ['tracking', 'tracking'],
+        ['needs-evidence', 'needs-evidence'],
+    ] as const)('sets Backlog and adds the plain %s label', (disposition, label) => {
+        const f = fixture({ disposition });
+
+        executeIssueHandback(f.request, f.port);
+
+        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Backlog', `label:${label}`]);
+        expect(f.state.native.status).toEqual(workflow('Backlog'));
+        expect(f.state.native.labels).toEqual(['bug', label]);
         expect(f.logs).toEqual([
-            'Issue #1 OPEN, status:ready; project p, item i: Ready',
-            'Issue #1 OPEN, status:ready; project p, item i: Ready',
+            `Issue #1 OPEN, native status Backlog; ${label} label present; released claim comment 1234`,
         ]);
     });
-    it('reports verified absence of project cards', () => {
+
+    it('accepts both In progress and In review as the claimed native status', () => {
         const f = fixture();
-        f.state.boards = [];
-        executeIssueHandback(request, f.port);
-        expect(f.logs).toEqual(['Issue #1 OPEN, status:ready; no project cards']);
+        f.state.native.status = workflow('In review');
+
+        executeIssueHandback(f.request, f.port);
+
+        expect(f.counts).toEqual({ intent: 1, release: 1, status: 1, label: 0 });
+        expect(f.state.native.status).toEqual(workflow('Todo'));
     });
-    it('replays when the board write failed before its effect', () => {
+
+    it('keeps previously released claims in the epoch and releases only the winner', () => {
         const f = fixture();
-        const move = f.port.moveBoardStatus;
-        f.port.moveBoardStatus = () => {
+        f.state.claims = [claim({ commentId: 1000, token: OTHER_CLAIM, released: true }), claim()];
+        let released: HandbackClaim | undefined;
+        const release = f.port.releaseClaim;
+        f.port.releaseClaim = (value) => {
+            released = value;
+            release(value);
+        };
+
+        executeIssueHandback(f.request, f.port);
+
+        expect(released).toEqual(claim());
+        expect(f.state.claims).toEqual([
+            claim({ commentId: 1000, token: OTHER_CLAIM, released: true }),
+            claim({ released: true }),
+        ]);
+        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Todo']);
+    });
+
+    it('passes the v1 claim version through to its release', () => {
+        const f = fixture();
+        f.state.claims = [claim({ version: 'v1' })];
+        let released: HandbackClaim | undefined;
+        const release = f.port.releaseClaim;
+        f.port.releaseClaim = (value) => {
+            released = value;
+            release(value);
+        };
+
+        executeIssueHandback(f.request, f.port);
+
+        expect(released?.version).toBe('v1');
+        expect(released?.commentId).toBe(1234);
+    });
+
+    it.each([
+        ['Todo', workflow('Todo')],
+        ['Backlog', workflow('Backlog')],
+        ['unset', { kind: 'unset' }],
+        ['unrecognized', { kind: 'unrecognized', name: 'Draft', id: 'id_draft' }],
+    ] as const)('refuses the initial native status %s before any write', (_name, status) => {
+        const f = fixture();
+        f.state.native.status = status;
+
+        expect(() => executeIssueHandback(f.request, f.port)).toThrow(/In progress or In review/);
+        expect(f.calls).toEqual([]);
+        expect(f.intent).toBeNull();
+    });
+
+    it('refuses a closed issue before any write', () => {
+        const f = fixture();
+        f.state.open = false;
+        f.state.native.state = 'CLOSED';
+
+        expect(() => executeIssueHandback(f.request, f.port)).toThrow(/closed/);
+        expect(f.calls).toEqual([]);
+        expect(f.intent).toBeNull();
+    });
+
+    it('refuses zero active claims', () => {
+        const f = fixture();
+        f.state.claims = [claim({ released: true })];
+
+        expect(() => executeIssueHandback(f.request, f.port)).toThrow(/exactly one active claim/);
+        expect(f.calls).toEqual([]);
+    });
+
+    it('refuses multiple active claims', () => {
+        const f = fixture();
+        f.state.claims = [claim(), claim({ commentId: 1300, token: OTHER_CLAIM })];
+
+        expect(() => executeIssueHandback(f.request, f.port)).toThrow(/exactly one active claim/);
+        expect(f.calls).toEqual([]);
+    });
+
+    it('refuses an active claim for another token', () => {
+        const f = fixture();
+        f.state.claims = [claim({ token: OTHER_CLAIM })];
+
+        expect(() => executeIssueHandback(f.request, f.port)).toThrow(/exactly one active claim/);
+        expect(f.calls).toEqual([]);
+    });
+
+    it('refuses duplicate claim comment ids', () => {
+        const f = fixture();
+        f.state.claims = [claim(), claim({ token: OTHER_CLAIM })];
+
+        expect(() => executeIssueHandback(f.request, f.port)).toThrow(/duplicate claim comment/);
+        expect(f.calls).toEqual([]);
+    });
+
+    it('replays without repeating writes when a release write failed before its effect', () => {
+        const f = fixture();
+        const release = f.port.releaseClaim;
+        f.port.releaseClaim = () => {
             throw new Error('before effect');
         };
-        expect(() => executeIssueHandback(request, f.port)).toThrow('same intent');
-        f.port.moveBoardStatus = move;
-        executeIssueHandback(request, f.port);
-        expect([f.swaps, f.moves]).toEqual([1, 1]);
+
+        expect(() => executeIssueHandback(f.request, f.port)).toThrow(/before effect/);
+        expect(f.intent).not.toBeNull();
+        expect(f.calls).toEqual(['intent']);
+
+        f.port.releaseClaim = release;
+        executeIssueHandback(f.request, f.port);
+        expect(f.counts).toEqual({ intent: 1, release: 1, status: 1, label: 0 });
+        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Todo']);
     });
-    it('replays when the label write failed before its effect', () => {
+
+    it('replays after a crash following the release write without releasing twice', () => {
         const f = fixture();
-        const swap = f.port.swapStatusLabels;
-        f.port.swapStatusLabels = () => {
-            throw new Error('before effect');
+        const release = f.port.releaseClaim;
+        f.port.releaseClaim = (value) => {
+            release(value);
+            throw new Error('interrupted after release');
         };
-        expect(() => executeIssueHandback(request, f.port)).toThrow('same intent');
-        f.port.swapStatusLabels = swap;
-        executeIssueHandback(request, f.port);
-        expect([f.swaps, f.moves]).toEqual([1, 1]);
+
+        expect(() => executeIssueHandback(f.request, f.port)).toThrow(/after release/);
+        expect(f.calls).toEqual(['intent', 'release:1234']);
+
+        f.port.releaseClaim = release;
+        executeIssueHandback(f.request, f.port);
+        expect(f.counts).toEqual({ intent: 1, release: 1, status: 1, label: 0 });
+        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Todo']);
+        expect(f.logs).toEqual(['Issue #1 OPEN, native status Todo; released claim comment 1234']);
     });
-    it('replays after labels settle without duplicating the swap', () => {
-        const f = fixture();
-        const swap = f.port.swapStatusLabels;
-        f.port.swapStatusLabels = (label) => {
-            swap(label);
-            throw new Error('interrupted');
+
+    it('replays after a crash following the status write and only adds the label', () => {
+        const f = fixture({ disposition: 'tracking' });
+        const setNativeStatus = f.port.setNativeStatus;
+        f.port.setNativeStatus = (state, destination) => {
+            setNativeStatus(state, destination);
+            throw new Error('interrupted after status');
         };
-        expect(() => executeIssueHandback(request, f.port)).toThrow('interrupted');
-        f.port.swapStatusLabels = swap;
-        executeIssueHandback(request, f.port);
-        expect([f.swaps, f.moves]).toEqual([1, 1]);
+
+        expect(() => executeIssueHandback(f.request, f.port)).toThrow(/after status/);
+        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Backlog']);
+
+        f.port.setNativeStatus = setNativeStatus;
+        executeIssueHandback(f.request, f.port);
+        expect(f.counts).toEqual({ intent: 1, release: 1, status: 1, label: 1 });
+        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Backlog', 'label:tracking']);
     });
-    it('stops before the board write if a successor appears after the swap', () => {
-        const f = fixture();
-        const swap = f.port.swapStatusLabels;
-        f.port.swapStatusLabels = (label) => {
-            swap(label);
-            f.successor = true;
+
+    it('replays after a crash following the label write without any further write', () => {
+        const f = fixture({ disposition: 'tracking' });
+        const addPlainLabel = f.port.addPlainLabel;
+        f.port.addPlainLabel = (label) => {
+            addPlainLabel(label);
+            throw new Error('interrupted after label');
         };
-        expect(() => executeIssueHandback(request, f.port)).toThrow('successor');
-        expect([f.swaps, f.moves]).toEqual([1, 0]);
+
+        expect(() => executeIssueHandback(f.request, f.port)).toThrow(/after label/);
+        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Backlog', 'label:tracking']);
+
+        f.port.addPlainLabel = addPlainLabel;
+        executeIssueHandback(f.request, f.port);
+        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Backlog', 'label:tracking']);
+        expect(f.counts).toEqual({ intent: 1, release: 1, status: 1, label: 1 });
+        expect(f.logs).toEqual([
+            'Issue #1 OPEN, native status Backlog; tracking label present; released claim comment 1234',
+        ]);
     });
-    it('refuses a partially emitted label transition', () => {
+
+    it('accepts an already-final state as a no-write replay', () => {
+        const f = fixture({ disposition: 'needs-evidence' });
+        executeIssueHandback(f.request, f.port);
+        const calls = [...f.calls];
+
+        executeIssueHandback(f.request, f.port);
+
+        expect(f.calls).toEqual(calls);
+        expect(f.counts).toEqual({ intent: 1, release: 1, status: 1, label: 1 });
+        expect(f.logs).toHaveLength(2);
+    });
+
+    it('refuses a new active claim after the release', () => {
         const f = fixture();
-        f.port.swapStatusLabels = (label) => {
-            f.state.statusLabels = [label];
-            f.state.events.push({ id: 'l', kind: 'labeled', actor: 'bot', label });
+        const release = f.port.releaseClaim;
+        f.port.releaseClaim = (value) => {
+            release(value);
+            f.state.claims.push(claim({ commentId: 5678, token: OTHER_CLAIM }));
         };
-        expect(() => executeIssueHandback(request, f.port)).toThrow('timeline');
-        expect(() => executeIssueHandback(request, f.port)).toThrow('timeline');
-        expect(f.moves).toBe(0);
+
+        expect(() => executeIssueHandback(f.request, f.port)).toThrow(/claim comments changed/);
+        expect(f.counts.status).toBe(0);
     });
-    it('detects an earlier board reverting before final readback', () => {
-        const f = fixture();
-        f.state.boards.push({ itemId: 'j', projectId: 'q', archived: false, status: 'In progress' });
-        f.port.moveBoardStatus = (board, destination) => {
-            const target = f.state.boards.find((item) => item.itemId === board.itemId);
-            if (!target) {
-                throw new Error('missing board');
-            }
-            target.status = destination;
-            if (board.itemId === 'j') {
-                firstBoard(f.state).status = 'In progress';
-            }
+
+    it('refuses a different or missing released claim after the release', () => {
+        const different = fixture();
+        const releaseDifferent = different.port.releaseClaim;
+        different.port.releaseClaim = (value) => {
+            releaseDifferent(value);
+            different.state.claims = [claim({ commentId: 5678, released: true })];
         };
-        expect(() => executeIssueHandback(request, f.port)).toThrow('not all boards');
+        expect(() => executeIssueHandback(different.request, different.port)).toThrow(/claim comments changed/);
+        expect(different.counts.status).toBe(0);
+
+        const missing = fixture();
+        const releaseMissing = missing.port.releaseClaim;
+        missing.port.releaseClaim = (value) => {
+            releaseMissing(value);
+            missing.state.claims = [];
+        };
+        expect(() => executeIssueHandback(missing.request, missing.port)).toThrow(/claim comments changed/);
+        expect(missing.counts.status).toBe(0);
     });
-    it('refuses ambiguous active additions', () => {
+
+    it('refuses an unexpected native status after the release', () => {
         const f = fixture();
-        f.state.events.splice(1, 0, { id: 'other', kind: 'labeled', actor: 'bot', label: 'status:active' });
-        expect(() => executeIssueHandback(request, f.port)).toThrow('sole matching claim');
+        const release = f.port.releaseClaim;
+        f.port.releaseClaim = (value) => {
+            release(value);
+            f.state.native.status = workflow('Backlog');
+        };
+
+        expect(() => executeIssueHandback(f.request, f.port)).toThrow(/native status/);
+        expect(f.counts.status).toBe(0);
     });
-    it('holds the real repository lease across both write boundaries', () => {
+
+    it('refuses a closed issue after the release', () => {
+        const f = fixture();
+        const release = f.port.releaseClaim;
+        f.port.releaseClaim = (value) => {
+            release(value);
+            f.state.open = false;
+            f.state.native.state = 'CLOSED';
+        };
+
+        expect(() => executeIssueHandback(f.request, f.port)).toThrow(/issue closed/);
+        expect(f.counts.status).toBe(0);
+    });
+
+    it('refuses a successor before any mutation', () => {
+        const f = fixture();
+        f.setSuccessor(true);
+
+        expect(() => executeIssueHandback(f.request, f.port)).toThrow('successor');
+        expect(f.calls).toEqual([]);
+        expect(f.intent).toBeNull();
+    });
+
+    it('refuses a successor that appears after the release', () => {
+        const f = fixture();
+        const release = f.port.releaseClaim;
+        f.port.releaseClaim = (value) => {
+            release(value);
+            f.setSuccessor(true);
+        };
+
+        expect(() => executeIssueHandback(f.request, f.port)).toThrow('successor');
+        expect(f.counts).toEqual({ intent: 1, release: 1, status: 0, label: 0 });
+    });
+
+    it('refuses missing delivery proof before writing the intent', () => {
+        const f = fixture();
+        f.port.verifyDelivery = () => ({ receiptId: '', head: '', branch: '' });
+
+        expect(() => executeIssueHandback(f.request, f.port)).toThrow(/proof/);
+        expect(f.calls).toEqual([]);
+        expect(f.intent).toBeNull();
+    });
+
+    it('refuses a replay for a different disposition', () => {
+        const f = fixture();
+        executeIssueHandback(f.request, f.port);
+
+        expect(() => executeIssueHandback({ ...f.request, disposition: 'tracking' }, f.port)).toThrow(
+            /different request/
+        );
+        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Todo']);
+    });
+
+    it('holds the real repository lease across all three write boundaries', () => {
         const root = mkdtempSync(join(tmpdir(), 'handback-lease-'));
         mkdirSync(join(root, '.git'));
         try {
-            const f = fixture();
-            f.port.withLease = (cb) => withRepositoryTrackerMutationLease(root, cb);
+            const f = fixture({ disposition: 'tracking' });
+            f.port.withLease = (callback) => withRepositoryTrackerMutationLease(root, callback);
             let competingWrites = 0;
             const compete = () => {
                 expect(() =>
                     withRepositoryTrackerMutationLease(root, () => {
-                        competingWrites++;
+                        competingWrites += 1;
                     })
                 ).toThrow(/lease is busy/);
             };
-            const swap = f.port.swapStatusLabels;
-            const move = f.port.moveBoardStatus;
-            f.port.swapStatusLabels = (label) => {
+            const release = f.port.releaseClaim;
+            const setNativeStatus = f.port.setNativeStatus;
+            const addPlainLabel = f.port.addPlainLabel;
+            f.port.releaseClaim = (value) => {
                 compete();
-                swap(label);
+                release(value);
             };
-            f.port.moveBoardStatus = (board, destination) => {
+            f.port.setNativeStatus = (state, destination) => {
                 compete();
-                move(board, destination);
+                setNativeStatus(state, destination);
             };
-            executeIssueHandback(request, f.port);
+            f.port.addPlainLabel = (label) => {
+                compete();
+                addPlainLabel(label);
+            };
+
+            executeIssueHandback(f.request, f.port);
+
             expect(competingWrites).toBe(0);
+            expect(f.counts).toEqual({ intent: 1, release: 1, status: 1, label: 1 });
         } finally {
             rmSync(root, { recursive: true, force: true });
         }
-    });
-    it('refuses successor reclaim and replaced membership', () => {
-        const f = fixture();
-        const swap = f.port.swapStatusLabels;
-        f.port.swapStatusLabels = (label) => {
-            swap(label);
-            f.state.statusLabels = ['status:active'];
-            f.state.events.push(
-                { id: 'again', kind: 'labeled', actor: 'bot', label: 'status:active' },
-                { id: 'claim2', kind: 'claim', token: 'next', createdAt: 'later' }
-            );
-            firstBoard(f.state).status = 'In progress';
-        };
-        expect(() => executeIssueHandback(request, f.port)).toThrow('timeline');
-        const g = fixture();
-        const originalSwap = g.port.swapStatusLabels;
-        g.port.swapStatusLabels = (label) => {
-            originalSwap(label);
-            firstBoard(g.state).itemId = 'replacement';
-        };
-        expect(() => executeIssueHandback(request, g.port)).toThrow('replaced');
-    });
-    it('refuses a successor before mutation', () => {
-        const f = fixture();
-        f.successor = true;
-        expect(() => executeIssueHandback(request, f.port)).toThrow('successor');
-        expect([f.swaps, f.moves]).toEqual([0, 0]);
-    });
-    it('refuses Done and missing proof', () => {
-        const f = fixture();
-        firstBoard(f.state).status = 'Done';
-        expect(() => executeIssueHandback(request, f.port)).toThrow('In progress');
-        const g = fixture();
-        g.port.verifyDelivery = () => ({ receiptId: '', head: '', branch: '' });
-        expect(() => executeIssueHandback(request, g.port)).toThrow('proof');
-    });
-    it('refuses a new claim after the swap', () => {
-        const f = fixture();
-        const swap = f.port.swapStatusLabels;
-        f.port.swapStatusLabels = (label) => {
-            swap(label);
-            f.state.events.push({ id: 'new', kind: 'claim', token: 'other', createdAt: 'later' });
-        };
-        expect(() => executeIssueHandback(request, f.port)).toThrow('timeline');
-        expect(f.moves).toBe(0);
     });
 });

@@ -148,18 +148,6 @@ export function postClaimTokenArgs(issue: number, token: string): string[] {
     ];
 }
 
-/**
- * Compatibility helper for the handback slice that still swaps status labels until its next
- * rewrite. The claim flow no longer calls it and never reads or edits labels.
- */
-export function issueEditLabelsArgs(issue: number, plan: { add: string; remove: string[] }): string[] {
-    const args = ['issue', 'edit', String(issue), '--repo', REQUIRED_REPOSITORY, '--add-label', plan.add];
-    for (const label of plan.remove) {
-        args.push('--remove-label', label);
-    }
-    return args;
-}
-
 export function issueTimelineArgs(issue: number): string[] {
     return ['api', '--paginate', '--slurp', `repos/${REQUIRED_REPOSITORY}/issues/${issue}/timeline?per_page=100`];
 }
@@ -232,14 +220,14 @@ export function operatorClaimComments(entries: TimelineEntry[]): ClaimToken[] {
 const LEGACY_ACTIVE_STATUS_LABEL = 'status:active';
 
 /**
- * Active claims in the current epoch, in comment id order.
+ * Operator claim comments that still belong to the current claim epoch, released or not, in comment
+ * id order.
  *
- * A close/reopen resets every claim. A v2 claim additionally ends only at the explicit release line
- * on its own comment (or a later close/reopen). A legacy v1 claim also ends when status:active was
+ * A close/reopen resets every claim. A legacy v1 claim also leaves the epoch when status:active was
  * removed, because that label removal was the only release a v1 claim ever had. The legacy label
  * edge deliberately does not touch v2: a later label edit is not the release of a v2 claim.
  */
-export function activeClaimTokens(entries: TimelineEntry[]): ClaimToken[] {
+export function currentEpochClaimComments(entries: TimelineEntry[]): ClaimToken[] {
     let lifecycleBoundary = -1;
     let legacyLabelBoundary = -1;
     for (const [index, entry] of entries.entries()) {
@@ -253,7 +241,7 @@ export function activeClaimTokens(entries: TimelineEntry[]): ClaimToken[] {
     return entries
         .flatMap((entry, index) => {
             const comment = claimCommentFromEntry(entry);
-            if (comment === undefined || comment.released) {
+            if (comment === undefined) {
                 return [];
             }
             if (index <= lifecycleBoundary) {
@@ -265,6 +253,11 @@ export function activeClaimTokens(entries: TimelineEntry[]): ClaimToken[] {
             return [comment];
         })
         .sort((left, right) => left.commentId - right.commentId);
+}
+
+/** Active (unreleased) claims in the current epoch, in comment id order. */
+export function activeClaimTokens(entries: TimelineEntry[]): ClaimToken[] {
+    return currentEpochClaimComments(entries).filter((claim) => !claim.released);
 }
 
 /**
@@ -417,7 +410,7 @@ export type TrustedClaimRuntime = {
 
 export function trustedClaimRuntime(
     env: NodeJS.ProcessEnv = process.env,
-    command: 'issue:claim' | 'issue:release' | 'issue:migrate-status' = 'issue:claim'
+    command: 'issue:claim' | 'issue:release' | 'issue:migrate-status' | 'issue:handback' = 'issue:claim'
 ): TrustedClaimRuntime {
     const primaryRoot = env[TRUSTED_PRIMARY_ROOT_ENV];
     const gitPath = env[TRUSTED_GIT_PATH_ENV];

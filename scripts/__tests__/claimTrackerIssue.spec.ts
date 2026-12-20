@@ -6,6 +6,7 @@ import {
     claimCommentBody,
     claimTokenBody,
     claimTrackerIssue,
+    currentEpochClaimComments,
     isValidClaimToken,
     operatorClaimComments,
     parseClaimArgs,
@@ -344,6 +345,11 @@ describe('claim comment grammar', () => {
             [15, true],
             [16, true],
         ]);
+        expect(currentEpochClaimComments(entries).map((claim) => [claim.commentId, claim.released])).toEqual([
+            [14, false],
+            [15, true],
+            [16, true],
+        ]);
     });
 
     it('resets v1 claims at the legacy status:active unlabel but leaves v2 claims active', () => {
@@ -353,6 +359,10 @@ describe('claim comment grammar', () => {
         ).toEqual([]);
         expect(
             activeClaimTokens([claimEntry(10, TOKEN_STALE, 'v2'), legacyLabel]).map((claim) => claim.commentId)
+        ).toEqual([10]);
+        expect(currentEpochClaimComments([claimEntry(10, TOKEN_STALE, 'v1'), legacyLabel])).toEqual([]);
+        expect(
+            currentEpochClaimComments([claimEntry(10, TOKEN_STALE, 'v2'), legacyLabel]).map((claim) => claim.commentId)
         ).toEqual([10]);
     });
 
@@ -968,6 +978,9 @@ describe('claim trusted runtime', () => {
     it('names the requested command in the launcher refusal', () => {
         expect(() => trustedClaimRuntime({}, 'issue:release')).toThrow(
             /issue:release must run through the protected primary checkout launcher/
+        );
+        expect(() => trustedClaimRuntime({}, 'issue:handback')).toThrow(
+            /issue:handback must run through the protected primary checkout launcher/
         );
     });
 });

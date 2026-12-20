@@ -322,6 +322,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/handbackTrackerAdmission.ts',
         'scripts/handbackDeliveryProof.ts',
         'scripts/trackerIssueHandback.ts',
+        'scripts/releaseTrackerIssue.ts',
         'scripts/deliveryReceipt.ts',
         'scripts/canonicalRecord.ts',
         'scripts/evidenceSafety.ts',
