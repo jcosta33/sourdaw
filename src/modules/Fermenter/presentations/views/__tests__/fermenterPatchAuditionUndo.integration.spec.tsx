@@ -1,9 +1,11 @@
 import { getObjectId } from '@automerge/automerge';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
@@ -11,7 +13,6 @@ import {
     runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
 import {
-    persistDeviceParam,
     resolveEligibleDeviceWriteTarget,
     sanitizeTrackSnapshot,
     type Track,
@@ -24,7 +25,7 @@ import {
     persistDevicePatch,
     setArrangementEventBus,
 } from '#/modules/Arrangement/useCases';
-import { audioEngine } from '#/modules/AudioEngine/useCases';
+import { readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { leaveSession } from '#/modules/Collaboration/useCases';
 import {
     clearHandlerRegistry,
@@ -97,6 +98,10 @@ import { applyMorphedPatch } from '../../../useCases/presetMorph/applyMorphedPat
 import { readFermenterPatchOwner } from '../../../useCases/readFermenterPatchOwner';
 import { selectFermenterFilterChoice } from '../../../useCases/selectFermenterFilterChoice';
 import { FermenterPanel } from '../FermenterPanel';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const audio = vi.hoisted(() => ({
     updateDeviceParam: vi.fn<(trackId: string, deviceId: string, paramId: string, value: number) => void>(),
@@ -211,6 +216,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
     let otherPatch: FermenterPatch;
 
     beforeEach(async () => {
+        fillAudioEngineToken();
         notices = [];
         const bus = createEventBus<{
             'ui.notify': NotifyPayload;
@@ -275,7 +281,6 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         fermenterStore.set({});
         setFermenterDependencies({
             clampDeviceParameterValue,
-            persistDeviceParam,
             persistDevicePatch,
             updateDeviceParam: audio.updateDeviceParam,
             updateDevicePatch: audio.updateDevicePatch,
@@ -335,6 +340,254 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         expect(screen.queryByText('Modified')).toBeNull();
         return auditioned;
     }
+
+    it('replays a mounted waveform choice as one owning edit', async () => {
+        const original = toFermenterDeviceState(initialPatch);
+        const originalChunk = { ...original, data: { ...original.data, metadata: { source: 'fixture' } } };
+        const changed = toFermenterDeviceState({ ...initialPatch, oscWaveform: 0 });
+        const changedChunk = { ...changed, data: { ...changed.data, metadata: { source: 'fixture' } } };
+        const track = projectedTrack();
+        replaceTrack({
+            ...track,
+            devices: track.devices.map((device) =>
+                device.id === DEVICE_ID ? { ...device, deviceState: originalChunk } : device
+            ),
+        });
+        flushAutomergeStorageWrites();
+        await act(() => executeUserAppAction({ type: 'renameTrack', payload: { trackId: TRACK_ID, name: 'Lead' } }));
+        renderPanel();
+        fireEvent.click(screen.getByRole('tab', { name: 'Oscillator' }));
+        expect(screen.getByRole('button', { name: 'Saw' })).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.click(screen.getByRole('button', { name: 'Sine' }));
+        await waitFor(() => expect(depth()).toBe(2));
+        expect(rawDevice().parameterValues.oscWaveform).toBe(0);
+        expect(rawDevice().deviceState).toEqual(changedChunk);
+        expect(committedPatch().oscWaveform).toBe(0);
+        expect(getFermenterState(DEVICE_ID).patch.oscWaveform).toBe(0);
+        expect(audio.updateDevicePatch).toHaveBeenLastCalledWith(
+            TRACK_ID,
+            DEVICE_ID,
+            expect.objectContaining({ osc_waveform: 0 })
+        );
+        audio.updateDevicePatch.mockClear();
+        await act(() => undo());
+        expect(Object.hasOwn(rawDevice().parameterValues, 'oscWaveform')).toBe(false);
+        expect(rawDevice().deviceState).toEqual(originalChunk);
+        expect(committedPatch()).toEqual(initialPatch);
+        expect(audio.updateDevicePatch).toHaveBeenCalledOnce();
+        expect(audio.updateDevicePatch).toHaveBeenLastCalledWith(
+            TRACK_ID,
+            DEVICE_ID,
+            expect.objectContaining({ osc_waveform: 1 })
+        );
+        expect(screen.getByRole('button', { name: 'Saw' })).toHaveAttribute('aria-pressed', 'true');
+        expect(depth()).toBe(1);
+        expect(projectedTrack().name).toBe('Lead');
+        audio.updateDevicePatch.mockClear();
+        await act(() => redo());
+        expect(rawDevice().parameterValues.oscWaveform).toBe(0);
+        expect(rawDevice().deviceState).toEqual(changedChunk);
+        expect(committedPatch().oscWaveform).toBe(0);
+        expect(audio.updateDevicePatch).toHaveBeenCalledOnce();
+        expect(audio.updateDevicePatch).toHaveBeenLastCalledWith(
+            TRACK_ID,
+            DEVICE_ID,
+            expect.objectContaining({ osc_waveform: 0 })
+        );
+        expect(screen.getByRole('button', { name: 'Sine' })).toHaveAttribute('aria-pressed', 'true');
+        expect(committedPatch(OTHER_DEVICE_ID)).toEqual(otherPatch);
+    });
+
+    it.each([false, true])('supersedes a prior continuous frame already submitted=%s', async (submitted) => {
+        renderPanel();
+        fireEvent.click(screen.getByRole('tab', { name: 'Oscillator' }));
+        let frame: FrameRequestCallback | undefined;
+        const raf = vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementationOnce((callback) => {
+            frame = callback;
+            return 12345;
+        });
+        act(() => setFermenterParamWithAudio(DEVICE_ID, 'filterCutoff', 1200));
+        raf.mockRestore();
+        expect(frame).toBeDefined();
+        const hold = submitted ? await holdSnapshot() : null;
+        if (submitted) {
+            act(() => frame!(0));
+        }
+        fireEvent.click(screen.getByRole('button', { name: 'Sine' }));
+        if (hold) {
+            await act(() => hold.finish());
+        }
+        await waitFor(() => expect(depth()).toBe(1));
+        if (!submitted) {
+            act(() => frame!(0));
+        }
+        expect(committedPatch().oscWaveform).toBe(0);
+        expect(committedPatch().filterCutoff).toBe(1200);
+        await act(() => undo());
+        expect(committedPatch().oscWaveform).toBe(1);
+        expect(committedPatch().filterCutoff).toBe(1200);
+        expect(getFermenterState(DEVICE_ID).patch.filterCutoff).toBe(1200);
+        await act(() => redo());
+        expect(committedPatch().oscWaveform).toBe(0);
+        expect(committedPatch().filterCutoff).toBe(1200);
+    });
+
+    it('restores absent waveform and patch chunk after the first choice', async () => {
+        const track = projectedTrack();
+        replaceTrack({
+            ...track,
+            devices: track.devices.map((device) => {
+                if (device.id !== DEVICE_ID) {
+                    return device;
+                }
+                const { deviceState, ...withoutState } = device;
+                void deviceState;
+                return withoutState;
+            }),
+        });
+        flushAutomergeStorageWrites();
+        renderPanel();
+        fireEvent.click(screen.getByRole('tab', { name: 'Oscillator' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Sine' }));
+        await waitFor(() => expect(depth()).toBe(1));
+        await act(() => undo());
+        expect(Object.hasOwn(rawDevice(), 'deviceState')).toBe(false);
+        expect(Object.hasOwn(rawDevice().parameterValues, 'oscWaveform')).toBe(false);
+        expect(projectedTrack().devices[0]).toEqual(rawDevice());
+        expect(screen.getByRole('button', { name: 'Saw' })).toHaveAttribute('aria-pressed', 'true');
+        await act(() => redo());
+        expect(committedPatch().oscWaveform).toBe(0);
+        expect(rawDevice().parameterValues.oscWaveform).toBe(0);
+    });
+
+    async function queueWaveformBeforeOwnerChange(change: () => void): Promise<void> {
+        renderPanel();
+        fireEvent.click(screen.getByRole('tab', { name: 'Oscillator' }));
+        const hold = await holdSnapshot();
+        fireEvent.click(screen.getByRole('button', { name: 'Sine' }));
+        expect(depth()).toBe(0);
+        expect(Object.hasOwn(rawDevice().parameterValues, 'oscWaveform')).toBe(false);
+        expect(audio.updateDevicePatch).not.toHaveBeenCalled();
+        act(() => hold.change(change));
+        await act(() => hold.finish());
+        await act(() => executeUserAppAction({ type: 'renameTrack', payload: { trackId: TRACK_ID, name: 'Barrier' } }));
+    }
+
+    it('refuses a queued waveform after the track freezes', async () => {
+        await queueWaveformBeforeOwnerChange(() => replaceTrack({ ...projectedTrack(), frozen: true }));
+        expect(projectedTrack().frozen).toBe(true);
+        expect(getCrdtDoc<{ tracks: { tracks: Track[] } }>('root')?.tracks.tracks[0]?.frozen).toBe(true);
+        await waitFor(() =>
+            expect(screen.getByRole('button', { name: 'Saw' })).toHaveAttribute('aria-pressed', 'true')
+        );
+        expect(committedPatch()).toEqual(initialPatch);
+        expect(Object.hasOwn(rawDevice().parameterValues, 'oscWaveform')).toBe(false);
+        expect(depth()).toBe(1);
+        expect(audio.updateDevicePatch).not.toHaveBeenCalled();
+    });
+
+    it('refuses a queued waveform after the same device ID gets a new raw owner', async () => {
+        const ownerBefore = readFermenterPatchOwner(DEVICE_ID);
+        expect(ownerBefore).not.toBeNull();
+        const before = structuredClone(rawDevice());
+        await queueWaveformBeforeOwnerChange(() => {
+            mutateCrdtDoc<{ tracks: { tracks: Track[] } }>({
+                id: 'root',
+                changeFn: (doc) => {
+                    const track = doc.tracks.tracks.find((candidate) => candidate.id === TRACK_ID);
+                    if (!track) {
+                        throw new Error('Expected the target track');
+                    }
+                    track.devices[0] = structuredClone(before);
+                },
+            });
+            trackStore.hydrate();
+        });
+        const ownerAfter = readFermenterPatchOwner(DEVICE_ID);
+        expect(ownerAfter).not.toBeNull();
+        expect(ownerAfter).not.toBe(ownerBefore);
+        expect(rawDevice()).toEqual(before);
+        expect(projectedTrack().devices[0]).toEqual(before);
+        await waitFor(() =>
+            expect(screen.getByRole('button', { name: 'Saw' })).toHaveAttribute('aria-pressed', 'true')
+        );
+        expect(depth()).toBe(1);
+        expect(audio.updateDevicePatch).not.toHaveBeenCalled();
+    });
+
+    it('refuses a queued waveform after device removal', async () => {
+        await queueWaveformBeforeOwnerChange(() => {
+            const track = projectedTrack();
+            replaceTrack({ ...track, devices: track.devices.slice(1) });
+        });
+        expect(projectedTrack().devices.map((device) => device.id)).toEqual([OTHER_DEVICE_ID]);
+        expect(depth()).toBe(1);
+        expect(audio.updateDevicePatch).not.toHaveBeenCalled();
+    });
+
+    it('restores an explicit scalar separately from the original chunk', async () => {
+        const track = projectedTrack();
+        replaceTrack({
+            ...track,
+            devices: track.devices.map((device) => {
+                if (device.id !== DEVICE_ID) {
+                    return device;
+                }
+                return { ...device, parameterValues: { ...device.parameterValues, oscWaveform: 2 } };
+            }),
+        });
+        flushAutomergeStorageWrites();
+        renderPanel();
+        fireEvent.click(screen.getByRole('tab', { name: 'Oscillator' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Sine' }));
+        await waitFor(() => expect(depth()).toBe(1));
+        await act(() => undo());
+        expect(rawDevice().parameterValues.oscWaveform).toBe(2);
+        expect(committedPatch()).toEqual(initialPatch);
+        expect(screen.getByRole('button', { name: 'Square' })).toHaveAttribute('aria-pressed', 'true');
+        await act(() => redo());
+        expect(rawDevice().parameterValues.oscWaveform).toBe(0);
+        expect(committedPatch().oscWaveform).toBe(0);
+    });
+
+    it('preserves the audition session when choosing a waveform', async () => {
+        await uneditedAudition();
+        fireEvent.click(screen.getByRole('tab', { name: 'Oscillator' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Sine' }));
+        await waitFor(() => expect(depth()).toBe(2));
+        expect(screen.getByRole('button', { name: 'Show patch A' })).toBeEnabled();
+        expect(screen.getByText('Modified')).toBeInTheDocument();
+    });
+
+    it('lets the current waveform supersede a queued different choice', async () => {
+        renderPanel();
+        fireEvent.click(screen.getByRole('tab', { name: 'Oscillator' }));
+        const hold = await holdSnapshot();
+        fireEvent.click(screen.getByRole('button', { name: 'Sine' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Saw' }));
+        await act(() => hold.finish());
+        await act(() => executeUserAppAction({ type: 'renameTrack', payload: { trackId: TRACK_ID, name: 'Barrier' } }));
+        expect(committedPatch()).toEqual(initialPatch);
+        expect(depth()).toBe(1);
+        expect(audio.updateDevicePatch).not.toHaveBeenCalled();
+    });
+
+    it('leaves a pending continuous edit alone when clicking the current waveform', async () => {
+        renderPanel();
+        fireEvent.click(screen.getByRole('tab', { name: 'Oscillator' }));
+        let frame: FrameRequestCallback | undefined;
+        const raf = vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementationOnce((callback) => {
+            frame = callback;
+            return 12345;
+        });
+        act(() => setFermenterParamWithAudio(DEVICE_ID, 'filterCutoff', 1200));
+        raf.mockRestore();
+        expect(frame).toBeDefined();
+        fireEvent.click(screen.getByRole('button', { name: 'Saw' }));
+        act(() => frame!(0));
+        await waitFor(() => expect(committedPatch().filterCutoff).toBe(1200));
+        expect(depth()).toBe(0);
+    });
 
     it('retains the pre-session edited patch and its Modified reference when returning to A', async () => {
         const preset = resolveFermenterPresetPatch('fermenter-init', []);
@@ -599,23 +852,24 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         if (!next) {
             throw new Error('Expected Blank Dough factory preset');
         }
+        const currentPatch = within(screen.getByRole('group', { name: 'Current patch' }));
         fireEvent.click(screen.getByRole('button', { name: /^Blank Dough$/ }));
         await waitFor(() => expect(committedPatch()).toEqual(next));
         expect(getFermenterState(DEVICE_ID).patch).toEqual(next);
         expect(readFermenterPatchFromProjectDevice(projectedTrack().devices[0]!)).toEqual(next);
-        expect(screen.getByText('Current scene').nextElementSibling).toHaveTextContent(next.name);
+        expect(currentPatch.getByText(next.name, { exact: true })).toBeInTheDocument();
         expectUntouchedPartial();
         await act(() => undo());
         await waitFor(() => expect(committedPatch()).toEqual(auditioned));
         expect(getFermenterState(DEVICE_ID).patch).toEqual(auditioned);
         expect(readFermenterPatchFromProjectDevice(projectedTrack().devices[0]!)).toEqual(auditioned);
-        expect(screen.getByText('Current scene').nextElementSibling).toHaveTextContent(auditioned.name);
+        expect(currentPatch.getByText(auditioned.name, { exact: true })).toBeInTheDocument();
         expectCanonicalPartial();
         await act(() => redo());
         await waitFor(() => expect(committedPatch()).toEqual(next));
         expect(getFermenterState(DEVICE_ID).patch).toEqual(next);
         expect(readFermenterPatchFromProjectDevice(projectedTrack().devices[0]!)).toEqual(next);
-        expect(screen.getByText('Current scene').nextElementSibling).toHaveTextContent(next.name);
+        expect(currentPatch.getByText(next.name, { exact: true })).toBeInTheDocument();
         expectCanonicalPartial();
     });
 
@@ -856,6 +1110,8 @@ describe('Fermenter whole-patch auditioning through Command', () => {
     it('binary-reopens complete pending-draft Undo and discrete Redo patches through the project owner', async () => {
         vi.stubGlobal('indexedDB', new IDBFactory());
         vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+        const { createControlledLockManager } = await import('#/infra/testing/createControlledLockManager');
+        vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         const callbacks = new Map<number, FrameRequestCallback>();
         let nextId = 0;
         vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((callback) => {
@@ -895,7 +1151,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
                 [savedN, n],
             ] as const) {
                 const prepared = await prepareExternalProjectDocument(bytes, projectId);
-                expect(await prepared.commit(() => true)).toBe(true);
+                expect(await prepared.commit({ isQuietAtSwitch: () => true })).toMatchObject({ status: 'replaced' });
                 trackStore.hydrate();
                 fermenterStore.set({});
                 expect(committedPatch()).toEqual(expected);
@@ -1168,6 +1424,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
     it.each(['device', 'track'] as const)(
         'restores a patch before its recorded %s removal and replays the complete group',
         async (removed) => {
+            const audioEngine = readAudioEngine();
             vi.spyOn(audioEngine, 'setTrackMute').mockImplementation(() => undefined);
             vi.spyOn(audioEngine, 'setTrackGain').mockImplementation(() => undefined);
             vi.spyOn(audioEngine, 'setTrackPan').mockImplementation(() => undefined);
@@ -1241,7 +1498,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         expect(notices).toEqual([]);
     });
 
-    it('refuses a rebased patch missing its intent while preserving unrelated peer fields', async () => {
+    it('merges a pending patch over disjoint peer fields while preserving the peer fields', async () => {
         const next = patchNamed('Staged audition', 1800);
         const prepared = prepareFermenterPatchWrite({ deviceId: DEVICE_ID, patch: next, label: 'Peer rebase' });
         if (!prepared) {
@@ -1282,15 +1539,12 @@ describe('Fermenter whole-patch auditioning through Command', () => {
                 skipUndo: true,
                 skipMacroRecording: true,
             });
-            expect(result.status).toBe('conflicted');
-            if (result.status === 'conflicted') {
-                expect(result.reason).toContain('Device patch did not reach its owned written intent');
-            }
+            expect(result.status).toBe('committed');
         });
         prepared.release();
         await intervention.promise;
         expect(executions).toBe(1);
-        expect(committedPatch()).toEqual(initialPatch);
+        expect(committedPatch()).toEqual(next);
         expect(projectedTrack().devices[0]).toEqual(rawDevice());
         expect(rawDevice().name).toBe('Peer alias');
         expect(rawDevice().parameterValues.unlisted).toBe(11);

@@ -4,7 +4,7 @@ import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
 import { getAutomationHandlers } from '#/modules/Automation/useCases';
 import { getDrumPreviewBranchHandlers } from '#/modules/CrdtDocument/useCases';
-import { getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
+import { getChordTrackHandlers, getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
 import {
@@ -18,14 +18,20 @@ import {
     TRACK_FADER_LAW,
     VCA_LEVEL_LAW,
 } from '#/utils/audioLevelLaw';
-import { ADD_NOTES_MAX_NOTES_PER_COMMAND, MIDI_NOTE_MIN_DURATION_BEATS } from '#/utils/midiNoteBatchLimits';
+import {
+    ADD_NOTES_MAX_NOTES_PER_COMMAND,
+    MIDI_NOTE_EDIT_MAX_OPERATIONS,
+    MIDI_NOTE_MIN_DURATION_BEATS,
+} from '#/utils/midiNoteBatchLimits';
 
+import { getAgentCommandLedger } from '../getAgentCommandLedger';
 import { getAppActionExecutionPolicy } from '../getAppActionExecutionPolicy';
 import { getExecutableAppActionGroundingCatalog } from '../getExecutableAppActionGroundingCatalog';
 import { getExecutableAppActionGroundingRules } from '../getExecutableAppActionGroundingRules';
 import { getExecutableAppActionIntentCatalog } from '../getExecutableAppActionIntentCatalog';
 import { getExecutableAppActionToolSchemas } from '../getExecutableAppActionToolSchemas';
 import { getExecutableCommandRegistrations } from '../getExecutableCommandRegistrations';
+import { isProviderWithheldAppActionType } from '../isProviderWithheldAppActionType';
 import { selectExecutableAppActionToolSchemasForPrompt } from '../selectExecutableAppActionToolSchemasForPrompt';
 
 type ExpectedCommandArgs = [string, string, Record<string, unknown>, string[], string, boolean];
@@ -35,9 +41,35 @@ function expectedCommand(...args: ExpectedCommandArgs) {
     return [name, description, properties, required, false, 'explicit', risk, requiresConfirmation] as const;
 }
 
+const TIME_RANGE_PROPERTY = {
+    type: 'object',
+    additionalProperties: false,
+    description:
+        'Exactly one form: section (barsBefore: bars ending where it starts); startBar with endBar; or startBeat with endBeat. Bars count from 1 through the project meter.',
+    properties: {
+        section: {
+            type: 'string',
+            description:
+                'Existing section name, optionally with an ordinal among sections of that name: "Chorus", "Chorus 2", "the second chorus", "the last verse"',
+        },
+        barsBefore: { type: 'integer', minimum: 1 },
+        startBar: { type: 'integer', minimum: 1, description: 'First bar of the range' },
+        endBar: { type: 'integer', minimum: 1, description: 'Last bar of the range, inclusive' },
+        startBeat: { type: 'number', minimum: 0, description: 'Range start, in beats' },
+        endBeat: { type: 'number', exclusiveMinimum: 0, description: 'Range end, in beats, exclusive' },
+    },
+} as const;
+
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
+
+const NOTE_EDIT_FIELDS = {
+    pitch: { type: 'integer', minimum: 0, maximum: 127 },
+    startBeat: { type: 'number', minimum: 0 },
+    duration: { type: 'number', minimum: MIDI_NOTE_MIN_DURATION_BEATS },
+    velocity: { type: 'integer', minimum: 1, maximum: 127 },
+};
 
 const EXPECTED_COMMANDS = [
     expectedCommand(
@@ -585,6 +617,60 @@ const EXPECTED_COMMANDS = [
         false
     ),
     expectedCommand(
+        'editMidiNotes',
+        'Edit selected stored notes in one MIDI clip after reading the required musical-content pages. Submit one structured list item with clip-relative beats and the read notes’ stable IDs for patch or delete. Inserts carry only musical values.',
+        {
+            clipId: { type: 'string' },
+            operations: {
+                type: 'array',
+                minItems: 1,
+                maxItems: MIDI_NOTE_EDIT_MAX_OPERATIONS,
+                items: {
+                    anyOf: [
+                        {
+                            type: 'object',
+                            additionalProperties: false,
+                            properties: {
+                                type: { type: 'string', enum: ['patch'] },
+                                noteId: { type: 'string' },
+                                patch: {
+                                    type: 'object',
+                                    additionalProperties: false,
+                                    properties: NOTE_EDIT_FIELDS,
+                                    minProperties: 1,
+                                },
+                            },
+                            required: ['type', 'noteId', 'patch'],
+                        },
+                        {
+                            type: 'object',
+                            additionalProperties: false,
+                            properties: { type: { type: 'string', enum: ['delete'] }, noteId: { type: 'string' } },
+                            required: ['type', 'noteId'],
+                        },
+                        {
+                            type: 'object',
+                            additionalProperties: false,
+                            properties: {
+                                type: { type: 'string', enum: ['insert'] },
+                                note: {
+                                    type: 'object',
+                                    additionalProperties: false,
+                                    properties: NOTE_EDIT_FIELDS,
+                                    required: ['pitch', 'startBeat', 'duration'],
+                                },
+                            },
+                            required: ['type', 'note'],
+                        },
+                    ],
+                },
+            },
+        },
+        ['clipId', 'operations'],
+        'destructive-reversible',
+        true
+    ),
+    expectedCommand(
         'quantizeNotes',
         'Snap every note in one MIDI clip to an explicit beat grid.',
         {
@@ -685,7 +771,7 @@ const EXPECTED_COMMANDS = [
             grooveId: {
                 type: 'string',
                 description:
-                    "Groove template ID read from project.discover domain 'groove', or the ID an earlier extractGroove in this batch creates (groove-<clipId>-v1)",
+                    "Groove template ID read from project.discover domain 'groove', or the ID an earlier extractGroove in this batch creates (a clip's first extraction is groove-<clipId>-v1; a re-extraction takes the next free groove-<clipId>-vN)",
             },
             amount: {
                 type: 'number',
@@ -1007,7 +1093,7 @@ const EXPECTED_COMMANDS = [
     ),
     expectedCommand(
         'setLoopEnabled',
-        'Enable or disable the project loop.',
+        "Enable or disable the project loop; enabling with no valid loop region sets the region to the arrangement's clips, or one bar.",
         { enabled: { type: 'boolean', description: 'true=enable looping, false=disable looping' } },
         ['enabled'],
         'bounded-reversible',
@@ -1517,132 +1603,89 @@ const EXPECTED_COMMANDS = [
         true
     ),
     expectedCommand(
-        'setYeastProcessorParam',
-        'Set one parameter of one Yeast MIDI effect processor.',
+        'hideTrack',
+        "Hide a track's row from the arrangement and mixer, or show it again; a hidden track still plays.",
         {
-            processorId: { type: 'string', description: 'Existing Yeast processor ID' },
-            paramId: { type: 'string', description: 'Parameter name on that processor' },
-            value: { type: 'number', description: 'New parameter value' },
+            trackId: { type: 'string', description: 'Existing track ID' },
+            hidden: { type: 'boolean', description: 'true=hide, false=show' },
         },
-        ['processorId', 'paramId', 'value'],
+        ['trackId', 'hidden'],
         'bounded-reversible',
         false
     ),
     expectedCommand(
-        'setYeastArpPattern',
-        "Replace one Yeast arpeggiator's custom step pattern.",
+        'foldTrack',
+        "Fold a folder track to hide its children's rows, or unfold it.",
         {
-            processorId: { type: 'string', description: 'Existing Yeast arpeggiator processor ID' },
-            steps: {
-                type: 'array',
-                minItems: 1,
-                description: 'Full step list, one object per step',
-                items: {
-                    type: 'object',
-                    properties: {
-                        active: { type: 'boolean' },
-                        stepType: { type: 'string', enum: ['note', 'rest', 'tie', 'chord', 'random'] },
-                        noteSelector: {
-                            type: 'object',
-                            properties: {
-                                type: {
-                                    type: 'string',
-                                    enum: ['next', 'previous', 'index', 'random', 'lowest', 'highest'],
-                                },
-                                index: { type: 'number' },
-                            },
-                            required: ['type'],
-                        },
-                        velocity: { type: 'number' },
-                        velocityOverride: { type: 'boolean' },
-                        gateMul: { type: 'number' },
-                        octaveOffset: { type: 'number' },
-                        semitoneOffset: { type: 'number' },
-                        probability: { type: 'number' },
-                        ratchet: { type: 'number' },
-                    },
-                    required: [
-                        'active',
-                        'stepType',
-                        'noteSelector',
-                        'velocity',
-                        'velocityOverride',
-                        'gateMul',
-                        'octaveOffset',
-                        'semitoneOffset',
-                        'probability',
-                        'ratchet',
-                    ],
-                },
+            trackId: { type: 'string', description: 'Existing folder track ID' },
+            folded: { type: 'boolean', description: 'true=fold, false=unfold' },
+        },
+        ['trackId', 'folded'],
+        'bounded-reversible',
+        false
+    ),
+    expectedCommand(
+        'setTrackHeight',
+        "Set a track's row height in pixels, from 30 to 300.",
+        {
+            trackId: { type: 'string', description: 'Existing track ID' },
+            height: { type: 'number', minimum: 30, maximum: 300, description: 'Row height in pixels, 30 to 300' },
+        },
+        ['trackId', 'height'],
+        'bounded-reversible',
+        false
+    ),
+    expectedCommand(
+        'disableTrack',
+        'Disable a track so it is silent, or enable it again; a disabled track keeps its clips and devices.',
+        {
+            trackId: { type: 'string', description: 'Existing track ID' },
+            disabled: { type: 'boolean', description: 'true=disable, false=enable' },
+        },
+        ['trackId', 'disabled'],
+        'bounded-reversible',
+        false
+    ),
+    expectedCommand(
+        'setTrackNotes',
+        "Replace a track's notes text, up to 2000 characters.",
+        {
+            trackId: { type: 'string', description: 'Existing track ID' },
+            notes: { type: 'string', maxLength: 2000, description: 'The new notes text, at most 2000 characters' },
+        },
+        ['trackId', 'notes'],
+        'bounded-reversible',
+        false
+    ),
+    expectedCommand(
+        'addTimeSignatureChange',
+        'Change the meter from one bar on, leaving the bars before it alone. The bar must open a bar line; a meter already in force there is refused.',
+        {
+            range: {
+                ...TIME_RANGE_PROPERTY,
+                description:
+                    'The one bar the new meter starts at, as startBar equal to endBar, or a section whose start it starts at. Bars count from 1 through the project meter.',
             },
+            numerator: { type: 'integer', minimum: 1, maximum: 32, description: 'Beats per bar' },
+            denominator: { type: 'integer', enum: [2, 4, 8, 16], description: 'Beat unit' },
         },
-        ['processorId', 'steps'],
-        'bounded-reversible',
-        false
-    ),
-    expectedCommand(
-        'setYeastProcessorBypass',
-        'Bypass or re-enable one Yeast MIDI effect processor.',
-        {
-            processorId: { type: 'string', description: 'Existing Yeast processor ID' },
-            bypassed: { type: 'boolean', description: 'true=bypass, false=enable' },
-        },
-        ['processorId', 'bypassed'],
-        'bounded-reversible',
-        false
-    ),
-    expectedCommand(
-        'addYeastProcessor',
-        'Add one Yeast MIDI effect processor to the rack.',
-        {
-            processorId: { type: 'string', description: 'New processor ID' },
-            type: {
-                type: 'string',
-                enum: [
-                    'arpeggiator',
-                    'chord',
-                    'chordMemory',
-                    'scale',
-                    'harmonizer',
-                    'repeater',
-                    'velocity',
-                    'humanizer',
-                    'filter',
-                    'transposer',
-                    'groove',
-                    'ccGenerator',
-                    'euclidean',
-                    'markov',
-                    'mutation',
-                ],
-                description: 'Processor kind from the Yeast catalog',
-            },
-            name: { type: 'string', description: 'Display name for the new processor' },
-        },
-        ['processorId', 'type', 'name'],
-        'broad-reversible',
+        ['range', 'numerator', 'denominator'],
+        'authority-sensitive',
         true
     ),
     expectedCommand(
-        'removeYeastProcessor',
-        'Remove one Yeast MIDI effect processor from the rack.',
+        'removeTimeSignatureChange',
+        'Remove the meter change that starts at a bar, so the previous meter runs on. The project time signature at the start is not a change and cannot be removed.',
         {
-            processorId: { type: 'string', description: 'Existing Yeast processor ID' },
+            range: {
+                ...TIME_RANGE_PROPERTY,
+                description:
+                    'The one bar the meter change starts at, as startBar equal to endBar. Bars count from 1 through the project meter.',
+            },
         },
-        ['processorId'],
-        'destructive-reversible',
+        ['range'],
+        'authority-sensitive',
         true
-    ),
-    expectedCommand(
-        'reorderYeastProcessor',
-        'Move one Yeast MIDI effect processor to a new chain position.',
-        {
-            processorId: { type: 'string', description: 'Existing Yeast processor ID' },
-            toIndex: { type: 'integer', description: 'Zero-based chain position to move it to' },
-        },
-        ['processorId', 'toIndex'],
-        'bounded-reversible',
-        false
     ),
 ];
 
@@ -2122,6 +2165,12 @@ const EXPECTED_GROUNDING = [
         valueRules: [],
     },
     {
+        actionType: 'editMidiNotes',
+        intentPhrases: ['edit midi notes', 'rewrite midi phrase', 'reshape midi phrase'],
+        targetRules: [{ argument: 'clipId', capability: 'writable-midi-clip', allowBatchLocal: false }],
+        valueRules: [],
+    },
+    {
         actionType: 'quantizeNotes',
         intentPhrases: ['quantize notes', 'quantize midi', 'snap midi notes'],
         targetRules: [{ argument: 'clipId', capability: 'editable-midi-clip' }],
@@ -2320,7 +2369,19 @@ const EXPECTED_GROUNDING = [
     {
         actionType: 'setTrackGain',
         intentPhrases: ['gain', 'volume', 'louder', 'quieter', 'raise', 'lower', 'turn up', 'turn down'],
-        levelIntentPhrases: ['put', 'bring up', 'bring down'],
+        levelIntentPhrases: [
+            'put',
+            'bring up',
+            'bring down',
+            'bump up',
+            'bump down',
+            'take up',
+            'take down',
+            'pull up',
+            'pull down',
+            'nudge up',
+            'nudge down',
+        ],
         targetRules: [{ argument: 'trackId', capability: 'track' }],
         valueRules: [
             { argument: 'gainDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'absolute-decibel' },
@@ -2981,39 +3042,104 @@ const EXPECTED_GROUNDING = [
         valueRules: [{ argument: 'gridSize', kind: 'number-if-present', requiredInPrompt: true }],
     },
     {
-        actionType: 'setYeastProcessorParam',
-        intentPhrases: ['set yeast parameter', 'turn yeast knob', 'set midi effect parameter'],
-        targetRules: [],
-        valueRules: [],
+        actionType: 'hideTrack',
+        intentPhrases: ['hide', 'unhide'],
+        targetRules: [{ argument: 'trackId', capability: 'hideable-track', allowBatchLocal: false }],
+        valueRules: [
+            {
+                argument: 'hidden',
+                kind: 'boolean-intent',
+                truePhrases: ['hide'],
+                falsePhrases: ['unhide'],
+            },
+        ],
     },
     {
-        actionType: 'setYeastArpPattern',
-        intentPhrases: ['set arp pattern', 'program arpeggiator steps', 'set arpeggiator pattern'],
-        targetRules: [],
-        valueRules: [],
+        actionType: 'foldTrack',
+        intentPhrases: [
+            'fold folder',
+            'fold the folder',
+            'collapse folder',
+            'collapse the folder',
+            'unfold folder',
+            'unfold the folder',
+            'expand folder',
+            'expand the folder',
+        ],
+        targetRules: [{ argument: 'trackId', capability: 'folder-track', allowBatchLocal: false }],
+        valueRules: [
+            {
+                argument: 'folded',
+                kind: 'boolean-intent',
+                truePhrases: ['fold folder', 'fold the folder', 'collapse folder', 'collapse the folder'],
+                falsePhrases: ['unfold folder', 'unfold the folder', 'expand folder', 'expand the folder'],
+            },
+        ],
     },
     {
-        actionType: 'setYeastProcessorBypass',
-        intentPhrases: ['bypass yeast processor', 'enable yeast processor', 'turn off midi effect'],
-        targetRules: [],
-        valueRules: [],
+        actionType: 'setTrackHeight',
+        intentPhrases: ['track height', 'row height', 'resize track'],
+        targetRules: [{ argument: 'trackId', capability: 'track', allowBatchLocal: false }],
+        valueRules: [{ argument: 'height', kind: 'number-if-present', requiredInPrompt: true }],
     },
     {
-        actionType: 'addYeastProcessor',
-        intentPhrases: ['add yeast processor', 'add arpeggiator', 'add midi effect'],
-        targetRules: [],
-        valueRules: [],
+        actionType: 'disableTrack',
+        intentPhrases: [
+            'disable track',
+            'disable the track',
+            'enable track',
+            'enable the track',
+            'deactivate track',
+            'deactivate the track',
+            'activate track',
+            'activate the track',
+        ],
+        targetRules: [{ argument: 'trackId', capability: 'disableable-track', allowBatchLocal: false }],
+        valueRules: [
+            {
+                argument: 'disabled',
+                kind: 'boolean-intent',
+                truePhrases: ['disable track', 'disable the track', 'deactivate track', 'deactivate the track'],
+                falsePhrases: ['enable track', 'enable the track', 'activate track', 'activate the track'],
+            },
+        ],
     },
     {
-        actionType: 'removeYeastProcessor',
-        intentPhrases: ['remove yeast processor', 'delete midi effect'],
-        targetRules: [],
-        valueRules: [],
+        actionType: 'setTrackNotes',
+        intentPhrases: ['set track notes', 'set the track notes', 'set notes', 'set the notes'],
+        targetRules: [{ argument: 'trackId', capability: 'track', allowBatchLocal: false }],
+        valueRules: [{ argument: 'notes', kind: 'text-after-connector', connector: 'to' }],
     },
     {
-        actionType: 'reorderYeastProcessor',
-        intentPhrases: ['reorder yeast processor', 'move midi effect'],
+        actionType: 'addTimeSignatureChange',
+        intentPhrases: [
+            'add time signature change',
+            'add a time signature change',
+            'add meter change',
+            'add a meter change',
+            'insert time signature change',
+            'time signature change at',
+            'meter change at',
+        ],
         targetRules: [],
+        timePhrases: [{ argument: 'range', kinds: ['bar-position', 'section'] }],
+        figures: [{ arguments: ['numerator', 'denominator'], form: 'meter' }],
+        valueRules: [{ argument: 'numerator', denominatorArgument: 'denominator', kind: 'time-signature' }],
+    },
+    {
+        actionType: 'removeTimeSignatureChange',
+        intentPhrases: [
+            'remove time signature change',
+            'remove the time signature change',
+            'remove meter change',
+            'remove the meter change',
+            'delete time signature change',
+            'delete the time signature change',
+            'delete the meter change',
+        ],
+        targetRules: [],
+        timePhrases: [{ argument: 'range', kinds: ['bar-position', 'section'] }],
+        figures: [],
         valueRules: [],
     },
 ] as const;
@@ -3093,6 +3219,7 @@ describe('executable command registry', () => {
             getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
             getMidiNoteTransformHandlers(),
             getMidiGrooveHandlers(),
+            getChordTrackHandlers(),
             getTransportHandlers(),
             getYeastHandlers(),
         ];
@@ -3190,4 +3317,99 @@ describe('retired range tools', () => {
             expect(names.filter((name) => RETIRED_RANGE_TOOLS.includes(name))).toEqual([]);
         }
     );
+});
+
+const WITHHELD_YEAST_TOOLS = [
+    'setYeastProcessorParam',
+    'setYeastArpPattern',
+    'setYeastProcessorBypass',
+    'addYeastProcessor',
+    'removeYeastProcessor',
+    'reorderYeastProcessor',
+];
+
+/**
+ * The six Yeast MIDI-effect commands stay registered for the panel, undo and stored commands, but no
+ * provider route offers them. Their handlers edit the active Yeast rack and the request names no
+ * device, so an agent call could write another track's Yeast. They return once their payload names the
+ * device and the grounding catalog can resolve it (#8481).
+ */
+describe('withheld Yeast MIDI-effect tools', () => {
+    it("stay registered with discoverability 'withheld'", () => {
+        const registered = getExecutableCommandRegistrations().filter((registration) =>
+            WITHHELD_YEAST_TOOLS.includes(registration.actionType)
+        );
+
+        expect(registered.map((registration) => [registration.actionType, registration.discoverability])).toEqual(
+            WITHHELD_YEAST_TOOLS.map((actionType) => [actionType, 'withheld'])
+        );
+    });
+
+    it('are exactly the registered commands a provider-authored list refuses; retired, visible and unknown names are not', () => {
+        const refused = getExecutableCommandRegistrations()
+            .map((registration) => registration.actionType)
+            .filter((actionType) => isProviderWithheldAppActionType(actionType));
+
+        expect([...refused].sort()).toEqual([...WITHHELD_YEAST_TOOLS].sort());
+        expect(
+            [...RETIRED_RANGE_TOOLS, 'setTrackGain', 'notACommand'].map((actionType) =>
+                isProviderWithheldAppActionType(actionType)
+            )
+        ).toEqual([false, false, false, false, false]);
+    });
+
+    it('keep a handler in getYeastHandlers', () => {
+        const handlers = getYeastHandlers();
+
+        expect(WITHHELD_YEAST_TOOLS.map((actionType) => Object.hasOwn(handlers, actionType))).toEqual(
+            WITHHELD_YEAST_TOOLS.map(() => true)
+        );
+    });
+
+    it('are absent from the provider tool schemas', () => {
+        const names = getExecutableAppActionToolSchemas().map((schema) => schema.function.name);
+
+        expect(names).toEqual(expect.arrayContaining(['bypassDevice', 'setTrackGain']));
+        expect(names.filter((name) => WITHHELD_YEAST_TOOLS.includes(name))).toEqual([]);
+    });
+
+    it('are absent from the WebLLM selection for a request that names their phrasing', () => {
+        const names = selectExecutableAppActionToolSchemasForPrompt({
+            toolSchemas: getExecutableAppActionToolSchemas(),
+            prompt: 'Bypass yeast processor and add arpeggiator, then set arp pattern and set track gain',
+        }).map((schema) => schema.function.name);
+
+        expect(names).toContain('setTrackGain');
+        expect(names.filter((name) => WITHHELD_YEAST_TOOLS.includes(name))).toEqual([]);
+    });
+
+    it('are absent from the grounding vocabulary', () => {
+        const actionTypes: string[] = getExecutableAppActionGroundingCatalog().map((entry) => entry.actionType);
+
+        expect(actionTypes).toEqual(expect.arrayContaining(['bypassDevice', 'setTrackGain']));
+        expect(actionTypes.filter((actionType) => WITHHELD_YEAST_TOOLS.includes(actionType))).toEqual([]);
+    });
+
+    it.each([
+        'bypass yeast processor',
+        'add arpeggiator',
+        'set arp pattern',
+        'move midi effect',
+        'set yeast parameter',
+        'remove yeast processor',
+    ])('are absent from command-index search for "%s"', (intent) => {
+        const names = searchCommandIndex(intent);
+
+        expect(names.filter((name) => WITHHELD_YEAST_TOOLS.includes(name))).toEqual([]);
+    });
+
+    it('stay supported in the ledger, outside the minimum write set', () => {
+        const entries = getAgentCommandLedger().entries.filter((entry) =>
+            WITHHELD_YEAST_TOOLS.includes(entry.operationId)
+        );
+
+        expect(entries.map((entry) => [entry.operationId, entry.closure, entry.packet, entry.minimumWriteSet])).toEqual(
+            WITHHELD_YEAST_TOOLS.map((actionType) => [actionType, 'supported', 'getYeastHandlers', false])
+        );
+    });
 });

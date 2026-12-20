@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
@@ -15,7 +16,6 @@ import {
     configureCommandBatchIdempotency,
     migrateLegacyAppActionToVersionedCommandEnvelope,
     resetActionReplayAuthority,
-    resetCommandBatchIdempotency,
     serializeVersionedCommandEnvelope,
     setActionHistoryMetadataPort,
 } from '#/modules/Command/useCases';
@@ -63,6 +63,10 @@ import {
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
 import { configuredLiteralMetricState } from './metricGoalWorkflowFixture';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 registerSupportingServicePorts();
@@ -435,7 +439,6 @@ describe('Direct commit after a save', () => {
         agentProjectRepairStateStore.set(null);
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         projectStore.set(defaultProjectStoreState);
-        resetCommandBatchIdempotency();
         localStorage.removeItem('sourdaw:command-batch-idempotency:v1');
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');

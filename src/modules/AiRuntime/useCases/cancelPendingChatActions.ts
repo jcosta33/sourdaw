@@ -11,6 +11,7 @@ import { postVibeRunSummary } from './agentRequestOrchestration/postVibeRunSumma
 import { readSkippedVibeBatchPositions } from './agentRequestOrchestration/readSkippedVibeBatchPositions';
 import { agentRunLifecycle } from './agentRunLifecycle';
 import { agentRunCancellation } from './cancelAgentRun';
+import { captureSettledCreativeThread } from './captureSettledCreativeThread';
 import { stopMeasuredPreviewAudition } from './stopMeasuredPreviewAudition';
 
 type CancelPendingChatActionsInput = {
@@ -77,5 +78,6 @@ export async function cancelPendingChatActions(
         postVibeRunSummary({ runId: confirmation.runId });
     }
 
+    captureSettledCreativeThread({ confirmation, disposition: 'cancelled' });
     return { status: 'cancelled' };
 }

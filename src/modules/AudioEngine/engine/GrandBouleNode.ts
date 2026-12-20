@@ -54,6 +54,7 @@ const RUNTIME_HEALTH_CHECK_TIMEOUT_MS = 2000;
 
 export type GrandBouleNodeResult = {
     workletNode: AudioWorkletNode;
+    startPreviewNote: (midiNote: number, velocity: number) => (() => void) | undefined;
     noteOn: (midiNote: number, velocity: number, sampleFrame?: number, channel?: number) => void;
     noteOff: (midiNote: number, sampleFrame?: number, releaseVelocity?: number, channel?: number) => void;
     /**
@@ -179,6 +180,14 @@ function reportsTransportError(event: MessageEvent): boolean {
     return data !== null && typeof data === 'object' && 'type' in data && data.type === 'error';
 }
 
+function postWorkletShutdown(port: MessagePort, messageType: 'dispose' | 'engineError'): void {
+    try {
+        port.postMessage({ type: messageType });
+    } catch (error) {
+        console.error(`[GrandBouleNode] Failed to post worklet ${messageType} message:`, error);
+    }
+}
+
 type RuntimeHealthResponse = { requestId: number; error: string | null };
 
 function readRuntimeHealthResponse(event: MessageEvent): RuntimeHealthResponse | null {
@@ -267,7 +276,7 @@ function createWorkerRingTransport({ ctx, wasmModule, onFault }: CreateGrandBoul
     };
     // The one teardown both the normal stop and `stopFailedTransport` reach, so
     // an opened coverage is dropped exactly once.
-    const stopTransport = (): void => {
+    const stopTransport = (terminalMessageType: 'dispose' | 'engineError' = 'dispose'): void => {
         if (stopped) {
             return;
         }
@@ -277,8 +286,13 @@ function createWorkerRingTransport({ ctx, wasmModule, onFault }: CreateGrandBoul
             dropoutCounters.closeCoverage();
         }
         node.onprocessorerror = null;
+        node.port.onmessage = null;
+        engineWorker.onmessage = null;
         engineWorker.onerror = null;
         engineWorker.onmessageerror = null;
+        // Signal the 0-input worklet to return `false` from `process()` before
+        // closing the port, or it stays alive on the audio thread forever.
+        postWorkletShutdown(node.port, terminalMessageType);
         node.port.close();
         engineWorker.postMessage({ type: 'stop' });
         engineWorker.terminate();
@@ -295,8 +309,7 @@ function createWorkerRingTransport({ ctx, wasmModule, onFault }: CreateGrandBoul
         workletHandshake.reject(error);
         // No producer remains to refill the ring. Stop the consumer as well so
         // a post-ready failure cannot leave a permanent worklet draining silence.
-        node.port.postMessage({ type: 'engineError' });
-        stopTransport();
+        stopTransport('engineError');
         if (failedAfterReady) {
             console.error('[GrandBouleNode] Transport failed after initialization:', error);
             try {
@@ -390,7 +403,7 @@ function createWorkerRingTransport({ ctx, wasmModule, onFault }: CreateGrandBoul
             engineWorker.postMessage(msg);
         },
         ready,
-        destroy: stopTransport,
+        destroy: () => stopTransport('dispose'),
     };
 }
 
@@ -437,6 +450,8 @@ function createInlineWorkletTransport({
         }
         pendingHealthChecks.clear();
         node.onprocessorerror = null;
+        node.port.onmessage = null;
+        postWorkletShutdown(node.port, 'dispose');
         node.port.close();
     };
     const stopFailedTransport = (error: Error): void => {
@@ -600,6 +615,7 @@ export async function createGrandBouleNode(
     const node = transport.workletNode;
     let bypassed = false;
     let destroyed = false;
+    let nextPreviewStrikeId = 1;
 
     /** Post a control message to wherever this node's engine lives. */
     const post = (msg: Record<string, unknown>): void => {
@@ -608,6 +624,32 @@ export async function createGrandBouleNode(
 
     return {
         workletNode: node,
+        startPreviewNote(midiNote, velocity) {
+            if (
+                isOfflineRender ||
+                bypassed ||
+                destroyed ||
+                nextPreviewStrikeId > 0xffff_ffff ||
+                !Number.isInteger(midiNote) ||
+                midiNote < 21 ||
+                midiNote > 108 ||
+                !Number.isFinite(velocity) ||
+                velocity <= 0 ||
+                velocity > 1
+            ) {
+                return undefined;
+            }
+            const strikeId = nextPreviewStrikeId++;
+            post({ type: 'previewNoteOn', strikeId, midiNote, velocity });
+            let released = false;
+            return () => {
+                if (released || destroyed) {
+                    return;
+                }
+                released = true;
+                post({ type: 'previewNoteOff', strikeId });
+            };
+        },
         noteOn(midiNote: number, velocity: number, sampleFrame?: number, channel?: number) {
             if (!bypassed) {
                 post({ type: 'noteOn', midiNote, velocity, sampleFrame, channel });

@@ -1,6 +1,7 @@
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { trackStore, type Track as ProjectTrack } from '#/modules/Arrangement/stores';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
@@ -160,6 +161,7 @@ describe('ExpandedChannelStrip', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
         mocks.projectEpoch = 0;
         mocks.getVcaGroups.mockReturnValue([{ id: 'vca-1', name: 'Drums VCA', gain: 1, muted: false, trackIds: [] }]);
         mocks.confirmUser.mockResolvedValue(true);
@@ -182,6 +184,21 @@ describe('ExpandedChannelStrip', () => {
         // 0.8 default. True unity-relative level at 0.8 is about -1.9 dB.
         expect(screen.getByText('-1.9 dB')).toBeInTheDocument();
         expect(screen.getByText('C')).toBeInTheDocument();
+    });
+
+    it('marks a hidden channel as hidden and dims it, and marks nothing on a shown one', () => {
+        const { unmount } = renderWithTooltip(
+            <ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />
+        );
+        expect(screen.queryByTestId(`channel-hidden-${mockTrack.id}`)).not.toBeInTheDocument();
+        expect(screen.getByTestId(`channel-${mockTrack.id}`)).not.toHaveClass('opacity-50');
+        unmount();
+
+        renderWithTooltip(
+            <ExpandedChannelStrip track={{ ...mockTrack, hidden: true }} isSelected={false} widthClass="w-40" />
+        );
+        expect(screen.getByTestId(`channel-hidden-${mockTrack.id}`)).toHaveTextContent('Hidden');
+        expect(screen.getByTestId(`channel-${mockTrack.id}`)).toHaveClass('opacity-50');
     });
 
     it('renders 0.0 dB at unity gain', () => {
@@ -348,6 +365,23 @@ describe('ExpandedChannelStrip', () => {
         fireEvent.change(input, { target: { value: 'Kick In' } });
         fireEvent.keyDown(input, { key: 'Enter' });
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
+            type: 'renameTrack',
+            payload: { trackId: 'track-1', name: 'Kick In' },
+        });
+        expect(screen.queryByDisplayValue('Kick In')).not.toBeInTheDocument();
+    });
+
+    it('keeps the name editor open during composing Enter and commits on ordinary Enter', () => {
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        fireEvent.doubleClick(screen.getByText('Track 1'));
+        const input = screen.getByDisplayValue('Track 1');
+        fireEvent.change(input, { target: { value: 'Kick In' } });
+        fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+        expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+        expect(screen.getByDisplayValue('Kick In')).toBeInTheDocument();
+
+        fireEvent.keyDown(input, { key: 'Enter', isComposing: false });
+        expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
             type: 'renameTrack',
             payload: { trackId: 'track-1', name: 'Kick In' },
         });

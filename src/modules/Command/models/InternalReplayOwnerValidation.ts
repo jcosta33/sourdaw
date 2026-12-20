@@ -14,6 +14,7 @@ export const internalReplayOwnerValidationByActionType = {
     discardCreatedTrack: 'optional',
     discardDuplicatedClip: 'optional',
     discardDrawnClip: 'optional',
+    restoreDevice: 'optional',
     restoreClipMoves: 'optional',
     restoreClip: 'owner-only',
     restoreClipPlacement: 'required',
@@ -23,6 +24,7 @@ export const internalReplayOwnerValidationByActionType = {
     restoreAudioClipSlip: 'owner-only',
     restoreDrawnClip: 'optional',
     restoreMidiClipNotes: 'required',
+    restoreChordTrackState: 'required',
     restoreAutomationPointPresence: 'required',
     removeTrackGainAutomationRange: 'required',
     removeSendAutomationRange: 'required',
@@ -35,6 +37,14 @@ export const internalReplayOwnerValidationByActionType = {
     restoreTempoMapEdit: 'required',
     deleteGrooveTemplate: 'optional',
     restoreGrooveAssignment: 'optional',
+    restoreTrackHeights: 'optional',
+    restorePatternInstanceLink: 'optional',
+    restoreReversedClip: 'optional',
+    restoreTrackDisabled: 'optional',
+    restoreTimeSignatureChanges: 'required',
+    restoreFreezeState: 'optional',
+    restoreLoopRegion: 'required',
+    restoreSoloSafe: 'required',
 } as const satisfies Readonly<Record<string, InternalReplayOwnerValidation>>;
 
 export type InternalReplayActionType = keyof typeof internalReplayOwnerValidationByActionType;

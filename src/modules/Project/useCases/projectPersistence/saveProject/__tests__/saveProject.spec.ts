@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => {
         projectStoreValue: { value: null as ProjectStoreState | null },
         projectStoreSet: vi.fn<(value: ProjectStoreState) => void>(),
         persistCrdtProject: vi.fn<() => Promise<void>>(),
+        captureProjectIdentity: vi.fn<() => string>(),
         captureProjectRevision: vi.fn<() => string>(),
         addToRecentProjects: vi.fn<(name: string, key: string) => void>(),
         loggerWarn: vi.fn<(...args: unknown[]) => void>(),
@@ -32,8 +33,7 @@ const mocks = vi.hoisted(() => {
         migrateActiveProjectIdentity: vi.fn(() => Promise.resolve(false)),
         repairState,
         actionHistory: { value: null },
-        setSemanticContext: vi.fn(),
-        clearSemanticContext: vi.fn(),
+
         writeNamedProjectJsonByKey: vi.fn<(key: string, json: string) => Promise<void>>(),
         ensureCachedAudioBuffersDurable: vi.fn<typeof ensureCachedAudioBuffersDurable>(() =>
             Promise.resolve({ status: 'durable', isCurrent: () => true, release: vi.fn() })
@@ -45,14 +45,15 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     ensureCachedAudioBuffersDurable: mocks.ensureCachedAudioBuffersDurable,
 }));
 
+vi.mock('#/modules/Arrangement/useCases', () => ({
+    isExternalPluginDeviceType: (deviceType: string) => deviceType === 'external-plugin',
+}));
+
 // The save reads the settled-take count with its snapshot; no take is recorded here.
 vi.mock('#/modules/Transport/useCases', () => ({
     countSettledTakes: () => 0,
 }));
 
-vi.mock('../../fileIO/buildProjectData', () => ({
-    buildProjectData: mocks.buildProjectData,
-}));
 vi.mock('../../migrateActiveProjectIdentity', () => ({
     migrateActiveProjectIdentity: mocks.migrateActiveProjectIdentity,
 }));
@@ -80,7 +81,22 @@ vi.mock('../collectProjectDirectoryPcm', () => ({
         throw new Error('Unexpected directory PCM capture in this fixture');
     }),
 }));
+vi.mock('../buildPreparedProjectSaveData', () => ({
+    buildPreparedProjectSaveData: async () => {
+        const project = mocks.projectStoreValue.value;
+        if (project) {
+            mocks.projectStoreSet({ ...project, updatedAt: Date.now(), dirty: true });
+        }
+        const built = await mocks.buildProjectData();
+        if (!built) {
+            throw new Error('Project snapshot could not be built');
+        }
+        return { built, settledTakesAtSnapshot: 0 };
+    },
+}));
+
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
+    captureProjectIdentity: mocks.captureProjectIdentity,
     exportSdawFile: vi.fn(() => {
         throw new Error('Unexpected directory document export in this fixture');
     }),
@@ -93,8 +109,6 @@ vi.mock('#/modules/CrdtDocument/stores', () => ({
     actionHistoryStore: mocks.actionHistory,
     captureProjectIdentity: vi.fn(() => 'project-identity'),
     captureProjectRootIdentity: vi.fn(() => 'project-root-identity'),
-    setSemanticContext: mocks.setSemanticContext,
-    clearSemanticContext: mocks.clearSemanticContext,
 }));
 
 vi.mock('../../../../repositories/project/writeNamedProjectJsonByKey', () => ({
@@ -116,6 +130,7 @@ vi.mock('#/utils/Notification/notifyUser', () => ({
 function makeProject(): ProjectStoreState {
     return {
         name: 'My Song',
+        projectId: '11111111-2222-4333-8444-555555555555',
         createdAt: 1700000000000,
         updatedAt: 1700000000000,
         dirty: true,
@@ -188,6 +203,7 @@ describe('saveProject', () => {
         installFakeIndexedDb();
         mocks.projectStoreValue.value = makeProject();
         mocks.persistCrdtProject.mockResolvedValue(undefined);
+        mocks.captureProjectIdentity.mockReturnValue('project-identity');
         mocks.captureProjectRevision.mockReturnValue('saved-revision');
         mockBuiltProjectData();
         mocks.flushAutomergeStorageWrites.mockImplementation(() => undefined);
@@ -302,6 +318,52 @@ describe('saveProject', () => {
         expect(mocks.buildProjectData).toHaveBeenCalledOnce();
     });
 
+    it('does not start an ordinary Save while a project replacement is loading', async () => {
+        mocks.projectStoreValue.value = { ...makeProject(), loading: true };
+
+        await expect(saveProject()).resolves.toBe(false);
+        expect(mocks.migrateActiveProjectIdentity).not.toHaveBeenCalled();
+        expect(mocks.buildProjectData).not.toHaveBeenCalled();
+        expect(mocks.writeNamedProjectJsonByKey).not.toHaveBeenCalled();
+        expect(mocks.addToRecentProjects).not.toHaveBeenCalled();
+    });
+
+    it('does not build a snapshot for the successor document when identity moves during migration', async () => {
+        const migration = Promise.withResolvers<boolean>();
+        mocks.migrateActiveProjectIdentity.mockReturnValue(migration.promise);
+
+        const saving = saveProject();
+        expect(mocks.migrateActiveProjectIdentity).toHaveBeenCalledOnce();
+        // The metadata can still name the old project while document authority has switched.
+        mocks.captureProjectIdentity.mockReturnValue('successor-document');
+        migration.resolve(true);
+
+        await expect(saving).resolves.toBe(false);
+        expect(mocks.buildProjectData).not.toHaveBeenCalled();
+        expect(mocks.persistCrdtProject).not.toHaveBeenCalled();
+        expect(mocks.writeNamedProjectJsonByKey).not.toHaveBeenCalled();
+        expect(mocks.addToRecentProjects).not.toHaveBeenCalled();
+    });
+
+    it('keeps the successor untouched when document identity changes after snapshot before PCM admission', async () => {
+        const release = vi.fn();
+        const preflight = Promise.withResolvers<Awaited<ReturnType<typeof ensureCachedAudioBuffersDurable>>>();
+        mocks.ensureCachedAudioBuffersDurable.mockReturnValueOnce(preflight.promise);
+
+        const saving = saveProject();
+        await vi.waitFor(() => expect(mocks.ensureCachedAudioBuffersDurable).toHaveBeenCalledOnce());
+        mocks.captureProjectIdentity.mockReturnValue('successor-document');
+        preflight.resolve({ status: 'durable', isCurrent: () => true, release });
+
+        await expect(saving).resolves.toBe(false);
+        expect(release).toHaveBeenCalledOnce();
+        expect(mocks.ensureCachedAudioBuffersDurable).toHaveBeenCalledOnce();
+        expect(mocks.persistCrdtProject).not.toHaveBeenCalled();
+        expect(mocks.writeNamedProjectJsonByKey).not.toHaveBeenCalled();
+        expect(mocks.addToRecentProjects).not.toHaveBeenCalled();
+        expect(mocks.projectStoreSet).not.toHaveBeenCalledWith(expect.objectContaining({ dirty: false }));
+    });
+
     it('revalidates snapshot authority after waiting for the storage lock', async () => {
         const held = deferred();
         const holder = lockManager.locks.request(
@@ -317,7 +379,7 @@ describe('saveProject', () => {
             )
         );
         expect(mocks.ensureCachedAudioBuffersDurable).toHaveBeenCalledOnce();
-        expect(mocks.ensureCachedAudioBuffersDurable).toHaveBeenCalledWith([]);
+        expect(mocks.ensureCachedAudioBuffersDurable).toHaveBeenCalledWith([], undefined, { preferWorkerRead: true });
 
         mocks.projectStoreValue.value = { ...makeProject(), createdAt: 1700000000001 };
         held.resolve();
@@ -577,5 +639,54 @@ describe('saveProject', () => {
             'error'
         );
         expect(mocks.addToRecentProjects).not.toHaveBeenCalled();
+    });
+
+    it('suppresses the Save failed notification when outgoingProject.shouldContinue turns false before failure', async () => {
+        let shouldContinue = true;
+        const persist = Promise.withResolvers<void>();
+        mocks.persistCrdtProject.mockReturnValueOnce(persist.promise);
+
+        const saving = saveProject({ outgoingProject: { shouldContinue: () => shouldContinue } });
+        await vi.waitFor(() => expect(mocks.persistCrdtProject).toHaveBeenCalledTimes(1));
+
+        shouldContinue = false;
+        persist.reject(new Error('late idb failure'));
+
+        await expect(saving).resolves.toBe(false);
+        expect(mocks.loggerWarn).toHaveBeenCalled();
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+        expect(mocks.addToRecentProjects).not.toHaveBeenCalled();
+    });
+
+    it('still notifies Save failed when outgoingProject.shouldContinue remains true on failure', async () => {
+        mocks.persistCrdtProject.mockRejectedValueOnce(new Error('disk full'));
+
+        await expect(saveProject({ outgoingProject: { shouldContinue: () => true } })).resolves.toBe(false);
+
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Save failed — your latest changes could not be persisted.',
+            'error'
+        );
+    });
+
+    it('suppresses the plugin-capture warning toast when outgoingProject.shouldContinue turns false', async () => {
+        const captureModule = await import('../captureExternalPluginStates');
+        let shouldContinue = true;
+        const captureEntered = Promise.withResolvers<void>();
+        const captureGate = Promise.withResolvers<void>();
+        const captureSpy = vi.spyOn(captureModule, 'captureExternalPluginStates').mockImplementationOnce(async () => {
+            captureEntered.resolve();
+            await captureGate.promise;
+            throw new Error('plugin host gone');
+        });
+
+        const saving = saveProject({ outgoingProject: { shouldContinue: () => shouldContinue } });
+        await captureEntered.promise;
+        shouldContinue = false;
+        captureGate.resolve();
+
+        await expect(saving).resolves.toBe(false);
+        expect(captureSpy).toHaveBeenCalledOnce();
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
     });
 });

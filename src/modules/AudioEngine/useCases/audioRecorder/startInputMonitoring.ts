@@ -12,7 +12,7 @@ import { type ReadIntent } from './inputMonitoringAdmission';
 type CommittedMonitoringTrack = NonNullable<ReturnType<typeof readCommittedInputMonitoringTrack>>;
 
 function captureCommittedMonitoringIntent(trackId: string): CommittedMonitoringTrack | null {
-    const committed = readCommittedInputMonitoringTrack(trackId);
+    const committed = readCommittedInputMonitoringTrack(trackId, 'startInputMonitoring');
     if (!committed) {
         return null;
     }
@@ -39,7 +39,7 @@ export function startInputMonitoring(trackId: string, inputId?: string | null): 
     let followsCommittedTrack = false;
     const readIntent: ReadIntent = () => {
         const projected = trackStore.value?.tracks.find((track) => track.id === trackId);
-        const committed = readCommittedInputMonitoringTrack(trackId);
+        const committed = readCommittedInputMonitoringTrack(trackId, 'startInputMonitoring');
         // An uncommitted On gesture may outlive its projection, but not its committed owner.
         if (initialCommittedIntent && !committed) {
             return null;

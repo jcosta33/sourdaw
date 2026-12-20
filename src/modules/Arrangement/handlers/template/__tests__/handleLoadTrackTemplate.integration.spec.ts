@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
 import {
@@ -20,8 +23,13 @@ import {
 import { trackStore } from '../../../stores/trackStore';
 import { ArrangementEventBus, setArrangementEventBus } from '../../../useCases/arrangementEventBus';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
+import { hostedPluginProjectIdentity } from '../../../useCases/hostedPluginProjectIdentity';
 import { trackTemplateCache } from '../../../useCases/trackTemplate';
 import { handleLoadTrackTemplate } from '../handleLoadTrackTemplate';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const notifyUserMock = vi.hoisted(() => vi.fn());
 // A refused undo reports through the notification seam, which needs the UI event bus.
@@ -78,6 +86,9 @@ const noActionHistoryMetadataPort = {
 
 describe('loadTrackTemplate undo/redo integration', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
+        // Restoring a removed track rearms its committed input monitoring.
+        initInputMonitoringProjectAccess();
         notifyUserMock.mockClear();
         pluginHostMocks.activateExternalPlugin.mockClear();
         pluginHostMocks.unloadPlugin.mockClear();
@@ -173,6 +184,7 @@ describe('loadTrackTemplate undo/redo integration', () => {
     });
 
     function installHostedTemplate(): void {
+        hostedPluginProjectIdentity.setProvider(() => undefined);
         trackTemplateCache.templates = [
             {
                 id: 'tmpl-hosted',

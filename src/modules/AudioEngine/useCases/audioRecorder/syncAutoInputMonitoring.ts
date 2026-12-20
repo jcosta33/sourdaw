@@ -15,7 +15,10 @@ export function syncAutoInputMonitoring(): () => void {
     const unsubscribeTransport = transportStore.subscribe(reconcileAutoInputMonitoring);
     // A local commit can leave the visible store unchanged, so its publication
     // alone cannot settle an optimistic removal's committed-owner veto.
-    const unsubscribeProject = subscribeToInputMonitoringProjectChanges(reconcileAutoInputMonitoring);
+    const unsubscribeProject = subscribeToInputMonitoringProjectChanges(
+        reconcileAutoInputMonitoring,
+        'syncAutoInputMonitoring'
+    );
     return () => {
         unsubscribeTracks();
         unsubscribeTransport();

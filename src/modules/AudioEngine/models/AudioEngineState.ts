@@ -6,6 +6,7 @@ import type {
     RuntimeGraphProjectRevisionValidator,
     RuntimeGraphTopologyValidator,
 } from './RuntimeGraphDelta';
+import type { RuntimeGrinderPresetInput } from './RuntimeGrinderPreset';
 
 export type AudioEngineState = {
     isReady: boolean;
@@ -207,6 +208,7 @@ export type DeviceController = {
     setParam(name: string, value: number, sampleFrame?: number): void;
     scheduleParam?(name: string, value: number, time: number): void;
     setPatch?(patch: Record<string, unknown>): void;
+    applyGrinderPreset?(input: RuntimeGrinderPresetInput): Promise<void>;
     setBypass?(bypassed: boolean): void;
     destroy?(): void;
 
@@ -304,6 +306,8 @@ export type BuiltinDeviceNode = {
     /** Controls for the Grand Boule piano (MIDI + pedals + param updates via MessagePort) */
     grandBouleControls?: {
         ready: boolean;
+        /** Aborted when this particular live body is retired. */
+        retirement?: AbortSignal;
         noteOn: (midiNote: number, velocity: number, sampleFrame?: number, channel?: number) => void;
         /**
          * Release the note. `releaseVelocity` is the normalized (0..1) MIDI
@@ -338,6 +342,7 @@ export type BuiltinDeviceNode = {
         noteOnMidi2: (midiNote: number, velocity16bit: number, pitchOffsetQ24: number) => void;
         setTemperament: (index: number) => void;
         allNotesOff: () => void;
+        startPreviewNote: (midiNote: number, velocity: number) => (() => void) | undefined;
         setBypass: (bypassed: boolean) => void;
         destroy: () => void;
     };
@@ -346,18 +351,20 @@ export type BuiltinDeviceNode = {
      * MessagePort).
      *
      * No `noteExpression`: `CrumbsEngine` has no per-note bend, pressure or
-     * timbre path, so Crumbs is absent from `NOTE_EXPRESSION_DEVICES` and the
+     * timbre path, so Crumbs sounds no expression in `LiveNoteControlsByDeviceType` and the
      * editor never offers those lanes for it. `channel` is accepted on
      * `noteOn`/`noteOff` only because the shared worklet-synth scheduling path
      * passes it positionally; the engine releases by pitch.
      */
     crumbsControls?: {
         ready: boolean;
+        startPadAudition: (note: number, velocity: number) => (() => void) | undefined;
         noteOn: (note: number, velocity: number, sampleFrame?: number, channel?: number) => void;
         noteOff: (note: number, sampleFrame?: number, channel?: number) => void;
         allNotesOff: () => void;
         setParam: (name: string, value: number) => void;
         setMode: (mode: string) => void;
+        refreshSample?: () => void;
         setBypass: (bypassed: boolean) => void;
         destroy: () => void;
     };
@@ -524,6 +531,17 @@ export type AudioEngine = {
     /** Main-thread cancellation ownership; currentness alone does not certify listening isolation. */
     beginAudioPreviewIntent(): AudioPreviewIntent;
     beginExclusiveAudioPreviewIntent(): AudioPreviewIntent;
+    readonly auditionMainOutput: AudioNode;
+    getCueAvailability(): 'available' | 'stereo' | 'native' | 'unavailable';
+    subscribeCueAvailability(listener: () => void): () => void;
+    admitCuePreview(intent: AudioPreviewIntent): boolean;
+    resolveCuePreview(intent: AudioPreviewIntent): AudioNode | null;
+    isCuePreviewCurrent(intent: AudioPreviewIntent): boolean;
+    invalidateCueOutput(): void;
+    refreshCueOutput(): void;
+    beginCueOutputSwitch(): boolean;
+    endCueOutputSwitch(): void;
+    setCueNativeOwned(owned: boolean): void;
     /** Retained audition enters the same mono/dim listening insert as programme. */
     readonly audioPreviewOutput: AudioNode;
     setAudioPreviewProgrammeSuppressed(suppressed: boolean): void;
@@ -590,6 +608,7 @@ export type AudioEngine = {
     getBusPeakLevel(busId: string): number;
     updateDeviceParam(trackId: string, deviceId: string, paramId: string, value: number): void;
     updateDevicePatch(trackId: string, deviceId: string, patch: Record<string, unknown>): void;
+    applyGrinderPreset(trackId: string, deviceId: string, input: RuntimeGrinderPresetInput): Promise<void>;
     scheduleDeviceParam(trackId: string, deviceId: string, paramId: string, value: number, time: number): void;
     scheduleDeviceKeyOn(trackId: string, deviceId: string, pitch: number, velocity: number, time?: number): void;
     scheduleDeviceKeyOff(trackId: string, deviceId: string, pitch: number, velocity: number, time?: number): void;

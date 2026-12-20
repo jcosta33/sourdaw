@@ -35,6 +35,19 @@ function materializeNestedNoteIds(action: Extract<AppAction, { type: 'addNotes' 
     return { action: changed ? cloned : action, applicationAssignedIds };
 }
 
+function materializeEditedNoteIds(action: ActionOf<'editMidiNotes'>): MaterializedCommandApplicationIds {
+    const cloned = structuredClone(action);
+    const applicationAssignedIds: CommandApplicationAssignedId[] = [];
+    for (const [index, operation] of cloned.payload.operations.entries()) {
+        if (operation.type !== 'insert') {
+            continue;
+        }
+        operation.note.id ??= `note-command-${crypto.randomUUID()}`;
+        applicationAssignedIds.push({ argument: `operations[${String(index)}].note.id`, value: operation.note.id });
+    }
+    return { action: applicationAssignedIds.length > 0 ? cloned : action, applicationAssignedIds };
+}
+
 function materializeMidiInputOwnerId(
     action: Extract<AppAction, { type: 'armTrack' }>
 ): MaterializedCommandApplicationIds {
@@ -116,17 +129,16 @@ function materializeBusCreationIds(
         });
     }
     if (cloned.payload.color === undefined && defaults.reserveApplicationDefaults) {
-        const color = commandTrackDefaultsPort.reserveTrackColor();
-        if (color !== undefined) {
-            cloned.payload.color = color;
-            changed = true;
-        }
+        cloned.payload.color = commandTrackDefaultsPort.reserveTrackColor();
+        changed = true;
     }
     return { action: changed ? cloned : action, applicationAssignedIds };
 }
 
 function materializeByIdRule(action: AppAction): MaterializedCommandApplicationIds {
-    const rule = COMMAND_APPLICATION_ID_RULES[action.type];
+    const rule = Object.hasOwn(COMMAND_APPLICATION_ID_RULES, action.type)
+        ? COMMAND_APPLICATION_ID_RULES[action.type]
+        : undefined;
     const payload: unknown = 'payload' in action ? action.payload : undefined;
     if (!rule || !isRecord(payload)) {
         return { action, applicationAssignedIds: [] };
@@ -206,6 +218,7 @@ const applicationIdMaterializerByActionType: {
     setLoopEnabled: materializeByIdRule,
     setMetronomeEnabled: materializeByIdRule,
     restoreLoopRegion: materializeByIdRule,
+    restoreTimeSignatureChanges: materializeByIdRule,
     addClip: materializeByIdRule,
     moveClip: materializeByIdRule,
     restoreClipPlacement: materializeByIdRule,
@@ -236,7 +249,15 @@ const applicationIdMaterializerByActionType: {
     setExternalPluginState: materializeByIdRule,
     setDeviceState: materializeByIdRule,
     setFermenterPatch: materializeByIdRule,
+    setLevainIdentity: materializeByIdRule,
     setGrandBouleDeviceState: materializeByIdRule,
+    setToasterFactoryKit: materializeByIdRule,
+    setToasterMasterGain: materializeByIdRule,
+    setBacteriaFactoryPatch: materializeByIdRule,
+    setCrustFactoryPreset: materializeByIdRule,
+    setGlutenFactoryPreset: materializeByIdRule,
+    setGrinderFactoryPreset: materializeByIdRule,
+    setProofPatchSelection: materializeByIdRule,
     createBus: materializeBusCreationIds,
     createFolder: materializeByIdRule,
     setSend: materializeByIdRule,
@@ -289,7 +310,9 @@ const applicationIdMaterializerByActionType: {
     removeAutomationLane: materializeByIdRule,
     setAutomationLaneEnabled: materializeByIdRule,
     addAutomationPoint: materializeByIdRule,
+    insertAutomationLanePoints: materializeByIdRule,
     quantizeNotes: materializeByIdRule,
+    editMidiNotes: materializeEditedNoteIds,
     removeShortMidiOverlaps: materializeByIdRule,
     createDrumPreviewBranches: materializeByIdRule,
     deleteDrumPreviewBranches: materializeByIdRule,
@@ -312,6 +335,7 @@ const applicationIdMaterializerByActionType: {
     setClipFade: materializeByIdRule,
     importMidiFile: materializeByIdRule,
     normalizeClip: materializeByIdRule,
+    relinkClipAudioSources: materializeByIdRule,
     reverseClip: materializeByIdRule,
     restoreReversedClip: materializeByIdRule,
     glueClips: materializeByIdRule,
@@ -448,7 +472,6 @@ const applicationIdMaterializerByActionType: {
     variationMidi: materializeByIdRule,
     generateBassline: materializeByIdRule,
     replayGeneratedMidi: materializeByIdRule,
-    stemSeparate: materializeByIdRule,
     autoOrganizeProject: materializeByIdRule,
     addChordEvent: materializeByIdRule,
     moveChordEvent: materializeByIdRule,
@@ -490,6 +513,7 @@ const applicationIdMaterializerByActionType: {
     compareToReference: materializeByIdRule,
     toggleControlRoomMono: materializeByIdRule,
     toggleControlRoomDim: materializeByIdRule,
+    setAuditionOutput: materializeByIdRule,
     switchMonitor: materializeByIdRule,
     getMentorTips: materializeByIdRule,
     searchSamples: materializeByIdRule,
@@ -521,6 +545,7 @@ const applicationIdMaterializerByActionType: {
     elasticToggleMarkerLock: materializeByIdRule,
     elasticSetTool: materializeByIdRule,
     toggleNodeView: materializeByIdRule,
+    setClapAuxReturn: materializeByIdRule,
     setControlSurface: materializeByIdRule,
     addCvOutput: materializeByIdRule,
     removeCvOutput: materializeByIdRule,
@@ -531,6 +556,7 @@ const applicationIdMaterializerByActionType: {
     loadRaveModel: materializeByIdRule,
     setRaveBlend: materializeByIdRule,
     enableWarping: materializeByIdRule,
+    setClipWarpState: materializeByIdRule,
     setWarpAlgorithm: materializeByIdRule,
     setWarpPitchShift: materializeByIdRule,
     setYeastProcessorParam: materializeByIdRule,

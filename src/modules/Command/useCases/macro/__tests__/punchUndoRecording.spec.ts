@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { getTransportHandlers, getTransportState, setPunchIn, setPunchOut } from '#/modules/Transport/useCases';
 
@@ -29,6 +30,7 @@ function set_punch_region(punchInBeat: number, punchOutBeat: number): void {
 
 describe('macro recording across punch undo', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         configureAutomergeStoragePort(null);
         localStorage.removeItem(STORAGE_KEY);
         macroStore.set({ macros: [], recording: false, currentRecording: [] });

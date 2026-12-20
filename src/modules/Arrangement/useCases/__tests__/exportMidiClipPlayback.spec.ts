@@ -35,11 +35,12 @@ const EVENT_KIND_BY_STATUS: Record<number, FileEvent['kind']> = {
     [SMF_NOTE_ON]: 'on',
     [SMF_NOTE_OFF]: 'off',
     [SMF_CONTROL_CHANGE]: 'cc',
+    0xe0: 'pitchBend',
 };
 
 type FileEvent = {
     tick: number;
-    kind: 'on' | 'off' | 'cc';
+    kind: 'on' | 'off' | 'cc' | 'pitchBend';
     /** Pitch for a note, controller number for a control change. */
     data1: number;
     data2: number;
@@ -93,6 +94,7 @@ type ClipFixture = {
 
 type NoteFixture = { id: string; pitch: number; startBeat: number; duration: number; velocity: number };
 type ControllerFixture = { id: string; controller: number; value: number; beat: number; channel: number };
+type PitchBendFixture = { id: string; value: number; beat: number; channel: number };
 
 function note(id: string, startBeat: number, duration: number, pitch = 60): NoteFixture {
     return { id, pitch, startBeat, duration, velocity: 100 };
@@ -102,14 +104,19 @@ function sustain(id: string, beat: number, value: number): ControllerFixture {
     return { id, controller: SUSTAIN_PEDAL, value, beat, channel: 0 };
 }
 
-function exportClip(clip: ClipFixture, notes: NoteFixture[], controlChanges: ControllerFixture[]): FileEvent[] {
+function exportClip(
+    clip: ClipFixture,
+    notes: NoteFixture[],
+    controlChanges: ControllerFixture[],
+    pitchBends: PitchBendFixture[] = []
+): FileEvent[] {
     mocks.getAllTracks.mockReturnValue([
         { id: 't1', name: 'Keys', clips: [{ id: 'clip', name: 'Clip', type: 'midi', ...clip }] },
     ]);
     midiStore.set({
         notesByClipId: { clip: notes },
         ccByClipId: { clip: controlChanges },
-        pitchBendByClipId: {},
+        pitchBendByClipId: { clip: pitchBends },
     });
     exportMidiClip('clip');
     expect(mocks.getAllTracks).toHaveBeenCalled();
@@ -230,6 +237,23 @@ describe('exportMidiClip writes what the clip plays', () => {
             'cc',
             'on',
         ]);
+    });
+
+    it('writes a later clip at its song position and exports CC1 without any pitch bend', () => {
+        const events = exportClip(
+            { startBeat: 352, endBeat: 356 },
+            [note('later', 0.5, 0.5)],
+            [{ id: 'mod-wheel', controller: 1, value: 90, beat: 0.25, channel: 0 }],
+            [{ id: 'bend', value: 4096, beat: 0.75, channel: 0 }]
+        );
+
+        expect(events.filter((event) => event.kind === 'on')).toEqual([
+            { tick: 169200, kind: 'on', data1: 60, data2: 100 },
+        ]);
+        expect(events.filter((event) => event.kind === 'cc')).toEqual([
+            { tick: 169080, kind: 'cc', data1: 1, data2: 90 },
+        ]);
+        expect(events.filter((event) => event.kind === 'pitchBend')).toEqual([]);
     });
 
     it('keeps time order for events a tick apart and orders by kind only within one beat', () => {
@@ -566,7 +590,7 @@ describe('exportMidiClip writes what the clip plays', () => {
         ]);
     });
 
-    it('writes a controller ahead of a note struck at the same content beat when the slip projects them a float apart', () => {
+    it('writes a controller ahead of a note struck at the same content beat, which a slip projects to one beat', () => {
         const clip = { startBeat: 0.1, endBeat: 4.1, midiOffsetBeats: 1 / 3 };
         const [played] = projectClipMidiEvents({
             events: [note('n', 0.9, 0.25)],
@@ -583,9 +607,9 @@ describe('exportMidiClip writes what the clip plays', () => {
             fromBeat: Number.NEGATIVE_INFINITY,
             toBeat: clip.endBeat,
         });
-        // The premise: the note projects a double earlier than the controller, so only a
-        // tolerance on the beat puts the controller first.
-        expect(played?.startBeat).toBeLessThan(moved!.beat);
+        // The premise: both are placed from the clip start by the same distance from the offset, so
+        // they share one beat and only the writer's order puts the controller first.
+        expect(moved!.beat).toBe(played?.startBeat);
 
         const events = exportClip(clip, [note('n', 0.9, 0.25)], [sustain('pedal', 0.9, 127)]);
 

@@ -1,6 +1,7 @@
 import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -34,7 +35,7 @@ import {
     replaceCrdtDocInLineage,
     setupProjectionBridge,
 } from '#/modules/CrdtDocument/useCases';
-import { getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
+import { getChordTrackHandlers, getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { getProjectHandlers } from '#/modules/Project/useCases';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
 import { projectAudioLoopPassSegments } from '#/utils/audioSourceTime';
@@ -81,6 +82,7 @@ function sourceEntry(): number {
 describe('public tempo-map musical commands', () => {
     let disposeProjection: (() => void) | undefined;
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         Container.clear();
         setNotificationEventBus(
             createEventBus<{ 'ui.notify': NotifyPayload; 'ui.confirm': ConfirmPayload; 'ui.prompt': PromptPayload }>()
@@ -134,6 +136,7 @@ describe('public tempo-map musical commands', () => {
             getAutomationHandlers(),
             getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
             getMidiNoteTransformHandlers(),
+            getChordTrackHandlers(),
             getMidiGrooveHandlers(),
             getProjectHandlers(),
             getTransportHandlers(),
@@ -217,6 +220,7 @@ describe('public tempo-map musical commands', () => {
                 getAutomationHandlers(),
                 getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
                 getMidiNoteTransformHandlers(),
+                getChordTrackHandlers(),
                 getMidiGrooveHandlers(),
                 getProjectHandlers(),
                 getTransportHandlers(),
@@ -259,6 +263,7 @@ describe('public tempo-map musical commands', () => {
             getAutomationHandlers(),
             getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
             getMidiNoteTransformHandlers(),
+            getChordTrackHandlers(),
             getMidiGrooveHandlers(),
             getProjectHandlers(),
             getTransportHandlers(),

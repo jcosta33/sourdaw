@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import {
@@ -20,15 +21,27 @@ import {
     stopAutomationRecording,
 } from '#/modules/Automation/useCases';
 import { getDrumPreviewBranchHandlers } from '#/modules/CrdtDocument/useCases';
-import { getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
+import { getChordTrackHandlers, getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { getProjectHandlers } from '#/modules/Project/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
+import {
+    fillCommandDeviceVersionsPort,
+    fillCommandProjectRevisionPort,
+    fillCommandTrackDefaultsPort,
+    fillProductionBriefAdmissionPort,
+    fillUndoReplayPreparationPort,
+    fillUndoRecordingSettlementPort,
+} from '../../__tests__/fillRegisteredPorts';
 import { clearHandlerRegistry } from '../../stores';
 import { undoStore } from '../../stores/undoStore';
+import {
+    registerInMemoryCommandBatchIdempotency,
+    resetUnwiredProjectCommandBatchLedger,
+} from '../../testing/registerInMemoryCommandBatchIdempotency';
 import { setActionHistoryMetadataPort } from '../actionHistoryMetadataPort';
 import { commandBatchPreflightPort } from '../commandBatchPreflightPort';
 import { commandProjectRevisionPort } from '../commandProjectRevisionPort';
@@ -51,6 +64,16 @@ import { serializeVersionedCommandEnvelope } from '../serializeVersionedCommandE
 import { undo } from '../undo';
 
 import { executeApprovedVersionedCommandBatchEnvelope } from './commandApprovalTestFixture';
+
+const zeroLatencyContext = { baseLatency: 0, outputLatency: 0 } as AudioContext;
+
+function getZeroLatencyContext(): AudioContext {
+    return zeroLatencyContext;
+}
+
+function getZeroCompensationDelay(): number {
+    return 0;
+}
 
 const TRACK_ID = 'track-mix';
 const DEVICE_ID = 'device-filter';
@@ -205,6 +228,7 @@ function registerProductionHandlers(): void {
         getAutomationHandlers(),
         getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
         getMidiNoteTransformHandlers(),
+        getChordTrackHandlers(),
         getMidiGrooveHandlers(),
         getProjectHandlers(),
         getTransportHandlers(),
@@ -215,6 +239,15 @@ function registerProductionHandlers(): void {
 describe('processing-only parameter policy', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillProductionBriefAdmissionPort();
+        fillUndoReplayPreparationPort();
+        fillUndoRecordingSettlementPort();
+        fillTransportRegisteredPorts();
+        fillCommandProjectRevisionPort();
+        fillCommandDeviceVersionsPort();
+        fillCommandTrackDefaultsPort();
+        resetUnwiredProjectCommandBatchLedger();
+        registerInMemoryCommandBatchIdempotency();
         // The project stores are CRDT-backed and no document is wired here, so
         // the seeded project lives only in the optimistic pending write this
         // fixture makes. jsdom's animation frame is a 16ms timer: were it to fire
@@ -235,8 +268,8 @@ describe('processing-only parameter policy', () => {
         });
         setArrangementEventBus({ emit: () => Promise.resolve() });
         setAutomationRecordingDependencies({
-            getAudioContext: () => ({ baseLatency: 0, outputLatency: 0 }) as AudioContext,
-            getCompensationDelay: () => 0,
+            getAudioContext: getZeroLatencyContext,
+            getCompensationDelay: getZeroCompensationDelay,
         });
         commandProjectRevisionPort.setProvider(() => REVISION);
         commandBatchPreflightPort.setProvider(() => ({
@@ -263,8 +296,6 @@ describe('processing-only parameter policy', () => {
     afterEach(() => {
         stopAutomationRecording();
         clearHandlerRegistry();
-        commandBatchPreflightPort.setProvider(null);
-        commandProjectRevisionPort.setProvider(null);
         undoStore.set({ past: [], future: [] });
         automationStore.set({ lanes: [] });
         trackStore.set({ ...defaultTrackState });

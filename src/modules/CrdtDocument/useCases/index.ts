@@ -6,7 +6,9 @@ export { captureCheckpointRoot } from './captureCheckpointRoot';
 export { captureProjectIdentity } from './captureProjectIdentity';
 export { captureProjectRootIdentity } from './captureProjectRootIdentity';
 export { captureProjectRevision } from './captureProjectRevision';
+export { captureRootDocumentHeads } from './captureRootDocumentHeads';
 export { captureDurableDocumentWitness } from './captureDurableDocumentWitness';
+export { durableDocumentMatchesLiveIgnoringSaveWrites } from './durableDocumentMatchesLiveIgnoringSaveWrites';
 export { projectRevisionMatchesLiveIgnoringCommandCheckpoint } from './projectRevisionMatchesLiveIgnoringCommandCheckpoint';
 export { projectRevisionMatchesLiveIgnoringSaveWrites } from './projectRevisionMatchesLiveIgnoringSaveWrites';
 export { settlePendingProjectWritesAndCaptureRevision } from './settlePendingProjectWritesAndCaptureRevision';
@@ -43,6 +45,7 @@ export { recordActionHistoryEntries } from './recordActionHistoryEntries';
 export { subscribeToPublishedActionHistory } from './subscribeToPublishedActionHistory';
 export { getCrdtDoc } from './getCrdtDoc';
 export { getCrdtDocIds } from './getCrdtDocIds';
+export { readRootListItemWritesSince } from './readRootListItemWritesSince';
 export { hasCrdtDoc } from './hasCrdtDoc';
 export { mutateCrdtDoc } from './mutateCrdtDoc';
 

@@ -1,11 +1,18 @@
 import { captureAutomergeStorageTransactionScope } from '#/infra/store/storage/createAutomergeStorage';
 import { createHandler } from '#/utils/createHandler';
+import { type HandlerCommitValidation } from '#/utils/handlerContract';
+import { notifyUser } from '#/utils/Notification/notifyUser';
+import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type TrackClipStateSnapshot } from '../../events/arrangementTrackSnapshots';
 import { type Track } from '../../models/Track';
+import { takeLaneStore } from '../../stores/takeLaneStore';
 import { captureTrackClipStates } from '../../useCases/captureTrackClipStates';
 import { removeTakesForClips } from '../../useCases/comping/removeTakesForClips';
+import { BOUNCE_SOURCE_CHANGED_MESSAGE } from '../../useCases/freezeBounce/bounceAuthorityConstants';
 import { bounceInPlace } from '../../useCases/freezeBounce/bounceInPlace';
+import { type PreparedBounceTrackWrite } from '../../useCases/freezeBounce/bounceTrack';
+import { captureBounceTrackSource } from '../../useCases/freezeBounce/captureBounceTrackSource';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 
 type PendingConsolidateSnapshot = {
@@ -57,64 +64,174 @@ function collectReplacedClipIdsByTrack(): ReadonlyMap<string, readonly string[]>
     return replaced;
 }
 
-export const handleConsolidateAllTracks = createHandler<'consolidateAllTracks'>({
-    execute: async (action) => {
-        // Captured before the loop, while the command's storage transaction is
-        // still ambient: only the first `bounceInPlace` runs before `execute`
-        // crosses its first `await`, so a capture inside `bounceTrack` would
-        // find no ambient transaction from the second track on and every later
-        // bounce would commit on its own frame — outside the atomic commit the
-        // command's undo entry and validators describe.
-        const transactionScope = captureAutomergeStorageTransactionScope();
+function toConsolidateResult(
+    wroteAnyTrack: boolean,
+    pendingPublishes: readonly (() => void)[],
+    commitValidation: HandlerCommitValidation | undefined
+) {
+    if (!wroteAnyTrack) {
+        return { status: 'no-write' as const };
+    }
+    if (pendingPublishes.length === 0 && !commitValidation) {
+        return { status: 'written' as const };
+    }
+    const publishAll = () => {
+        for (const publish of pendingPublishes) {
+            publish();
+        }
+    };
+    return {
+        status: 'written' as const,
+        commitValidation,
+        afterCommit: publishAll,
+        afterAmbiguousCommit: publishAll,
+    };
+}
 
+function applyDeferredTrackWrites(pendingWrites: readonly PreparedBounceTrackWrite[]): {
+    addedClipIds: string[];
+} {
+    const addedClipIds: string[] = [];
+    for (const prepared of pendingWrites) {
+        const applied = prepared.applyWrite();
+        if (applied) {
+            addedClipIds.push(applied.addedClipId);
+        }
+    }
+    return { addedClipIds };
+}
+
+type ConsolidationRenderResult = {
+    wroteAnyTrack: boolean;
+    writtenTrackIds: string[];
+    pendingPublishes: Array<() => void>;
+    pendingWrites: PreparedBounceTrackWrite[];
+};
+
+async function renderConsolidationTracks(input: {
+    trackIds: readonly string[];
+    source: NonNullable<ReturnType<typeof captureBounceTrackSource>>;
+    transactionScope: ReturnType<typeof captureAutomergeStorageTransactionScope>;
+    signal?: AbortSignal;
+}): Promise<ConsolidationRenderResult | null> {
+    let wroteAnyTrack = false;
+    const writtenTrackIds: string[] = [];
+    const pendingPublishes: Array<() => void> = [];
+    const pendingWrites: PreparedBounceTrackWrite[] = [];
+
+    for (const trackId of input.trackIds) {
+        if (!input.source.matches()) {
+            return null;
+        }
+        const wrote = await bounceInPlace(trackId, {
+            recordUndoEntry: false,
+            transactionScope: input.transactionScope,
+            signal: input.signal,
+            deferUndoEntry: (publish) => {
+                pendingPublishes.push(publish);
+            },
+            deferTrackWrite: (prepared) => {
+                pendingWrites.push(prepared);
+            },
+        });
+        if (!input.source.matches()) {
+            if (wrote) {
+                notifyUser(BOUNCE_SOURCE_CHANGED_MESSAGE, 'warning');
+            }
+            return null;
+        }
+        wroteAnyTrack ||= wrote;
+        if (wrote) {
+            writtenTrackIds.push(trackId);
+        }
+    }
+
+    return { wroteAnyTrack, writtenTrackIds, pendingPublishes, pendingWrites };
+}
+
+function isMultiActionBatch(context: { actionIndex: number; actions: readonly unknown[] } | undefined): boolean {
+    return context !== undefined && (context.actionIndex > 0 || context.actions.length > 1);
+}
+
+function buildConsolidationCommitValidation(input: {
+    wroteAnyTrack: boolean;
+    source: NonNullable<ReturnType<typeof captureBounceTrackSource>>;
+    initialTakeLanes: ReturnType<typeof takeLaneStore.getSnapshot>;
+    addedClipIds: readonly string[];
+}): HandlerCommitValidation | undefined {
+    if (!input.wroteAnyTrack) {
+        return undefined;
+    }
+    const takeLanesAfter = structuredClone(takeLaneStore.value);
+    const replacementTakeLanes = valuesEqual(takeLanesAfter, input.initialTakeLanes) ? undefined : takeLanesAfter;
+    return input.source.commitValidation({
+        replacementTracks: structuredClone(getTrackStoreState()?.tracks ?? []),
+        addedClipIds: input.addedClipIds,
+        replacementTakeLanes,
+    });
+}
+
+export const handleConsolidateAllTracks = createHandler<'consolidateAllTracks'>({
+    execute: async (action, context) => {
+        if (context?.signal?.aborted) {
+            return { status: 'no-write' };
+        }
+        const transactionScope = captureAutomergeStorageTransactionScope();
         const trackIds = resolveEligibleTrackIds();
         if (trackIds.length === 0) {
             return { status: 'no-write' };
         }
-        const replacedClipIds = collectReplacedClipIdsByTrack();
 
-        // Collected rather than discarded: `bounceInPlace` resolves `false` when
-        // the bounce refused (an unrenderable device on the track, see
-        // `buildDeviceChain`'s plugin refusal), and a loop where every track
-        // refused wrote nothing — reporting `written` for it would file an
-        // inert undo entry with no change behind it.
-        let wroteAnyTrack = false;
-        const writtenTrackIds: string[] = [];
-        for (const trackId of trackIds) {
-            // `recordUndoEntry: false` because this command owns one atomic undo unit for
-            // the whole loop. Letting each bounce file its own callback entry would stack
-            // them *below* this command's entry, each holding a whole-`tracks` snapshot
-            // taken part-way through the loop — so undoing past this command would put the
-            // earlier bounces back rather than continue unwinding.
-            const wrote = await bounceInPlace(trackId, { recordUndoEntry: false, transactionScope });
-            wroteAnyTrack ||= wrote;
-            if (wrote) {
-                writtenTrackIds.push(trackId);
-            }
+        // One union source witness across every eligible track, taken while the
+        // CRDT root is still clean. Phase 1 renders all tracks against the
+        // untouched project (so downstream routed/sidechained tracks read real
+        // pre-consolidation audio instead of uncached bounced clips); Phase 2
+        // stages all writes atomically once every render settles and authority
+        // still holds.
+        const source = captureBounceTrackSource({
+            trackIds,
+            includeSends: false,
+            signal: context?.signal,
+            transactionScope,
+            withinOpenTransaction: isMultiActionBatch(context),
+        });
+        if (!source) {
+            return { status: 'no-write' };
+        }
+        const replacedClipIds = collectReplacedClipIdsByTrack();
+        const initialTakeLanes = structuredClone(takeLaneStore.value);
+
+        const rendered = await renderConsolidationTracks({
+            trackIds,
+            source,
+            transactionScope,
+            signal: context?.signal,
+        });
+        if (!rendered) {
+            return { status: 'no-write' };
         }
 
-        // Retire takes only for tracks whose bounce landed: a refused track kept
-        // its clips, so its takes are still live and must not be removed. The
-        // retirement re-enters the captured transaction scope — an unscoped write
-        // after the loop's awaits would commit on its own frame and survive a
-        // commit-time abort that rolls the clip writes back, destroying takes on
-        // clips that survive with no undo entry behind the retirement.
-        transactionScope(() =>
-            removeTakesForClips(writtenTrackIds.flatMap((trackId) => replacedClipIds.get(trackId) ?? []))
-        );
+        // Phase 2: stage every track replacement and take retirement atomically
+        // inside the command's captured transaction scope.
+        const staged = transactionScope(() => {
+            const applied = applyDeferredTrackWrites(rendered.pendingWrites);
+            removeTakesForClips(rendered.writtenTrackIds.flatMap((trackId) => replacedClipIds.get(trackId) ?? []));
+            return applied;
+        });
 
-        // A pure read settling the undo payload: `bounceInPlace` (via
-        // `bounceTrack`) owns every write this loop produces, and each of those
-        // writes is already scoped to the command's transaction above.
         const pending = pendingConsolidateSnapshots.get(action);
         if (pending) {
-            const settled = captureTrackClipStates(pending.trackIds);
-            pending.postConsolidateState.push(...settled);
+            pending.postConsolidateState.push(...captureTrackClipStates(pending.trackIds));
         }
 
-        // A partial write is still a write: some tracks bounced and their
-        // clips changed, so the undo unit has real content to restore.
-        return { status: wroteAnyTrack ? 'written' : 'no-write' };
+        const commitValidation = buildConsolidationCommitValidation({
+            wroteAnyTrack: rendered.wroteAnyTrack,
+            source,
+            initialTakeLanes,
+            addedClipIds: staged.addedClipIds,
+        });
+
+        return toConsolidateResult(rendered.wroteAnyTrack, rendered.pendingPublishes, commitValidation);
     },
     describe: (action) => {
         const trackIds = resolveEligibleTrackIds();
@@ -149,5 +266,7 @@ export const handleConsolidateAllTracks = createHandler<'consolidateAllTracks'>(
         };
     },
     isNoop: () => resolveEligibleTrackIds().length === 0,
+    previewExecution: 'unsupported-external',
+    requiresAbortCompensation: false,
     undoable: true,
 });

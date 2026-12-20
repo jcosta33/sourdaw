@@ -1,9 +1,12 @@
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
 import { hasUnprojectedAudioSourceWrite } from './hasUnprojectedAudioSourceWrite';
+import { movesLiveCapturedClipState } from './movesLiveCapturedClipState';
+import { projectClipFieldEdit } from './projectClipFieldEdit';
 import { projectClipRestore } from './projectClipRestore';
 import { projectDuplicate } from './projectDuplicate';
 import { projectPreparedSplit } from './projectPreparedSplit';
+import { projectRelinkAudioSourceTracks } from './projectRelinkAudioSourceTracks';
 import { projectRemoval } from './projectRemoval';
 import { projectSplitReplay } from './projectSplitReplay';
 import { projectTempoAction } from './projectTempoAction';
@@ -14,6 +17,21 @@ type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
 
 function keepState(_action: unknown, state: ShiftedOwnerState): ShiftedOwnerState {
     return state;
+}
+
+function projectRelink(action: ActionOf<'relinkClipAudioSources'>, state: ShiftedOwnerState): ShiftedOwnerState | null {
+    if (!state.tracks) {
+        return null;
+    }
+    const tracks = projectRelinkAudioSourceTracks(state.tracks, [action]);
+    if (!tracks) {
+        return null;
+    }
+    return {
+        ...state,
+        tracks,
+        clips: tracks.flatMap((track) => track.clips.map((clip) => ({ owningTrackId: track.id, clip }))),
+    };
 }
 
 function projectDiscard(
@@ -87,6 +105,7 @@ const projectClipActionByActionType: {
     setLoopEnabled: keepState,
     setMetronomeEnabled: keepState,
     restoreLoopRegion: keepState,
+    restoreTimeSignatureChanges: keepState,
     addClip: keepState,
     moveClip: keepState,
     restoreClipPlacement: keepState,
@@ -94,14 +113,14 @@ const projectClipActionByActionType: {
     duplicateClipToNextBar: keepState,
     duplicateTrack: keepState,
     removeClip: projectRemoval,
-    renameClip: keepState,
+    renameClip: projectClipFieldEdit,
     splitClip: projectPreparedSplit,
     restoreClipSplitState: projectSplitReplay,
-    trimClipStart: keepState,
-    trimClipEnd: keepState,
+    trimClipStart: projectClipFieldEdit,
+    trimClipEnd: projectClipFieldEdit,
     restoreAudioClipStartTrim: keepState,
     restoreAudioClipSlip: keepState,
-    slipClipContent: keepState,
+    slipClipContent: projectClipFieldEdit,
     drawClip: keepState,
     discardDrawnClip: keepState,
     restoreDrawnClip: keepState,
@@ -117,7 +136,15 @@ const projectClipActionByActionType: {
     setExternalPluginState: keepState,
     setDeviceState: keepState,
     setFermenterPatch: keepState,
+    setLevainIdentity: keepState,
     setGrandBouleDeviceState: keepState,
+    setToasterFactoryKit: keepState,
+    setToasterMasterGain: keepState,
+    setBacteriaFactoryPatch: keepState,
+    setCrustFactoryPreset: keepState,
+    setGlutenFactoryPreset: keepState,
+    setGrinderFactoryPreset: keepState,
+    setProofPatchSelection: keepState,
     createBus: keepState,
     createFolder: keepState,
     setSend: keepState,
@@ -170,7 +197,9 @@ const projectClipActionByActionType: {
     removeAutomationLane: keepState,
     setAutomationLaneEnabled: keepState,
     addAutomationPoint: keepState,
+    insertAutomationLanePoints: keepState,
     quantizeNotes: keepState,
+    editMidiNotes: keepState,
     removeShortMidiOverlaps: keepState,
     createDrumPreviewBranches: keepState,
     deleteDrumPreviewBranches: keepState,
@@ -190,9 +219,10 @@ const projectClipActionByActionType: {
     copyClip: keepState,
     cutClip: keepState,
     pasteClip: keepState,
-    setClipFade: keepState,
+    setClipFade: projectClipFieldEdit,
     importMidiFile: keepState,
     normalizeClip: keepState,
+    relinkClipAudioSources: projectRelink,
     reverseClip: keepState,
     restoreReversedClip: keepState,
     glueClips: keepState,
@@ -200,12 +230,12 @@ const projectClipActionByActionType: {
     setCompRegion: keepState,
     removeCompRegion: keepState,
     restoreCompRegionInterval: keepState,
-    nudgeClip: keepState,
+    nudgeClip: projectClipFieldEdit,
     crossfadeClips: keepState,
     restoreCrossfadeClips: keepState,
     setClipGain: keepState,
-    setClipColor: keepState,
-    lockClip: keepState,
+    setClipColor: projectClipFieldEdit,
+    lockClip: projectClipFieldEdit,
     consolidateSelection: keepState,
     bounceSelection: keepState,
     seekPlayhead: keepState,
@@ -285,7 +315,7 @@ const projectClipActionByActionType: {
     audioToMidi: keepState,
     commitPitchEdit: keepState,
     restoreClipFileId: keepState,
-    muteClip: keepState,
+    muteClip: projectClipFieldEdit,
     clearSolos: keepState,
     restoreTrackSoloStates: keepState,
     setTrackNotes: keepState,
@@ -329,7 +359,6 @@ const projectClipActionByActionType: {
     variationMidi: keepState,
     generateBassline: keepState,
     replayGeneratedMidi: keepState,
-    stemSeparate: keepState,
     autoOrganizeProject: keepState,
     addChordEvent: keepState,
     moveChordEvent: keepState,
@@ -371,6 +400,7 @@ const projectClipActionByActionType: {
     compareToReference: keepState,
     toggleControlRoomMono: keepState,
     toggleControlRoomDim: keepState,
+    setAuditionOutput: keepState,
     switchMonitor: keepState,
     getMentorTips: keepState,
     searchSamples: keepState,
@@ -402,6 +432,7 @@ const projectClipActionByActionType: {
     elasticToggleMarkerLock: keepState,
     elasticSetTool: keepState,
     toggleNodeView: keepState,
+    setClapAuxReturn: keepState,
     setControlSurface: keepState,
     addCvOutput: keepState,
     removeCvOutput: keepState,
@@ -412,6 +443,7 @@ const projectClipActionByActionType: {
     loadRaveModel: keepState,
     setRaveBlend: keepState,
     enableWarping: keepState,
+    setClipWarpState: keepState,
     setWarpAlgorithm: keepState,
     setWarpPitchShift: keepState,
     setYeastProcessorParam: keepState,
@@ -448,5 +480,9 @@ export function projectClipAction(
         state = { ...state, tracks: null };
     }
     state = { ...state, tracks: tracksWithProjectedClips(state) };
+    if (movesLiveCapturedClipState(action, state)) {
+        // The prefix carries no stored rows or clip lanes, so no later action may plan from the clip this leaves.
+        state = { ...state, tracks: null };
+    }
     return lookup(action, state, trackIds);
 }

@@ -3,11 +3,13 @@ import { updateChatMessage } from '../../stores/chatStore';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { type compileAgentActionExecution } from '../compileAgentActionExecution';
 import { compileAgentRiskApproval } from '../compileAgentRiskApproval';
+import { describeAgentRunPlanBoundRefusal } from '../describeAgentRunPlanBoundRefusal';
 import { type getProjectContext } from '../getProjectContext';
 import { prepareMetricGoalPreview } from '../prepareMetricGoalPreview';
 
+import { admitBatchPreviewEvidence } from './admitBatchPreviewEvidence';
+import { type PreviewReceipts } from './buildPreviewEvidenceRecord';
 import { type readAdoptedRecipeMetricState } from './readAdoptedRecipeMetricState';
-import { recordBatchPreviewEvidence } from './recordBatchPreviewEvidence';
 
 type CompiledExecution = ReturnType<typeof compileAgentActionExecution>;
 
@@ -15,7 +17,15 @@ type AdoptedRecipeMeasurement =
     /** The preview could not run; the card is still shown and the metric admission blocks Confirm as missing. */
     | { status: 'unmeasured' }
     | { status: 'stopped' }
-    | { status: 'measured'; metricGoalState: string; agentApproval: CompiledExecution['agentApproval'] };
+    /** The run's plan cannot hold the preview's evidence; the request ends with this reason and persists nothing. */
+    | { status: 'refused'; reason: string }
+    | {
+          status: 'measured';
+          metricGoalState: string;
+          agentApproval: CompiledExecution['agentApproval'];
+          /** What the preview read; the run's plan keeps it only once the card citing it is stored. */
+          receipts: PreviewReceipts;
+      };
 
 /**
  * An adopted recipe proposal whose recipes promise something (the caller reads that synchronously,
@@ -65,6 +75,19 @@ export async function measureAdoptedRecipeProposal(input: {
         requireExplicitApproval: true,
         metricGoalState: JSON.stringify(proof.state),
     });
-    recordBatchPreviewEvidence(liveRun, input.revision, agentApproval.metricGoalState ?? undefined, proof.receipts);
-    return { status: 'measured', metricGoalState: JSON.stringify(proof.state), agentApproval };
+    const planRefusal = admitBatchPreviewEvidence(
+        liveRun,
+        input.revision,
+        agentApproval.metricGoalState,
+        proof.receipts
+    );
+    if (planRefusal !== null) {
+        return { status: 'refused', reason: describeAgentRunPlanBoundRefusal(planRefusal) };
+    }
+    return {
+        status: 'measured',
+        metricGoalState: JSON.stringify(proof.state),
+        agentApproval,
+        receipts: proof.receipts,
+    };
 }

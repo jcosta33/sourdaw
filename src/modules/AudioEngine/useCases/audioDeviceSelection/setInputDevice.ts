@@ -1,6 +1,10 @@
-import { audioDeviceStore } from './helpers';
+import { audioDeviceStore } from '../../stores/audioDeviceStore';
+import { retireNativeInputMonitoring } from '../livePlayback/retireNativeInputMonitoring';
 
 export function setInputDevice(deviceId: string): void {
     const current = audioDeviceStore.value;
     audioDeviceStore.set({ ...current!, selectedInputId: deviceId });
+    if (current?.selectedInputId !== deviceId) {
+        retireNativeInputMonitoring(undefined, 'retarget');
+    }
 }

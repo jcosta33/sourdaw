@@ -30,7 +30,10 @@
 //!
 //! Sourdaw's own audio thread reaches none of this.
 
-use crate::parameter_events::{PluginParameterEvent, PluginParameterEventQueue};
+use crate::parameter_events::{
+    signal_pending_parameter_flush, PluginParameterEvent, PluginParameterEventQueue,
+    ProcessorReportProducer,
+};
 use crate::traits::{
     HostParameterUpdate, LatencyChangeNotifier, PluginHostRequest, PluginHostRequestNotifier,
 };
@@ -63,11 +66,20 @@ use vst3::{Class, ComPtr, ComWrapper, Interface};
 /// may allocate. A knob drag produces one gesture per parameter per pass — the
 /// slots coalesce by parameter id — so this is a ceiling on *distinct*
 /// parameters moved between two blocks, not on mouse events.
-const MAX_PARAMETER_GESTURES: usize = 64;
+pub(crate) const MAX_PARAMETER_GESTURES: usize = 64;
 
 /// The most off-thread `IConnectionPoint` messages the host will hold for the
 /// control path to deliver.
 const MAX_DEFERRED_MESSAGES: usize = 32;
+
+/// The `restartComponent` flags answered by deactivating the component,
+/// re-reading what the flag names and activating it again. `kIoChanged` names
+/// the buses; `kReloadComponent` asks for the plugin to be unloaded and
+/// reloaded, which this host answers with the same cycle plus a re-read of the
+/// parameter list — the instance's identity is held by the engine, the editor
+/// and the project's automation, and a real unload would release all three.
+pub const COMPONENT_RESTART_FLAGS: int32 =
+    RestartFlags_::kIoChanged | RestartFlags_::kReloadComponent;
 
 const SLOT_EMPTY: u8 = 0;
 const SLOT_WRITING: u8 = 1;
@@ -78,6 +90,9 @@ const SLOT_READY: u8 = 2;
 struct GestureSlot {
     param_id: AtomicU32,
     value_bits: AtomicU64,
+    /// When the value was stored, from the queue's
+    /// [`next_sequence`](ParameterGestureQueue::next_sequence).
+    sequence: AtomicU64,
     state: AtomicU8,
 }
 
@@ -86,9 +101,19 @@ impl GestureSlot {
         Self {
             param_id: AtomicU32::new(0),
             value_bits: AtomicU64::new(0),
+            sequence: AtomicU64::new(0),
             state: AtomicU8::new(SLOT_EMPTY),
         }
     }
+}
+
+/// One slot's contents as a drain or a peek read them, before the values for
+/// one parameter are coalesced.
+#[derive(Clone, Copy, Default)]
+struct WaitingValue {
+    param_id: ParamID,
+    sequence: u64,
+    value: ParamValue,
 }
 
 /// The editor gestures a plugin has performed that the processor has not seen.
@@ -97,15 +122,34 @@ impl GestureSlot {
 /// a value the user moved in the editor reaches the DSP only if the host carries
 /// it — as a point on an `IParamValueQueue` inside the next block's
 /// `inputParameterChanges`. This is where it waits in between.
+///
+/// One parameter can hold two slots. Producers are concurrent — plugin
+/// threads, the control path and the audio thread all record — and a record
+/// matches only a ready slot, so one that runs while another producer or the
+/// drain holds the parameter's slot opens a second one. Preventing that would
+/// take a lock or a wait. Instead every stored value carries a queue-wide
+/// sequence number, and a drain or peek hands the processor only the newest
+/// value per parameter.
 struct ParameterGestureQueue {
     slots: [GestureSlot; MAX_PARAMETER_GESTURES],
+    next_sequence: AtomicU64,
 }
 
 impl ParameterGestureQueue {
     fn new() -> Self {
         Self {
             slots: std::array::from_fn(|_| GestureSlot::new()),
+            next_sequence: AtomicU64::new(0),
         }
+    }
+
+    /// Store a value into a slot this caller holds in `SLOT_WRITING`, stamped
+    /// newer than every value stored before it. The caller's `Release` store
+    /// of `SLOT_READY` publishes both.
+    fn store_value(&self, slot: &GestureSlot, value_bits: u64) {
+        slot.value_bits.store(value_bits, Ordering::Relaxed);
+        let sequence = self.next_sequence.fetch_add(1, Ordering::Relaxed);
+        slot.sequence.store(sequence, Ordering::Relaxed);
     }
 
     /// Record one `performEdit`. A parameter already waiting is overwritten
@@ -132,7 +176,7 @@ impl ParameterGestureQueue {
                 continue;
             }
             slot.param_id.store(param_id, Ordering::Relaxed);
-            slot.value_bits.store(value_bits, Ordering::Relaxed);
+            self.store_value(slot, value_bits);
             slot.state.store(SLOT_READY, Ordering::Release);
             return;
         }
@@ -144,6 +188,18 @@ impl ParameterGestureQueue {
         self.overwrite(param_id, value_bits);
     }
 
+    /// Replace the value waiting for `param_id`, if one is. Only ever that
+    /// parameter's: between the unclaimed match and the claim, a drain or a
+    /// discard can empty the slot and a `record` reclaim it for another id.
+    ///
+    /// So the id is read again once the slot is held. The `Acquire` claim
+    /// reads the `Release` that published `SLOT_READY` after `record` stored
+    /// the id, so that second read sees the id the slot holds now, and no one
+    /// relabels a slot while it is `SLOT_WRITING`. A foreign slot is published
+    /// back to `SLOT_READY` untouched and the search goes on, so `record` falls
+    /// through to a free slot. A slot reclaimed for this same id needs no
+    /// generation counter: the overwrite then lands after that racing edit, and
+    /// the processor is owed whichever of the two arrived last.
     fn overwrite(&self, param_id: ParamID, value_bits: u64) -> bool {
         for slot in &self.slots {
             if slot.state.load(Ordering::Acquire) != SLOT_READY
@@ -151,6 +207,8 @@ impl ParameterGestureQueue {
             {
                 continue;
             }
+            #[cfg(test)]
+            overwrite_seam::before_claim(self);
             if slot
                 .state
                 .compare_exchange(
@@ -163,23 +221,30 @@ impl ParameterGestureQueue {
             {
                 continue;
             }
-            slot.value_bits.store(value_bits, Ordering::Relaxed);
+            if slot.param_id.load(Ordering::Relaxed) != param_id {
+                slot.state.store(SLOT_READY, Ordering::Release);
+                continue;
+            }
+            self.store_value(slot, value_bits);
             slot.state.store(SLOT_READY, Ordering::Release);
             return true;
         }
         false
     }
 
-    /// Move every waiting gesture into `out`, in ascending parameter id.
+    /// Move every waiting gesture into `out`, one per parameter carrying the
+    /// value stored last, in ascending parameter id.
     ///
     /// Ordered because `IParameterChanges` is read by index and a plugin is
     /// entitled to assume one queue per parameter: emitting the same id twice in
     /// one block, or in an order that varies between blocks, makes the automation
     /// a plugin sees depend on which slot happened to be free.
     fn drain(&self, out: &mut [HostParameterUpdate]) -> usize {
+        let mut taken = [WaitingValue::default(); MAX_PARAMETER_GESTURES];
+        let limit = out.len().min(MAX_PARAMETER_GESTURES);
         let mut count = 0;
         for slot in &self.slots {
-            if count >= out.len() {
+            if count >= limit {
                 break;
             }
             if slot
@@ -194,19 +259,176 @@ impl ParameterGestureQueue {
             {
                 continue;
             }
-            out[count] = HostParameterUpdate {
+            taken[count] = WaitingValue {
                 param_id: slot.param_id.load(Ordering::Relaxed),
+                sequence: slot.sequence.load(Ordering::Relaxed),
                 value: f64::from_bits(slot.value_bits.load(Ordering::Relaxed)),
             };
             count += 1;
             slot.state.store(SLOT_EMPTY, Ordering::Release);
         }
-        // Unstable because it is the only sort with no allocating path, and this
-        // runs on the audio thread. Nothing is lost by it: a slot coalesces per
-        // parameter, so no two drained updates share a `param_id` and there is
-        // no equal-key order for a stable sort to preserve.
-        out[..count].sort_unstable_by_key(|update| update.param_id);
-        count
+        coalesce_newest(&mut taken[..count], out)
+    }
+
+    /// Copy every waiting value into `out`, in ascending parameter id, and
+    /// leave each one waiting. Pair with [`settle`](Self::settle) once the
+    /// processor has taken them. **Control path only, under the exclusive
+    /// access seam.**
+    ///
+    /// Read without claiming the slot: a claimed slot is invisible to a
+    /// concurrent [`record`](Self::record) for the same parameter, which would
+    /// then open a second slot for it. With the audio thread excluded nothing
+    /// drains or re-labels a ready slot, so its id is stable while it is read,
+    /// and its value is whichever one the last overwrite left.
+    fn peek(&self, out: &mut [HostParameterUpdate]) -> usize {
+        let mut seen = [WaitingValue::default(); MAX_PARAMETER_GESTURES];
+        let limit = out.len().min(MAX_PARAMETER_GESTURES);
+        let mut count = 0;
+        for slot in &self.slots {
+            if count >= limit {
+                break;
+            }
+            if slot.state.load(Ordering::Acquire) != SLOT_READY {
+                continue;
+            }
+            seen[count] = WaitingValue {
+                param_id: slot.param_id.load(Ordering::Relaxed),
+                sequence: slot.sequence.load(Ordering::Acquire),
+                value: f64::from_bits(slot.value_bits.load(Ordering::Acquire)),
+            };
+            count += 1;
+        }
+        coalesce_newest(&mut seen[..count], out)
+    }
+
+    /// Clear what the processor was just handed for `param_id`: the slot
+    /// still holding `value`, and every slot for the parameter stored before
+    /// it, which that delivery superseded — left waiting, an older duplicate
+    /// would reach the next block and revert the parameter. A value stored
+    /// since the peek is newer and stays waiting, so it is never lost to an
+    /// older delivery.
+    fn settle(&self, param_id: ParamID, value: ParamValue) {
+        let Some(delivered) = self.delivered_sequence(param_id, value.to_bits()) else {
+            return;
+        };
+        for slot in &self.slots {
+            let Some(sequence) = self.claim_slot_for(slot, param_id) else {
+                continue;
+            };
+            let next = if sequence <= delivered {
+                SLOT_EMPTY
+            } else {
+                SLOT_READY
+            };
+            slot.state.store(next, Ordering::Release);
+        }
+    }
+
+    /// The newest sequence among `param_id`'s waiting slots that still hold
+    /// `value_bits`, or `None` when a newer value has replaced every one.
+    fn delivered_sequence(&self, param_id: ParamID, value_bits: u64) -> Option<u64> {
+        let mut delivered = None;
+        for slot in &self.slots {
+            let Some(sequence) = self.claim_slot_for(slot, param_id) else {
+                continue;
+            };
+            if slot.value_bits.load(Ordering::Relaxed) == value_bits {
+                delivered = delivered.max(Some(sequence));
+            }
+            slot.state.store(SLOT_READY, Ordering::Release);
+        }
+        delivered
+    }
+
+    /// Claim `slot` if it is waiting with a value for `param_id`, and return
+    /// that value's sequence. The caller publishes the slot again. The id is
+    /// read again once the slot is held, as in [`overwrite`](Self::overwrite).
+    fn claim_slot_for(&self, slot: &GestureSlot, param_id: ParamID) -> Option<u64> {
+        if slot.state.load(Ordering::Acquire) != SLOT_READY
+            || slot.param_id.load(Ordering::Relaxed) != param_id
+        {
+            return None;
+        }
+        slot.state
+            .compare_exchange(
+                SLOT_READY,
+                SLOT_WRITING,
+                Ordering::Acquire,
+                Ordering::Relaxed,
+            )
+            .ok()?;
+        if slot.param_id.load(Ordering::Relaxed) != param_id {
+            slot.state.store(SLOT_READY, Ordering::Release);
+            return None;
+        }
+        Some(slot.sequence.load(Ordering::Relaxed))
+    }
+
+    /// Drop every value waiting, without delivering it. Lock-free and
+    /// allocation-free.
+    ///
+    /// A slot a concurrent [`record`](Self::record) is still writing is left
+    /// alone: that edit lands after the discard, so it is newer than whatever
+    /// the discard was answering and is owed to the processor.
+    fn discard_waiting(&self) {
+        for slot in &self.slots {
+            let _ = slot.state.compare_exchange(
+                SLOT_READY,
+                SLOT_EMPTY,
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            );
+        }
+    }
+}
+
+/// Write the newest of `waiting`'s values for each parameter into `out`, in
+/// ascending parameter id, and return how many were written.
+///
+/// Unstable because it is the only sort with no allocating path, and a drain
+/// runs on the audio thread. Nothing is lost by it: the key includes the
+/// sequence, which no two stored values share, so there are no equal keys.
+fn coalesce_newest(waiting: &mut [WaitingValue], out: &mut [HostParameterUpdate]) -> usize {
+    waiting.sort_unstable_by_key(|entry| (entry.param_id, entry.sequence));
+    let mut count = 0;
+    for (index, entry) in waiting.iter().enumerate() {
+        let superseded = waiting
+            .get(index + 1)
+            .is_some_and(|next| next.param_id == entry.param_id);
+        if superseded {
+            continue;
+        }
+        out[count] = HostParameterUpdate {
+            param_id: entry.param_id,
+            value: entry.value,
+            sample_offset: 0,
+        };
+        count += 1;
+    }
+    count
+}
+
+/// A test-only pause between [`ParameterGestureQueue::overwrite`]'s match and
+/// its claim, where another thread can empty a slot and reclaim it. Armed per
+/// thread and fired once, so a hook that records into the queue does not
+/// re-enter itself.
+#[cfg(test)]
+mod overwrite_seam {
+    use super::ParameterGestureQueue;
+    use std::cell::Cell;
+
+    thread_local! {
+        static BEFORE_CLAIM: Cell<Option<fn(&ParameterGestureQueue)>> = const { Cell::new(None) };
+    }
+
+    pub(super) fn arm(hook: fn(&ParameterGestureQueue)) {
+        BEFORE_CLAIM.with(|armed| armed.set(Some(hook)));
+    }
+
+    pub(super) fn before_claim(queue: &ParameterGestureQueue) {
+        if let Some(hook) = BEFORE_CLAIM.with(Cell::take) {
+            hook(queue);
+        }
     }
 }
 
@@ -260,6 +482,14 @@ pub struct Vst3HostState {
     latency_dirty: AtomicBool,
     parameter_values_dirty: AtomicBool,
     parameter_titles_dirty: AtomicBool,
+    /// Whether the plugin's parameter list or values changed in a way the
+    /// host's copy of the list does not yet reflect. Raised by
+    /// `kParamValuesChanged`, `kParamTitlesChanged` and a completed
+    /// `kReloadComponent` cycle; read and cleared by the parameter rescan.
+    parameters_rescan: AtomicBool,
+    /// The `restartComponent` flags that need a deactivate/reactivate cycle
+    /// this host has not yet run: `kIoChanged` and `kReloadComponent`.
+    component_restart: AtomicI32,
     /// Every `restartComponent` flag this host does not act on, accumulated.
     ///
     /// Recorded rather than ignored: a flag nobody handles and nobody counted is
@@ -281,27 +511,45 @@ pub struct Vst3HostState {
     /// the user landed on and nothing in between. This queue keeps every event in
     /// order, because what it carries is the gesture's shape.
     parameter_events: Arc<PluginParameterEventQueue>,
+    /// Values the processor reported in a block's `outputParameterChanges`,
+    /// waiting for the control path to hand them to the edit controller.
+    ///
+    /// VST3 forbids the processor and the controller from talking to each
+    /// other, so a meter, a gain-reduction readout or a value the processor's
+    /// own modulation moved reaches the plugin's editor only if the host
+    /// carries it. Coalesced per parameter like `gestures`: the controller is
+    /// owed the value the processor last reported, not every block's.
+    controller_updates: ParameterGestureQueue,
     deferred_messages: [DeferredMessage; MAX_DEFERRED_MESSAGES],
 }
 
 impl Default for Vst3HostState {
     fn default() -> Self {
-        Self {
+        Self::with_processor_producer().0
+    }
+}
+
+impl Vst3HostState {
+    pub fn with_processor_producer() -> (Self, ProcessorReportProducer) {
+        let (parameter_events, processor_reports) =
+            PluginParameterEventQueue::default_with_processor_producer();
+        let state = Self {
             latency_dirty: AtomicBool::new(false),
             parameter_values_dirty: AtomicBool::new(false),
             parameter_titles_dirty: AtomicBool::new(false),
+            parameters_rescan: AtomicBool::new(false),
+            component_restart: AtomicI32::new(0),
             unhandled_restart_flags: AtomicI32::new(0),
             state_dirty: AtomicBool::new(false),
             latency_notifier: OnceLock::new(),
             request_notifier: OnceLock::new(),
             gestures: ParameterGestureQueue::new(),
-            parameter_events: Arc::new(PluginParameterEventQueue::default()),
+            parameter_events: Arc::new(parameter_events),
+            controller_updates: ParameterGestureQueue::new(),
             deferred_messages: std::array::from_fn(|_| DeferredMessage::new()),
-        }
+        };
+        (state, processor_reports)
     }
-}
-
-impl Vst3HostState {
     /// Install the wake fired when this plugin flags a latency change. First
     /// install wins, so the wake cannot be hijacked mid-life.
     pub fn set_latency_notifier(&self, notifier: LatencyChangeNotifier) -> bool {
@@ -337,6 +585,11 @@ impl Vst3HostState {
         self.state_dirty.swap(false, Ordering::AcqRel)
     }
 
+    /// Whether a latency change is pending, without consuming it.
+    pub fn is_latency_dirty(&self) -> bool {
+        self.latency_dirty.load(Ordering::Acquire)
+    }
+
     pub fn take_latency_dirty(&self) -> bool {
         self.latency_dirty.swap(false, Ordering::AcqRel)
     }
@@ -351,6 +604,29 @@ impl Vst3HostState {
 
     pub fn take_parameter_titles_dirty(&self) -> bool {
         self.parameter_titles_dirty.swap(false, Ordering::AcqRel)
+    }
+
+    /// Read and clear the request to re-enumerate the parameter list.
+    pub fn take_parameters_rescan(&self) -> bool {
+        self.parameters_rescan.swap(false, Ordering::AcqRel)
+    }
+
+    /// Ask for the parameter list to be re-enumerated, and wake the observer
+    /// that does it. Control path, or the controller's UI thread.
+    pub fn request_parameters_rescan(&self) {
+        self.parameters_rescan.store(true, Ordering::Release);
+        if let Some(notify) = self.request_notifier.get() {
+            notify(PluginHostRequest::ParametersRescan);
+        }
+    }
+
+    /// Read and clear the restart flags that need a reactivation cycle.
+    pub(crate) fn component_restart_pending(&self) -> bool {
+        self.component_restart.load(Ordering::Acquire) != 0
+    }
+
+    pub fn take_component_restart(&self) -> int32 {
+        self.component_restart.swap(0, Ordering::AcqRel)
     }
 
     /// The restart flags this host has been asked for and does not act on.
@@ -384,6 +660,14 @@ impl Vst3HostState {
         self.gestures.record(param_id, value);
     }
 
+    /// Drop every write waiting for the processor, host writes and editor
+    /// gestures alike. **Control path**, once the plugin has accepted a
+    /// restored state: a write made before the load would otherwise reach the
+    /// next block and revert its parameter to the pre-load value.
+    pub fn discard_parameter_edits(&self) {
+        self.gestures.discard_waiting();
+    }
+
     /// Record that the plugin opened an edit on one parameter.
     pub fn record_gesture_begin(&self, param_id: ParamID) {
         self.parameter_events
@@ -396,6 +680,41 @@ impl Vst3HostState {
             .push(PluginParameterEvent::gesture_end(param_id));
     }
 
+    /// Record a value the processor reported for one of its parameters.
+    /// **Wait-free; called from the audio thread** after `process` returns.
+    ///
+    /// The controller is always owed it. The host's observers — the renderer's
+    /// parameter snapshot, dirty tracking, automation recording — are owed it
+    /// only when `observed`: a read-only parameter is a readout, and treating a
+    /// meter's every movement as an edit would mark the project dirty on every
+    /// block it moves.
+    ///
+    /// A non-finite value is refused, as `performEdit` refuses one: it is no
+    /// value the controller can hold, and the renderer rejects a whole batch
+    /// that carries one, gesture ends with it.
+    pub fn record_processor_output(
+        &self,
+        param_id: ParamID,
+        value: ParamValue,
+        observed: bool,
+        processor_reports: &mut ProcessorReportProducer,
+    ) {
+        if !value.is_finite() {
+            return;
+        }
+        self.controller_updates.record(param_id, value);
+        signal_pending_parameter_flush();
+        if observed {
+            processor_reports.push(PluginParameterEvent::value(param_id, value));
+        }
+    }
+
+    /// Move the processor's reported values waiting for the controller into
+    /// `out`, in ascending parameter id. Control path.
+    pub fn drain_controller_updates(&self, out: &mut [HostParameterUpdate]) -> usize {
+        self.controller_updates.drain(out)
+    }
+
     /// The queue this plugin's own parameter events land in.
     pub fn parameter_event_queue(&self) -> Arc<PluginParameterEventQueue> {
         Arc::clone(&self.parameter_events)
@@ -404,6 +723,20 @@ impl Vst3HostState {
     /// Move waiting gestures into `out`. **Audio thread.** Allocation-free.
     pub fn drain_parameter_edits(&self, out: &mut [HostParameterUpdate]) -> usize {
         self.gestures.drain(out)
+    }
+
+    /// Copy waiting gestures into `out` and leave them waiting. **Control
+    /// path**, for a delivery that may not be taken.
+    pub fn peek_parameter_edits(&self, out: &mut [HostParameterUpdate]) -> usize {
+        self.gestures.peek(out)
+    }
+
+    /// Clear each peeked value the processor took, unless a newer one has
+    /// replaced it since.
+    pub fn settle_parameter_edits(&self, delivered: &[HostParameterUpdate]) {
+        for update in delivered {
+            self.gestures.settle(update.param_id, update.value);
+        }
     }
 
     /// Record what `restartComponent` asked for.
@@ -421,10 +754,16 @@ impl Vst3HostState {
         if flags & RestartFlags_::kParamTitlesChanged != 0 {
             self.parameter_titles_dirty.store(true, Ordering::Release);
         }
+        let reactivating = flags & COMPONENT_RESTART_FLAGS;
+        if reactivating != 0 {
+            self.component_restart
+                .fetch_or(reactivating, Ordering::AcqRel);
+        }
 
         let handled = RestartFlags_::kLatencyChanged
             | RestartFlags_::kParamValuesChanged
-            | RestartFlags_::kParamTitlesChanged;
+            | RestartFlags_::kParamTitlesChanged
+            | COMPONENT_RESTART_FLAGS;
         self.unhandled_restart_flags
             .fetch_or(flags & !handled, Ordering::AcqRel);
 
@@ -439,6 +778,14 @@ impl Vst3HostState {
         if flags & RestartFlags_::kLatencyChanged != 0 {
             if let Some(notify) = self.latency_notifier.get() {
                 notify();
+            }
+        }
+        if flags & (RestartFlags_::kParamValuesChanged | RestartFlags_::kParamTitlesChanged) != 0 {
+            self.request_parameters_rescan();
+        }
+        if reactivating != 0 {
+            if let Some(notify) = self.request_notifier.get() {
+                notify(PluginHostRequest::ComponentRestart);
             }
         }
     }
@@ -1010,16 +1357,29 @@ pub struct Vst3HostContext {
     pub state: std::sync::Arc<Vst3HostState>,
     application: ComWrapper<Vst3HostApplication>,
     handler: ComWrapper<Vst3ComponentHandler>,
+    processor_reports: ProcessorReportProducer,
 }
 
 impl Vst3HostContext {
     pub fn new() -> Self {
-        let state = std::sync::Arc::new(Vst3HostState::default());
+        let (state, processor_reports) = Vst3HostState::with_processor_producer();
+        let state = std::sync::Arc::new(state);
         Self {
             application: ComWrapper::new(Vst3HostApplication),
             handler: ComWrapper::new(Vst3ComponentHandler::new(std::sync::Arc::clone(&state))),
             state,
+            processor_reports,
         }
+    }
+
+    pub fn record_processor_output(
+        &mut self,
+        param_id: ParamID,
+        value: ParamValue,
+        observed: bool,
+    ) {
+        self.state
+            .record_processor_output(param_id, value, observed, &mut self.processor_reports);
     }
 
     /// The `FUnknown` a plugin is `initialize`d with.
@@ -1058,9 +1418,356 @@ impl Default for Vst3HostContext {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parameter_events::PARAMETER_EVENT_CAPACITY;
+    use std::collections::HashSet;
     use std::sync::{Arc, Mutex};
+
     use vst3::com_scrape_types::Unknown;
     use vst3::Steinberg::kNoInterface;
+
+    fn waiting(queue: &ParameterGestureQueue) -> Vec<(ParamID, ParamValue)> {
+        let mut out = [HostParameterUpdate::default(); MAX_PARAMETER_GESTURES];
+        let count = queue.peek(&mut out);
+        out[..count]
+            .iter()
+            .map(|update| (update.param_id, update.value))
+            .collect()
+    }
+
+    #[test]
+    fn a_peek_leaves_every_value_waiting_and_a_settle_clears_what_was_delivered() {
+        let queue = ParameterGestureQueue::new();
+        queue.record(7, 0.25);
+        queue.record(3, 0.5);
+
+        assert_eq!(waiting(&queue), [(3, 0.5), (7, 0.25)]);
+        assert_eq!(
+            waiting(&queue),
+            [(3, 0.5), (7, 0.25)],
+            "a peek takes nothing"
+        );
+
+        queue.settle(7, 0.25);
+        assert_eq!(waiting(&queue), [(3, 0.5)]);
+    }
+
+    #[test]
+    fn a_settle_keeps_a_value_recorded_after_the_peek() {
+        let queue = ParameterGestureQueue::new();
+        queue.record(7, 0.25);
+        let _ = waiting(&queue);
+
+        queue.record(7, 0.8);
+        queue.settle(7, 0.25);
+
+        assert_eq!(waiting(&queue), [(7, 0.8)], "the newer edit is not lost");
+    }
+
+    #[test]
+    fn a_discard_drops_every_waiting_value_and_keeps_a_later_record() {
+        let queue = ParameterGestureQueue::new();
+        queue.record(7, 0.25);
+        queue.record(3, 0.5);
+        let mut out = [HostParameterUpdate::default(); MAX_PARAMETER_GESTURES];
+
+        queue.discard_waiting();
+
+        assert_eq!(queue.drain(&mut out), 0, "a discarded value was delivered");
+
+        queue.record(7, 0.8);
+        assert_eq!(queue.drain(&mut out), 1);
+        assert_eq!((out[0].param_id, out[0].value), (7, 0.8));
+    }
+
+    const EDITED: ParamID = 7;
+    const RECLAIMING: ParamID = 3;
+
+    fn drain_then_reclaim_for_another_parameter(queue: &ParameterGestureQueue) {
+        let mut out = [HostParameterUpdate::default(); MAX_PARAMETER_GESTURES];
+        assert_eq!(queue.drain(&mut out), 1);
+        queue.record(RECLAIMING, 0.5);
+    }
+
+    fn discard_then_reclaim_for_another_parameter(queue: &ParameterGestureQueue) {
+        queue.discard_waiting();
+        queue.record(RECLAIMING, 0.5);
+    }
+
+    #[test]
+    fn an_overwrite_leaves_a_slot_a_drain_handed_to_another_parameter() {
+        let queue = ParameterGestureQueue::new();
+        queue.record(EDITED, 0.25);
+
+        overwrite_seam::arm(drain_then_reclaim_for_another_parameter);
+        queue.record(EDITED, 0.75);
+
+        assert_eq!(
+            waiting(&queue),
+            [(RECLAIMING, 0.5), (EDITED, 0.75)],
+            "the reclaimed parameter keeps its value and the edit lands in its own slot"
+        );
+    }
+
+    #[test]
+    fn an_overwrite_leaves_a_slot_a_discard_handed_to_another_parameter() {
+        let queue = ParameterGestureQueue::new();
+        queue.record(EDITED, 0.25);
+
+        overwrite_seam::arm(discard_then_reclaim_for_another_parameter);
+        queue.record(EDITED, 0.75);
+
+        assert_eq!(
+            waiting(&queue),
+            [(RECLAIMING, 0.5), (EDITED, 0.75)],
+            "the reclaimed parameter keeps its value and the edit lands in its own slot"
+        );
+    }
+
+    /// Holds slot 0 — the first slot `record(EDITED, _)` takes — the way a
+    /// concurrent overwrite or a drain mid-claim does, so the next record for
+    /// the same parameter cannot match it and opens a second slot.
+    fn record_past_a_held_slot(queue: &ParameterGestureQueue, value: ParamValue) {
+        queue.slots[0].state.store(SLOT_WRITING, Ordering::Release);
+        queue.record(EDITED, value);
+        queue.slots[0].state.store(SLOT_READY, Ordering::Release);
+    }
+
+    fn drained_pairs(queue: &ParameterGestureQueue) -> Vec<(ParamID, ParamValue)> {
+        let mut out = [HostParameterUpdate::default(); MAX_PARAMETER_GESTURES];
+        let count = queue.drain(&mut out);
+        out[..count]
+            .iter()
+            .map(|update| (update.param_id, update.value))
+            .collect()
+    }
+
+    #[test]
+    fn a_drain_delivers_one_update_per_parameter_when_a_record_raced_past_a_held_slot() {
+        let queue = ParameterGestureQueue::new();
+        queue.record(EDITED, 0.25);
+        record_past_a_held_slot(&queue, 0.75);
+
+        assert_eq!(drained_pairs(&queue), [(EDITED, 0.75)]);
+    }
+
+    #[test]
+    fn a_drain_delivers_the_newest_value_when_it_landed_in_the_earlier_slot() {
+        let queue = ParameterGestureQueue::new();
+        queue.record(EDITED, 0.25);
+        record_past_a_held_slot(&queue, 0.5);
+        // Overwrites the first ready slot for the parameter: slot 0, ahead of
+        // the slot that holds the older 0.5.
+        queue.record(EDITED, 0.75);
+
+        assert_eq!(drained_pairs(&queue), [(EDITED, 0.75)]);
+    }
+
+    #[test]
+    fn a_settle_of_a_peeked_duplicate_leaves_nothing_waiting() {
+        let queue = ParameterGestureQueue::new();
+        queue.record(EDITED, 0.25);
+        record_past_a_held_slot(&queue, 0.75);
+        queue.record(RECLAIMING, 0.5);
+
+        let mut out = [HostParameterUpdate::default(); MAX_PARAMETER_GESTURES];
+        let peeked = queue.peek(&mut out);
+        let delivered: Vec<_> = out[..peeked]
+            .iter()
+            .map(|update| (update.param_id, update.value))
+            .collect();
+        assert_eq!(delivered, [(RECLAIMING, 0.5), (EDITED, 0.75)]);
+
+        for update in &out[..peeked] {
+            queue.settle(update.param_id, update.value);
+        }
+
+        assert_eq!(waiting(&queue), [], "a superseded value is never delivered");
+    }
+
+    #[test]
+    fn a_non_finite_processor_value_reaches_neither_the_controller_nor_the_observers() {
+        let (state, mut processor_reports) = Vst3HostState::with_processor_producer();
+
+        for poison in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            state.record_processor_output(4, poison, true, &mut processor_reports);
+        }
+
+        let mut updates = [HostParameterUpdate::default(); MAX_PARAMETER_GESTURES];
+        assert_eq!(state.drain_controller_updates(&mut updates), 0);
+        assert!(observed_events(&state).is_empty());
+    }
+
+    /// The editor's thread and the audio thread report at the same time, each
+    /// into its own lane: every event arrives, none overwritten.
+    #[test]
+    fn the_edit_handler_and_the_processor_report_concurrently_without_losing_an_event() {
+        const EACH: u32 = 400;
+        let (state, mut processor_reports) = Vst3HostState::with_processor_producer();
+        let state = std::sync::Arc::new(state);
+        let editor = std::sync::Arc::clone(&state);
+        let state_for_proc = std::sync::Arc::clone(&state);
+
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                for index in 0..EACH {
+                    editor.record_parameter_edit(1, f64::from(index));
+                }
+            });
+            scope.spawn(move || {
+                for index in 0..EACH {
+                    state_for_proc.record_processor_output(
+                        2,
+                        f64::from(index),
+                        true,
+                        &mut processor_reports,
+                    );
+                }
+            });
+        });
+
+        assert_eq!(
+            state.parameter_event_queue().take_dropped(),
+            0,
+            "both lanes hold a full run"
+        );
+        let events = observed_events(&state);
+        let lane = |param_id: u32| -> Vec<f64> {
+            events
+                .iter()
+                .filter(|event| event.param_id == param_id)
+                .map(|event| event.value)
+                .collect()
+        };
+        let expected: Vec<f64> = (0..EACH).map(f64::from).collect();
+        assert_eq!(lane(1), expected, "every edit, in order");
+        assert_eq!(lane(2), expected, "every processor report, in order");
+    }
+
+    #[test]
+    fn concurrent_handler_edits_from_multiple_threads_never_lose_or_corrupt_events() {
+        use std::sync::{Arc, Barrier};
+
+        const THREADS: usize = 2;
+        const EDITS_PER_THREAD: usize = 400;
+        const TOTAL_EDITS: usize = THREADS * EDITS_PER_THREAD;
+
+        let state = Arc::new(Vst3HostState::default());
+        let barrier = Arc::new(Barrier::new(THREADS));
+        let mut handles = vec![];
+
+        for t in 0..THREADS {
+            let h = Vst3ComponentHandler::new(Arc::clone(&state));
+            let b = Arc::clone(&barrier);
+            handles.push(std::thread::spawn(move || {
+                b.wait();
+                for i in 0..EDITS_PER_THREAD {
+                    let param_id = (t as u32) * 1000 + (i as u32);
+                    let val = f64::from(i as u32);
+                    // SAFETY: `h` is a live `Vst3ComponentHandler` wrapper and
+                    // `performEdit` takes plain values.
+                    let res = unsafe { h.performEdit(param_id, val) };
+                    assert_eq!(res, kResultOk);
+                }
+            }));
+        }
+
+        for h in handles {
+            h.join().unwrap();
+        }
+
+        let mut events = Vec::new();
+        state.parameter_event_queue().drain(&mut events);
+        let dropped = state.parameter_event_queue().take_dropped();
+
+        assert_eq!(events.len() + dropped as usize, TOTAL_EDITS);
+        assert_eq!(events.len(), PARAMETER_EVENT_CAPACITY);
+
+        let mut pairs = HashSet::new();
+        for ev in &events {
+            assert!(pairs.insert((ev.param_id, ev.value.to_bits())));
+        }
+        assert_eq!(pairs.len(), events.len());
+
+        for t in 0..THREADS {
+            let seq: Vec<u32> = events
+                .iter()
+                .filter(|ev| ev.param_id / 1000 == t as u32)
+                .map(|ev| {
+                    let idx = ev.param_id % 1000;
+                    assert_eq!(ev.value.to_bits(), f64::from(idx).to_bits());
+                    idx
+                })
+                .collect();
+            assert!(seq.windows(2).all(|w| w[0] < w[1]));
+        }
+    }
+
+    #[test]
+    fn concurrent_handler_gestures_preserve_per_thread_order_and_brackets() {
+        use std::sync::{Arc, Barrier};
+
+        const THREADS: usize = 2;
+        const GESTURES_PER_THREAD: usize = 40;
+        const EVENTS_PER_GESTURE: usize = 5;
+        const TOTAL_EVENTS: usize = THREADS * GESTURES_PER_THREAD * EVENTS_PER_GESTURE;
+
+        let state = Arc::new(Vst3HostState::default());
+        let barrier = Arc::new(Barrier::new(THREADS));
+        let mut handles = vec![];
+
+        for t in 0..THREADS {
+            let h = Vst3ComponentHandler::new(Arc::clone(&state));
+            let b = Arc::clone(&barrier);
+            handles.push(std::thread::spawn(move || {
+                b.wait();
+                for g in 0..GESTURES_PER_THREAD {
+                    let id = (t as u32) * 100 + (g as u32);
+                    // SAFETY: `h` is a live `Vst3ComponentHandler` wrapper and `beginEdit` takes a plain value.
+                    let begin_res = unsafe { h.beginEdit(id) };
+                    assert_eq!(begin_res, kResultOk);
+                    // SAFETY: `h` is a live `Vst3ComponentHandler` wrapper and `performEdit` takes plain values.
+                    let p1 = unsafe { h.performEdit(id, 0.1) };
+                    assert_eq!(p1, kResultOk);
+                    // SAFETY: `h` is a live `Vst3ComponentHandler` wrapper and `performEdit` takes plain values.
+                    let p2 = unsafe { h.performEdit(id, 0.5) };
+                    assert_eq!(p2, kResultOk);
+                    // SAFETY: `h` is a live `Vst3ComponentHandler` wrapper and `performEdit` takes plain values.
+                    let p3 = unsafe { h.performEdit(id, 0.9) };
+                    assert_eq!(p3, kResultOk);
+                    // SAFETY: `h` is a live `Vst3ComponentHandler` wrapper and `endEdit` takes a plain value.
+                    let end_res = unsafe { h.endEdit(id) };
+                    assert_eq!(end_res, kResultOk);
+                }
+            }));
+        }
+
+        for h in handles {
+            h.join().unwrap();
+        }
+
+        let mut events = Vec::new();
+        state.parameter_event_queue().drain(&mut events);
+        assert_eq!(state.parameter_event_queue().take_dropped(), 0);
+        assert_eq!(events.len(), TOTAL_EVENTS);
+
+        for t in 0..THREADS {
+            let actual: Vec<PluginParameterEvent> = events
+                .iter()
+                .copied()
+                .filter(|ev| ev.param_id / 100 == t as u32)
+                .collect();
+            let mut expected = Vec::with_capacity(GESTURES_PER_THREAD * EVENTS_PER_GESTURE);
+            for g in 0..GESTURES_PER_THREAD {
+                let id = (t as u32) * 100 + (g as u32);
+                expected.push(PluginParameterEvent::gesture_begin(id));
+                expected.push(PluginParameterEvent::value(id, 0.1));
+                expected.push(PluginParameterEvent::value(id, 0.5));
+                expected.push(PluginParameterEvent::value(id, 0.9));
+                expected.push(PluginParameterEvent::gesture_end(id));
+            }
+            assert_eq!(actual, expected);
+        }
+    }
 
     thread_local! {
         static ATTRIBUTE_LIST_DROPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -1128,7 +1835,8 @@ mod tests {
             drained(&state),
             vec![HostParameterUpdate {
                 param_id: 2,
-                value: 0.3
+                value: 0.3,
+                sample_offset: 0,
             }],
             "the processor is owed the value the user landed on"
         );
@@ -1155,7 +1863,8 @@ mod tests {
             drained(&state),
             vec![HostParameterUpdate {
                 param_id: 6,
-                value: 0.42
+                value: 0.42,
+                sample_offset: 0,
             }]
         );
         assert!(observed_events(&state).is_empty());
@@ -1174,7 +1883,8 @@ mod tests {
             drained(&state),
             vec![HostParameterUpdate {
                 param_id: 7,
-                value: 0.25
+                value: 0.25,
+                sample_offset: 0,
             }]
         );
         assert!(
@@ -1220,11 +1930,13 @@ mod tests {
             vec![
                 HostParameterUpdate {
                     param_id: 3,
-                    value: 0.499
+                    value: 0.499,
+                    sample_offset: 0,
                 },
                 HostParameterUpdate {
                     param_id: 4,
-                    value: 1.0
+                    value: 1.0,
+                    sample_offset: 0,
                 },
             ]
         );
@@ -1249,22 +1961,79 @@ mod tests {
         assert!(!state.take_latency_dirty(), "take clears the flag");
     }
 
-    /// Two flags this host acts on and one it does not. The unhandled one is
+    /// Flags this host acts on and one it does not. The unhandled one is
     /// recorded rather than dropped, so "we do not handle that" is a fact with
     /// evidence instead of a silent difference in behaviour.
     #[test]
     fn restart_flags_are_split_into_handled_and_recorded_unhandled() {
         let state = Vst3HostState::default();
-        let unhandled = RestartFlags_::kIoChanged;
+        let unhandled = RestartFlags_::kMidiCCAssignmentChanged;
 
         state.record_restart(
-            RestartFlags_::kParamValuesChanged | RestartFlags_::kParamTitlesChanged | unhandled,
+            RestartFlags_::kParamValuesChanged
+                | RestartFlags_::kParamTitlesChanged
+                | RestartFlags_::kIoChanged
+                | unhandled,
         );
 
         assert!(state.take_parameter_values_dirty());
         assert!(state.take_parameter_titles_dirty());
         assert!(!state.take_latency_dirty());
+        assert_eq!(state.take_component_restart(), RestartFlags_::kIoChanged);
         assert_eq!(state.unhandled_restart_flags(), unhandled);
+    }
+
+    /// `kIoChanged` and `kReloadComponent` need a reactivation cycle the
+    /// handler may not run itself, so they are recorded together and the
+    /// control path is woken for them once per call.
+    #[test]
+    fn a_bus_or_reload_restart_is_recorded_and_wakes_the_control_path_once() {
+        let (context, requests) = context_with_request_log();
+
+        context
+            .state
+            .record_restart(RestartFlags_::kIoChanged | RestartFlags_::kReloadComponent);
+
+        assert_eq!(
+            *requests.lock().expect("request log"),
+            [PluginHostRequest::ComponentRestart]
+        );
+        assert_eq!(
+            context.state.take_component_restart(),
+            RestartFlags_::kIoChanged | RestartFlags_::kReloadComponent
+        );
+        assert_eq!(context.state.take_component_restart(), 0, "take clears");
+        assert_eq!(context.state.unhandled_restart_flags(), 0);
+    }
+
+    /// A program change inside the plugin changes values the host's copy of
+    /// the list still holds, so the host is woken to re-read it.
+    #[test]
+    fn a_parameter_values_restart_asks_for_a_rescan() {
+        let (context, requests) = context_with_request_log();
+
+        context
+            .state
+            .record_restart(RestartFlags_::kParamValuesChanged);
+
+        assert_eq!(
+            *requests.lock().expect("request log"),
+            [PluginHostRequest::ParametersRescan]
+        );
+        assert!(context.state.take_parameters_rescan());
+        assert!(!context.state.take_parameters_rescan(), "take clears");
+    }
+
+    /// A latency restart is the latency watcher's alone: it neither asks for a
+    /// reactivation cycle here nor wakes the request watcher.
+    #[test]
+    fn a_latency_restart_asks_for_no_component_restart() {
+        let (context, requests) = context_with_request_log();
+
+        context.state.record_restart(RestartFlags_::kLatencyChanged);
+
+        assert!(requests.lock().expect("request log").is_empty());
+        assert_eq!(context.state.take_component_restart(), 0);
     }
 
     #[test]

@@ -536,6 +536,46 @@ fn crumbs_note_on_does_not_allocate_in_any_mode() {
     );
 }
 
+#[test]
+fn crumbs_pad_audition_attack_and_release_do_not_allocate() {
+    use std::sync::Arc;
+
+    use daw_dsp::crumbs::engine::CrumbsEngine;
+    use daw_dsp::crumbs::sample::SampleData;
+    use daw_dsp::crumbs::types::{CrumbsCommand, CrumbsMode};
+
+    let mut engine = CrumbsEngine::new(SAMPLE_RATE);
+    let sample = Arc::new(SampleData::from_mono(
+        vec![0.5_f32; 8 * BLOCK],
+        SAMPLE_RATE as u32,
+    ));
+    let sample_id = engine.add_sample(sample);
+    engine.set_active_sample(sample_id);
+    engine.handle_command(CrumbsCommand::SetMode(CrumbsMode::Drum));
+
+    let mut attack_left = [0.0_f32; BLOCK];
+    let mut release_left = [0.0_f32; 2 * BLOCK];
+    let mut settled_left = [0.0_f32; BLOCK];
+    let mut right = [0.0_f32; 2 * BLOCK];
+    assert_no_alloc(|| {
+        engine.handle_command(CrumbsCommand::PadAuditionOn {
+            note: 36,
+            velocity: 127,
+            audition_id: 1,
+        });
+        engine.process_block(&mut attack_left, &mut right[..BLOCK]);
+        engine.handle_command(CrumbsCommand::PadAuditionOff { audition_id: 1 });
+        right.fill(0.0);
+        engine.process_block(&mut release_left, &mut right);
+        right.fill(0.0);
+        engine.process_block(&mut settled_left, &mut right[..BLOCK]);
+    });
+
+    assert!(peak(&attack_left) > 0.3, "guarded audition never sounded");
+    assert!(peak(&release_left) > 0.3, "guarded de-click never sounded");
+    assert_eq!(peak(&settled_left), 0.0, "guarded audition did not release");
+}
+
 /// `CrumbsCommand::AddSample` is drained inside the process callback — the
 /// native host pops its command ring there, and the worklet dispatches port
 /// messages on the render thread — so filing a sample in the pool is an
@@ -1949,6 +1989,54 @@ fn levain_process_does_not_allocate_with_notes_held() {
     );
 }
 
+#[test]
+fn levain_render_spans_keep_both_channels_audible_without_allocating() {
+    use daw_dsp::levain::LevainInstance;
+
+    let mut instance = LevainInstance::new(SAMPLE_RATE, 8);
+    spread_levain_mics(&mut instance);
+    instance.begin_sample_bank("violin-1");
+    let sample_id = instance
+        .add_sample(levain_rt_sample(), LEVAIN_RT_FRAMES, 1, SAMPLE_RATE)
+        .expect("test sample should fit the bank");
+    stage_two_mic_levain_zones(&mut instance, sample_id);
+    assert!(instance.build_zone_map(1, LEVAIN_RT_MICS));
+    assert!(instance.commit_sample_bank());
+
+    instance.note_on_with_channel(60, 100, 3);
+    instance.handle_cc(11, 23);
+    let mut left = std::ptr::null();
+    let first_span = 37;
+    let final_span = BLOCK - first_span;
+    assert_no_alloc(|| {
+        for _ in 0..GUARDED_BLOCKS {
+            assert!(instance.begin_render_quantum(BLOCK as u32));
+            assert!(!instance.process_render_span(first_span as u32).is_null());
+            instance.note_expression(60, 3, -2.0, 0.15, 0.2);
+            instance.handle_cc(2, 48);
+            instance.handle_cc(11, 45);
+            left = instance.process_render_span(final_span as u32);
+            assert!(!left.is_null());
+        }
+    });
+
+    // SAFETY: The final successful span returned the instance-owned left
+    // output pointer and initialized its first `final_span` samples. The
+    // instance has not been mutated since.
+    let left = unsafe { read_output(left, final_span) };
+    // SAFETY: `get_right_ptr` returns the instance-owned right output pointer.
+    // The final successful span initialized its first `final_span` samples,
+    // and the instance has not been mutated since.
+    let right = unsafe { read_output(instance.get_right_ptr(), final_span) };
+    for channel in [&left, &right] {
+        assert_all_finite(channel, "levain render spans");
+        assert!(
+            peak(channel) > 1e-6,
+            "guarded span did not render a sounding voice"
+        );
+    }
+}
+
 /// Ensemble timing holds each fresh attack for its pitch's onset offset. The
 /// offset is computed at note-on, which the worklet runs from its message drain
 /// on the render thread, and counted down per frame inside `process`, so both
@@ -2448,9 +2536,25 @@ fn proof_process_does_not_allocate_across_the_full_mastering_chain() {
 fn toaster_process_does_not_allocate_with_pads_triggered() {
     use daw_dsp::toaster::ToasterInstance;
 
-    let mut instance = ToasterInstance::new(SAMPLE_RATE, 8);
+    let mut instance = ToasterInstance::new(SAMPLE_RATE, 11);
     instance.note_on(0, 1.0, 36);
     instance.note_on(1, 0.8, 38);
+    instance.set_pad_param(2, "engine_type", 13.0);
+    instance.set_pad_param(2, "resonator_tuning", 1.0);
+    instance.set_pad_param(2, "tune", -24.0);
+    instance.set_pad_param(3, "engine_type", 22.0);
+    instance.set_pad_param(3, "resonator_tuning", 1.0);
+    instance.set_pad_param(3, "tune", 24.0);
+    instance.note_on(2, 100.0, 60);
+    instance.note_on(3, 80.0, 60);
+    instance.set_pad_param(5, "engine_type", 6.0);
+    instance.set_pad_param(5, "cymbal_articulation", 1.0);
+    instance.set_pad_param(6, "engine_type", 6.0);
+    instance.set_pad_param(6, "cymbal_articulation", 2.0);
+    for (pad, articulation) in [(7, 1.0), (8, 2.0), (9, 3.0), (10, 4.0)] {
+        instance.set_pad_param(pad, "engine_type", 11.0);
+        instance.set_pad_param(pad, "hand_percussion_articulation", articulation);
+    }
 
     // SAFETY: `process` returns the start of `output_buf`, allocated at
     // `(2 + num_pads * 2) * MAX_BLOCK_SIZE` samples in `ToasterInstance::new`
@@ -2461,6 +2565,13 @@ fn toaster_process_does_not_allocate_with_pads_triggered() {
     assert_all_finite(&warmup, "toaster");
 
     assert_no_alloc(|| {
+        instance.note_on(2, 100.0, 60);
+        instance.note_on(3, 80.0, 60);
+        instance.note_on(5, 100.0, 60);
+        instance.note_on(6, 100.0, 60);
+        for pad in 7..11 {
+            instance.note_on(pad, 100.0, 60);
+        }
         for _ in 0..GUARDED_BLOCKS {
             instance.process(BLOCK as u32);
         }
@@ -2475,9 +2586,52 @@ fn toaster_process_does_not_allocate_with_pads_triggered() {
     assert_all_finite(&out, "toaster");
     assert!(
         peak(&out) > 1e-4,
-        "toaster produced silence with two pads triggered, so the guarded \
+        "toaster produced silence with the pads triggered, so the guarded \
          region did not exercise the pad voices"
     );
+}
+
+#[test]
+fn toaster_brush_and_cross_stick_trigger_and_render_without_allocating() {
+    use daw_dsp::toaster::ToasterInstance;
+
+    for engine_id in [34.0, 35.0] {
+        let mut instance = ToasterInstance::new(SAMPLE_RATE, 1);
+        instance.set_pad_param(0, "engine_type", engine_id);
+        let rendered = assert_no_alloc(|| {
+            instance.note_on(0, 100.0, 60);
+            instance.process(BLOCK as u32)
+        });
+        // SAFETY: the Toaster owns this output buffer for at least BLOCK
+        // frames, and has not processed again since returning the pointer.
+        let out = unsafe { read_output(rendered, BLOCK) };
+        assert_all_finite(&out, "Toaster acoustic articulation");
+        assert!(peak(&out) > 0.001, "engine ID {engine_id} produced silence");
+    }
+}
+
+#[test]
+fn toaster_909_cymbal_hat_allocates_nothing_when_triggered_and_rendered() {
+    use daw_dsp::toaster::ToasterInstance;
+
+    let mut instance = ToasterInstance::new(SAMPLE_RATE, 4);
+    let output = assert_no_alloc(|| {
+        instance.set_pad_param(2, "engine_type", 17.0);
+        instance.set_pad_param(2, "open", 0.0);
+        instance.set_pad_param(2, "cymbal_source", 1.0);
+        instance.set_pad_param(2, "tone", 1.0);
+        instance.note_on(2, 100.0, 60);
+        for _ in 0..GUARDED_BLOCKS {
+            instance.process(BLOCK as u32);
+        }
+        instance.process(BLOCK as u32)
+    });
+
+    // SAFETY: the instance keeps a 4096-sample left-channel buffer and
+    // nothing mutates it after this render.
+    let output = unsafe { read_output(output, BLOCK) };
+    assert_all_finite(&output, "toaster 909 cymbal hat");
+    assert!(peak(&output) > 1e-4);
 }
 
 #[test]

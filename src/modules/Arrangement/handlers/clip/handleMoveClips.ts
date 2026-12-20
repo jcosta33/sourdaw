@@ -24,6 +24,7 @@ type MoveOrigin = {
 type MoveClipsState = {
     origins: Map<string, MoveOrigin>;
     recordedRipplePlans: RippleMovePlan[];
+    collateralDeltas: Map<string, number>;
     restoredClips: ClipMoveTarget[];
 };
 
@@ -51,23 +52,51 @@ function getMoveClipsState(action: MoveClipsAction): MoveClipsState {
             });
         }
     }
-    const state: MoveClipsState = { origins, recordedRipplePlans: [], restoredClips: [] };
+    const state: MoveClipsState = {
+        origins,
+        recordedRipplePlans: [],
+        collateralDeltas: new Map(),
+        restoredClips: [],
+    };
     moveClipsStates.set(action, state);
     return state;
 }
 
+function resolvePreGestureShift(
+    origins: ReadonlyMap<string, MoveOrigin>,
+    shifted: { clipId: string; origStartBeat: number; origEndBeat: number }
+): { clipId: string; origStartBeat: number; origEndBeat: number } {
+    const preGesture = origins.get(shifted.clipId);
+    if (!preGesture) {
+        return shifted;
+    }
+    return {
+        clipId: shifted.clipId,
+        origStartBeat: preGesture.startBeat,
+        origEndBeat: preGesture.endBeat,
+    };
+}
+
 /**
- * First-wins merge across every clip's plan: plans were computed sequentially
- * with each ripple move applied before the next planRippleMove, so the FIRST
- * plan mentioning a clip holds its true pre-gesture position; a later plan
- * records an already-shifted position.
+ * First-wins merge across every clip's plan: excludes clips already restored by
+ * `movedClips` and resolves each remaining neighbor to its true pre-gesture
+ * origin so an intermediate post-Leg-1 position never leaks into Undo.
  */
 function mergedNeighborShifts(state: MoveClipsState) {
+    const movedIds = new Set(state.restoredClips.map((restored) => restored.clipId));
     const shiftMap = new Map<string, { clipId: string; origStartBeat: number; origEndBeat: number }>();
     for (const plan of state.recordedRipplePlans) {
+        const gapCloseIds = new Set(plan.gapClosedClips.map((shifted) => shifted.clipId));
+        const destOpenIds = new Set(plan.destinationOpenedClips.map((shifted) => shifted.clipId));
         for (const shifted of [...plan.gapClosedClips, ...plan.destinationOpenedClips]) {
+            if (movedIds.has(shifted.clipId)) {
+                continue;
+            }
+            if (gapCloseIds.has(shifted.clipId) && destOpenIds.has(shifted.clipId)) {
+                continue;
+            }
             if (!shiftMap.has(shifted.clipId)) {
-                shiftMap.set(shifted.clipId, shifted);
+                shiftMap.set(shifted.clipId, resolvePreGestureShift(state.origins, shifted));
             }
         }
     }
@@ -92,6 +121,24 @@ function finalizeDescription(action: MoveClipsAction, state: MoveClipsState): vo
     };
 }
 
+function recordCollateralDeltas(
+    state: MoveClipsState,
+    beforeStarts: ReadonlyMap<string, number>,
+    target: ClipMoveTarget
+): void {
+    const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === target.trackId);
+    for (const clip of track?.clips ?? []) {
+        if (clip.id === target.clipId) {
+            continue;
+        }
+        const beforeStart = beforeStarts.get(clip.id);
+        if (beforeStart !== undefined && !Object.is(clip.startBeat, beforeStart)) {
+            const delta = clip.startBeat - beforeStart;
+            state.collateralDeltas.set(clip.id, (state.collateralDeltas.get(clip.id) ?? 0) + delta);
+        }
+    }
+}
+
 /**
  * Runs one same-track ripple move and records its plan and pre-gesture origin
  * when it lands. Returns whether the ripple leg handled the target: a missing
@@ -111,32 +158,30 @@ function runRippleMove(
     // longer holds (replay or redo after a later delete) must skip the ripple
     // entirely — shifting neighbors around a move that never landed would
     // corrupt the timeline.
-    const clip = getTrackStoreState()
-        ?.tracks.find((candidate) => candidate.id === target.trackId)
-        ?.clips.find((candidate) => candidate.id === target.clipId);
-    if (!clip) {
+    const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === target.trackId);
+    const clip = track?.clips.find((candidate) => candidate.id === target.clipId);
+    if (!track || !clip) {
         return false;
+    }
+    // A no-op is not a refusal: the clip already sits at its target (an
+    // earlier plan of this gesture put it there), so record its pre-gesture
+    // origin as landed without planning or running an unexecuted ripple.
+    if (Object.is(clip.startBeat, target.startBeat)) {
+        restored.push({ clipId: target.clipId, trackId: origin.trackId, startBeat: origin.startBeat });
+        return true;
     }
     const duration = clip.endBeat - clip.startBeat;
     const plan = planRippleMove({
         trackId: target.trackId,
         clipId: target.clipId,
-        oldStartBeat: origin.startBeat,
+        oldStartBeat: clip.startBeat,
         newStartBeat: target.startBeat,
         clipDuration: duration,
     });
     if (!plan) {
         return false;
     }
-    // A no-op is not a refusal: the clip already sits at its target (an
-    // earlier plan of this gesture put it there), so its plan is vacuous but
-    // its inverse must exist — record exactly as a landed move, without
-    // calling rippleMoveClip.
-    if (Object.is(clip.startBeat, target.startBeat)) {
-        state.recordedRipplePlans.push(plan);
-        restored.push({ clipId: target.clipId, trackId: origin.trackId, startBeat: origin.startBeat });
-        return true;
-    }
+    const beforeStarts = new Map(track.clips.map((candidate) => [candidate.id, candidate.startBeat]));
     if (
         rippleMoveClip({
             trackId: target.trackId,
@@ -147,6 +192,7 @@ function runRippleMove(
         })
     ) {
         state.recordedRipplePlans.push(plan);
+        recordCollateralDeltas(state, beforeStarts, target);
         restored.push({ clipId: target.clipId, trackId: origin.trackId, startBeat: origin.startBeat });
     }
     return true;
@@ -155,6 +201,8 @@ function runRippleMove(
 export const handleMoveClips = createHandler<'moveClips'>({
     execute: (action) => {
         const state = getMoveClipsState(action);
+        state.recordedRipplePlans = [];
+        state.collateralDeltas.clear();
         const restored: ClipMoveTarget[] = [];
         for (const target of action.payload.moves) {
             const origin = state.origins.get(target.clipId);
@@ -171,9 +219,10 @@ export const handleMoveClips = createHandler<'moveClips'>({
                     continue;
                 }
             }
-            // The four-arg form keeps the automation delta anchored on the
-            // pre-gesture position, exactly as the callback wrote it.
-            if (moveClip(target.clipId, target.trackId, target.startBeat, origin.startBeat)) {
+            // Anchor automation on the pre-gesture beat plus any collateral shift
+            // an earlier ripple leg applied (and shifted automation for).
+            const automationAnchor = origin.startBeat + (state.collateralDeltas.get(target.clipId) ?? 0);
+            if (moveClip(target.clipId, target.trackId, target.startBeat, automationAnchor)) {
                 restored.push({ clipId: target.clipId, trackId: origin.trackId, startBeat: origin.startBeat });
             }
         }

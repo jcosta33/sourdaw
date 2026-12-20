@@ -10,27 +10,42 @@ export type InputMonitoringProjectAccess = {
 
 let provider: InputMonitoringProjectAccess | null = null;
 
-export function setInputMonitoringProjectAccess(next: InputMonitoringProjectAccess | null): void {
+/** Store the access the composition root binds, replacing any earlier one. */
+export function setInputMonitoringProjectAccess(next: InputMonitoringProjectAccess): void {
     provider = next;
 }
 
-/** Capture the current runtime root, or the isolated-runtime sentinel when no provider exists. */
-export function captureInputMonitoringProjectRootIdentity(): string | null {
-    return provider?.captureRootIdentity() ?? null;
+/**
+ * Reading before registration throws rather than answering "no committed
+ * track": that answer would drop the committed-owner veto and lose the
+ * committed-change subscription for the rest of the session.
+ */
+function readProvider(caller: string): InputMonitoringProjectAccess {
+    if (provider === null) {
+        throw new Error(
+            `${caller}: input monitoring project access is not registered; call initInputMonitoringProjectAccess() from #/app/initInputMonitoringProjectAccess (bootstrap does this)`
+        );
+    }
+    return provider;
 }
 
-/** An isolated runtime without a provider has no committed owner to veto teardown. */
-export function hasCommittedInputMonitoringTrack(trackId: string): boolean {
-    return provider?.hasTrack(trackId) ?? false;
+/** Capture the current runtime root identity. */
+export function captureInputMonitoringProjectRootIdentity(caller: string): string {
+    return readProvider(caller).captureRootIdentity();
+}
+
+export function hasCommittedInputMonitoringTrack(trackId: string, caller: string): boolean {
+    return readProvider(caller).hasTrack(trackId);
 }
 
 /** Read current committed intent, never an optimistic store projection. */
 export function readCommittedInputMonitoringTrack(
-    trackId: string
+    trackId: string,
+    caller: string
 ): ReturnType<InputMonitoringProjectAccess['readTrack']> {
-    return provider?.readTrack(trackId) ?? null;
+    return readProvider(caller).readTrack(trackId);
 }
 
-export function subscribeToInputMonitoringProjectChanges(listener: () => void): () => void {
-    return provider?.subscribe(listener) ?? (() => undefined);
+export function subscribeToInputMonitoringProjectChanges(listener: () => void, caller: string): () => void {
+    return readProvider(caller).subscribe(listener);
 }

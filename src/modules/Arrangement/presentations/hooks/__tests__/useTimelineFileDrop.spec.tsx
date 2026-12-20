@@ -142,6 +142,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     commitRedoInverseCapture: vi.fn(),
     isAppActionCommittedError: vi.fn(() => false),
     REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
+    UNDO_CONFLICT: Symbol('UNDO_CONFLICT'),
 }));
 
 // #4618 — every drop write lands as a registered action inside a batch; the
@@ -1412,7 +1413,10 @@ describe('useTimelineFileDrop', () => {
 
         expect(mocks.executeAppActionBatch).not.toHaveBeenCalled();
         expect(transfer.releaseStagedAsset).toHaveBeenCalledWith('gone-lease');
-        expect(mocks.discardDecodedAudioFile).toHaveBeenCalledWith('gone-buffer');
+        expect(mocks.discardDecodedAudioFileIfCurrent).toHaveBeenCalledWith(
+            'gone-buffer',
+            expect.objectContaining({ duration: 1 })
+        );
         expect(mocks.trackStoreValue.value.tracks[0]?.clips).toEqual([{ id: 'successor-clip' }]);
     });
 
@@ -1588,10 +1592,43 @@ describe('useTimelineFileDrop', () => {
         expect(mocks.getAssetTransfer).toHaveBeenCalledTimes(1);
         expect(transfer.releaseStagedAsset).toHaveBeenCalledWith('lease-stale');
         expect(transfer.promoteStagedAsset).not.toHaveBeenCalled();
-        expect(mocks.discardDecodedAudioFile).toHaveBeenCalledWith('audio-stale');
+        expect(mocks.discardDecodedAudioFileIfCurrent).toHaveBeenCalledWith(
+            'audio-stale',
+            expect.objectContaining({ duration: 1 })
+        );
         expect(mocks.executeAppActionBatch).not.toHaveBeenCalled();
         expect(projectEpoch.latest()?.isCurrent()).toBe(false);
         expect(projectEpoch.currentAuthority().isCurrent()).toBe(true);
+    });
+
+    it('cancels an ordinary audio import when the project changes while decoding', async () => {
+        const file = new File(['audio'], 'superseded.wav', { type: 'audio/wav' });
+        const transfer = {
+            stageLocalAsset: vi.fn(),
+            releaseStagedAsset: vi.fn(),
+            promoteStagedAsset: vi.fn(),
+        };
+        mocks.getAssetTransfer.mockReturnValue(transfer);
+        mocks.decodeAudioFile.mockImplementationOnce(async () => {
+            projectEpoch.advance();
+            return decodedAudio('audio-superseded-during-decode', 1);
+        });
+        const { result } = renderHook(() => useTimelineFileDrop({ getCanvasCoords, getBeatFromX }));
+
+        await act(async () => {
+            await result.current.handleFileDrop({
+                preventDefault: vi.fn(),
+                dataTransfer: { getData: () => '', files: [file] },
+            } as any);
+        });
+
+        expect(mocks.discardDecodedAudioFileIfCurrent).toHaveBeenCalledWith(
+            'audio-superseded-during-decode',
+            expect.objectContaining({ duration: 1 })
+        );
+        expect(transfer.stageLocalAsset).not.toHaveBeenCalled();
+        expect(mocks.executeAppActionBatch).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
     });
 
     function prepareRawLibraryDrop() {
@@ -1603,13 +1640,13 @@ describe('useTimelineFileDrop', () => {
         return file;
     }
 
-    async function dispatchRawLibraryDrop() {
+    async function dispatchLibraryDrop(extraMetadata: Record<string, unknown> = {}) {
         const finished = Promise.withResolvers<void>();
         function DropTarget() {
             const drop = useTimelineFileDrop({ getCanvasCoords, getBeatFromX });
             return (
                 <div
-                    data-testid="raw-library-drop"
+                    data-testid="library-drop"
                     onDrop={(event) => {
                         void drop.handleFileDrop(event).then(finished.resolve, finished.reject);
                     }}
@@ -1618,7 +1655,7 @@ describe('useTimelineFileDrop', () => {
         }
         const view = render(<DropTarget />);
         await act(async () => {
-            fireEvent.drop(view.getByTestId('raw-library-drop'), {
+            fireEvent.drop(view.getByTestId('library-drop'), {
                 dataTransfer: {
                     getData: (type: string) =>
                         type === 'application/x-sourdaw-sample'
@@ -1627,6 +1664,7 @@ describe('useTimelineFileDrop', () => {
                                   name: 'Kick',
                                   libraryRootId: 'root-one',
                                   path: 'Drums/kick.wav',
+                                  ...extraMetadata,
                               })
                             : '',
                     files: [],
@@ -1636,12 +1674,61 @@ describe('useTimelineFileDrop', () => {
         });
     }
 
+    it('places explicit Sync intent with the decoded source beat span and original asset', async () => {
+        const file = prepareRawLibraryDrop();
+        mocks.resolveDroppedSampleFile.mockResolvedValue({ status: 'resolved', provider: 'browser', file });
+        mocks.decodeAudioFile.mockResolvedValue(decodedAudio('loop-buffer', 1.25));
+
+        await dispatchLibraryDrop({ timing: { mode: 'sync', sourceBpm: 80 }, durationSeconds: 10 });
+
+        expect(batchPayload('addClip')).toMatchObject({
+            startBeat: 10,
+            endBeat: 10 + (1.25 * 80) / 60,
+            audioBufferId: 'loop-buffer',
+            assetHash: 'hash',
+            stretchMode: 'repitch',
+            stretchRatio: 120 / 80,
+            audioOffsetSeconds: 0,
+        });
+        expect(mocks.getAssetTransfer().stageLocalAsset).toHaveBeenCalledExactlyOnceWith(file, 'kick.wav');
+    });
+
+    it.each([
+        { mode: 'sync' },
+        { mode: 'sync', sourceBpm: '120' },
+        { mode: 'sync', sourceBpm: 401 },
+        { mode: 'warp', sourceBpm: 120 },
+    ])('rejects invalid timing %j before acquiring the source', async (timing) => {
+        await dispatchLibraryDrop({ timing });
+
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Could not place the dropped sample — its metadata was malformed.',
+            'error'
+        );
+        expect(mocks.resolveDroppedSampleFile).not.toHaveBeenCalled();
+        expect(mocks.executeAppActionBatch).not.toHaveBeenCalled();
+    });
+
+    it.each([{ bpm: 80 }, { bpm: 80, timing: { mode: 'raw' } }])(
+        'keeps the original timing for metadata %j',
+        async (metadata) => {
+            prepareRawLibraryDrop();
+            mocks.decodeAudioFile.mockResolvedValue(decodedAudio('raw-buffer', 1.25));
+
+            await dispatchLibraryDrop(metadata);
+
+            const clip = batchPayload('addClip');
+            expect(clip).toMatchObject({ startBeat: 10, endBeat: 13, audioBufferId: 'raw-buffer' });
+            expect(clip).not.toHaveProperty('stretchRatio');
+        }
+    );
+
     it.each(['committed', 'committed-with-warning'])(
         'remembers raw provenance only after a definite %s and true promotion',
         async (status) => {
             const file = prepareRawLibraryDrop();
             mocks.executeAppActionBatch.mockResolvedValue({ status, actions: [] });
-            await dispatchRawLibraryDrop();
+            await dispatchLibraryDrop();
             const transfer = mocks.getAssetTransfer();
             const stagedFile = transfer.stageLocalAsset.mock.calls[0]?.[0];
             if (!(stagedFile instanceof File)) {
@@ -1666,7 +1753,7 @@ describe('useTimelineFileDrop', () => {
         async (promotion) => {
             prepareRawLibraryDrop();
             mocks.getAssetTransfer().promoteStagedAsset.mockReturnValue(promotion);
-            await dispatchRawLibraryDrop();
+            await dispatchLibraryDrop();
             expect(mocks.rememberLibraryAssetMapping).not.toHaveBeenCalled();
             expect(mocks.getAssetTransfer().releaseStagedAsset).not.toHaveBeenCalled();
             expect(mocks.discardDecodedAudioFileIfCurrent).not.toHaveBeenCalled();
@@ -1676,7 +1763,7 @@ describe('useTimelineFileDrop', () => {
     it('retains ambiguous committed media without claiming a successful raw binding', async () => {
         prepareRawLibraryDrop();
         mocks.executeAppActionBatch.mockResolvedValue({ status: 'ambiguous', reason: 'commit uncertain', actions: [] });
-        await dispatchRawLibraryDrop();
+        await dispatchLibraryDrop();
         expect(mocks.getAssetTransfer().promoteStagedAsset).toHaveBeenCalledWith('lease');
         expect(mocks.rememberLibraryAssetMapping).not.toHaveBeenCalled();
         expect(mocks.getAssetTransfer().releaseStagedAsset).not.toHaveBeenCalled();
@@ -1687,7 +1774,7 @@ describe('useTimelineFileDrop', () => {
         mocks.getAssetTransfer().promoteStagedAsset.mockImplementation(() => {
             throw new Error('missing staged lease');
         });
-        await dispatchRawLibraryDrop();
+        await dispatchLibraryDrop();
         expect(mocks.rememberLibraryAssetMapping).not.toHaveBeenCalled();
     });
 
@@ -1697,7 +1784,7 @@ describe('useTimelineFileDrop', () => {
             projectEpoch.advance();
             return { status: 'committed', actions: [] };
         });
-        await dispatchRawLibraryDrop();
+        await dispatchLibraryDrop();
         expect(mocks.rememberLibraryAssetMapping).not.toHaveBeenCalled();
         expect(mocks.getAssetTransfer().releaseStagedAsset).not.toHaveBeenCalled();
         expect(projectEpoch.latest()?.isCurrent()).toBe(false);
@@ -1706,7 +1793,7 @@ describe('useTimelineFileDrop', () => {
     it('does not roll back a committed drop when optional mapping persistence refuses', async () => {
         prepareRawLibraryDrop();
         mocks.rememberLibraryAssetMapping.mockRejectedValue(new Error('controlled settings quota'));
-        await dispatchRawLibraryDrop();
+        await dispatchLibraryDrop();
         expect(mocks.getAssetTransfer().releaseStagedAsset).not.toHaveBeenCalled();
         expect(mocks.discardDecodedAudioFileIfCurrent).not.toHaveBeenCalled();
         expect(mocks.notifyUser).not.toHaveBeenCalled();
@@ -1749,7 +1836,7 @@ describe('useTimelineFileDrop', () => {
             });
             mocks.rememberLibraryAssetMapping.mockImplementation(library.rememberLibraryAssetMapping);
             const promotion = vi.spyOn(transfer, 'promoteStagedAsset');
-            await dispatchRawLibraryDrop();
+            await dispatchLibraryDrop();
             const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
             const hash = `sha256:${Array.from(digest, (value) => value.toString(16).padStart(2, '0')).join('')}`;
             expect(batchPayload('addClip').assetHash).toBe(hash);

@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import {
     configureAutomergeStoragePort,
@@ -16,7 +17,6 @@ import {
     executeVersionedCommandBatchEnvelope,
     issueCommandApprovalBinding,
     parseVersionedCommandEnvelope,
-    resetCommandBatchIdempotency,
 } from '#/modules/Command/useCases';
 import {
     captureProjectRevision,
@@ -67,6 +67,10 @@ function parseCommands(commands: readonly string[]) {
         return parsed.envelope;
     });
 }
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 describe('compilePendingActionCommandEnvelopes', () => {
     afterEach(() => {
@@ -271,9 +275,6 @@ describe('compilePendingActionCommandEnvelopes', () => {
                 { startBeat: 5, endBeat: 8, takeId: 'take-a' },
             ]);
         } finally {
-            commandBatchPreflightPort.setProvider(null);
-            commandProjectRevisionPort.setProvider(null);
-            resetCommandBatchIdempotency();
             localStorage.removeItem('sourdaw:command-batch-idempotency:v1');
             vi.unstubAllGlobals();
             clearHandlerRegistry();

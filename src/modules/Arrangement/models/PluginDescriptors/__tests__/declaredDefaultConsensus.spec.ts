@@ -612,11 +612,7 @@ const DEFAULT_SOURCES: Record<NativeDspDeviceType, DeviceDefaults> = {
             'reverbMix, delayMix, swing) are kit-level and live in the store the kit loader seeds; ' +
             '`models/ToasterKit.ts` exports pad identity (`DEFAULT_PAD_NAMES`, `DEFAULT_ENGINE_TYPES`, ' +
             '`PAD_COLORS`) and no parameter values at all.',
-        noPanelReason:
-            '`ToasterPanel` declares thirteen reset literals and binds every one through ' +
-            "`setToasterPadParam(deviceId, selectedPadIndex, 'decay', value)`, where the id is the third " +
-            'argument. This scanner reads the first only; widening it would read `deviceId` and the pad index as ' +
-            'parameter names.',
+        noPanelReason: '',
     },
     levain: {
         moduleDir: 'src/modules/Levain',
@@ -625,10 +621,7 @@ const DEFAULT_SOURCES: Record<NativeDspDeviceType, DeviceDefaults> = {
             'Levain declares no default patch. `models/LevainPatch.ts` exports four sub-configs (expression, ' +
             'legato, humanize, release-trigger) whose keys are none of the six descriptor parameter ids; the ' +
             'instrument manifest supplies the rest at load time.',
-        noPanelReason:
-            "Levain's eighteen reset literals sit on knobs that write a *fragment* of a sub-config — " +
-            '`onChange={(v) => onChange({ amount: v })}` — so the id is an object key inside a lambda and names ' +
-            'a field of `DEFAULT_HUMANIZE_CONFIG` rather than a descriptor parameter.',
+        noPanelReason: '',
     },
     'builtin-crumbs': {
         moduleDir: 'src/modules/Crumbs',
@@ -846,8 +839,8 @@ const DEFAULT_SOURCES: Record<NativeDspDeviceType, DeviceDefaults> = {
         moduleDir: 'src/modules/Knead',
         patchSources: [],
         noPatchReason:
-            'Knead has no `models/` directory at all — the module is handlers, stores and use cases — and no ' +
-            'device-owned parameters, so there are no descriptor defaults to compare.',
+            'Knead has no device-owned DSP descriptor parameters — its `models/` exports are clip-level ' +
+            'pitch-correction and note-blob defaults plus sanitize guards, not descriptor defaults.',
         noPanelReason: 'Knead has no `presentations/` directory; its controls live in the shared mixer strip.',
     },
 };
@@ -917,6 +910,11 @@ const NON_DEFAULT_MODEL_DECLARATIONS: readonly {
             'a multiplier against the model. A table in the same shape as `GRINDER_PARAMS` (keyed `key` with ' +
             '`defaultValue`), which is why it is read and named here, but its ids are per-note trims and the ' +
             'descriptor advertises none of them.',
+    },
+    {
+        file: 'src/modules/Levain/models/LevainDeviceState.ts',
+        exportName: 'LEVAIN_MISSING_DEVICE_STATE',
+        reason: 'Versioned serialized absence witness. Its number is format metadata and its instrument id is identity.',
     },
     {
         file: 'src/modules/Levain/models/LevainPatch.ts',
@@ -1064,6 +1062,16 @@ const NON_DEFAULT_MODEL_DECLARATIONS: readonly {
             'Measurement output — the detected pitch before anything has been measured. Shares no key with the ' +
             "Tuner's three descriptor parameters.",
     },
+    {
+        file: 'src/modules/Knead/models/KneadClipDefaults.ts',
+        exportName: 'DEFAULT_KNEAD_CLIP_SETTINGS',
+        reason: 'Clip-level pitch-correction defaults held on clip state, not device-owned DSP descriptor parameters.',
+    },
+    {
+        file: 'src/modules/Knead/models/KneadClipDefaults.ts',
+        exportName: 'DEFAULT_NOTE_BLOB_TUNING',
+        reason: 'Per-note-blob tuning defaults held inside clip blobs, not device-owned DSP descriptor parameters.',
+    },
 ];
 
 /**
@@ -1185,6 +1193,7 @@ const KNOWN_DEFAULT_DIVERGENCES: readonly DefaultDivergence[] = [];
  */
 const PANEL_FILES: readonly { readonly file: string; readonly declared?: number; readonly readable: number }[] = [
     { file: 'src/modules/Bacteria/presentations/components/BandStrip.tsx', declared: 1, readable: 1 },
+    { file: 'src/modules/Bacteria/presentations/views/BacteriaInputGainKnob.tsx', declared: 1, readable: 1 },
     { file: 'src/modules/Bacteria/presentations/views/BacteriaPanel.tsx', readable: 0 },
     { file: 'src/modules/Crumbs/presentations/components/CrumbsControls.tsx', declared: 14, readable: 10 },
     { file: 'src/modules/Crust/presentations/components/CrustControlZone.tsx', readable: 0 },
@@ -1214,7 +1223,7 @@ const PANEL_FILES: readonly { readonly file: string; readonly declared?: number;
     { file: 'src/modules/Levain/presentations/components/LegatoTuning.tsx', readable: 0 },
     { file: 'src/modules/Levain/presentations/components/LevainMacroStrip.tsx', readable: 0 },
     { file: 'src/modules/Levain/presentations/components/MicBlendSlider.tsx', readable: 0 },
-    { file: 'src/modules/Levain/presentations/views/LevainPanel.tsx', readable: 0 },
+    { file: 'src/modules/Levain/presentations/views/LevainPanel.tsx', declared: 1, readable: 1 },
     { file: 'src/modules/Proof/presentations/components/ProofDynSection.tsx', readable: 0 },
     { file: 'src/modules/Proof/presentations/components/ProofEqSection.tsx', readable: 0 },
     { file: 'src/modules/Proof/presentations/components/ProofExciterSection.tsx', readable: 0 },
@@ -1222,6 +1231,7 @@ const PANEL_FILES: readonly { readonly file: string; readonly declared?: number;
     { file: 'src/modules/Proof/presentations/components/ProofLimiterSection.tsx', readable: 0 },
     { file: 'src/modules/Proof/presentations/views/ProofPanel.tsx', readable: 0 },
     { file: 'src/modules/ProofChamber/presentations/views/ProofChamberPanel.tsx', declared: 18, readable: 17 },
+    { file: 'src/modules/Toaster/presentations/views/MasterKnob.tsx', declared: 1, readable: 1 },
     { file: 'src/modules/Toaster/presentations/views/ToasterPanel.tsx', readable: 0 },
     { file: 'src/modules/Tuner/presentations/views/TunerPanel.tsx', readable: 0 },
 ];

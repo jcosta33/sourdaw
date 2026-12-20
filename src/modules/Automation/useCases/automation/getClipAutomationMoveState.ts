@@ -5,7 +5,8 @@ import { automationStore } from '../../stores/automationStore';
 
 type GetClipAutomationMoveStateInput = {
     clipId: string;
-    targetTrackId: string;
+    /** Absent: every lane stays on the track it is on. */
+    targetTrackId?: string;
     beatDelta: number;
 };
 
@@ -32,7 +33,7 @@ export function getClipAutomationMoveState({ clipId, targetTrackId, beatDelta }:
     const next = sortSnapshots(
         clipLanes.map((lane) => ({
             id: lane.id,
-            trackId: targetTrackId,
+            trackId: targetTrackId ?? lane.trackId,
             points: clonePoints(lane.points)
                 .map((point) => ({ ...point, beat: Math.max(0, point.beat + beatDelta) }))
                 .sort((left, right) => left.beat - right.beat),

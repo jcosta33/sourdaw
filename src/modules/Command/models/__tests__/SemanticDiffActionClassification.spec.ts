@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { semanticDiffClassificationByActionType } from '../SemanticDiffActionClassification';
 
-// The sets the classification replaced, copied verbatim so the record cannot drift from them.
+// Each flag lists its expected action types independently of the production classification.
 const expectedByFlag = {
     created: [
         'addTrack',
@@ -43,6 +43,7 @@ const expectedByFlag = {
         'setTrackOutput',
         'addSidechainRoute',
         'removeSidechainRoute',
+        'setClapAuxReturn',
     ],
     project: [
         'setTempo',
@@ -68,11 +69,12 @@ const expectedByFlag = {
     overwrite: [
         'copyMidiArticulations',
         'commitScratchPad',
+        'insertAutomationLanePoints',
         'setDeviceState',
         'setExternalPluginState',
         'setProductionBrief',
     ],
-    sourceMutation: ['commitPitchEdit', 'normalizeClip', 'reverseClip', 'enableWarping'],
+    sourceMutation: ['commitPitchEdit', 'normalizeClip', 'reverseClip', 'enableWarping', 'setClipWarpState'],
     externalEffect: [
         'renderProjectSections',
         'importStemSet',
@@ -82,7 +84,6 @@ const expectedByFlag = {
         'exportDawProject',
         'exportMidi',
         'exportProject',
-        'stemSeparate',
         'audioToMidi',
     ],
     structuralAudio: [
@@ -99,6 +100,7 @@ const expectedByFlag = {
         'setTrackOutput',
         'addSidechainRoute',
         'removeSidechainRoute',
+        'setClapAuxReturn',
     ],
     noAudio: [
         'addMarker',
@@ -117,7 +119,7 @@ const expectedByFlag = {
 
 describe('semanticDiffClassificationByActionType', () => {
     for (const [flag, expected] of Object.entries(expectedByFlag)) {
-        it(`classifies exactly the original ${flag} action types`, () => {
+        it(`classifies exactly the expected ${flag} action types`, () => {
             const actual = Object.entries(semanticDiffClassificationByActionType)
                 .filter(([, classification]) => (classification as Record<string, true | undefined>)[flag] === true)
                 .map(([actionType]) => actionType);

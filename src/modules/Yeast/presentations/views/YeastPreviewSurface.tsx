@@ -7,10 +7,14 @@ import { type YeastRuntimeStatus } from '../../models/YeastProcessorProjection';
 import { subscribeYeastPreviewRevision } from '../../stores/yeastPreviewRevision';
 import { resetYeastPreviewCapture } from '../../useCases/resetYeastPreviewCapture';
 import { subscribeYeastPreview } from '../../useCases/subscribeYeastPreview';
-import { createYeastPreviewCanvasRenderer } from '../createYeastPreviewCanvasRenderer';
-import { createYeastPreviewPresenter } from '../createYeastPreviewPresenter';
+import { createYeastPreviewPresenter } from '../helpers/previews/createYeastPreviewPresenter';
+import { createYeastPreviewCanvasRenderer } from '../renderers/createYeastPreviewCanvasRenderer';
 
-import type { YeastPreviewFeedback, YeastPreviewScope, YeastPreviewUnavailableReason } from '../YeastPreviewTypes';
+import type {
+    YeastPreviewFeedback,
+    YeastPreviewScope,
+    YeastPreviewUnavailableReason,
+} from '../helpers/previews/YeastPreviewTypes';
 
 function requestPreviewFrame(callback: FrameRequestCallback): number {
     return window.requestAnimationFrame(callback);
@@ -291,13 +295,13 @@ export function YeastPreviewSurface({
     const processorSummary = `${processorCounts.active} active · ${processorCounts.enabled} enabled · ${processorCounts.bypassed} bypassed · ${processorCounts.failed} failed`;
 
     return (
-        <section className="yeast-window p-3" aria-label="Scheduled event preview">
-            <Row align="start" justify="between" gap={3} className="mb-2">
+        <section className="yeast-window relative min-w-0 rounded-lg p-2" aria-label="Scheduled event preview">
+            <Row align="start" justify="between" wrap gap={2} className="mb-2">
                 <div>
                     <div className="text-dense font-medium text-foreground">Phrase view</div>
                     <div className="text-caption text-muted-foreground">Read-only preview of upcoming rack output.</div>
                 </div>
-                <dl className="flex flex-wrap justify-end gap-3 text-micro text-muted-foreground">
+                <dl className="flex flex-wrap gap-x-3 gap-y-1 text-micro text-muted-foreground">
                     <div>
                         <dt>Preview</dt>
                         <dd className="text-foreground">{status.label}</dd>
@@ -318,6 +322,11 @@ export function YeastPreviewSurface({
                     className="block h-full w-full rounded-lg border border-white/10 bg-black/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-accent-peach)]"
                     role="img"
                     tabIndex={0}
+                    onKeyDown={(event) => {
+                        if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+                            event.stopPropagation();
+                        }
+                    }}
                     aria-label={feedback.summary}
                 />
             </div>

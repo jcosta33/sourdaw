@@ -8,45 +8,54 @@ type CommandDeviceTypeResolver = (input: {
 }) => Readonly<Record<string, string>>;
 type CommandDeviceVersionResolver = (deviceType: string) => string | undefined;
 
-function resolveUnconfiguredDeviceTypes(): Readonly<Record<string, string>> {
-    return {};
+let deviceTypeResolver: CommandDeviceTypeResolver | null = null;
+let versionResolver: CommandDeviceVersionResolver | null = null;
+
+function readDeviceTypeResolver(): CommandDeviceTypeResolver {
+    if (deviceTypeResolver === null) {
+        throw new Error(
+            'commandDeviceVersionsPort: no device type resolver is registered; call commandDeviceVersionsPort.setDeviceTypeResolver() from registerCorePorts() in src/app/bootstrap.ts'
+        );
+    }
+    return deviceTypeResolver;
 }
 
-function resolveUnconfiguredDeviceVersion(deviceType: string): string {
-    return `unconfigured-device-version:${deviceType}`;
+function readVersionResolver(): CommandDeviceVersionResolver {
+    if (versionResolver === null) {
+        throw new Error(
+            'commandDeviceVersionsPort: no device version resolver is registered; call commandDeviceVersionsPort.setResolver() from registerCorePorts() in src/app/bootstrap.ts'
+        );
+    }
+    return versionResolver;
 }
-
-let deviceTypeResolver: CommandDeviceTypeResolver = resolveUnconfiguredDeviceTypes;
-let versionResolver: CommandDeviceVersionResolver = resolveUnconfiguredDeviceVersion;
-let deviceTypeResolverConfigured = false;
-let versionResolverConfigured = false;
 
 export const commandDeviceVersionsPort = {
+    /**
+     * Throws while either resolver is unfilled. A caller that turns a failed capture into an answer
+     * calls this first, so a wiring fault is never reported as a device version that changed.
+     */
+    assertRegistered(): void {
+        readDeviceTypeResolver();
+        readVersionResolver();
+    },
     capture(input: {
         argumentsValue: Readonly<Record<string, unknown>>;
         operation: string;
     }): Readonly<Record<string, string>> {
-        if (deviceTypeResolverConfigured !== versionResolverConfigured) {
-            throw new Error('Command device version resolution is only partially configured');
-        }
         const directTypes = getCommandDeviceTypes(input.argumentsValue);
         const deviceIds = getCommandDeviceIds(input.argumentsValue);
-        const resolvedTypes = deviceTypeResolver({
+        const resolvedTypes = readDeviceTypeResolver()({
             argumentsValue: input.argumentsValue,
             deviceIds,
             operation: input.operation,
         });
-        if (
-            deviceTypeResolverConfigured &&
-            directTypes.length === 0 &&
-            deviceIds.some((deviceId) => resolvedTypes[deviceId] === undefined)
-        ) {
+        if (directTypes.length === 0 && deviceIds.some((deviceId) => resolvedTypes[deviceId] === undefined)) {
             throw new Error(`Device version is unavailable for command ${input.operation}`);
         }
         const deviceTypes = [...new Set([...directTypes, ...Object.values(resolvedTypes)])].sort();
         const versions: Record<string, string> = {};
         for (const deviceType of deviceTypes) {
-            const version = versionResolver(deviceType);
+            const version = readVersionResolver()(deviceType);
             if (version === undefined) {
                 throw new Error(`Device version is unavailable for ${deviceType}`);
             }
@@ -54,15 +63,10 @@ export const commandDeviceVersionsPort = {
         }
         return versions;
     },
-    isConfigured(): boolean {
-        return deviceTypeResolverConfigured && versionResolverConfigured;
+    setDeviceTypeResolver(nextResolver: CommandDeviceTypeResolver): void {
+        deviceTypeResolver = nextResolver;
     },
-    setDeviceTypeResolver(nextResolver: CommandDeviceTypeResolver | null): void {
-        deviceTypeResolver = nextResolver ?? resolveUnconfiguredDeviceTypes;
-        deviceTypeResolverConfigured = nextResolver !== null;
-    },
-    setResolver(nextResolver: CommandDeviceVersionResolver | null): void {
-        versionResolver = nextResolver ?? resolveUnconfiguredDeviceVersion;
-        versionResolverConfigured = nextResolver !== null;
+    setResolver(nextResolver: CommandDeviceVersionResolver): void {
+        versionResolver = nextResolver;
     },
 };

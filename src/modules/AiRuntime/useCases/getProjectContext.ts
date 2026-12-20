@@ -11,6 +11,7 @@ import {
     getPlatformPlugins,
     getPluginById,
 } from '#/modules/Arrangement/useCases';
+import { isDrumDevice } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { getAutomationLaneCeiling, isLinearGainAutomationLane } from '#/modules/Automation/useCases';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
@@ -22,7 +23,6 @@ import { DEFAULT_TEMPO_BPM, transportStore } from '#/modules/Transport/stores';
 import { workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { gainLaneLevelLaw, toLevelDb } from '#/utils/audioLevelLaw';
 import { MIN_CLIP_LOOP_LENGTH_BEATS, projectClipLoopExpansion } from '#/utils/clipLoopProjection';
-import { isDrumDevice } from '#/utils/deviceTypeMatching';
 
 import { AiProposalInvalidatedError } from '../errors/AiProposalInvalidatedError';
 import { PROJECT_CONTEXT_LEVEL_LAW, type ProjectContext } from '../models/ProjectContext';
@@ -100,6 +100,13 @@ const contextCache: {
     context: null,
 };
 
+function readRecordingLeadIn(transportState: typeof transportStore.value) {
+    return {
+        countInEnabled: transportState?.countInEnabled ?? false,
+        preRollEnabled: transportState?.preRollEnabled ?? false,
+    };
+}
+
 export function getProjectContext(): ProjectContext {
     if (agentProjectRepairStateStore.value) {
         throw new AiProposalInvalidatedError(
@@ -158,6 +165,7 @@ export function getProjectContext(): ProjectContext {
         punchInBeat: transportState?.punchInBeat ?? 0,
         punchOutBeat: transportState?.punchOutBeat ?? 16,
         metronomeEnabled: transportState?.metronomeEnabled ?? false,
+        ...readRecordingLeadIn(transportState),
         metronomeVolume: transportState?.metronomeVolume ?? 0.5,
         metronomeVolumeDb: toLevelDb(transportState?.metronomeVolume ?? 0.5),
         masterGain: (transportState?.masterGain ?? 80) / 100,

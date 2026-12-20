@@ -1,6 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { initCrumbsModePush } from '#/app/initCrumbsModePush';
 import { eventBus } from '#/app/registerDependencies';
 import { createMockAudioContext, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
@@ -10,13 +12,20 @@ import { getPlatformPlugins } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { CrumbsPanel } from '#/modules/Crumbs/presentations/views';
 import { setCrumbsEventBus } from '#/modules/Crumbs/stores';
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 import { showDevicePanelForType } from '#/modules/WorkspaceShell/useCases';
 import { createHandler } from '#/utils/createHandler';
 
 import { type BuiltinDeviceNode } from '../../models/AudioEngineState';
+import { createEngineDeviceCollaborators } from '../../repositories/webAudioEngine/createEngineDeviceCollaborators';
+import { createAudioEngine } from '../../useCases/engineAccess/createAudioEngine';
 import { engineDeviceCollaborators } from '../../useCases/engineDeviceCollaborators';
 import { createDeviceReadinessDiagnostics } from '../deviceReadinessDiagnostics';
 import { TrackNode, type TrackNodeDeps } from '../TrackNode';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 /**
  * Does a panel control write to the object that renders the audio?
@@ -83,40 +92,42 @@ const harness = vi.hoisted(() => ({
     ensureTrackStrip: null as null | ((trackId: string) => unknown),
 }));
 
-vi.mock('../../repositories/createWebAudioEngine', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('../../repositories/createWebAudioEngine')>();
-    return {
-        ...actual,
-        audioEngine: new Proxy(actual.audioEngine, {
-            get(target, property, receiver) {
-                if (property === 'updateDeviceParam') {
-                    return (_trackId: string, deviceId: string, paramId: string, value: number): void => {
-                        harness.updateParam?.(deviceId, paramId, value);
-                    };
-                }
-                if (property === 'updateDevicePatch') {
-                    return (_trackId: string, deviceId: string, patch: Record<string, unknown>): void => {
-                        harness.updatePatch?.(deviceId, patch);
-                    };
-                }
-                // Route B — the module resolves a handle off the strip itself
-                // rather than pushing a param through the engine. The real
-                // singleton would try to build a strip here and die on
-                // `createStereoPanner`; this hands back the same `TrackNode`
-                // the Route A interception writes into, so both routes are
-                // observed on one node rather than two.
-                if (property === 'ensureTrackStrip') {
-                    return (trackId: string): unknown => harness.ensureTrackStrip?.(trackId);
-                }
-                const value: unknown = Reflect.get(target, property, receiver);
-                if (typeof value === 'function') {
-                    return value.bind(target);
-                }
-                return value;
-            },
-        }),
-    };
-});
+function makeEngineCollaborators() {
+    const slot = createEngineDeviceCollaborators(matchesFaustModule);
+    slot.setUseCaseCollaborators(engineDeviceCollaborators);
+    return slot.collaborators;
+}
+
+function createInterceptedEngine(): ReturnType<typeof createAudioEngine> {
+    return new Proxy(createAudioEngine(), {
+        get(target, property, receiver) {
+            if (property === 'updateDeviceParam') {
+                return (_trackId: string, deviceId: string, paramId: string, value: number): void => {
+                    harness.updateParam?.(deviceId, paramId, value);
+                };
+            }
+            if (property === 'updateDevicePatch') {
+                return (_trackId: string, deviceId: string, patch: Record<string, unknown>): void => {
+                    harness.updatePatch?.(deviceId, patch);
+                };
+            }
+            // Route B — the module resolves a handle off the strip itself
+            // rather than pushing a param through the engine. The real
+            // engine would try to build a strip here and die on
+            // `createStereoPanner`; this hands back the same `TrackNode`
+            // the Route A interception writes into, so both routes are
+            // observed on one node rather than two.
+            if (property === 'ensureTrackStrip') {
+                return (trackId: string): unknown => harness.ensureTrackStrip?.(trackId);
+            }
+            const value: unknown = Reflect.get(target, property, receiver);
+            if (typeof value === 'function') {
+                return value.bind(target);
+            }
+            return value;
+        },
+    });
+}
 
 // ── Population, derived from two production registries at test time ──────────
 
@@ -263,7 +274,7 @@ function installStrip(deviceId: string, deviceType: string): StripHarness {
         getSendsForTrack: () => [],
         pendingDevicePromises: new Set(),
         readinessDiagnostics: createDeviceReadinessDiagnostics(),
-        collaborators: engineDeviceCollaborators,
+        collaborators: makeEngineCollaborators(),
     };
     const track = new TrackNode('track-1', deps);
 
@@ -293,6 +304,7 @@ function installStrip(deviceId: string, deviceType: string): StripHarness {
         // records what it was told.
         crumbsControls: {
             ready: true,
+            startPadAudition: () => undefined,
             noteOn: () => {},
             noteOff: () => {},
             allNotesOff: () => {},
@@ -406,6 +418,7 @@ describe('Crumbs panel edits reach the node in the track strip', () => {
     let strip: StripHarness;
 
     beforeEach(() => {
+        fillAudioEngineToken(createInterceptedEngine());
         Element.prototype.setPointerCapture = vi.fn();
         Element.prototype.releasePointerCapture = vi.fn();
         seedTrackWithDevice(CRUMBS_DEVICE_ID, 'builtin-crumbs');

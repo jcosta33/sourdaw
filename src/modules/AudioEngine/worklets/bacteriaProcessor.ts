@@ -7,12 +7,22 @@
  * Effect processor: reads from inputs[0], writes to outputs[0].
  */
 
+import {
+    advanceWorkletFrameClock,
+    createWorkletFrameClock,
+    nextWorkletFrame,
+    WORKLET_RENDER_QUANTUM_FRAMES,
+} from '#/infra/audioWorklet/workletFrameClock';
+
+import { applyBacteriaParam } from '../models/BacteriaRuntimeControl';
+import { createLatencyReport, isLatencyReportRequest } from '../models/OfflineLatencyReport';
 import { SET_FALLBACK_PARAM_COMMAND } from '../models/RuntimeDeviceControl';
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { BacteriaInstance, initSync } from '../wasm/daw_dsp.js';
 
 import { beginTelemetryPublish, endTelemetryPublish } from './telemetrySeqlock';
 import { WasmView } from './wasmView';
+import { createProcessFault, reportProcessFault } from './workletProcessFault';
 
 /**
  * Port message discriminants, restated from the app-side owner
@@ -22,43 +32,6 @@ import { WasmView } from './wasmView';
  */
 export const INIT_SAB_MESSAGE_TYPE = 'init-sab';
 export const LATENCY_CHANGED_MESSAGE_TYPE = 'latency-changed';
-
-/** Bacteria passes param names through as-is (Rust engine uses camelCase matching). */
-const PARAM_MAP: Record<string, string> = {
-    mix: 'mix',
-    inputGain: 'inputGain',
-    outputGain: 'outputGain',
-    bypass: 'bypass',
-    bandCount: 'bandCount',
-    crossoverFreq1: 'crossoverFreq1',
-    crossoverFreq2: 'crossoverFreq2',
-    crossoverFreq3: 'crossoverFreq3',
-    crossoverFreq4: 'crossoverFreq4',
-    crossoverFreq5: 'crossoverFreq5',
-    crossoverSlope: 'crossoverSlope',
-    crossoverMode: 'crossoverMode',
-    globalRouting: 'globalRouting',
-    macro1: 'macro1',
-    macro2: 'macro2',
-    macro3: 'macro3',
-    macro4: 'macro4',
-    macro5: 'macro5',
-    macro6: 'macro6',
-    macro7: 'macro7',
-    macro8: 'macro8',
-    lfo1Rate: 'lfo1Rate',
-    lfo1Shape: 'lfo1Shape',
-    lfo1Amount: 'lfo1Amount',
-    lfo2Rate: 'lfo2Rate',
-    lfo2Shape: 'lfo2Shape',
-    lfo2Amount: 'lfo2Amount',
-    envFollowerAttack: 'envFollowerAttack',
-    envFollowerRelease: 'envFollowerRelease',
-    lorenzSigma: 'lorenzSigma',
-    lorenzRho: 'lorenzRho',
-    lorenzBeta: 'lorenzBeta',
-    lorenzSpeed: 'lorenzSpeed',
-};
 
 type UnknownRecord = Record<string, unknown>;
 type ScheduledControl = {
@@ -132,7 +105,9 @@ class BacteriaProcessor extends AudioWorkletProcessor {
     _instance: BacteriaInstance | null = null;
     _memory: WebAssembly.Memory | null = null;
     _ready = false;
+    _clock = createWorkletFrameClock();
     _faulted = false;
+    _processFault = createProcessFault();
     _meterCounter = 0;
     _sabView: Float32Array | null = null;
     /** Int32 view over the same slot bytes — carries the seqlock counter (RT-2). */
@@ -188,6 +163,8 @@ class BacteriaProcessor extends AudioWorkletProcessor {
                     this._sabSeqView = new Int32Array(msg.sab, msg.byteOffset, 32);
                 } else if (msg.type === 'set-mod-assignments') {
                     this._setModAssignments(msg);
+                } else if (isLatencyReportRequest(msg)) {
+                    this._reportLatency();
                 } else if (this._initializeFallbackControl(msg)) {
                     return;
                 } else {
@@ -284,7 +261,8 @@ class BacteriaProcessor extends AudioWorkletProcessor {
         if (!immediate && (!scheduled || targetFrame > deadlineFrame)) {
             return true;
         }
-        if (scheduled && currentFrame < targetFrame) {
+        const nextFrame = nextWorkletFrame(this._clock, currentFrame);
+        if (scheduled && nextFrame < targetFrame) {
             if (
                 !this._enqueueScheduledFallbackControl({
                     parameterId: message.target.parameterId,
@@ -300,7 +278,7 @@ class BacteriaProcessor extends AudioWorkletProcessor {
             return true;
         }
         this._lastFallbackControlSequence = message.correlation.controlSequence;
-        if (scheduled && currentFrame > deadlineFrame) {
+        if (scheduled && nextFrame > deadlineFrame) {
             return true;
         }
         this._applyFallbackControl(message.target.parameterId, message.value, true);
@@ -349,21 +327,29 @@ class BacteriaProcessor extends AudioWorkletProcessor {
             return;
         }
         const oldLatency = this._instance.get_latency_samples();
-        this._instance.set_param(PARAM_MAP[parameterId] ?? parameterId, value);
+        applyBacteriaParam(this._instance, parameterId, value);
         const nextLatency = this._instance.get_latency_samples();
         if (reportLatency && nextLatency !== oldLatency) {
             this.port.postMessage({ type: LATENCY_CHANGED_MESSAGE_TYPE, latency: nextLatency });
         }
     }
 
+    _reportLatency(): void {
+        if (!this._instance || this._faulted) {
+            this.port.postMessage(createLatencyReport(null));
+            return;
+        }
+        this.port.postMessage(createLatencyReport(this._instance.get_latency_samples()));
+    }
+
     _applyDueFallbackControls(): void {
         while (this._pendingFallbackControlCount > 0) {
             const pending = this._pendingFallbackControls[0];
-            if (!pending || currentFrame < pending.targetFrame) {
+            if (!pending || this._clock.frame < pending.targetFrame) {
                 return;
             }
             this._shiftPendingFallbackControl();
-            if (currentFrame <= pending.deadlineFrame) {
+            if (this._clock.frame <= pending.deadlineFrame) {
                 this._applyFallbackControl(pending.parameterId, pending.value, false);
             }
         }
@@ -411,13 +397,14 @@ class BacteriaProcessor extends AudioWorkletProcessor {
     }
 
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
-        if (!this._ready || this._faulted) {
+        advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
+        if (!this._ready) {
             return true;
         }
 
         const input = inputs[0];
         const output = outputs[0];
-        if (!input || input.length < 2 || !output || output.length < 2) {
+        if (!input || !output || output.length < 2) {
             return true;
         }
 
@@ -426,6 +413,10 @@ class BacteriaProcessor extends AudioWorkletProcessor {
         const out0 = output[0];
         const out1 = output[1];
         if (!in0 || !out0) {
+            return true;
+        }
+        if (this._faulted) {
+            this._passthrough(input, output);
             return true;
         }
         const frames = out0.length;
@@ -479,9 +470,9 @@ class BacteriaProcessor extends AudioWorkletProcessor {
                     endTelemetryPublish(this._sabSeqView);
                 }
             }
-        } catch (error) {
+        } catch {
             this._faulted = true;
-            this.port.postMessage({ type: 'error', message: String(error) });
+            reportProcessFault(this.port, this._processFault, this._clock.frame, 'process-failed');
             this._passthrough(input, output);
         }
 

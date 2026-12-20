@@ -1,21 +1,10 @@
-import { getAudioContext } from '../../engineAccess/getAudioContext';
-
 import { externalLatencyRegistry } from './externalLatencyRegistry';
-import { deviceLatencyMap, WORKLET_BLOCK_SIZE } from './helpers';
-
-const EXTERNAL_PLUGIN_DEVICE_TYPE = 'external-plugin';
-
-type AudioContextLatencyShape = {
-    sampleRate?: number;
-};
-
-function engineSampleRate(): number {
-    const context: AudioContextLatencyShape = getAudioContext();
-    return context.sampleRate ?? 48000;
-}
+import { EXTERNAL_PLUGIN_DEVICE_TYPE, getFixedDeviceLatencyMs } from './getFixedDeviceLatencyMs';
 
 /**
- * What one device costs the Web Audio graph, in milliseconds.
+ * What one device costs the Web Audio graph, in milliseconds, as the live
+ * session sees it: the device's last report first, then its fixed figure
+ * (`getFixedDeviceLatencyMs`). An offline render reads only the fixed figure.
  *
  * An `external-plugin` device costs nothing (#3564). The native engine hosts
  * and sounds the plugin; what stands in its place in the Web Audio chain is a
@@ -30,7 +19,7 @@ function engineSampleRate(): number {
  * of the device's own clock. Reporting it here as well would compensate it
  * twice.
  */
-export function getDeviceLatencyMs(deviceId: string, deviceType: string, sampleRate?: number): number {
+export function getDeviceLatencyMs(deviceId: string, deviceType: string): number {
     if (deviceType === EXTERNAL_PLUGIN_DEVICE_TYPE) {
         return 0;
     }
@@ -40,9 +29,5 @@ export function getDeviceLatencyMs(deviceId: string, deviceType: string, sampleR
         return reported;
     }
 
-    if (deviceType === 'builtin-sidechain-compressor') {
-        return (WORKLET_BLOCK_SIZE / (sampleRate ?? engineSampleRate())) * 1000;
-    }
-
-    return deviceLatencyMap[deviceType] ?? 0;
+    return getFixedDeviceLatencyMs(deviceType);
 }

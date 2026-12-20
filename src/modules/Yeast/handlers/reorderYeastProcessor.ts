@@ -1,22 +1,38 @@
 import { markGrooveTemplateProjectWrite } from '#/modules/MIDI/useCases';
 import { createHandler } from '#/utils/createHandler';
-import { type HandlerValidationContext } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { reorderYeastProcessor } from '../useCases/reorderYeastProcessor';
 
-import { findLiveProcessor, moveProcessorId, processorOrder, readYeastRackState } from './rackState';
+import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
+import {
+    bindFreshRackDevice,
+    editsSameRack,
+    moveProcessorId,
+    processorOrder,
+    resolveDescribedProcessorRack,
+    resolveProcessorRack,
+    resolveNoopProcessorRack,
+    withRackDevice,
+} from './rackState';
 
 function isSameOrder(left: readonly string[], right: readonly string[]): boolean {
     return left.length === right.length && left.every((id, index) => id === right[index]);
 }
 
-/** The rack's id sequence as the batch's preceding reorder actions leave it.
- *  An undo batch replays inverses sequentially, so a guard must read the
- *  projected sequence, not the live pre-batch one. */
-function plannedOrder(liveOrder: readonly string[], context: HandlerValidationContext): readonly string[] {
+type ReorderAction = Extract<AppAction, { type: 'reorderYeastProcessor' }>;
+
+/** The rack's id sequence as the batch's preceding reorder actions on the same
+ *  rack leave it. An undo batch replays inverses sequentially, so a guard must
+ *  read the projected sequence, not the live pre-batch one. */
+function plannedOrder(
+    liveOrder: readonly string[],
+    context: HandlerValidationContext,
+    current: ReorderAction
+): readonly string[] {
     let order = liveOrder;
     for (const action of context.actions.slice(0, context.actionIndex)) {
-        if (action.type === 'reorderYeastProcessor') {
+        if (action.type === 'reorderYeastProcessor' && editsSameRack(current, action, context)) {
             order = moveProcessorId(order, action.payload.processorId, action.payload.toIndex);
         }
     }
@@ -31,18 +47,26 @@ export const handleReorderYeastProcessor = createHandler<'reorderYeastProcessor'
     // relies on it.
     canReportConflict: true,
     validate: (action, context) => {
-        const state = readYeastRackState();
-        if (!state) {
+        const rack = resolveProcessorRack(action.payload, context);
+        if (!rack) {
             return false;
         }
-        return isSameOrder(plannedOrder(processorOrder(state), context), action.payload.expectedOrder);
+        const planned = plannedOrder(processorOrder(rack.state), context, action);
+        // The move runs against the rack the plan reads, so a processor it lacks or a slot past the end is refused unwritten.
+        return (
+            admitsBatchYeastEdit(action, context) &&
+            isSameOrder(planned, action.payload.expectedOrder) &&
+            planned.includes(action.payload.processorId) &&
+            action.payload.toIndex >= 0 &&
+            action.payload.toIndex < planned.length
+        );
     },
-    execute: (action) => {
-        const state = readYeastRackState();
-        if (!state) {
+    execute: (action, context) => {
+        const rack = resolveProcessorRack(action.payload, context);
+        if (!rack) {
             return { status: 'conflict' };
         }
-        const order = processorOrder(state);
+        const order = processorOrder(rack.state);
         if (!isSameOrder(order, action.payload.expectedOrder)) {
             return { status: 'conflict' };
         }
@@ -53,7 +77,7 @@ export const handleReorderYeastProcessor = createHandler<'reorderYeastProcessor'
         if (fromIndex === action.payload.toIndex) {
             return { status: 'no-write' };
         }
-        const grooveChanged = reorderYeastProcessor(fromIndex, action.payload.toIndex);
+        const grooveChanged = reorderYeastProcessor(rack.deviceId, fromIndex, action.payload.toIndex);
         if (!grooveChanged) {
             return { status: 'written' };
         }
@@ -63,23 +87,19 @@ export const handleReorderYeastProcessor = createHandler<'reorderYeastProcessor'
             afterAmbiguousCommit: markGrooveTemplateProjectWrite,
         };
     },
-    isNoop: (action) => {
-        const processor = findLiveProcessor(action.payload.processorId);
-        if (!processor) {
+    isNoop: (action, context) => {
+        const rack = resolveNoopProcessorRack(action.payload, context);
+        if (!rack) {
             return false;
         }
-        const state = readYeastRackState();
-        if (!state) {
-            return false;
-        }
-        return (
-            state.processors.findIndex((candidate) => candidate.id === action.payload.processorId) ===
-            action.payload.toIndex
-        );
+        const index = rack.state.processors.findIndex((candidate) => candidate.id === action.payload.processorId);
+        return index >= 0 && index === action.payload.toIndex;
     },
-    describe: (action) => {
-        const state = readYeastRackState();
-        const currentOrder = state ? processorOrder(state) : [];
+    canReapplyAfterDivergence: (action) => Object.hasOwn(action.payload, 'expectedOrder'),
+    describe: (action, context) => {
+        const rack = resolveDescribedProcessorRack(action.payload, context);
+        const liveOrder = rack ? processorOrder(rack.state) : [];
+        const currentOrder = context ? plannedOrder(liveOrder, context, action) : liveOrder;
         const fromIndex = currentOrder.indexOf(action.payload.processorId);
         const movedOrder = moveProcessorId(currentOrder, action.payload.processorId, action.payload.toIndex);
         return {
@@ -91,21 +111,31 @@ export const handleReorderYeastProcessor = createHandler<'reorderYeastProcessor'
                     ? null
                     : {
                           type: 'reorderYeastProcessor',
-                          payload: {
-                              processorId: action.payload.processorId,
-                              toIndex: fromIndex,
-                              expectedOrder: movedOrder,
-                          },
+                          payload: withRackDevice(
+                              {
+                                  processorId: action.payload.processorId,
+                                  toIndex: fromIndex,
+                                  expectedOrder: movedOrder,
+                              },
+                              rack
+                          ),
                       },
             redoAction: {
                 type: 'reorderYeastProcessor',
-                payload: {
-                    processorId: action.payload.processorId,
-                    toIndex: action.payload.toIndex,
-                    expectedOrder: currentOrder,
-                },
+                payload: withRackDevice(
+                    {
+                        processorId: action.payload.processorId,
+                        toIndex: action.payload.toIndex,
+                        expectedOrder: currentOrder,
+                    },
+                    rack
+                ),
             },
         };
     },
+    materializeCommandArguments: (action, context) => {
+        bindFreshRackDevice(action.payload, context);
+    },
+    materializeCommandArgumentsAt: 'admission',
     undoable: true,
 });

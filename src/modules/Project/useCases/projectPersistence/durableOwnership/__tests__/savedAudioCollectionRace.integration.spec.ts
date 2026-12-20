@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+    installNativePreparationWorker,
+    settleNativePreparationWorkers,
+} from '#/helpers/__tests__/nativePreparationWorker';
 import { Container } from '#/infra/di/Container';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { createControlledLockManager, type ControlledLockManager } from '#/infra/testing/createControlledLockManager';
@@ -187,6 +191,7 @@ describe('saved audio collection race', () => {
     let lockManager: ControlledLockManager;
 
     beforeEach(() => {
+        installNativePreparationWorker();
         clearHandlerRegistry();
         window.localStorage.clear();
         lockManager = createControlledLockManager();
@@ -196,11 +201,8 @@ describe('saved audio collection race', () => {
     });
 
     afterEach(async () => {
-        const [{ configureDurableAudioBufferOwnership }, { stopActiveAutoSave }] = await Promise.all([
-            import('#/modules/AudioEngine/useCases'),
-            import('../../helpers/stopActiveAutoSave'),
-        ]);
-        configureDurableAudioBufferOwnership(null);
+        await settleNativePreparationWorkers();
+        const { stopActiveAutoSave } = await import('../../helpers/stopActiveAutoSave');
         stopActiveAutoSave();
         clearHandlerRegistry();
         Container.clear();
@@ -227,6 +229,10 @@ describe('saved audio collection race', () => {
             { registerProjectLifecycle },
             { registerDeviceEnginePorts },
             { registerSupportingServicePorts },
+            { configureProjectOriginalMediaPort },
+            { fillCommandRegisteredPorts },
+            { fillCrdtDocumentRegisteredPorts },
+            { fillTransportRegisteredPorts },
         ] = await Promise.all([
             import('#/modules/AudioEngine/useCases'),
             import('#/modules/Arrangement/useCases'),
@@ -241,9 +247,14 @@ describe('saved audio collection race', () => {
             import('#/app/registerProjectLifecycle'),
             import('#/app/registerDeviceEnginePorts'),
             import('#/app/registerSupportingServicePorts'),
+            import('#/app/configureProjectOriginalMediaPort'),
+            import('#/app/__tests__/fillCommandRegisteredPorts'),
+            import('#/app/__tests__/fillCrdtDocumentRegisteredPorts'),
+            import('#/app/__tests__/fillTransportRegisteredPorts'),
         ]);
         reportStage('imports:done');
-        const context = audio.audioEngine.context as AudioContext & {
+        registerDeviceEnginePorts();
+        const context = audio.readAudioEngine().context as AudioContext & {
             createBuffer: typeof createAudioBuffer;
             decodeAudioData: (bytes: ArrayBuffer) => Promise<AudioBuffer>;
         };
@@ -254,6 +265,8 @@ describe('saved audio collection race', () => {
         reportStage('restore:done');
         arrangement.setArrangementEventBus({ emit: vi.fn(() => Promise.resolve()) });
         registerHandlerMap(arrangement.getArrangementHandlers());
+        const { getWorkspaceHandlers } = await import('#/modules/WorkspaceShell/useCases');
+        registerHandlerMap({ saveProject: getWorkspaceHandlers().saveProject });
 
         crdt.registerCrdtStorageRuntime();
         configureCollaborationAssetOwner({ captureOwnerId: project.getDurableProjectOwnerId });
@@ -262,6 +275,10 @@ describe('saved audio collection race', () => {
         registerProjectLifecycle();
         registerDeviceEnginePorts();
         registerSupportingServicePorts();
+        configureProjectOriginalMediaPort();
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
+        fillTransportRegisteredPorts();
         resetModuleStoresToDefault();
         projectStore.set({
             ...createFreshProjectMetadata({ name: 'Project A', loading: false, initialized: true }),

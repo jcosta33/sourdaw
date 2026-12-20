@@ -1,21 +1,22 @@
 /**
- * Whether the native engine — not Web Audio — is the one driving this device
- * (#3568).
+ * Whether this session owns the device's source strip (#3568). Parameter
+ * and bypass callers can also ask about racks fed by those sources.
  *
- * Two conditions, and both have to hold. The strip has to be one this session
- * claimed, or Web Audio is still sounding it and the engine holds no body for
- * the device at all. And the device has to be in the chain the engine *reports*
- * it built: a device the mapper degraded, or one added mid-roll that no splice
- * has placed yet, is on project truth and not in the engine, so a caller that
- * stopped writing it over IPC would strand it.
+ * The chain record excludes a device the mapper degraded or a mid-roll insert
+ * it has yet to place. During an optimistic claim the projected record stands
+ * until the start receives the engine's reports.
  */
 
+import { isDeviceHeldByNativeSession } from './isDeviceHeldByNativeSession';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
-import { readNativeChain } from './readNativeChain';
 
-export function isDeviceCarriedByNativeSession(trackId: string, deviceId: string): boolean {
-    if (!nativeLiveGraphSession.carriedStripIds.has(trackId)) {
-        return false;
-    }
-    return readNativeChain(trackId)?.includes(deviceId) ?? false;
+export function isDeviceCarriedByNativeSession(
+    trackId: string,
+    deviceId: string,
+    scope: 'source' | 'signal-path' = 'source'
+): boolean {
+    const carried =
+        nativeLiveGraphSession.carriedStripIds.has(trackId) ||
+        (scope === 'signal-path' && nativeLiveGraphSession.downstreamStripIds.has(trackId));
+    return carried && isDeviceHeldByNativeSession(trackId, deviceId);
 }

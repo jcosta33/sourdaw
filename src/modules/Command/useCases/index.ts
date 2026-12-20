@@ -9,9 +9,9 @@ export { commandProjectDivergencePort } from './commandProjectDivergencePort';
 export { commandBatchPreflightPort } from './commandBatchPreflightPort';
 export { commandBatchPreviewPort } from './commandBatchPreviewPort';
 export { commandRuntimeRepairPort } from './commandRuntimeRepairPort';
+export { undoRecordingSettlementPort } from './undoRecordingSettlementPort';
 export { undoReplayPreparationPort } from './undoReplayPreparationPort';
 export { configureCommandBatchIdempotency } from './configureCommandBatchIdempotency';
-export { resetCommandBatchIdempotency } from './resetCommandBatchIdempotency';
 export { canExecuteCommandBatchEffects } from './canExecuteCommandBatchEffects';
 export { buildSemanticProjectDiff } from './buildSemanticProjectDiff';
 export { classifyCommandRecovery } from './classifyCommandRecovery';
@@ -55,6 +55,7 @@ export { getExecutableAppActionGroundingRules } from './getExecutableAppActionGr
 export { getExecutableCommandRegistrations } from './getExecutableCommandRegistrations';
 export { getExecutableAppActionEffect } from './executableAppActionEffects';
 export { isExecutableAppActionType } from './executableAppActionRegistry';
+export { isProviderWithheldAppActionType } from './isProviderWithheldAppActionType';
 export { registerProductionCommandHandlers } from './registerProductionCommandHandlers';
 export { getVersionedCommandSemanticFingerprint } from './getVersionedCommandSemanticFingerprint';
 export { getVersionedCommandArgumentsDigest } from './getVersionedCommandArgumentsDigest';
@@ -106,6 +107,7 @@ export { stopMacroRecording } from './macro/recording/stopMacroRecording';
 export { macroCoreReads } from './macro/macroCoreReads';
 
 export { undo } from './undo';
+export { UNDO_CONFLICT } from './undoResult';
 export { readUndoEntryForInverse } from './readUndoEntryForInverse';
 export { redo } from './redo';
 export { REDO_NOT_APPLIED } from './redoResult';
@@ -127,9 +129,8 @@ export { commitActionUndoEntry } from './commitActionUndoEntry';
 export { commitUndoEntry } from './commitUndoEntry';
 export { normalizeLegacyLoopAnchorInverse } from './normalizeLegacyLoopAnchorInverse';
 export { legacyInverseReplayAdmission } from './legacyInverseReplayAdmission';
-// Pitch-edit dispatch (`getPitchHandlers`) and dependency injection
-// (`setPitchEditDependencies`) now live in Knead/useCases — Knead owns the
-// pitch aggregate. See ADR 0011 Wave 3.
+// Pitch-edit dispatch (`getPitchHandlers`) now lives in Knead/useCases — Knead
+// owns the pitch aggregate. See ADR 0011 Wave 3.
 // Command palette + keyboard-shortcut orchestration (`setShortcutMapping`,
 // `resetShortcutMappings`, the command registry, selection helpers and the
 // shortcut store) now live in CommandInterface/* — that module owns the

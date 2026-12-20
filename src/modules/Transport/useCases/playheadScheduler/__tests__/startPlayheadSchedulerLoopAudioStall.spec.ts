@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { processYeastMidi } from '#/modules/Yeast/useCases';
 import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
@@ -324,7 +325,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     unwireSidechainRoute: vi.fn(),
     wireSidechainRoute: vi.fn(),
     startFaustNote: vi.fn(),
-    soundsNativeNotes: vi.fn(() => false),
+    takesCarriedNativeNotes: vi.fn(() => false),
     writeNativeBuiltinParameters: vi.fn(),
     getAudioContext: () => audioContextStub,
     getCurrentTime: () => ctxTime.now,
@@ -341,7 +342,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     relocateNoteExpression: vi.fn(),
     registerScheduledSource: vi.fn(),
     scheduleFaustNote: vi.fn(),
-    audioEngine: { setTransportInfo: vi.fn(), beginAudioPreviewIntent: () => ({ release: vi.fn() }) },
+    AudioEngineToken: { setTransportInfo: vi.fn(), beginAudioPreviewIntent: () => ({ release: vi.fn() }) },
+    readAudioEngine: () => ({ setTransportInfo: vi.fn(), beginAudioPreviewIntent: () => ({ release: vi.fn() }) }),
     repositionNativeLiveGraphSession: () => Promise.resolve(false),
     stopNativeLiveGraphSession: () => Promise.resolve(false),
     stopAllScheduled: vi.fn(),
@@ -700,6 +702,7 @@ async function reproduceSeamStall(
 }
 
 beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
     vi.clearAllMocks();
     vi.mocked(processYeastMidi).mockImplementation(async (block) => [...block.events]);
     sourceStartClockAdvance.armed = false;
@@ -1552,6 +1555,29 @@ describe('queued loop audio preservation and retirement', () => {
             owner.reset();
         }
     );
+    it('admits a distant clip moved in place into the audible loop', async () => {
+        const track = await startShortLoop();
+        const original = snapshotSources();
+        const distant = {
+            ...track.clips[0]!,
+            id: 'distant',
+            startBeat: 10,
+            endBeat: 11,
+            audioBufferId: 'distant-buffer',
+        };
+        buffers.set('distant-buffer', { duration: 16, sampleRate: SAMPLE_RATE } as AudioBuffer);
+        track.clips.push(distant);
+        await tickAt(1_200);
+        expect(snapshotSources().some((source) => source.bufferId === 'distant-buffer')).toBe(false);
+        distant.startBeat = 0;
+        distant.endBeat = 0.25;
+        await tickAt(2_400);
+        const after = snapshotSources();
+        const admitted = after.find((source) => source.bufferId === 'distant-buffer');
+        expect(admitted?.start.when).toBeCloseTo(10.05, 12);
+        expect(admitted?.start.offset).toBeCloseTo(0.425, 12);
+        expect(after[0]!.stops).toEqual(original[0]!.stops);
+    });
     it('keeps every admitted source after name-only changes', async () => {
         const track = await startShortLoop();
         const before = snapshotSources();
@@ -2060,8 +2086,22 @@ describe('queued loop audio preservation and retirement', () => {
                 loopStart: 0,
                 loopEnd: 4e-15,
             };
-            startPlayheadScheduler();
-            await tickAt(0);
+            // The opening refill establishes the pass-budget precondition for recovery.
+            const scheduleModule = await import('../createLoopAudioSchedule');
+            const createSchedule = scheduleModule.createLoopAudioSchedule;
+            let admitting = true;
+            const factory = vi
+                .spyOn(scheduleModule, 'createLoopAudioSchedule')
+                .mockImplementationOnce((input) =>
+                    createSchedule({ ...input, monotonicTime: () => (admitting ? 0 : performance.now()) })
+                );
+            try {
+                startPlayheadScheduler();
+                await tickAt(0);
+            } finally {
+                admitting = false;
+                factory.mockRestore();
+            }
             expect(schedulerSession.loopAudioSchedule!.active).toBe(true);
             expect(schedulerSession.loopAudioSchedule!.coverage).toMatchObject({
                 windows: 64,

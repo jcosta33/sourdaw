@@ -3,6 +3,8 @@ import { Buffer } from 'node:buffer';
 import { clone } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -59,6 +61,11 @@ import { handleAudioToMidi } from '../../handlers/analysis/handleAudioToMidi';
 import { audioToMidi } from '../audioToMidi';
 import * as onsetDetection from '../detectOnsets';
 import { insertPolyphonicMidiNotes } from '../insertPolyphonicMidiNotes';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 registerProjectSlotProjections();
@@ -460,6 +467,38 @@ describe('registered audio-to-MIDI committed creation', () => {
         expect(result).not.toBeNull();
         expect(midiStore.value?.notesByClipId[result!.clipId]).toHaveLength(129);
         await expectRoundTrip(before);
+    });
+
+    it('maps polyphonic note times through the real tempo map before grouped replay', async () => {
+        tempoMapStore.set({
+            changes: [
+                { id: 'base', beat: 0, tempo: 120, curve: 'instant' },
+                { id: 'slow', beat: 8, tempo: 60, curve: 'instant' },
+                { id: 'fast', beat: 12, tempo: 240, curve: 'instant' },
+            ],
+        });
+        const before = projectState();
+        const result = await insertPolyphonicMidiNotes(
+            [{ pitchMidi: 60, startTimeSeconds: 1, durationSeconds: 3.5, amplitude: 0.8 }],
+            {
+                startBeat: 8,
+                endBeat: 16,
+                name: 'Poly',
+                projectRevision: settlePendingProjectWritesAndCaptureRevision(),
+            },
+            'audio'
+        );
+        expect(result).not.toBeNull();
+        const storedNotes = midiStore.value?.notesByClipId[result!.clipId] ?? [];
+        expect(storedNotes).toHaveLength(1);
+        expect(storedNotes[0]?.startBeat).toBeCloseTo(1, 9);
+        expect(storedNotes[0]?.duration).toBeCloseTo(5, 9);
+        const created = projectState();
+        await expectRoundTrip(before);
+        await redo();
+        expect(projectState()).toEqual(created);
+        await undo();
+        expect(projectState()).toEqual(before);
     });
 
     it('records and replays children once without rerunning transcription', async () => {

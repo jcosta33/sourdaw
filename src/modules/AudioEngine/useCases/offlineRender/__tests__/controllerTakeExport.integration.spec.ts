@@ -15,6 +15,8 @@ const liveMidi = vi.hoisted(() => {
     return { input };
 });
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import { createMockAudioContext, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
 import {
@@ -40,7 +42,7 @@ import {
     recordingMidiSourceBeatAt,
     isRecordingMidiInputExcluded,
 } from '#/modules/Arrangement/useCases';
-import { audioEngine } from '#/modules/AudioEngine/useCases';
+import { readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -78,6 +80,10 @@ import { schedulePendingSuspends } from '../schedulePendingSuspends';
 import { scheduleTrackClips } from '../scheduleTrackClips';
 import { type PendingWorkletEvent } from '../types';
 
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
 // The voices this spec's notes sound through, as the composition root registers them.
 builtinSynthVoice.configure(synthVoices);
 
@@ -87,7 +93,6 @@ const TRACK_ID = 'track-midi';
 const DEVICE_ID = 'gb-1';
 /** At 120 BPM and 48 kHz a beat is 24 000 frames. */
 const BEAT_FRAMES = 24_000;
-let disposeRecordingAdmission = (): void => {};
 
 const noActionHistoryMetadataPort = {
     record: () => [],
@@ -104,6 +109,7 @@ const noActionHistoryMetadataPort = {
  */
 describe('a recorded controller-only take, rendered by the offline export scheduler', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('controller take export integration');
         removeCrdtDoc('root');
@@ -135,7 +141,7 @@ describe('a recorded controller-only take, rendered by the offline export schedu
         });
         takeLaneStore.set({ lanes: [] });
         midiStore.set({ notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} });
-        disposeRecordingAdmission = setRecordingMidiAdmissionPort({
+        setRecordingMidiAdmissionPort({
             admitRecordingMidiNoteOn,
             admitRecordingMidiNoteOff,
             admitRecordingMidiExpression,
@@ -159,7 +165,6 @@ describe('a recorded controller-only take, rendered by the offline export schedu
     afterEach(() => {
         transportStore.set({ ...transportStore.value!, isRecording: false, overdubEnabled: false });
         destroyWebMidi();
-        disposeRecordingAdmission();
         playheadClockRef.hold = null;
         playheadWrapCountRef.current = 0;
         clearHandlerRegistry();
@@ -321,7 +326,7 @@ describe('a recorded controller-only take, rendered by the offline export schedu
         playheadWrapCountRef.current = 1;
         const send = (beat: number, ...bytes: number[]): void => {
             playheadClockRef.hold = { generation: 123, beat };
-            expect(captureEventPositionAt({ audioTime: audioEngine.context.currentTime })).toEqual({
+            expect(captureEventPositionAt({ audioTime: readAudioEngine().context.currentTime })).toEqual({
                 beat,
                 passIndex: 1,
             });
@@ -391,6 +396,7 @@ describe('a recorded controller-only take, rendered by the offline export schedu
     });
 
     it('renders captured selected-pass bends and a neutral carry after the source is split', async () => {
+        const audioEngine = readAudioEngine();
         const previousContext = audioEngine.context;
         vi.stubGlobal(
             'AudioWorkletNode',

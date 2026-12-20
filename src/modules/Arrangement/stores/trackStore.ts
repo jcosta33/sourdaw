@@ -4,18 +4,25 @@ import {
     createAutomergeStorage,
     getCurrentAutomergeStorageMutationOwner,
 } from '#/infra/store/storage/createAutomergeStorage';
+import { type CrdtEntityIdentityByField } from '#/infra/store/storage/reconcileCrdtSlot';
 import { hasValidAudioSourceState } from '#/utils/audioSourceTime';
 import { valuesEqual } from '#/utils/structuralEquality';
+import { breakTrackParentCycles } from '#/utils/trackParentCycles';
 
-import { migrateStoredDeviceParameterValues } from '../models/StoredDeviceParameterMigration';
+import {
+    encodeStoredDeviceParameterValues,
+    migrateStoredDeviceParameterValues,
+} from '../models/StoredDeviceParameterMigration';
 import { normalizeTrack } from '../models/Track';
 
+import { decodeRebasedTrackSnapshot } from './decodeRebasedTrackSnapshot';
 import {
     captureTempoAudioSourceTrackMetadata,
     projectTempoAudioSourceTrackWrite,
     tempoAudioSourceTrackIntentMatches,
     type TempoAudioSourceWriteIntent,
 } from './tempoAudioSourceWriteIntent';
+import { rebasePendingTracks } from './trackPendingRebase';
 
 import type {
     AutomationMode,
@@ -827,7 +834,7 @@ function normalize_tracks(value: unknown): Track[] {
         return [];
     }
 
-    return value.map(normalize_track_row).filter(is_not_null);
+    return breakTrackParentCycles(value.map(normalize_track_row).filter(is_not_null));
 }
 
 export function sanitizeTrackSnapshot(value: unknown): TrackSnapshotState {
@@ -930,12 +937,37 @@ function sanitize_track_store_state_from_crdt(value: unknown): TrackStoreState {
     };
 }
 
+function encode_device_for_crdt(device: Device): Device {
+    const parameterValues = encodeStoredDeviceParameterValues(device.type, device.parameterValues);
+    return parameterValues === device.parameterValues ? device : { ...device, parameterValues };
+}
+
+function encode_track_for_crdt(track: Track): Track {
+    const devices = track.devices.map(encode_device_for_crdt);
+    return devices.every((device, index) => device === track.devices[index]) ? track : { ...track, devices };
+}
+
+/**
+ * The document holds the stored encoding of each device's parameter values,
+ * the inverse of the fill `normalize_device` applies on the way in, so a
+ * filled legacy value never lands in the document on an unrelated write. See
+ * `StoredDeviceParameterMigration`.
+ */
+export function encodeTracksForCrdt(tracks: Track[]): Track[] {
+    const encoded = tracks.map(encode_track_for_crdt);
+    return encoded.every((track, index) => track === tracks[index]) ? tracks : encoded;
+}
+
+export const trackCrdtEntityIdentity: CrdtEntityIdentityByField = {
+    sends: (row) => (typeof row.busId === 'string' && row.busId.length > 0 ? row.busId : null),
+};
+
 export const trackStore = createStore<TrackStoreState>({
     storage: createAutomergeStorage<TrackStoreState, readonly TempoAudioSourceWriteIntent[]>(
         DOC_PREFIX_ROOT,
         'tracks',
         {
-            toCrdt: ({ tracks }) => ({ tracks }),
+            toCrdt: ({ tracks }) => ({ tracks: encodeTracksForCrdt(tracks) }),
             fromCrdt: sanitize_track_store_state_from_crdt,
             isLocalRuntimeStateUpdate: ({ currentValue, nextValue }) => nextValue.tracks === currentValue.tracks,
             preserveLocalRuntimeStateOnRecompute: true,
@@ -948,30 +980,38 @@ export const trackStore = createStore<TrackStoreState>({
                     return pending;
                 },
             },
-            mutateCrdtWithMetadata: ({ metadata, doc, value, baseValue, reconcile }) => {
-                if (metadata?.some((intent) => !tempoAudioSourceTrackIntentMatches(intent, doc))) {
-                    throw new AutomergeStorageWriteConflictError('Tempo source inputs changed before the track write');
-                }
-                if (metadata?.some((intent) => 'rowClock' in intent)) {
-                    const tracks = value ? projectTempoAudioSourceTrackWrite(value.tracks, metadata) : null;
-                    if (!tracks || !value) {
+            mutateCrdtWithMetadata: {
+                withoutDecodedAuthority: ({ metadata, doc, value, baseValue, reconcile }) => {
+                    if (metadata?.some((intent) => !tempoAudioSourceTrackIntentMatches(intent, doc))) {
                         throw new AutomergeStorageWriteConflictError(
-                            'Tempo-map source tuple changed during projection'
+                            'Tempo source inputs changed before the track write'
                         );
                     }
-                    reconcile({ ...value, tracks }, baseValue);
-                    return;
-                }
-                reconcile(value, baseValue);
+                    if (metadata?.some((intent) => 'rowClock' in intent)) {
+                        const tracks = value ? projectTempoAudioSourceTrackWrite(value.tracks, metadata) : null;
+                        if (!tracks || !value) {
+                            throw new AutomergeStorageWriteConflictError(
+                                'Tempo-map source tuple changed during projection'
+                            );
+                        }
+                        reconcile({ ...value, tracks }, baseValue);
+                        return;
+                    }
+                    reconcile(value, baseValue);
+                },
             },
+            rebasePending: (input) =>
+                rebasePendingTracks(input, {
+                    toDurable: (value) => ({ tracks: encodeTracksForCrdt(value.tracks) }),
+                    decodeTracks: (value) => decodeRebasedTrackSnapshot(value),
+                    identityByField: trackCrdtEntityIdentity,
+                }),
             // Tracks, clips, devices, midiFx and alternatives all carry an `id`, so
             // the slot reconciles row by row on its own. Sends are the one
             // collection here without one: a send is identified by the bus it
             // feeds, and naming that lets two peers adjust sends to different buses
             // on the same track without overwriting each other.
-            crdtEntityIdentity: {
-                sends: (row) => (typeof row.busId === 'string' && row.busId.length > 0 ? row.busId : null),
-            },
+            crdtEntityIdentity: trackCrdtEntityIdentity,
             // Audit CC-2 — projection default for a document without this slot, so
             // hydrate never writes the previous project's cache back into truth.
             hydrateMissing: () => defaultTrackState,

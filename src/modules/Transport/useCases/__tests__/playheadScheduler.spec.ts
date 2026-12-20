@@ -1,5 +1,8 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { setImmediate } from 'node:timers/promises';
 
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
+
+import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
 import { scheduleAdjustmentLayers, stopAllScheduled } from '#/modules/AudioEngine/useCases';
 import {
     applyModulationToEngine,
@@ -112,7 +115,8 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     ),
     adjustmentLayerStore: { value: null },
     gainEnvelopeStore: { value: null },
-    getTrackEligibility: vi.fn(),
+    getTrackEligibility: vi.fn(() => ({ acceptsRecording: true })),
+    isFrozenTrackRefusingRecording: vi.fn(() => false),
     markerStore: { value: null },
     updateClipInStore: vi.fn(() => false),
     vcaGroupStore: { value: null },
@@ -189,6 +193,11 @@ vi.mock('#/modules/MIDI/useCases', () => ({
 }));
 vi.mock('#/modules/CrdtDocument/useCases', () => ({ captureProjectRootIdentity: () => 'scheduler-fixture-root' }));
 vi.mock('#/modules/AudioEngine/useCases', () => ({
+    // No device in this fixture hosts stored controllers: `scheduleMidiNotes` is
+    // mocked, so nothing records stored engagement for the release to ask about.
+    hostsStoredControllers: vi.fn(() => false),
+    readStoredControllerDefault: vi.fn((): number | undefined => undefined),
+    resolveStoredControllerHosting: vi.fn(() => null),
     // No cached/frozen programme in this scheduler-window fixture.
     getCachedAudioBuffer: vi.fn(() => null),
     getCurrentTime: () => harness.clock,
@@ -238,11 +247,16 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
             disconnect: vi.fn(),
         })),
     })),
-    audioEngine: {
+    AudioEngineToken: {
         setTransportInfo: (...args: unknown[]): void => {
             harness.setTransportInfo(...args);
         },
     },
+    readAudioEngine: () => ({
+        setTransportInfo: (...args: unknown[]): void => {
+            harness.setTransportInfo(...args);
+        },
+    }),
     scheduleAdjustmentLayers: vi.fn(),
     // Missing from this mock until MD-5: every tick threw here, so the tail of
     // runTick — including the `lastScheduledBeat` high-water-mark update the
@@ -277,6 +291,7 @@ vi.mock('../scheduling/applyAutomation/applyAutomation', () => ({
 vi.mock('#/modules/Automation/useCases', () => ({
     startAutomationRecording: vi.fn(),
     stopAutomationRecording: vi.fn(),
+    clearAppliedModulationValues: vi.fn(),
     applyModulation: vi.fn(),
     applyModulationToEngine: vi.fn(),
 }));
@@ -288,7 +303,10 @@ vi.mock('../scheduling/scheduleMidiNotes', () => ({
 // and drive ticks synchronously instead of relying on a real worker thread.
 const OriginalWorker = globalThis.Worker;
 let schedulerTickSequence = 0;
+let performanceNow: MockInstance<Performance['now']>;
 beforeEach(() => {
+    performanceNow = vi.spyOn(performance, 'now').mockReturnValue(100);
+    fillTransportRegisteredPorts();
     harness.clock = 0;
     activeRecordingRefState.current = [];
     harness.workers = [];
@@ -304,21 +322,53 @@ beforeEach(() => {
     globalThis.Worker = WorkerStub as unknown as typeof Worker;
 });
 afterEach(() => {
+    performanceNow.mockRestore();
     globalThis.Worker = OriginalWorker;
 });
 
-function emitSchedulerTick(worker: FakeWorker): void {
+function lastWorker(): FakeWorker {
+    const worker = harness.workers.at(-1);
+    if (!worker) {
+        throw new Error('Scheduler has not created a worker');
+    }
+    return worker;
+}
+
+function schedulerTick(worker: FakeWorker): MessageEvent<unknown> {
+    const start = vi
+        .mocked(worker.postMessage)
+        .mock.calls.map(([message]) => message)
+        .findLast(
+            (message): message is { type: 'start'; generation: number } =>
+                typeof message === 'object' &&
+                message !== null &&
+                'type' in message &&
+                message.type === 'start' &&
+                'generation' in message &&
+                typeof message.generation === 'number'
+        );
+    if (!start) {
+        throw new Error('Worker has not received a start command');
+    }
     schedulerTickSequence++;
     const receivedAtMs = performance.timeOrigin + performance.now();
-    worker.onmessage?.({
+    return {
         data: {
             type: 'tick',
-            generation: schedulerSession.generation,
+            generation: start.generation,
             sequence: schedulerTickSequence,
             scheduledAtMs: receivedAtMs - 2,
             sentAtMs: receivedAtMs,
         },
-    } as MessageEvent<unknown>);
+    } as MessageEvent<unknown>;
+}
+
+function emitSchedulerTick(worker: FakeWorker): void {
+    const handler = worker.onmessage;
+    if (!handler) {
+        throw new Error('Worker has no message handler');
+    }
+    handler(schedulerTick(worker));
 }
 
 const playingTransport = {
@@ -347,7 +397,7 @@ const playingTransport = {
 
 /** Fire one scheduler tick through the captured worker handler. */
 async function fireTick(): Promise<void> {
-    const worker = harness.workers[harness.workers.length - 1]!;
+    const worker = lastWorker();
     emitSchedulerTick(worker);
     await vi.waitFor(() => expect(schedulerSession.tickInFlight).toBe(false));
 }
@@ -615,7 +665,7 @@ describe('playhead scheduler tick', () => {
         harness.clock = 0.05;
         await fireTick();
 
-        expect(vi.mocked(applyModulationToEngine).mock.calls.at(-1)?.[3]).toBe(deviceReadBeatByTrack);
+        expect(vi.mocked(applyModulationToEngine).mock.calls.at(-1)?.[3]?.deviceReadBeats).toBe(deviceReadBeatByTrack);
     });
 
     it('advances a semantic discontinuity epoch on a real scheduler loop wrap', async () => {
@@ -721,24 +771,77 @@ describe('playhead scheduler tick', () => {
         );
     });
 
-    it('uses a new semantic discontinuity epoch when the scheduler restarts', async () => {
+    it('reuses the worker on restart and rejects a valid tick from the retired generation', async () => {
         startPlayheadScheduler();
+        const worker = lastWorker();
+        expect(worker.postMessage).toHaveBeenLastCalledWith({
+            type: 'start',
+            interval: 10,
+            generation: schedulerSession.generation,
+        });
         harness.clock = 0.05;
         await fireTick();
+        const oldTick = schedulerTick(worker);
+        expect(playheadPositionRef.current).toBeCloseTo(0.1);
         const beforeRestart = vi.mocked(scheduleMidiNotes).mock.calls.at(-1)?.[7];
         const beforeRestartEpoch = beforeRestart?.discontinuityEpoch;
         const beforeRestartGeneration = beforeRestart?.generation;
 
-        stopPlayheadScheduler();
-        harness.transport_store.value = { ...playingTransport };
-        harness.clock = 0.1;
         startPlayheadScheduler();
-        harness.clock = 0.15;
+        expect(harness.workers).toHaveLength(1);
+        expect(schedulerSession.worker).toBe(worker);
+        expect(worker.postMessage).toHaveBeenLastCalledWith({
+            type: 'start',
+            interval: 10,
+            generation: schedulerSession.generation,
+        });
+        const calls = vi.mocked(scheduleMidiNotes).mock.calls.length;
+        const position = playheadPositionRef.current;
+        if (!worker.onmessage) {
+            throw new Error('Restarted worker has no message handler');
+        }
+        harness.clock = 0.1;
+        worker.onmessage(oldTick);
+        expect(vi.mocked(scheduleMidiNotes)).toHaveBeenCalledTimes(calls);
+        expect(playheadPositionRef.current).toBe(position);
+
         await fireTick();
         const afterRestart = vi.mocked(scheduleMidiNotes).mock.calls.at(-1)?.[7];
-
+        expect(vi.mocked(scheduleMidiNotes).mock.calls.length).toBeGreaterThan(calls);
+        expect(playheadPositionRef.current).toBeGreaterThan(position);
         expect(afterRestart?.discontinuityEpoch).toBeGreaterThan(beforeRestartEpoch ?? 0);
         expect(afterRestart?.generation).toBeGreaterThan(beforeRestartGeneration ?? 0);
+    });
+
+    it('keeps a successor tick latched when a retired in-flight tick settles', async () => {
+        const oldTick = Promise.withResolvers<void>();
+        const currentTick = Promise.withResolvers<void>();
+        vi.mocked(scheduleMidiNotes).mockReturnValueOnce(oldTick.promise).mockReturnValueOnce(currentTick.promise);
+        startPlayheadScheduler();
+        const worker = lastWorker();
+        harness.clock = 0.05;
+        emitSchedulerTick(worker);
+        expect(scheduleMidiNotes).toHaveBeenCalledTimes(1);
+        startPlayheadScheduler();
+        harness.clock = 0.1;
+        emitSchedulerTick(worker);
+        expect(scheduleMidiNotes).toHaveBeenCalledTimes(2);
+        expect(schedulerSession.tickInFlight).toBe(true);
+        const position = playheadPositionRef.current;
+        const audioCalls = vi.mocked(scheduleAudioClips).mock.calls.length;
+        oldTick.resolve();
+        await setImmediate();
+        expect(schedulerSession.tickInFlight).toBe(true);
+        expect(scheduleAudioClips).toHaveBeenCalledTimes(audioCalls);
+        harness.clock = 0.15;
+        emitSchedulerTick(worker);
+        expect(scheduleMidiNotes).toHaveBeenCalledTimes(2);
+        expect(playheadPositionRef.current).toBe(position);
+        currentTick.resolve();
+        await vi.waitFor(() => expect(schedulerSession.tickInFlight).toBe(false));
+        await fireTick();
+        expect(scheduleMidiNotes).toHaveBeenCalledTimes(3);
+        expect(playheadPositionRef.current).toBeGreaterThan(position);
     });
 
     it('should cache punch-in audio completion through the AudioEngine use case and commit the recording clip', async () => {
@@ -859,25 +962,46 @@ describe('playhead scheduler tick', () => {
         expect(loggedError.cause).toBe(recordingError);
     });
 
-    it('disposePlayheadScheduler terminates the worker and clears the audio-clip pool (regression: §B fix 5)', async () => {
-        startPlayheadScheduler();
-        const worker = harness.workers[harness.workers.length - 1]!;
-
-        harness.clock = 0.05;
-        await fireTick();
-
-        const beforeDisposeEpoch = vi.mocked(scheduleMidiNotes).mock.calls.at(-1)?.[7]?.discontinuityEpoch;
-        disposePlayheadScheduler();
-
-        expect(vi.mocked(worker.terminate)).toHaveBeenCalled();
-        expect(vi.mocked(disposeAudioClipScheduling)).toHaveBeenCalled();
-        startPlayheadScheduler();
-        harness.clock = 0.1;
-        await fireTick();
-        expect(vi.mocked(scheduleMidiNotes).mock.calls.at(-1)?.[7]?.discontinuityEpoch).toBeGreaterThan(
-            beforeDisposeEpoch ?? 0
-        );
-    });
+    it.each([
+        ['stop', stopPlayheadScheduler, 0],
+        ['dispose', disposePlayheadScheduler, 1],
+    ] as const)(
+        '%s retires the captured worker and a fresh worker advances after restart',
+        async (_label, teardown, expectedDisposals) => {
+            startPlayheadScheduler();
+            const worker = lastWorker();
+            const handler = worker.onmessage;
+            if (!handler) {
+                throw new Error('Worker has no message handler');
+            }
+            harness.clock = 0.05;
+            await fireTick();
+            const oldTick = schedulerTick(worker);
+            const beforeEpoch = vi.mocked(scheduleMidiNotes).mock.calls.at(-1)?.[7]?.discontinuityEpoch;
+            const disposalCalls = vi.mocked(disposeAudioClipScheduling).mock.calls.length;
+            teardown();
+            expect(worker.postMessage).toHaveBeenLastCalledWith({ type: 'stop' });
+            expect(worker.terminate).toHaveBeenCalledOnce();
+            expect(schedulerSession.worker).toBeNull();
+            expect(disposeAudioClipScheduling).toHaveBeenCalledTimes(disposalCalls + expectedDisposals);
+            const calls = vi.mocked(scheduleMidiNotes).mock.calls.length;
+            const position = playheadPositionRef.current;
+            harness.clock = 0.1;
+            handler(oldTick);
+            expect(scheduleMidiNotes).toHaveBeenCalledTimes(calls);
+            expect(playheadPositionRef.current).toBe(position);
+            startPlayheadScheduler();
+            expect(harness.workers).toHaveLength(2);
+            expect(schedulerSession.worker).not.toBe(worker);
+            harness.clock = 0.25;
+            await fireTick();
+            expect(vi.mocked(scheduleMidiNotes).mock.calls.length).toBeGreaterThan(calls);
+            expect(playheadPositionRef.current).toBeGreaterThan(position);
+            expect(vi.mocked(scheduleMidiNotes).mock.calls.at(-1)?.[7]?.discontinuityEpoch).toBeGreaterThan(
+                beforeEpoch ?? 0
+            );
+        }
+    );
 
     // audit row 1 — `tick` is async and awaits scheduleMidiNotes (the Yeast
     // Worker round-trip). If that await outruns the scheduler interval, the next

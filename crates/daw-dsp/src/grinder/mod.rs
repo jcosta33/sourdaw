@@ -7,6 +7,7 @@
 //! Compiles to both native (Rust library) and WASM (AudioWorklet).
 
 pub mod cabinet;
+pub mod dc_block;
 pub mod engine;
 pub mod input;
 pub mod nam;
@@ -73,6 +74,10 @@ impl GrinderInstance {
 
     pub fn set_param(&mut self, name: &str, value: f32) {
         self.engine.set_param(name, value);
+    }
+
+    pub fn restore_parameter_default(&mut self, name: &str) -> bool {
+        self.engine.restore_parameter_default(name)
     }
 
     /// Load a real .nam capture into the neural stage. Control-path only:

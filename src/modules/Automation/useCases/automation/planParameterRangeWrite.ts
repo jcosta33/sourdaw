@@ -11,13 +11,13 @@ import {
 import { getDeviceAutomationParameterId } from '#/utils/automationDeviceTarget';
 import { type AppAction } from '#/utils/handlerContract';
 
-import { createAutomationLane, type AutomationLane, type AutomationPoint } from '../../models/Automation';
+import { createAutomationLaneWithId, type AutomationLane, type AutomationPoint } from '../../models/Automation';
 import { buildParameterRangePoints } from '../../services/buildParameterRangePoints';
 import { sampleStoredLaneCurve } from '../../services/sampleStoredLaneCurve';
 import { automationStore } from '../../stores/automationStore';
 
+import { automationParameterRangePort } from './automationParameterRangeDependencies';
 import { getAutomationLaneCeiling } from './getAutomationLaneCeiling';
-import { getAutomationParameterRangeResolver } from './getAutomationParameterRangeResolver';
 import { getPlannedBus } from './getPlannedBus';
 import { getPlannedSend } from './getPlannedSend';
 import { getSendAutomationBusId } from './getSendAutomationBusId';
@@ -118,7 +118,7 @@ function deviceTarget(track: Track, parameterId: string): ParameterTarget | Refu
     if (!device || !paramId) {
         return refuse('unknown-parameter', `Parameter ${parameterId} names nothing on track "${track.name}".`);
     }
-    const range = getAutomationParameterRangeResolver()?.({ trackId: track.id, parameterTargetId: parameterId });
+    const range = automationParameterRangePort.read()({ trackId: track.id, parameterTargetId: parameterId });
     if (!range) {
         return refuse('not-automatable', `Parameter ${paramId} of "${device.name}" cannot be automated.`);
     }
@@ -212,8 +212,7 @@ function resolvePlannedLane(
     }
     const { trackId, parameterName, minValue, maxValue } = planned.creation;
     return {
-        ...createAutomationLane(trackId, parameterId, parameterName, minValue, maxValue),
-        id: planned.laneId,
+        ...createAutomationLaneWithId({ id: planned.laneId, trackId, parameterId, parameterName, minValue, maxValue }),
         points: planned.pointsAfter,
     };
 }

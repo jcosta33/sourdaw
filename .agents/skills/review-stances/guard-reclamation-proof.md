@@ -23,7 +23,7 @@ Historical reviewer prompts and tiers are unestablished unless a probe says othe
    and only a cwd or open file under owned storage, including after the payload moves into a claim. Require OS
    file-use evidence, complete same-UID coverage, and retention for empty process output, missing utilities, and
    denied or partial fields.
-3. **Linux descriptor closure and terminal file proof.** Runs: CI; the reviewer reads the Review tooling unit
+3. **Linux descriptor closure and terminal file proof.** Read the Review tooling unit
    suite job on the head. Include the scanner's own enumeration descriptor and a genuinely recreated slot; check
    presence without re-enumerating the directory; unavailable metadata retains. Probe terminal file proof with a
    real unreaped child and a zombie leader with live threads: require matching PID, thread group, four UIDs and
@@ -33,7 +33,7 @@ Historical reviewer prompts and tiers are unestablished unless a probe says othe
    started before the supervisor that created the storage (read live, or from its recorded start ticks during
    recovery), which inherited nothing from it. That start time does not prove it never opens a storage path it is
    later handed.
-4. **Hosted test isolation must not excuse production inspection.** Runs: CI; the reviewer reads the Unit suite
+4. **Hosted test isolation must not excuse production inspection.** Read the Unit suite
    jobs' Prepare isolated unit account step and shard results on the head. Prove the account's UID unused before
    install, every runtime identity field unprivileged, groups and capabilities cleared, private storage owned.
    Attack denied same-test-UID consumers before worker concurrency and require actual retention followed by
@@ -42,7 +42,7 @@ Historical reviewer prompts and tiers are unestablished unless a probe says othe
    negative stat as a missing module, so admit source and the full tool closure under the actual identity before
    importing source. A private execution copy keeps the exact checked-out HEAD, all refs and history without
    shared object inodes; leave runner ancestry and action cleanup unchanged.
-5. **Foreign same-UID processes must not be attributed to every run (#5274).** Runs: CI; the reviewer reads the
+5. **Foreign same-UID processes must not be attributed to every run (#5274).** Read the
    Review tooling unit suite job on the head. A Linux census proven only in a fresh isolated account missed the
    runner account's long-lived same-UID process with EACCES on `/proc/<pid>/cwd`, which made every cleanup unknown
    and reported `leak`. Run a guarded no-op in a populated Linux account beside an uninspectable process that
@@ -72,7 +72,7 @@ Historical reviewer prompts and tiers are unestablished unless a probe says othe
    and ignore an unrelated newcomer and another account's launchd children. Never merge partial catalogs or extend
    the deadline. Restoring a fixed observation cap on Darwin must fail the alternating-omission case.
    Convergence under natural process churn is a measurement the author owns with repeated guarded real specs.
-8. **A documented `LINK` vnode type must not invalidate the census (#5274).** Runs: author. The parser omitted
+8. **A documented `LINK` vnode type must not invalidate the census (#5274).** The parser omitted
    lsof's `LINK` type, so a same-UID capture with an absolute `LINK` outside guarded storage refused the whole
    catalog as `unknown-file-type`. The author opens a private symlink with Darwin `O_SYMLINK` and records its
    installed lsof record as the fixture. The reviewer runs the owning spec with that fixture: a complete catalog
@@ -160,6 +160,15 @@ evidence out of the child output unless it explains retention`, where startup, s
     PIDs at the parser and uses a positive-only signalling helper. Exercise `-1`, `0`, a positive PID, and
     malformed text without sending any signals. Removing the parser's positive filter must fail
     `pnpm guard --profile focused --show-output -- pnpm cargo:test --package sourdaw-native pid_files_admit_only_positive_process_ids`.
+
+    The killed-supervisor fixture from #5274 treats marker existence as readiness. Partial descendant JSON can
+    throw on parse, as seen in #7013, and a truncated decimal PID can parse as a different valid PID. #7022
+    publishes each marker only after its full payload is written. Restore a direct write to the final path in
+    `publishDescendantReady` and `publishRootPid` independently. Each must fail its matching JSON or PID row of
+    “keeps the guard readiness marker $markerName absent during a partial write” in
+    `scripts/__tests__/resourceGuardStorage.spec.ts`. Split the write at the filesystem boundary and require the
+    final path absent during the write and the full payload after publication. Keep the lifecycle case's real
+    supervisor kill, tracked descendant and storage retention while it lives, and reclaim on a later guard start.
 
 [xnu-sig]: https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/kern_sig.c
 [xnu-exit]: https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/kern_exit.c

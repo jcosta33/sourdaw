@@ -140,6 +140,7 @@ function createInputFor(shape: CommandShape): Parameters<typeof persistPromptAct
         commandBatch,
         agentApproval: {
             schemaVersion: 1,
+            explicitApprovalRequired: true,
             actionHashes: ['action-hash-set-kick-gain'],
             sourceRevision: 'revision-confirmation',
             targetFingerprints: { 'track-kick': 'fingerprint-kick' },
@@ -198,6 +199,32 @@ describe('persistPromptActionConfirmation', () => {
         clearHandlerRegistry();
     });
 
+    it('does not show an unbound run reading on a legacy confirmation', () => {
+        mocks.proposeConfirmation.mockReturnValue({ id: 'retained-confirmation', approvalSnapshot: {} });
+        mocks.getRun.mockReturnValueOnce(null).mockReturnValueOnce({
+            plan: {
+                applicationToolReceipts: [
+                    {
+                        toolName: 'selectCreativeInterpretation',
+                        status: 'success',
+                        data: {
+                            kind: 'metric-intent',
+                            authorityId: 'authority',
+                            creativeInterpretation: 'A small vintage receiver',
+                        },
+                    },
+                ],
+            },
+        } as ReturnType<typeof agentRunLifecycle.get>);
+        persistPromptActionConfirmation(createInput());
+        expect(mocks.updateChatMessage).toHaveBeenCalledWith(
+            'assistant-confirmation',
+            expect.objectContaining({
+                content: expect.not.stringContaining('Interpretation: A small vintage receiver'),
+            })
+        );
+    });
+
     it('does not transfer ownership if lease construction fails', () => {
         const acquired = vi.fn();
         mocks.createResourceLease.mockImplementation(() => {
@@ -241,7 +268,7 @@ describe('persistPromptActionConfirmation', () => {
     it('settles the canonical lease if a retained proposal cannot enter waiting-for-approval', () => {
         const release = vi.fn();
         mocks.createResourceLease.mockReturnValue({ bytes: 64, release });
-        mocks.proposeConfirmation.mockReturnValue({ id: 'retained-confirmation' });
+        mocks.proposeConfirmation.mockReturnValue({ id: 'retained-confirmation', approvalSnapshot: {} });
         mocks.getConfirmation.mockReturnValue({ id: 'retained-confirmation' });
         mocks.transitionPhase.mockImplementation(() => {
             throw new Error('Phase persistence failed');
@@ -312,6 +339,37 @@ describe('persistPromptActionConfirmation', () => {
         expect(mocks.transitionPhase).not.toHaveBeenCalled();
     });
 
+    // Red when a refused re-preview fails the run its still-proposed original card shares, leaving
+    // a card that reads proposed on a run Confirm can no longer run.
+    it('leaves the run of a live superseded card alone when the replacement is not retained', () => {
+        mocks.proposeConfirmation.mockReturnValue(null);
+        mocks.getConfirmation.mockImplementation((id: string) =>
+            id === 'confirmation-original' ? { id, runId: 'run-confirmation', status: 'proposed' } : undefined
+        );
+
+        const result = persistPromptActionConfirmation({ ...createInput(), supersedes: 'confirmation-original' });
+
+        expect(result).toBeNull();
+        expect(mocks.updateBatchStatus).not.toHaveBeenCalled();
+        expect(mocks.recordError).not.toHaveBeenCalled();
+        expect(mocks.updateChatMessage).not.toHaveBeenCalled();
+        expect(mocks.transitionPhase).not.toHaveBeenCalled();
+    });
+
+    // Red when the shared-run exemption is widened to a refinement whose replacement owns another run.
+    it('still fails the run of a replacement whose superseded card belongs to another run', () => {
+        mocks.proposeConfirmation.mockReturnValue(null);
+        mocks.getConfirmation.mockImplementation((id: string) =>
+            id === 'confirmation-original' ? { id, runId: 'run-other', status: 'proposed' } : undefined
+        );
+
+        persistPromptActionConfirmation({ ...createInput(), supersedes: 'confirmation-original' });
+
+        expect(mocks.recordError).toHaveBeenCalledWith(
+            expect.objectContaining({ runId: 'run-confirmation', terminal: true })
+        );
+    });
+
     it('publishes the retained confirmation before waiting for approval', () => {
         const ordering: string[] = [];
         const resourceLease = { bytes: 64 };
@@ -321,7 +379,7 @@ describe('persistPromptActionConfirmation', () => {
         });
         mocks.proposeConfirmation.mockImplementation(() => {
             ordering.push('proposal-retained');
-            return { id: 'retained-confirmation' };
+            return { id: 'retained-confirmation', approvalSnapshot: {} };
         });
         mocks.updateChatMessage.mockImplementation(() => ordering.push('proposed-chat'));
         mocks.transitionPhase.mockImplementation(() => ordering.push('waiting-for-approval'));
@@ -375,9 +433,28 @@ describe('persistPromptActionConfirmation', () => {
         expect(mocks.recordError).not.toHaveBeenCalled();
     });
 
+    // Red when the lines and positions a re-preview recomposes from never reach the retained proposal (#7142).
+    it('hands the re-preview sources to the retained proposal', () => {
+        mocks.proposeConfirmation.mockReturnValue({ id: 'retained-confirmation', approvalSnapshot: {} });
+        const input = createInput();
+        input.plannedRunLines = ['- Reading "Warm": warm'];
+        input.keptDirectionActionIndexes = [0];
+        input.workflowCapabilityId = 'drum-routing';
+
+        persistPromptActionConfirmation(input);
+
+        expect(mocks.proposeConfirmation.mock.calls[0]?.[0]).toEqual(
+            expect.objectContaining({
+                plannedRunLines: ['- Reading "Warm": warm'],
+                keptDirectionActionIndexes: [0],
+                workflowCapabilityId: 'drum-routing',
+            })
+        );
+    });
+
     // Red when the stored proposal carries no semantic diff, or one whose recoveries ignore the registry.
     it('stores a semantic diff keyed by the envelope group ids with registry-derived recoveries', () => {
-        mocks.proposeConfirmation.mockReturnValue({ id: 'retained-confirmation' });
+        mocks.proposeConfirmation.mockReturnValue({ id: 'retained-confirmation', approvalSnapshot: {} });
         clearHandlerRegistry();
         registerHandlerMap({
             setTrackGain: {
@@ -402,7 +479,7 @@ describe('persistPromptActionConfirmation', () => {
 
     // Red when a handler that cannot describe its action aborts the proposal instead of degrading the diff.
     it('degrades a destructive change to irreversible and warns when the batch cannot be described', () => {
-        mocks.proposeConfirmation.mockReturnValue({ id: 'retained-confirmation' });
+        mocks.proposeConfirmation.mockReturnValue({ id: 'retained-confirmation', approvalSnapshot: {} });
         const removeInput = createRemoveTrackInput();
         clearHandlerRegistry();
         registerHandlerMap({

@@ -1,6 +1,7 @@
 import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -56,7 +57,7 @@ import {
     setupProjectionBridge,
 } from '#/modules/CrdtDocument/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
-import { getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
+import { getChordTrackHandlers, getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { getProjectHandlers, productionBriefActionBatchAdmission } from '#/modules/Project/useCases';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
@@ -69,6 +70,10 @@ import {
 
 import { captureAgentProjectInspectionState } from '../captureCommandBatchPreflightState';
 import { registerProjectSlotProjections } from '../registerProjectSlotProjections';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const SESSION_KEY = 'sourdaw-undo-session';
 const PROJECT_ID = 'split-gain-history-project';
@@ -124,6 +129,7 @@ function registerHandlers(deferSessionRestore = false) {
             getAutomationHandlers(),
             getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => false }),
             getMidiNoteTransformHandlers(),
+            getChordTrackHandlers(),
             getMidiGrooveHandlers(),
             getProjectHandlers(),
             getTransportHandlers(),
@@ -328,7 +334,6 @@ describe('audio split gain identity with production repair admission and saved h
         stopProjection();
         stopProjection = () => undefined;
         clearHandlerRegistry();
-        agentProjectInspectionPort.setProvider(null);
         sessionStorage.removeItem(SESSION_KEY);
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');

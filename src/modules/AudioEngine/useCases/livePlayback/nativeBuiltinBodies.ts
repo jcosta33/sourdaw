@@ -33,6 +33,8 @@
  * file's own answer for what the body actually addresses.
  */
 
+import { projectBacteriaParameters } from '#/utils/bacteriaParameterReplay';
+
 import { getAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
 import { mapCrustParamToDspParam } from '../../models/CrustDspParamNames';
 import { mapGlutenParamToDspParam } from '../../models/GlutenDspParamNames';
@@ -324,7 +326,100 @@ const SCORING_ENGINE_PARAM_NAMES: ReadonlySet<string> = new Set([
     'mute',
 ]);
 
+const STOCK_EQ_PARAM_NAMES = new Map([
+    ['eq-low-gain', 'low_gain'],
+    ['eq-low-freq', 'low_freq'],
+    ['eq-low-q', 'low_q'],
+    ['eq-mid-gain', 'mid_gain'],
+    ['eq-mid-freq', 'mid_freq'],
+    ['eq-mid-q', 'mid_q'],
+    ['eq-high-gain', 'high_gain'],
+    ['eq-high-freq', 'high_freq'],
+    ['eq-high-q', 'high_q'],
+]);
+
+const STOCK_FILTER_PARAM_NAMES = new Map([
+    ['filter-cutoff', 'cutoff_hz'],
+    ['filter-resonance', 'resonance'],
+    ['filter-type', 'filter_type'],
+]);
+
+const STOCK_GAIN_PARAM_NAMES = new Map([['gain-level', 'gain_db']]);
+
+function stockScalarBody(entries: readonly (readonly [string, string])[]): NativeBuiltinBody {
+    const names = new Map(entries);
+    return {
+        soundsNotes: false,
+        parameterName: (paramId) => names.get(paramId) ?? paramId,
+        projectPatch: tablePatch(({ paramId }) => names.get(paramId) ?? null),
+        addressesParameter: (paramId) => names.has(paramId),
+        takesClipNoteReleases: true,
+        latencyCompensatedByEngine: false,
+    };
+}
+
+function stockModulationBody(prefix: 'trem' | 'autopan'): NativeBuiltinBody {
+    return stockScalarBody([
+        [`${prefix}-rate`, 'rate_hz'],
+        [`${prefix}-depth`, 'depth'],
+        [`${prefix}-shape`, 'shape'],
+    ]);
+}
+
 const NATIVE_BUILTIN_BODIES = new Map<string, NativeBuiltinBody>([
+    ['builtin-tremolo', stockModulationBody('trem')],
+    ['builtin-autopan', stockModulationBody('autopan')],
+    [
+        'builtin-delay',
+        stockScalarBody([
+            ['delay-time', 'time_ms'],
+            ['delay-feedback', 'feedback'],
+            ['delay-lowcut', 'lowcut_hz'],
+            ['delay-highcut', 'highcut_hz'],
+            ['delay-mix', 'mix'],
+        ]),
+    ],
+    [
+        'builtin-bitcrusher',
+        stockScalarBody([
+            ['crush-bits', 'bits'],
+            ['crush-rate', 'rate'],
+            ['crush-mix', 'mix'],
+        ]),
+    ],
+    [
+        'builtin-eq',
+        {
+            soundsNotes: false,
+            parameterName: (paramId) => STOCK_EQ_PARAM_NAMES.get(paramId) ?? paramId,
+            projectPatch: tablePatch(({ paramId }) => STOCK_EQ_PARAM_NAMES.get(paramId) ?? null),
+            addressesParameter: (paramId) => STOCK_EQ_PARAM_NAMES.has(paramId),
+            takesClipNoteReleases: true,
+            latencyCompensatedByEngine: false,
+        },
+    ],
+    [
+        'builtin-filter',
+        {
+            soundsNotes: false,
+            parameterName: (paramId) => STOCK_FILTER_PARAM_NAMES.get(paramId) ?? paramId,
+            projectPatch: tablePatch(({ paramId }) => STOCK_FILTER_PARAM_NAMES.get(paramId) ?? null),
+            addressesParameter: (paramId) => STOCK_FILTER_PARAM_NAMES.has(paramId),
+            takesClipNoteReleases: true,
+            latencyCompensatedByEngine: false,
+        },
+    ],
+    [
+        'builtin-gain',
+        {
+            soundsNotes: false,
+            parameterName: (paramId) => STOCK_GAIN_PARAM_NAMES.get(paramId) ?? paramId,
+            projectPatch: tablePatch(({ paramId }) => STOCK_GAIN_PARAM_NAMES.get(paramId) ?? null),
+            addressesParameter: (paramId) => STOCK_GAIN_PARAM_NAMES.has(paramId),
+            takesClipNoteReleases: true,
+            latencyCompensatedByEngine: false,
+        },
+    ],
     [
         'knead',
         {
@@ -444,14 +539,9 @@ const NATIVE_BUILTIN_BODIES = new Map<string, NativeBuiltinBody>([
              * `stepSeqVal_{n}` indexes a sequencer step, and the engine
              * decodes both itself.
              *
-             * The record needs no narrowing beyond the shape and the wire's
-             * number: `encodePatchValue`
-             * (`#/modules/Bacteria/useCases/bacteriaParamBridge/helpers.ts`)
-             * already index-encodes every string selector before it is
-             * persisted, and a key the engine has no arm for — `routingMode`,
-             * `crossoverSlope`, the modulation flags — falls through its
-             * broadcast to sub-processors that ignore it, exactly as it does
-             * under the worklet.
+             * The record has the same numeric and shape admission as before.
+             * Patch projection resolves overlapping band broadcasts and protects
+             * active crossovers before native replay sorts the keys by name.
              *
              * `addressesParameter` refuses the name whose engine arm
              * allocates, but that only keeps an automation write off the
@@ -479,7 +569,7 @@ const NATIVE_BUILTIN_BODIES = new Map<string, NativeBuiltinBody>([
              * `externalLatencyRegistry`, and that is what aligns it.
              */
             parameterName: (paramId) => paramId,
-            projectPatch: shapedNumericParametersOnly,
+            projectPatch: (values) => projectBacteriaParameters(shapedNumericParametersOnly(values)),
             addressesParameter: (paramId) =>
                 BUILTIN_PARAM_NAME_SHAPE.test(paramId) && !isBacteriaControlThreadOnly(paramId),
             // Sounds no notes, so no clip release is ever addressed to it.

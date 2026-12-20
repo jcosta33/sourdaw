@@ -36,14 +36,7 @@ import { cn } from '#/utils/Styles/cn';
 import { AGENT_EXECUTION_MODES, type AgentExecutionMode } from '../../models/AgentExecutionMode';
 import { type ChatMessage } from '../../models/Chat';
 import { agentRunStore } from '../../stores/agentRunStore';
-import {
-    chatStore,
-    appendChatMessage,
-    clearChatMessages,
-    toggleReasoning,
-    setChatMode,
-    stopGenerating,
-} from '../../stores/chatStore';
+import { chatStore, appendChatMessage, toggleReasoning, setChatMode, stopGenerating } from '../../stores/chatStore';
 import { pendingActionConfirmationStore } from '../../stores/pendingActionConfirmationStore';
 import { selectAgentRunPendingEffectRecoveries } from '../../stores/selectAgentRunPendingEffectRecoveries';
 import { selectPreparedStemImportManualRepairs } from '../../stores/selectPreparedStemImportManualRepairs';
@@ -52,6 +45,7 @@ import { toggleChat } from '../../useCases/aiPanelActions/toggleChat';
 import { agentRunCancellation } from '../../useCases/cancelAgentRun';
 import { cancelPendingChatActions } from '../../useCases/cancelPendingChatActions';
 import { chooseVibeBriefReading } from '../../useCases/chooseVibeBriefReading';
+import { clearChatThread } from '../../useCases/clearChatThread';
 import { confirmPendingChatActions } from '../../useCases/confirmPendingChatActions';
 import { getAgentApprovalView } from '../../useCases/getAgentApprovalView';
 import { agentRunControls } from '../../useCases/getAgentRunControlProjection';
@@ -65,6 +59,7 @@ import { sendChatMessage } from '../../useCases/sendChatMessage';
 import { skipPendingVibeBatch } from '../../useCases/skipPendingVibeBatch';
 import { AgentRunDecisionControls } from '../components/AgentRunDecisionControls';
 import { AnswerEvidenceDisclosure } from '../components/AnswerEvidenceDisclosure';
+import { BriefReadingChoices } from '../components/BriefReadingChoices';
 import { ChatComposer } from '../components/ChatComposer';
 
 import { MeasuredPreviewAudition } from './MeasuredPreviewAudition';
@@ -284,23 +279,12 @@ const ChatMessageItem = ({
                                 Skip batch
                             </Button>
                         ) : null}
-                        {readings.map((reading) => (
-                            <Button
-                                key={reading.id}
-                                size="xs"
-                                variant="secondary"
-                                onClick={() => {
-                                    void chooseVibeBriefReading({
-                                        confirmationId: pendingConfirmationId,
-                                        readingId: reading.id,
-                                    });
-                                }}
-                                aria-label={`Plan reading: ${reading.name}`}
-                                className="h-7 gap-1.5 text-[11px]"
-                            >
-                                {reading.name} <span className="opacity-60">{reading.descriptors.join(', ')}</span>
-                            </Button>
-                        ))}
+                        <BriefReadingChoices
+                            readings={readings}
+                            onChoose={(readingId) => {
+                                void chooseVibeBriefReading({ confirmationId: pendingConfirmationId, readingId });
+                            }}
+                        />
                         <Button
                             size="xs"
                             variant="ghost"
@@ -472,6 +456,9 @@ export const ChatPanel = ({ style, routeBadge }: ChatPanelProps): ReactElement =
     };
 
     const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+        if (event.nativeEvent.isComposing) {
+            return;
+        }
         if (event.key === 'Enter' && !event.shiftKey) {
             event.preventDefault();
             handleSend();
@@ -657,11 +644,11 @@ export const ChatPanel = ({ style, routeBadge }: ChatPanelProps): ReactElement =
                         <Button
                             variant="ghost"
                             size="icon-xs"
-                            onClick={clearChatMessages}
+                            onClick={clearChatThread}
                             className="text-muted-foreground hover:text-foreground hover:bg-muted"
                             title="Clear Chat History"
                             aria-label="Clear chat history"
-                            disabled={chatState.isGenerating || chatState.messages.length === 0}
+                            disabled={chatState.isGenerating}
                         >
                             <Trash2 className="size-3.5" />
                         </Button>

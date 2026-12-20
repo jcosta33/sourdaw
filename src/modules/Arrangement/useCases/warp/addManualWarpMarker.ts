@@ -1,10 +1,10 @@
-import { addWarpMarker } from '../../stores/warpStates';
+import { addManualMarkerToState } from '../../models/WarpMarkerEdits';
+import { getWarpState } from '../../stores/warpStates';
 
-type AddManualWarpMarkerInput = {
-    clipId: string;
-    beat: number;
-};
+import { commitClipWarpState } from './commitClipWarpState';
 
-export function addManualWarpMarker({ clipId, beat }: AddManualWarpMarkerInput): void {
-    addWarpMarker(clipId, beat, beat, { origin: 'user' });
+type AddManualWarpMarkerInput = { clipId: string; beat: number };
+
+export function addManualWarpMarker({ clipId, beat }: AddManualWarpMarkerInput): Promise<void> {
+    return commitClipWarpState(clipId, addManualMarkerToState(getWarpState(clipId), beat));
 }

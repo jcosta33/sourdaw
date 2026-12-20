@@ -242,7 +242,6 @@ function render(processor: Processor): Float32Array[][] {
 }
 
 afterEach(() => {
-    configureLevainZoneTableBuilder(null);
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.resetModules();
@@ -255,6 +254,7 @@ describe('two shipped Levain processors through the offline MIDI route', () => {
             zones: [{ zoneId: 0, articulationId: 0, micId: 0, loKey: 0, hiKey: 127, loVel: 0, hiVel: 127 }],
             numArticulations: 1,
             numMics: 1,
+            velocityFallback: true,
         } satisfies LevainZoneTableRequest;
         // Compute with the shipped engine before either simulated processor owns a WASM instance.
         const zoneTables = computeLevainZoneTables(wasmModule, expectedZoneRequest);
@@ -272,7 +272,11 @@ describe('two shipped Levain processors through the offline MIDI route', () => {
         const simulated: SimulatedNode[] = [];
         const decodedIdentities: number[] = [];
         class FakeAudioContext {}
-        class FakeOfflineAudioContext {
+        class FakeOfflineAudioContext extends EventTarget {
+            sampleRate = SAMPLE_RATE;
+            currentTime = 0;
+            state = 'running';
+            createGain = vi.fn(() => ({ gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() }));
             decodeAudioData = vi.fn(async (encoded: ArrayBuffer) => {
                 const sample = new Float32Array(SAMPLE_FRAMES);
                 const identity = new Uint8Array(encoded)[0];
@@ -355,7 +359,7 @@ describe('two shipped Levain processors through the offline MIDI route', () => {
         vi.stubGlobal('AudioContext', FakeAudioContext);
         vi.stubGlobal('OfflineAudioContext', FakeOfflineAudioContext);
         vi.stubGlobal('AudioWorkletNode', SimulatedAudioWorkletNode);
-        const offlineCtx = { sampleRate: SAMPLE_RATE, currentTime: 0, state: 'running' } as OfflineAudioContext;
+        const offlineCtx = new OfflineAudioContext(2, SAMPLE_FRAMES, SAMPLE_RATE);
         const a = makeTrack('a', true);
         const b = makeTrack('b', false);
         const aCaptured = captureOfflineLevain({ deviceId: a.devices[0]!.id, device: a.devices[0], state: null });
@@ -409,7 +413,9 @@ describe('two shipped Levain processors through the offline MIDI route', () => {
                 loadToken: begin?.loadToken,
                 uploadRequired: true,
             });
-            expect(node.sent).toContainEqual(expect.objectContaining({ type: 'addZone', loadToken: begin?.loadToken }));
+            expect(node.sent).toContainEqual(
+                expect.objectContaining({ type: 'zoneDescriptorChunk', loadToken: begin?.loadToken })
+            );
             expect(node.received).toContainEqual({ type: 'sampleBankLoaded', loadToken: begin?.loadToken });
             expect(node.received).not.toContainEqual(expect.objectContaining({ type: 'sampleBankError' }));
             expect(node.received).not.toContainEqual(expect.objectContaining({ type: 'error' }));

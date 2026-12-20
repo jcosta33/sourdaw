@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     AutomergeStorageWriteConflictError,
@@ -9,12 +10,7 @@ import {
     flushAutomergeStorageWrites,
     runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
-import {
-    persistDeviceParam,
-    resolveEligibleDeviceWriteTarget,
-    type Track,
-    trackStore,
-} from '#/modules/Arrangement/stores';
+import { resolveEligibleDeviceWriteTarget, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { clampDeviceParameterValue, createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { leaveSession } from '#/modules/Collaboration/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
@@ -54,6 +50,10 @@ import { applyFermenterRuntimeParam } from '../../../useCases/applyFermenterRunt
 import { setFermenterDependencies } from '../../../useCases/fermenterDependencies';
 import { selectFermenterOscillatorEngine } from '../../../useCases/selectFermenterOscillatorEngine';
 import { FermenterPanel } from '../FermenterPanel';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const audio = vi.hoisted(() => ({ updateDeviceParam: vi.fn() }));
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
@@ -201,7 +201,6 @@ describe('Fermenter Engine selection through Command', () => {
         fermenterStore.set({});
         setFermenterDependencies({
             clampDeviceParameterValue,
-            persistDeviceParam,
             updateDeviceParam: audio.updateDeviceParam,
             resolveEligibleDeviceWriteTarget,
             getAllTracks: () => trackStore.value?.tracks ?? [],

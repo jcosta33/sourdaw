@@ -15,8 +15,10 @@ The native audio, DSP and plugin-hosting bodies, plus the Node addon that expose
 - A shell adds a command by adding a body here and a wrapper there. The wrapper unwraps transport
   and calls the body; it never holds behaviour, and no command may exist in one shell only.
 - A shell's quit path calls `shutdown::shutdown` and never reassembles the cascade. Its steps and
-  their order are a contract: a shell that inlines them can silently drop one, and the sweep must
-  follow the editor close because closing an editor is what retires a runtime.
+  their order are a contract: a shell that inlines them can silently drop one. Offline renders are
+  cancelled and waited for first, because every later step tears down what a render may still be
+  touching, and the sweep must follow the editor close because closing an editor is what retires
+  a runtime.
 - A threadsafe function registered for the life of the process must be weak. A referenced one pins
   the Node event loop, so a shell can never drain it and quit, and anything held by a thread that
   does not stop has no other release path.
@@ -38,6 +40,20 @@ The native audio, DSP and plugin-hosting bodies, plus the Node addon that expose
   `retired_engine_plugins` (`state.rs`).
 - If non-RT control owns a plugin wrapper's mutex, the RT path bypasses it rather than waiting
   (`host/native_bridge.rs`).
+- A call carried to the shell's UI thread never holds the audio access seam across the hop. The
+  worker holds the instance's control gate while it waits, and the call claims the seam only once
+  it has landed (`ControlVisit::on_ui_thread`), for the plugin call itself: every block the seam is
+  held is a block the audio thread skips, and the wait for the shell's thread is bounded by the
+  shell, not by the plugin. The shell's thread does not wait for the seam on a worker's behalf: a landed call makes one
+  non-blocking try and, when the audio thread holds the seam (a plugin block that hangs holds it
+  indefinitely), hands the call back unrun. The worker, still holding the gate, backs off and
+  hops again until its own control timeout, then refuses with `TimedOut`. A visit that is itself
+  on the UI thread (an OS window close, the quit cascade) retries the try with short sleeps for at
+  most `UI_THREAD_SEAM_WAIT` (50 ms, above one block's plugin processing time), then refuses. A caller
+  serving every instance on a timer (the editor drains) also bounds the hop to its tick's budget, so a stalled shell thread costs that budget rather than the hop deadline, and
+  retries an unreached instance at doubling intervals with one log line per run of failures
+  (`EditorDrainRetry`), because every attempt spends the tick that carries every plugin's parameter
+  events.
 - A hosted plugin processes only the audio the engine renders, on the engine's own callback, and no
   command relays audio across the process boundary for it. There is one clock: never reintroduce a
   path that feeds a plugin from the app at a cadence the callback does not set.
@@ -51,6 +67,20 @@ The native audio, DSP and plugin-hosting bodies, plus the Node addon that expose
   instance created before the engine runs is therefore dormant rather than refused: it holds the
   panel's writes command-side and registers on the engine's first graph batch, at that engine's
   rate.
+- A dormant instance a transient hold kept from a batch's attach (its lifecycle lease, a dormant
+  call's clone of its runtime, the unload-all writer on the plugin-runtime gate) is attached once
+  that hold is released, never left for an unrelated later batch: the refusal owes a re-attach
+  against the hold (`host/dormant_attach_wake.rs`), and the release wakes a worker that runs the
+  batch's own attach pass under the graph registry guard and emits `plugins-attached` for what it
+  took (`commands/dormant_reattach.rs`). Every engine-lock holder may push onto the command ring,
+  so the attach reserves room for a bounded chunk under one engine-lock hold (the only hold that may
+  wait, boundedly, on the callback draining) and makes every push of that chunk under a second hold
+  that re-checks the room and waits on nothing; room spent in between, a full ring and a stalled
+  reservation leave the chunk dormant and owe a re-attach (`commands/plugins.rs`). Every dormant clone carries the release it owes
+  (`RuntimeClone`, `DormantRuntimeRelease`); a call's refusal is owed to the refused runtime alone,
+  and the attach's own lease and the holds a pass causes wake nothing, so a refused instance is
+  retried only when its own hold changes. The quit cascade closes the re-attach before it closes
+  the editors, and the worker never performs the final drop of the singletons it upgraded.
 - The native chain renders hosted plugins and the timeline graph built through the graph-command
   surface (`commands/graph.rs` — tracks, clips, buses, sends, device chains), started lazily by the
   first `apply_graph_commands`. Web Audio remains the live product path until the D3.c cutover;
@@ -67,14 +97,19 @@ The native audio, DSP and plugin-hosting bodies, plus the Node addon that expose
   from a chain returns it there rather than onto the master mix.
 - No instance can be bound where no engine holds one: a batch mapped before its own attach ran maps
   with an empty lookup and falls back on the degradation law.
-- An offline render never borrows a live instance. For every engine-attached hosted effect on a
-  sounding strip it builds an independent offline instance (`commands/offline_plugins.rs`): the live
-  instance's state captured once at render start, construction on the UI thread from the file its
-  load vetted, activation at the export rate in offline mode, and release on the UI thread on every
-  path out. The live instance is touched only by that state read. An instance the engine does not
-  hold, a hosted instrument, an unreadable state, a failed construction, and a block the offline
-  instance was not served or failed to process each refuse the render by device and plugin name;
-  nothing prints dry.
+- An offline render never borrows a live instance. For every engine-attached hosted effect or
+  instrument on a sounding strip it builds an independent offline instance
+  (`commands/offline_plugins.rs`): the live instance's state captured once at render start,
+  construction on the UI thread from the file its load vetted, activation at the export rate in
+  offline mode, and release on the UI thread on every path out. The live instance is touched only by
+  that state read. An instrument is fed by the `schedule-midi` batch through the note store its
+  offline slot owns, exactly as a built-in instrument is. That store is sized control-side from the
+  events the batch sends the device, since a render holds the whole arrangement where live playback
+  streams it; a device sent more than `OFFLINE_NOTE_EVENT_CEILING` events is refused by name. An
+  instance the engine does not hold, an unreadable state, a failed construction, a block the
+  offline instance was not served or failed to process, and a scheduled-note batch the engine
+  refused on the render thread (a block's event buffer) each refuse the render, by device and plugin name where a plugin is
+  involved; nothing prints dry and no note prints as a rest.
   `map_graph_batch` admits and refuses exactly that set, through the same mapping.
 
 ## Constraints

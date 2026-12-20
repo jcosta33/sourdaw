@@ -1,7 +1,6 @@
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 
 import { automergeRepository } from '../repositories/automergeRepository';
-import { getSemanticContext } from '../stores/semanticChangeContext';
 
 import { cloneProspectiveCrdtMutation } from './cloneProspectiveCrdtMutation';
 import { getCrdtDoc } from './getCrdtDoc';
@@ -80,7 +79,6 @@ export function registerCrdtStorageRuntime(): void {
     configureAutomergeStoragePort({
         getDoc: (docId) => getCrdtDoc<StorageRuntimeDoc>(docId),
         getDocHeads: (docId) => automergeRepository.getHeads(docId),
-        getSemanticMessage: () => getSemanticContext()?.message,
         hasDoc: (docId) => hasCrdtDoc(docId),
         isMutationBlockedBySnapshotTransaction: (docId, snapshotTransaction) =>
             automergeRepository.isMutationBlockedBySnapshotTransaction(docId, snapshotTransaction),
@@ -94,7 +92,15 @@ export function registerCrdtStorageRuntime(): void {
                 localSlots: changedKeys,
             });
         },
-        cloneDocForMutation: ({ docId, changedKeys, changeFn, message, snapshotTransaction, canonicalMutation }) => {
+        cloneDocForMutation: ({
+            docId,
+            changedKeys,
+            changeFn,
+            message,
+            snapshotTransaction,
+            canonicalMutation,
+            preparationOptions,
+        }) => {
             const cloned = cloneProspectiveCrdtMutation<StorageRuntimeDoc>({
                 id: docId,
                 localSlots: changedKeys,
@@ -102,6 +108,7 @@ export function registerCrdtStorageRuntime(): void {
                 message,
                 snapshotTransaction,
                 canonicalMutation,
+                preparationOptions,
             });
             return {
                 requestMaterialization: cloned.requestMaterialization,

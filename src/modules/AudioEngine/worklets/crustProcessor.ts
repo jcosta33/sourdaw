@@ -6,14 +6,25 @@
  * slot. Effect processor — reads `inputs[0]`, writes `outputs[0]`.
  */
 
-import { CRUST_DSP_PARAM_NAMES } from '../models/CrustDspParamNames';
-import { CRUST_RUNTIME_PARAMETER_COUNT, isCrustRuntimeParameterId } from '../models/CrustRuntimeControl';
+import {
+    advanceWorkletFrameClock,
+    createWorkletFrameClock,
+    WORKLET_RENDER_QUANTUM_FRAMES,
+} from '#/infra/audioWorklet/workletFrameClock';
+
+import {
+    applyCrustParam,
+    CRUST_RUNTIME_PARAMETER_COUNT,
+    isCrustRuntimeParameterId,
+} from '../models/CrustRuntimeControl';
+import { createLatencyReport, isLatencyReportRequest } from '../models/OfflineLatencyReport';
 import { SET_FALLBACK_PARAM_COMMAND } from '../models/RuntimeDeviceControl';
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, CrustInstance } from '../wasm/daw_dsp.js';
 
 import { beginTelemetryPublish, endTelemetryPublish } from './telemetrySeqlock';
 import { WasmView } from './wasmView';
+import { createProcessFault, reportProcessFault } from './workletProcessFault';
 
 /**
  * Port message discriminants, restated from the app-side owner
@@ -53,7 +64,9 @@ class CrustProcessor extends AudioWorkletProcessor {
     _instance: CrustInstance | null = null;
     _memory: WebAssembly.Memory | null = null;
     _ready = false;
+    _clock = createWorkletFrameClock();
     _faulted = false;
+    _processFault = createProcessFault();
     _meterCounter = 0;
     _sabView: Float32Array | null = null;
     /** Int32 view over the same slot bytes — carries the seqlock counter. */
@@ -99,6 +112,8 @@ class CrustProcessor extends AudioWorkletProcessor {
                 ) {
                     this._sabView = new Float32Array(msg.sab, msg.byteOffset, 32);
                     this._sabSeqView = new Int32Array(msg.sab, msg.byteOffset, 32);
+                } else if (isLatencyReportRequest(msg)) {
+                    this._reportLatency();
                 } else if (this._initializeFallbackControl(msg)) {
                     return;
                 } else {
@@ -199,14 +214,23 @@ class CrustProcessor extends AudioWorkletProcessor {
         // The look-ahead, true-peak switch and ceiling can move the delay line,
         // so latency is re-read after every accepted control.
         const oldLatency = this._instance.get_latency_samples();
-        // `CRUST_DSP_PARAM_NAMES` is the table the native body reads too
-        // (`CrustBody::set_param`, `crates/daw-engine/src/scheduler.rs`), so a
-        // strip that moves between the two runtimes addresses one limiter.
-        this._instance.set_param(CRUST_DSP_PARAM_NAMES[parameterId] ?? parameterId, value);
+        // `applyCrustParam` names the parameter from `CRUST_DSP_PARAM_NAMES`,
+        // the table the native body reads too (`CrustBody::set_param`,
+        // `crates/daw-engine/src/scheduler.rs`), so a strip that moves between
+        // the two runtimes addresses one limiter.
+        applyCrustParam(this._instance, parameterId, value);
         const newLatency = this._instance.get_latency_samples();
         if (newLatency !== oldLatency) {
             this.port.postMessage({ type: LATENCY_CHANGED_MESSAGE_TYPE, latency: newLatency });
         }
+    }
+
+    _reportLatency(): void {
+        if (!this._instance || this._faulted) {
+            this.port.postMessage(createLatencyReport(null));
+            return;
+        }
+        this.port.postMessage(createLatencyReport(this._instance.get_latency_samples()));
     }
 
     _initWasm(wasmModule: WebAssembly.Module): void {
@@ -229,6 +253,7 @@ class CrustProcessor extends AudioWorkletProcessor {
     }
 
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+        advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
         if (!this._ready || this._faulted) {
             return true;
         }
@@ -294,9 +319,9 @@ class CrustProcessor extends AudioWorkletProcessor {
                     endTelemetryPublish(this._sabSeqView);
                 }
             }
-        } catch (error) {
+        } catch {
             this._faulted = true;
-            this.port.postMessage({ type: 'error', message: String(error) });
+            reportProcessFault(this.port, this._processFault, this._clock.frame, 'process-failed');
             this._passthrough(input, output);
         }
 

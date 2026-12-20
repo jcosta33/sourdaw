@@ -90,6 +90,7 @@ async function initializeProjectWithAudio(page: Page): Promise<{ bufferId: strin
                 metadata,
                 collaboration,
                 command,
+                workspace,
             ] = await Promise.all([
                 import('/src/modules/AudioEngine/useCases/index.ts'),
                 import('/src/modules/Arrangement/useCases/index.ts'),
@@ -101,6 +102,7 @@ async function initializeProjectWithAudio(page: Page): Promise<{ bufferId: strin
                 import('/src/modules/Project/useCases/createFreshProjectMetadata.ts'),
                 import('/src/modules/Collaboration/useCases/index.ts'),
                 import('/src/modules/Command/stores/index.ts'),
+                import('/src/modules/WorkspaceShell/useCases/index.ts'),
             ]);
             const [
                 { registerProjectSlotProjections },
@@ -108,24 +110,28 @@ async function initializeProjectWithAudio(page: Page): Promise<{ bufferId: strin
                 { registerDeviceEnginePorts },
                 { registerSupportingServicePorts },
                 { registerKernelPorts },
+                { registerCommandPorts },
             ] = await Promise.all([
                 import('/src/app/registerProjectSlotProjections.ts'),
                 import('/src/app/registerProjectLifecycle.ts'),
                 import('/src/app/registerDeviceEnginePorts.ts'),
                 import('/src/app/registerSupportingServicePorts.ts'),
                 import('/src/app/registerKernelPorts.ts'),
+                import('/src/app/registerCommandPorts.ts'),
             ]);
 
-            await audio.restoreCachedAudioBuffersFromIdb({ audioContext: audio.audioEngine.context });
             arrangement.setArrangementEventBus({ emit: () => Promise.resolve() });
             command.clearHandlerRegistry();
             command.registerHandlerMap(arrangement.getArrangementHandlers());
+            command.registerHandlerMap({ saveProject: workspace.getWorkspaceHandlers().saveProject });
             crdt.registerCrdtStorageRuntime();
             registerProjectSlotProjections();
             registerProjectLifecycle();
             registerDeviceEnginePorts();
             registerSupportingServicePorts();
             registerKernelPorts();
+            registerCommandPorts();
+            await audio.restoreCachedAudioBuffersFromIdb({ audioContext: audio.getAudioContext() });
             collaboration.configureCollaborationAssetOwner({ captureOwnerId: project.getDurableProjectOwnerId });
             project.setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
             crdt.resetCrdtProjectAuthority('Native audio ownership');
@@ -141,7 +147,7 @@ async function initializeProjectWithAudio(page: Page): Promise<{ bufferId: strin
                 dirty: true,
             });
 
-            const sampleRate = audio.audioEngine.context.sampleRate;
+            const sampleRate = audio.getAudioContext().sampleRate;
             const bytesPerSample = Int16Array.BYTES_PER_ELEMENT;
             const bytes = new ArrayBuffer(44 + pcmWords.length * bytesPerSample);
             const view = new DataView(bytes);
@@ -245,12 +251,14 @@ async function loadSavedProjectInFreshRealm(
                     { registerDeviceEnginePorts },
                     { registerSupportingServicePorts },
                     { registerKernelPorts },
+                    { registerCommandPorts },
                 ] = await Promise.all([
                     import('/src/app/registerProjectSlotProjections.ts'),
                     import('/src/app/registerProjectLifecycle.ts'),
                     import('/src/app/registerDeviceEnginePorts.ts'),
                     import('/src/app/registerSupportingServicePorts.ts'),
                     import('/src/app/registerKernelPorts.ts'),
+                    import('/src/app/registerCommandPorts.ts'),
                 ]);
 
                 arrangement.setArrangementEventBus({ emit: () => Promise.resolve() });
@@ -262,6 +270,7 @@ async function loadSavedProjectInFreshRealm(
                 registerDeviceEnginePorts();
                 registerSupportingServicePorts();
                 registerKernelPorts();
+                registerCommandPorts();
                 collaboration.configureCollaborationAssetOwner({ captureOwnerId: project.getDurableProjectOwnerId });
                 project.setProjectIdentityTransitionDependencies({
                     leaveCollaborationSession: () => Promise.resolve(),

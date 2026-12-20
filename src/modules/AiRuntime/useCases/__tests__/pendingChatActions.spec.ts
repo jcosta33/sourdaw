@@ -6,12 +6,18 @@ import { logger } from '#/infra/logger/appLogger';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
     commandBatchPreflightPort,
+    commandProjectDivergencePort,
     compileVersionedCommandBatchEnvelope,
     migrateLegacyAppActionToVersionedCommandEnvelope,
     serializeVersionedCommandEnvelope,
 } from '#/modules/Command/useCases';
-import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
+import {
+    agentProjectInspectionPort,
+    captureProjectIdentity,
+    inspectAgentProjectDivergence,
+} from '#/modules/CrdtDocument/useCases';
 
+import { readPersistedAgentRunText } from '../../__tests__/readPersistedAgentRunText';
 import {
     clearPendingActionConfirmations,
     commitPendingActionResourceLease,
@@ -28,6 +34,7 @@ import {
     configureAiWorkflowCommandCheckpointRuntime,
     resetAiWorkflowCommandCheckpointRuntime,
 } from './aiWorkflowCommandCheckpointRuntime';
+import { AMBIGUOUS_SAME_OBJECT_DIVERGENCE_REASON } from './aiWorkflowCommandPreflightFixture';
 import { configuredLiteralMetricState } from './metricGoalWorkflowFixture';
 
 registerDeviceEnginePorts();
@@ -149,7 +156,8 @@ vi.mock('../../stores/chatStore', () => ({
     updateChatMessage: mocks.updateChatMessage,
 }));
 
-vi.mock('../../stores/aiActionHistoryStore', () => ({
+vi.mock('../../stores/aiActionHistoryStore', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../stores/aiActionHistoryStore')>()),
     pushAiActionGroup: mocks.pushAiActionGroup,
 }));
 
@@ -223,9 +231,16 @@ function proposePendingAppAction(
     });
 }
 
+// The divergence classifier answers an ambiguous divergence when its project inspection fails.
+function failProjectInspection(): never {
+    throw new Error('Project inspection is unavailable.');
+}
+
 describe('pending chat action confirmation', () => {
     beforeEach(() => {
         configureAiWorkflowCommandCheckpointRuntime();
+        agentProjectInspectionPort.setProvider(failProjectInspection);
+        commandProjectDivergencePort.setProvider(inspectAgentProjectDivergence);
         commandBatchPreflightPort.setProvider(({ targetIds }) => ({
             audioGraphValid: true,
             availableAssetHashes: [],
@@ -309,7 +324,6 @@ describe('pending chat action confirmation', () => {
 
     afterEach(() => {
         resetAiWorkflowCommandCheckpointRuntime();
-        commandBatchPreflightPort.setProvider(null);
         clearHandlerRegistry();
         vi.restoreAllMocks();
     });
@@ -378,7 +392,8 @@ describe('pending chat action confirmation', () => {
 
         expect(result).toEqual({
             status: 'invalidated',
-            reason: 'The project changed after this proposal was created. Review and submit the command again.',
+            reason: AMBIGUOUS_SAME_OBJECT_DIVERGENCE_REASON,
+            divergence: expect.objectContaining({ kind: 'ambiguous-same-object', mayReapply: false }),
         });
         expect(mocks.executeAppActionBatch).not.toHaveBeenCalled();
         expect(getPendingActionConfirmation('confirm-stale')?.status).toBe('invalidated');
@@ -386,7 +401,7 @@ describe('pending chat action confirmation', () => {
             'assistant-1',
             expect.objectContaining({
                 pendingActionConfirmationStatus: 'invalidated',
-                content: expect.stringContaining('project changed'),
+                content: expect.stringContaining('project divergence is ambiguous-same-object'),
             })
         );
     });
@@ -615,7 +630,7 @@ describe('pending chat action confirmation', () => {
         expect(agentRunLifecycle.get('confirm-1')?.phase).toBe('waiting-for-approval');
         expect(getPendingActionConfirmation('confirm-1')?.status).toBe('proposed');
         const result = await cancelPendingChatActions({ confirmationId: 'confirm-1' });
-        expect(parse(window.localStorage.getItem('sourdaw-agent-runs') ?? 'null')).toMatchObject({
+        expect(parse(readPersistedAgentRunText() ?? 'null')).toMatchObject({
             runs: [expect.objectContaining({ runId: 'confirm-1', phase: 'cancelled' })],
         });
         agentRunLifecycle.clear();

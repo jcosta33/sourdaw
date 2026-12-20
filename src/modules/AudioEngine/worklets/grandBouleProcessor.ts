@@ -5,13 +5,20 @@
  * SharedArrayBuffer ring. This processor consumes them on the audio thread.
  *
  * Messages from main thread:
- *   { type: 'init', sab: SharedArrayBuffer }
+ *   { type: 'init', sab: SharedArrayBuffer, dropoutSab?, syncSab?, countPreRollStarvation? }
+ *   { type: 'dispose' } | { type: 'shutdown' } | { type: 'engineError' }
  *
  * SAB layout:
  *   [0] writeHead, [1] readHead, [2] render request generation,
  *   [3] sleep-after head, [4] DSP lifecycle, [5] hard-flush generation,
  *   [6] hard-flush write boundary, followed by the stereo Float32 rings.
  */
+
+import {
+    advanceWorkletFrameClock,
+    createWorkletFrameClock,
+    WORKLET_RENDER_QUANTUM_FRAMES,
+} from '#/infra/audioWorklet/workletFrameClock';
 
 import {
     GRAND_BOULE_CONTROL_HEADER_BYTES,
@@ -35,7 +42,7 @@ import { publishGrandBouleConsumerClock } from './grandBouleConsumerClock';
  * The engine worker schedules notes against the frames it produces, but every
  * `sampleFrame` in the app is a context frame; this is the only thing that
  * relates the two, and only this side can measure it. It is not a constant: a
- * ring underrun advances `currentFrame` while `readHead` stands still, so the
+ * ring underrun advances the context frame while `readHead` stands still, so the
  * two clocks separate permanently at every dropout.
  */
 /**
@@ -55,7 +62,23 @@ type GrandBouleMsg =
           syncSab?: SharedArrayBuffer;
           countPreRollStarvation?: boolean;
       }
+    | { type: 'dispose' }
+    | { type: 'shutdown' }
     | { type: 'engineError' };
+
+function isTerminalMessage(msg: GrandBouleMsg): boolean {
+    return msg.type === 'dispose' || msg.type === 'engineError' || msg.type === 'shutdown';
+}
+
+function silenceOutput(outputs: Float32Array[][]): void {
+    const output = outputs[0];
+    if (!output) {
+        return;
+    }
+    for (let channel = 0; channel < output.length; channel++) {
+        output[channel]?.fill(0);
+    }
+}
 
 /**
  * Acquire-read one block of stereo frames from the SPSC ring into `out0`/`out1`.
@@ -116,7 +139,7 @@ class GrandBouleProcessor extends AudioWorkletProcessor {
     _rightRing: Float32Array | null = null;
     _ringFrames = 0;
     _ready = false;
-    _failed = false;
+    _disposed = false;
     /** Shared dropout counters (audit RT-10); null when the host supplied none. */
     _dropoutInts: Int32Array | null = null;
     /** Shared consumer-offset slot the engine worker schedules notes against. */
@@ -126,6 +149,7 @@ class GrandBouleProcessor extends AudioWorkletProcessor {
      * before that is the startup pre-roll, not a dropout, and is not counted.
      */
     _hasDelivered = false;
+    _clock = createWorkletFrameClock();
     /**
      * Count starvation from the very first quantum instead of waiting for the
      * ring to deliver once.
@@ -148,10 +172,14 @@ class GrandBouleProcessor extends AudioWorkletProcessor {
         super();
         this.port.onmessage = (event: MessageEvent<GrandBouleMsg>) => {
             const msg = event.data;
-            if (msg.type === 'engineError') {
-                this._failed = true;
-                this.port.close();
-            } else if (!this._ready) {
+            if (this._disposed) {
+                return;
+            }
+            if (isTerminalMessage(msg)) {
+                this._terminate();
+                return;
+            }
+            if (msg.type === 'init' && !this._ready) {
                 if (msg.dropoutSab) {
                     this._dropoutInts = new Int32Array(msg.dropoutSab);
                 }
@@ -162,6 +190,24 @@ class GrandBouleProcessor extends AudioWorkletProcessor {
                 this._initSab(msg.sab);
             }
         };
+    }
+
+    _terminate(): void {
+        if (this._disposed) {
+            return;
+        }
+        this._disposed = true;
+        this._ready = false;
+        this._controlInts = null;
+        this._leftRing = null;
+        this._rightRing = null;
+        this._ringFrames = 0;
+        this._dropoutInts = null;
+        this._syncInts = null;
+        this._hasDelivered = false;
+        this._countPreRoll = false;
+        this.port.onmessage = null;
+        this.port.close();
     }
 
     /**
@@ -175,7 +221,7 @@ class GrandBouleProcessor extends AudioWorkletProcessor {
         }
         Atomics.add(counters, DROPOUT_BLOCKS_IDX, 1);
         Atomics.add(counters, DROPOUT_SILENT_FRAMES_IDX, frames);
-        Atomics.store(counters, DROPOUT_LAST_FRAME_IDX, currentFrame | 0);
+        Atomics.store(counters, DROPOUT_LAST_FRAME_IDX, this._clock.frame | 0);
     }
 
     /**
@@ -189,7 +235,7 @@ class GrandBouleProcessor extends AudioWorkletProcessor {
      * — bounded `Atomics` operations on an already-mapped view, no allocation
      * and no blocking lock.
      */
-    _publishConsumerClock(readHead: number, audibleContextFrame = currentFrame): void {
+    _publishConsumerClock(readHead: number, audibleContextFrame = this._clock.frame): void {
         const sync = this._syncInts;
         if (!sync) {
             return;
@@ -222,7 +268,9 @@ class GrandBouleProcessor extends AudioWorkletProcessor {
     }
 
     process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
-        if (this._failed) {
+        const blockStart = advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
+        if (this._disposed) {
+            silenceOutput(outputs);
             return false;
         }
         if (!this._ready || !this._controlInts || !this._leftRing || !this._rightRing) {
@@ -247,7 +295,7 @@ class GrandBouleProcessor extends AudioWorkletProcessor {
             const flushHead = Atomics.load(this._controlInts, GRAND_BOULE_FLUSH_HEAD_IDX);
             // This quantum is forced to silence. The first preserved or newly
             // rendered frame at `flushHead` can be audible only next quantum.
-            this._publishConsumerClock(flushHead, currentFrame + frames);
+            this._publishConsumerClock(flushHead, blockStart + frames);
             Atomics.store(this._controlInts, GRAND_BOULE_READ_HEAD_IDX, flushHead);
             out0.fill(0);
             out1?.fill(0);
@@ -272,7 +320,7 @@ class GrandBouleProcessor extends AudioWorkletProcessor {
         if (!consumed) {
             // This quantum is forced to silence. The unchanged read head can
             // first become audible in the following context quantum.
-            this._publishConsumerClock(readHead, currentFrame + frames);
+            this._publishConsumerClock(readHead, blockStart + frames);
             out0.fill(0);
             out1?.fill(0);
             // Underrun — output silence. The engine worker will catch up. This

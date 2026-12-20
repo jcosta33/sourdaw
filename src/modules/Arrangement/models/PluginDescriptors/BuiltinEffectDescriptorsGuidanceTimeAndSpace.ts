@@ -566,6 +566,15 @@ export const BUILTIN_EFFECT_DESCRIPTORS_GUIDANCE_TIME_AND_SPACE = [
                 ['Too low a crossover leaves wide bass content unstable in mono playback.'],
                 noExternalModulation
             ),
+            'width-mono-bass-steep': parameterGuidance(
+                'Steep mono-bass slope',
+                'On cuts the side signal 24 dB per octave below width-mono-bass with no boost; off keeps the older, resonant 12 dB per octave filter.',
+                1,
+                1,
+                ['Leave it on: width-mono-bass then sets a clean crossover where the side signal is down 6 dB.'],
+                ['Off lets side content near width-mono-bass rise above its level instead of falling.'],
+                noExternalModulation
+            ),
         }
     ),
 ];

@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import {
     getAudioContext,
     importCachedAudioBuffers,
@@ -7,7 +8,9 @@ import {
     resetAudioGraph,
 } from '#/modules/AudioEngine/useCases';
 import { compactProject, resetCrdtProject, startCrdtAutoSave } from '#/modules/CrdtDocument/useCases';
+import { tempoProjectRevisionStore } from '#/modules/Transport/stores';
 import { ensureTrackStrips, stopPlayback } from '#/modules/Transport/useCases';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { CURRENT_PROJECT_VERSION } from '../../../models/ProjectData';
 import { readNamedProjectJson } from '../../../repositories/project/readNamedProjectJson';
@@ -18,7 +21,10 @@ import { hydrateModuleStoresFromProjectData } from '../../projectPersistence/hel
 import { resetModuleStoresToDefault } from '../../projectPersistence/helpers/resetModuleStoresToDefault';
 import { runProjectLoadTransaction } from '../../projectPersistence/helpers/runProjectLoadTransaction';
 import { unsavedClosedTakes } from '../../projectPersistence/helpers/unsavedClosedTakes';
+import { loadProject } from '../../projectPersistence/loadProject';
+import { prepareProjectDirectoryRead } from '../../projectPersistence/projectDirectoryRead';
 import { setProjectIdentityTransitionDependencies } from '../../projectPersistence/projectIdentityTransitionDependencies';
+import { initProjectDirtyTracking } from '../../projectPersistence/saveProject/initProjectDirtyTracking';
 import { saveProject } from '../../projectPersistence/saveProject/saveProject';
 import { loadRecentProject } from '../loadRecentProject';
 
@@ -36,6 +42,30 @@ vi.mock('../../../repositories/project/writeProjectJson', () => ({
     writeProjectJson: vi.fn(),
 }));
 
+const directoryMocks = vi.hoisted(() => ({
+    bindProjectDirectoryRoot: vi.fn(() => Promise.resolve()),
+    clearLastProjectDirectoryBinding: vi.fn(() => Promise.resolve()),
+    loadProjectDirectoryBinding: vi.fn<
+        (key: string) => Promise<{ projectId: string; recentKey: string; root: FileSystemDirectoryHandle } | null>
+    >(() => Promise.resolve(null)),
+    prepareProjectDirectoryRead: vi.fn(),
+    loadProject: vi.fn(),
+}));
+
+vi.mock('../../../repositories/project/projectDirectoryBinding', () => ({
+    projectDirectoryBinding: {
+        bindProjectDirectoryRoot: directoryMocks.bindProjectDirectoryRoot,
+        clearLastProjectDirectoryBinding: directoryMocks.clearLastProjectDirectoryBinding,
+        loadProjectDirectoryBinding: directoryMocks.loadProjectDirectoryBinding,
+    },
+}));
+vi.mock('../../projectPersistence/projectDirectoryRead', () => ({
+    prepareProjectDirectoryRead: directoryMocks.prepareProjectDirectoryRead,
+}));
+vi.mock('../../projectPersistence/loadProject', () => ({
+    loadProject: directoryMocks.loadProject,
+}));
+
 // The reset helper saves the outgoing project when a take closed into it.
 vi.mock('../../projectPersistence/saveProject/saveProject', () => ({ saveProject: vi.fn() }));
 
@@ -49,88 +79,124 @@ vi.mock('#/modules/Transport/useCases', () => ({
     stopPlayback: vi.fn(),
     countSettledTakes: () => takes.settled,
 }));
-vi.mock('#/modules/AudioEngine/useCases', () => ({
-    openCachedAudioBufferHold: vi.fn(() => {
-        throw new Error('Unexpected audio buffer residency hold in this fixture');
-    }),
-    captureOfflineRenderProjectSource: vi.fn(() => {
-        throw new Error('Unexpected selection render capture in this fixture');
-    }),
-    captureOfflineRenderRuntimeInput: vi.fn(() => {
-        throw new Error('Unexpected selection render capture in this fixture');
-    }),
-    builtinSynthVoice: { read: vi.fn() },
-    rearmCommittedTrackInputMonitoring: vi.fn(async () => undefined),
-    reconcileAutoInputMonitoring: vi.fn(),
-    forgetProjectLatchedPedals: vi.fn(),
-    startFaustNote: vi.fn(),
-    soundsNativeNotes: vi.fn(() => false),
-    writeNativeBuiltinParameters: vi.fn(),
-    cancelPendingAudioBufferImport: vi.fn(),
-    resetAudioGraph: vi.fn(),
-    getAudioContext: vi.fn(() => audioContext),
-    importCachedAudioBuffers: vi.fn().mockResolvedValue({ persist: () => Promise.resolve(true), publish: () => 0 }),
-    prepareCachedAudioBuffersFromIdb: vi.fn().mockResolvedValue({ cancel: () => undefined, publish: () => 0 }),
-    applyNoteExpression: vi.fn(),
-    audioEngine: {},
-    clearRuntimeCachedAudioBuffers: vi.fn(),
-    getCompensationDelay: vi.fn(),
-    getDefaultBendRangeSemitones: vi.fn(),
-    getFactoryDrumKitByIndex: vi.fn(),
-    isDeviceCarriedByNativeSession: () => false,
-    sendNativeLiveMidiControl: () => Promise.resolve(true),
-    sendNativeLiveMidiNote: () => Promise.resolve(true),
-    // Reached transitively through the load graph but never invoked by these
-    // tests; enumerated so the mock still provides every export its graph
-    // imports.
-    addMidiFxToStrip: vi.fn(),
-    analyzePitchForClip: vi.fn(),
-    applyRuntimeGraphDelta: vi.fn(),
-    cacheAudioBuffer: vi.fn(),
-    clearReportedLatency: vi.fn(),
-    createRuntimeGraphTopologyFingerprint: vi.fn(),
-    decodeAudioFile: vi.fn(),
-    discardDecodedAudioFile: vi.fn(),
-    ensureBusStrip: vi.fn(),
-    garbageCollectCachedAudioBuffersByAge: vi.fn(),
-    garbageCollectCachedAudioBuffersBySize: vi.fn(),
-    garbageCollectFreezeAudioBuffers: vi.fn(),
-    getCachedAudioBuffer: vi.fn(),
-    restoreUnpinnedAudioBuffersFromIdb: vi.fn(),
-    holdAudioBufferForSession: vi.fn(),
-    getDeviceChainTailSeconds: vi.fn(),
-    getEngineState: vi.fn(),
-    getRuntimeGraphRevision: vi.fn(),
-    getTrackStrip: vi.fn(),
-    initializeTrackStripFromSnapshot: vi.fn(),
-    matchesRuntimeDeviceChainTopology: vi.fn(),
-    mirrorDeviceChainDelta: vi.fn(),
-    nativeLiveGraphSessionSplice: vi.fn(),
-    projectsToDifferentNativeBank: vi.fn(),
-    removeBusStrip: vi.fn(),
-    removeMidiFxFromStrip: vi.fn(),
-    removeSend: vi.fn(),
-    removeTrackStrip: vi.fn(),
-    deactivateTrackStrip: vi.fn(),
-    renderTrackSubgraphOffline: vi.fn(),
-    reportLatency: vi.fn(),
-    resolveToasterPadBinding: vi.fn(),
-    setBusGain: vi.fn(),
-    setSend: vi.fn(),
-    setTrackGain: vi.fn(),
-    setTrackMute: vi.fn(),
-    setTrackOutput: vi.fn(),
-    setTrackPan: vi.fn(),
-    setTrackSoloGate: vi.fn(),
-    startInputMonitoring: vi.fn(),
-    stopTrackInputMonitoring: vi.fn(),
-    unwireSidechainRoute: vi.fn(),
-    updateDeviceBypass: vi.fn(),
-    updateDeviceParam: vi.fn(),
-    updateMidiFxBypass: vi.fn(),
-    updateMidiFxParam: vi.fn(),
-    wireSidechainRoute: vi.fn(),
-}));
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    return {
+        isNativeProgrammeOutputOwned: () => false,
+        requestNativeLiveClipMove: vi.fn(),
+        clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+        resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
+        engineSampleRateOf: vi.fn((): number | null => null),
+        acceptsSidechainInput: actual.acceptsSidechainInput,
+        getSidechainTargetCapability: actual.getSidechainTargetCapability,
+        findPadOutputHost: actual.findPadOutputHost,
+        hasPadOutputHost: actual.hasPadOutputHost,
+        hostsPadOutputs: actual.hostsPadOutputs,
+        findMidiTransformDevice: actual.findMidiTransformDevice,
+        isMidiTransformDevice: actual.isMidiTransformDevice,
+        commitPitchEdit: vi.fn(),
+        captureOfflineRenderSessionSource: vi.fn(() => {
+            throw new Error('Unexpected selection render capture in this fixture');
+        }),
+        describeSubgraphPrintInput: vi.fn(),
+        readLiveOfflineRenderProjectModels: vi.fn(),
+        readLiveOfflineRenderSessionModels: vi.fn(),
+        selectSubgraphPrintInput: vi.fn(),
+        subgraphPrintInputsMatch: vi.fn(() => true),
+        subscribeSubgraphPrintInputStores: vi.fn(() => () => undefined),
+        isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
+        isBypassedNoteReceiver: actual.isBypassedNoteReceiver,
+        isDrumDevice: actual.isDrumDevice,
+        resolveDrumKitBy: actual.resolveDrumKitBy,
+        resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveLiveNoteControls: actual.resolveLiveNoteControls,
+        resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
+        openCachedAudioBufferHold: vi.fn(() => {
+            throw new Error('Unexpected audio buffer residency hold in this fixture');
+        }),
+        captureOfflineRenderProjectSource: vi.fn(() => {
+            throw new Error('Unexpected selection render capture in this fixture');
+        }),
+        captureOfflineRenderRuntimeInput: vi.fn(() => {
+            throw new Error('Unexpected selection render capture in this fixture');
+        }),
+        builtinSynthVoice: { read: vi.fn() },
+        rearmCommittedTrackInputMonitoring: vi.fn(async () => undefined),
+        reconcileAutoInputMonitoring: vi.fn(),
+        forgetProjectLatchedPedals: vi.fn(),
+        startFaustNote: vi.fn(),
+        takesCarriedNativeNotes: vi.fn(() => false),
+        writeNativeBuiltinParameters: vi.fn(),
+        cancelPendingAudioBufferImport: vi.fn(),
+        resetAudioGraph: vi.fn(),
+        getAudioContext: vi.fn(() => audioContext),
+        importCachedAudioBuffers: vi.fn().mockResolvedValue({ persist: () => Promise.resolve(true), publish: () => 0 }),
+        prepareCachedAudioBuffersFromIdb: vi.fn().mockResolvedValue({ cancel: () => undefined, publish: () => 0 }),
+        applyNoteExpression: vi.fn(),
+        AudioEngineToken: {},
+        readAudioEngine: vi.fn(),
+        clearRuntimeCachedAudioBuffers: vi.fn(),
+        getCompensationDelay: vi.fn(),
+        getDefaultBendRangeSemitones: vi.fn(),
+        getFactoryDrumKitByIndex: vi.fn(),
+        isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
+        releaseNativeLiveHolds: () => Promise.resolve(),
+        discardNativeLiveHoldReleases: () => Promise.resolve(),
+        sendNativeLiveMidiControl: () => Promise.resolve(true),
+        sendNativeLiveMidiNote: () => Promise.resolve(true),
+        // Reached transitively through the load graph but never invoked by these
+        // tests; enumerated so the mock still provides every export its graph
+        // imports.
+        addMidiFxToStrip: vi.fn(),
+        analyzePitchForClip: vi.fn(),
+        applyRuntimeGraphDelta: vi.fn(),
+        cacheAudioBuffer: vi.fn(),
+        clearReportedLatency: vi.fn(),
+        createRuntimeGraphTopologyFingerprint: vi.fn(),
+        decodeAudioFile: vi.fn(),
+        discardDecodedAudioFile: vi.fn(),
+        ensureBusStrip: vi.fn(),
+        garbageCollectCachedAudioBuffersByAge: vi.fn(),
+        garbageCollectCachedAudioBuffersBySize: vi.fn(),
+        garbageCollectFreezeAudioBuffers: vi.fn(),
+        getCachedAudioBuffer: vi.fn(),
+        restoreUnpinnedAudioBuffersFromIdb: vi.fn(),
+        holdAudioBufferForSession: vi.fn(),
+        getDeviceChainTailSeconds: vi.fn(),
+        getEngineState: vi.fn(),
+        getRuntimeGraphRevision: vi.fn(),
+        getTrackStrip: vi.fn(),
+        initializeTrackStripFromSnapshot: vi.fn(),
+        matchesRuntimeDeviceChainTopology: vi.fn(),
+        mirrorDeviceChainDelta: vi.fn(),
+        nativeLiveGraphSessionSplice: vi.fn(),
+        projectsToDifferentNativeBank: vi.fn(),
+        removeBusStrip: vi.fn(),
+        removeMidiFxFromStrip: vi.fn(),
+        removeSend: vi.fn(),
+        removeTrackStrip: vi.fn(),
+        deactivateTrackStrip: vi.fn(),
+        renderTrackSubgraphOffline: vi.fn(),
+        reportLatency: vi.fn(),
+        resolveToasterPadBinding: vi.fn(),
+        setBusGain: vi.fn(),
+        setSend: vi.fn(),
+        setTrackGain: vi.fn(),
+        setTrackMute: vi.fn(),
+        setTrackOutput: vi.fn(),
+        setTrackPan: vi.fn(),
+        setTrackSoloGate: vi.fn(),
+        startInputMonitoring: vi.fn(),
+        stopTrackInputMonitoring: vi.fn(),
+        unwireSidechainRoute: vi.fn(),
+        updateDeviceBypass: vi.fn(),
+        updateDeviceParam: vi.fn(),
+        updateMidiFxBypass: vi.fn(),
+        updateMidiFxParam: vi.fn(),
+        wireSidechainRoute: vi.fn(),
+    };
+});
 vi.mock('#/modules/Command/useCases', () => ({
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
@@ -151,6 +217,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     executeAppActionBatch: vi.fn(),
     isAppActionCommittedError: vi.fn(() => false),
     REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
+    UNDO_CONFLICT: Symbol('UNDO_CONFLICT'),
     syncActionReplayMetadata: vi.fn(),
 }));
 vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
@@ -216,6 +283,9 @@ vi.mock('../../projectPersistence/helpers/verifyAudioBufferReferences', () => ({
 vi.mock('#/infra/logger/appLogger', () => ({
     logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
+vi.mock('#/utils/Notification/notifyUser', () => ({
+    notifyUser: vi.fn(),
+}));
 
 const validProjectData = {
     version: CURRENT_PROJECT_VERSION,
@@ -249,6 +319,11 @@ describe('loadRecentProject', () => {
         projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false, initialized: true });
         vi.mocked(readNamedProjectJson).mockReset();
         vi.mocked(writeProjectJson).mockClear();
+        vi.mocked(notifyUser).mockClear();
+        directoryMocks.bindProjectDirectoryRoot.mockReset().mockResolvedValue(undefined);
+        directoryMocks.loadProjectDirectoryBinding.mockReset().mockResolvedValue(null);
+        directoryMocks.prepareProjectDirectoryRead.mockReset();
+        directoryMocks.loadProject.mockReset();
         vi.mocked(startCrdtAutoSave).mockClear();
         vi.mocked(ensureTrackStrips).mockClear();
         vi.mocked(resetAudioGraph).mockReset();
@@ -739,5 +814,281 @@ describe('loadRecentProject', () => {
 
         await expect(validLoad).resolves.toBe('committed');
         expect(hydrateModuleStoresFromProjectData).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns failed for a requireDurable recent directory load when identityPersistencePending remains set', async () => {
+        const previousPicker = window.showDirectoryPicker;
+        Object.defineProperty(window, 'showDirectoryPicker', {
+            configurable: true,
+            value: vi.fn(),
+        });
+        directoryMocks.loadProjectDirectoryBinding.mockResolvedValueOnce({
+            projectId: validProjectData.meta.projectId,
+            recentKey: 'dir-non-durable',
+            root: {} as FileSystemDirectoryHandle,
+        });
+        directoryMocks.prepareProjectDirectoryRead.mockResolvedValueOnce({
+            projectId: validProjectData.meta.projectId,
+            projectName: validProjectData.meta.name,
+            createdAt: validProjectData.meta.createdAt,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn(),
+        });
+        directoryMocks.loadProject.mockImplementationOnce(() => {
+            projectStore.set({
+                ...structuredClone(defaultProjectStoreState),
+                projectId: validProjectData.meta.projectId,
+                loading: false,
+                initialized: true,
+                identityPersistencePending: true,
+            });
+            return Promise.resolve(true);
+        });
+        try {
+            await expect(loadRecentProject('dir-non-durable', { requireDurable: true })).resolves.toBe('failed');
+            expect(prepareProjectDirectoryRead).toHaveBeenCalledOnce();
+            expect(loadProject).toHaveBeenCalledOnce();
+            expect(directoryMocks.bindProjectDirectoryRoot).not.toHaveBeenCalled();
+        } finally {
+            Object.defineProperty(window, 'showDirectoryPicker', {
+                configurable: true,
+                value: previousPicker,
+            });
+        }
+    });
+
+    it('reports failed (not aborted) when loadProject throws post-switch after shouldProceed flips false', async () => {
+        const previousPicker = window.showDirectoryPicker;
+        Object.defineProperty(window, 'showDirectoryPicker', {
+            configurable: true,
+            value: vi.fn(),
+        });
+        let stillOwnsOutgoing = true;
+        directoryMocks.loadProjectDirectoryBinding.mockResolvedValueOnce({
+            projectId: validProjectData.meta.projectId,
+            recentKey: 'dir-discard-post-switch-fail',
+            root: {} as FileSystemDirectoryHandle,
+        });
+        directoryMocks.prepareProjectDirectoryRead.mockResolvedValueOnce({
+            projectId: validProjectData.meta.projectId,
+            projectName: validProjectData.meta.name,
+            createdAt: validProjectData.meta.createdAt,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn(),
+        });
+        directoryMocks.loadProject.mockImplementationOnce(() => {
+            // Mirrors `discardProjectChanges`: `shouldProceed` flips false once authority moves, then a post-switch step throws.
+            stillOwnsOutgoing = false;
+            return Promise.reject(new Error('compactProject failed after authority switch'));
+        });
+        try {
+            await expect(
+                loadRecentProject('dir-discard-post-switch-fail', {
+                    outgoingProject: 'discard',
+                    shouldProceed: () => stillOwnsOutgoing,
+                })
+            ).resolves.toBe('failed');
+            expect(directoryMocks.bindProjectDirectoryRoot).not.toHaveBeenCalled();
+        } finally {
+            Object.defineProperty(window, 'showDirectoryPicker', {
+                configurable: true,
+                value: previousPicker,
+            });
+        }
+    });
+
+    it('captures directory durability synchronously before awaiting bookmark persistence', async () => {
+        const previousPicker = window.showDirectoryPicker;
+        Object.defineProperty(window, 'showDirectoryPicker', {
+            configurable: true,
+            value: vi.fn(),
+        });
+        directoryMocks.loadProjectDirectoryBinding.mockResolvedValueOnce({
+            projectId: validProjectData.meta.projectId,
+            recentKey: 'dir-durable-race',
+            root: {} as FileSystemDirectoryHandle,
+        });
+        directoryMocks.prepareProjectDirectoryRead.mockResolvedValueOnce({
+            projectId: validProjectData.meta.projectId,
+            projectName: validProjectData.meta.name,
+            createdAt: validProjectData.meta.createdAt,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn(),
+        });
+        directoryMocks.loadProject.mockImplementationOnce(() => {
+            projectStore.set({
+                ...structuredClone(defaultProjectStoreState),
+                projectId: validProjectData.meta.projectId,
+                loading: false,
+                initialized: true,
+                identityPersistencePending: false,
+            });
+            return Promise.resolve(true);
+        });
+        directoryMocks.bindProjectDirectoryRoot.mockImplementationOnce(() => {
+            // A concurrent state change during bookmark persistence must not rewrite this load's durability result.
+            projectStore.set({
+                ...structuredClone(defaultProjectStoreState),
+                projectId: 'bbbbbbbb-bbbb-8bbb-8bbb-bbbbbbbbbbbb',
+                loading: false,
+                initialized: true,
+                identityPersistencePending: true,
+            });
+            return Promise.resolve();
+        });
+        try {
+            await expect(loadRecentProject('dir-durable-race', { requireDurable: true })).resolves.toBe('committed');
+            expect(directoryMocks.bindProjectDirectoryRoot).toHaveBeenCalledOnce();
+        } finally {
+            Object.defineProperty(window, 'showDirectoryPicker', {
+                configurable: true,
+                value: previousPicker,
+            });
+        }
+    });
+
+    it('returns aborted without rebinding the folder when superseded before rememberRecentProjectDirectory runs', async () => {
+        const previousPicker = window.showDirectoryPicker;
+        Object.defineProperty(window, 'showDirectoryPicker', {
+            configurable: true,
+            value: vi.fn(),
+        });
+        directoryMocks.loadProjectDirectoryBinding.mockResolvedValueOnce({
+            projectId: validProjectData.meta.projectId,
+            recentKey: 'dir-superseded',
+            root: {} as FileSystemDirectoryHandle,
+        });
+        directoryMocks.prepareProjectDirectoryRead.mockResolvedValueOnce({
+            projectId: validProjectData.meta.projectId,
+            projectName: validProjectData.meta.name,
+            createdAt: validProjectData.meta.createdAt,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn(),
+        });
+        directoryMocks.loadProject.mockImplementationOnce(async () => {
+            const successor = runProjectLoadTransaction();
+            await successor.prepare();
+            successor.activate();
+            return true;
+        });
+        try {
+            await expect(loadRecentProject('dir-superseded', { requireDurable: true })).resolves.toBe('aborted');
+            expect(directoryMocks.bindProjectDirectoryRoot).not.toHaveBeenCalled();
+        } finally {
+            Object.defineProperty(window, 'showDirectoryPicker', {
+                configurable: true,
+                value: previousPicker,
+            });
+        }
+    });
+
+    it('warns and still returns committed when remembering the opened recent directory bookmark rejects', async () => {
+        const previousPicker = window.showDirectoryPicker;
+        Object.defineProperty(window, 'showDirectoryPicker', {
+            configurable: true,
+            value: vi.fn(),
+        });
+        directoryMocks.loadProjectDirectoryBinding.mockResolvedValueOnce({
+            projectId: validProjectData.meta.projectId,
+            recentKey: 'dir-bookmark-error',
+            root: {} as FileSystemDirectoryHandle,
+        });
+        directoryMocks.prepareProjectDirectoryRead.mockResolvedValueOnce({
+            projectId: validProjectData.meta.projectId,
+            projectName: validProjectData.meta.name,
+            createdAt: validProjectData.meta.createdAt,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn(),
+        });
+        directoryMocks.loadProject.mockResolvedValueOnce(true);
+        directoryMocks.bindProjectDirectoryRoot.mockRejectedValueOnce(new Error('idb bookmark write failed'));
+        try {
+            await expect(loadRecentProject('dir-bookmark-error')).resolves.toBe('committed');
+            expect(notifyUser).toHaveBeenCalledWith(
+                'Project opened, but this browser could not remember its folder.',
+                'warning'
+            );
+        } finally {
+            Object.defineProperty(window, 'showDirectoryPicker', {
+                configurable: true,
+                value: previousPicker,
+            });
+        }
+    });
+
+    it('returns aborted when shouldProceed flips false during directory pre-read failure', async () => {
+        const previousPicker = window.showDirectoryPicker;
+        Object.defineProperty(window, 'showDirectoryPicker', {
+            configurable: true,
+            value: vi.fn(),
+        });
+        let proceed = true;
+        directoryMocks.loadProjectDirectoryBinding.mockResolvedValueOnce({
+            projectId: validProjectData.meta.projectId,
+            recentKey: 'dir-preread-abort',
+            root: {} as FileSystemDirectoryHandle,
+        });
+        directoryMocks.prepareProjectDirectoryRead.mockImplementationOnce(() => {
+            proceed = false;
+            return Promise.reject(new Error('directory read cancelled'));
+        });
+        try {
+            await expect(loadRecentProject('dir-preread-abort', { shouldProceed: () => proceed })).resolves.toBe(
+                'aborted'
+            );
+            expect(loadProject).not.toHaveBeenCalled();
+        } finally {
+            Object.defineProperty(window, 'showDirectoryPicker', {
+                configurable: true,
+                value: previousPicker,
+            });
+        }
+    });
+
+    it('reflects an ordinary outgoing edit made during a pre-switch wait when the recent load fails', async () => {
+        vi.mocked(readNamedProjectJson).mockResolvedValueOnce(validProject);
+        const bufferRead = Promise.withResolvers<{ cancel: () => void; publish: () => number } | null>();
+        vi.mocked(prepareCachedAudioBuffersFromIdb).mockReturnValueOnce(bufferRead.promise);
+
+        projectStore.set({
+            ...structuredClone(defaultProjectStoreState),
+            name: 'Outgoing Project',
+            loading: false,
+            initialized: true,
+            dirty: false,
+        });
+        trackStore.set(structuredClone(defaultTrackState));
+        const stopDirtyTracking = initProjectDirtyTracking();
+        try {
+            const loading = loadRecentProject('failing-recent');
+            await vi.waitFor(() => expect(prepareCachedAudioBuffersFromIdb).toHaveBeenCalledTimes(1));
+            expect(projectStore.value).toMatchObject({ loading: true, initialized: false, dirty: false });
+
+            trackStore.set({ ...structuredClone(defaultTrackState), selectedTrackId: 'edited-track' });
+            tempoProjectRevisionStore.set((tempoProjectRevisionStore.value ?? 0) + 1);
+            expect(projectStore.value?.dirty).toBe(false);
+
+            bufferRead.reject(new Error('idb buffer read failed'));
+
+            await expect(loading).resolves.toBe('failed');
+            expect(projectStore.value).toMatchObject({
+                name: 'Outgoing Project',
+                loading: false,
+                initialized: true,
+                dirty: true,
+            });
+        } finally {
+            stopDirtyTracking();
+        }
     });
 });

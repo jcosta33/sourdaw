@@ -97,6 +97,8 @@ export type TimeOperationDependencies = {
         owners: readonly AutomationOwnerSnapshot[];
         /** Clip ids this operation removes; their clip-scoped lanes go with them. */
         removedClipIds: readonly string[];
+        /** Clip ids whose surviving clip-scoped lanes keep unshifted point beats. */
+        preservedClipIds?: readonly string[];
         /** Clip ids this operation re-keys; their clip-scoped lanes follow. */
         clipIdMigrations?: readonly { sourceClipId: string; targetClipId: string }[];
         /** Whole clip-scoped lanes this operation adds for clips it mints in the
@@ -116,8 +118,29 @@ export type TimeOperationDependencies = {
     prepareTimelineMapStateRestore: (plan: unknown) => PreparedTimeOperation;
 };
 
-export let timeOperationDependencies: TimeOperationDependencies | null = null;
+let registeredDependencies: TimeOperationDependencies | null = null;
 
-export function setTimeOperationDependencies(deps: TimeOperationDependencies | null): void {
-    timeOperationDependencies = deps;
+/**
+ * Arrangement may not import the automation, MIDI or tempo-map owners, so the
+ * composition root (`#/app/bootstrap`) fills this once at boot, before any
+ * command can run.
+ */
+export function setTimeOperationDependencies(deps: TimeOperationDependencies): void {
+    registeredDependencies = deps;
 }
+
+export const timeOperationDependencies = {
+    /**
+     * Reading before registration throws rather than skipping: an unfilled
+     * reader would reject every saved restore plan or edit time without the
+     * automation, MIDI and tempo-map owners.
+     */
+    read(caller: string): TimeOperationDependencies {
+        if (registeredDependencies === null) {
+            throw new Error(
+                `${caller}: time operation dependencies are not registered; call setTimeOperationDependencies() from #/app/bootstrap (bootstrap does this)`
+            );
+        }
+        return registeredDependencies;
+    },
+};

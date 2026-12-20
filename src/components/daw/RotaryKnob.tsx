@@ -104,6 +104,8 @@ export type RotaryKnobProps = {
     gestureOwner?: string | number;
     /** Optional synchronous authority for controls that serialize competing gestures. */
     gestureAuthority?: GestureAuthority;
+    /** Cancel an active drag when its pointer or view is lost. */
+    onGestureCancel?: () => void;
     /**
      * R-C1: Active modulation sources displayed as colored conic-gradient halo arcs.
      * Each entry represents one modulator connected to this parameter.
@@ -144,6 +146,7 @@ export const RotaryKnob = ({
     scale = 'linear',
     gestureOwner,
     gestureAuthority,
+    onGestureCancel,
     'aria-label': ariaLabel,
     disabled = false,
     title,
@@ -153,16 +156,19 @@ export const RotaryKnob = ({
     const fineStep = fineStepProp ?? step / 10;
     const draggingRef = useRef(false);
     const activePointerIdRef = useRef<number | null>(null);
-    const startY = useRef(0);
-    const startValue = useRef(value);
-    const currentValue = useRef(value);
+    const startYRef = useRef(0);
+    const startValueRef = useRef(value);
+    const currentValueRef = useRef(value);
     const hasEmittedTransientRef = useRef(false);
     const rootRef = useRef<HTMLDivElement>(null);
     const px = SIZES[size];
     const onChangeRef = useRef(onChange);
+    const onGestureCancelRef = useRef(onGestureCancel);
     const gestureOwnerAtStartRef = useRef<string | number | undefined>(gestureOwner);
     const gestureAuthorityRef = useRef<GestureAuthority | undefined>(gestureAuthority);
     const finalizeDragRef = useRef<(pointerId?: number) => boolean>(() => false);
+    const cancelDragRef = useRef<() => void>(() => {});
+    const settleGestureRef = useRef<() => void>(() => {});
 
     const releasePointerCapture = (pointerId: number | null): void => {
         if (pointerId === null || !rootRef.current) {
@@ -195,7 +201,23 @@ export const RotaryKnob = ({
 
     useLayoutEffect(() => {
         onChangeRef.current = onChange;
+        onGestureCancelRef.current = onGestureCancel;
         gestureAuthorityRef.current = gestureAuthority;
+
+        cancelDragRef.current = () => {
+            if (!draggingRef.current) {
+                return;
+            }
+            clearDragState();
+            onGestureCancelRef.current?.();
+        };
+        settleGestureRef.current = () => {
+            if (onGestureCancelRef.current) {
+                cancelDragRef.current();
+            } else {
+                finalizeDragRef.current();
+            }
+        };
 
         // A drag that is already in flight when `disabled` flips true has to be
         // dropped, not merely stopped from starting. `handlePointerDown` and
@@ -207,11 +229,11 @@ export const RotaryKnob = ({
         // discarded, which is the same treatment an owner change already gets
         // below.
         if (disabled && draggingRef.current) {
-            clearDragState();
+            cancelDragRef.current();
         }
 
         if (draggingRef.current && !gestureAuthority && !Object.is(gestureOwnerAtStartRef.current, gestureOwner)) {
-            clearDragState();
+            cancelDragRef.current();
         }
 
         finalizeDragRef.current = (pointerId?: number): boolean => {
@@ -223,7 +245,7 @@ export const RotaryKnob = ({
             }
 
             const ownsCurrentGesture = ownsGesture();
-            const gestureValue = currentValue.current;
+            const gestureValue = currentValueRef.current;
             clearDragState();
             // Re-seed from the prop before committing. An owner that clamps the
             // requested value — linked macros hitting a group rail — stops moving
@@ -233,16 +255,18 @@ export const RotaryKnob = ({
             // rail and every later arrow keystroke is spent walking back down to
             // it. A render that does follow the commit overwrites this again
             // with the value the owner actually accepted.
-            currentValue.current = value;
+            currentValueRef.current = value;
             // The commit that closes the gesture. Emitted whenever the gesture
             // sent at least one transient sample, not when the final value differs
             // from the start: a drag that moves away and returns to its start
             // value still drove the engine through transients and must still settle
-            // project truth, even though `currentValue` lands back on the value the
+            // project truth, even though `currentValueRef` lands back on the value the
             // gesture began from. A bare click on the knob emits no transient and
             // remains silent.
             if (ownsCurrentGesture && hasEmittedTransientRef.current) {
                 onChangeRef.current(gestureValue, false);
+            } else {
+                onGestureCancelRef.current?.();
             }
             return true;
         };
@@ -256,23 +280,23 @@ export const RotaryKnob = ({
     // rail on every move.
     useLayoutEffect(() => {
         if (!draggingRef.current) {
-            currentValue.current = value;
+            currentValueRef.current = value;
         }
     });
 
     useEffect(() => {
         return () => {
-            finalizeDragRef.current();
+            settleGestureRef.current();
         };
     }, []);
 
     useEffect(() => {
         const handleWindowBlur = (): void => {
-            finalizeDragRef.current();
+            settleGestureRef.current();
         };
         const handleVisibilityChange = (): void => {
             if (document.visibilityState === 'hidden') {
-                finalizeDragRef.current();
+                settleGestureRef.current();
             }
         };
 
@@ -329,9 +353,9 @@ export const RotaryKnob = ({
         draggingRef.current = true;
         hasEmittedTransientRef.current = false;
         gestureOwnerAtStartRef.current = gestureToken;
-        startY.current = event.clientY;
-        startValue.current = value;
-        currentValue.current = value;
+        startYRef.current = event.clientY;
+        startValueRef.current = value;
+        currentValueRef.current = value;
         rootRef.current?.setAttribute('data-dragging', '');
     };
 
@@ -345,15 +369,15 @@ export const RotaryKnob = ({
             return;
         }
         if (!ownsGesture()) {
-            clearDragState();
+            cancelDragRef.current();
             return;
         }
-        const deltaY = startY.current - event.clientY;
+        const deltaY = startYRef.current - event.clientY;
         const sweepPx = 150;
 
         let raw: number;
         if (scale === 'log' && min > 0) {
-            const startNorm = (Math.log(startValue.current) - Math.log(min)) / (Math.log(max) - Math.log(min));
+            const startNorm = (Math.log(startValueRef.current) - Math.log(min)) / (Math.log(max) - Math.log(min));
             let sensitivityNorm = 1 / sweepPx;
             if (event.shiftKey) {
                 sensitivityNorm *= 0.1;
@@ -365,15 +389,15 @@ export const RotaryKnob = ({
             if (event.shiftKey) {
                 sensitivity *= 0.1;
             }
-            raw = startValue.current + deltaY * sensitivity;
+            raw = startValueRef.current + deltaY * sensitivity;
         }
 
         const currentStep = event.shiftKey ? fineStep : step;
         const clamped = quantize(raw, currentStep);
-        if (Object.is(clamped, currentValue.current)) {
+        if (Object.is(clamped, currentValueRef.current)) {
             return;
         }
-        currentValue.current = clamped;
+        currentValueRef.current = clamped;
         hasEmittedTransientRef.current = true;
         onChangeRef.current(clamped, true);
     };
@@ -393,7 +417,7 @@ export const RotaryKnob = ({
 
         event.preventDefault();
         const currentStep = Math.max(Number.EPSILON, event.shiftKey ? fineStep : step);
-        const liveValue = currentValue.current;
+        const liveValue = currentValueRef.current;
         let nextValue: number;
         if (isHome) {
             nextValue = clamp(min);
@@ -414,12 +438,20 @@ export const RotaryKnob = ({
                 return;
             }
         }
-        currentValue.current = nextValue;
+        currentValueRef.current = nextValue;
         onChangeRef.current(nextValue, false);
     };
 
     const handlePointerUp = (event: PointerEvent<HTMLDivElement>) => {
         finalizeDragRef.current(event.pointerId);
+    };
+
+    const handlePointerCancel = (event: PointerEvent<HTMLDivElement>) => {
+        if (onGestureCancelRef.current && activePointerIdRef.current === event.pointerId) {
+            cancelDragRef.current();
+        } else {
+            handlePointerUp(event);
+        }
     };
 
     const handleDoubleClick = () => {
@@ -437,7 +469,7 @@ export const RotaryKnob = ({
     const accessibleName = ariaLabel ?? label ?? paramId ?? 'Parameter control';
     const ariaValue = Math.max(min, Math.min(max, value));
     const handleFocusLoss = (): void => {
-        finalizeDragRef.current();
+        settleGestureRef.current();
     };
 
     return (
@@ -460,8 +492,8 @@ export const RotaryKnob = ({
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
-            onLostPointerCapture={handlePointerUp}
+            onPointerCancel={handlePointerCancel}
+            onLostPointerCapture={handlePointerCancel}
             onKeyDown={handleKeyDown}
             onBlur={handleFocusLoss}
             onDoubleClick={handleDoubleClick}

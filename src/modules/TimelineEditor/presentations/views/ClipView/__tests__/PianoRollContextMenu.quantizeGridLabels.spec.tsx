@@ -11,6 +11,7 @@ import {
 } from '#/modules/Arrangement/stores';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 
+import { ROW_HEIGHT } from '../../../helpers/pianoRollConstants';
 import { PianoRollContextMenu } from '../PianoRollContextMenu';
 import { PianoRollToolbar } from '../PianoRollToolbar';
 
@@ -121,6 +122,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     pushUndoEntry: vi.fn(),
     executeUserAppAction: vi.fn().mockResolvedValue(undefined),
     REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
+    UNDO_CONFLICT: Symbol('UNDO_CONFLICT'),
     isAppActionCommittedError: vi.fn(() => false),
     isAppActionConflictError: vi.fn(() => false),
     resetActionReplayAuthority: vi.fn(),
@@ -296,6 +298,8 @@ describe('quantize grid labels', () => {
                 onToggleNotePreview={vi.fn()}
                 zoom={1}
                 onZoomChange={vi.fn()}
+                rowHeight={ROW_HEIGHT}
+                onRowHeightChange={vi.fn()}
             />
         );
 

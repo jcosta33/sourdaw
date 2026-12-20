@@ -7,8 +7,10 @@ import { executeAppAction, type ExecuteAppActionOptions } from './executeAppActi
 import { getLegacyInverseReplayFailure } from './getLegacyInverseReplayFailure';
 import { isAppActionCommittedError } from './isAppActionCommittedError';
 import { normalizeLegacyLoopAnchorInverse } from './normalizeLegacyLoopAnchorInverse';
+import { runCallbackTransition } from './runCallbackTransition';
 import { runUndoRedoExclusive } from './undoRedo';
 import { runPreparedUndoReplay } from './undoReplayPreparationPort';
+import { UNDO_CONFLICT } from './undoResult';
 
 /**
  * Undo a single undo entry, returning whether anything was actually undone. An
@@ -28,7 +30,9 @@ function revertEntry(entry: UndoEntry, authorizeFirstHandler?: () => string | nu
 
 async function replayEntryInverse(entry: UndoEntry, authorizeFirstHandler?: () => string | null): Promise<boolean> {
     if (entry.kind === 'callback') {
-        entry.undo();
+        if (!runCallbackTransition(entry.undo, UNDO_CONFLICT, { entry })) {
+            throw new AppActionConflictError('callbackUndo', 'Project state has changed');
+        }
         return true;
     }
     if (entry.inverseAction) {
@@ -36,6 +40,7 @@ async function replayEntryInverse(entry: UndoEntry, authorizeFirstHandler?: () =
             undoEntryId: entry.id,
             skipUndo: true,
             skipMacroRecording: true,
+            replaysRecordedAction: true,
         };
         if (authorizeFirstHandler) {
             options.authorizeFirstHandler = authorizeFirstHandler;

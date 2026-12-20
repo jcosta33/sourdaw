@@ -1,14 +1,8 @@
-import { type ReactElement, type ReactNode, useEffect, useLayoutEffect, useReducer, useRef } from 'react';
+import { type ReactElement, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 
-import { DawEffectDisclosure } from '#/components/daw/DawEffectDisclosure';
+import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
-import { DawPluginChoiceRow } from '#/components/daw/DawPluginChoiceRow';
-import { DawPluginLed } from '#/components/daw/DawPluginLed';
-import { DawPluginMetricStrip } from '#/components/daw/DawPluginMetricStrip';
 import { DawPluginMetricTile } from '#/components/daw/DawPluginMetricTile';
-import { DawPluginRail } from '#/components/daw/DawPluginRail';
-import { DawPluginReadoutList } from '#/components/daw/DawPluginReadoutList';
-import { DawPluginSectionCard } from '#/components/daw/DawPluginSectionCard';
 import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
 import { RotaryKnob, type GestureAuthority } from '#/components/daw/RotaryKnob';
 import { Grid, Row, Stack } from '#/components/layout';
@@ -17,12 +11,6 @@ import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { getAudioSampleRate } from '#/modules/AudioEngine/useCases';
 import { GAIN_TRIM_DB } from '#/utils/audioLevelLaw';
-import {
-    effectDisclosureLevel,
-    effectDisclosureTierFromLevel,
-    type EffectDisclosureTier,
-    isEffectDisclosureStageVisible,
-} from '#/utils/UI/effectDisclosureTier';
 
 import { getLinkedBandValues } from '../../models/LinkedBandValues';
 import { proofDisclosureLevelFromState } from '../../models/ProofDisclosure';
@@ -31,29 +19,22 @@ import {
     getProofPatchSnapshot,
     PROOF_PATCH_RANGES,
     TARGET_LABELS,
-    TARGET_LUFS,
     type ProofPatch,
     type ProofPatchEdit,
     type ProofTarget,
 } from '../../models/ProofPatch';
 import { PROOF_LOUDNESS_HISTORY_LENGTH } from '../../stores/proofLoudnessHistory';
-import {
-    proofStore,
-    setProofAbBypass,
-    getProofState,
-    DEFAULT_PROOF_STATE,
-    type ProofState,
-} from '../../stores/proofStore';
+import { proofStore, setProofAbBypass, getProofState, DEFAULT_PROOF_STATE } from '../../stores/proofStore';
 import { hydrateProofDisclosureFromProject } from '../../useCases/hydrateProofDisclosureFromProject';
-import { loadProofPatchWithAudio } from '../../useCases/proofParamBridge/loadProofPatchWithAudio';
+import { prepareProofPatchSelection } from '../../useCases/prepareProofPatchSelection';
+import { proofLimiterCeiling } from '../../useCases/proofParamBridge/proofLimiterCeiling';
+import { proofLimiterCeilingProjection } from '../../useCases/proofParamBridge/reconcileProofLimiterCeiling';
 import { rehydrateRestoredPatch } from '../../useCases/proofParamBridge/rehydrateRestoredPatch';
 import { reorderChain } from '../../useCases/proofParamBridge/reorderChain';
 import { resetIntegratedMeters } from '../../useCases/proofParamBridge/resetIntegratedMeters';
-import { setProofParam } from '../../useCases/proofParamBridge/setProofParam';
+import { setProofAbCompare } from '../../useCases/proofParamBridge/setProofAbCompare';
 import { setProofParamWithPatch } from '../../useCases/proofParamBridge/setProofParamWithPatch';
-import { setProofTarget } from '../../useCases/proofParamBridge/setProofTarget';
 import { PROOF_PRESETS } from '../../useCases/proofPresets';
-import { setProofPanelUiLevel } from '../../useCases/setProofPanelUiLevel';
 import { LoudnessHistory } from '../components/LoudnessHistory';
 import { ProofDynSection } from '../components/ProofDynSection';
 import { ProofEqSection } from '../components/ProofEqSection';
@@ -62,6 +43,7 @@ import { ProofImagerSection } from '../components/ProofImagerSection';
 import { ProofLimiterSection } from '../components/ProofLimiterSection';
 import { TonalBalance } from '../components/TonalBalance';
 import { useProofAnalyser } from '../hooks/useProofAnalyser';
+import { useProofCeilingSettlement } from '../hooks/useProofCeilingSettlement';
 import { useProofLoudnessHistory } from '../hooks/useProofLoudnessHistory';
 import { useProofMeter } from '../hooks/useProofMeter';
 
@@ -77,11 +59,10 @@ const MODULE_COLORS = [
 ] as const;
 
 // Selectable delivery targets. `custom` is deliberately absent: it is the state
-// a saved project can carry, not one the user picks here. Label and loudness
-// both come from the model so a chip cannot disagree with the alert copy.
-const TARGET_OPTIONS: { value: ProofTarget; label: string; lufs: number }[] = (
+// a saved project can carry, not one the user picks here.
+const TARGET_OPTIONS: { value: ProofTarget; label: string }[] = (
     ['streaming', 'cd', 'club', 'broadcast', 'podcast'] as const
-).map((value) => ({ value, label: TARGET_LABELS[value], lufs: TARGET_LUFS[value] }));
+).map((value) => ({ value, label: TARGET_LABELS[value] }));
 
 type ProofPatchChange = (edit: ProofPatchEdit) => void;
 
@@ -99,172 +80,8 @@ function formatDb(v: number): string {
     return `${v > 0 ? '+' : ''}${v.toFixed(1)}`;
 }
 
-function getLevelMeta(level: ProofState['uiLevel']): {
-    title: string;
-    description: string;
-} {
-    if (level === 1) {
-        return {
-            title: 'Target desk',
-            description: 'Set the landing zone, check what streaming will do, and keep the finish obvious.',
-        };
-    }
-
-    if (level === 2) {
-        return {
-            title: 'Chain shape',
-            description: 'Balance the mastering stages with their primary controls.',
-        };
-    }
-
-    if (level === 3) {
-        return {
-            title: 'Module detail',
-            description: 'Drop into the heavy controls without losing the mastering frame around them.',
-        };
-    }
-
-    if (level === 4) {
-        return {
-            title: 'Chain route',
-            description: 'Reorder the path like hardware on a bench, with the mission still in sight.',
-        };
-    }
-
-    return {
-        title: 'Check bench',
-        description: 'Deep metering, loudness history, and edge-case verification live here.',
-    };
-}
-
-const SideCard = ({
-    title,
-    detail,
-    children,
-}: {
-    title: string;
-    detail?: string;
-    children: ReactElement | ReactElement[];
-}): ReactElement => (
-    <DawPluginSectionCard
-        className="proof-window shrink-0"
-        title={title}
-        detail={detail}
-        titleClassName="text-[var(--color-accent-mint)]/70"
-    >
-        {children}
-    </DawPluginSectionCard>
-);
-
-type ProofLevelContentProps = {
-    patch: ProofPatch;
-    uiLevel: ProofState['uiLevel'];
-    deviceId: string;
-    gestureOwner: number;
-    gestureAuthority?: GestureAuthority;
-    onPatchChange: ProofPatchChange;
-    onTargetSelection: (target: ProofTarget) => void;
-    onChainReorder: (order: ProofPatch['chainOrder']) => void;
-};
-
-function ProofControlStage({
-    selected,
-    stage,
-    children,
-}: {
-    selected: EffectDisclosureTier;
-    stage: EffectDisclosureTier;
-    children: ReactNode;
-}): ReactElement | null {
-    if (!isEffectDisclosureStageVisible(selected, stage)) {
-        return null;
-    }
-    const title = stage.charAt(0).toUpperCase() + stage.slice(1);
-    return (
-        <section aria-label={`${title} controls`} className="shrink-0">
-            <h3 className="mb-3 text-[10px] uppercase tracking-[0.22em] text-[var(--color-accent-mint)]/70">{title}</h3>
-            {children}
-        </section>
-    );
-}
-
-const ProofLevelContent = ({
-    patch,
-    uiLevel,
-    deviceId,
-    gestureOwner,
-    gestureAuthority,
-    onPatchChange,
-    onTargetSelection,
-    onChainReorder,
-}: ProofLevelContentProps): ReactElement => {
-    const tier = effectDisclosureTierFromLevel(uiLevel);
-    return (
-        <Stack gap={6}>
-            <ProofControlStage selected={tier} stage="play">
-                <Level1Play
-                    patch={patch}
-                    deviceId={deviceId}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onPatchChange={onPatchChange}
-                    onTargetSelection={onTargetSelection}
-                />
-            </ProofControlStage>
-            <ProofControlStage selected={tier} stage="shape">
-                <Level2Shape
-                    patch={patch}
-                    deviceId={deviceId}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onPatchChange={onPatchChange}
-                />
-            </ProofControlStage>
-            <ProofControlStage selected={tier} stage="build">
-                <Level3Build
-                    patch={patch}
-                    deviceId={deviceId}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onPatchChange={onPatchChange}
-                />
-            </ProofControlStage>
-            <ProofControlStage selected={tier} stage="route">
-                <Level4Route
-                    patch={patch}
-                    deviceId={deviceId}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onPatchChange={onPatchChange}
-                    onChainReorder={onChainReorder}
-                />
-            </ProofControlStage>
-            <ProofControlStage selected={tier} stage="lab">
-                <Level5Lab patch={patch} deviceId={deviceId} />
-            </ProofControlStage>
-        </Stack>
-    );
-};
-
-function isModuleBypassed(patch: ProofPatch, moduleIndex: number): boolean {
-    if (moduleIndex === 0) {
-        return patch.eqBypassed;
-    }
-
-    if (moduleIndex === 1) {
-        return patch.dynBypassed;
-    }
-
-    if (moduleIndex === 2) {
-        return patch.imgBypassed;
-    }
-
-    if (moduleIndex === 3) {
-        return patch.excBypassed;
-    }
-
-    return patch.limBypassed;
-}
+const SECTIONS = ['Macros', 'EQ', 'Dynamics', 'Imager', 'Exciter', 'Limiter', 'Signal Chain', 'Metering'] as const;
+type ProofSection = (typeof SECTIONS)[number];
 
 // ── Meter leaves ─────────────────────────────────────────────────────────────
 //
@@ -285,7 +102,7 @@ const ProofDeskMetrics = ({ deviceId }: { deviceId: string }): ReactElement => {
     const lra = useProofMeter(deviceId, (state) => state.lra);
 
     return (
-        <DawPluginMetricStrip>
+        <div className="grid min-w-0 grid-cols-2 gap-2 @md:grid-cols-4">
             <DawPluginMetricTile
                 className="proof-window"
                 label="In"
@@ -302,7 +119,7 @@ const ProofDeskMetrics = ({ deviceId }: { deviceId: string }): ReactElement => {
                 className="proof-window"
                 label="Peak"
                 value={`${formatDb(truePeakDb)} dBTP`}
-                detail="True peak ceiling"
+                detail="Output true peak"
             />
             <DawPluginMetricTile
                 className="proof-window"
@@ -310,27 +127,47 @@ const ProofDeskMetrics = ({ deviceId }: { deviceId: string }): ReactElement => {
                 value={`${lra.toFixed(1)} LU`}
                 detail="Loudness range"
             />
-        </DawPluginMetricStrip>
+        </div>
     );
 };
 
 const ProofQuickReadMeters = ({ deviceId }: { deviceId: string }): ReactElement => {
     const integratedLufs = useProofMeter(deviceId, (state) => state.integratedLufs);
     const correlation = useProofMeter(deviceId, (state) => state.correlation);
+    const shortTerm = useProofMeter(deviceId, (state) => state.outputStLufs);
     const limiterGrDb = useProofMeter(deviceId, (state) => state.limiterGrDb);
+
+    const readoutClass = 'flex-col items-start gap-1 rounded border border-border/50 bg-surface-inset px-2 py-1';
 
     return (
         <>
             <DawReadoutRow
+                className={readoutClass}
+                labelClassName="text-xs"
                 label="Integrated"
                 value={`${formatLufs(integratedLufs)} LUFS`}
-                valueClassName="text-foreground/85"
+                valueClassName="text-xs text-foreground"
             />
-            <DawReadoutRow label="Correlation" value={correlation.toFixed(2)} valueClassName="text-foreground/85" />
             <DawReadoutRow
+                className={readoutClass}
+                labelClassName="text-xs"
+                valueClassName="text-xs text-foreground"
+                label="Short-term"
+                value={`${formatLufs(shortTerm)} LUFS`}
+            />
+            <DawReadoutRow
+                className={readoutClass}
+                labelClassName="text-xs"
+                label="Correlation"
+                value={correlation.toFixed(2)}
+                valueClassName="text-xs text-foreground"
+            />
+            <DawReadoutRow
+                className={readoutClass}
+                labelClassName="text-xs"
                 label="Limiter GR"
                 value={`${Math.abs(limiterGrDb).toFixed(1)} dB`}
-                valueClassName="text-foreground/85"
+                valueClassName="text-xs text-foreground"
             />
         </>
     );
@@ -340,10 +177,12 @@ const ProofTapMeter = ({
     deviceId,
     tapIndex,
     label,
+    meterName,
 }: {
     deviceId: string;
     tapIndex: number;
     label?: string;
+    meterName?: string;
 }): ReactElement => {
     const peaks = useProofMeter(
         deviceId,
@@ -351,7 +190,7 @@ const ProofTapMeter = ({
         areTapPeaksEqual
     );
 
-    return <MiniMeter peakL={peaks.peakL} peakR={peaks.peakR} label={label} />;
+    return <MiniMeter peakL={peaks.peakL} peakR={peaks.peakR} label={label} meterName={meterName} />;
 };
 
 const ProofAbCompareChip = ({ deviceId }: { deviceId: string }): ReactElement => {
@@ -366,10 +205,7 @@ const ProofAbCompareChip = ({ deviceId }: { deviceId: string }): ReactElement =>
             size="sm"
             onClick={() => {
                 const next = !abBypass;
-                // Runtime-only by contract: the engine hears it, the project
-                // never stores it. `setProofParam` keeps `ab_bypass` out of the
-                // persisted device row.
-                setProofParam({ deviceId, name: 'ab_bypass', value: next ? 1 : 0 });
+                setProofAbCompare(deviceId, next);
                 setProofAbBypass({ deviceId, abBypass: next });
             }}
         >
@@ -406,8 +242,11 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
         return device ? proofDisclosureLevelFromState(device.deviceState) : null;
     });
     useEffect(() => {
-        if (projectLevel !== null && !projectPatchHydrated) {
-            rehydrateRestoredPatch(deviceId);
+        if (projectLevel !== null) {
+            if (!projectPatchHydrated) {
+                rehydrateRestoredPatch(deviceId);
+            }
+            proofLimiterCeilingProjection.ensure(deviceId);
         }
         if (projectLevel !== null && projectLevel !== uiLevel) {
             hydrateProofDisclosureFromProject(deviceId);
@@ -418,8 +257,9 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
     const [gestureOwner, setGestureOwner] = useReducer((_owner: number, nextOwner: number) => nextOwner, 0);
     const activeGestureTokenRef = useRef(0);
     const activeGestureFinalizerRef = useRef<(() => void) | null>(null);
+    const ceilingPreviewTokenRef = useRef<number | null>(null);
     const gestureDeviceIdRef = useRef(deviceId);
-    const patchSnapshotRef = useRef(patchSnapshot);
+    const previousPatchRef = useRef({ patch, snapshot: patchSnapshot });
     const acceptedPatchSnapshotRef = useRef<string | null>(null);
 
     const advanceGestureOwner = (): number => {
@@ -430,6 +270,7 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
     };
 
     const invalidateGesture = (): void => {
+        proofLimiterCeiling.cancelHeld(deviceId);
         acceptedPatchSnapshotRef.current = null;
         activeGestureFinalizerRef.current = null;
         advanceGestureOwner();
@@ -460,12 +301,16 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
         isCurrent: (token) => Object.is(activeGestureTokenRef.current, token),
     };
 
+    const afterCeilingSettlement = useProofCeilingSettlement(deviceId);
+
     useLayoutEffect(() => {
         const previousDeviceId = gestureDeviceIdRef.current;
         gestureDeviceIdRef.current = deviceId;
-        const previousPatchSnapshot = patchSnapshotRef.current;
-        patchSnapshotRef.current = patchSnapshot;
+        const previousPatch = previousPatchRef.current;
+        previousPatchRef.current = { patch, snapshot: patchSnapshot };
         if (previousDeviceId !== deviceId) {
+            proofLimiterCeiling.cancelHeld(previousDeviceId);
+            ceilingPreviewTokenRef.current = null;
             acceptedPatchSnapshotRef.current = null;
             activeGestureFinalizerRef.current = null;
             advanceGestureOwner();
@@ -473,328 +318,311 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
         }
         const acceptedPatch = acceptedPatchSnapshotRef.current === patchSnapshot;
         acceptedPatchSnapshotRef.current = null;
-        if (previousPatchSnapshot !== patchSnapshot && !acceptedPatch) {
+        if (previousPatch.snapshot !== patchSnapshot && !acceptedPatch) {
+            // A target-only history replay leaves a held ceiling's processing state intact.
+            if (
+                ceilingPreviewTokenRef.current === activeGestureTokenRef.current &&
+                getProofPatchSnapshot({
+                    ...patch,
+                    name: previousPatch.patch.name,
+                    presetId: previousPatch.patch.presetId,
+                    target: previousPatch.patch.target,
+                    targetLufs: previousPatch.patch.targetLufs,
+                }) === previousPatch.snapshot
+            ) {
+                return;
+            }
+            if (!proofLimiterCeiling.settlement(deviceId)) {
+                proofLimiterCeiling.discard(deviceId);
+            }
             activeGestureFinalizerRef.current = null;
             advanceGestureOwner();
         }
-    }, [deviceId, patchSnapshot]);
+    }, [deviceId, patch, patchSnapshot]);
 
     const handlePatchChange: ProofPatchChange = (edit) => {
+        const token = activeGestureTokenRef.current;
         if (edit.isTransient !== true) {
             finalizeActiveGesture();
         }
-        setProofParamWithPatch({ deviceId, ...edit });
-        if (edit.isTransient === true) {
-            acceptedPatchSnapshotRef.current = getProofPatchSnapshot(getProofState(deviceId).patch);
-            return;
-        }
-        acceptedPatchSnapshotRef.current = null;
+        afterCeilingSettlement(() => {
+            if (edit.isTransient === true && token !== activeGestureTokenRef.current) {
+                return;
+            }
+            const acceptPatch = () => {
+                acceptedPatchSnapshotRef.current = getProofPatchSnapshot(getProofState(deviceId).patch);
+            };
+            if (edit.isTransient !== true) {
+                acceptedPatchSnapshotRef.current = null;
+            }
+            if (edit.key === 'limCeiling') {
+                const requiresPreview = ceilingPreviewTokenRef.current === token;
+                ceilingPreviewTokenRef.current = edit.isTransient === true ? token : null;
+                proofLimiterCeiling.change(deviceId, edit.value, edit.isTransient === true, {
+                    requiresPreview,
+                    onCommitted: acceptPatch,
+                });
+            } else {
+                setProofParamWithPatch({ deviceId, ...edit });
+            }
+            if (edit.isTransient === true) {
+                acceptPatch();
+            }
+        });
     };
 
     const handleTargetSelection = (target: ProofTarget): void => {
         finalizeActiveGesture();
-        setProofTarget({ deviceId, target });
+        afterCeilingSettlement(prepareProofPatchSelection(deviceId, { kind: 'target', target }));
     };
 
-    // Routed through the chain-order use case rather than a raw patch write, so
-    // the module's own door owns the engine reorder and the persisted order.
-    // A pending knob preview still commits first, as it does for every other
-    // committing gesture in the panel.
+    const handlePresetSelection = (presetId: string): void => {
+        invalidateGesture();
+        afterCeilingSettlement(prepareProofPatchSelection(deviceId, { kind: 'preset', presetId }));
+    };
+
+    // The order use case owns the engine reorder and its persisted record.
     const handleChainReorder = (order: ProofPatch['chainOrder']): void => {
         finalizeActiveGesture();
-        reorderChain({ deviceId, order });
-        acceptedPatchSnapshotRef.current = null;
+        afterCeilingSettlement(() => {
+            reorderChain({ deviceId, order });
+            acceptedPatchSnapshotRef.current = null;
+        });
     };
 
-    const levelMeta = getLevelMeta(uiLevel);
-    const targetLabel = TARGET_OPTIONS.find((option) => option.value === patch.target)?.label ?? patch.target;
+    const [selection, setSelection] = useState<{ deviceId: string; section: ProofSection }>({
+        deviceId,
+        section: 'Macros',
+    });
+    if (selection.deviceId !== deviceId) {
+        setSelection({ deviceId, section: 'Macros' });
+    }
+    const section = selection.deviceId === deviceId ? selection.section : 'Macros';
+    const presetValue = PROOF_PRESETS.some((preset) => preset.id === patch.presetId) ? patch.presetId : '';
 
     return (
-        <div className="proof-faceplate h-full min-h-0 overflow-auto rounded-[26px] p-3">
-            {/* The desk column never shrinks below the EQ surface, so the grid
-                overflows a narrower panel sideways and the faceplate scrolls
-                like a plugin window in any host instead of crushing the
-                controls into unreachable slivers. The faceplate carries no
-                min-height floor: a floor makes the rail taller than the panel,
-                and a chip scrolled into view then lands under whatever is
-                drawn over the dock. */}
-            <div className="grid h-full min-h-0 grid-cols-[15rem_minmax(34rem,1fr)_16rem] gap-3">
-                <DawPluginRail>
-                    <SideCard
-                        title="Mission"
-                        detail="Choose the target, the preset, and the depth of the mastering desk."
+        <Stack
+            as="section"
+            role="region"
+            aria-label="Proof mastering panel"
+            tabIndex={0}
+            className="proof-faceplate @container h-full min-h-0 overflow-y-auto rounded-[26px] p-3 [&>*]:shrink-0"
+        >
+            <Stack gap={3} className="min-w-0">
+                <div className="text-[8px] uppercase tracking-[0.26em] text-[var(--color-accent-mint)]/70">
+                    Mastering desk
+                </div>
+                <div className="flex min-w-0 flex-wrap items-end gap-2">
+                    <label className="flex min-w-0 flex-col gap-1 text-xs">
+                        Preset
+                        <DawCompactSelect
+                            className="max-w-full"
+                            aria-label="Preset"
+                            value={presetValue}
+                            onChange={(event) => handlePresetSelection(event.target.value)}
+                        >
+                            {!presetValue && (
+                                <option value="">{patch.name === 'Init' ? 'Init' : `Custom · ${patch.name}`}</option>
+                            )}
+                            {PROOF_PRESETS.map((preset) => (
+                                <option key={preset.id} value={preset.id}>
+                                    {preset.name}
+                                </option>
+                            ))}
+                        </DawCompactSelect>
+                    </label>
+                    <label className="flex min-w-0 flex-col gap-1 text-xs">
+                        Target
+                        <DawCompactSelect
+                            className="max-w-full"
+                            aria-label="Target"
+                            value={patch.target}
+                            onChange={(event) => {
+                                const option = TARGET_OPTIONS.find(({ value }) => value === event.target.value);
+                                if (option) {
+                                    handleTargetSelection(option.value);
+                                }
+                            }}
+                        >
+                            {patch.target === 'custom' && (
+                                <option value="custom" disabled>
+                                    Custom
+                                </option>
+                            )}
+                            {TARGET_OPTIONS.map((option) => (
+                                <option key={option.value} value={option.value}>
+                                    {option.label}
+                                </option>
+                            ))}
+                        </DawCompactSelect>
+                    </label>
+                    <output aria-label="Target loudness" className="text-xs tabular-nums">
+                        {formatLufs(patch.targetLufs)} LUFS
+                    </output>
+                    <DawPluginChip
+                        type="button"
+                        tone="mint"
+                        size="sm"
+                        disabled={!presetValue}
+                        onClick={() => {
+                            if (presetValue) {
+                                handlePresetSelection(presetValue);
+                            }
+                        }}
                     >
-                        <Stack gap={2}>
-                            <Stack gap={1}>
-                                <div className="text-[10px] font-medium text-foreground">Presets</div>
-                                <Stack gap={1}>
-                                    {PROOF_PRESETS.map((preset) => {
-                                        const active = patch.presetId === preset.id;
-                                        return (
-                                            <DawPluginChoiceRow
-                                                key={preset.id}
-                                                className="proof-window"
-                                                active={active}
-                                                title={preset.name}
-                                                subtitle={`${preset.patch.target} · ${formatLufs(preset.patch.targetLufs)} LUFS`}
-                                                onPress={() => {
-                                                    invalidateGesture();
-                                                    loadProofPatchWithAudio({ deviceId, patch: preset.patch });
-                                                }}
-                                            />
-                                        );
-                                    })}
-                                </Stack>
-                            </Stack>
-
-                            <Stack gap={1}>
-                                <div className="text-[10px] font-medium text-foreground">Targets</div>
-                                <Row align="stretch" wrap gap={1.5}>
-                                    {TARGET_OPTIONS.map((option) => {
-                                        const active = patch.target === option.value;
-                                        return (
-                                            <DawPluginChip
-                                                key={option.value}
-                                                active={active}
-                                                tone="mint"
-                                                size="sm"
-                                                onClick={() => handleTargetSelection(option.value)}
-                                            >
-                                                {option.label}
-                                            </DawPluginChip>
-                                        );
-                                    })}
-                                </Row>
-                            </Stack>
-
-                            <Stack gap={1}>
-                                <div className="text-[10px] font-medium text-foreground">Desk depth</div>
-                                <DawEffectDisclosure
-                                    tier={effectDisclosureTierFromLevel(uiLevel)}
-                                    onChange={(tier) =>
-                                        void setProofPanelUiLevel(deviceId, effectDisclosureLevel(tier))
-                                    }
-                                />
-                            </Stack>
-                        </Stack>
-                    </SideCard>
-                </DawPluginRail>
-
-                <Stack as="section" gap={3} className="min-w-0">
-                    <Row align="start" justify="between" gap={3}>
-                        <Stack gap={2}>
-                            <div className="text-[8px] uppercase tracking-[0.26em] text-[var(--color-accent-mint)]/70">
-                                Mastering desk
-                            </div>
-                            <div className="text-[16px] font-semibold text-foreground">{levelMeta.title}</div>
-                            <span className="sr-only">{levelMeta.description}</span>
-                        </Stack>
-
-                        <ProofDeskMetrics deviceId={deviceId} />
-                    </Row>
-
-                    <div className="proof-window min-h-40 flex-1 overflow-auto p-3">
-                        <ProofLevelContent
-                            patch={patch}
-                            uiLevel={uiLevel}
-                            deviceId={deviceId}
-                            gestureOwner={gestureOwner}
-                            gestureAuthority={gestureAuthority}
-                            onPatchChange={handlePatchChange}
-                            onTargetSelection={handleTargetSelection}
-                            onChainReorder={handleChainReorder}
-                        />
-                    </div>
-                </Stack>
-
-                <DawPluginRail>
-                    <SideCard title="Quick read" detail="Keep the mission, the chain, and the compare switch in reach.">
-                        <DawPluginReadoutList>
-                            <DawReadoutRow label="Preset" value={patch.name} valueClassName="text-foreground/85" />
-                            <DawReadoutRow label="Target" value={targetLabel} valueClassName="text-foreground/85" />
-                            <ProofQuickReadMeters deviceId={deviceId} />
-                        </DawPluginReadoutList>
-                    </SideCard>
-
-                    <SideCard
-                        title="Chain"
-                        detail="The mastering stations stay visible even when you dive into one deck."
+                        Apply preset
+                    </DawPluginChip>
+                    <DawPluginChip
+                        type="button"
+                        tone="mint"
+                        size="sm"
+                        disabled={patch.target === 'custom'}
+                        onClick={() => handleTargetSelection(patch.target)}
                     >
-                        <Stack gap={1.5}>
-                            {patch.chainOrder.map((moduleIndex, slot) => {
-                                const label = MODULE_LABELS[moduleIndex] ?? '?';
-                                const bypassed = isModuleBypassed(patch, moduleIndex);
-                                return (
-                                    <DawPluginChoiceRow
-                                        key={moduleIndex}
-                                        className="proof-window"
-                                        title={label}
-                                        startSlot={
-                                            <span className="text-[8px] uppercase tracking-[0.2em] text-muted-foreground/45">
-                                                {slot + 1}
-                                            </span>
-                                        }
-                                        endSlot={
-                                            <DawPluginLed tone="mint" className={bypassed ? 'opacity-50' : ''}>
-                                                {bypassed ? 'Bypass' : 'Live'}
-                                            </DawPluginLed>
-                                        }
-                                    />
-                                );
-                            })}
-                        </Stack>
-                    </SideCard>
-
-                    <SideCard title="Check" detail="Compare and reset without hunting through the deck.">
-                        <Stack gap={2}>
-                            <ProofAbCompareChip deviceId={deviceId} />
-                            <DawPluginChip
-                                type="button"
-                                tone="mint"
-                                size="sm"
-                                onClick={() => resetIntegratedMeters(deviceId)}
-                            >
-                                Reset loudness
-                            </DawPluginChip>
-                            <Stack align="center" gap={1} className="pt-1">
-                                <RotaryKnob
-                                    value={patch.limCeiling}
-                                    aria-label="Master limiter ceiling"
-                                    onChange={(value, isTransient) =>
-                                        handlePatchChange({
-                                            key: 'limCeiling',
-                                            value,
-                                            isTransient,
-                                        })
-                                    }
-                                    gestureOwner={gestureOwner}
-                                    gestureAuthority={gestureAuthority}
-                                    min={-12}
-                                    max={0}
-                                    step={0.1}
-                                    defaultValue={-1}
-                                    size="md"
-                                    tone="cyan"
-                                />
-                                <span className="text-[8px] uppercase tracking-[0.2em] text-muted-foreground/60">
-                                    Ceiling
-                                </span>
-                                <span className="font-mono text-[9px] text-foreground/85">
-                                    {patch.limCeiling.toFixed(1)} dBTP
-                                </span>
-                            </Stack>
-                        </Stack>
-                    </SideCard>
-                </DawPluginRail>
-            </div>
-        </div>
+                        Apply target
+                    </DawPluginChip>
+                    <ProofAbCompareChip deviceId={deviceId} />
+                    <DawPluginChip type="button" tone="mint" size="sm" onClick={() => resetIntegratedMeters(deviceId)}>
+                        Reset loudness
+                    </DawPluginChip>
+                    <RotaryKnob
+                        value={patch.limCeiling}
+                        aria-label="Master limiter ceiling"
+                        onChange={(value, isTransient) => handlePatchChange({ key: 'limCeiling', value, isTransient })}
+                        gestureOwner={gestureOwner}
+                        gestureAuthority={gestureAuthority}
+                        min={-12}
+                        max={0}
+                        step={0.1}
+                        defaultValue={-1}
+                        size="md"
+                        tone="cyan"
+                    />
+                    <span className="text-xs">Ceiling {patch.limCeiling.toFixed(1)} dBTP</span>
+                </div>
+                <div role="group" aria-label="Proof editor sections" className="flex flex-wrap gap-1">
+                    {SECTIONS.map((name) => (
+                        <DawPluginChip
+                            key={name}
+                            type="button"
+                            active={section === name}
+                            aria-pressed={section === name}
+                            tone="mint"
+                            size="sm"
+                            onClick={() => setSelection({ deviceId, section: name })}
+                        >
+                            {name}
+                        </DawPluginChip>
+                    ))}
+                </div>
+                <ProofDeskMetrics deviceId={deviceId} />
+                <div className="proof-window grid w-full max-w-[56rem] min-w-0 grid-cols-2 gap-2 p-3 @md:grid-cols-4">
+                    <ProofQuickReadMeters deviceId={deviceId} />
+                </div>
+                <ProofNormalizationAlert deviceId={deviceId} patch={patch} />
+                <ProofSectionContent
+                    section={section}
+                    patch={patch}
+                    deviceId={deviceId}
+                    gestureOwner={gestureOwner}
+                    gestureAuthority={gestureAuthority}
+                    onPatchChange={handlePatchChange}
+                    onChainReorder={handleChainReorder}
+                />
+            </Stack>
+        </Stack>
     );
 };
 
-// ── Level 1: Play ────────────────────────────────────────────────────────────
+type ProofSectionContentProps = {
+    section: ProofSection;
+    patch: ProofPatch;
+    deviceId: string;
+    gestureOwner: number;
+    gestureAuthority: GestureAuthority;
+    onPatchChange: ProofPatchChange;
+    onChainReorder: (order: ProofPatch['chainOrder']) => void;
+};
 
-const Level1Play = ({
+const ProofSectionContent = ({
+    section,
     patch,
     deviceId,
     gestureOwner,
     gestureAuthority,
     onPatchChange,
-    onTargetSelection,
-}: {
-    patch: ProofPatch;
-    deviceId: string;
-    gestureOwner: number;
-    gestureAuthority?: GestureAuthority;
-    onPatchChange: ProofPatchChange;
-    onTargetSelection: (target: ProofTarget) => void;
-}): ReactElement => {
-    return (
-        <Row justify="center" grow className="gap-12 px-8">
-            {/* Target selector */}
-            <Stack align="center" gap={2}>
-                <span className="text-[8px] text-muted-foreground uppercase tracking-widest">Target</span>
-                <Stack gap={1}>
-                    {TARGET_OPTIONS.map((opt) => (
-                        <Button
-                            variant="bare"
-                            size="bare"
-                            key={opt.value}
-                            type="button"
-                            className={`px-3 py-1 rounded text-[9px] font-medium transition-colors cursor-pointer ${
-                                patch.target === opt.value
-                                    ? 'bg-[var(--color-accent-mint)]/20 text-[var(--color-accent-mint)] border border-[var(--color-accent-mint)]/30'
-                                    : 'text-muted-foreground hover:text-foreground border border-transparent hover:border-border/30'
-                            }`}
-                            onClick={() => {
-                                onTargetSelection(opt.value);
-                            }}
-                        >
-                            {opt.label} ({opt.lufs} LUFS)
-                        </Button>
-                    ))}
-                </Stack>
-            </Stack>
+    onChainReorder,
+}: ProofSectionContentProps): ReactElement => (
+    <section aria-label={`${section} controls`} className="proof-window min-w-0 p-3">
+        {section === 'Macros' && (
+            <ProofMacros
+                patch={patch}
+                deviceId={deviceId}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onPatchChange={onPatchChange}
+            />
+        )}
+        {section === 'EQ' && (
+            <ProofEqSection
+                patch={patch}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onPatchChange={onPatchChange}
+            />
+        )}
+        {section === 'Dynamics' && (
+            <ProofDynSectionWithMeters
+                patch={patch}
+                deviceId={deviceId}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onPatchChange={onPatchChange}
+            />
+        )}
+        {section === 'Imager' && (
+            <ProofImagerSectionWithMeters
+                patch={patch}
+                deviceId={deviceId}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onPatchChange={onPatchChange}
+            />
+        )}
+        {section === 'Exciter' && (
+            <ProofExciterSection
+                patch={patch}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onPatchChange={onPatchChange}
+            />
+        )}
+        {section === 'Limiter' && (
+            <ProofLimiterSectionWithMeters
+                patch={patch}
+                deviceId={deviceId}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onPatchChange={onPatchChange}
+            />
+        )}
+        {section === 'Signal Chain' && (
+            <ProofSignalChain
+                patch={patch}
+                deviceId={deviceId}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onPatchChange={onPatchChange}
+                onChainReorder={onChainReorder}
+            />
+        )}
+        {section === 'Metering' && <ProofMetering patch={patch} deviceId={deviceId} />}
+    </section>
+);
 
-            {/* Big LUFS meters */}
-            <Level1Meters patch={patch} deviceId={deviceId} />
+// ── Macros ───────────────────────────────────────────────────────────
 
-            {/* Ceiling knob */}
-            <Stack align="center" gap={1}>
-                <span className="text-[8px] text-muted-foreground uppercase tracking-widest">Ceiling</span>
-                <RotaryKnob
-                    value={patch.limCeiling}
-                    aria-label="Mission limiter ceiling"
-                    onChange={(value, isTransient) => onPatchChange({ key: 'limCeiling', value, isTransient })}
-                    gestureOwner={gestureOwner}
-                    min={-12}
-                    max={0}
-                    step={0.1}
-                    defaultValue={-1}
-                    size="lg"
-                    tone="cyan"
-                    gestureAuthority={gestureAuthority}
-                />
-                <span className="text-[8px] text-muted-foreground font-mono">{patch.limCeiling.toFixed(1)} dBTP</span>
-            </Stack>
-        </Row>
-    );
-};
-
-const Level1Meters = ({ patch, deviceId }: { patch: ProofPatch; deviceId: string }): ReactElement => {
-    const inputLufs = useProofMeter(deviceId, (state) => state.inputLufs);
-    const outputLufs = useProofMeter(deviceId, (state) => state.outputLufs);
-    const outputStLufs = useProofMeter(deviceId, (state) => state.outputStLufs);
-    const integratedLufs = useProofMeter(deviceId, (state) => state.integratedLufs);
-    const correlation = useProofMeter(deviceId, (state) => state.correlation);
-    return (
-        <Stack align="center" gap={3}>
-            <Row align="stretch" gap={8}>
-                <Stack align="center">
-                    <span className="text-[8px] text-muted-foreground uppercase tracking-widest mb-1">Input</span>
-                    <span className="text-2xl font-mono text-foreground tabular-nums">{formatLufs(inputLufs)}</span>
-                    <span className="text-[8px] text-muted-foreground">LUFS</span>
-                </Stack>
-                <div className="w-px h-16 bg-border/20 self-center" />
-                <Stack align="center">
-                    <span className="text-[8px] text-muted-foreground uppercase tracking-widest mb-1">Output</span>
-                    <span className="text-2xl font-mono text-foreground tabular-nums">{formatLufs(outputLufs)}</span>
-                    <span className="text-[8px] text-muted-foreground">LUFS</span>
-                </Stack>
-            </Row>
-            <Row align="stretch" gap={4} className="text-[8px] text-muted-foreground font-mono">
-                <span>Integrated: {formatLufs(integratedLufs)}</span>
-                <span>Short-term: {formatLufs(outputStLufs)}</span>
-                <span>Correlation: {correlation.toFixed(2)}</span>
-            </Row>
-
-            <ProofNormalizationAlert deviceId={deviceId} patch={patch} />
-        </Stack>
-    );
-};
-
-// ── Level 2: Shape ───────────────────────────────────────────────────────────
-
-const Level2Shape = ({
+const ProofMacros = ({
     patch,
     deviceId,
     gestureOwner,
@@ -810,260 +638,182 @@ const Level2Shape = ({
     const bypasses = [patch.eqBypassed, patch.dynBypassed, patch.imgBypassed, patch.excBypassed, patch.limBypassed];
     const bypassKeys = ['eqBypassed', 'dynBypassed', 'imgBypassed', 'excBypassed', 'limBypassed'] as const;
 
+    const controls: Partial<Record<number, ReactElement>> = {
+        1: (
+            <KnobColumn
+                label="Dynamics"
+                sublabel="Threshold"
+                value={patch.dynBands[0]?.threshold ?? -20}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onChange={(value, isTransient) => {
+                    // Macro move: every band shifts by the same offset, so
+                    // the preset's band-to-band threshold tilt survives.
+                    const thresholds = getLinkedBandValues({
+                        values: patch.dynBands.map((band) => band.threshold),
+                        representativeIndex: 0,
+                        requestedValue: value,
+                        min: PROOF_PATCH_RANGES.dynBand.threshold[0],
+                        max: PROOF_PATCH_RANGES.dynBand.threshold[1],
+                    });
+                    const bands = patch.dynBands.map((band, bandIndex) => ({
+                        ...band,
+                        threshold: thresholds[bandIndex] ?? band.threshold,
+                    }));
+                    onPatchChange({
+                        key: 'dynBands',
+                        value: bands,
+                        changedParams: bands.flatMap((band, bandIndex) =>
+                            patch.dynBands[bandIndex]?.threshold === band.threshold
+                                ? []
+                                : [{ bandIndex, field: 'threshold' as const }]
+                        ),
+                        isTransient,
+                    });
+                }}
+                min={-60}
+                max={0}
+                unit="dB"
+                defaultValue={-20}
+            />
+        ),
+        2: (
+            <KnobColumn
+                label="Imager"
+                sublabel="Width"
+                value={patch.imgBandWidth[2] ?? 1}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onChange={(value, isTransient) => {
+                    // Bands 2 and 3 move together and keep their spread; the
+                    // low bands stay where the preset put them, mono bass
+                    // included.
+                    const linked = getLinkedBandValues({
+                        values: [patch.imgBandWidth[2], patch.imgBandWidth[3]],
+                        representativeIndex: 0,
+                        requestedValue: value,
+                        min: PROOF_PATCH_RANGES.imgBandWidth[0],
+                        max: PROOF_PATCH_RANGES.imgBandWidth[1],
+                    });
+                    const widths: [number, number, number, number] = [...patch.imgBandWidth];
+                    widths[2] = linked[0] ?? widths[2];
+                    widths[3] = linked[1] ?? widths[3];
+                    onPatchChange({
+                        key: 'imgBandWidth',
+                        value: widths,
+                        changedParams: [2, 3].flatMap((bandIndex) =>
+                            patch.imgBandWidth[bandIndex] === widths[bandIndex] ? [] : [{ bandIndex }]
+                        ),
+                        isTransient,
+                    });
+                }}
+                min={0}
+                max={2}
+                unit=""
+                defaultValue={1}
+            />
+        ),
+        3: (
+            <KnobColumn
+                label="Exciter"
+                sublabel="Drive"
+                value={patch.excBands[1]?.drive ?? 0.2}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onChange={(value, isTransient) => {
+                    const drives = getLinkedBandValues({
+                        values: patch.excBands.map((band) => band.drive),
+                        representativeIndex: 1,
+                        requestedValue: value,
+                        min: PROOF_PATCH_RANGES.excBand.drive[0],
+                        max: PROOF_PATCH_RANGES.excBand.drive[1],
+                    });
+                    // A band switched off is a voicing decision — presets
+                    // ship exciters with a band deliberately out — so the
+                    // macro leaves the switches alone. With every band off
+                    // there is no voicing to protect and nothing to hear, so
+                    // driving up brings the whole module in.
+                    const anyBandEnabled = patch.excBands.some((band) => band.enabled);
+                    const bands = patch.excBands.map((band, bandIndex) => {
+                        const drive = drives[bandIndex] ?? band.drive;
+                        return {
+                            ...band,
+                            drive,
+                            enabled: anyBandEnabled ? band.enabled : drive > 0.01,
+                        };
+                    });
+                    onPatchChange({
+                        key: 'excBands',
+                        value: bands,
+                        changedParams: bands.flatMap((band, bandIndex) => {
+                            const previousBand = patch.excBands[bandIndex];
+                            const changedParams: Array<{
+                                bandIndex: number;
+                                field: 'drive' | 'enabled';
+                            }> = [];
+                            if (previousBand?.drive !== band.drive) {
+                                changedParams.push({ bandIndex, field: 'drive' as const });
+                            }
+                            if (previousBand?.enabled !== band.enabled) {
+                                changedParams.push({ bandIndex, field: 'enabled' as const });
+                            }
+                            return changedParams;
+                        }),
+                        isTransient,
+                    });
+                }}
+                min={0}
+                max={1}
+                unit=""
+                defaultValue={0}
+            />
+        ),
+    };
+
     return (
         <Stack grow gap={2} className="px-3 py-2">
-            {/* Signal chain strip with inline meters */}
-            <Row gap={1}>
-                {/* Input meter */}
-                <ProofTapMeter deviceId={deviceId} tapIndex={0} label="IN" />
-
-                {patch.chainOrder.map((moduleIdx, slot) => {
-                    const bypassed = bypasses[moduleIdx] ?? false;
-                    const color = MODULE_COLORS[moduleIdx] ?? 'var(--color-accent-cyan)';
-                    const label = MODULE_LABELS[moduleIdx] ?? '?';
-                    const tapIdx = slot + 1;
-
-                    return (
-                        <Row gap={1} key={moduleIdx}>
-                            <div className="w-4 h-px bg-border/30" />
-                            <Button
-                                variant="bare"
-                                size="bare"
-                                type="button"
-                                aria-label={`${label} module`}
-                                aria-pressed={!bypassed}
-                                className={`px-2 py-1 rounded text-[8px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
-                                    bypassed
-                                        ? 'opacity-30 text-muted-foreground border border-border/20'
-                                        : `border border-current/20`
-                                }`}
-                                style={{ color: bypassed ? undefined : color }}
-                                onClick={() => onPatchChange({ key: bypassKeys[moduleIdx]!, value: !bypassed })}
+            <div className="grid w-full max-w-[56rem] min-w-0 gap-2 @3xl:grid-cols-[auto_minmax(0,1fr)]">
+                <Row align="start" className="justify-start">
+                    <ProofTapMeter deviceId={deviceId} tapIndex={0} label="IN" />
+                </Row>
+                <div className="grid min-w-0 grid-cols-2 gap-2 @lg:grid-cols-3 @3xl:grid-cols-5">
+                    {patch.chainOrder.map((moduleIdx, slot) => {
+                        const bypassed = bypasses[moduleIdx] ?? false;
+                        const color = MODULE_COLORS[moduleIdx] ?? 'var(--color-accent-cyan)';
+                        const label = MODULE_LABELS[moduleIdx] ?? '?';
+                        return (
+                            <div
+                                key={moduleIdx}
+                                role="group"
+                                aria-label={`${label} stage`}
+                                className="min-w-0 rounded border border-border/50 bg-surface-inset p-2"
                             >
-                                {label}
-                            </Button>
-                            <div className="w-4 h-px bg-border/30" />
-                            <ProofTapMeter deviceId={deviceId} tapIndex={tapIdx} />
-                        </Row>
-                    );
-                })}
-            </Row>
-
-            {/* Primary knobs per module */}
-            <Row align="start" justify="around" grow className="pt-2">
-                <KnobColumn
-                    label="Dynamics"
-                    sublabel="Threshold"
-                    bypassed={patch.dynBypassed}
-                    value={patch.dynBands[0]?.threshold ?? -20}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onChange={(value, isTransient) => {
-                        // Macro move: every band shifts by the same offset, so
-                        // the preset's band-to-band threshold tilt survives.
-                        const thresholds = getLinkedBandValues({
-                            values: patch.dynBands.map((band) => band.threshold),
-                            representativeIndex: 0,
-                            requestedValue: value,
-                            min: PROOF_PATCH_RANGES.dynBand.threshold[0],
-                            max: PROOF_PATCH_RANGES.dynBand.threshold[1],
-                        });
-                        const bands = patch.dynBands.map((band, bandIndex) => ({
-                            ...band,
-                            threshold: thresholds[bandIndex] ?? band.threshold,
-                        }));
-                        onPatchChange({
-                            key: 'dynBands',
-                            value: bands,
-                            changedParams: bands.flatMap((band, bandIndex) =>
-                                patch.dynBands[bandIndex]?.threshold === band.threshold
-                                    ? []
-                                    : [{ bandIndex, field: 'threshold' as const }]
-                            ),
-                            isTransient,
-                        });
-                    }}
-                    min={-60}
-                    max={0}
-                    unit="dB"
-                    color={MODULE_COLORS[1]}
-                    defaultValue={-20}
-                />
-                <KnobColumn
-                    label="Imager"
-                    sublabel="Width"
-                    bypassed={patch.imgBypassed}
-                    value={patch.imgBandWidth[2] ?? 1}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onChange={(value, isTransient) => {
-                        // Bands 2 and 3 move together and keep their spread; the
-                        // low bands stay where the preset put them, mono bass
-                        // included.
-                        const linked = getLinkedBandValues({
-                            values: [patch.imgBandWidth[2], patch.imgBandWidth[3]],
-                            representativeIndex: 0,
-                            requestedValue: value,
-                            min: PROOF_PATCH_RANGES.imgBandWidth[0],
-                            max: PROOF_PATCH_RANGES.imgBandWidth[1],
-                        });
-                        const widths: [number, number, number, number] = [...patch.imgBandWidth];
-                        widths[2] = linked[0] ?? widths[2];
-                        widths[3] = linked[1] ?? widths[3];
-                        onPatchChange({
-                            key: 'imgBandWidth',
-                            value: widths,
-                            changedParams: [2, 3].flatMap((bandIndex) =>
-                                patch.imgBandWidth[bandIndex] === widths[bandIndex] ? [] : [{ bandIndex }]
-                            ),
-                            isTransient,
-                        });
-                    }}
-                    min={0}
-                    max={2}
-                    unit=""
-                    color={MODULE_COLORS[2]}
-                    defaultValue={1}
-                />
-                <KnobColumn
-                    label="Exciter"
-                    sublabel="Drive"
-                    bypassed={patch.excBypassed}
-                    value={patch.excBands[1]?.drive ?? 0.2}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onChange={(value, isTransient) => {
-                        const drives = getLinkedBandValues({
-                            values: patch.excBands.map((band) => band.drive),
-                            representativeIndex: 1,
-                            requestedValue: value,
-                            min: PROOF_PATCH_RANGES.excBand.drive[0],
-                            max: PROOF_PATCH_RANGES.excBand.drive[1],
-                        });
-                        // A band switched off is a voicing decision — presets
-                        // ship exciters with a band deliberately out — so the
-                        // macro leaves the switches alone. With every band off
-                        // there is no voicing to protect and nothing to hear, so
-                        // driving up brings the whole module in.
-                        const anyBandEnabled = patch.excBands.some((band) => band.enabled);
-                        const bands = patch.excBands.map((band, bandIndex) => {
-                            const drive = drives[bandIndex] ?? band.drive;
-                            return {
-                                ...band,
-                                drive,
-                                enabled: anyBandEnabled ? band.enabled : drive > 0.01,
-                            };
-                        });
-                        onPatchChange({
-                            key: 'excBands',
-                            value: bands,
-                            changedParams: bands.flatMap((band, bandIndex) => {
-                                const previousBand = patch.excBands[bandIndex];
-                                const changedParams: Array<{
-                                    bandIndex: number;
-                                    field: 'drive' | 'enabled';
-                                }> = [];
-                                if (previousBand?.drive !== band.drive) {
-                                    changedParams.push({ bandIndex, field: 'drive' as const });
-                                }
-                                if (previousBand?.enabled !== band.enabled) {
-                                    changedParams.push({ bandIndex, field: 'enabled' as const });
-                                }
-                                return changedParams;
-                            }),
-                            isTransient,
-                        });
-                    }}
-                    min={0}
-                    max={1}
-                    unit=""
-                    color={MODULE_COLORS[3]}
-                    defaultValue={0}
-                />
-                <KnobColumn
-                    label="Limiter"
-                    sublabel="Ceiling"
-                    bypassed={patch.limBypassed}
-                    value={patch.limCeiling}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onChange={(value, isTransient) => onPatchChange({ key: 'limCeiling', value, isTransient })}
-                    min={-12}
-                    max={0}
-                    unit="dBTP"
-                    color={MODULE_COLORS[4]}
-                    defaultValue={-1}
-                />
-            </Row>
+                                <div className="flex flex-col items-start gap-1 @3xl:flex-row @3xl:items-center @3xl:justify-between">
+                                    <Button
+                                        variant="bare"
+                                        size="bare"
+                                        type="button"
+                                        aria-label={`${label} module`}
+                                        aria-pressed={!bypassed}
+                                        className="min-h-9 min-w-0 whitespace-normal rounded border border-current/30 px-2 text-xs font-bold"
+                                        style={{ color }}
+                                        onClick={() => onPatchChange({ key: bypassKeys[moduleIdx]!, value: !bypassed })}
+                                    >
+                                        {label} {bypassed ? 'Off' : 'On'}
+                                    </Button>
+                                    <ProofTapMeter
+                                        deviceId={deviceId}
+                                        tapIndex={slot + 1}
+                                        meterName={`After ${label}`}
+                                    />
+                                </div>
+                                {controls[moduleIdx]}
+                            </div>
+                        );
+                    })}
+                </div>
+            </div>
         </Stack>
-    );
-};
-
-// ── Level 3: Build ───────────────────────────────────────────────────────────
-
-const Level3Build = ({
-    patch,
-    deviceId,
-    gestureOwner,
-    gestureAuthority,
-    onPatchChange,
-}: {
-    patch: ProofPatch;
-    deviceId: string;
-    gestureOwner: number;
-    gestureAuthority?: GestureAuthority;
-    onPatchChange: ProofPatchChange;
-}): ReactElement => {
-    // The desk window (the level's overflow-auto host) owns all scrolling.
-    // An inner scroll or clip box here would zero the module column's
-    // automatic minimum size, letting the fixed-width meter aside crush it
-    // and paint over the module surfaces at constrained panel sizes.
-    return (
-        <Row align="stretch" className="min-w-fit">
-            {/* Module controls */}
-            <Stack grow gap={3} className="py-2">
-                <ProofEqSection
-                    patch={patch}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onPatchChange={onPatchChange}
-                />
-                <div className="mx-2 border-t border-border/20" />
-                <ProofDynSectionWithMeters
-                    patch={patch}
-                    deviceId={deviceId}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onPatchChange={onPatchChange}
-                />
-                <div className="mx-2 border-t border-border/20" />
-                <ProofImagerSectionWithMeters
-                    patch={patch}
-                    deviceId={deviceId}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onPatchChange={onPatchChange}
-                />
-                <div className="mx-2 border-t border-border/20" />
-                <ProofExciterSection
-                    patch={patch}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onPatchChange={onPatchChange}
-                />
-                <div className="mx-2 border-t border-border/20" />
-                <ProofLimiterSectionWithMeters
-                    patch={patch}
-                    deviceId={deviceId}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onPatchChange={onPatchChange}
-                />
-            </Stack>
-
-            {/* Right: Loudness history + summary */}
-            <Level3MeterAside deviceId={deviceId} targetLufs={patch.targetLufs} />
-        </Row>
     );
 };
 
@@ -1140,60 +890,9 @@ const ProofLimiterSectionWithMeters = ({
     );
 };
 
-const Level3MeterAside = ({ deviceId, targetLufs }: { deviceId: string; targetLufs: number }): ReactElement => {
-    const outputLufs = useProofMeter(deviceId, (state) => state.outputLufs);
-    const outputStLufs = useProofMeter(deviceId, (state) => state.outputStLufs);
-    const integratedLufs = useProofMeter(deviceId, (state) => state.integratedLufs);
-    const lra = useProofMeter(deviceId, (state) => state.lra);
-    const truePeakDb = useProofMeter(deviceId, (state) => state.truePeakDb);
-    const correlation = useProofMeter(deviceId, (state) => state.correlation);
-    const samples = useProofLoudnessHistory(deviceId);
+// ── Signal chain ───────────────────────────────────────────────────────────
 
-    return (
-        <Stack gap={2} shrink={false} className="w-[200px] border-l border-border/20 p-2">
-            <LoudnessHistory
-                samples={samples}
-                capacity={PROOF_LOUDNESS_HISTORY_LENGTH}
-                targetLufs={targetLufs}
-                integratedLufs={integratedLufs}
-                width={184}
-                height={120}
-            />
-            <Stack gap={1} className="text-[8px] font-mono">
-                <Row align="stretch" justify="between">
-                    <span className="text-muted-foreground">Momentary</span>
-                    <span className="text-foreground">{formatLufs(outputLufs)} LUFS</span>
-                </Row>
-                <Row align="stretch" justify="between">
-                    <span className="text-muted-foreground">Short-term</span>
-                    <span className="text-foreground">{formatLufs(outputStLufs)} LUFS</span>
-                </Row>
-                <Row align="stretch" justify="between">
-                    <span className="text-muted-foreground">Integrated</span>
-                    <span className="text-foreground">{formatLufs(integratedLufs)} LUFS</span>
-                </Row>
-                <Row align="stretch" justify="between">
-                    <span className="text-muted-foreground">LRA</span>
-                    <span className="text-foreground">{lra.toFixed(1)} LU</span>
-                </Row>
-                <Row align="stretch" justify="between">
-                    <span className="text-muted-foreground">True Peak</span>
-                    <span className={truePeakDb > -1 ? 'text-[var(--color-state-danger)]' : 'text-foreground'}>
-                        {formatDb(truePeakDb)} dBTP
-                    </span>
-                </Row>
-                <Row align="stretch" justify="between">
-                    <span className="text-muted-foreground">Correlation</span>
-                    <span className="text-foreground">{correlation.toFixed(2)}</span>
-                </Row>
-            </Stack>
-        </Stack>
-    );
-};
-
-// ── Level 4: Route ───────────────────────────────────────────────────────────
-
-const Level4Route = ({
+const ProofSignalChain = ({
     patch,
     deviceId,
     gestureOwner,
@@ -1223,14 +922,14 @@ const Level4Route = ({
     return (
         <Stack grow gap={4} className="px-4 py-3">
             {/* Chain reorder */}
-            <div>
+            <div className="relative">
                 <span
                     id={`${deviceId}-chain-order-label`}
                     className="text-[8px] font-bold text-muted-foreground uppercase tracking-wider mb-2 block"
                 >
                     Signal Chain Order
                 </span>
-                <Row gap={1} role="group" aria-labelledby={`${deviceId}-chain-order-label`}>
+                <Row wrap gap={1} role="group" aria-labelledby={`${deviceId}-chain-order-label`}>
                     <span className="text-[7px] text-muted-foreground">IN</span>
                     <div className="w-4 h-px bg-border/30" />
                     {patch.chainOrder.map((moduleIdx, slot) => {
@@ -1347,24 +1046,22 @@ const ProofLatencyReadout = ({ deviceId }: { deviceId: string }): ReactElement =
     );
 };
 
-// ── Level 5: Lab ─────────────────────────────────────────────────────────────
+// ── Metering ─────────────────────────────────────────────────────────────
 
-const Level5Lab = ({ patch, deviceId }: { patch: ProofPatch; deviceId: string }): ReactElement => {
+const ProofMetering = ({ patch, deviceId }: { patch: ProofPatch; deviceId: string }): ReactElement => {
     const targetLufs = patch.targetLufs;
     const { status, fftData, fftVersion, sampleRate, fftSize } = useProofAnalyser(deviceId);
 
-    // Same contract as Level3Build: the desk window owns all scrolling, so
-    // the fixed-width gain comparison can never crush the metering column.
     return (
-        <Row align="stretch" className="min-w-fit">
-            {/* Left: Advanced metering dashboard */}
-            <Stack grow gap={3} className="py-2 px-3">
+        <div className="grid min-w-0 grid-cols-1 @3xl:grid-cols-[minmax(0,1fr)_10rem]">
+            {/* Advanced metering dashboard */}
+            <Stack gap={3} className="min-w-0 py-2">
                 {/* Loudness history */}
                 <div>
                     <span className="text-[8px] font-bold text-muted-foreground uppercase tracking-wider mb-1 block">
                         Loudness History
                     </span>
-                    <Level5LoudnessHistory deviceId={deviceId} targetLufs={targetLufs} />
+                    <ProofLoudnessHistory deviceId={deviceId} targetLufs={targetLufs} />
                 </div>
 
                 {/* Tonal balance vs Harman target */}
@@ -1385,7 +1082,7 @@ const Level5Lab = ({ patch, deviceId }: { patch: ProofPatch; deviceId: string })
                 </div>
 
                 {/* Full metering grid */}
-                <Level5MeterGrid deviceId={deviceId} />
+                <ProofMeterGrid deviceId={deviceId} />
 
                 {/* Platform normalization info */}
 
@@ -1400,13 +1097,13 @@ const Level5Lab = ({ patch, deviceId }: { patch: ProofPatch; deviceId: string })
                     Reset Integrated LUFS + True Peak
                 </Button>
             </Stack>
-            {/* Right: Input vs Output comparison */}
-            <Level5GainComparison deviceId={deviceId} />
-        </Row>
+            {/* Input vs Output comparison */}
+            <ProofGainComparison deviceId={deviceId} />
+        </div>
     );
 };
 
-const Level5LoudnessHistory = ({ deviceId, targetLufs }: { deviceId: string; targetLufs: number }): ReactElement => {
+const ProofLoudnessHistory = ({ deviceId, targetLufs }: { deviceId: string; targetLufs: number }): ReactElement => {
     const integratedLufs = useProofMeter(deviceId, (state) => state.integratedLufs);
     const samples = useProofLoudnessHistory(deviceId);
 
@@ -1422,7 +1119,7 @@ const Level5LoudnessHistory = ({ deviceId, targetLufs }: { deviceId: string; tar
     );
 };
 
-const Level5MeterGrid = ({ deviceId }: { deviceId: string }): ReactElement => {
+const ProofMeterGrid = ({ deviceId }: { deviceId: string }): ReactElement => {
     const outputLufs = useProofMeter(deviceId, (state) => state.outputLufs);
     const outputStLufs = useProofMeter(deviceId, (state) => state.outputStLufs);
     const integratedLufs = useProofMeter(deviceId, (state) => state.integratedLufs);
@@ -1443,7 +1140,6 @@ const Level5MeterGrid = ({ deviceId }: { deviceId: string }): ReactElement => {
 };
 
 const ProofNormalizationAlert = ({ deviceId, patch }: { deviceId: string; patch: ProofPatch }): ReactElement | null => {
-    const includeAdvice = useStoreSelector(proofStore, (instances) => instances?.[deviceId]?.uiLevel === 5);
     const integratedLufs = useProofMeter(deviceId, (state) => state.integratedLufs);
     const alert = getProofLoudnessAlert({
         target: patch.target,
@@ -1461,17 +1157,17 @@ const ProofNormalizationAlert = ({ deviceId, patch }: { deviceId: string; patch:
             aria-live="polite"
             className="px-3 py-2 rounded bg-[var(--color-accent-peach)]/10 border border-[var(--color-accent-peach)]/20 text-[9px] text-[var(--color-accent-peach)]"
         >
-            {includeAdvice ? `${alert.message} ${alert.advice}` : alert.message}
+            {`${alert.message} ${alert.advice}`}
         </div>
     );
 };
 
-const Level5GainComparison = ({ deviceId }: { deviceId: string }): ReactElement => {
+const ProofGainComparison = ({ deviceId }: { deviceId: string }): ReactElement => {
     const inputLufs = useProofMeter(deviceId, (state) => state.inputLufs);
     const outputLufs = useProofMeter(deviceId, (state) => state.outputLufs);
 
     return (
-        <Stack justify="center" gap={2} shrink={false} className="w-[160px] border-l border-border/20 p-2">
+        <Stack justify="center" gap={2} className="min-w-0 border-t border-border/20 p-2 @3xl:border-t-0 @3xl:border-l">
             <div className="text-center">
                 <span className="text-[7px] text-muted-foreground uppercase tracking-wider block mb-1">Input</span>
                 <span className="text-lg font-mono text-foreground">{formatLufs(inputLufs)}</span>
@@ -1530,23 +1226,33 @@ const MeterCard = ({
 
 // ── Shared sub-components ────────────────────────────────────────────────────
 
-const MiniMeter = ({ peakL, peakR, label }: { peakL: number; peakR: number; label?: string }): ReactElement => {
+const MiniMeter = ({
+    peakL,
+    peakR,
+    label,
+    meterName,
+}: {
+    peakL: number;
+    peakR: number;
+    label?: string;
+    meterName?: string;
+}): ReactElement => {
     const height = 24;
     const normalize = (db: number) => Math.max(0, Math.min(1, (db + 60) / 60));
     const hL = normalize(peakL) * height;
     const hR = normalize(peakR) * height;
-    const meterName = label ? `${label} peak` : 'Tap peak';
+    const accessibleName = `${meterName ?? label ?? 'Tap'} peak`;
     const clampDb = (db: number) => Math.round(Math.max(-60, Math.min(0, db)));
 
     return (
         <Stack align="center" gap={0.5}>
-            {label ? <span className="text-[6px] text-muted-foreground/50">{label}</span> : null}
+            {label ? <span className="text-xs text-foreground">{label}</span> : null}
             <Row align="stretch" className="gap-px">
                 <div
                     className="w-1 bg-surface-inset rounded-sm overflow-hidden"
                     style={{ height }}
                     role="meter"
-                    aria-label={`${meterName} left`}
+                    aria-label={`${accessibleName} left`}
                     aria-valuemin={-60}
                     aria-valuemax={0}
                     aria-valuenow={clampDb(peakL)}
@@ -1561,7 +1267,7 @@ const MiniMeter = ({ peakL, peakR, label }: { peakL: number; peakR: number; labe
                     className="w-1 bg-surface-inset rounded-sm overflow-hidden"
                     style={{ height }}
                     role="meter"
-                    aria-label={`${meterName} right`}
+                    aria-label={`${accessibleName} right`}
                     aria-valuemin={-60}
                     aria-valuemax={0}
                     aria-valuenow={clampDb(peakR)}
@@ -1580,7 +1286,6 @@ const MiniMeter = ({ peakL, peakR, label }: { peakL: number; peakR: number; labe
 const KnobColumn = ({
     label,
     sublabel,
-    bypassed,
     value,
     onChange,
     gestureOwner,
@@ -1588,12 +1293,10 @@ const KnobColumn = ({
     min,
     max,
     unit,
-    color,
     defaultValue,
 }: {
     label: string;
     sublabel: string;
-    bypassed: boolean;
     value: number;
     onChange: (value: number, isTransient?: boolean) => void;
     gestureOwner: number;
@@ -1601,13 +1304,9 @@ const KnobColumn = ({
     min: number;
     max: number;
     unit: string;
-    color: string;
     defaultValue: number;
 }): ReactElement => (
-    <div className={`flex flex-col items-center gap-1 ${bypassed ? 'opacity-30' : ''}`}>
-        <span className="text-[8px] font-bold uppercase tracking-wider" style={{ color }}>
-            {label}
-        </span>
+    <div className="flex flex-col items-center gap-1">
         <RotaryKnob
             value={value}
             aria-label={`${label} ${sublabel}`}
@@ -1621,8 +1320,8 @@ const KnobColumn = ({
             size="md"
             tone="cyan"
         />
-        <span className="text-[7px] text-muted-foreground">{sublabel}</span>
-        <span className="text-[7px] text-muted-foreground/50 font-mono">
+        <span className="text-xs text-foreground">{sublabel}</span>
+        <span className="text-xs text-foreground font-mono">
             {value.toFixed(1)}
             {unit ? ` ${unit}` : ''}
         </span>

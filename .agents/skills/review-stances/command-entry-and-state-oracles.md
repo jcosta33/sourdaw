@@ -37,6 +37,11 @@ boundaries.
    choices (filter type/model) restore an absent leaf on first-selection Undo, a hidden non-SVF Type stays stored,
    Model and Type each own pending authority by device and parameter, and an old queued direct parameter frame
    cannot overwrite the newer choice.
+   Bacteria factory selection wrote through `persistDeviceParam` outside Command
+   (`0249a95cc5292e687a27f084bac510d31eb7f3d8`, commit lookup returned no associated PR).
+   Make an Input edit, then select Bitcrush Cascade in the mounted panel. Require one separate
+   preset history entry and observe both replay legs in raw CRDT, projection and the engine patch.
+   Restoring the direct write must fail the history assertion.
    Crust's initial numeric panel bridge (`cd59903255`, no associated PR returned by commit lookup) persisted
    preview samples outside semantic history; its historical review brief and stance coverage are unestablished.
    Drive keyboard and multi-sample pointer gestures through the real panel, Command and CRDT: previews leave
@@ -94,6 +99,15 @@ boundaries.
    state. Probe: public command entry, then raw document, owner projection, control state and engine projection
    agree. Replace the aggregate reusing IDs and exercise an empty prior state; create history through the real
    producer, persist, reload, hydrate, replay (an injected entry proves neither producer nor saved contract).
+   Missing-source relink (#4013, introducing commit `df26a52990d22767d65ca78d56aecab530139f57`) recorded callback
+   history whose Undo overwrote a later authoritative source; its historical review stance is unestablished.
+   The store adapter did commit CRDT, so lack of dispatch alone did not prove a lost write. Drive Locate, a later
+   supported source replacement or real CRDT publication, then actual Command Undo/Redo: any changed captured
+   alias, owner, source tuple or write eligibility refuses the entire replay while unrelated gain survives.
+   Hold picker and decode completion across arrangement A → B and A → B → A with the same missing buffer: the
+   outgoing intent cannot repair B or revive on return to A, and stale decoded assets are released. Removing the
+   source guard or arrangement authority must fail the corresponding real-owner integration in `test-validity.md`
+   probe 3; raw source pointers and runtime/audio delivery remain separate claims.
 7. **Transcription completes only after every generated entity commits.** Failure: a conversion reports success
    while its track, clip or note chunks are still uncommitted or only partly written. Direct clip/note writes and a
    dispatched but unawaited destination cannot witness one completed conversion. Drive the registered runtime
@@ -152,6 +166,22 @@ src/modules/Arrangement/handlers/track/__tests__/handleAddTrackDefaultName.integ
     in `getHandlerByType`. Probe: through `executeAppActionBatch`, feed such a type (a `JSON.parse` literal) ahead
     of an admission-mode action (`splitClip`, `setTempo`) and assert `rejected` with `No registered handler for
 action: <type>`; reverting a reachable lookup's guard must fail it.
+11. **A zero-delta relative level request writes anyway (#5926, resolver from #4392, fixed by #6354).** Failure:
+    `current === dbToGain(gainToDb(current) + deltaDb)` is false for a linear value that does not round-trip (0.3,
+    0.0123), so a 0 dB request writes a value one ulp away and records an Undo step; #5853's approval treated it
+    as optional. Probe: dispatch `deltaDb: 0` (and `-0`) through the real registered Command (`setVcaGain`,
+    `setMetronomeVolume`, `setTrackGain`) at 0.3 and assert raw CRDT heads, projections and both history stacks
+    unchanged, with a nonzero dB request and real Undo/Redo as the control. Removing the `deltaDb === 0` identity
+    return in `resolveLevelArgument` must fail `relative level identity` in
+    `src/utils/__tests__/audioLevelLaw.spec.ts` and the zero-delta heads case in
+    `src/modules/Command/useCases/__tests__/decibelCommandArguments.spec.ts`; silence, range and malformed-delta
+    refusals stay refused.
+
+12. **Send-level project truth must reach the same rolling engine (#5188, MIX-3772 AC-002).** Compare normal
+    Inspector Home and pointer release from a matched nonzero post-fader send level. Each must persist exact
+    zero and the original tap, then apply the native write and silence the isolated return before Stop→Play.
+    Check source activity and one advancing transport while observing the return. Restore the original level
+    and follow Undo and Redo. Project and history checks alone pass when the level is only heard after a restart.
 
 ## Relocated
 

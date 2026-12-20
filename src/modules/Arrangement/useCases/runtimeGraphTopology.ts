@@ -1,9 +1,27 @@
-import { createRuntimeGraphTopologyFingerprint } from '#/modules/AudioEngine/useCases';
-import { isBuiltinSynthDevice, isDrumDevice } from '#/utils/deviceTypeMatching';
+import {
+    createRuntimeGraphTopologyFingerprint,
+    isBuiltinSynthDevice,
+    isDrumDevice,
+    isMidiTransformDevice,
+} from '#/modules/AudioEngine/useCases';
 
+import { FERMENTER_DESCRIPTOR } from '../models/PluginDescriptors/FermenterDescriptor';
+import { GRINDER_DESCRIPTOR } from '../models/PluginDescriptors/GrinderDescriptor';
 import { getAllTracks } from '../repositories/track/getAllTracks';
 
 import type { Track, TrackKind } from '../stores/trackStore';
+
+const WEB_AUDIO_CONTROL_IDS = new Map(
+    [GRINDER_DESCRIPTOR, FERMENTER_DESCRIPTOR].map(
+        (descriptor) =>
+            [
+                descriptor.id,
+                Object.freeze(
+                    descriptor.parameters.map(({ id }) => id).sort((left, right) => left.localeCompare(right))
+                ),
+            ] as const
+    )
+);
 
 export type RuntimeGraphTopologyNode = Readonly<{
     id: string;
@@ -22,7 +40,7 @@ function createRuntimeGraphTopologyNode(track: Track): RuntimeGraphTopologyNode 
         id: track.id,
         kind: track.kind,
         devices: track.devices
-            .filter((device) => device.type !== 'yeast')
+            .filter((device) => !isMidiTransformDevice(device.type))
             .map((device) => ({
                 id: device.id,
                 type: device.type,
@@ -37,7 +55,13 @@ function createWebAudioGraphTopologyNode(track: Track): RuntimeGraphTopologyNode
     const node = createRuntimeGraphTopologyNode(track);
     return {
         ...node,
-        devices: node.devices.filter((device) => !isBuiltinSynthDevice(device.type) && !isDrumDevice(device.type)),
+        devices: node.devices
+            .filter((device) => !isBuiltinSynthDevice(device.type) && !isDrumDevice(device.type))
+            // These devices persist sparse patch fields without changing the node's declared controls.
+            .map((device) => {
+                const parameterIds = WEB_AUDIO_CONTROL_IDS.get(device.type);
+                return parameterIds ? { ...device, parameterIds } : device;
+            }),
     };
 }
 
@@ -69,7 +93,7 @@ function doesTrackMatchRuntimeGraphTopologyNode(track: Track, node: RuntimeGraph
     );
 }
 
-/** Project/action identity stays full; only the Web Audio projection omits scheduler instruments. */
+/** Project actions and Web Audio have separate topology projections. */
 export const runtimeGraphTopology = Object.freeze({
     createNode: createRuntimeGraphTopologyNode,
     createWebAudioNode: createWebAudioGraphTopologyNode,

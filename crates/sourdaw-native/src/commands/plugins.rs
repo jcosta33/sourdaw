@@ -1,34 +1,50 @@
 //! Plugin scanning, loading, and parameter management.
 
 use crate::commands::graph::{self, StripReportPayload};
-use crate::host::native_bridge::{HostedPluginSlot, SharedHostedPlugin};
-use crate::host::plugin_registry_store::{
-    plugin_file_fingerprint, plugin_file_path, FileFingerprint, InconclusiveOutcome,
-    PersistedPluginEntry, PersistedQuarantineEntry, PluginRegistryStore, RescanAttempt,
-    RescanClaim, ScanRow,
+use crate::commands::graph_refusals::GraphRefusal;
+use crate::commands::instance_id::{check_instance_id, InstanceIdRefusal};
+use crate::host::dormant_attach_wake::{self, AttachHold, RuntimeClone};
+use crate::host::hosted_reload::{state_digest, HostedReloadReceipt};
+pub use crate::host::hosted_reload::{HostedPluginDocument, HostedReloadRequest};
+use crate::host::native_bridge::{
+    merge_parameter_text, with_unchanged_text_carried, HostedPluginSlot, ParameterWriteError,
+    PluginControlError, PluginControlRefusal, PluginStateError, SharedHostedPlugin,
+    PARAMETER_TEXT_BUDGET,
 };
-use crate::host::plugin_scan_policy::PluginScanPolicy;
+use crate::host::plugin_registry_store::{
+    plugin_file_fingerprint, plugin_file_path, CompletedScanScope, FileFingerprint,
+    InconclusiveOutcome, PersistedPluginEntry, PersistedQuarantineEntry, PluginRegistryStore,
+    RescanAttempt, RescanClaim, ScanRow,
+};
+use crate::host::plugin_scan_policy::{
+    AuthorizedDirectory, AuthorizedScanRoot, PluginScanPolicy, ScanPathRefusal, ScanRootOpenError,
+};
 use crate::host::plugin_scan_worker::{self, ScanAttempt, ScanFailure};
 use crate::host::plugin_window::{NoWindowHost, PluginWindowHost};
+use crate::host::tail_watcher::next_tail_sequence;
 use crate::host::ui_thread::{
-    call_on_ui_thread, lend_on_ui_thread, release_on_ui_thread, UiThread,
+    call_on_ui_thread, lend_on_ui_thread, release_on_ui_thread, UiThread, UiThreadError,
 };
-use crate::state::{AppState, PluginInstanceData, PluginRegistryEntry};
+use crate::state::{locked_or_poisoned, AppState, PluginInstanceData, PluginRegistryEntry};
 use cpal::traits::{DeviceTrait, HostTrait};
 use daw_engine::plugin_slot::MidiNoteEvent;
 use daw_engine::scheduler::HOSTED_PLUGIN_RESERVE;
 use daw_engine::timeline::DeviceKind;
+use daw_engine::CommandError;
+use daw_plugin_host::pinned_directory::{EntryKind, PinRefusal, PinnedDirectory};
 use daw_plugin_host::scanner::{
     self, PluginFormat, QuarantinedPlugin, ScanResult, ScannedDescriptor, ScannedInstance,
     ScannedPlugin,
 };
 use daw_plugin_host::{
-    AudioPlugin, ClapWrapper, HostedPluginRuntime, HostedRuntime, ProcessMode, Vst3Wrapper,
+    signal_pending_editor_resize, AudioPlugin, ClapWrapper, HostedPluginRuntime, HostedRuntime,
+    PluginError, ProcessMode, Vst3Wrapper,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError, RwLockReadGuard};
 use std::time::{Duration, Instant};
 
 // Re-export PluginParameter from daw-plugin-host for TypeScript binding generation
@@ -64,7 +80,27 @@ pub struct PluginInstance {
     /// announces a new one — over `plugin-tail-changed` rather than in this
     /// value, which is the reading at load and nothing later.
     pub tail_samples: u32,
+    /// Where that load-time tail read falls in the order every tail the host
+    /// reports takes (see `host::tail_watcher::next_tail_sequence`), taken at
+    /// the same read. A `plugin-tail-changed` event or `read_plugin_tails`
+    /// answer numbered at or below it was read before this load, so it came
+    /// from an earlier instance that held the same id.
+    pub tail_sequence: u64,
     pub engine_plugin_id: Option<usize>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PluginActivationReply {
+    #[serde(flatten)]
+    pub instance: PluginInstance,
+    pub disposition: PluginActivationDisposition,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PluginActivationDisposition {
+    Loaded,
+    Adopted,
 }
 
 /// A native `unload_plugin`'s reply.
@@ -82,6 +118,331 @@ pub struct PluginUnloadReply {
     pub errors: Vec<String>,
     pub reports: Vec<StripReportPayload>,
 }
+
+/// Why a plugin scan, load, unload or control command refused.
+///
+/// `Display` is the text the renderer receives through the napi edge, which
+/// converts with `to_string()`; each message is byte-identical to the one it
+/// replaced (ADR 0059). [`Self::Recorded`] passes through text this module
+/// does not build: the registry store records a refusal's text.
+#[derive(Debug)]
+pub(crate) enum PluginCommandError {
+    /// A state store's mutex was poisoned.
+    Lock {
+        store: &'static str,
+        cause: String,
+    },
+    ScanInProgress,
+    HostedDocumentChanged,
+    HostedRestoreSuperseded,
+    ScanTask(tokio::task::JoinError),
+    RegistryLookupTask(tokio::task::JoinError),
+    NotInRegistry {
+        plugin_id: String,
+    },
+    /// The refusal the registry store recorded for this key earlier.
+    Recorded(String),
+    AlreadyBeingLookedFor {
+        name: String,
+        path: String,
+    },
+    AlreadyBeingChecked {
+        name: String,
+        path: String,
+    },
+    NotAuthorized {
+        name: String,
+        path: String,
+        refusal: ScanPathRefusal,
+    },
+    ResolvesElsewhere {
+        name: String,
+        path: String,
+        resolved: PathBuf,
+    },
+    ChangedBeforeOpen {
+        name: String,
+        path: String,
+    },
+    /// A scan quarantined the binary: its helper crashed or timed out.
+    Quarantined {
+        name: String,
+        path: String,
+        reason: String,
+    },
+    RescanDidNotFinish {
+        name: String,
+        path: String,
+        reason: String,
+    },
+    RescanTimedOutTwice {
+        name: String,
+        path: String,
+        reason: String,
+    },
+    GoneFromLastKnownPath {
+        name: String,
+        path: String,
+        reason: String,
+    },
+    ChangedSinceScanned {
+        name: String,
+        path: String,
+        reason: String,
+    },
+    UnknownFormat {
+        format: String,
+    },
+    /// A recognised format the scanner refuses, in the scanner's own words.
+    FormatNotHosted(&'static str),
+    NoHostBackend {
+        format: &'static str,
+    },
+    MissingDescriptorId {
+        backend: HostBackend,
+        path: String,
+        plugin_id: String,
+    },
+    /// The plugin backend refused: construction, or a state read or restore.
+    Runtime(PluginError),
+    InstanceAlreadyExists {
+        instance_id: String,
+    },
+    SessionFull,
+    ActivationFailed {
+        name: String,
+    },
+    ActivationRateMismatch {
+        name: String,
+        runtime_rate: f64,
+        engine_rate: f64,
+    },
+    /// The engine refused a command.
+    Engine(CommandError),
+    /// The graph registry could not report a touched strip.
+    Graph(GraphRefusal),
+    /// The control path refused to run an operation on the instance.
+    Control(PluginControlRefusal),
+    /// The host refused a parameter write.
+    ParameterWrite(ParameterWriteError),
+    /// The control path refused a state read, or the read failed.
+    StateRead(PluginControlError<PluginStateError>),
+    /// The control path refused a state restore, or the plugin did.
+    StateWrite(PluginControlError<PluginError>),
+    /// The shell's UI thread did not take the call.
+    UiThread(UiThreadError),
+    RuntimeGateHeld,
+    LifecycleHeld,
+    /// A control call is still inside this dormant instance, so it cannot be
+    /// handed to the engine yet.
+    DormantCallInFlight,
+    NoEngineRunning,
+    EngineNotRunning,
+    NoInstance {
+        instance_id: String,
+    },
+    NoEngineInstance {
+        instance_id: String,
+    },
+    /// A renderer value that is not a number a plugin can be given.
+    NonFiniteValue {
+        value: f64,
+    },
+    /// A renderer value that is not a number a plugin can be asked the text of.
+    NonFiniteTextQuery {
+        value: f64,
+    },
+    /// An instance id the renderer would drop; see [`check_instance_id`].
+    InvalidInstanceId(InstanceIdRefusal),
+}
+
+impl PluginCommandError {
+    /// The refusal for a poisoned `store`, for `map_err`.
+    fn lock<Guard>(store: &'static str) -> impl FnOnce(PoisonError<Guard>) -> Self {
+        move |error| Self::poisoned(store, &error)
+    }
+
+    /// The same refusal, leaving the poisoned guard with the caller.
+    fn poisoned<Guard>(store: &'static str, error: &PoisonError<Guard>) -> Self {
+        Self::Lock {
+            store,
+            cause: error.to_string(),
+        }
+    }
+}
+
+impl fmt::Display for PluginCommandError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Lock { store, cause } => write!(f, "Failed to lock {store}: {cause}"),
+            Self::HostedDocumentChanged => f.write_str("The hosted plugin document changed. Try again from the current project."),
+            Self::HostedRestoreSuperseded => f.write_str("The hosted plugin instance changed during state restore."),
+            Self::ScanInProgress => f.write_str("Plugin scan already in progress"),
+            Self::ScanTask(error) => write!(f, "Plugin scan task failed: {error}"),
+            Self::RegistryLookupTask(error) => write!(f, "Plugin registry lookup failed: {error}"),
+            Self::NotInRegistry { plugin_id } => write!(
+                f,
+                "Plugin {plugin_id} is not in the plugin registry and no scanned location is recorded for it. Scan the folder it is installed in to add it."
+            ),
+            Self::Recorded(reason) => f.write_str(reason),
+            Self::InvalidInstanceId(refusal) => write!(f, "{refusal}"),
+            Self::Control(refusal) => write!(f, "{refusal}"),
+            Self::ParameterWrite(error) => write!(f, "{error}"),
+            Self::StateRead(error) => write!(f, "{error}"),
+            Self::StateWrite(error) => write!(f, "{error}"),
+            Self::UiThread(error) => write!(f, "{error}"),
+            Self::Graph(refusal) => write!(f, "{refusal}"),
+            Self::AlreadyBeingLookedFor { name, path } => write!(
+                f,
+                "Plugin '{name}' is already being looked for at {path}. Try again once that finishes."
+            ),
+            Self::AlreadyBeingChecked { name, path } => write!(
+                f,
+                "Plugin '{name}' is already being checked at {path}. Try again once that finishes."
+            ),
+            Self::NotAuthorized {
+                name,
+                path,
+                refusal,
+            } => write!(f, "Plugin '{name}' will not be loaded from {path}: {refusal}"),
+            Self::ResolvesElsewhere {
+                name,
+                path,
+                resolved,
+            } => write!(
+                f,
+                "Plugin '{name}' will not be loaded from {path}: it now resolves to {}, not the location that was checked.",
+                resolved.display()
+            ),
+            Self::ChangedBeforeOpen { name, path } => write!(
+                f,
+                "Plugin '{name}' at {path} changed after it was checked and before it was opened. Load it again to check it afresh."
+            ),
+            Self::Quarantined { name, path, reason } => write!(
+                f,
+                "Plugin '{name}' at {path} will not be loaded: a plugin scan quarantined it ({reason}). Retry quarantined plugins from the plugin scan settings once it has been fixed or updated."
+            ),
+            Self::RescanDidNotFinish { name, path, reason } => write!(
+                f,
+                "Plugin '{name}' at {path} could not be checked: {reason}. The check did not finish in time and nothing was decided about the plugin — try loading it again."
+            ),
+            Self::RescanTimedOutTwice { name, path, reason } => write!(
+                f,
+                "Plugin '{name}' at {path} could not be checked: {reason} on two attempts, so it will not be checked again this session. Rescan the folder it lives in."
+            ),
+            Self::GoneFromLastKnownPath { name, path, reason } => write!(
+                f,
+                "Plugin '{name}' could not be loaded from its last known location {path}: {reason}. It has been moved, removed or replaced since it was scanned — reinstall it there, or scan the folder it lives in now."
+            ),
+            Self::ChangedSinceScanned { name, path, reason } => write!(
+                f,
+                "Plugin '{name}' at {path} has changed since it was scanned and could not be checked again: {reason}. Rescan the folder it lives in."
+            ),
+            Self::UnknownFormat { format } => write!(f, "Unknown plugin format: {format}"),
+            Self::FormatNotHosted(refusal) => f.write_str(refusal),
+            Self::NoHostBackend { format } => {
+                write!(f, "No host backend for plugin format {format}")
+            }
+            Self::MissingDescriptorId {
+                backend,
+                path,
+                plugin_id,
+            } => write!(
+                f,
+                "{} plugin {path} reports no descriptor id in the registry entry for {plugin_id}. Rescan the plugin directory.",
+                backend.display_name()
+            ),
+            Self::Runtime(error) => write!(f, "{error}"),
+            Self::InstanceAlreadyExists { instance_id } => {
+                write!(f, "Plugin instance already exists: {instance_id}")
+            }
+            Self::SessionFull => write!(
+                f,
+                "the session hosts its maximum of {HOSTED_PLUGIN_RESERVE} native plugin instances"
+            ),
+            Self::ActivationFailed { name } => {
+                write!(f, "plugin '{name}' failed to activate for engine-owned runtime")
+            }
+            Self::ActivationRateMismatch {
+                name,
+                runtime_rate,
+                engine_rate,
+            } => write!(
+                f,
+                "Cannot attach plugin '{name}': it was activated at {runtime_rate} Hz but the engine renders at {engine_rate} Hz"
+            ),
+            Self::Engine(error) => write!(f, "{error}"),
+            Self::RuntimeGateHeld => {
+                f.write_str("the plugin runtime gate is held by another operation")
+            }
+            Self::LifecycleHeld => f.write_str("a load or unload holds this instance"),
+            Self::DormantCallInFlight => {
+                f.write_str("a control call is still running inside this instance")
+            }
+            Self::NoEngineRunning => f.write_str("no native engine is running"),
+            Self::EngineNotRunning => f.write_str("Native engine not running"),
+            Self::NoInstance { instance_id } => write!(f, "No plugin instance: {instance_id}"),
+            Self::NoEngineInstance { instance_id } => {
+                write!(f, "No engine plugin for instance {instance_id}")
+            }
+            Self::NonFiniteValue { value } => {
+                write!(f, "A plugin parameter cannot take a non-finite value: {value}")
+            }
+            Self::NonFiniteTextQuery { value } => {
+                write!(f, "Cannot ask a plugin for the text of a non-finite value: {value}")
+            }
+        }
+    }
+}
+
+/// What a refused engine attach owes the re-attach.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AttachDebt {
+    /// A counted transient hold, paid by its release.
+    Hold(AttachHold),
+    /// Command-ring room, due at once
+    /// ([`dormant_attach_wake::owe_reattach_now`]).
+    RingRoom,
+}
+
+impl PluginCommandError {
+    /// What this refusal of an engine attach owes, if anything. A dormant
+    /// call's refusal owes its wake to the refused runtime itself, where the
+    /// attach still has it (`take_dormant_for_attach`).
+    ///
+    /// A full ring and a reservation the callback did not drain for are
+    /// transient; a reclaimer that is gone is an engine going away, and owes
+    /// nothing a later pass could pay.
+    fn attach_debt(&self) -> Option<AttachDebt> {
+        match self {
+            Self::LifecycleHeld => Some(AttachDebt::Hold(AttachHold::LifecycleLease)),
+            Self::RuntimeGateHeld => Some(AttachDebt::Hold(AttachHold::RuntimeGate)),
+            Self::Engine(CommandError::QueueFull | CommandError::ChannelSwapStalled) => {
+                Some(AttachDebt::RingRoom)
+            }
+            _ => None,
+        }
+    }
+}
+
+impl std::error::Error for PluginCommandError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::ScanTask(error) | Self::RegistryLookupTask(error) => Some(error),
+            Self::NotAuthorized { refusal, .. } => Some(refusal),
+            Self::Runtime(error) => Some(error),
+            Self::Engine(error) => Some(error),
+            Self::Graph(refusal) => Some(refusal),
+            Self::Control(refusal) => Some(refusal),
+            Self::ParameterWrite(error) => Some(error),
+            Self::StateRead(error) => Some(error),
+            Self::StateWrite(error) => Some(error),
+            Self::UiThread(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
 static PLUGIN_LIFECYCLE_GATES: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 static PLUGIN_RUNTIME_GATE: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
@@ -159,6 +520,41 @@ pub(crate) fn serialize_against_exclusive_gate_holds() -> std::sync::MutexGuard<
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// A test's own step, run once between a dormant attach's ring reservation and
+/// its attach pushes, for the one state it names: what another engine-lock
+/// user does in that window.
+#[cfg(test)]
+pub(crate) mod attach_reservation_gap {
+    use crate::state::AppState;
+    use std::sync::Mutex;
+
+    type Step = Box<dyn FnOnce() + Send>;
+
+    static STEP: Mutex<Option<(usize, Step)>> = Mutex::new(None);
+
+    fn key(state: &AppState) -> usize {
+        std::ptr::from_ref(state) as usize
+    }
+
+    pub(crate) fn install(state: &AppState, step: impl FnOnce() + Send + 'static) {
+        *crate::state::locked_or_poisoned(&STEP) = Some((key(state), Box::new(step)));
+    }
+
+    pub(crate) fn run(state: &AppState) {
+        let step = {
+            let mut slot = crate::state::locked_or_poisoned(&STEP);
+            if slot.as_ref().is_some_and(|(owner, _)| *owner == key(state)) {
+                slot.take()
+            } else {
+                None
+            }
+        };
+        if let Some((_, step)) = step {
+            step();
+        }
+    }
+}
+
 /// The exclusive hold a test takes: the gate's own writer, and the serial lock
 /// that keeps an attach out from under it.
 ///
@@ -199,25 +595,42 @@ pub(crate) fn try_hold_plugin_runtime_gate_exclusively(
     PLUGIN_RUNTIME_GATE.try_write().ok()
 }
 
-struct PluginLifecycleLease {
+/// One instance's lifecycle lease.
+///
+/// A lease the engine attach can be refused by wakes the re-attach that
+/// refusal owes once it is let go (`host::dormant_attach_wake`). The attach's
+/// own lease does not: a pass that let go of a lease it took must not wake a
+/// second pass, or an instance refused for another reason would be retried in
+/// a loop.
+pub(super) struct PluginLifecycleLease {
     instance_id: String,
     gate: Arc<tokio::sync::Mutex<()>>,
-    _guard: tokio::sync::OwnedMutexGuard<()>,
+    guard: Option<tokio::sync::OwnedMutexGuard<()>>,
+    wakes_reattach: bool,
 }
 impl Drop for PluginLifecycleLease {
     fn drop(&mut self) {
-        let mut gates = PLUGIN_LIFECYCLE_GATES
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let is_current_gate = gates
-            .get(&self.instance_id)
-            .is_some_and(|current| Arc::ptr_eq(current, &self.gate));
-        if is_current_gate && Arc::strong_count(&self.gate) == 3 {
-            gates.remove(&self.instance_id);
+        {
+            let mut gates = PLUGIN_LIFECYCLE_GATES
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            // Released before the wake below, so a woken attach finds the lease
+            // free. The guard held its own reference to the gate, so the map's
+            // and this lease's are all that remain when nobody else waits.
+            drop(self.guard.take());
+            let is_current_gate = gates
+                .get(&self.instance_id)
+                .is_some_and(|current| Arc::ptr_eq(current, &self.gate));
+            if is_current_gate && Arc::strong_count(&self.gate) == 2 {
+                gates.remove(&self.instance_id);
+            }
+        }
+        if self.wakes_reattach {
+            dormant_attach_wake::note_hold_released(AttachHold::LifecycleLease);
         }
     }
 }
-fn plugin_lifecycle_gate(instance_id: &str) -> Arc<tokio::sync::Mutex<()>> {
+pub(super) fn plugin_lifecycle_gate(instance_id: &str) -> Arc<tokio::sync::Mutex<()>> {
     let mut gates = PLUGIN_LIFECYCLE_GATES
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -227,36 +640,41 @@ fn plugin_lifecycle_gate(instance_id: &str) -> Arc<tokio::sync::Mutex<()>> {
             .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))),
     )
 }
-async fn lock_plugin_lifecycle(instance_id: &str) -> PluginLifecycleLease {
+pub(super) async fn lock_plugin_lifecycle(instance_id: &str) -> PluginLifecycleLease {
     let gate = plugin_lifecycle_gate(instance_id);
     let guard = Arc::clone(&gate).lock_owned().await;
     PluginLifecycleLease {
         instance_id: instance_id.to_string(),
         gate,
-        _guard: guard,
+        guard: Some(guard),
+        wakes_reattach: true,
     }
 }
 /// The same lease, refused rather than waited for.
 ///
 /// For [`attach_dormant_plugins`], which runs inside a graph batch holding the
 /// registry guard and so cannot await anything. A lease it cannot take means a
-/// load or unload owns this instance right now: the attach leaves it dormant
-/// and the next batch tries again, which is the same answer an engine refusal
-/// gets.
-fn try_lock_plugin_lifecycle(instance_id: &str) -> Option<PluginLifecycleLease> {
+/// load, an unload or another attach owns this instance right now: the attach
+/// leaves it dormant and the next batch tries again, which is the same answer
+/// an engine refusal gets.
+///
+/// Its release wakes no re-attach, because the attach is its only production
+/// caller: see [`PluginLifecycleLease`].
+pub(super) fn try_lock_plugin_lifecycle(instance_id: &str) -> Option<PluginLifecycleLease> {
     let gate = plugin_lifecycle_gate(instance_id);
     let guard = Arc::clone(&gate).try_lock_owned().ok()?;
     Some(PluginLifecycleLease {
         instance_id: instance_id.to_string(),
         gate,
-        _guard: guard,
+        guard: Some(guard),
+        wakes_reattach: false,
     })
 }
 fn remove_engine_plugin_record_after_scheduler_removal<EnginePluginRecord>(
     engine_plugins: &mut HashMap<String, EnginePluginRecord>,
     instance_id: &str,
-    scheduler_removal_result: Result<(), String>,
-) -> Result<Option<EnginePluginRecord>, String> {
+    scheduler_removal_result: Result<(), PluginCommandError>,
+) -> Result<Option<EnginePluginRecord>, PluginCommandError> {
     scheduler_removal_result?;
     Ok(engine_plugins.remove(instance_id))
 }
@@ -270,6 +688,11 @@ fn remove_engine_plugin_record_after_scheduler_removal<EnginePluginRecord>(
 /// can produce was not written by one. The two bounds have to move together, or
 /// the cap quietly stops meaning what it says.
 pub(crate) const MAX_SCAN_CANDIDATES: usize = 256;
+/// How many distinct scan roots one scan opens. Each is held open from
+/// authorization until the walk reaches it, beside the two the walk holds per
+/// folder level, so this bounds the descriptors a request can make the scan
+/// hold at once.
+const MAX_SCAN_ROOTS: usize = 32;
 
 /// The most bytes of one candidate's helper failure text a scan reports.
 ///
@@ -477,20 +900,19 @@ fn publish_scan_results_in_registry(
     plugins: &[ScannedPlugin],
     fingerprints: &ScanFingerprints,
 ) {
-    let survives_this_scan = |path: &Path| {
-        if scan_complete {
-            return !authorized_paths.iter().any(|root| path.starts_with(root));
-        }
-        !scanned_paths.iter().any(|scanned| scanned == path)
-    };
+    let scope = CompletedScanScope::new(
+        scan_complete,
+        authorized_paths.to_vec(),
+        scanned_paths.to_vec(),
+    );
 
-    registry_store.apply_completed_scan_removals(survives_this_scan);
+    registry_store.apply_completed_scan_removals(scope.clone());
 
     let indexed = index_scanned_plugins(plugins, fingerprints);
     let mut registry = plugin_registry
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    registry.retain(|_, entry| survives_this_scan(Path::new(&entry.path)));
+    registry.retain(|_, entry| scope.keeps(Path::new(&entry.path)));
     registry.extend(indexed);
 }
 
@@ -600,6 +1022,12 @@ impl CandidateErrors {
         self.push(|| row);
     }
 
+    /// A candidate whose parent directory, entry identity, or bundle module
+    /// failed verification between the walk and the helper/reuse step.
+    fn record_binding_refusal(&mut self, path: &Path, refusal: &PinRefusal) {
+        self.push(|| scanner::open_refusal_row(path, refusal));
+    }
+
     /// The row is built only when it will be reported.
     fn push(&mut self, row: impl FnOnce() -> String) {
         if self.reported.len() >= MAX_REPORTED_CANDIDATE_ERRORS {
@@ -618,6 +1046,94 @@ impl CandidateErrors {
         };
         self.reported.into_iter().chain(summary)
     }
+}
+
+fn verify_optional_bundle_member(
+    pinned_bundle: &PinnedDirectory,
+    bundle_root: &Path,
+    member: &Path,
+) -> Result<(), PinRefusal> {
+    let rel = member
+        .strip_prefix(bundle_root)
+        .map_err(|_| PinRefusal::Moved)?;
+    pinned_bundle.verify_optional_relative_non_link_path(rel)
+}
+
+/// Re-bind a walked candidate to its authorized parent directory, entry
+/// identity, and (for bundle directories) non-link metadata/module paths before
+/// reading, reusing, or publishing it.
+fn bind_scan_candidate(
+    candidate: &scanner::ScanCandidate,
+    wire_name: &str,
+) -> Result<PinnedDirectory, PinRefusal> {
+    let pinned_parent = candidate.bind()?;
+    if candidate.entry_kind == EntryKind::Directory {
+        let name = candidate.path.file_name().ok_or(PinRefusal::NotCanonical)?;
+        let pinned_bundle = pinned_parent.open_child_named(name)?;
+
+        match candidate.format {
+            PluginFormat::Vst3 => {
+                for info_path in daw_plugin_host::vst3_module::module_info_paths(&candidate.path) {
+                    verify_optional_bundle_member(&pinned_bundle, &candidate.path, &info_path)?;
+                }
+                #[cfg(target_os = "macos")]
+                {
+                    pinned_bundle
+                        .verify_optional_relative_non_link_path(Path::new("Contents/Info.plist"))?;
+                    if let Ok(exe) =
+                        daw_plugin_host::vst3_module::macos_executable_path(&candidate.path)
+                    {
+                        verify_optional_bundle_member(&pinned_bundle, &candidate.path, &exe)?;
+                    }
+                }
+                #[cfg(windows)]
+                {
+                    if let Ok(paths) = daw_plugin_host::vst3_module::windows_module_paths(
+                        &candidate.path,
+                        std::env::consts::ARCH,
+                    ) {
+                        for module_path in paths {
+                            verify_optional_bundle_member(
+                                &pinned_bundle,
+                                &candidate.path,
+                                &module_path,
+                            )?;
+                        }
+                    }
+                }
+                #[cfg(target_os = "linux")]
+                {
+                    if let Ok(Some(module_path)) = daw_plugin_host::vst3_module::linux_module_path(
+                        &candidate.path,
+                        std::env::consts::ARCH,
+                    ) {
+                        verify_optional_bundle_member(
+                            &pinned_bundle,
+                            &candidate.path,
+                            &module_path,
+                        )?;
+                    }
+                }
+            }
+            PluginFormat::Clap => {
+                #[cfg(target_os = "macos")]
+                if let Ok(exe) = scanner::clap_bundle_executable_path(&candidate.path) {
+                    verify_optional_bundle_member(&pinned_bundle, &candidate.path, &exe)?;
+                }
+            }
+            PluginFormat::Vst2 | PluginFormat::AudioUnit => {}
+        }
+
+        if let Some(module) = plugin_file_path(&candidate.path, wire_name) {
+            if module != candidate.path {
+                let rel = module
+                    .strip_prefix(&candidate.path)
+                    .map_err(|_| PinRefusal::Moved)?;
+                pinned_bundle.verify_relative_non_link_path(rel)?;
+            }
+        }
+    }
+    Ok(pinned_parent)
 }
 
 /// Apply one instance-pass outcome to its descriptor row.
@@ -671,7 +1187,8 @@ fn validated_bundle(
     answer: Result<Vec<ScannedDescriptor>, ScanFailure>,
 ) -> Result<Vec<ScannedDescriptor>, ScanFailure> {
     let bundle = answer?;
-    scanner::validate_scanned_bundle(format, &bundle).map_err(ScanFailure::Refused)?;
+    scanner::validate_scanned_bundle(format, &bundle)
+        .map_err(|error| ScanFailure::Refused(error.to_string()))?;
     Ok(bundle)
 }
 
@@ -681,7 +1198,8 @@ fn validated_instance(
     answer: Result<ScannedInstance, ScanFailure>,
 ) -> Result<ScannedInstance, ScanFailure> {
     let instance = answer?;
-    scanner::validate_scanned_instance(format, &instance).map_err(ScanFailure::Refused)?;
+    scanner::validate_scanned_instance(format, &instance)
+        .map_err(|error| ScanFailure::Refused(error.to_string()))?;
     Ok(instance)
 }
 
@@ -710,6 +1228,7 @@ pub async fn scan_plugins(
         state,
     )
     .await
+    .map_err(|error| error.to_string())
 }
 
 /// `scan_policy` is a parameter so a test can scan a fixture directory without
@@ -721,7 +1240,7 @@ async fn scan_plugins_with_policy(
     retry_quarantined: bool,
     scan_policy: PluginScanPolicy,
     state: &AppState,
-) -> Result<ScanResult, String> {
+) -> Result<ScanResult, PluginCommandError> {
     let descriptor_store = Arc::clone(&state.plugin_registry_store);
     let instance_store = Arc::clone(&state.plugin_registry_store);
     scan_plugins_with_backend(
@@ -806,10 +1325,10 @@ async fn scan_plugins_with_backend(
     scan_instance: impl Fn(PluginFormat, &Path, &str, Duration) -> Result<ScannedInstance, ScanFailure>
         + Send
         + 'static,
-) -> Result<ScanResult, String> {
+) -> Result<ScanResult, PluginCommandError> {
     let permit = PLUGIN_SCAN_PERMIT
         .try_acquire()
-        .map_err(|_| "Plugin scan already in progress".to_string())?;
+        .map_err(|_| PluginCommandError::ScanInProgress)?;
     // Before the scan, not after: the publisher below replaces the scanned
     // roots' share of the registry and leaves the rest standing, so a registry
     // that has not yet been hydrated would have the persisted entries for every
@@ -828,16 +1347,19 @@ async fn scan_plugins_with_backend(
             // supplied, so it belongs on the blocking pool beside the walk it
             // gates rather than on the async runtime's thread.
             let (scan_roots, mut scan_errors) = authorize_scan_roots(&scan_policy, requested_paths);
-            let authorized_paths = scan_roots.clone();
+            let authorized_paths: Vec<PathBuf> = scan_roots
+                .iter()
+                .map(|root| root.path().to_path_buf())
+                .collect();
             let mut candidates = Vec::new();
             let mut notices = Vec::new();
             let mut scan_complete = true;
             let mut reported_errors = CandidateErrors::default();
-            for path in scan_roots {
+            for root in scan_roots {
                 let root_begins_at = candidates.len();
                 let mut walk_errors = Vec::new();
                 let root_completed = scanner::scan_directory_bounded(
-                    &path,
+                    &root,
                     &mut candidates,
                     &mut walk_errors,
                     &mut notices,
@@ -883,17 +1405,28 @@ async fn scan_plugins_with_backend(
                 }
                 scanned_paths.push(candidate.path.clone());
 
-                let mut retried_from_quarantine = false;
-                if retry_quarantined {
-                    retried_from_quarantine =
-                        registry_store.is_quarantined(&candidate.path).is_some();
-                    registry_store.clear_quarantine(&candidate.path);
-                } else if registry_store.is_quarantined(&candidate.path).is_some() {
+                if !retry_quarantined && registry_store.is_quarantined(&candidate.path).is_some() {
                     // Skipped, not retried: a binary whose helper already
                     // crashed or timed out stays quarantined through every
                     // ordinary scan (AC-002). It is still named in the scan
                     // response below, via `quarantined_snapshot`.
                     continue;
+                }
+
+                let wire_name = candidate.format.wire_name();
+                let _bound_parent = match bind_scan_candidate(&candidate, wire_name) {
+                    Ok(parent) => parent,
+                    Err(refusal) => {
+                        reported_errors.record_binding_refusal(&candidate.path, &refusal);
+                        continue;
+                    }
+                };
+
+                let mut retried_from_quarantine = false;
+                if retry_quarantined {
+                    retried_from_quarantine =
+                        registry_store.is_quarantined(&candidate.path).is_some();
+                    registry_store.clear_quarantine(&candidate.path);
                 }
 
                 // A DAW rescans what is new or changed and takes the rest from
@@ -908,6 +1441,10 @@ async fn scan_plugins_with_backend(
                     if let Some((rows, fingerprint)) =
                         registry_store.reusable_rows(&candidate.path, &scan_policy)
                     {
+                        if let Err(refusal) = bind_scan_candidate(&candidate, wire_name) {
+                            reported_errors.record_binding_refusal(&candidate.path, &refusal);
+                            continue;
+                        }
                         fingerprints.insert(scanned_path_key(&candidate.path), fingerprint);
                         plugins.extend(rows);
                         continue;
@@ -921,7 +1458,6 @@ async fn scan_plugins_with_backend(
                 // would describe whatever sits at the path by then — a
                 // replacement no helper ever read, which every later load would
                 // then vet as the scanned file.
-                let wire_name = candidate.format.wire_name();
                 let before = plugin_file_fingerprint(&candidate.path, wire_name);
                 match validated_bundle(
                     candidate.format,
@@ -933,6 +1469,7 @@ async fn scan_plugins_with_backend(
                     // exactly the row it always did.
                     Ok(mut bundle) => {
                         let mut inspection_stopped = false;
+                        let mut binding_broken = false;
                         for descriptor in &mut bundle {
                             // A process failure (a crash, a timeout or a tampered
                             // response) quarantines the file, and every
@@ -952,6 +1489,12 @@ async fn scan_plugins_with_backend(
                             // field this scan never asked for must never be
                             // published as a measured zero.
                             let instance = if covers_a_whole_candidate(deadline, budget) {
+                                if let Err(refusal) = bind_scan_candidate(&candidate, wire_name) {
+                                    reported_errors
+                                        .record_binding_refusal(&candidate.path, &refusal);
+                                    binding_broken = true;
+                                    break;
+                                }
                                 validated_instance(
                                     candidate.format,
                                     scan_instance(
@@ -977,6 +1520,13 @@ async fn scan_plugins_with_backend(
                                 &registry_store,
                                 &candidate.path,
                             );
+                        }
+                        if binding_broken {
+                            continue;
+                        }
+                        if let Err(refusal) = bind_scan_candidate(&candidate, wire_name) {
+                            reported_errors.record_binding_refusal(&candidate.path, &refusal);
+                            continue;
                         }
                         let after = plugin_file_fingerprint(&candidate.path, wire_name);
                         match before.filter(|before| Some(*before) == after) {
@@ -1023,7 +1573,7 @@ async fn scan_plugins_with_backend(
             )
         })
         .await
-        .map_err(|error| format!("Plugin scan task failed: {error}"))?;
+        .map_err(PluginCommandError::ScanTask)?;
 
     // Populate the plugin registry so load_plugin can find them. The scanner
     // already read every CLAP descriptor; this used to re-`dlopen` each one to
@@ -1098,35 +1648,90 @@ pub async fn get_default_plugin_paths() -> Result<Vec<String>, String> {
 /// before `retain_first_candidate_per_path` runs, and a large-enough folder
 /// walked twice exhausts `MAX_SCAN_CANDIDATES` on its own duplicate and drops
 /// every root behind it.
-fn authorize_scan_roots(
+fn prepare_authorized_scan_roots(
     policy: &PluginScanPolicy,
     requested: Vec<PathBuf>,
-) -> (Vec<PathBuf>, Vec<String>) {
-    let mut authorized = Vec::new();
+) -> (Vec<(PathBuf, AuthorizedScanRoot)>, Vec<String>) {
+    let mut ranked = Vec::new();
     let mut already_authorized = HashSet::new();
     let mut errors = Vec::new();
 
     for path in requested {
-        let canonical = match policy.authorize_scan_root(&path) {
-            Ok(canonical) => canonical,
-            Err(error) => {
-                errors.push(error);
+        let authorized = match policy.authorize_scan_root_with_identity(&path) {
+            Ok(authorized) => authorized,
+            Err(ScanRootOpenError::Policy(error)) => {
+                errors.push(error.to_string());
+                continue;
+            }
+            Err(ScanRootOpenError::Pin(refusal)) => {
+                errors.push(format!(
+                    "Cannot open plugin scan path {}: {refusal}",
+                    path.display()
+                ));
                 continue;
             }
         };
-        if !canonical.is_dir() {
-            if !policy.is_platform_default_root(&canonical) {
-                errors.push(format!("Not a directory: {}", path.display()));
-            }
-            continue;
+        if already_authorized.insert(authorized.canonical.clone()) {
+            ranked.push((path, authorized));
         }
-        if !already_authorized.insert(canonical.clone()) {
-            continue;
-        }
-        authorized.push(canonical);
     }
+    // Ranked before the limit applies, so the folders dropped are the
+    // lowest-ranked ones, never the platform's own ahead of a user's.
+    ranked.sort_by_key(|(_, root)| policy.root_rank(&root.canonical).unwrap_or(usize::MAX));
+    (ranked, errors)
+}
 
-    authorized.sort_by_key(|path| policy.root_rank(path).unwrap_or(usize::MAX));
+fn open_authorized_scan_roots(
+    policy: &PluginScanPolicy,
+    ranked: Vec<(PathBuf, AuthorizedScanRoot)>,
+    errors: &mut Vec<String>,
+) -> Vec<PinnedDirectory> {
+    let mut authorized = Vec::new();
+    for (path, root) in ranked {
+        if authorized.len() == MAX_SCAN_ROOTS {
+            errors.push(format!(
+                "Plugin scan path limit exceeded: only the first {MAX_SCAN_ROOTS} folders are scanned"
+            ));
+            break;
+        }
+        // Re-open the directory and verify it carries the exact platform
+        // identity recorded when the policy authorized it.
+        let open_result = match root.directory {
+            AuthorizedDirectory::Present(expected) => {
+                PinnedDirectory::open_with_identity(&root.canonical, expected)
+            }
+            AuthorizedDirectory::Absent => match PinnedDirectory::open(&root.canonical) {
+                Ok(_) => Err(PinRefusal::Moved),
+                Err(error) => Err(error),
+            },
+        };
+        let pinned = match open_result {
+            Ok(pinned) => pinned,
+            Err(PinRefusal::NotFound | PinRefusal::NotADirectory) => {
+                if !policy.is_platform_default_root(&root.canonical) {
+                    errors.push(format!("Not a directory: {}", path.display()));
+                }
+                continue;
+            }
+            Err(refusal) => {
+                errors.push(format!(
+                    "Cannot open plugin scan path {}: {refusal}",
+                    path.display()
+                ));
+                continue;
+            }
+        };
+        authorized.push(pinned);
+    }
+    authorized
+}
+
+fn authorize_scan_roots(
+    policy: &PluginScanPolicy,
+    requested: Vec<PathBuf>,
+) -> (Vec<PinnedDirectory>, Vec<String>) {
+    let (ranked, mut errors) = prepare_authorized_scan_roots(policy, requested);
+    let authorized = open_authorized_scan_roots(policy, ranked, &mut errors);
     (authorized, errors)
 }
 
@@ -1208,25 +1813,15 @@ impl From<ScanFailure> for RescanFailure {
     }
 }
 
-/// The refusal for the one load whose targeted rescan did not finish.
-fn rescan_did_not_finish(name: &str, path: &str, reason: &str) -> String {
-    format!(
-        "Plugin '{name}' at {path} could not be checked: {reason}. The check did not finish in time and nothing was decided about the plugin — try loading it again."
-    )
-}
-
-/// The refusal recorded once the retry a timeout earned has timed out as well.
-fn rescan_timed_out_twice(name: &str, path: &str, reason: &str) -> String {
-    format!(
-        "Plugin '{name}' at {path} could not be checked: {reason} on two attempts, so it will not be checked again this session. Rescan the folder it lives in."
-    )
-}
-
-fn plugin_gone_from_last_known_path(entry: &PersistedPluginEntry, reason: &str) -> String {
-    format!(
-        "Plugin '{}' could not be loaded from its last known location {}: {reason}. It has been moved, removed or replaced since it was scanned — reinstall it there, or scan the folder it lives in now.",
-        entry.plugin.name, entry.plugin.path
-    )
+fn plugin_gone_from_last_known_path(
+    entry: &PersistedPluginEntry,
+    reason: &str,
+) -> PluginCommandError {
+    PluginCommandError::GoneFromLastKnownPath {
+        name: entry.plugin.name.clone(),
+        path: entry.plugin.path.clone(),
+        reason: reason.to_string(),
+    }
 }
 
 /// A registry entry a load may open, and the fingerprint its file had when it
@@ -1278,17 +1873,17 @@ impl VettedRegistryEntry {
 
 /// What one pass of registry resolution produced.
 enum Resolution<Rescan> {
-    Settled(Box<Result<VettedRegistryEntry, String>>),
+    Settled(Box<Result<VettedRegistryEntry, PluginCommandError>>),
     /// Another caller holds this key's rescan. The rescan comes back unused,
     /// with the refusal to give if waiting for that caller does not settle it.
     RescanInProgress {
         rescan: Rescan,
-        busy: String,
+        busy: PluginCommandError,
     },
 }
 
 impl<Rescan> Resolution<Rescan> {
-    fn settled(result: Result<VettedRegistryEntry, String>) -> Self {
+    fn settled(result: Result<VettedRegistryEntry, PluginCommandError>) -> Self {
         Self::Settled(Box::new(result))
     }
 }
@@ -1346,7 +1941,7 @@ fn resolve_registry_entry<Rescan>(
     scan_policy: &PluginScanPolicy,
     plugin_id: &str,
     rescan: Rescan,
-) -> Result<VettedRegistryEntry, String>
+) -> Result<VettedRegistryEntry, PluginCommandError>
 where
     Rescan: FnOnce(&str, &Path, &str, &str) -> Result<ScannedPlugin, RescanFailure>,
 {
@@ -1389,6 +1984,12 @@ fn resolve_registry_entry_once<Rescan>(
 where
     Rescan: FnOnce(&str, &Path, &str, &str) -> Result<ScannedPlugin, RescanFailure>,
 {
+    // The scan runs in another process, so a plugin it just found reaches
+    // this one only through the file.
+    if read_registry_entry(plugin_registry, plugin_id).is_none() {
+        registry_store.adopt_entry_written_elsewhere(plugin_registry, scan_policy, plugin_id);
+    }
+
     if let Some(entry) = read_registry_entry(plugin_registry, plugin_id) {
         return vet_registry_hit(
             plugin_registry,
@@ -1401,21 +2002,38 @@ where
     }
 
     let Some(last_known) = registry_store.last_known_entry(plugin_id) else {
-        return Resolution::settled(Err(format!(
-            "Plugin {plugin_id} is not in the plugin registry and no scanned location is recorded for it. Scan the folder it is installed in to add it."
-        )));
+        return Resolution::settled(Err(PluginCommandError::NotInRegistry {
+            plugin_id: plugin_id.to_string(),
+        }));
     };
+
+    // Before the claim: a targeted rescan reads the descriptor only, and the
+    // crash that quarantined the binary can come from the instance pass it
+    // never runs, so its success would disprove nothing.
+    let last_known_path = Path::new(&last_known.plugin.path);
+    let authorized =
+        authorize_plugin_file(scan_policy, last_known_path, &last_known.plugin.format).ok();
+    if let Err(quarantined) = refuse_if_quarantined(
+        registry_store,
+        &last_known.plugin.name,
+        last_known_path,
+        authorized.as_deref(),
+    ) {
+        return Resolution::settled(Err(quarantined));
+    }
 
     let attempt = match registry_store.claim_rescan(plugin_id) {
         RescanClaim::Granted(attempt) => attempt,
-        RescanClaim::Refused(reason) => return Resolution::settled(Err(reason)),
+        RescanClaim::Refused(reason) => {
+            return Resolution::settled(Err(PluginCommandError::Recorded(reason)))
+        }
         RescanClaim::InProgress => {
             return Resolution::RescanInProgress {
                 rescan,
-                busy: format!(
-                    "Plugin '{}' is already being looked for at {}. Try again once that finishes.",
-                    last_known.plugin.name, last_known.plugin.path
-                ),
+                busy: PluginCommandError::AlreadyBeingLookedFor {
+                    name: last_known.plugin.name.clone(),
+                    path: last_known.plugin.path.clone(),
+                },
             };
         }
     };
@@ -1450,9 +2068,11 @@ where
 /// 1. the path, and the module inside a bundle that the loader actually opens,
 ///    are re-authorized through the scan policy's own check, so a plugin
 ///    replaced by a symlink to somewhere the policy does not cover is refused;
-/// 2. the file is fingerprinted, and a fingerprint equal to the one the entry
+/// 2. a binary quarantined now, in this process's decision or the file's, is
+///    refused ([`refuse_if_quarantined`]);
+/// 3. the file is fingerprinted, and a fingerprint equal to the one the entry
 ///    recorded loads with no further work;
-/// 3. anything else — a different file, a rewritten one, an entry nobody
+/// 4. anything else — a different file, a rewritten one, an entry nobody
 ///    fingerprinted — gets the same one bounded rescan a miss gets, through the
 ///    same per-key claim, so a refusal is recorded and the next load of the
 ///    same id answers from it instead of spawning again.
@@ -1470,13 +2090,25 @@ where
     let authorized = match authorize_plugin_file(scan_policy, Path::new(&entry.path), &entry.format)
     {
         Ok(authorized) => authorized,
-        Err(reason) => {
-            return Resolution::settled(Err(format!(
-                "Plugin '{}' will not be loaded from {}: {reason}",
-                entry.name, entry.path
-            )));
+        Err(refusal) => {
+            return Resolution::settled(Err(PluginCommandError::NotAuthorized {
+                name: entry.name,
+                path: entry.path,
+                refusal,
+            }));
         }
     };
+
+    // A hit this process holds can predate the quarantine: the scan process
+    // writes it to the file after this one hydrated.
+    if let Err(quarantined) = refuse_if_quarantined(
+        registry_store,
+        &entry.name,
+        Path::new(&entry.path),
+        Some(&authorized),
+    ) {
+        return Resolution::settled(Err(quarantined));
+    }
 
     let live = plugin_file_fingerprint(&authorized, &entry.format);
     if let Some(fingerprint) = live.filter(|live| Some(*live) == entry.scanned_fingerprint) {
@@ -1491,14 +2123,16 @@ where
 
     let attempt = match registry_store.claim_rescan(plugin_id) {
         RescanClaim::Granted(attempt) => attempt,
-        RescanClaim::Refused(reason) => return Resolution::settled(Err(reason)),
+        RescanClaim::Refused(reason) => {
+            return Resolution::settled(Err(PluginCommandError::Recorded(reason)))
+        }
         RescanClaim::InProgress => {
             return Resolution::RescanInProgress {
                 rescan,
-                busy: format!(
-                    "Plugin '{}' is already being checked at {}. Try again once that finishes.",
-                    entry.name, entry.path
-                ),
+                busy: PluginCommandError::AlreadyBeingChecked {
+                    name: entry.name,
+                    path: entry.path,
+                },
             };
         }
     };
@@ -1516,11 +2150,10 @@ where
             last_known_descriptor_id: &entry.descriptor_id,
             replaces_rows_at: Some(&entry.path),
         },
-        |reason| {
-            format!(
-                "Plugin '{}' at {} has changed since it was scanned and could not be checked again: {reason}. Rescan the folder it lives in.",
-                entry.name, entry.path
-            )
+        |reason| PluginCommandError::ChangedSinceScanned {
+            name: entry.name.clone(),
+            path: entry.path.clone(),
+            reason: reason.to_string(),
         },
         rescan,
     ))
@@ -1537,7 +2170,7 @@ fn authorize_plugin_file(
     scan_policy: &PluginScanPolicy,
     path: &Path,
     format: &str,
-) -> Result<PathBuf, String> {
+) -> Result<PathBuf, ScanPathRefusal> {
     let authorized = scan_policy.authorize_scan_root(path)?;
     if let Some(module) = plugin_file_path(&authorized, format) {
         if module != authorized {
@@ -1545,6 +2178,37 @@ fn authorize_plugin_file(
         }
     }
     Ok(authorized)
+}
+
+/// Refuse a load of a binary the registry quarantines, under the path the
+/// registry names it by or the path the policy resolved it to.
+///
+/// Every load path asks, because quarantine is a safety control: a binary
+/// whose scan helper crashed or hung is never opened in this process, and the
+/// only route back is the scan that retries quarantined plugins, which clears
+/// the record before its helper runs. Quarantine keys are the candidate path's
+/// display string, the same string a row stores as its path.
+fn refuse_if_quarantined(
+    registry_store: &PluginRegistryStore,
+    name: &str,
+    registry_path: &Path,
+    authorized: Option<&Path>,
+) -> Result<(), PluginCommandError> {
+    let quarantine = registry_store
+        .quarantine_in_force(registry_path)
+        .or_else(|| {
+            authorized
+                .filter(|authorized| *authorized != registry_path)
+                .and_then(|authorized| registry_store.quarantine_in_force(authorized))
+        });
+    match quarantine {
+        None => Ok(()),
+        Some(quarantine) => Err(PluginCommandError::Quarantined {
+            name: name.to_string(),
+            path: quarantine.path,
+            reason: quarantine.reason,
+        }),
+    }
 }
 
 /// What one targeted rescan is asked to look at, and for whom.
@@ -1591,21 +2255,27 @@ fn rescan_and_publish(
     scan_policy: &PluginScanPolicy,
     attempt: RescanAttempt<'_>,
     target: TargetedRescan<'_>,
-    describe_refusal: impl FnOnce(&str) -> String,
+    describe_refusal: impl FnOnce(&str) -> PluginCommandError,
     rescan: impl FnOnce(&str, &Path, &str, &str) -> Result<ScannedPlugin, RescanFailure>,
-) -> Result<VettedRegistryEntry, String> {
+) -> Result<VettedRegistryEntry, PluginCommandError> {
     let rescanned = authorize_plugin_file(scan_policy, target.path, target.format)
-        .map_err(RescanFailure::Verdict)
+        .map_err(|refusal| RescanFailure::Verdict(refusal.to_string()))
         .and_then(|authorized| rescan_holding_still(&authorized, &target, rescan));
     let (rescanned, fingerprint) = match rescanned {
         Ok(rescanned) => rescanned,
         Err(RescanFailure::Inconclusive(reason)) => {
             let path = target.path.display().to_string();
-            let repeated = rescan_timed_out_twice(target.name, &path, &reason);
-            return Err(match attempt.inconclusive(repeated.clone()) {
-                InconclusiveOutcome::RetryAllowed => {
-                    rescan_did_not_finish(target.name, &path, &reason)
-                }
+            let repeated = PluginCommandError::RescanTimedOutTwice {
+                name: target.name.to_string(),
+                path: path.clone(),
+                reason: reason.clone(),
+            };
+            return Err(match attempt.inconclusive(repeated.to_string()) {
+                InconclusiveOutcome::RetryAllowed => PluginCommandError::RescanDidNotFinish {
+                    name: target.name.to_string(),
+                    path,
+                    reason,
+                },
                 InconclusiveOutcome::GaveUp => repeated,
             });
         }
@@ -1614,7 +2284,7 @@ fn rescan_and_publish(
             if let Some(stale_path) = target.replaces_rows_at {
                 lock_registry(plugin_registry).retain(|_, entry| entry.path != stale_path);
             }
-            attempt.refuse(refusal.clone());
+            attempt.refuse(refusal.to_string());
             return Err(refusal);
         }
     };
@@ -1750,7 +2420,8 @@ fn rescanned_row(
     plugin_id: &str,
     last_known_descriptor_id: &str,
 ) -> Result<ScannedPlugin, RescanFailure> {
-    scanner::validate_scanned_bundle(format, &bundle).map_err(RescanFailure::Verdict)?;
+    scanner::validate_scanned_bundle(format, &bundle)
+        .map_err(|error| RescanFailure::Verdict(error.to_string()))?;
     let scanned = scanner::scanned_bundle_plugins(path, bundle);
     let requested = pick_rescanned_bundle_row(&scanned, plugin_id, last_known_descriptor_id)
         .ok_or_else(|| {
@@ -1813,7 +2484,7 @@ async fn resolve_plugin_registry_entry(
     state: &AppState,
     scan_policy: PluginScanPolicy,
     rescan: impl PluginRescan,
-) -> Result<VettedRegistryEntry, String> {
+) -> Result<VettedRegistryEntry, PluginCommandError> {
     let plugin_registry = Arc::clone(&state.plugin_registry);
     let registry_store = Arc::clone(&state.plugin_registry_store);
     let plugin_id = plugin_id.to_string();
@@ -1827,7 +2498,7 @@ async fn resolve_plugin_registry_entry(
         )
     })
     .await
-    .map_err(|error| format!("Plugin registry lookup failed: {error}"))?
+    .map_err(PluginCommandError::RegistryLookupTask)?
 }
 
 // ── Instance lifecycle commands ─────────────────────────────────────────
@@ -1837,7 +2508,7 @@ async fn resolve_plugin_registry_entry(
 /// An enum rather than a bool so [`create_hosted_runtime`]'s factory switch
 /// stays exhaustive: adding a backend adds an arm the compiler demands be
 /// written, instead of a string somebody remembers to add to a `match`.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) enum HostBackend {
     /// `ClapWrapper`.
     Clap,
@@ -1867,22 +2538,26 @@ impl HostBackend {
 /// they are given for refusing to activate it — see
 /// `.agents/decisions/0031-native-plugin-format-strategy.md`. A name that is not
 /// a format at all is not something that decision covers, so it says only that.
-pub(crate) fn host_backend(format: &str) -> Result<HostBackend, String> {
+pub(crate) fn host_backend(format: &str) -> Result<HostBackend, PluginCommandError> {
     let Some(recognised) = PluginFormat::from_wire_name(format) else {
-        return Err(format!("Unknown plugin format: {format}"));
+        return Err(PluginCommandError::UnknownFormat {
+            format: format.to_string(),
+        });
     };
 
     match recognised {
         PluginFormat::Clap => Ok(HostBackend::Clap),
         PluginFormat::Vst3 => Ok(HostBackend::Vst3),
         unhosted => Err(match unhosted.scan_support() {
-            scanner::FormatScanSupport::NoExtractor(refusal) => refusal.to_string(),
+            scanner::FormatScanSupport::NoExtractor(refusal) => {
+                PluginCommandError::FormatNotHosted(refusal)
+            }
             // A format Sourdaw can scan but cannot yet host. None is in that
             // state today; the moment one is, this is the honest thing to say
             // about it, and it is not a sentence ADR 0031 has wording for.
-            scanner::FormatScanSupport::Extractor => {
-                format!("No host backend for plugin format {}", unhosted.wire_name())
-            }
+            scanner::FormatScanSupport::Extractor => PluginCommandError::NoHostBackend {
+                format: unhosted.wire_name(),
+            },
         }),
     }
 }
@@ -1934,12 +2609,12 @@ fn resolve_activation_sample_rate(
 /// device wait parks every other claim on `state.engine` behind it,
 /// including the quit cascade's claim on the JS thread, where parking stops
 /// the shell's force-exit timer from ever firing.
-fn native_activation_sample_rate(state: &AppState) -> Result<f64, String> {
+fn native_activation_sample_rate(state: &AppState) -> Result<f64, PluginCommandError> {
     let engine_rate = {
         let engine_guard = state
             .engine
             .lock()
-            .map_err(|error| format!("Failed to lock engine: {error}"))?;
+            .map_err(PluginCommandError::lock("engine"))?;
         engine_guard
             .as_ref()
             .map(|engine| f64::from(engine.sample_rate()))
@@ -1964,13 +2639,15 @@ pub(crate) fn create_hosted_runtime(
     descriptor_id: &str,
     sample_rate: f64,
     mode: ProcessMode,
-) -> Result<HostedRuntime, String> {
+) -> Result<HostedRuntime, PluginError> {
     match backend {
         HostBackend::Clap => ClapWrapper::new_with_mode(path, descriptor_id, sample_rate, mode)
-            .map(HostedRuntime::from),
+            .map(HostedRuntime::from)
+            .map_err(PluginError::from),
         HostBackend::Vst3 => {
             Vst3Wrapper::new_with_mode(Path::new(path), descriptor_id, sample_rate, mode)
                 .map(HostedRuntime::from)
+                .map_err(PluginError::from)
         }
     }
 }
@@ -1995,23 +2672,33 @@ pub(crate) fn create_hosted_runtime(
 fn editor_support_on_ui_thread<P: AudioPlugin + ?Sized + 'static>(
     windows_host: &dyn PluginWindowHost,
     runtime: &mut P,
-) -> Result<bool, String> {
+) -> Result<bool, PluginCommandError> {
     lend_on_ui_thread(windows_host, runtime, |runtime| runtime.has_gui())
+        .map_err(PluginCommandError::UiThread)
 }
 
 /// How a load builds its runtime: [`create_hosted_runtime`] in production, a
 /// fixture in a test. `Send + 'static` because it runs on the shell's UI thread,
 /// not on the worker that took the load.
 pub(crate) trait RuntimeConstructor:
-    FnOnce(HostBackend, &str, &str, f64, ProcessMode) -> Result<HostedRuntime, String> + Send + 'static
+    FnOnce(HostBackend, &str, &str, f64, ProcessMode) -> Result<HostedRuntime, PluginError>
+    + Send
+    + 'static
 {
 }
 
 impl<Constructor> RuntimeConstructor for Constructor where
-    Constructor: FnOnce(HostBackend, &str, &str, f64, ProcessMode) -> Result<HostedRuntime, String>
+    Constructor: FnOnce(HostBackend, &str, &str, f64, ProcessMode) -> Result<HostedRuntime, PluginError>
         + Send
         + 'static
 {
+}
+
+/// What [`construct_runtime_on_ui_thread`] checks a vetted entry against
+/// immediately before the plugin's code is opened.
+pub(crate) struct PreOpenChecks {
+    pub(crate) scan_policy: PluginScanPolicy,
+    pub(crate) registry_store: Arc<PluginRegistryStore>,
 }
 
 /// Build and activate a runtime on the shell's UI thread.
@@ -2045,38 +2732,50 @@ impl<Constructor> RuntimeConstructor for Constructor where
 /// own open: CFBundle, `dlopen` and `LoadLibrary` all take a path rather than a
 /// descriptor, so no check this side of them can be made against the very file
 /// they open.
+///
+/// The quarantine is consulted there too: a scan can quarantine the binary
+/// during either wait, and an offline render rebuilds an instance a live load
+/// opened before the quarantine existed.
 pub(crate) fn construct_runtime_on_ui_thread<Ui: UiThread + ?Sized>(
     ui: &Ui,
     backend: HostBackend,
-    scan_policy: PluginScanPolicy,
+    checks: PreOpenChecks,
     vetted: VettedRegistryEntry,
     sample_rate: f64,
     mode: ProcessMode,
     create_runtime: impl RuntimeConstructor,
-) -> Result<HostedRuntime, String> {
+) -> Result<HostedRuntime, PluginCommandError> {
     call_on_ui_thread(ui, move || {
         let VettedRegistryEntry { entry, fingerprint } = vetted;
-        let authorized = authorize_plugin_file(&scan_policy, Path::new(&entry.path), &entry.format)
-            .map_err(|reason| {
-                format!(
-                    "Plugin '{}' will not be loaded from {}: {reason}",
-                    entry.name, entry.path
-                )
-            })?;
+        let PreOpenChecks {
+            scan_policy,
+            registry_store,
+        } = checks;
+        let authorized =
+            match authorize_plugin_file(&scan_policy, Path::new(&entry.path), &entry.format) {
+                Ok(authorized) => authorized,
+                Err(refusal) => {
+                    return Err(PluginCommandError::NotAuthorized {
+                        name: entry.name,
+                        path: entry.path,
+                        refusal,
+                    })
+                }
+            };
         if authorized != Path::new(&entry.path) {
-            return Err(format!(
-                "Plugin '{}' will not be loaded from {}: it now resolves to {}, not the location that was checked.",
-                entry.name,
-                entry.path,
-                authorized.display()
-            ));
+            return Err(PluginCommandError::ResolvesElsewhere {
+                name: entry.name,
+                path: entry.path,
+                resolved: authorized,
+            });
         }
         if plugin_file_fingerprint(Path::new(&entry.path), &entry.format) != Some(fingerprint) {
-            return Err(format!(
-                "Plugin '{}' at {} changed after it was checked and before it was opened. Load it again to check it afresh.",
-                entry.name, entry.path
-            ));
+            return Err(PluginCommandError::ChangedBeforeOpen {
+                name: entry.name,
+                path: entry.path,
+            });
         }
+        refuse_if_quarantined(&registry_store, &entry.name, Path::new(&entry.path), None)?;
         create_runtime(
             backend,
             &entry.path,
@@ -2084,7 +2783,9 @@ pub(crate) fn construct_runtime_on_ui_thread<Ui: UiThread + ?Sized>(
             sample_rate,
             mode,
         )
-    })?
+        .map_err(PluginCommandError::Runtime)
+    })
+    .map_err(PluginCommandError::UiThread)?
 }
 
 /// Run a runtime's teardown on the shell's UI thread.
@@ -2109,13 +2810,18 @@ fn tear_down_runtime_on_ui_thread<Ui: UiThread + ?Sized>(
 pub async fn load_plugin(
     plugin_id: PluginId,
     instance_id: PluginInstanceId,
+    admission: HostedPluginDocument,
+    reload: Option<HostedReloadRequest>,
     windows_host: &dyn PluginWindowHost,
     state: &AppState,
-) -> Result<PluginInstance, String> {
+) -> Result<PluginActivationReply, String> {
     let registry_store = Arc::clone(&state.plugin_registry_store);
-    load_plugin_with_backend(
-        plugin_id,
-        instance_id,
+    activate_plugin_with_backend(
+        PluginActivation {
+            plugin_id,
+            instance_id,
+            scope: Some((&admission, reload.as_ref())),
+        },
         windows_host,
         state,
         PluginScanPolicy::production(),
@@ -2125,6 +2831,39 @@ pub async fn load_plugin(
         create_hosted_runtime,
     )
     .await
+    .map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+async fn load_plugin_with_backend(
+    plugin_id: PluginId,
+    instance_id: PluginInstanceId,
+    windows_host: &dyn PluginWindowHost,
+    state: &AppState,
+    scan_policy: PluginScanPolicy,
+    rescan: impl PluginRescan,
+    create_runtime: impl RuntimeConstructor,
+) -> Result<PluginInstance, PluginCommandError> {
+    activate_plugin_with_backend(
+        PluginActivation {
+            plugin_id,
+            instance_id,
+            scope: None,
+        },
+        windows_host,
+        state,
+        scan_policy,
+        rescan,
+        create_runtime,
+    )
+    .await
+    .map(|reply| reply.instance)
+}
+
+struct PluginActivation<'a> {
+    plugin_id: PluginId,
+    instance_id: PluginInstanceId,
+    scope: Option<(&'a HostedPluginDocument, Option<&'a HostedReloadRequest>)>,
 }
 
 /// `create_runtime` is a parameter so a test can inject a fixture runtime —
@@ -2141,18 +2880,17 @@ pub async fn load_plugin(
 /// Holds no lock of its own: the runtime and lifecycle guards live inside
 /// [`load_plugin_under_runtime_gate`] and are gone by the time this resumes,
 /// so the sweep below runs with `PLUGIN_RUNTIME_GATE` free.
-async fn load_plugin_with_backend(
-    plugin_id: PluginId,
-    instance_id: PluginInstanceId,
+async fn activate_plugin_with_backend(
+    activation: PluginActivation<'_>,
     windows_host: &dyn PluginWindowHost,
     state: &AppState,
     scan_policy: PluginScanPolicy,
     rescan: impl PluginRescan,
     create_runtime: impl RuntimeConstructor,
-) -> Result<PluginInstance, String> {
-    let instance = load_plugin_under_runtime_gate(
-        plugin_id,
-        instance_id,
+) -> Result<PluginActivationReply, PluginCommandError> {
+    let scope = activation.scope;
+    let reply = load_plugin_under_runtime_gate(
+        activation,
         windows_host,
         state,
         scan_policy,
@@ -2161,7 +2899,9 @@ async fn load_plugin_with_backend(
     )
     .await?;
 
-    if instance.engine_plugin_id.is_some() {
+    if reply.disposition == PluginActivationDisposition::Loaded
+        && reply.instance.engine_plugin_id.is_some()
+    {
         // A load is the moment the process is about to want the memory a
         // previous unload could not free yet. Sweep once the new instance is
         // safely in the scheduler, the engine lock is released, and —
@@ -2172,32 +2912,39 @@ async fn load_plugin_with_backend(
         state.sweep_retired_engine_plugins(windows_host);
     }
 
-    Ok(instance)
+    if let Some((document, _)) = scope {
+        require_current_hosted_document(document, state)?;
+    }
+    Ok(reply)
 }
 
-/// The guarded body of [`load_plugin_with_backend`]: returns the loaded
-/// [`PluginInstance`] without sweeping anything.
+/// Resolve, recover or load a plugin under the lifecycle gate, without sweeping.
 ///
 /// The rate check and the registry resolution run first, holding nothing —
 /// resolution can wait on a bounded child-process rescan, and the gate is fair.
-/// `PLUGIN_RUNTIME_GATE` and the instance's lifecycle lease are taken directly
-/// after that resolution. The lifecycle lease is held to the end of this body
-/// on every exit. The runtime gate is held to the end of this body only on
-/// exits that do not pass through [`refuse_load`]: that helper takes the gate
-/// by value and releases it before the runtime's own teardown, so a refusal
-/// exit added after `create_runtime` must return through `refuse_load` rather
-/// than the bare reason, or it would tear the runtime down still holding the
-/// gate. Never call this directly outside that wrapper: the sweep the wrapper
-/// runs afterward depends on this frame, and both guards it took, being gone.
+/// Both guards are taken after resolution. Recovery pins the existing runtime
+/// under those guards, gives them up for the vendor inspection, and takes
+/// them again to settle ownership. Fresh load keeps the lifecycle lease until
+/// it returns. Every refusal that owns a fresh wrapper passes through
+/// [`refuse_load`], which releases the runtime gate before vendor teardown.
+/// The caller may sweep retired runtimes once both guards are gone.
 async fn load_plugin_under_runtime_gate(
-    plugin_id: PluginId,
-    instance_id: PluginInstanceId,
+    activation: PluginActivation<'_>,
     windows_host: &dyn PluginWindowHost,
     state: &AppState,
     scan_policy: PluginScanPolicy,
     rescan: impl PluginRescan,
     create_runtime: impl RuntimeConstructor,
-) -> Result<PluginInstance, String> {
+) -> Result<PluginActivationReply, PluginCommandError> {
+    let PluginActivation {
+        plugin_id,
+        instance_id,
+        scope,
+    } = activation;
+    // The id is checked before anything else: a refused load must leave no
+    // instance, dormant or live, that the renderer cannot be told about.
+    check_instance_id(&instance_id.0).map_err(PluginCommandError::InvalidInstanceId)?;
+
     // The rate is decided before anything is resolved, locked or constructed:
     // it is the native engine's own clock, never a caller's input, and a load
     // that cannot state its rate must not reach a plugin's entry point at all.
@@ -2216,6 +2963,29 @@ async fn load_plugin_under_runtime_gate(
     let entry = vetted.entry.clone();
     let _runtime_guard = observe_gate_release(PLUGIN_RUNTIME_GATE.read().await);
     let _lifecycle_guard = lock_plugin_lifecycle(&instance_id.0).await;
+    if let Some((document, request)) = scope {
+        require_current_hosted_document(document, state)?;
+        if let Some(request) = request {
+            if let Some(recovery) = prepare_hosted_recovery(
+                state,
+                document,
+                request,
+                &plugin_id,
+                &instance_id,
+                &vetted,
+            )? {
+                drop(_lifecycle_guard);
+                drop(_runtime_guard);
+                let instance = recovery
+                    .complete(state, document, &plugin_id, &instance_id)
+                    .await?;
+                return Ok(PluginActivationReply {
+                    instance,
+                    disposition: PluginActivationDisposition::Adopted,
+                });
+            }
+        }
+    }
     ensure_plugin_instance_id_available(state, &instance_id.0)?;
 
     // The session limit on engine-owned hosted instances comes before any
@@ -2234,7 +3004,7 @@ async fn load_plugin_under_runtime_gate(
         let engine_plugins = state
             .engine_plugins
             .lock()
-            .map_err(|error| format!("Failed to lock engine_plugins: {error}"))?;
+            .map_err(PluginCommandError::lock("engine_plugins"))?;
         ensure_hosted_plugin_session_headroom(&engine_plugins)?;
     }
 
@@ -2247,24 +3017,52 @@ async fn load_plugin_under_runtime_gate(
     // name would have resolved to each other. An empty id means the scan of this
     // file yielded no usable descriptor, so say that, and say which file.
     if entry.descriptor_id.is_empty() {
-        return Err(format!(
-            "{} plugin {} reports no descriptor id in the registry entry for {}. Rescan the plugin directory.",
-            backend.display_name(),
-            entry.path,
-            plugin_id.0
-        ));
+        return Err(PluginCommandError::MissingDescriptorId {
+            backend,
+            path: entry.path,
+            plugin_id: plugin_id.0,
+        });
     }
 
     // Constructed on the shell's UI thread: see `construct_runtime_on_ui_thread`.
     let mut wrapper = construct_runtime_on_ui_thread(
         windows_host,
         backend,
-        scan_policy,
+        PreOpenChecks {
+            scan_policy,
+            registry_store: Arc::clone(&state.plugin_registry_store),
+        },
         vetted.clone(),
         sample_rate,
         ProcessMode::Realtime,
         create_runtime,
     )?;
+    if let Some((document, _)) = scope {
+        if let Err(reason) = require_current_hosted_document(document, state) {
+            return Err(refuse_load(
+                wrapper,
+                reason,
+                _runtime_guard,
+                windows_host,
+                state,
+            ));
+        }
+    }
+    let reload_receipt = scope.and_then(|(owner, request)| {
+        let request = request?;
+        if !wrapper.supports_clap_state_restore() || check_instance_id(&request.device_id).is_err()
+        {
+            return None;
+        }
+        Some(Arc::new(Mutex::new(HostedReloadReceipt {
+            owner: owner.clone(),
+            project_id: request.project_id()?,
+            device_id: request.device_id.clone(),
+            plugin_id: plugin_id.0.clone(),
+            accepted_state_sha256: None,
+        })))
+    });
+
     let name = wrapper.get_name().to_string();
     // A wrapper is built even when the plugin's own `activate` says no, so this
     // is where a load learns it. Refused whether or not an engine is running,
@@ -2287,7 +3085,17 @@ async fn load_plugin_under_runtime_gate(
             state,
         ));
     }
-    let params = wrapper.get_parameters();
+    let mut params = wrapper.get_parameters();
+    // The runtime gate's read guard is held here, so a queued unload writer
+    // waits for this loop: for at most `PARAMETER_TEXT_BUDGET` plus the one text
+    // read already under way when the budget runs out.
+    let text_started = Instant::now();
+    for parameter in &mut params {
+        if text_started.elapsed() >= PARAMETER_TEXT_BUDGET {
+            break;
+        }
+        parameter.display_text = wrapper.parameter_value_text(parameter.id, parameter.value);
+    }
     // Asked on the shell's UI thread because, for VST3, the question is a real
     // `createView` — the only "has an editor" query the format has — and this
     // load ask is the one place a view is created before any window exists. The
@@ -2324,7 +3132,7 @@ async fn load_plugin_under_runtime_gate(
     let latency_ms = wrapper.latency_ms();
     // Read on the same control-thread visit, and left in frames: see
     // `PluginInstance::tail_samples` for why this one does not convert.
-    let tail_samples = wrapper.tail_samples();
+    let (tail_samples, tail_sequence) = read_load_tail(&wrapper);
 
     // Wake the latency watcher when this instance flags a runtime latency
     // change, so the plugin's own notification — CLAP's `latency.changed()`
@@ -2339,6 +3147,18 @@ async fn load_plugin_under_runtime_gate(
             "[Plugin] latency notifier already installed for instance {}",
             instance_id.0
         );
+    }
+
+    if let Some((document, _)) = scope {
+        if let Err(reason) = require_current_hosted_document(document, state) {
+            return Err(refuse_load(
+                wrapper,
+                reason,
+                _runtime_guard,
+                windows_host,
+                state,
+            ));
+        }
     }
 
     // Send the plugin to the native audio thread for real-time processing.
@@ -2358,7 +3178,7 @@ async fn load_plugin_under_runtime_gate(
         let mut engine_guard = match state.engine.lock() {
             Ok(engine_guard) => engine_guard,
             Err(error) => {
-                let reason = format!("Failed to lock engine: {error}");
+                let reason = PluginCommandError::poisoned("engine", &error);
                 return Err(refuse_load(
                     wrapper,
                     reason,
@@ -2380,6 +3200,8 @@ async fn load_plugin_under_runtime_gate(
                     has_gui,
                     chain_kind: entry.chain_kind,
                     load_resolution: &vetted,
+                    reload_receipt: reload_receipt.as_ref(),
+                    loading_document: scope.map(|(document, _)| document),
                 },
             ) {
                 Ok(registration) => EngineHandover::Registered(registration),
@@ -2419,15 +3241,41 @@ async fn load_plugin_under_runtime_gate(
             // instance on the engine's first graph batch, from the very
             // record written here.
             //
+            // No ceiling here: what the dormant count could make unbounded is
+            // the ring room an attach reserves, and the attach reserves it
+            // `DORMANT_ATTACH_CHUNK` instances at a time, while the engine
+            // takes at most `HOSTED_PLUGIN_RESERVE` of them. Each instance
+            // costs the memory its own load already spent, as it would live.
+            //
             // The map this parks into is the one exit left holding the runtime,
             // so a poisoned `plugins` refuses through the same helper: until the
             // insert below lands, this wrapper is still the load's to tear down.
-            let mut plugins = match state.plugins.lock() {
+            let plugin = wrap_hosted_runtime(wrapper, reload_receipt);
+            // Recovery and restore also take document scope before the map.
+            // Navigation may be waiting for an earlier reader to let go.
+            let current_document =
+                match guard_loading_document(scope.map(|(document, _)| document), state) {
+                    Ok(current) => current,
+                    Err(reason) => {
+                        return Err(refuse_load(
+                            plugin.into_inner(),
+                            reason,
+                            _runtime_guard,
+                            windows_host,
+                            state,
+                        ));
+                    }
+                };
+            let mut plugins = match state
+                .plugins
+                .lock()
+                .map_err(PluginCommandError::lock("plugins"))
+            {
                 Ok(plugins) => plugins,
-                Err(error) => {
-                    let reason = format!("Failed to lock plugins: {error}");
+                Err(reason) => {
+                    drop(current_document);
                     return Err(refuse_load(
-                        wrapper,
+                        plugin.into_inner(),
                         reason,
                         _runtime_guard,
                         windows_host,
@@ -2438,7 +3286,7 @@ async fn load_plugin_under_runtime_gate(
             plugins.insert(
                 instance_id.0.clone(),
                 PluginInstanceData {
-                    plugin: wrapper,
+                    plugin: Arc::new(plugin),
                     name: name.clone(),
                     parameters: params.clone(),
                     has_gui,
@@ -2459,24 +3307,325 @@ async fn load_plugin_under_runtime_gate(
         latency_samples,
         latency_ms,
         tail_samples,
+        tail_sequence,
         engine_plugin_id,
     };
 
-    Ok(instance)
+    Ok(PluginActivationReply {
+        instance,
+        disposition: PluginActivationDisposition::Loaded,
+    })
 }
 
-fn ensure_plugin_instance_id_available(state: &AppState, instance_id: &str) -> Result<(), String> {
+fn require_current_hosted_document(
+    document: &HostedPluginDocument,
+    state: &AppState,
+) -> Result<(), PluginCommandError> {
+    if document.is_current(state) {
+        Ok(())
+    } else {
+        Err(PluginCommandError::HostedDocumentChanged)
+    }
+}
+
+type CurrentHostedDocument<'state> = RwLockReadGuard<'state, Option<HostedPluginDocument>>;
+
+fn guard_loading_document<'state>(
+    document: Option<&HostedPluginDocument>,
+    state: &'state AppState,
+) -> Result<Option<CurrentHostedDocument<'state>>, PluginCommandError> {
+    document
+        .map(|document| {
+            document
+                .guard_current(state)
+                .ok_or(PluginCommandError::HostedDocumentChanged)
+        })
+        .transpose()
+}
+
+fn wrap_hosted_runtime(
+    runtime: HostedRuntime,
+    receipt: Option<Arc<Mutex<HostedReloadReceipt>>>,
+) -> SharedHostedPlugin {
+    let mut wrapper = SharedHostedPlugin::new(runtime);
+    wrapper.reload_receipt = receipt;
+    wrapper
+}
+
+fn prepare_hosted_recovery(
+    state: &AppState,
+    document: &HostedPluginDocument,
+    request: &HostedReloadRequest,
+    plugin_id: &PluginId,
+    instance_id: &PluginInstanceId,
+    vetted: &VettedRegistryEntry,
+) -> Result<Option<HostedRecovery>, PluginCommandError> {
+    let (Some(project_id), Some(saved_state_sha256)) =
+        (request.project_id(), request.saved_state_sha256.as_ref())
+    else {
+        return Ok(None);
+    };
     let plugins = state
         .plugins
         .lock()
-        .map_err(|error| format!("Failed to lock plugins: {error}"))?;
+        .map_err(PluginCommandError::lock("plugins"))?;
     let engine_plugins = state
         .engine_plugins
         .lock()
-        .map_err(|error| format!("Failed to lock engine_plugins: {error}"))?;
+        .map_err(PluginCommandError::lock("engine_plugins"))?;
+    let (runtime, original, engine_plugin_id) = match (
+        plugins.get(&instance_id.0),
+        engine_plugins.get(&instance_id.0),
+    ) {
+        (None, Some(instance)) => (
+            &instance.runtime,
+            &instance.load_resolution,
+            Some(instance.engine_plugin_id),
+        ),
+        (Some(instance), None) => (&instance.plugin, &instance.load_resolution, None),
+        _ => return Ok(None),
+    };
+    if original.entry.format != "clap"
+        || original.entry.format != vetted.entry.format
+        || original.entry.descriptor_id != vetted.entry.descriptor_id
+        || original.entry.path != vetted.entry.path
+        || original.fingerprint != vetted.fingerprint
+    {
+        return Ok(None);
+    }
+    let runtime = if engine_plugin_id.is_some() {
+        RuntimeClone::engine_owned(runtime)
+    } else {
+        RuntimeClone::dormant(runtime)
+    };
+    drop(engine_plugins);
+    drop(plugins);
+    let Some(receipt) = &runtime.reload_receipt else {
+        return Ok(None);
+    };
+    let original_owner = {
+        let receipt = receipt
+            .lock()
+            .map_err(PluginCommandError::lock("hosted reload receipt"))?;
+        if receipt.owner.window_id != document.window_id
+            || receipt.owner.document_id == document.document_id
+            || receipt.project_id != project_id
+            || receipt.device_id != request.device_id
+            || receipt.plugin_id != plugin_id.0
+            || receipt.accepted_state_sha256.as_ref() != Some(saved_state_sha256)
+        {
+            return Ok(None);
+        }
+        receipt.owner.clone()
+    };
+    Ok(Some(HostedRecovery {
+        runtime,
+        engine_plugin_id,
+        original_owner,
+        accepted_state_sha256: saved_state_sha256.clone(),
+    }))
+}
+
+struct HostedRecovery {
+    runtime: RuntimeClone,
+    engine_plugin_id: Option<usize>,
+    original_owner: HostedPluginDocument,
+    accepted_state_sha256: String,
+}
+
+impl HostedRecovery {
+    async fn complete(
+        self,
+        state: &AppState,
+        document: &HostedPluginDocument,
+        plugin_id: &PluginId,
+        instance_id: &PluginInstanceId,
+    ) -> Result<PluginInstance, PluginCommandError> {
+        let runtime = &self.runtime;
+        let engine_plugin_id = self.engine_plugin_id;
+        let cached_values_before_read: Vec<_> = if engine_plugin_id.is_some() {
+            let engine_plugins = state
+                .engine_plugins
+                .lock()
+                .map_err(PluginCommandError::lock("engine_plugins"))?;
+            engine_plugins
+                .get(&instance_id.0)
+                .filter(|resident| Arc::ptr_eq(&resident.runtime, runtime))
+                .map(|resident| {
+                    resident
+                        .parameters
+                        .iter()
+                        .map(|parameter| (parameter.id, parameter.value.to_bits()))
+                        .collect()
+                })
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let (mut instance, read_live_parameters) = runtime
+            .with_control(Duration::from_secs(2), |plugin| {
+                require_current_hosted_document(document, state)?;
+                if !plugin.is_activated() {
+                    return Err(activation_refusal_reason(runtime.name()));
+                }
+                let processing = plugin.processing_gate();
+                if plugin.has_passed_a_block_unprocessed()
+                    && processing.wants_processing()
+                    && !processing.is_processing()
+                {
+                    return Err(PluginCommandError::Recorded(format!(
+                        "Plugin '{}' is out of service: it refused to start processing",
+                        runtime.name()
+                    )));
+                }
+                let (tail_samples, tail_sequence) = read_load_tail(plugin);
+                let read_live_parameters =
+                    engine_plugin_id.is_none() || !runtime.has_pending_parameter_writes();
+                let instance = PluginInstance {
+                    instance_id: instance_id.clone(),
+                    plugin_id: plugin_id.clone(),
+                    name: runtime.name().to_string(),
+                    parameters: if read_live_parameters {
+                        plugin.get_parameters()
+                    } else {
+                        Vec::new()
+                    },
+                    is_active: true,
+                    latency_samples: plugin.latency_samples(),
+                    latency_ms: plugin.latency_ms(),
+                    tail_samples,
+                    tail_sequence,
+                    engine_plugin_id,
+                };
+                Ok((instance, read_live_parameters))
+            })
+            .map_err(|error| match error {
+                PluginControlError::Operation(reason) => reason,
+                PluginControlError::Refused(refusal) => PluginCommandError::Control(refusal),
+            })?;
+        runtime.fill_parameter_text(&mut instance.parameters, PARAMETER_TEXT_BUDGET);
+        self.claim(
+            state,
+            document,
+            instance_id,
+            &mut instance.parameters,
+            read_live_parameters.then_some(cached_values_before_read.as_slice()),
+        )
+        .await?;
+        Ok(instance)
+    }
+
+    async fn claim(
+        self,
+        state: &AppState,
+        document: &HostedPluginDocument,
+        instance_id: &PluginInstanceId,
+        parameters: &mut Vec<PluginParameter>,
+        cached_values_before_read: Option<&[(u32, u64)]>,
+    ) -> Result<(), PluginCommandError> {
+        let Self {
+            runtime,
+            engine_plugin_id,
+            original_owner,
+            accepted_state_sha256,
+        } = self;
+        let _runtime_guard = hold_plugin_runtime_gate().await;
+        let _lifecycle_guard = lock_plugin_lifecycle(&instance_id.0).await;
+        let _current_document = document
+            .guard_current(state)
+            .ok_or(PluginCommandError::HostedDocumentChanged)?;
+        let plugins = state
+            .plugins
+            .lock()
+            .map_err(PluginCommandError::lock("plugins"))?;
+        let mut engine_plugins = state
+            .engine_plugins
+            .lock()
+            .map_err(PluginCommandError::lock("engine_plugins"))?;
+        let engine_resident = match (
+            plugins.get(&instance_id.0),
+            engine_plugins.get_mut(&instance_id.0),
+        ) {
+            (Some(resident), None)
+                if engine_plugin_id.is_none() && Arc::ptr_eq(&resident.plugin, &runtime) =>
+            {
+                None
+            }
+            (None, Some(resident))
+                if Some(resident.engine_plugin_id) == engine_plugin_id
+                    && Arc::ptr_eq(&resident.runtime, &runtime) =>
+            {
+                Some(resident)
+            }
+            _ => {
+                return Err(PluginCommandError::NoInstance {
+                    instance_id: instance_id.0.clone(),
+                });
+            }
+        };
+        let Some(receipt) = runtime.reload_receipt.as_ref() else {
+            return Err(PluginCommandError::NoInstance {
+                instance_id: instance_id.0.clone(),
+            });
+        };
+        let mut receipt = receipt
+            .lock()
+            .map_err(PluginCommandError::lock("hosted reload receipt"))?;
+        // The owner can have transferred to another request while this one
+        // read metadata. Only the admitted predecessor may transfer it.
+        if receipt.owner != original_owner
+            || receipt.accepted_state_sha256.as_ref() != Some(&accepted_state_sha256)
+        {
+            return Err(PluginCommandError::InstanceAlreadyExists {
+                instance_id: instance_id.0.clone(),
+            });
+        }
+        if let Some(resident) = engine_resident {
+            // A host write can arrive and drain during the bounded text pass.
+            // Keep the resident values if the poll lost authority.
+            let cache_still_matches = cached_values_before_read.is_some_and(|before| {
+                resident
+                    .parameters
+                    .iter()
+                    .map(|parameter| (parameter.id, parameter.value.to_bits()))
+                    .eq(before.iter().copied())
+            });
+            if cache_still_matches && !runtime.has_pending_parameter_writes() {
+                resident.parameters = with_unchanged_text_carried(&resident.parameters, parameters);
+            }
+            merge_parameter_text(&mut resident.parameters, parameters);
+            parameters.clone_from(&resident.parameters);
+        }
+        receipt.owner = document.clone();
+        Ok(())
+    }
+}
+
+/// The tail a freshly activated plugin reports, with its place in the host-wide
+/// tail order taken at the same read. Runs on the load's control thread before
+/// the instance is shared, so it takes an atomic counter step and nothing the
+/// audio thread contends for.
+fn read_load_tail<Runtime: HostedPluginRuntime>(runtime: &Runtime) -> (u32, u64) {
+    (runtime.tail_samples(), next_tail_sequence())
+}
+
+fn ensure_plugin_instance_id_available(
+    state: &AppState,
+    instance_id: &str,
+) -> Result<(), PluginCommandError> {
+    let plugins = state
+        .plugins
+        .lock()
+        .map_err(PluginCommandError::lock("plugins"))?;
+    let engine_plugins = state
+        .engine_plugins
+        .lock()
+        .map_err(PluginCommandError::lock("engine_plugins"))?;
 
     if plugins.contains_key(instance_id) || engine_plugins.contains_key(instance_id) {
-        return Err(format!("Plugin instance already exists: {instance_id}"));
+        return Err(PluginCommandError::InstanceAlreadyExists {
+            instance_id: instance_id.to_string(),
+        });
     }
     Ok(())
 }
@@ -2499,11 +3648,9 @@ fn ensure_plugin_instance_id_available(state: &AppState, instance_id: &str) -> R
 /// which is the ceiling that closes the count-then-act race.
 fn ensure_hosted_plugin_session_headroom(
     engine_plugins: &HashMap<String, crate::state::EnginePluginInstanceData>,
-) -> Result<(), String> {
+) -> Result<(), PluginCommandError> {
     if engine_plugins.len() >= HOSTED_PLUGIN_RESERVE {
-        return Err(format!(
-            "the session hosts its maximum of {HOSTED_PLUGIN_RESERVE} native plugin instances"
-        ));
+        return Err(PluginCommandError::SessionFull);
     }
     Ok(())
 }
@@ -2529,11 +3676,11 @@ fn insert_engine_plugin_record(
     state: &AppState,
     instance_id: &str,
     record: crate::state::EnginePluginInstanceData,
-) -> Result<(), String> {
+) -> Result<(), PluginCommandError> {
     let mut engine_plugins = state
         .engine_plugins
         .lock()
-        .map_err(|error| format!("Failed to lock engine_plugins: {error}"))?;
+        .map_err(PluginCommandError::lock("engine_plugins"))?;
     ensure_hosted_plugin_session_headroom(&engine_plugins)?;
     engine_plugins.insert(instance_id.to_string(), record);
     Ok(())
@@ -2554,8 +3701,10 @@ const HOST_REQUEST_WAKE_INSTALL_TIMEOUT: Duration = Duration::from_secs(2);
 /// a caller that matched on one of them would miss the other. The format is
 /// behind both: `create_hosted_runtime` was the last step that knew one, so this
 /// names the plugin rather than its backend.
-pub(crate) fn activation_refusal_reason(name: &str) -> String {
-    format!("plugin '{name}' failed to activate for engine-owned runtime")
+pub(crate) fn activation_refusal_reason(name: &str) -> PluginCommandError {
+    PluginCommandError::ActivationFailed {
+        name: name.to_string(),
+    }
 }
 
 /// Why a runtime activated at one rate is refused the engine running at
@@ -2566,10 +3715,16 @@ pub(crate) fn activation_refusal_reason(name: &str) -> String {
 /// plugin handed to an engine on another clock renders mistuned and reports a
 /// latency off by the ratio, so it is parked and left dormant and degraded
 /// rather than wrong.
-fn activation_rate_refusal_reason(name: &str, runtime_rate: f64, engine_rate: f64) -> String {
-    format!(
-        "Cannot attach plugin '{name}': it was activated at {runtime_rate} Hz but the engine renders at {engine_rate} Hz"
-    )
+fn activation_rate_refusal_reason(
+    name: &str,
+    runtime_rate: f64,
+    engine_rate: f64,
+) -> PluginCommandError {
+    PluginCommandError::ActivationRateMismatch {
+        name: name.to_string(),
+        runtime_rate,
+        engine_rate,
+    }
 }
 
 /// Refuse a load that has already built its runtime, in the order a refusal has
@@ -2602,11 +3757,11 @@ fn activation_rate_refusal_reason(name: &str, runtime_rate: f64, engine_rate: f6
 /// ([`tear_down_runtime_on_ui_thread`]), still inside the lease.
 fn refuse_load(
     runtime: HostedRuntime,
-    reason: String,
+    reason: PluginCommandError,
     gate: ObservedGateGuard<tokio::sync::RwLockReadGuard<'_, ()>>,
     ui: &dyn PluginWindowHost,
     state: &AppState,
-) -> String {
+) -> PluginCommandError {
     drop(gate);
     tear_down_runtime_on_ui_thread(ui, state, runtime);
     reason
@@ -2681,7 +3836,7 @@ enum EngineHandover {
 
 /// A registration the engine would not take.
 struct RegistrationRefusal {
-    reason: String,
+    reason: PluginCommandError,
     /// The runtime, handed back so the caller can park the instance again and
     /// retry on the next batch ([`attach_dormant_plugins`]) or drop it clear of
     /// the engine lock ([`load_plugin_under_runtime_gate`]).
@@ -2694,7 +3849,7 @@ struct RegistrationRefusal {
 impl RegistrationRefusal {
     /// A refusal that arrived before the runtime moved into the shared owner,
     /// so it never left the caller's hands.
-    fn parked(reason: String, runtime: HostedRuntime) -> Box<Self> {
+    fn parked(reason: PluginCommandError, runtime: HostedRuntime) -> Box<Self> {
         Box::new(Self {
             reason,
             runtime: Some(runtime),
@@ -2720,7 +3875,11 @@ impl RegistrationRefusal {
     /// would leave the final drop, and with it the plugin's teardown, to that
     /// other holder's thread, where neither format allows it. Retired, it is
     /// freed by the next sweep, on the shell's UI thread.
-    fn recovered(reason: String, shared: Arc<SharedHostedPlugin>, state: &AppState) -> Box<Self> {
+    fn recovered(
+        reason: PluginCommandError,
+        shared: Arc<SharedHostedPlugin>,
+        state: &AppState,
+    ) -> Box<Self> {
         match Arc::try_unwrap(shared) {
             Ok(owner) => Box::new(Self {
                 reason,
@@ -2745,6 +3904,8 @@ struct RegisteredPlugin<'a> {
     has_gui: bool,
     chain_kind: DeviceKind,
     load_resolution: &'a VettedRegistryEntry,
+    reload_receipt: Option<&'a Arc<Mutex<HostedReloadReceipt>>>,
+    loading_document: Option<&'a HostedPluginDocument>,
 }
 
 /// Hand one runtime to a running engine: reserve its id, record the instance,
@@ -2779,6 +3940,8 @@ fn register_runtime_with_engine(
         has_gui,
         chain_kind,
         load_resolution,
+        reload_receipt,
+        loading_document,
     } = plugin;
     // The load refuses an unactivated plugin before anything is parked, so
     // reaching this is a runtime that lost its activation after it was built.
@@ -2796,7 +3959,7 @@ fn register_runtime_with_engine(
     // samples→ms conversion it derives from its activation rate assumes it is
     // the rate its buffers now run at. Parking it here — dormant and degraded
     // rather than wrong — covers both callers of this function: the load path
-    // and `attach_one_dormant_plugin`, which is the single reason this guard
+    // and `attach_under_one_hold`, which is the single reason this guard
     // has one copy rather than two.
     let engine_rate = f64::from(engine.sample_rate());
     let runtime_rate = runtime.activation_sample_rate();
@@ -2815,7 +3978,10 @@ fn register_runtime_with_engine(
     // thread's own refusal is a counter it cannot return to the user, leaving a
     // plugin in the rack that passes dry audio forever.
     if let Err(reason) = engine.ensure_effect_table_headroom(1) {
-        return Err(RegistrationRefusal::parked(reason.to_string(), runtime));
+        return Err(RegistrationRefusal::parked(
+            PluginCommandError::Engine(reason),
+            runtime,
+        ));
     }
 
     let id = engine.reserve_plugin_id();
@@ -2831,7 +3997,11 @@ fn register_runtime_with_engine(
     // editor can hold.
     let latency_frames = <HostedRuntime as HostedPluginRuntime>::latency_samples(&runtime) as usize;
 
-    let shared_plugin = Arc::new(SharedHostedPlugin::new(runtime));
+    let shared_plugin = Arc::new(wrap_hosted_runtime(runtime, reload_receipt.cloned()));
+    let current_document = match guard_loading_document(loading_document, state) {
+        Ok(current) => current,
+        Err(reason) => return Err(RegistrationRefusal::recovered(reason, shared_plugin, state)),
+    };
 
     // The record insert re-decides the session ceiling inside its own critical
     // section — see `insert_engine_plugin_record`. A refusal there leaves
@@ -2875,19 +4045,20 @@ fn register_runtime_with_engine(
             }
             Err(lock_error) => {
                 return Err(RegistrationRefusal::recovered(
-                    format!("Failed to lock engine_plugins: {lock_error}"),
+                    PluginCommandError::poisoned("engine_plugins", &lock_error),
                     shared_plugin,
                     state,
                 ));
             }
         }
         return Err(RegistrationRefusal::recovered(
-            error.to_string(),
+            PluginCommandError::Engine(error),
             shared_plugin,
             state,
         ));
     }
 
+    drop(current_document);
     // Past the registration, on the same control-thread visit that read the
     // figure, and never before it: the command names an effect id, and the
     // graph refuses one its table does not hold yet. A push that fails leaves
@@ -2909,15 +4080,14 @@ fn register_runtime_with_engine(
 /// state change, a parameter rescan), and the drain thread answers the
 /// `[thread-safe]` ones (an editor resize, a flush).
 ///
-/// Engine-owned only, because both carriers reach an instance through
-/// `engine_plugins`: one the engine never took is not reachable from there, and
-/// installing the wake on one would have the plugin told its resize was accepted
-/// by a follow-up that could never run. So it is installed past every refusal
+/// Engine-owned only, because the watcher reaches an instance through
+/// `engine_plugins` alone: one the engine never took is not reachable from
+/// there, and the install's re-raise of an ask the plugin made before it would
+/// be spent where no watcher visits. So it is installed past every refusal
 /// rather than on the runtime before it moved — the wake is a `OnceLock`, first
 /// install wins for the instance's whole life, and a refusal hands the runtime
-/// back to be parked. A parked instance carrying a wake answers `request_resize`
-/// with true while `apply_pending_editor_resizes` walks only `engine_plugins`, so
-/// the plugin lays its editor out to a size no window will ever take.
+/// back to be parked. The editor asks need no wake: the drain answers them on
+/// a dormant or parked instance as well, through its editor window.
 ///
 /// **Called clear of `state.engine`.** Reaching the runtime waits twice: on the
 /// instance's non-RT control gate, which an open editor holds across the
@@ -2942,12 +4112,32 @@ fn install_host_request_wake(instance_id: &str, runtime: &SharedHostedPlugin) {
                 request,
             );
         }));
-        Ok(())
+        Ok::<_, std::convert::Infallible>(())
     }) {
         eprintln!(
             "[Plugin] instance '{instance_id}' will not carry its own host requests: {error}"
         );
     }
+}
+
+/// The engine commands one instance's attach pushes onto the ring:
+/// `add_hosted_plugin`, then `set_effect_latency`
+/// ([`register_runtime_with_engine`]).
+pub(crate) const ENGINE_COMMANDS_PER_ATTACH: usize = 2;
+
+/// The most dormant instances one reservation and one attach hold take, so
+/// the room reserved stays bounded whatever the dormant count: a quarter of
+/// the ring a started engine boots with. A reservation no larger than the ring
+/// never makes a channel swap grow it (a swap keeps the larger size), and the
+/// other three quarters stay free for the batch and the control pushes that
+/// share the ring in the same device period. A pass works chunk by chunk until
+/// every instance it counted has been tried.
+pub(crate) const DORMANT_ATTACH_CHUNK: usize =
+    daw_engine::COMMAND_RING_CAPACITY / 4 / ENGINE_COMMANDS_PER_ATTACH;
+
+/// The ring room an attach of `instance_count` instances needs reserved.
+pub(crate) fn attach_command_headroom(instance_count: usize) -> usize {
+    instance_count.saturating_mul(ENGINE_COMMANDS_PER_ATTACH)
 }
 
 /// One instance the engine has just taken, for the batch that started it to
@@ -2957,21 +4147,33 @@ pub struct AttachedPlugin {
     pub engine_plugin_id: usize,
 }
 
-/// Register the instances that were loaded while no engine was running, up to
-/// the `limit` the caller reserved room for.
+/// Register the instances that were loaded while no engine was running, at
+/// most the `limit` the caller counted.
 ///
 /// The engine starts lazily, on the first graph batch, so a plugin loaded
 /// before the first Play is parked in `state.plugins` with no engine plugin id.
 /// Nothing used to move it out again: it stayed dormant, rendering nothing, for
 /// the rest of the session. This is what moves it, called by
-/// `apply_graph_commands` right after the crumbs slot it mirrors.
+/// `apply_graph_commands` once its batch is fenced, and by the re-attach worker.
 ///
-/// Each attach pushes one command onto the ring the caller's batch just filled,
-/// so the caller reserves that many slots before sending it and passes the same
-/// number here. Honouring it is what makes the reservation exact: an instance
-/// parked after the caller counted is left dormant rather than pushed onto a
-/// ring with no room for it, and the next batch — the roll that follows a
-/// topology within one start sequence — counts it and takes it.
+/// Each attach pushes [`ENGINE_COMMANDS_PER_ATTACH`] commands, and every
+/// holder of the engine handle may push onto the same ring (the latency
+/// watcher, crumbs, a load), so room reserved under one acquisition of the
+/// engine lock is not room still free under the next. The pass therefore
+/// works in chunks of at most [`DORMANT_ATTACH_CHUNK`] instances, each in two
+/// steps: [`reserve_attach_room`] provisions the chunk's room under a hold of
+/// its own, which may wait, boundedly, for the callback to drain; then
+/// [`attach_under_one_hold`] re-checks that room and makes every push of the
+/// chunk under one further hold that waits on nothing. Room spent between
+/// the two leaves the chunk dormant with a re-attach owed, never half pushed.
+/// A batch with nothing parked stays as small as it was before any of this
+/// existed, and an instance parked after the caller counted is left for the
+/// next pass.
+///
+/// A reservation refused ends the pass. When nothing attached before it the
+/// refusal is this call's `Err`, which the caller reports; after a chunk has
+/// attached, the instances it took are still this call's to report, so the
+/// refusal is reported here instead. Either way it is reported once.
 ///
 /// Synchronous, unlike every other lifecycle path here, because its caller
 /// holds the graph registry guard across its own body and so cannot await: the
@@ -2979,21 +4181,31 @@ pub struct AttachedPlugin {
 /// held by a concurrent load or unload leaves the instance dormant for the next
 /// batch — the same answer an engine refusal gets.
 ///
+/// Those three holds are transient, so a refusal by one of them is not left to
+/// whichever edit happens to send the next batch: the pass owes a re-attach
+/// against the hold that refused it, and the hold's release wakes the
+/// re-attach worker (`commands::dormant_reattach`), which runs this same pass.
+///
 /// Locks in the load path's order, `PLUGIN_RUNTIME_GATE` then the per-instance
 /// lifecycle gate then `plugins` then `engine` then `engine_plugins`, and never
 /// holds `plugins` across the engine lock — nor `engine` across anything else.
 /// No path here nests those two at all, which is what leaves no order for a
-/// cycle to close.
-pub fn attach_dormant_plugins(
+/// cycle to close: a chunk leaves the map before its attach hold, and what the
+/// hold refuses is parked again after it.
+pub(crate) fn attach_dormant_plugins(
     state: &AppState,
     limit: usize,
-) -> Result<Vec<AttachedPlugin>, String> {
+) -> Result<Vec<AttachedPlugin>, PluginCommandError> {
     if limit == 0 {
         return Ok(Vec::new());
     }
 
+    // Read before any hold is tried, so a release that lands while this pass
+    // runs is counted against it rather than lost between the try and the debt.
+    let releases_before = dormant_attach_wake::release_counts();
     let Ok(_runtime_guard) = PLUGIN_RUNTIME_GATE.try_read() else {
-        return Err("the plugin runtime gate is held by another operation".to_string());
+        dormant_attach_wake::owe_reattach([AttachHold::RuntimeGate], releases_before);
+        return Err(PluginCommandError::RuntimeGateHeld);
     };
 
     // Sorted, because the map's own order is arbitrary and a short reservation
@@ -3004,41 +4216,334 @@ pub fn attach_dormant_plugins(
         let plugins = state
             .plugins
             .lock()
-            .map_err(|error| format!("Failed to lock plugins: {error}"))?;
+            .map_err(PluginCommandError::lock("plugins"))?;
         let mut ids: Vec<String> = plugins.keys().cloned().collect();
         ids.sort();
         ids
     };
 
-    let mut attached = Vec::new();
-    for instance_id in dormant_instance_ids {
+    let attempted = !dormant_instance_ids.is_empty();
+    let mut pass = AttachPass::default();
+    let mut remaining = dormant_instance_ids.into_iter().peekable();
+    let stopped = loop {
         // Refusals cost the caller nothing, so only an instance actually taken
-        // spends a reserved slot.
-        if attached.len() == limit {
-            break;
+        // counts against the limit.
+        let room = (limit - pass.attached.len()).min(DORMANT_ATTACH_CHUNK);
+        if room == 0 || remaining.peek().is_none() {
+            break None;
         }
-        match attach_one_dormant_plugin(state, &instance_id) {
-            Ok(Some(plugin)) => attached.push(plugin),
-            Ok(None) => {}
-            Err(reason) => {
-                eprintln!(
-                    "[Plugin] instance '{instance_id}' could not attach to the engine: {reason}"
-                );
-            }
+        if let Err(reason) = reserve_attach_room(state, room) {
+            break Some(reason);
+        }
+        let taken = take_dormant_chunk(state, &mut remaining, room, &mut pass);
+        #[cfg(test)]
+        attach_reservation_gap::run(state);
+        let attempts = attach_under_one_hold(state, taken);
+        pass.settle(state, attempts);
+    };
+    if let Some(reason) = &stopped {
+        pass.owe(reason);
+    }
+    pass.owe_debts(releases_before);
+
+    // An instance in transit between the two stores is in neither snapshot an
+    // editor visit takes, so an editor ask raised while it moved was taken by
+    // a tick that could not see it. The next tick visits it in its new place.
+    if attempted {
+        signal_pending_editor_resize();
+    }
+
+    match stopped {
+        None => Ok(pass.attached),
+        Some(reason) if pass.attached.is_empty() => Err(reason),
+        Some(reason) => {
+            eprintln!(
+                "[Plugin] dormant instances past the {} attached could not be attached: {reason}",
+                pass.attached.len()
+            );
+            Ok(pass.attached)
+        }
+    }
+}
+
+/// What one attach pass has taken and what its refusals owe.
+#[derive(Default)]
+struct AttachPass {
+    attached: Vec<AttachedPlugin>,
+    holds: Vec<AttachHold>,
+    ring_room_owed: bool,
+}
+
+impl AttachPass {
+    fn owe(&mut self, reason: &PluginCommandError) {
+        match reason.attach_debt() {
+            Some(AttachDebt::Hold(hold)) => self.holds.push(hold),
+            Some(AttachDebt::RingRoom) => self.ring_room_owed = true,
+            None => {}
         }
     }
 
-    Ok(attached)
+    fn refused(&mut self, instance_id: &str, reason: &PluginCommandError) {
+        self.owe(reason);
+        eprintln!("[Plugin] instance '{instance_id}' could not attach to the engine: {reason}");
+    }
+
+    /// Settle what one attach hold did, with the engine lock free: install
+    /// each taken instance's host-request wake, park each refused one again.
+    /// Each lease ends with its own instance's settle, so the wait an install
+    /// makes on the instance stays under that instance's lease.
+    fn settle(&mut self, state: &AppState, attempts: Vec<AttachAttempt>) {
+        for AttachAttempt {
+            instance_id,
+            lease,
+            record,
+            outcome,
+        } in attempts
+        {
+            match outcome {
+                Ok(registration) => {
+                    install_host_request_wake(&instance_id, &registration.runtime);
+                    self.attached.push(AttachedPlugin {
+                        instance_id,
+                        engine_plugin_id: registration.engine_plugin_id,
+                    });
+                }
+                Err(refusal) => {
+                    // A refusal hands the runtime back whether or not it had
+                    // already moved into the shared owner; the one case that
+                    // cannot is an owner some other holder is still inside,
+                    // and there the instance really is gone.
+                    if let Some(runtime) = refusal.runtime {
+                        park_dormant_plugin(state, &instance_id, record.parked_with(runtime));
+                    }
+                    self.refused(&instance_id, &refusal.reason);
+                }
+            }
+            drop(lease);
+        }
+    }
+
+    fn owe_debts(&mut self, releases_before: dormant_attach_wake::ReleaseCounts) {
+        dormant_attach_wake::owe_reattach(std::mem::take(&mut self.holds), releases_before);
+        if self.ring_room_owed {
+            dormant_attach_wake::owe_reattach_now();
+        }
+    }
 }
 
+/// The provision step: make ring room for `instances` attaches under an
+/// engine-lock hold of its own.
+///
+/// The one wait an attach pass has — a channel swap waiting for the callback
+/// to drain the old ring, bounded inside the engine — happens here, never in
+/// the hold that pushes. No engine, or a poisoned lock, provisions nothing:
+/// the attach hold refuses each instance for it, as it always has.
+fn reserve_attach_room(state: &AppState, instances: usize) -> Result<(), PluginCommandError> {
+    let Ok(mut engine_guard) = state.engine.lock() else {
+        return Ok(());
+    };
+    let Some(engine) = engine_guard.as_mut() else {
+        return Ok(());
+    };
+    engine
+        .ensure_command_headroom(attach_command_headroom(instances))
+        .map_err(PluginCommandError::Engine)
+}
+
+/// Everything a dormant record holds besides its runtime: what the engine
+/// record is written from, and what a refusal parks again.
+struct DormantRecord {
+    reload_receipt: Option<Arc<Mutex<HostedReloadReceipt>>>,
+    name: String,
+    parameters: Vec<PluginParameter>,
+    has_gui: bool,
+    chain_kind: DeviceKind,
+    load_resolution: VettedRegistryEntry,
+}
+
+impl DormantRecord {
+    fn split(dormant: PluginInstanceData) -> (Arc<SharedHostedPlugin>, Self) {
+        let PluginInstanceData {
+            plugin,
+            name,
+            parameters,
+            has_gui,
+            chain_kind,
+            load_resolution,
+        } = dormant;
+        let reload_receipt = plugin.reload_receipt.clone();
+        (
+            plugin,
+            Self {
+                reload_receipt,
+                name,
+                parameters,
+                has_gui,
+                chain_kind,
+                load_resolution,
+            },
+        )
+    }
+
+    fn parked_with(self, runtime: HostedRuntime) -> PluginInstanceData {
+        let plugin = Arc::new(wrap_hosted_runtime(runtime, self.reload_receipt.clone()));
+        self.parked_as(plugin)
+    }
+
+    fn parked_as(self, plugin: Arc<SharedHostedPlugin>) -> PluginInstanceData {
+        PluginInstanceData {
+            plugin,
+            name: self.name,
+            parameters: self.parameters,
+            has_gui: self.has_gui,
+            chain_kind: self.chain_kind,
+            load_resolution: self.load_resolution,
+        }
+    }
+
+    fn registered(&self) -> RegisteredPlugin<'_> {
+        RegisteredPlugin {
+            name: &self.name,
+            parameters: &self.parameters,
+            has_gui: self.has_gui,
+            chain_kind: self.chain_kind,
+            load_resolution: &self.load_resolution,
+            reload_receipt: self.reload_receipt.as_ref(),
+            loading_document: None,
+        }
+    }
+}
+
+/// A dormant instance out of the map for one attach hold: under its own
+/// lifecycle lease, with its runtime proven solely owned.
+struct TakenDormant {
+    instance_id: String,
+    lease: PluginLifecycleLease,
+    runtime: HostedRuntime,
+    record: DormantRecord,
+}
+
+impl TakenDormant {
+    fn refused(self, reason: PluginCommandError) -> AttachAttempt {
+        AttachAttempt {
+            instance_id: self.instance_id,
+            lease: self.lease,
+            record: self.record,
+            outcome: Err(RegistrationRefusal::parked(reason, self.runtime)),
+        }
+    }
+}
+
+/// What the attach hold did with one taken instance, carried out of the hold
+/// to be settled with the engine lock free.
+struct AttachAttempt {
+    instance_id: String,
+    lease: PluginLifecycleLease,
+    record: DormantRecord,
+    outcome: Result<EngineRegistration, Box<RegistrationRefusal>>,
+}
+
+/// Take up to `room` instances out of the map for one attach hold, recording
+/// the refusal of each the pass cannot take now.
+fn take_dormant_chunk(
+    state: &AppState,
+    remaining: &mut impl Iterator<Item = String>,
+    room: usize,
+    pass: &mut AttachPass,
+) -> Vec<TakenDormant> {
+    let mut taken = Vec::new();
+    while taken.len() < room {
+        let Some(instance_id) = remaining.next() else {
+            break;
+        };
+        match take_dormant_for_attach(state, &instance_id) {
+            Ok(Some(instance)) => taken.push(instance),
+            Ok(None) => {}
+            Err(reason) => pass.refused(&instance_id, &reason),
+        }
+    }
+    taken
+}
+
+/// The attach step: every push of one chunk under a single engine-lock hold.
+///
+/// That hold re-checks the room the provision step made and, when another
+/// holder spent it meanwhile, pushes nothing: the chunk is refused as a full
+/// ring, parked, and owes a re-attach the next pass reserves for again. It
+/// contains no wait of any kind — no channel swap, no sleep, no retry, no
+/// lifecycle gate (every lease was taken before it), and no wait on the
+/// instance (the host-request wake is installed in [`AttachPass::settle`]).
+/// Its only work is the registration of runtimes already built and activated
+/// (`register_runtime_with_engine`: a latency read on a runtime this pass
+/// owns alone, the record insert under `engine_plugins`, two pushes).
+///
+/// Everything else that takes this lock is control-side and pushes or reads
+/// through the handle: the graph batch (`apply_live_batch`), this pass and
+/// the re-attach worker's engine check, a plugin load, bypass, note send and
+/// retire (`commands/plugins.rs`), the latency watcher's compensation
+/// (`host/latency_watcher.rs`), crumbs create, destroy, attach, arm and take
+/// service (`commands/crumbs.rs`), transport maps and position, retrospective
+/// arm, RT diagnostics, timeline sample retire, the lost-engine drain, and the
+/// quit cascade's scheduler removal (`shutdown.rs`). The render callback never
+/// takes or waits on it: it reaches the engine only through the command ring's
+/// consumer, and `daw-engine`, which owns the callback, cannot name this lock.
+fn attach_under_one_hold(state: &AppState, taken: Vec<TakenDormant>) -> Vec<AttachAttempt> {
+    if taken.is_empty() {
+        return Vec::new();
+    }
+    let mut engine_guard = match state.engine.lock() {
+        Ok(engine_guard) => engine_guard,
+        // The poisoned guard rides inside the error, which ends with this
+        // function: every refused runtime is parked after it, by the caller.
+        Err(error) => {
+            return taken
+                .into_iter()
+                .map(|instance| instance.refused(PluginCommandError::poisoned("engine", &error)))
+                .collect();
+        }
+    };
+    let Some(engine) = engine_guard.as_mut() else {
+        return taken
+            .into_iter()
+            .map(|instance| instance.refused(PluginCommandError::NoEngineRunning))
+            .collect();
+    };
+    if !engine.has_command_headroom(attach_command_headroom(taken.len())) {
+        return taken
+            .into_iter()
+            .map(|instance| instance.refused(PluginCommandError::Engine(CommandError::QueueFull)))
+            .collect();
+    }
+    let mut attempts = Vec::with_capacity(taken.len());
+    for TakenDormant {
+        instance_id,
+        lease,
+        runtime,
+        record,
+    } in taken
+    {
+        let outcome =
+            register_runtime_with_engine(engine, state, &instance_id, runtime, record.registered());
+        attempts.push(AttachAttempt {
+            instance_id,
+            lease,
+            record,
+            outcome,
+        });
+    }
+    attempts
+}
+
+/// Take one dormant instance out of the map, under its lifecycle lease.
+///
 /// `Ok(None)` when there was nothing left to do: the instance was unloaded
-/// between the scan above and this acquisition of its lifecycle gate.
-fn attach_one_dormant_plugin(
+/// between the pass's scan and this acquisition of its lifecycle gate.
+fn take_dormant_for_attach(
     state: &AppState,
     instance_id: &str,
-) -> Result<Option<AttachedPlugin>, String> {
-    let Some(_lifecycle_guard) = try_lock_plugin_lifecycle(instance_id) else {
-        return Err("a load or unload holds this instance".to_string());
+) -> Result<Option<TakenDormant>, PluginCommandError> {
+    let Some(lease) = try_lock_plugin_lifecycle(instance_id) else {
+        return Err(PluginCommandError::LifecycleHeld);
     };
 
     // The same ergonomic check the load path makes for the same reason: refuse
@@ -3049,7 +4554,7 @@ fn attach_one_dormant_plugin(
         let engine_plugins = state
             .engine_plugins
             .lock()
-            .map_err(|error| format!("Failed to lock engine_plugins: {error}"))?;
+            .map_err(PluginCommandError::lock("engine_plugins"))?;
         ensure_hosted_plugin_session_headroom(&engine_plugins)?;
     }
 
@@ -3057,80 +4562,47 @@ fn attach_one_dormant_plugin(
         let mut plugins = state
             .plugins
             .lock()
-            .map_err(|error| format!("Failed to lock plugins: {error}"))?;
+            .map_err(PluginCommandError::lock("plugins"))?;
         plugins.remove(instance_id)
     }) else {
         return Ok(None);
     };
-    let PluginInstanceData {
-        plugin,
-        name,
-        parameters,
-        has_gui,
-        chain_kind,
-        load_resolution,
-    } = dormant;
-
-    let registration = {
-        let mut engine_guard = state
-            .engine
-            .lock()
-            .map_err(|error| format!("Failed to lock engine: {error}"))?;
-        match engine_guard.as_mut() {
-            Some(engine) => register_runtime_with_engine(
-                engine,
-                state,
-                instance_id,
-                plugin,
-                RegisteredPlugin {
-                    name: &name,
-                    parameters: &parameters,
-                    has_gui,
-                    chain_kind,
-                    load_resolution: &load_resolution,
-                },
-            ),
-            None => Err(RegistrationRefusal::parked(
-                "no native engine is running".to_string(),
-                plugin,
-            )),
-        }
-    };
-
-    match registration {
-        Ok(registration) => {
-            install_host_request_wake(instance_id, &registration.runtime);
-            Ok(Some(AttachedPlugin {
-                instance_id: instance_id.to_string(),
-                engine_plugin_id: registration.engine_plugin_id,
-            }))
-        }
-        Err(refusal) => {
-            // Park it again, outside the engine lock, so the next batch tries
-            // it once more. A refusal hands the runtime back whether or not it
-            // had already moved into the shared owner; the one case that cannot
-            // is an owner some other holder is still inside, and there the
-            // instance really is gone.
-            if let Some(runtime) = refusal.runtime {
-                state
-                    .plugins
-                    .lock()
-                    .map_err(|error| format!("Failed to lock plugins: {error}"))?
-                    .insert(
-                        instance_id.to_string(),
-                        PluginInstanceData {
-                            plugin: runtime,
-                            name,
-                            parameters,
-                            has_gui,
-                            chain_kind,
-                            load_resolution,
-                        },
-                    );
-            }
-            Err(refusal.reason)
+    // From here the runtime has left the map, so no exit may drop it: its
+    // teardown belongs on the shell's UI thread, and this is the graph-batch
+    // thread. Every refusal parks it again, leaving the instance dormant,
+    // which is what the user still has loaded.
+    let (plugin, record) = DormantRecord::split(dormant);
+    // A dormant control call clones the owner out of the map and calls the
+    // plugin with the map released, so the record leaving the map does not
+    // mean nothing is inside it. Sole ownership is the proof: a clone still
+    // held is a call still running, and registering under it would put the
+    // audio thread or an engine-side control call into the plugin beside it.
+    // The instance stays dormant for the next batch instead.
+    match Arc::try_unwrap(plugin) {
+        Ok(owner) => Ok(Some(TakenDormant {
+            instance_id: instance_id.to_string(),
+            lease,
+            runtime: owner.into_inner(),
+            record,
+        })),
+        Err(plugin) => {
+            let refused = Arc::downgrade(&plugin);
+            park_dormant_plugin(state, instance_id, record.parked_as(plugin));
+            // Owed once it is back in the map, whose reference is the one the
+            // debt counts as free.
+            dormant_attach_wake::owe_reattach_when_free(&refused);
+            Err(PluginCommandError::DormantCallInFlight)
         }
     }
+}
+
+/// Put a dormant instance back in the map it was taken from.
+///
+/// Read through [`locked_or_poisoned`] because the alternative to a poisoned
+/// store is dropping the instance here, on a graph-batch thread, which runs the
+/// plugin's teardown off the UI thread.
+fn park_dormant_plugin(state: &AppState, instance_id: &str, dormant: PluginInstanceData) {
+    locked_or_poisoned(&state.plugins).insert(instance_id.to_string(), dormant);
 }
 
 pub(crate) fn remove_plugin_window(
@@ -3162,7 +4634,7 @@ pub async fn unload_plugin(
                         reply.unloaded_instance_ids.push(instance_id.0);
                         reply.reports = reports;
                     }
-                    Err(error) => reply.errors.push(error),
+                    Err(error) => reply.errors.push(error.to_string()),
                 }
             }
             // The read guard above ends with the block, not with this
@@ -3174,7 +4646,9 @@ pub async fn unload_plugin(
             state.sweep_retired_engine_plugins(windows_host);
             Ok(reply)
         }
-        None => unload_all_plugin_runtimes(Some(windows_host), state).await,
+        None => unload_all_plugin_runtimes(Some(windows_host), state)
+            .await
+            .map_err(|error| error.to_string()),
     }
 }
 
@@ -3200,20 +4674,23 @@ fn dedupe_strip_reports_keeping_last(reports: Vec<StripReportPayload>) -> Vec<St
 async fn unload_all_plugin_runtimes(
     windows_host: Option<&dyn PluginWindowHost>,
     state: &AppState,
-) -> Result<PluginUnloadReply, String> {
+) -> Result<PluginUnloadReply, PluginCommandError> {
     let mut reply = PluginUnloadReply::default();
     let mut reports = Vec::new();
     {
+        // Declared before the guard so it drops after it, on every exit: the
+        // writer is the one hold that refuses a whole attach pass.
+        let _gate_release = dormant_attach_wake::RuntimeGateRelease;
         let _runtime_guard = observe_gate_release(PLUGIN_RUNTIME_GATE.write().await);
         let instance_ids = {
             let plugins = state
                 .plugins
                 .lock()
-                .map_err(|error| format!("Failed to lock plugins: {error}"))?;
+                .map_err(PluginCommandError::lock("plugins"))?;
             let engine_plugins = state
                 .engine_plugins
                 .lock()
-                .map_err(|error| format!("Failed to lock engine_plugins: {error}"))?;
+                .map_err(PluginCommandError::lock("engine_plugins"))?;
             plugins
                 .keys()
                 .chain(engine_plugins.keys())
@@ -3226,7 +4703,7 @@ async fn unload_all_plugin_runtimes(
                     reply.unloaded_instance_ids.push(instance_id);
                     reports.extend(strip_reports);
                 }
-                Err(error) => reply.errors.push(error),
+                Err(error) => reply.errors.push(error.to_string()),
             }
         }
     }
@@ -3277,17 +4754,17 @@ pub(crate) fn editor_thread(windows_host: Option<&dyn PluginWindowHost>) -> &dyn
 fn release_then_retire_engine_plugin(
     engine_plugin_id: usize,
     state: &AppState,
-) -> Result<Vec<StripReportPayload>, String> {
+) -> Result<Vec<StripReportPayload>, PluginCommandError> {
     let mut registry = state
         .graph
         .lock()
-        .map_err(|error| format!("Failed to lock graph registry: {}", error))?;
+        .map_err(PluginCommandError::lock("graph registry"))?;
     let mut engine_guard = state
         .engine
         .lock()
-        .map_err(|error| format!("Failed to lock engine: {}", error))?;
+        .map_err(PluginCommandError::lock("engine"))?;
     let Some(engine) = engine_guard.as_mut() else {
-        return Err("Native engine not running".to_string());
+        return Err(PluginCommandError::EngineNotRunning);
     };
 
     let mut working = registry.clone();
@@ -3295,7 +4772,8 @@ fn release_then_retire_engine_plugin(
     let mut reports = Vec::new();
     if !release.ops.is_empty() {
         // Read before the send, so the step after it has nothing left to fail.
-        let release_reports = graph::strip_reports(&working, &release.touched_strip_ids)?;
+        let release_reports = graph::live_strip_reports(&working, &release.touched_strip_ids)
+            .map_err(PluginCommandError::Graph)?;
         // The reserved slot is the `RemovePlugin` push below: the
         // retirement must not find the ring full behind the release.
         match engine.send_graph_batch_with_headroom(release.ops, 1) {
@@ -3320,7 +4798,11 @@ fn release_then_retire_engine_plugin(
 
     engine
         .remove_plugin(engine_plugin_id)
-        .map_err(|error| error.to_string())?;
+        .map_err(PluginCommandError::Engine)?;
+    // Scheduler retirement purges its detector edge even if the preceding
+    // fenced chain release was refused.
+    registry.clear_detector_for_effect(engine_plugin_id);
+    registry.clear_clap_aux_return_for_effect(engine_plugin_id);
     Ok(reports)
 }
 
@@ -3335,27 +4817,38 @@ async fn unload_plugin_runtime(
     instance_id: &str,
     windows_host: Option<&dyn PluginWindowHost>,
     state: &AppState,
-) -> Result<Vec<StripReportPayload>, String> {
+) -> Result<Vec<StripReportPayload>, PluginCommandError> {
     let _lifecycle_guard = lock_plugin_lifecycle(instance_id).await;
     let command_plugin = {
         let mut plugins = state
             .plugins
             .lock()
-            .map_err(|e| format!("Failed to lock plugins: {}", e))?;
+            .map_err(PluginCommandError::lock("plugins"))?;
         plugins.remove(instance_id)
     };
-    if let Some(mut instance) = command_plugin {
+    if let Some(instance) = command_plugin {
+        // The engine path's order, without the scheduler: close the lifecycle
+        // so a call that cloned the runtime before the removal is refused from
+        // here on, and retain before this pass lets go of its own reference.
+        // A dormant call still inside the plugin holds a clone, so the sweep
+        // frees the runtime only once that call returns — never under it.
+        let runtime = instance.plugin;
+        runtime.begin_unload();
+        state.retain_retired_engine_plugin(Arc::clone(&runtime));
         // Removing a device closes its editor, and closing an editor is the same
         // thread-affine lifecycle a GUI command runs: `close_gui` reaches VST3
         // `removed` and CLAP `gui.destroy`, and running them on this worker
-        // un-parents an NSView off the main thread.
-        let _ = lend_on_ui_thread(
+        // un-parents an NSView off the main thread. Behind a hung call the
+        // close waits out the gate's deadline and is skipped.
+        if let Err(error) = runtime.with_unload_control_on_ui_thread(
+            std::time::Duration::from_secs(2),
             editor_thread(windows_host),
-            &mut instance.plugin,
             |plugin| plugin.close_gui(),
-        );
+        ) {
+            eprintln!("[Plugin] GUI cleanup failed during unload: {error}");
+        }
         remove_plugin_window(instance_id, windows_host, state);
-        tear_down_runtime_on_ui_thread(editor_thread(windows_host), state, instance.plugin);
+        runtime.retire();
         // A command-owned instance names no chain entry: it never bound to
         // a strip, so there is no strip to report.
         return Ok(Vec::new());
@@ -3365,7 +4858,7 @@ async fn unload_plugin_runtime(
         let engine_plugins = state
             .engine_plugins
             .lock()
-            .map_err(|e| format!("Failed to lock engine_plugins: {}", e))?;
+            .map_err(PluginCommandError::lock("engine_plugins"))?;
         let engine_plugin = engine_plugins.get(instance_id);
         if let Some(instance) = engine_plugin {
             instance.runtime.begin_unload();
@@ -3379,19 +4872,21 @@ async fn unload_plugin_runtime(
             Ok(reports) => reports,
             Err(error) => {
                 runtime.cancel_unload();
+                // Asks recorded while the instance refused control lost their
+                // wakes to that refusal; the instance is live again, so carry
+                // them now.
+                crate::host::plugin_host_requests::carry_standing_asks(instance_id);
                 return Err(error);
             }
         };
 
         state.retain_retired_engine_plugin(Arc::clone(&runtime));
 
-        if let Err(error) =
-            runtime.with_unload_control(std::time::Duration::from_secs(2), |plugin| {
-                lend_on_ui_thread(editor_thread(windows_host), plugin, |plugin| {
-                    plugin.close_gui()
-                })
-            })
-        {
+        if let Err(error) = runtime.with_unload_control_on_ui_thread(
+            std::time::Duration::from_secs(2),
+            editor_thread(windows_host),
+            |plugin| plugin.close_gui(),
+        ) {
             eprintln!("[Plugin] GUI cleanup failed during unload: {error}");
         }
 
@@ -3434,12 +4929,32 @@ async fn unload_plugin_runtime(
 
 // ── Parameter commands ──────────────────────────────────────────────────
 
+/// The runtime of the dormant instance `instance_id` names, cloned out of the
+/// map so the caller reaches the plugin with the map released.
+///
+/// Every vendor call on a dormant instance goes through this: the call runs
+/// under the instance's own bounded control gate, so one plugin that never
+/// returns holds only itself, and every other command that reads the map —
+/// loads, unloads, the engine attach, quit — proceeds.
+fn dormant_plugin_runtime(
+    state: &AppState,
+    instance_id: &str,
+) -> Result<Option<RuntimeClone>, PluginCommandError> {
+    let plugins = state
+        .plugins
+        .lock()
+        .map_err(PluginCommandError::lock("plugins"))?;
+    Ok(plugins
+        .get(instance_id)
+        .map(|instance| RuntimeClone::dormant(&instance.plugin)))
+}
+
 fn update_parameter_cache_after_enqueue(
     parameters: &mut [PluginParameter],
     param_id: u32,
     value: f64,
-    enqueue_result: Result<(), String>,
-) -> Result<(), String> {
+    enqueue_result: Result<(), PluginCommandError>,
+) -> Result<(), PluginCommandError> {
     enqueue_result?;
 
     if let Some(parameter) = parameters
@@ -3447,6 +4962,7 @@ fn update_parameter_cache_after_enqueue(
         .find(|parameter| parameter.id == param_id)
     {
         parameter.value = value;
+        parameter.display_text = None;
     }
 
     Ok(())
@@ -3458,39 +4974,55 @@ pub async fn set_plugin_parameter(
     value: f64,
     state: &AppState,
 ) -> Result<(), String> {
-    {
-        let mut plugins = state
-            .plugins
-            .lock()
-            .map_err(|e| format!("Failed to lock plugins: {}", e))?;
+    write_plugin_parameter(instance_id, param_id, value, state).map_err(|error| error.to_string())
+}
 
-        if let Some(instance) = plugins.get_mut(&instance_id.0) {
-            instance.plugin.set_parameter(param_id, value);
-            return Ok(());
-        }
+fn write_plugin_parameter(
+    instance_id: PluginInstanceId,
+    param_id: u32,
+    value: f64,
+    state: &AppState,
+) -> Result<(), PluginCommandError> {
+    if !value.is_finite() {
+        return Err(PluginCommandError::NonFiniteValue { value });
+    }
+    if let Some(runtime) = dormant_plugin_runtime(state, &instance_id.0)? {
+        return runtime
+            .with_control(std::time::Duration::from_secs(2), |plugin| {
+                plugin.set_parameter(param_id, value);
+                Ok(())
+            })
+            .map_err(|error| PluginCommandError::Control(error.into_refusal()));
     }
 
     // Resolve the runtime under the map lock and release it before the write.
-    // `enqueue_parameter` blocks unbounded on the instance's non-RT control
-    // lock, so holding the map lock across the write parks every other reader of
-    // this map for as long as control is held.
+    // `enqueue_parameter` waits on the instance's control gate — up to the
+    // gate's deadline behind a call that is still inside the plugin — so
+    // holding the map lock across the write would park every other reader of
+    // this map for that whole wait.
     let runtime = {
         let engine_plugins = state
             .engine_plugins
             .lock()
-            .map_err(|e| format!("Failed to lock engine_plugins: {}", e))?;
+            .map_err(PluginCommandError::lock("engine_plugins"))?;
         match engine_plugins.get(&instance_id.0) {
             Some(instance) => Arc::clone(&instance.runtime),
-            None => return Err(format!("No plugin instance: {}", instance_id.0)),
+            None => {
+                return Err(PluginCommandError::NoInstance {
+                    instance_id: instance_id.0,
+                })
+            }
         }
     };
 
-    let enqueue_result = runtime.enqueue_parameter(param_id, value);
+    let enqueue_result = runtime
+        .enqueue_parameter(param_id, value)
+        .map_err(PluginCommandError::ParameterWrite);
 
     let mut engine_plugins = state
         .engine_plugins
         .lock()
-        .map_err(|e| format!("Failed to lock engine_plugins: {}", e))?;
+        .map_err(PluginCommandError::lock("engine_plugins"))?;
     match engine_plugins.get_mut(&instance_id.0) {
         // An unload+reload during the write leaves a different runtime under
         // the same id. The value was written to the old one, so it is not this
@@ -3511,28 +5043,41 @@ pub async fn get_plugin_parameters(
     instance_id: PluginInstanceId,
     state: &AppState,
 ) -> Result<Vec<PluginParameter>, String> {
-    {
-        let plugins = state
-            .plugins
-            .lock()
-            .map_err(|e| format!("Failed to lock plugins: {}", e))?;
+    read_plugin_parameters(instance_id, state).map_err(|error| error.to_string())
+}
 
-        if let Some(instance) = plugins.get(&instance_id.0) {
-            return Ok(instance.plugin.get_parameters());
-        }
+fn read_plugin_parameters(
+    instance_id: PluginInstanceId,
+    state: &AppState,
+) -> Result<Vec<PluginParameter>, PluginCommandError> {
+    if let Some(runtime) = dormant_plugin_runtime(state, &instance_id.0)? {
+        let mut parameters = runtime
+            .with_control(std::time::Duration::from_secs(2), |plugin| {
+                Ok(plugin.get_parameters())
+            })
+            .map_err(|error| PluginCommandError::Control(error.into_refusal()))?;
+        runtime.fill_parameter_text(&mut parameters, PARAMETER_TEXT_BUDGET);
+        return Ok(parameters);
     }
 
     let runtime = {
         let engine_plugins = state
             .engine_plugins
             .lock()
-            .map_err(|e| format!("Failed to lock engine_plugins: {}", e))?;
+            .map_err(PluginCommandError::lock("engine_plugins"))?;
         match engine_plugins.get(&instance_id.0) {
             Some(instance) => {
-                instance.runtime.ensure_public_control_allowed()?;
+                instance
+                    .runtime
+                    .ensure_public_control_allowed()
+                    .map_err(PluginCommandError::Control)?;
                 Arc::clone(&instance.runtime)
             }
-            None => return Err(format!("No plugin instance: {}", instance_id.0)),
+            None => {
+                return Err(PluginCommandError::NoInstance {
+                    instance_id: instance_id.0,
+                })
+            }
         }
     };
 
@@ -3544,30 +5089,129 @@ pub async fn get_plugin_parameters(
     // The lock is released first: the poll runs on the control seam, which can
     // wait on the audio thread, and holding the instance map across that would
     // stall every other command for the same reason.
-    let polled_parameters = runtime.poll_parameters(std::time::Duration::from_secs(2))?;
+    let polled_parameters = runtime
+        .poll_parameters(std::time::Duration::from_secs(2))
+        .map_err(PluginCommandError::Control)?;
 
     let mut engine_plugins = state
         .engine_plugins
         .lock()
-        .map_err(|e| format!("Failed to lock engine_plugins: {}", e))?;
-    let instance = engine_plugins
-        .get_mut(&instance_id.0)
-        .ok_or_else(|| format!("No plugin instance: {}", instance_id.0))?;
+        .map_err(PluginCommandError::lock("engine_plugins"))?;
+    let instance =
+        engine_plugins
+            .get_mut(&instance_id.0)
+            .ok_or_else(|| PluginCommandError::NoInstance {
+                instance_id: instance_id.0.clone(),
+            })?;
 
     // An unload+reload during the poll leaves a different runtime under the same
     // id. The snapshot describes the runtime that is gone, so it neither
     // overwrites this record's cache nor is answered as this record's values.
     let is_same_runtime = Arc::ptr_eq(&instance.runtime, &runtime);
 
-    if let Some(parameters) = polled_parameters {
-        // A write accepted between the poll and here is newer than the snapshot
-        // and is already in the cache; storing the snapshot would revert it —
-        // the exact knob snap-back this path exists to prevent.
-        if is_same_runtime && !runtime.has_pending_parameter_writes() {
-            instance.parameters = parameters;
-        }
+    let Some(mut parameters) = polled_parameters else {
+        return Ok(instance.parameters.clone());
+    };
+    // A write accepted between the poll and here is newer than the snapshot
+    // and is already in the cache; storing the snapshot would revert it —
+    // the exact knob snap-back this path exists to prevent.
+    if is_same_runtime && !runtime.has_pending_parameter_writes() {
+        instance.parameters = with_unchanged_text_carried(&instance.parameters, &parameters);
+    }
+    drop(engine_plugins);
+
+    // Text is read after the values are cached and the gate released, one short
+    // visit per parameter, so a writer queued behind this read is never held
+    // for the whole list. It is merged only where the value is unchanged.
+    runtime.fill_parameter_text(&mut parameters, PARAMETER_TEXT_BUDGET);
+
+    let mut engine_plugins = state
+        .engine_plugins
+        .lock()
+        .map_err(PluginCommandError::lock("engine_plugins"))?;
+    let instance =
+        engine_plugins
+            .get_mut(&instance_id.0)
+            .ok_or_else(|| PluginCommandError::NoInstance {
+                instance_id: instance_id.0.clone(),
+            })?;
+    if Arc::ptr_eq(&instance.runtime, &runtime) {
+        merge_parameter_text(&mut instance.parameters, &parameters);
     }
     Ok(instance.parameters.clone())
+}
+
+/// The plugin's own text for `value` of one parameter of a loaded instance, or
+/// `None` when the plugin offers none.
+pub async fn format_plugin_parameter_value(
+    instance_id: PluginInstanceId,
+    param_id: u32,
+    value: f64,
+    state: &AppState,
+) -> Result<Option<String>, String> {
+    read_plugin_parameter_text(&instance_id.0, param_id, value, state)
+        .map_err(|error| error.to_string())
+}
+
+fn read_plugin_parameter_text(
+    instance_id: &str,
+    param_id: u32,
+    value: f64,
+    state: &AppState,
+) -> Result<Option<String>, PluginCommandError> {
+    if !value.is_finite() {
+        return Err(PluginCommandError::NonFiniteTextQuery { value });
+    }
+    if let Some(runtime) = dormant_plugin_runtime(state, instance_id)? {
+        return try_parameter_text(&runtime, param_id, value);
+    }
+
+    // Resolve the runtime under the map lock and release it before the call:
+    // the text call is plugin code run on the control seam, which can wait on
+    // the audio thread.
+    let runtime = {
+        let engine_plugins = state
+            .engine_plugins
+            .lock()
+            .map_err(PluginCommandError::lock("engine_plugins"))?;
+        match engine_plugins.get(instance_id) {
+            Some(instance) => {
+                instance
+                    .runtime
+                    .ensure_public_control_allowed()
+                    .map_err(PluginCommandError::Control)?;
+                Arc::clone(&instance.runtime)
+            }
+            None => {
+                return Err(PluginCommandError::NoInstance {
+                    instance_id: instance_id.to_string(),
+                })
+            }
+        }
+    };
+
+    try_parameter_text(&runtime, param_id, value)
+}
+
+/// The plugin's text for one value, without waiting for the control gate.
+///
+/// A reader issued per inspector row is not worth a runtime worker parked
+/// behind whatever holds the gate (an editor opening, a state restore), so a
+/// busy gate answers no text and the row keeps its plain number. Every other
+/// refusal is still reported.
+fn try_parameter_text(
+    runtime: &SharedHostedPlugin,
+    param_id: u32,
+    value: f64,
+) -> Result<Option<String>, PluginCommandError> {
+    let text = runtime.try_with_control(std::time::Duration::from_secs(2), |plugin| {
+        Ok(plugin.parameter_value_text(param_id, value))
+    });
+    match text {
+        Ok(text) => Ok(text),
+        Err(PluginControlError::Refused(PluginControlRefusal::GateBusy { .. })) => Ok(None),
+        Err(error) => Err(PluginCommandError::Control(error.into_refusal())),
+    }
 }
 
 /// Read a loaded plugin instance's opaque state chunk.
@@ -3579,87 +5223,223 @@ pub async fn get_plugin_parameters(
 pub(crate) fn read_plugin_state_chunk(
     instance_id: &str,
     state: &AppState,
-) -> Result<Vec<u8>, String> {
-    {
-        let plugins = state
-            .plugins
-            .lock()
-            .map_err(|e| format!("Failed to lock plugins: {}", e))?;
-
-        if let Some(instance) = plugins.get(instance_id) {
-            return instance.plugin.get_state();
-        }
+) -> Result<Vec<u8>, PluginCommandError> {
+    if let Some(runtime) = dormant_plugin_runtime(state, instance_id)? {
+        return runtime
+            .with_control(std::time::Duration::from_secs(2), |plugin| {
+                plugin.get_state().map_err(PluginStateError::Plugin)
+            })
+            .map_err(PluginCommandError::StateRead);
     }
 
     let runtime = {
         let engine_plugins = state
             .engine_plugins
             .lock()
-            .map_err(|e| format!("Failed to lock engine_plugins: {}", e))?;
+            .map_err(PluginCommandError::lock("engine_plugins"))?;
         engine_plugins
             .get(instance_id)
             .map(|instance| Arc::clone(&instance.runtime))
     };
     if let Some(runtime) = runtime {
-        return runtime.get_state_after_pending_parameters_drain(std::time::Duration::from_secs(2));
+        return runtime
+            .get_state_after_pending_parameters_drain(std::time::Duration::from_secs(2))
+            .map_err(PluginCommandError::StateRead);
     }
 
-    Err(format!("No plugin instance: {}", instance_id))
+    Err(PluginCommandError::NoInstance {
+        instance_id: instance_id.to_string(),
+    })
 }
 
-/// Restore a loaded plugin instance's opaque state chunk.
-///
-/// Takes a borrowed slice so the raw IPC body can be handed straight through
-/// without a copy.
+struct PluginStateRestore {
+    runtime: RuntimeClone,
+    engine_owned: bool,
+    ticket: u64,
+}
+
+impl PluginStateRestore {
+    /// Pin the exact runtime and invalidate its previous accepted bytes
+    /// before a vendor call can be admitted. The caller holds the lifecycle
+    /// turn, which is released before the vendor call.
+    fn begin(
+        state: &AppState,
+        instance_id: &str,
+        document: &HostedPluginDocument,
+    ) -> Result<Self, PluginCommandError> {
+        let _current_document = document
+            .guard_current(state)
+            .ok_or(PluginCommandError::HostedDocumentChanged)?;
+        let (runtime, engine_owned) =
+            if let Some(runtime) = dormant_plugin_runtime(state, instance_id)? {
+                (runtime, false)
+            } else {
+                let engine_plugins = state
+                    .engine_plugins
+                    .lock()
+                    .map_err(PluginCommandError::lock("engine_plugins"))?;
+                let instance = engine_plugins.get(instance_id).ok_or_else(|| {
+                    PluginCommandError::NoInstance {
+                        instance_id: instance_id.to_string(),
+                    }
+                })?;
+                (RuntimeClone::engine_owned(&instance.runtime), true)
+            };
+
+        if let Some(receipt) = &runtime.reload_receipt {
+            let mut receipt = receipt
+                .lock()
+                .map_err(PluginCommandError::lock("hosted reload receipt"))?;
+            if receipt.owner != *document {
+                return Err(PluginCommandError::HostedDocumentChanged);
+            }
+            receipt.accepted_state_sha256 = None;
+        }
+        let ticket = runtime.begin_state_restore();
+        Ok(Self {
+            runtime,
+            engine_owned,
+            ticket,
+        })
+    }
+
+    /// Use the instance's own control gate, with no global or lifecycle lease
+    /// held. The pinned runtime outlives a teardown that overtakes this call.
+    fn apply(
+        &self,
+        state: &AppState,
+        plugin_state: &[u8],
+        document: &HostedPluginDocument,
+    ) -> Result<Option<Vec<PluginParameter>>, PluginCommandError> {
+        let admit =
+            || self.runtime.state_restore_is_current(self.ticket) && document.is_current(state);
+        let timeout = Duration::from_secs(2);
+        if self.engine_owned {
+            if let Some(parameters) = self
+                .runtime
+                .set_state_invalidating_pending_parameters(timeout, plugin_state, admit)
+                .map_err(PluginCommandError::StateWrite)?
+            {
+                return Ok(Some(parameters));
+            }
+        } else {
+            let restored = self
+                .runtime
+                .with_control(timeout, |plugin| {
+                    if !admit() {
+                        return Ok(false);
+                    }
+                    plugin.set_state(plugin_state)?;
+                    Ok(true)
+                })
+                .map_err(PluginCommandError::StateWrite)?;
+            if restored {
+                return Ok(None);
+            }
+        }
+
+        require_current_hosted_document(document, state)?;
+        Err(PluginCommandError::HostedRestoreSuperseded)
+    }
+
+    fn publish(
+        &self,
+        state: &AppState,
+        instance_id: &str,
+        document: &HostedPluginDocument,
+        digest: Option<String>,
+        parameters: Option<&[PluginParameter]>,
+    ) -> Result<(), PluginCommandError> {
+        let _current_document = document
+            .guard_current(state)
+            .ok_or(PluginCommandError::HostedDocumentChanged)?;
+        if !self.runtime.state_restore_is_current(self.ticket) {
+            return Err(PluginCommandError::HostedRestoreSuperseded);
+        }
+        if let Some(parameters) = parameters {
+            let mut engine_plugins = state
+                .engine_plugins
+                .lock()
+                .map_err(PluginCommandError::lock("engine_plugins"))?;
+            if let Some(instance) = engine_plugins
+                .get_mut(instance_id)
+                .filter(|instance| Arc::ptr_eq(&instance.runtime, &self.runtime))
+            {
+                self.record_accepted_state(digest)?;
+                instance.parameters = with_unchanged_text_carried(&instance.parameters, parameters);
+                return Ok(());
+            }
+        } else {
+            let plugins = state
+                .plugins
+                .lock()
+                .map_err(PluginCommandError::lock("plugins"))?;
+            if plugins
+                .get(instance_id)
+                .is_some_and(|instance| Arc::ptr_eq(&instance.plugin, &self.runtime))
+            {
+                return self.record_accepted_state(digest);
+            }
+        }
+        Err(PluginCommandError::HostedRestoreSuperseded)
+    }
+
+    fn publish_parameter_text(
+        &self,
+        state: &AppState,
+        instance_id: &str,
+        document: &HostedPluginDocument,
+        parameters: &[PluginParameter],
+    ) -> Result<(), PluginCommandError> {
+        let Some(_current_document) = document.guard_current(state) else {
+            return Ok(());
+        };
+        if !self.runtime.state_restore_is_current(self.ticket) {
+            return Ok(());
+        }
+        let mut engine_plugins = state
+            .engine_plugins
+            .lock()
+            .map_err(PluginCommandError::lock("engine_plugins"))?;
+        if let Some(instance) = engine_plugins
+            .get_mut(instance_id)
+            .filter(|instance| Arc::ptr_eq(&instance.runtime, &self.runtime))
+        {
+            merge_parameter_text(&mut instance.parameters, parameters);
+        }
+        Ok(())
+    }
+
+    fn record_accepted_state(&self, digest: Option<String>) -> Result<(), PluginCommandError> {
+        if let Some(receipt) = &self.runtime.reload_receipt {
+            receipt
+                .lock()
+                .map_err(PluginCommandError::lock("hosted reload receipt"))?
+                .accepted_state_sha256 = digest;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
 fn write_plugin_state_chunk(
     instance_id: &str,
     plugin_state: &[u8],
     state: &AppState,
-) -> Result<(), String> {
-    {
-        let mut plugins = state
-            .plugins
-            .lock()
-            .map_err(|e| format!("Failed to lock plugins: {}", e))?;
-
-        if let Some(instance) = plugins.get_mut(instance_id) {
-            instance.plugin.set_state(plugin_state)?;
-            return Ok(());
-        }
-    }
-
-    // Resolve the runtime under the map lock and release it before the restore.
-    // `set_state_invalidating_pending_parameters` waits up to 2 s for control
-    // access and then runs the plugin's own `set_state`, so holding the map lock
-    // across that work parks every other reader of this map for seconds.
-    let runtime = {
-        let engine_plugins = state
-            .engine_plugins
-            .lock()
-            .map_err(|e| format!("Failed to lock engine_plugins: {}", e))?;
-        match engine_plugins.get(instance_id) {
-            Some(instance) => Arc::clone(&instance.runtime),
-            None => return Err(format!("No plugin instance: {}", instance_id)),
-        }
+) -> Result<(), PluginCommandError> {
+    let document = HostedPluginDocument {
+        window_id: "fixture-window".into(),
+        document_id: "fixture-document".into(),
     };
-
-    let refreshed_parameters = runtime.set_state_invalidating_pending_parameters(
-        std::time::Duration::from_secs(2),
+    state
+        .set_hosted_plugin_document(Some(document.clone()))
+        .map_err(PluginCommandError::Recorded)?;
+    crate::block_on_test(set_plugin_state_for_document(
+        instance_id,
         plugin_state,
-    )?;
-
-    let mut engine_plugins = state
-        .engine_plugins
-        .lock()
-        .map_err(|e| format!("Failed to lock engine_plugins: {}", e))?;
-    if let Some(instance) = engine_plugins.get_mut(instance_id) {
-        // An unload+reload during the restore leaves a different runtime under
-        // the same id; the parameters the old one reported are not its values.
-        if Arc::ptr_eq(&instance.runtime, &runtime) {
-            instance.parameters = refreshed_parameters;
-        }
-    }
-    Ok(())
+        &document,
+        state,
+    ))
 }
 
 /// Read a plugin instance's opaque state chunk as raw bytes.
@@ -3675,7 +5455,7 @@ pub async fn get_plugin_state_bytes(
     instance_id: PluginInstanceId,
     state: &AppState,
 ) -> Result<Vec<u8>, String> {
-    read_plugin_state_chunk(&instance_id.0, state)
+    read_plugin_state_chunk(&instance_id.0, state).map_err(|error| error.to_string())
 }
 
 /// Restore a plugin instance's opaque state chunk from raw bytes.
@@ -3687,9 +5467,207 @@ pub async fn get_plugin_state_bytes(
 pub async fn set_plugin_state_bytes(
     instance_id: String,
     plugin_state: &[u8],
+    document: HostedPluginDocument,
     state: &AppState,
 ) -> Result<(), String> {
-    write_plugin_state_chunk(&instance_id, plugin_state, state)
+    set_plugin_state_for_document(&instance_id, plugin_state, &document, state)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn set_plugin_state_for_document(
+    instance_id: &str,
+    plugin_state: &[u8],
+    document: &HostedPluginDocument,
+    state: &AppState,
+) -> Result<(), PluginCommandError> {
+    let restore = {
+        let _runtime_guard = hold_plugin_runtime_gate().await;
+        let _lifecycle_guard = lock_plugin_lifecycle(instance_id).await;
+        PluginStateRestore::begin(state, instance_id, document)?
+    };
+    let parameters = restore.apply(state, plugin_state, document)?;
+    let digest = restore
+        .runtime
+        .reload_receipt
+        .as_ref()
+        .map(|_| state_digest(plugin_state));
+    {
+        let _runtime_guard = hold_plugin_runtime_gate().await;
+        let _lifecycle_guard = lock_plugin_lifecycle(instance_id).await;
+        restore.publish(state, instance_id, document, digest, parameters.as_deref())?;
+    }
+    if let Some(mut parameters) = parameters {
+        // The restore is already accepted. Text is optional and may wait on a
+        // vendor, so leave the lifecycle turn free and merge only current text.
+        restore
+            .runtime
+            .fill_parameter_text(&mut parameters, PARAMETER_TEXT_BUDGET);
+        let _runtime_guard = hold_plugin_runtime_gate().await;
+        let _lifecycle_guard = lock_plugin_lifecycle(instance_id).await;
+        restore.publish_parameter_text(state, instance_id, document, &parameters)?;
+    }
+    Ok(())
+}
+
+/// How long reading one instance's tail may wait for the audio thread to
+/// release it: the audio thread holds the seam for the length of a block, so
+/// this is sized for a block and not for a plugin command of unbounded duration.
+const TAIL_READ_TIMEOUT: Duration = Duration::from_millis(50);
+
+/// One instance's processing tail as the plugin reports it now.
+///
+/// snake_case on the wire, matching `PluginInstance` and the `plugin-tail-changed`
+/// payload; mirrored by hand in the frontend as `PluginTailReading`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PluginTailReading {
+    pub instance_id: String,
+    /// Frames at the rate the instance was activated with, never converted: both
+    /// formats' infinite sentinel would not survive a conversion (see
+    /// `PluginInstance::tail_samples`).
+    pub tail_samples: u32,
+    /// Where this reading falls in the order of every tail the host reported,
+    /// the `plugin-tail-changed` events included; see
+    /// `host::tail_watcher::next_tail_sequence`.
+    pub sequence: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClapAuxOutputOption {
+    pub port_id: u32,
+    pub name: String,
+    pub layout_witness: String,
+    pub channel_count: usize,
+}
+
+/// Read cached port declarations from the exact loaded instance. The same
+/// activation witness follows an already-active dormant plugin into the engine.
+pub fn read_clap_aux_outputs(
+    instance_id: &str,
+    state: &AppState,
+) -> Result<Vec<ClapAuxOutputOption>, String> {
+    use daw_plugin_host::traits::AudioPortIdentity;
+
+    let runtime = state
+        .engine_plugins
+        .lock()
+        .map_err(|_| "The native plugin registry is unavailable")?
+        .get(instance_id)
+        .map(|instance| RuntimeClone::engine_owned(&instance.runtime));
+    let runtime = match runtime {
+        Some(runtime) => runtime,
+        None => dormant_plugin_runtime(state, instance_id)
+            .map_err(|error| error.to_string())?
+            .ok_or("The CLAP instrument is not loaded")?,
+    };
+    runtime.try_with_control(Duration::from_millis(20), |plugin| {
+        let ports = plugin.audio_ports().map_err(|_| "The loaded plugin audio ports are unavailable")?;
+        let outputs: Vec<_> = ports.iter().filter_map(|port| {
+            let Ok(AudioPortIdentity::Clap(port_id)) = port.availability else {
+                return None;
+            };
+            if port.direction != daw_plugin_host::traits::AudioPortDirection::Output {
+                return None;
+            }
+            let binding = plugin.resolve_clap_aux_output(port_id)?;
+            let channel_count = match port.channels {
+                Some(count @ (1 | 2)) => count,
+                _ => return None,
+            };
+            Some(ClapAuxOutputOption {
+                port_id,
+                name: port.name.clone()?,
+                layout_witness: binding.layout.to_string(),
+                channel_count,
+            })
+        }).collect();
+        if outputs.is_empty() {
+            return Err("No mono or stereo auxiliary output is available on the loaded zero-latency CLAP instrument");
+        }
+        Ok(outputs)
+    }).map_err(|error| error.to_string())
+}
+
+/// Re-read the tail of each named instance from the plugin itself.
+///
+/// VST3 has no tail-changed notification, so a tail revised after load is only
+/// visible to a host that asks; an export asks here when it needs the figure. An
+/// unknown instance, or one the control path could not be reached for, is left
+/// out of the answer: a fabricated tail would read downstream as a shorter decay.
+pub async fn read_plugin_tails(
+    instance_ids: Vec<String>,
+    state: &AppState,
+) -> Result<Vec<PluginTailReading>, String> {
+    read_plugin_tails_within(TAIL_READ_TIMEOUT, instance_ids, state)
+}
+
+/// `read_plugin_tails` with the per-instance wait as a parameter, so a test that
+/// holds the audio seam can give the read a deadline only its own release beats.
+fn read_plugin_tails_within(
+    timeout: Duration,
+    instance_ids: Vec<String>,
+    state: &AppState,
+) -> Result<Vec<PluginTailReading>, String> {
+    // Resolve the runtimes under the map lock and release it before reading:
+    // the reads wait on the audio thread and must not park every other reader
+    // of this map.
+    let runtimes = {
+        let engine_plugins = state
+            .engine_plugins
+            .lock()
+            .map_err(|e| format!("Failed to lock engine_plugins: {}", e))?;
+        instance_ids
+            .into_iter()
+            .filter_map(|instance_id| {
+                let runtime = Arc::clone(&engine_plugins.get(&instance_id)?.runtime);
+                Some((instance_id, runtime))
+            })
+            .collect::<Vec<_>>()
+    };
+    Ok(read_tails_within(timeout, runtimes))
+}
+
+/// The control path being in use is the expected way an instance goes unread
+/// during an export: the caller keeps its stored figure and asks again, so it
+/// is not a failure to log.
+fn is_expected_tail_refusal(error: &PluginControlError<std::convert::Infallible>) -> bool {
+    matches!(
+        error,
+        PluginControlError::Refused(PluginControlRefusal::GateBusy { .. })
+    )
+}
+
+fn read_tails_within<Runtime: HostedPluginRuntime>(
+    timeout: Duration,
+    runtimes: Vec<(String, Arc<SharedHostedPlugin<Runtime>>)>,
+) -> Vec<PluginTailReading> {
+    runtimes
+        .into_iter()
+        .filter_map(|(instance_id, runtime)| {
+            // The sequence is taken inside the control closure, with the read,
+            // so it orders this figure against an event for the same instance.
+            let read = runtime.try_with_control(timeout, |plugin| {
+                Ok::<_, std::convert::Infallible>((plugin.tail_samples(), next_tail_sequence()))
+            });
+            match read {
+                Ok((tail_samples, sequence)) => Some(PluginTailReading {
+                    instance_id,
+                    tail_samples,
+                    sequence,
+                }),
+                Err(error) => {
+                    if !is_expected_tail_refusal(&error) {
+                        eprintln!(
+                            "[Plugin] tail read failed for instance {}: {}",
+                            instance_id, error
+                        );
+                    }
+                    None
+                }
+            }
+        })
+        .collect()
 }
 
 // ── Native audio engine ────────────────────────────────────────────────
@@ -3711,11 +5689,25 @@ pub async fn send_plugin_midi(
     is_note_on: bool,
     state: &AppState,
 ) -> Result<(), String> {
+    send_note_to_engine_plugin(engine_plugin_id, note, velocity, channel, is_note_on, state)
+        .map_err(|error| error.to_string())
+}
+
+fn send_note_to_engine_plugin(
+    engine_plugin_id: usize,
+    note: u8,
+    velocity: u8,
+    channel: i16,
+    is_note_on: bool,
+    state: &AppState,
+) -> Result<(), PluginCommandError> {
     let mut engine_guard = state
         .engine
         .lock()
-        .map_err(|e| format!("Failed to lock engine: {}", e))?;
-    let engine = engine_guard.as_mut().ok_or("Native engine not running")?;
+        .map_err(PluginCommandError::lock("engine"))?;
+    let engine = engine_guard
+        .as_mut()
+        .ok_or(PluginCommandError::EngineNotRunning)?;
 
     engine
         .send_midi_note(
@@ -3732,9 +5724,10 @@ pub async fn send_plugin_midi(
                 absolute_occurrence_index: 0,
                 frame_offset: 0,
                 articulation_id: None,
+                message: daw_engine::plugin_slot::MidiChannelMessage::Note,
             },
         )
-        .map_err(|error| error.to_string())
+        .map_err(PluginCommandError::Engine)
 }
 
 /// Resolve the engine plugin id an instance was registered under.
@@ -3743,15 +5736,20 @@ pub async fn send_plugin_midi(
 /// an instance with no engine-owned runtime has nothing on the audio thread to
 /// address, and guessing an id would address whichever plugin happens to hold
 /// it.
-fn engine_plugin_id_for_instance(instance_id: &str, state: &AppState) -> Result<usize, String> {
+fn engine_plugin_id_for_instance(
+    instance_id: &str,
+    state: &AppState,
+) -> Result<usize, PluginCommandError> {
     let engine_plugins = state
         .engine_plugins
         .lock()
-        .map_err(|e| format!("Failed to lock engine_plugins: {}", e))?;
+        .map_err(PluginCommandError::lock("engine_plugins"))?;
     engine_plugins
         .get(instance_id)
         .map(|data| data.engine_plugin_id)
-        .ok_or_else(|| format!("No engine plugin for instance {}", instance_id))
+        .ok_or_else(|| PluginCommandError::NoEngineInstance {
+            instance_id: instance_id.to_string(),
+        })
 }
 
 /// Bypass or un-bypass a natively hosted plugin on the audio thread.
@@ -3767,17 +5765,27 @@ pub async fn set_plugin_bypass(
     bypassed: bool,
     state: &AppState,
 ) -> Result<(), String> {
-    let engine_plugin_id = engine_plugin_id_for_instance(&instance_id, state)?;
+    bypass_engine_plugin(&instance_id, bypassed, state).map_err(|error| error.to_string())
+}
+
+fn bypass_engine_plugin(
+    instance_id: &str,
+    bypassed: bool,
+    state: &AppState,
+) -> Result<(), PluginCommandError> {
+    let engine_plugin_id = engine_plugin_id_for_instance(instance_id, state)?;
 
     let mut engine_guard = state
         .engine
         .lock()
-        .map_err(|e| format!("Failed to lock engine: {}", e))?;
-    let engine = engine_guard.as_mut().ok_or("Native engine not running")?;
+        .map_err(PluginCommandError::lock("engine"))?;
+    let engine = engine_guard
+        .as_mut()
+        .ok_or(PluginCommandError::EngineNotRunning)?;
 
     engine
         .set_bypass(engine_plugin_id, bypassed)
-        .map_err(|error| error.to_string())
+        .map_err(PluginCommandError::Engine)
 }
 
 #[cfg(test)]
@@ -3791,6 +5799,7 @@ mod tests {
     use crate::host::ui_thread::{UiThread, UiThreadTask};
     use crate::state::EnginePluginInstanceData;
     use daw_core::PluginInstanceId;
+    use daw_plugin_host::PluginError;
     use std::path::Path;
 
     /// The rate `daw_engine::engine_handle_for_command_capture`'s fixture
@@ -3848,7 +5857,10 @@ mod tests {
             false
         }
 
-        fn run_on_ui_thread(&self, task: &Arc<UiThreadTask>) -> Result<(), String> {
+        fn run_on_ui_thread(
+            &self,
+            task: &Arc<UiThreadTask>,
+        ) -> Result<(), crate::host::ui_thread::UiThreadError> {
             let carries = self
                 .carries
                 .lock()
@@ -3856,7 +5868,9 @@ mod tests {
                 .pop_front()
                 .unwrap_or(true);
             if !carries {
-                return Err("the shell's UI thread did not take the editor call".to_string());
+                return Err("the shell's UI thread did not take the editor call"
+                    .to_string()
+                    .into());
             }
             task.run();
             Ok(())
@@ -3873,8 +5887,9 @@ mod tests {
             _label: &str,
             _title: &str,
             _instance_id: &str,
-        ) -> Result<Box<dyn PluginEditorWindow>, String> {
-            Err("This host cannot create plugin editor windows".to_string())
+        ) -> Result<Box<dyn PluginEditorWindow>, crate::host::plugin_window::PluginWindowError>
+        {
+            Err(crate::host::plugin_window::PluginWindowError::NoWindowServer)
         }
 
         fn destroy_window(&self, _label: &str) {}
@@ -3894,6 +5909,10 @@ mod tests {
             max_value: 1.0,
             unit: None,
             is_automatable: true,
+            display_text: None,
+            step_count: 0,
+            is_list: false,
+            is_read_only: false,
         }
     }
 
@@ -3904,6 +5923,10 @@ mod tests {
             true,
         );
         wrapper.set_engine_owned_command_fixture_parameters(vec![plugin_parameter(7, 0.25)]);
+        insert_engine_owned_wrapper(state, instance_id, wrapper);
+    }
+
+    fn insert_engine_owned_wrapper(state: &AppState, instance_id: &str, wrapper: ClapWrapper) {
         let parameters = wrapper.get_parameters();
         let runtime = Arc::new(SharedHostedPlugin::new(wrapper.into()));
         let mut engine_plugins = state
@@ -4008,13 +6031,15 @@ mod tests {
                 has_gui: false,
                 chain_kind: DeviceKind::Effect,
                 load_resolution: &VettedRegistryEntry::fixture(),
+                reload_receipt: None,
+                loading_document: None,
             },
         )
         .err()
         .expect("a runtime activated on another clock must be refused");
 
         assert_eq!(
-            refusal.reason,
+            refusal.reason.to_string(),
             "Cannot attach plugin 'Mistuned Fixture': it was activated at 44100 Hz but the engine renders at 48000 Hz",
             "the refusal names both the runtime's own rate and the engine's"
         );
@@ -4029,6 +6054,313 @@ mod tests {
                 .expect("engine_plugins lock should be available")
                 .contains_key("mistuned-instance"),
             "a parked runtime leaves no engine registration behind"
+        );
+    }
+
+    #[test]
+    fn hosted_reload_restores_and_recovers_a_dormant_runtime() {
+        let plugins = LoadFixtureRoot::create("hosted-reload-dormant");
+        let state = AppState::default();
+        plugins.publish(
+            &state,
+            &[scanned("aaaa1111", "com.vendor.original", "clap")],
+        );
+        let saved = [48, 61, 35];
+        let request = HostedReloadRequest {
+            project_id: "aaaa4050-9999-4368-851f-c754297c6180".into(),
+            device_id: "saved-device".into(),
+            saved_state_sha256: Some(state_digest(&saved)),
+        };
+        let activate = |document: &HostedPluginDocument| {
+            crate::block_on_test(activate_plugin_with_backend(
+                PluginActivation {
+                    plugin_id: PluginId("aaaa1111".into()),
+                    instance_id: PluginInstanceId("dormant".into()),
+                    scope: Some((document, Some(&request))),
+                },
+                &NoWindowHost,
+                &state,
+                plugins.scan_policy(),
+                unexpected_rescan,
+                |_, _, _, _, _| {
+                    Ok(ClapWrapper::new_engine_owned_command_fixture(
+                        "Dormant fixture",
+                        vec![0],
+                        false,
+                    )
+                    .into())
+                },
+            ))
+        };
+        let outgoing = HostedPluginDocument {
+            window_id: "window".into(),
+            document_id: "outgoing".into(),
+        };
+        state
+            .set_hosted_plugin_document(Some(outgoing.clone()))
+            .unwrap();
+        let loaded = activate(&outgoing).unwrap();
+        assert_eq!(loaded.disposition, PluginActivationDisposition::Loaded);
+        assert_eq!(loaded.instance.engine_plugin_id, None);
+
+        crate::block_on_test(set_plugin_state_bytes(
+            "dormant".into(),
+            &saved,
+            outgoing,
+            &state,
+        ))
+        .unwrap();
+        let before = dormant_plugin_runtime(&state, "dormant").unwrap().unwrap();
+        let incoming = HostedPluginDocument {
+            window_id: "window".into(),
+            document_id: "incoming".into(),
+        };
+        state
+            .set_hosted_plugin_document(Some(incoming.clone()))
+            .unwrap();
+        let adopted = activate(&incoming).unwrap();
+        assert_eq!(adopted.disposition, PluginActivationDisposition::Adopted);
+        assert_eq!(adopted.instance.engine_plugin_id, None);
+        let after = dormant_plugin_runtime(&state, "dormant").unwrap().unwrap();
+        assert!(Arc::ptr_eq(&before, &after));
+        assert_eq!(read_plugin_state_chunk("dormant", &state).unwrap(), saved);
+    }
+
+    #[test]
+    fn hosted_reload_requires_the_same_runtime_and_accepted_saved_state() {
+        let plugins = LoadFixtureRoot::create("hosted-reload-receipt");
+        let state = Arc::new(AppState::default());
+        let (engine, _commands, _retired) =
+            daw_engine::engine_handle_for_command_capture(64).unwrap();
+        *state.engine.lock().unwrap() = Some(engine);
+        plugins.publish(
+            &state,
+            &[
+                scanned("aaaa1111", "com.vendor.original", "clap"),
+                scanned("bbbb2222", "com.vendor.other", "clap"),
+            ],
+        );
+        let outgoing = HostedPluginDocument {
+            window_id: "window".into(),
+            document_id: "first".into(),
+        };
+        let current = HostedPluginDocument {
+            window_id: "window".into(),
+            document_id: "third".into(),
+        };
+        let overtaking = HostedPluginDocument {
+            window_id: "window".into(),
+            document_id: "next".into(),
+        };
+        let other_window = HostedPluginDocument {
+            window_id: "other".into(),
+            document_id: "fourth".into(),
+        };
+        let publish = |document: &HostedPluginDocument| {
+            *state.hosted_plugin_document.write().unwrap() = Some(document.clone());
+        };
+        let saved = [9, 74, 101, 3, 225];
+        let identity = |project: &str, device: &str, bytes: &[u8]| HostedReloadRequest {
+            project_id: project.into(),
+            device_id: device.into(),
+            saved_state_sha256: Some(state_digest(bytes)),
+        };
+        let project = "aaaa4050-9999-4368-851f-c754297c6180";
+        let wanted = identity(project, "device", &saved);
+        let sibling = identity(project, "sibling-device", &[57]);
+        let constructions = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let overtake_on_vendor_entry = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let activate = |document: &HostedPluginDocument,
+                        request: &HostedReloadRequest,
+                        plugin: &str,
+                        instance: &str| {
+            let observed = Arc::clone(&constructions);
+            let overtaking_document = overtaking.clone();
+            let flag = Arc::clone(&overtake_on_vendor_entry);
+            let owner = Arc::downgrade(&state);
+            crate::block_on_test(activate_plugin_with_backend(
+                PluginActivation {
+                    plugin_id: PluginId(plugin.into()),
+                    instance_id: PluginInstanceId(instance.into()),
+                    scope: Some((document, Some(request))),
+                },
+                &NoWindowHost,
+                &state,
+                plugins.scan_policy(),
+                unexpected_rescan,
+                move |_, _, _, _, _| {
+                    observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let mut fixture = ClapWrapper::new_engine_owned_command_fixture(
+                        "Receipt fixture",
+                        vec![0],
+                        false,
+                    );
+                    fixture.set_engine_owned_command_fixture_parameters(vec![
+                        plugin_parameter(7, 0.25),
+                        plugin_parameter(8, 0.4),
+                    ]);
+                    fixture.observe_engine_owned_command_fixture_vendor_calls(Box::new(
+                        move || {
+                            if flag.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                                *owner
+                                    .upgrade()
+                                    .unwrap()
+                                    .hosted_plugin_document
+                                    .write()
+                                    .unwrap() = Some(overtaking_document.clone());
+                            }
+                        },
+                    ));
+                    Ok(fixture.into())
+                },
+            ))
+        };
+        let restore = |document: &HostedPluginDocument, instance: &str, bytes: &[u8]| {
+            crate::block_on_test(set_plugin_state_bytes(
+                instance.into(),
+                bytes,
+                document.clone(),
+                &state,
+            ))
+        };
+        publish(&outgoing);
+        let first = activate(&outgoing, &wanted, "aaaa1111", "instance").unwrap();
+        assert_eq!(first.disposition, PluginActivationDisposition::Loaded);
+        activate(&outgoing, &sibling, "aaaa1111", "sibling").unwrap();
+        restore(&outgoing, "instance", &saved).unwrap();
+        restore(&outgoing, "sibling", &[57]).unwrap();
+        assert!(matches!(
+            activate(&outgoing, &wanted, "aaaa1111", "instance"),
+            Err(PluginCommandError::InstanceAlreadyExists { .. })
+        ));
+
+        publish(&other_window);
+        assert!(matches!(
+            activate(&other_window, &wanted, "aaaa1111", "instance"),
+            Err(PluginCommandError::InstanceAlreadyExists { .. })
+        ));
+        let live_runtime = engine_fixture_runtime(&state, "instance");
+        live_runtime
+            .with_control(Duration::from_secs(2), |plugin| {
+                plugin.set_engine_owned_command_fixture_parameters(vec![
+                    parameter_with_text(7, 0.9, "vendor value"),
+                    plugin_parameter(8, 0.4),
+                ])
+            })
+            .expect("the vendor can change its own value while the renderer is absent");
+        assert!(!live_runtime.has_pending_parameter_writes());
+        assert_eq!(
+            state.engine_plugins.lock().unwrap()["instance"].parameters[0].value,
+            0.25,
+            "the vendor-side change does not update the host write cache"
+        );
+        publish(&current);
+        assert!(restore(&outgoing, "instance", &[255]).is_err());
+        assert!(restore(&current, "instance", &[255]).is_err());
+        let wrong_project = identity("a0b35d77-a909-4290-8582-e2031164dc69", "device", &saved);
+        let wrong_device = identity(project, "wrong-device", &saved);
+        let wrong_chunk = identity(project, "device", &[3, 74, 101, 9, 225]);
+        for (request, plugin, instance) in [
+            (&wrong_project, "aaaa1111", "instance"),
+            (&wrong_device, "aaaa1111", "instance"),
+            (&wrong_chunk, "aaaa1111", "instance"),
+            (&wanted, "bbbb2222", "instance"),
+            (&wanted, "aaaa1111", "sibling"),
+        ] {
+            assert!(matches!(
+                activate(&current, request, plugin, instance),
+                Err(PluginCommandError::InstanceAlreadyExists { .. })
+            ));
+        }
+        let adopted = activate(&current, &wanted, "aaaa1111", "instance").unwrap();
+        assert_eq!(adopted.disposition, PluginActivationDisposition::Adopted);
+        assert_eq!(
+            adopted.instance.engine_plugin_id,
+            first.instance.engine_plugin_id
+        );
+        assert!(Arc::ptr_eq(
+            &live_runtime,
+            &engine_fixture_runtime(&state, "instance")
+        ));
+        assert_eq!(
+            adopted.instance.parameters[0].value, 0.9,
+            "adoption reports the retained runtime's live parameter"
+        );
+        assert_eq!(
+            adopted.instance.parameters[0].display_text.as_deref(),
+            Some("vendor value")
+        );
+        assert_eq!(read_plugin_state_chunk("instance", &state).unwrap(), saved);
+        assert_eq!(
+            read_plugin_state_chunk("sibling", &state).unwrap(),
+            vec![57]
+        );
+        crate::block_on_test(set_plugin_parameter(
+            PluginInstanceId("instance".into()),
+            8,
+            0.6,
+            &state,
+        ))
+        .unwrap();
+        assert!(live_runtime.has_pending_parameter_writes());
+        let current_parameters = crate::block_on_test(get_plugin_parameters(
+            PluginInstanceId("instance".into()),
+            &state,
+        ))
+        .unwrap();
+        assert_eq!(
+            current_parameters
+                .iter()
+                .map(|parameter| (parameter.id, parameter.value))
+                .collect::<Vec<_>>(),
+            [(7, 0.9), (8, 0.6)],
+            "a pending host write keeps both the adopted vendor value and the new host value"
+        );
+        assert_eq!(constructions.load(std::sync::atomic::Ordering::Relaxed), 2);
+        let loaded = activate(&current, &wanted, "aaaa1111", "new-instance").unwrap();
+        assert_eq!(loaded.disposition, PluginActivationDisposition::Loaded);
+        assert_ne!(
+            loaded.instance.engine_plugin_id,
+            first.instance.engine_plugin_id
+        );
+
+        // The vendor was already inside its load when the new document
+        // committed. Its old runtime may finish, but it cannot produce an
+        // accepted restore receipt for either the old or the changed bytes.
+        let overtaken_bytes = [255, 254];
+        overtake_on_vendor_entry.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(restore(&current, "instance", &overtaken_bytes)
+            .expect_err("a restore overtaken inside the vendor must refuse")
+            .contains("document changed"));
+        assert_eq!(
+            read_plugin_state_chunk("instance", &state).unwrap(),
+            overtaken_bytes
+        );
+        for request in [&wanted, &identity(project, "device", &overtaken_bytes)] {
+            assert!(matches!(
+                activate(&overtaking, request, "aaaa1111", "instance"),
+                Err(PluginCommandError::InstanceAlreadyExists { .. })
+            ));
+        }
+        assert_eq!(
+            read_plugin_state_chunk("sibling", &state).unwrap(),
+            vec![57]
+        );
+        write_plugin_parameter(PluginInstanceId("sibling".into()), 7, 0.6, &state).unwrap();
+        let sibling_runtime = engine_fixture_runtime(&state, "sibling");
+        assert!(sibling_runtime.has_pending_parameter_writes());
+        let adopted_sibling = activate(&overtaking, &sibling, "aaaa1111", "sibling").unwrap();
+        assert_eq!(
+            adopted_sibling.disposition,
+            PluginActivationDisposition::Adopted
+        );
+        assert!(Arc::ptr_eq(
+            &sibling_runtime,
+            &engine_fixture_runtime(&state, "sibling")
+        ));
+        assert_eq!(
+            adopted_sibling.instance.parameters[0].value, 0.6,
+            "adoption retains the accepted host value until the audio callback applies it"
         );
     }
 
@@ -4080,6 +6412,91 @@ mod tests {
         );
     }
 
+    #[test]
+    fn load_plugin_returns_the_parameters_with_the_plugins_text() {
+        let plugins = LoadFixtureRoot::create("load-plugin-returns-the-plugins-text");
+        let state = Arc::new(AppState::default());
+        let (engine, _command_rx, _retired_adoption_rx) =
+            daw_engine::engine_handle_for_command_capture(8).unwrap();
+        *state.engine.lock().expect("the engine slot is free") = Some(engine);
+        plugins.publish(&state, &[scanned("aaaa1111", "com.vendor.reverb", "clap")]);
+
+        let instance = crate::block_on_test(load_plugin_with_backend(
+            PluginId("aaaa1111".to_string()),
+            PluginInstanceId("load-text".to_string()),
+            &NoWindowHost,
+            &state,
+            plugins.scan_policy(),
+            unexpected_rescan,
+            move |_backend, _path, _descriptor_id, sample_rate, _mode| {
+                let mut wrapper =
+                    ClapWrapper::new_engine_owned_command_fixture("Load Text", Vec::new(), false);
+                wrapper.set_engine_owned_command_fixture_sample_rate(sample_rate);
+                wrapper.set_engine_owned_command_fixture_parameters(vec![parameter_with_text(
+                    7, 0.4, "40 %",
+                )]);
+                Ok(HostedRuntime::from(wrapper))
+            },
+        ))
+        .expect("the fixture runtime must load");
+
+        assert_eq!(texts_of(&instance.parameters), vec![Some("40 %")]);
+    }
+
+    #[test]
+    fn load_plugin_starts_no_text_read_once_the_text_budget_is_spent() {
+        let plugins = LoadFixtureRoot::create("load-plugin-text-budget");
+        let state = Arc::new(AppState::default());
+        let (engine, _command_rx, _retired_adoption_rx) =
+            daw_engine::engine_handle_for_command_capture(8).unwrap();
+        *state.engine.lock().expect("the engine slot is free") = Some(engine);
+        plugins.publish(&state, &[scanned("aaaa1111", "com.vendor.reverb", "clap")]);
+        let vendor_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counting = Arc::clone(&vendor_calls);
+
+        let instance = crate::block_on_test(load_plugin_with_backend(
+            PluginId("aaaa1111".to_string()),
+            PluginInstanceId("load-text-budget".to_string()),
+            &NoWindowHost,
+            &state,
+            plugins.scan_policy(),
+            unexpected_rescan,
+            move |_backend, _path, _descriptor_id, sample_rate, _mode| {
+                let mut wrapper = ClapWrapper::new_engine_owned_command_fixture(
+                    "Load Text Budget",
+                    Vec::new(),
+                    false,
+                );
+                wrapper.set_engine_owned_command_fixture_sample_rate(sample_rate);
+                wrapper.set_engine_owned_command_fixture_parameters(vec![
+                    parameter_with_text(7, 0.4, "40 %"),
+                    parameter_with_text(8, 0.6, "60 %"),
+                ]);
+                // Vendor call 0 is the enumeration; call 1 is the first text
+                // read, which outlasts the whole budget as measured from inside
+                // the read.
+                wrapper.observe_engine_owned_command_fixture_vendor_calls(Box::new(move || {
+                    let call = counting.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    if call == 1 {
+                        let read_began = Instant::now();
+                        while read_began.elapsed() < PARAMETER_TEXT_BUDGET {
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
+                    }
+                }));
+                Ok(HostedRuntime::from(wrapper))
+            },
+        ))
+        .expect("the fixture runtime must load");
+
+        assert_eq!(texts_of(&instance.parameters), vec![Some("40 %"), None]);
+        assert_eq!(
+            vendor_calls.load(std::sync::atomic::Ordering::SeqCst),
+            2,
+            "the enumeration and one text read: no read starts once the budget is spent"
+        );
+    }
+
     /// A bypass toggle addressed to an instance the engine never took must say
     /// so. Resolving it to a default id would silence, or un-silence, whichever
     /// plugin happens to hold that id.
@@ -4123,7 +6540,8 @@ mod tests {
         insert_engine_owned_fixture(&state, "instance-shared-lookup", Vec::new());
 
         assert_eq!(
-            engine_plugin_id_for_instance("instance-shared-lookup", &state),
+            engine_plugin_id_for_instance("instance-shared-lookup", &state)
+                .map_err(|error| error.to_string()),
             Ok(17)
         );
     }
@@ -4151,7 +6569,9 @@ mod tests {
         // changed and the host wrote nothing.
         runtime
             .with_control(Duration::from_secs(2), |plugin| {
-                plugin.set_engine_owned_command_fixture_parameters(vec![plugin_parameter(7, 0.9)])
+                plugin
+                    .set_engine_owned_command_fixture_parameters(vec![plugin_parameter(7, 0.9)])
+                    .map_err(|error| error.to_string())
             })
             .expect("fixture control access should succeed");
 
@@ -4166,6 +6586,861 @@ mod tests {
             vec![0.9],
             "a parameter changed inside the plugin must reach the command"
         );
+    }
+
+    #[test]
+    fn format_plugin_parameter_value_returns_the_plugins_text() {
+        let state = AppState::default();
+        insert_engine_owned_fixture(&state, "instance-value-text", Vec::new());
+        let runtime = engine_fixture_runtime(&state, "instance-value-text");
+        let mut shaped = plugin_parameter(7, 0.9);
+        shaped.display_text = Some("1.20 kHz".to_string());
+        runtime
+            .with_control(Duration::from_secs(2), |plugin| {
+                plugin
+                    .set_engine_owned_command_fixture_parameters(vec![shaped])
+                    .map_err(|error| error.to_string())
+            })
+            .expect("fixture control access should succeed");
+
+        let text = crate::block_on_test(format_plugin_parameter_value(
+            PluginInstanceId("instance-value-text".to_string()),
+            7,
+            0.9,
+            &state,
+        ))
+        .expect("the text should resolve");
+        let none = crate::block_on_test(format_plugin_parameter_value(
+            PluginInstanceId("instance-value-text".to_string()),
+            8,
+            0.9,
+            &state,
+        ))
+        .expect("a parameter with no text still resolves");
+
+        assert_eq!(text.as_deref(), Some("1.20 kHz"));
+        assert_eq!(none, None);
+    }
+
+    fn parameter_with_text(id: u32, value: f64, text: &str) -> PluginParameter {
+        let mut parameter = plugin_parameter(id, value);
+        parameter.display_text = Some(text.to_string());
+        parameter
+    }
+
+    fn texts_of(parameters: &[PluginParameter]) -> Vec<Option<&str>> {
+        parameters
+            .iter()
+            .map(|parameter| parameter.display_text.as_deref())
+            .collect()
+    }
+
+    #[test]
+    fn get_plugin_parameters_on_an_engine_plugin_carries_the_plugins_text() {
+        let state = AppState::default();
+        insert_engine_owned_fixture(&state, "instance-poll-text", Vec::new());
+        let runtime = engine_fixture_runtime(&state, "instance-poll-text");
+        runtime
+            .with_control(Duration::from_secs(2), |plugin| {
+                plugin
+                    .set_engine_owned_command_fixture_parameters(vec![parameter_with_text(
+                        7, 0.9, "1.20 kHz",
+                    )])
+                    .map_err(|error| error.to_string())
+            })
+            .expect("fixture control access should succeed");
+
+        let parameters = crate::block_on_test(get_plugin_parameters(
+            PluginInstanceId("instance-poll-text".to_string()),
+            &state,
+        ))
+        .expect("parameters should resolve");
+
+        assert_eq!(texts_of(&parameters), vec![Some("1.20 kHz")]);
+    }
+
+    #[test]
+    fn get_plugin_parameters_on_a_dormant_plugin_carries_the_plugins_text() {
+        let state = AppState::default();
+        let mut wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("Dormant Text", Vec::new(), false);
+        wrapper.set_engine_owned_command_fixture_parameters(vec![parameter_with_text(
+            7, 0.5, "-6.0 dB",
+        )]);
+        state
+            .plugins
+            .lock()
+            .expect("plugins lock should be available")
+            .insert(
+                "dormant-text".to_string(),
+                PluginInstanceData::dormant_fixture(wrapper.into()),
+            );
+
+        let parameters = crate::block_on_test(get_plugin_parameters(
+            PluginInstanceId("dormant-text".to_string()),
+            &state,
+        ))
+        .expect("parameters should resolve");
+
+        assert_eq!(texts_of(&parameters), vec![Some("-6.0 dB")]);
+    }
+
+    #[test]
+    fn write_plugin_state_chunk_caches_the_refreshed_parameters_with_the_plugins_text() {
+        let state = AppState::default();
+        insert_engine_owned_fixture(&state, "instance-restore-text", Vec::new());
+        let runtime = engine_fixture_runtime(&state, "instance-restore-text");
+        runtime
+            .with_control(Duration::from_secs(2), |plugin| {
+                plugin
+                    .set_engine_owned_command_fixture_parameters(vec![parameter_with_text(
+                        7, 0.3, "300 Hz",
+                    )])
+                    .map_err(|error| error.to_string())
+            })
+            .expect("fixture control access should succeed");
+
+        write_plugin_state_chunk("instance-restore-text", &[1, 2, 3], &state)
+            .expect("state write should succeed");
+
+        let engine_plugins = state
+            .engine_plugins
+            .lock()
+            .expect("engine_plugins lock should be available");
+        let cached = &engine_plugins
+            .get("instance-restore-text")
+            .expect("the instance stays loaded")
+            .parameters;
+        assert_eq!(texts_of(cached), vec![Some("300 Hz")]);
+    }
+
+    /// The text pass of a restore blocks inside its first text read, a
+    /// parameter write lands, and the pass is released. The write is newer than
+    /// the snapshot the pass was reading.
+    #[test]
+    fn write_plugin_state_chunk_keeps_a_parameter_write_that_lands_during_its_text_pass() {
+        let state = Arc::new(AppState::default());
+        let mut wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("Engine Owned Fixture", Vec::new(), true);
+        wrapper.set_engine_owned_command_fixture_parameters(vec![parameter_with_text(
+            7, 0.3, "300 Hz",
+        )]);
+        let vendor_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counting = Arc::clone(&vendor_calls);
+        let (started, text_read_started) = std::sync::mpsc::channel::<()>();
+        let (go, text_read_may_finish) = std::sync::mpsc::channel::<()>();
+        let started = std::sync::Mutex::new(started);
+        let text_read_may_finish = std::sync::Mutex::new(text_read_may_finish);
+        wrapper.observe_engine_owned_command_fixture_vendor_calls(Box::new(move || {
+            // Call 0 is set_state, 1 the enumeration, 2 the first text read.
+            if counting.fetch_add(1, std::sync::atomic::Ordering::SeqCst) != 2 {
+                return;
+            }
+            started
+                .lock()
+                .expect("the started channel is free")
+                .send(())
+                .expect("the test thread awaits the text read");
+            text_read_may_finish
+                .lock()
+                .expect("the go channel is free")
+                .recv()
+                .expect("the test thread releases the text read");
+        }));
+        insert_engine_owned_wrapper(&state, "instance-restore-race", wrapper);
+        vendor_calls.store(0, std::sync::atomic::Ordering::SeqCst);
+        let runtime = engine_fixture_runtime(&state, "instance-restore-race");
+
+        let restoring = Arc::clone(&state);
+        let restore = std::thread::spawn(move || {
+            write_plugin_state_chunk("instance-restore-race", &[1, 2, 3], &restoring)
+        });
+        text_read_started
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the restore reaches its text pass");
+        {
+            let mut engine_plugins = state
+                .engine_plugins
+                .lock()
+                .expect("engine_plugins lock should be available");
+            go.send(()).expect("the text read awaits its release");
+            runtime
+                .enqueue_parameter(7, 0.9)
+                .expect("the write is queued");
+            let instance = engine_plugins
+                .get_mut("instance-restore-race")
+                .expect("the instance stays loaded");
+            update_parameter_cache_after_enqueue(&mut instance.parameters, 7, 0.9, Ok(()))
+                .expect("the cache takes the write");
+        }
+        restore
+            .join()
+            .expect("the restore thread must not panic")
+            .expect("the restore succeeds");
+
+        assert!(runtime.has_pending_parameter_writes());
+        let parameters = crate::block_on_test(get_plugin_parameters(
+            PluginInstanceId("instance-restore-race".to_string()),
+            &state,
+        ))
+        .expect("parameters should resolve");
+        assert_eq!(
+            parameters.first().map(|parameter| parameter.value),
+            Some(0.9),
+            "a write that landed during the text pass is not overwritten by the snapshot"
+        );
+    }
+
+    /// An engine-owned fixture whose vendor call number `parked_call` (counted
+    /// from after construction) parks until released. Returns the receiver that
+    /// signals the call was reached and the sender that releases it.
+    fn insert_fixture_parked_at_vendor_call(
+        state: &AppState,
+        instance_id: &str,
+        parked_call: usize,
+    ) -> (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
+        let mut wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("Engine Owned Fixture", Vec::new(), true);
+        wrapper.set_engine_owned_command_fixture_parameters(vec![parameter_with_text(
+            7, 0.3, "300 Hz",
+        )]);
+        let vendor_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counting = Arc::clone(&vendor_calls);
+        let armed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let observing = Arc::clone(&armed);
+        let (started, reached) = std::sync::mpsc::channel::<()>();
+        let (go, released) = std::sync::mpsc::channel::<()>();
+        let started = std::sync::Mutex::new(started);
+        let released = std::sync::Mutex::new(released);
+        wrapper.observe_engine_owned_command_fixture_vendor_calls(Box::new(move || {
+            // The insert below enumerates the fixture on the test thread; only a
+            // call made after it is a call of the command under test.
+            if !observing.load(std::sync::atomic::Ordering::SeqCst) {
+                return;
+            }
+            if counting.fetch_add(1, std::sync::atomic::Ordering::SeqCst) != parked_call {
+                return;
+            }
+            started
+                .lock()
+                .expect("the started channel is free")
+                .send(())
+                .expect("the test thread awaits the parked call");
+            released
+                .lock()
+                .expect("the go channel is free")
+                .recv()
+                .expect("the test thread releases the parked call");
+        }));
+        insert_engine_owned_wrapper(state, instance_id, wrapper);
+        vendor_calls.store(0, std::sync::atomic::Ordering::SeqCst);
+        armed.store(true, std::sync::atomic::Ordering::SeqCst);
+        (reached, go)
+    }
+
+    /// Swap the record under `instance_id` for a reloaded one while `go`
+    /// releases the parked text pass, and return the new record's runtime.
+    fn reload_while_releasing_the_text_pass(
+        state: &AppState,
+        instance_id: &str,
+        go: &std::sync::mpsc::Sender<()>,
+    ) -> Arc<SharedHostedPlugin> {
+        let reloaded = reloaded_engine_owned_record(0.3);
+        let reloaded_runtime = Arc::clone(&reloaded.runtime);
+        let mut engine_plugins = state
+            .engine_plugins
+            .lock()
+            .expect("engine_plugins lock should be available");
+        go.send(()).expect("the text read awaits its release");
+        reload_engine_owned_record(&mut engine_plugins, instance_id, reloaded);
+        reloaded_runtime
+    }
+
+    fn cached_texts_of(state: &AppState, instance_id: &str) -> Vec<Option<String>> {
+        let engine_plugins = state
+            .engine_plugins
+            .lock()
+            .expect("engine_plugins lock should be available");
+        engine_plugins
+            .get(instance_id)
+            .expect("the reloaded record stays loaded")
+            .parameters
+            .iter()
+            .map(|parameter| parameter.display_text.clone())
+            .collect()
+    }
+
+    /// The text pass of a parameter read blocks inside its first text read, the
+    /// instance is unloaded and reloaded under the same id, and the pass is
+    /// released. The text belongs to the runtime that is gone.
+    #[test]
+    fn get_plugin_parameters_does_not_text_a_record_reloaded_during_its_text_pass() {
+        let state = Arc::new(AppState::default());
+        // Call 0 is the poll's enumeration, 1 the first text read.
+        let (text_read_started, go) =
+            insert_fixture_parked_at_vendor_call(&state, "instance-read-reload", 1);
+
+        let reading = Arc::clone(&state);
+        let read = std::thread::spawn(move || {
+            read_plugin_parameters(
+                PluginInstanceId("instance-read-reload".to_string()),
+                &reading,
+            )
+        });
+        text_read_started
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the read reaches its text pass");
+        let reloaded_runtime =
+            reload_while_releasing_the_text_pass(&state, "instance-read-reload", &go);
+        let answered = read
+            .join()
+            .expect("the read thread must not panic")
+            .expect("the read succeeds");
+
+        assert_eq!(texts_of(&answered), vec![None]);
+        assert!(Arc::ptr_eq(
+            &engine_fixture_runtime(&state, "instance-read-reload"),
+            &reloaded_runtime
+        ));
+        assert_eq!(
+            cached_texts_of(&state, "instance-read-reload"),
+            vec![None],
+            "text read from the unloaded runtime must not land on the reloaded record"
+        );
+    }
+
+    /// The restore's text pass blocks inside its first text read, the instance
+    /// is unloaded and reloaded under the same id, and the pass is released.
+    #[test]
+    fn write_plugin_state_chunk_does_not_text_a_record_reloaded_during_its_text_pass() {
+        let state = Arc::new(AppState::default());
+        // Call 0 is set_state, 1 the enumeration, 2 the first text read.
+        let (text_read_started, go) =
+            insert_fixture_parked_at_vendor_call(&state, "instance-restore-reload", 2);
+
+        let restoring = Arc::clone(&state);
+        let restore = std::thread::spawn(move || {
+            write_plugin_state_chunk("instance-restore-reload", &[1, 2, 3], &restoring)
+        });
+        text_read_started
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the restore reaches its text pass");
+        let reloaded_runtime =
+            reload_while_releasing_the_text_pass(&state, "instance-restore-reload", &go);
+        restore
+            .join()
+            .expect("the restore thread must not panic")
+            .expect("the restore succeeds");
+
+        assert!(Arc::ptr_eq(
+            &engine_fixture_runtime(&state, "instance-restore-reload"),
+            &reloaded_runtime
+        ));
+        assert_eq!(
+            cached_texts_of(&state, "instance-restore-reload"),
+            vec![None],
+            "text read from the unloaded runtime must not land on the reloaded record"
+        );
+    }
+
+    /// Cache `text` on the first parameter of a loaded record, as an earlier
+    /// text pass would have.
+    fn seed_cached_text(state: &AppState, instance_id: &str, text: &str) {
+        let mut engine_plugins = state
+            .engine_plugins
+            .lock()
+            .expect("engine_plugins lock should be available");
+        engine_plugins
+            .get_mut(instance_id)
+            .expect("the instance is loaded")
+            .parameters[0]
+            .display_text = Some(text.to_string());
+    }
+
+    /// The text pass of a parameter read blocks inside its first text read.
+    /// The cache already holds this value's text, so the read must not blank it
+    /// for the length of the pass.
+    #[test]
+    fn get_plugin_parameters_keeps_the_cached_text_of_an_unchanged_value_during_its_text_pass() {
+        let state = Arc::new(AppState::default());
+        // Call 0 is the poll's enumeration, 1 the first text read.
+        let (text_read_started, go) =
+            insert_fixture_parked_at_vendor_call(&state, "instance-read-carry", 1);
+        seed_cached_text(&state, "instance-read-carry", "seeded");
+
+        let reading = Arc::clone(&state);
+        let read = std::thread::spawn(move || {
+            read_plugin_parameters(
+                PluginInstanceId("instance-read-carry".to_string()),
+                &reading,
+            )
+        });
+        text_read_started
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the read reaches its text pass");
+        let during_the_pass = cached_texts_of(&state, "instance-read-carry");
+        go.send(()).expect("the text read awaits its release");
+        read.join()
+            .expect("the read thread must not panic")
+            .expect("the read succeeds");
+
+        assert_eq!(
+            during_the_pass,
+            vec![Some("seeded".to_string())],
+            "the cached text stays until the pass reads fresh text"
+        );
+        assert_eq!(
+            cached_texts_of(&state, "instance-read-carry"),
+            vec![Some("300 Hz".to_string())],
+            "the fresh text replaces the carried one"
+        );
+    }
+
+    /// The restore's text pass blocks inside its first text read. The cache
+    /// already holds this value's text, so the restore must not blank it for
+    /// the length of the pass.
+    #[test]
+    fn write_plugin_state_chunk_keeps_the_cached_text_of_an_unchanged_value_during_its_text_pass() {
+        let state = Arc::new(AppState::default());
+        // Call 0 is set_state, 1 the enumeration, 2 the first text read.
+        let (text_read_started, go) =
+            insert_fixture_parked_at_vendor_call(&state, "instance-restore-carry", 2);
+        seed_cached_text(&state, "instance-restore-carry", "seeded");
+
+        let restoring = Arc::clone(&state);
+        let restore = std::thread::spawn(move || {
+            write_plugin_state_chunk("instance-restore-carry", &[1, 2, 3], &restoring)
+        });
+        text_read_started
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the restore reaches its text pass");
+        let during_the_pass = cached_texts_of(&state, "instance-restore-carry");
+        go.send(()).expect("the text read awaits its release");
+        restore
+            .join()
+            .expect("the restore thread must not panic")
+            .expect("the restore succeeds");
+
+        assert_eq!(
+            during_the_pass,
+            vec![Some("seeded".to_string())],
+            "the cached text stays until the pass reads fresh text"
+        );
+        assert_eq!(
+            cached_texts_of(&state, "instance-restore-carry"),
+            vec![Some("300 Hz".to_string())],
+            "the fresh text replaces the carried one"
+        );
+    }
+
+    /// The read's text pass blocks inside its first text read, a parameter
+    /// write lands, and the pass is released. The write is newer than the
+    /// snapshot the pass was reading.
+    #[test]
+    fn get_plugin_parameters_keeps_a_parameter_write_that_lands_during_its_text_pass() {
+        let state = Arc::new(AppState::default());
+        // Call 0 is the poll's enumeration, 1 the first text read.
+        let (text_read_started, go) =
+            insert_fixture_parked_at_vendor_call(&state, "instance-read-race", 1);
+        let runtime = engine_fixture_runtime(&state, "instance-read-race");
+
+        let reading = Arc::clone(&state);
+        let read = std::thread::spawn(move || {
+            read_plugin_parameters(PluginInstanceId("instance-read-race".to_string()), &reading)
+        });
+        text_read_started
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the read reaches its text pass");
+        {
+            let mut engine_plugins = state
+                .engine_plugins
+                .lock()
+                .expect("engine_plugins lock should be available");
+            go.send(()).expect("the text read awaits its release");
+            runtime
+                .enqueue_parameter(7, 0.9)
+                .expect("the write is queued");
+            let instance = engine_plugins
+                .get_mut("instance-read-race")
+                .expect("the instance stays loaded");
+            update_parameter_cache_after_enqueue(&mut instance.parameters, 7, 0.9, Ok(()))
+                .expect("the cache takes the write");
+        }
+        read.join()
+            .expect("the read thread must not panic")
+            .expect("the read succeeds");
+
+        let engine_plugins = state
+            .engine_plugins
+            .lock()
+            .expect("engine_plugins lock should be available");
+        let cached = &engine_plugins
+            .get("instance-read-race")
+            .expect("the instance stays loaded")
+            .parameters;
+        assert_eq!(
+            cached.first().map(|parameter| parameter.value),
+            Some(0.9),
+            "a write that landed during the text pass is not overwritten by the snapshot"
+        );
+    }
+
+    /// Unload the record under `instance_id` while `go` releases the parked
+    /// call, as an unload that lands in the middle of a command does.
+    fn unload_while_releasing_the_parked_call(
+        state: &AppState,
+        instance_id: &str,
+        go: &std::sync::mpsc::Sender<()>,
+    ) {
+        let mut engine_plugins = state
+            .engine_plugins
+            .lock()
+            .expect("engine_plugins lock should be available");
+        go.send(()).expect("the parked call awaits its release");
+        engine_plugins.remove(instance_id);
+    }
+
+    /// A vendor write on the pinned runtime is not an accepted restore if
+    /// the instance leaves the registry before the command can publish.
+    #[test]
+    fn write_plugin_state_chunk_refuses_an_instance_unloaded_before_restore_publication() {
+        let state = Arc::new(AppState::default());
+        // Call 0 is set_state.
+        let (set_state_started, go) =
+            insert_fixture_parked_at_vendor_call(&state, "instance-restore-unloaded", 0);
+
+        let restoring = Arc::clone(&state);
+        let restore = std::thread::spawn(move || {
+            write_plugin_state_chunk("instance-restore-unloaded", &[1, 2, 3], &restoring)
+        });
+        set_state_started
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the restore reaches the plugin's set_state");
+        unload_while_releasing_the_parked_call(&state, "instance-restore-unloaded", &go);
+
+        let outcome = restore.join().expect("the restore thread must not panic");
+
+        assert!(
+            matches!(outcome, Err(PluginCommandError::HostedRestoreSuperseded)),
+            "an unload before settlement leaves no resident instance to accept the restore: {outcome:?}"
+        );
+        assert!(matches!(
+            read_plugin_state_chunk("instance-restore-unloaded", &state),
+            Err(PluginCommandError::NoInstance { .. })
+        ));
+    }
+
+    /// The restore's text pass is parked, the instance is unloaded, and the
+    /// pass is released. The restore reached the plugin and cached its values
+    /// before the unload, so the text that has nowhere to land is not an error.
+    #[test]
+    fn write_plugin_state_chunk_succeeds_for_an_instance_unloaded_during_its_text_pass() {
+        let state = Arc::new(AppState::default());
+        // Call 0 is set_state, 1 the enumeration, 2 the first text read.
+        let (text_read_started, go) =
+            insert_fixture_parked_at_vendor_call(&state, "instance-text-unloaded", 2);
+
+        let restoring = Arc::clone(&state);
+        let restore = std::thread::spawn(move || {
+            write_plugin_state_chunk("instance-text-unloaded", &[1, 2, 3], &restoring)
+        });
+        text_read_started
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the restore reaches its text pass");
+        unload_while_releasing_the_parked_call(&state, "instance-text-unloaded", &go);
+
+        let outcome = restore.join().expect("the restore thread must not panic");
+
+        assert!(
+            outcome.is_ok(),
+            "an unload during the text pass is not a failed restore: {outcome:?}"
+        );
+    }
+
+    /// The read's text pass is parked and the instance is unloaded. The read
+    /// names the instance that is gone rather than answer a list that belongs to
+    /// no record.
+    #[test]
+    fn get_plugin_parameters_names_an_instance_unloaded_during_its_text_pass() {
+        let state = Arc::new(AppState::default());
+        // Call 0 is the poll's enumeration, 1 the first text read.
+        let (text_read_started, go) =
+            insert_fixture_parked_at_vendor_call(&state, "instance-read-unloaded", 1);
+
+        let reading = Arc::clone(&state);
+        let read = std::thread::spawn(move || {
+            read_plugin_parameters(
+                PluginInstanceId("instance-read-unloaded".to_string()),
+                &reading,
+            )
+        });
+        text_read_started
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the read reaches its text pass");
+        unload_while_releasing_the_parked_call(&state, "instance-read-unloaded", &go);
+
+        let outcome = read.join().expect("the read thread must not panic");
+
+        assert!(
+            matches!(
+                &outcome,
+                Err(PluginCommandError::NoInstance { instance_id })
+                    if instance_id == "instance-read-unloaded"
+            ),
+            "the read names the unloaded instance: {outcome:?}"
+        );
+    }
+
+    #[test]
+    fn format_plugin_parameter_value_refuses_a_non_finite_value() {
+        let state = AppState::default();
+        insert_engine_owned_fixture(&state, "instance-value-text-nan", Vec::new());
+
+        for value in [f64::NAN, f64::INFINITY] {
+            let error = crate::block_on_test(format_plugin_parameter_value(
+                PluginInstanceId("instance-value-text-nan".to_string()),
+                7,
+                value,
+                &state,
+            ))
+            .expect_err("a non-finite value has no text to give");
+
+            assert!(
+                error.contains("Cannot ask a plugin for the text of a non-finite value"),
+                "the refusal names the text query, not a write: {error}"
+            );
+        }
+    }
+
+    /// Only a busy gate answers no text. A refusal the gate's wait cannot cure,
+    /// here a retired instance, must still reach the caller by name.
+    #[test]
+    fn format_plugin_parameter_value_reports_a_refusal_that_is_not_a_busy_gate() {
+        let state = AppState::default();
+        insert_dormant_call_counting_fixture(&state, "dormant-text-retired");
+        dormant_plugin_runtime(&state, "dormant-text-retired")
+            .expect("the plugins lock should be available")
+            .expect("the dormant fixture should exist")
+            .retire();
+
+        let error = crate::block_on_test(format_plugin_parameter_value(
+            PluginInstanceId("dormant-text-retired".to_string()),
+            7,
+            0.5,
+            &state,
+        ))
+        .expect_err("a retired instance has no text to give and must say so");
+
+        assert!(
+            error.contains("has been retired"),
+            "the refusal names the retired instance: {error}"
+        );
+    }
+
+    #[test]
+    fn format_plugin_parameter_value_refuses_an_unknown_instance() {
+        let state = AppState::default();
+
+        let error = crate::block_on_test(format_plugin_parameter_value(
+            PluginInstanceId("no-such-instance".to_string()),
+            7,
+            0.5,
+            &state,
+        ))
+        .expect_err("an unknown instance has no text to give");
+
+        assert!(
+            error.contains("no-such-instance"),
+            "the refusal names the instance: {error}"
+        );
+    }
+
+    /// A text read is issued per inspector row, so behind a held gate it must
+    /// answer no text at once rather than park a runtime worker for the wait.
+    #[test]
+    fn format_plugin_parameter_value_answers_no_text_while_the_gate_is_held() {
+        let state = Arc::new(AppState::default());
+        insert_engine_owned_fixture(&state, "instance-text-busy", Vec::new());
+        let runtime = engine_fixture_runtime(&state, "instance-text-busy");
+        let _held_gate = runtime
+            .control_visit()
+            .expect("an idle fixture admits a control visit");
+
+        let reading = Arc::clone(&state);
+        let answered = answer_within(move || {
+            crate::block_on_test(format_plugin_parameter_value(
+                PluginInstanceId("instance-text-busy".to_string()),
+                7,
+                0.5,
+                &reading,
+            ))
+        });
+
+        assert_eq!(
+            answered,
+            Some(Ok(None)),
+            "a busy gate answers no text without waiting for it"
+        );
+    }
+
+    /// A dormant instance is read per inspector row too, so behind a held gate
+    /// it answers no text at once rather than wait out the gate's deadline.
+    #[test]
+    fn format_plugin_parameter_value_answers_no_text_while_a_dormant_gate_is_held() {
+        let state = Arc::new(AppState::default());
+        let wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("Dormant Text Busy", Vec::new(), false);
+        state
+            .plugins
+            .lock()
+            .expect("plugins lock should be available")
+            .insert(
+                "dormant-text-busy".to_string(),
+                PluginInstanceData::dormant_fixture(wrapper.into()),
+            );
+        let runtime = Arc::clone(
+            &state
+                .plugins
+                .lock()
+                .expect("plugins lock should be available")
+                .get("dormant-text-busy")
+                .expect("the dormant fixture is loaded")
+                .plugin,
+        );
+        let _held_gate = runtime
+            .control_visit()
+            .expect("an idle fixture admits a control visit");
+
+        let reading = Arc::clone(&state);
+        let answered = answer_within(move || {
+            crate::block_on_test(format_plugin_parameter_value(
+                PluginInstanceId("dormant-text-busy".to_string()),
+                7,
+                0.5,
+                &reading,
+            ))
+        });
+
+        assert_eq!(
+            answered,
+            Some(Ok(None)),
+            "a busy dormant gate answers no text without waiting for it"
+        );
+    }
+
+    #[test]
+    fn set_plugin_parameter_refuses_a_non_finite_value_by_name() {
+        let state = AppState::default();
+        insert_engine_owned_fixture(&state, "instance-write-nan", Vec::new());
+        let dormant_calls = insert_dormant_call_counting_fixture(&state, "dormant-write-nan");
+
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let dormant_error = crate::block_on_test(set_plugin_parameter(
+                PluginInstanceId("dormant-write-nan".to_string()),
+                7,
+                value,
+                &state,
+            ))
+            .expect_err("a non-finite value is not a parameter value");
+            assert!(
+                dormant_error.contains("A plugin parameter cannot take a non-finite value"),
+                "the dormant refusal names a non-finite write: {dormant_error}"
+            );
+
+            let error = crate::block_on_test(set_plugin_parameter(
+                PluginInstanceId("instance-write-nan".to_string()),
+                7,
+                value,
+                &state,
+            ))
+            .expect_err("a non-finite value is not a parameter value");
+
+            assert!(
+                error.contains("A plugin parameter cannot take a non-finite value"),
+                "the refusal names a non-finite write: {error}"
+            );
+        }
+        let runtime = engine_fixture_runtime(&state, "instance-write-nan");
+        assert!(
+            !runtime.has_pending_parameter_writes(),
+            "a refused value is never queued for the audio thread"
+        );
+        assert_eq!(
+            dormant_calls.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "a refused value never reaches the plugin"
+        );
+    }
+
+    /// The plugin's own vendor calls on a dormant fixture, counted from after
+    /// the fixture's construction.
+    fn insert_dormant_call_counting_fixture(
+        state: &AppState,
+        instance_id: &str,
+    ) -> Arc<std::sync::atomic::AtomicUsize> {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counting = Arc::clone(&calls);
+        let mut wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("Counting Dormant", Vec::new(), false);
+        wrapper.observe_engine_owned_command_fixture_vendor_calls(Box::new(move || {
+            counting.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }));
+        state
+            .plugins
+            .lock()
+            .expect("plugins lock should be available")
+            .insert(
+                instance_id.to_string(),
+                PluginInstanceData::dormant_fixture(wrapper.into()),
+            );
+        calls.store(0, std::sync::atomic::Ordering::SeqCst);
+        calls
+    }
+
+    /// The other side of the refusal: every finite number a plugin can be given
+    /// still goes through, including the ones a careless finiteness check could
+    /// swallow (negative zero, a subnormal, a very large finite value).
+    #[test]
+    fn set_plugin_parameter_still_accepts_every_finite_value() {
+        let state = AppState::default();
+        insert_engine_owned_fixture(&state, "instance-write-finite", Vec::new());
+        let dormant_calls = insert_dormant_call_counting_fixture(&state, "dormant-write-finite");
+        let values = [0.0, 1.0, 0.5, -0.0, f64::MIN_POSITIVE / 2.0, 1e300, -1e300];
+
+        for (written, value) in values.into_iter().enumerate() {
+            crate::block_on_test(set_plugin_parameter(
+                PluginInstanceId("dormant-write-finite".to_string()),
+                7,
+                value,
+                &state,
+            ))
+            .unwrap_or_else(|error| panic!("{value:e} reaches a dormant plugin: {error}"));
+            assert_eq!(
+                dormant_calls.load(std::sync::atomic::Ordering::SeqCst),
+                written + 1,
+                "{value:e} is passed to the dormant plugin"
+            );
+
+            crate::block_on_test(set_plugin_parameter(
+                PluginInstanceId("instance-write-finite".to_string()),
+                7,
+                value,
+                &state,
+            ))
+            .unwrap_or_else(|error| panic!("{value:e} is queued for the engine plugin: {error}"));
+            let parameters = crate::block_on_test(get_plugin_parameters(
+                PluginInstanceId("instance-write-finite".to_string()),
+                &state,
+            ))
+            .expect("parameters should resolve");
+            assert_eq!(
+                parameters
+                    .first()
+                    .map(|parameter| parameter.value.to_bits()),
+                Some(value.to_bits()),
+                "{value:e} is the exact value queued for the engine plugin"
+            );
+        }
     }
 
     /// The other half: a host write that the audio thread has not applied yet is
@@ -4291,9 +7566,9 @@ mod tests {
     }
 
     /// `set_plugin_parameter` used to hold the `engine_plugins` map lock across
-    /// `enqueue_parameter`, which blocks unbounded on the instance's non-RT
-    /// control lock — so a plugin holding control parked every other reader of
-    /// that map with it. The map must be free while the control write is in
+    /// `enqueue_parameter`, which waits on the instance's control gate for up
+    /// to the gate's deadline — so a plugin holding control parked every other
+    /// reader of that map with it. The map must be free while the control write is in
     /// flight.
     ///
     /// And once it is free, an unload+reload can land in that window: the value
@@ -4338,7 +7613,7 @@ mod tests {
                         "instance-swapped-write",
                         replacement,
                     );
-                    Ok(())
+                    Ok::<_, String>(())
                 })
             });
             control_gate_taken
@@ -4390,7 +7665,9 @@ mod tests {
         let runtime = engine_fixture_runtime(&state, "instance-swapped-restore");
         runtime
             .with_control(Duration::from_secs(2), |plugin| {
-                plugin.set_engine_owned_command_fixture_parameters(vec![plugin_parameter(7, 0.9)])
+                plugin
+                    .set_engine_owned_command_fixture_parameters(vec![plugin_parameter(7, 0.9)])
+                    .map_err(|error| error.to_string())
             })
             .expect("fixture control access should succeed");
 
@@ -4420,7 +7697,7 @@ mod tests {
                         "instance-swapped-restore",
                         replacement,
                     );
-                    Ok(())
+                    Ok::<_, String>(())
                 })
             });
             control_gate_taken
@@ -4431,7 +7708,10 @@ mod tests {
                 write_plugin_state_chunk("instance-swapped-restore", &[9, 8, 7], state_ref)
             });
 
-            assert_eq!(writer.join().expect("writer thread"), Ok(()));
+            assert!(matches!(
+                writer.join().expect("writer thread"),
+                Err(PluginCommandError::HostedRestoreSuperseded)
+            ));
             control_holder
                 .join()
                 .expect("control holder thread")
@@ -4467,7 +7747,9 @@ mod tests {
         let runtime = engine_fixture_runtime(&state, "instance-swapped-poll");
         runtime
             .with_control(Duration::from_secs(2), |plugin| {
-                plugin.set_engine_owned_command_fixture_parameters(vec![plugin_parameter(7, 0.9)])
+                plugin
+                    .set_engine_owned_command_fixture_parameters(vec![plugin_parameter(7, 0.9)])
+                    .map_err(|error| error.to_string())
             })
             .expect("fixture control access should succeed");
 
@@ -4497,7 +7779,7 @@ mod tests {
                         "instance-swapped-poll",
                         replacement,
                     );
-                    Ok(())
+                    Ok::<_, String>(())
                 })
             });
             control_gate_taken
@@ -4556,7 +7838,9 @@ mod tests {
         let runtime = engine_fixture_runtime(&state, "instance-late-write");
         runtime
             .with_control(Duration::from_secs(2), |plugin| {
-                plugin.set_engine_owned_command_fixture_parameters(vec![plugin_parameter(7, 0.9)])
+                plugin
+                    .set_engine_owned_command_fixture_parameters(vec![plugin_parameter(7, 0.9)])
+                    .map_err(|error| error.to_string())
             })
             .expect("fixture control access should succeed");
 
@@ -4579,7 +7863,7 @@ mod tests {
                     poll_may_run
                         .recv_timeout(Duration::from_secs(5))
                         .expect("the test opens the gate once the map is held");
-                    Ok(())
+                    Ok::<_, String>(())
                 })
             });
             control_gate_taken
@@ -4625,7 +7909,7 @@ mod tests {
                 // schedule leaves the write-back guard unexercised but no
                 // schedule of correct code fails.
                 event_runtime
-                    .with_control(Duration::from_secs(2), |_plugin| Ok(()))
+                    .with_control(Duration::from_secs(2), |_plugin| Ok::<_, String>(()))
                     .expect("fixture control access should succeed");
                 event_runtime
                     .enqueue_parameter(7, 0.75)
@@ -4704,7 +7988,8 @@ mod tests {
             unexpected_rescan,
             create_hosted_runtime,
         ))
-        .expect_err("a fake plugin path cannot load");
+        .expect_err("a fake plugin path cannot load")
+        .to_string();
 
         assert!(
             error.starts_with(&format!(
@@ -4738,6 +8023,7 @@ mod tests {
                 .expect("engine_plugins lock should be available");
             ensure_hosted_plugin_session_headroom(&engine_plugins)
                 .expect_err("a session at the ceiling must refuse the next instance")
+                .to_string()
         };
         assert_eq!(
             refusal,
@@ -4799,7 +8085,8 @@ mod tests {
         }
 
         let refusal = insert_engine_plugin_record(&state, "instance-overflow", record())
-            .expect_err("the insert section must refuse at the ceiling");
+            .expect_err("the insert section must refuse at the ceiling")
+            .to_string();
         assert_eq!(
             refusal,
             format!(
@@ -4837,7 +8124,7 @@ mod tests {
     /// the rest of the session.
     ///
     /// Driven at this seam because it is the only refusal past the move a test
-    /// can reach: `attach_one_dormant_plugin` checks the same ceiling before it
+    /// can reach: `take_dormant_for_attach` checks the same ceiling before it
     /// removes the instance, so the attach path refuses one step earlier.
     #[test]
     fn a_registration_refused_after_the_move_hands_the_runtime_back() {
@@ -4863,13 +8150,15 @@ mod tests {
                 has_gui: false,
                 chain_kind: DeviceKind::Effect,
                 load_resolution: &VettedRegistryEntry::fixture(),
+                reload_receipt: None,
+                loading_document: None,
             },
         )
         .err()
         .expect("a session at its ceiling must refuse the record insert");
 
         assert_eq!(
-            refusal.reason,
+            refusal.reason.to_string(),
             format!(
                 "the session hosts its maximum of {HOSTED_PLUGIN_RESERVE} native plugin instances"
             )
@@ -4892,9 +8181,8 @@ mod tests {
         );
         // And it comes back clean. The host-request wake is a `OnceLock` — one
         // install for the instance's whole life, with no way to take it off —
-        // and a parked instance carrying one answers `request_resize` with true
-        // while the follow-up that would honour it walks only `engine_plugins`,
-        // so the plugin lays its editor out to a size no window ever takes. A
+        // and one installed on a parked instance would spend its re-raise where
+        // the watcher, which walks only `engine_plugins`, never visits. A
         // successful install here is the proof that nothing was installed
         // before.
         assert!(
@@ -4930,6 +8218,8 @@ mod tests {
                 has_gui: false,
                 chain_kind: DeviceKind::Effect,
                 load_resolution: &VettedRegistryEntry::fixture(),
+                reload_receipt: None,
+                loading_document: None,
             },
         );
         let Ok(registration) = registration else {
@@ -5022,7 +8312,8 @@ mod tests {
                 }
             },
         ))
-        .expect_err("a session already at its ceiling must refuse the load");
+        .expect_err("a session already at its ceiling must refuse the load")
+        .to_string();
 
         assert!(
             error.contains("native plugin instances"),
@@ -5113,7 +8404,8 @@ mod tests {
                 }
             },
         ))
-        .expect_err("a load whose editor ask never ran must not report a loaded plugin");
+        .expect_err("a load whose editor ask never ran must not report a loaded plugin")
+        .to_string();
 
         assert!(
             error.contains("UI thread"),
@@ -5276,7 +8568,7 @@ mod tests {
     /// The dormant-attach path is a second route onto the engine record the
     /// load path above already covers: an instance parked in `state.plugins`
     /// before an engine existed carries its own scanned `chain_kind`, and
-    /// `attach_one_dormant_plugin` must carry that through to the engine
+    /// the dormant attach must carry that through to the engine
     /// record exactly as `register_runtime_with_engine` does for a fresh
     /// load, or a project reopened before the engine started would silence
     /// every instrument it holds the moment it attaches.
@@ -5297,7 +8589,7 @@ mod tests {
             .insert(
                 "dormant-instrument".to_string(),
                 PluginInstanceData {
-                    plugin: HostedRuntime::from(wrapper),
+                    plugin: Arc::new(SharedHostedPlugin::new(HostedRuntime::from(wrapper))),
                     name: "Dormant Synth".to_string(),
                     parameters: Vec::new(),
                     has_gui: false,
@@ -5318,6 +8610,108 @@ mod tests {
                 .chain_kind,
             DeviceKind::Generator,
             "a dormant instrument's chain kind must carry through the attach"
+        );
+    }
+
+    /// A dormant instance whose teardown records the threads it ran on, parked
+    /// in `state.plugins`.
+    fn park_dormant_recording_teardown(
+        state: &AppState,
+        instance_id: &str,
+    ) -> Arc<Mutex<Vec<std::thread::ThreadId>>> {
+        let torn_down_on = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&torn_down_on);
+        let mut wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("Parked Dormant", Vec::new(), false);
+        wrapper.observe_engine_owned_command_fixture_teardown(Box::new(move || {
+            log.lock()
+                .expect("teardown log")
+                .push(std::thread::current().id());
+        }));
+        state
+            .plugins
+            .lock()
+            .expect("plugins lock should be available")
+            .insert(
+                instance_id.to_string(),
+                PluginInstanceData::dormant_fixture(wrapper.into()),
+            );
+        torn_down_on
+    }
+
+    /// Panic on another thread while it holds `lock`, which poisons it.
+    fn poison<Value: Send>(lock: &Mutex<Value>) {
+        std::thread::scope(|scope| {
+            let poisoner = scope.spawn(|| {
+                let _guard = lock.lock().expect("the lock is free to poison");
+                panic!("poisoning the lock on purpose");
+            });
+            assert!(poisoner.join().is_err());
+        });
+        assert!(lock.is_poisoned());
+    }
+
+    /// The attach takes the dormant instance out of the map before it reaches
+    /// the engine, so a poisoned engine lock must not drop it: that would run
+    /// the plugin's teardown on the graph-batch thread, and lose an instance the
+    /// user still has loaded. It stays dormant.
+    #[test]
+    fn a_poisoned_engine_lock_leaves_the_dormant_instance_parked_and_alive() {
+        let _gate_serial = serialize_against_exclusive_gate_holds();
+        let state = AppState::default();
+        let torn_down_on = park_dormant_recording_teardown(&state, "dormant-instance");
+        poison(&state.engine);
+
+        let attached =
+            attach_dormant_plugins(&state, 1).expect("the attach call itself must not error");
+
+        assert!(attached.is_empty());
+        assert!(
+            locked_or_poisoned(&state.plugins).contains_key("dormant-instance"),
+            "the instance must stay dormant in state.plugins"
+        );
+        let torn_down = torn_down_on.lock().expect("teardown log").clone();
+        assert!(
+            torn_down.is_empty(),
+            "the runtime must not be torn down on the batch thread"
+        );
+    }
+
+    /// The refusal branch puts the instance back through the same store, and
+    /// that store can be poisoned too, by a panic that lands while the attach is
+    /// between taking the instance out and putting it back. The test poisons
+    /// the map in that window — after the chunk left it, before the attach
+    /// hold — and the hold then refuses it (no engine).
+    #[test]
+    fn a_poisoned_plugin_store_still_takes_a_refused_instance_back() {
+        let _gate_serial = serialize_against_exclusive_gate_holds();
+        let state = Arc::new(AppState::default());
+        let torn_down_on = park_dormant_recording_teardown(&state, "dormant-instance");
+        let poisoning = Arc::clone(&state);
+        attach_reservation_gap::install(&state, move || {
+            assert!(
+                !locked_or_poisoned(&poisoning.plugins).contains_key("dormant-instance"),
+                "the attach must take the instance out of the map"
+            );
+            poison(&poisoning.plugins);
+        });
+
+        let attached = attach_dormant_plugins(&state, 1)
+            .expect("a refused instance is that instance's problem, not the attach's");
+
+        assert!(
+            attached.is_empty(),
+            "no engine runs, so the attach is refused"
+        );
+        assert!(state.plugins.is_poisoned(), "the window was reached");
+        assert!(
+            locked_or_poisoned(&state.plugins).contains_key("dormant-instance"),
+            "the refused instance must be parked again even through a poisoned store"
+        );
+        let torn_down = torn_down_on.lock().expect("teardown log").clone();
+        assert!(
+            torn_down.is_empty(),
+            "the runtime must not be torn down on the attaching thread"
         );
     }
 
@@ -5408,7 +8802,7 @@ mod tests {
             .insert(
                 "wake-attached".to_string(),
                 PluginInstanceData {
-                    plugin: HostedRuntime::from(wrapper),
+                    plugin: Arc::new(SharedHostedPlugin::new(HostedRuntime::from(wrapper))),
                     name: "Wake Attached".to_string(),
                     parameters: Vec::new(),
                     has_gui: false,
@@ -5559,7 +8953,8 @@ mod tests {
                 }
             },
         ))
-        .expect_err("a plugin that never activated must not load, engine or no engine");
+        .expect_err("a plugin that never activated must not load, engine or no engine")
+        .to_string();
 
         assert!(
             state
@@ -5968,7 +9363,8 @@ mod tests {
             unexpected_rescan,
             create_hosted_runtime,
         ))
-        .expect_err("a load at the hosted session ceiling must refuse");
+        .expect_err("a load at the hosted session ceiling must refuse")
+        .to_string();
 
         assert_eq!(
             error,
@@ -5977,6 +9373,51 @@ mod tests {
             ),
             "the refusal must be the ceiling's own message, not a later failure"
         );
+    }
+
+    /// A load names its instance by a bounded id: native refuses an empty or
+    /// over-long one by name before it resolves, constructs or records anything,
+    /// so no dormant instance can later be reported under an id the renderer
+    /// drops. The 256 boundary itself is pinned on the shared check.
+    #[test]
+    fn load_plugin_refuses_a_malformed_instance_id_before_creating_anything() {
+        let plugins = LoadFixtureRoot::create("load-plugin-refuses-a-malformed-instance-id");
+        let state = AppState::default();
+        plugins.publish(&state, &[scanned("aaaa1111", "com.vendor.reverb", "clap")]);
+
+        for (instance_id, expected) in [
+            (String::new(), "plugin instance id is empty".to_string()),
+            (
+                "x".repeat(257),
+                "plugin instance id is longer than 256 characters".to_string(),
+            ),
+        ] {
+            let error = crate::block_on_test(load_plugin_with_backend(
+                PluginId("aaaa1111".to_string()),
+                PluginInstanceId(instance_id.clone()),
+                &NoWindowHost,
+                &state,
+                plugins.scan_policy(),
+                unexpected_rescan,
+                |_, _, _, _, _| panic!("a malformed instance id must refuse before construction"),
+            ))
+            .expect_err("a malformed instance id must refuse the load")
+            .to_string();
+
+            assert_eq!(error, expected);
+            assert!(
+                state.plugins.lock().expect("plugins lock").is_empty(),
+                "a refused load leaves no dormant instance"
+            );
+            assert!(
+                state
+                    .engine_plugins
+                    .lock()
+                    .expect("engine_plugins lock")
+                    .is_empty(),
+                "a refused load leaves no engine instance"
+            );
+        }
     }
 
     /// A plugin that records the thread its editor support was asked on. The
@@ -6002,10 +9443,10 @@ mod tests {
         fn get_parameters(&self) -> Vec<PluginParameter> {
             Vec::new()
         }
-        fn get_state(&self) -> Result<Vec<u8>, String> {
+        fn get_state(&self) -> Result<Vec<u8>, PluginError> {
             Ok(Vec::new())
         }
-        fn set_state(&mut self, _: &[u8]) -> Result<(), String> {
+        fn set_state(&mut self, _: &[u8]) -> Result<(), PluginError> {
             Ok(())
         }
     }
@@ -6101,10 +9542,11 @@ mod tests {
             plugins.scan_policy(),
             unexpected_rescan,
             move |_backend, _path, _descriptor_id, _sample_rate, _mode| {
-                slot.lock()
+                Ok(slot
+                    .lock()
                     .expect("fixture runtime slot")
                     .take()
-                    .ok_or_else(|| "the fixture runtime is single-use".to_string())
+                    .expect("the fixture runtime is single-use"))
             },
         ))
         .expect("the fixture plugin should load");
@@ -6357,7 +9799,8 @@ mod tests {
         let shared = Arc::new(SharedHostedPlugin::new(runtime));
         let watcher_clone = Arc::clone(&shared);
 
-        let refusal = RegistrationRefusal::recovered("ring full".to_string(), shared, &state);
+        let refusal =
+            RegistrationRefusal::recovered(PluginCommandError::SessionFull, shared, &state);
         drop(watcher_clone);
 
         assert!(
@@ -6407,13 +9850,15 @@ mod tests {
             plugins.scan_policy(),
             unexpected_rescan,
             move |_backend, _path, _descriptor_id, _sample_rate, _mode| {
-                slot.lock()
+                Ok(slot
+                    .lock()
                     .expect("fixture runtime slot")
                     .take()
-                    .ok_or_else(|| "the fixture runtime is single-use".to_string())
+                    .expect("the fixture runtime is single-use"))
             },
         ))
-        .expect_err("a load whose editor-support lend fails must refuse");
+        .expect_err("a load whose editor-support lend fails must refuse")
+        .to_string();
 
         assert_eq!(
             error, "the shell's UI thread did not take the editor call",
@@ -6474,7 +9919,9 @@ mod tests {
             create_hosted_runtime,
         ));
 
-        let error = result.expect_err("a registry entry with no CLAP id must not load");
+        let error = result
+            .expect_err("a registry entry with no CLAP id must not load")
+            .to_string();
         // Exact, because the substitute id produced a library-load failure that
         // also named the file: only the refusal's own wording distinguishes
         // "this entry carries no CLAP id" from "the file would not load".
@@ -6743,6 +10190,7 @@ mod tests {
             rescan,
             recording_construction(log),
         ))
+        .map_err(|error| error.to_string())
     }
 
     /// The baseline the vetting must not tax: an unchanged file loads straight
@@ -7250,8 +10698,9 @@ mod tests {
         let plugins = LoadFixtureRoot::create("vetting-pre-open-other-spelling");
         let canonical = plugins.plugin_file("/plugins/Reverb.clap");
         std::fs::create_dir_all(plugins.root.join("sub")).expect("the detour is created");
-        let spelled = plugins
-            .root
+        // Joined onto the canonical root's verbatim spelling on Windows, the
+        // `..` would be dropped and the detour would name the file itself.
+        let spelled = crate::host::runtime_scope::RuntimeScope::comparable_path(&plugins.root)
             .join("sub")
             .join("..")
             .join("Reverb.clap")
@@ -7273,14 +10722,18 @@ mod tests {
                 change: Box::new(|| {}),
             },
             HostBackend::Clap,
-            plugins.scan_policy(),
+            PreOpenChecks {
+                scan_policy: plugins.scan_policy(),
+                registry_store: Arc::new(PluginRegistryStore::in_memory_only()),
+            },
             VettedRegistryEntry { entry, fingerprint },
             48_000.0,
             ProcessMode::Realtime,
             recording_construction(&log),
         )
         .err()
-        .expect("a path that now resolves elsewhere must not be opened");
+        .expect("a path that now resolves elsewhere must not be opened")
+        .to_string();
 
         assert_eq!(
             error,
@@ -7419,7 +10872,10 @@ mod tests {
             false
         }
 
-        fn run_on_ui_thread(&self, task: &Arc<UiThreadTask>) -> Result<(), String> {
+        fn run_on_ui_thread(
+            &self,
+            task: &Arc<UiThreadTask>,
+        ) -> Result<(), crate::host::ui_thread::UiThreadError> {
             (self.change)();
             task.run();
             Ok(())
@@ -7436,8 +10892,9 @@ mod tests {
             _label: &str,
             _title: &str,
             _instance_id: &str,
-        ) -> Result<Box<dyn PluginEditorWindow>, String> {
-            Err("This host cannot create plugin editor windows".to_string())
+        ) -> Result<Box<dyn PluginEditorWindow>, crate::host::plugin_window::PluginWindowError>
+        {
+            Err(crate::host::plugin_window::PluginWindowError::NoWindowServer)
         }
 
         fn destroy_window(&self, _label: &str) {}
@@ -7488,6 +10945,57 @@ mod tests {
         assert!(
             log.lock().expect("vetting log").is_empty(),
             "the unchanged file vetted with no rescan, and the changed one is never constructed"
+        );
+    }
+
+    /// The last quarantine check before the open: a scan that quarantines the
+    /// binary after resolution vetted it, while the load waited for the UI
+    /// thread, keeps it from being opened.
+    ///
+    /// Mutation this catches: dropping the quarantine check from
+    /// `construct_runtime_on_ui_thread`'s hop, which constructs the binary.
+    #[test]
+    fn a_plugin_quarantined_after_vetting_is_refused_before_it_is_opened() {
+        let plugins = LoadFixtureRoot::create("vetting-pre-open-quarantined");
+        let registry_location = plugins.root.join("plugin-registry.json");
+        let state = AppState {
+            plugin_registry_store: Arc::new(PluginRegistryStore::at(registry_location.clone())),
+            ..AppState::default()
+        };
+        let published =
+            plugins.publish(&state, &[scanned("aaaa1111", "com.vendor.reverb", "clap")]);
+        let path = PathBuf::from(&published[0].path);
+        let quarantined = path.clone();
+        let windows = FileChangingUiWindowHost {
+            change: Box::new(move || {
+                // The scan process, with its own store over the same file.
+                let scan_process = PluginRegistryStore::at(registry_location.clone());
+                scan_process.quarantine_failure(
+                    &quarantined,
+                    "Plugin scan helper timed out".to_string(),
+                    1,
+                );
+                scan_process.persist(&[]);
+            }),
+        };
+        let log = vetting_log();
+
+        let error = load_vetted(
+            &plugins,
+            &state,
+            &windows,
+            &log,
+            recording_rescan(&log, Ok(())),
+        )
+        .expect_err("a binary quarantined after vetting must not be opened");
+
+        assert_eq!(
+            error,
+            quarantined_refusal("Plugin aaaa1111", &path, "Plugin scan helper timed out")
+        );
+        assert!(
+            log.lock().expect("vetting log").is_empty(),
+            "the unchanged file vetted with no rescan, and the quarantined one is never constructed"
         );
     }
 
@@ -7776,6 +11284,7 @@ mod tests {
                 rescan,
                 recording_construction(&log),
             ))
+            .map_err(|error| error.to_string())
         })
     }
 
@@ -8044,6 +11553,7 @@ mod tests {
             rescan,
             recording_construction(log),
         ))
+        .map_err(|error| error.to_string())
     }
 
     /// The entry a changed hit's rescan publishes carries the fingerprint the
@@ -9103,7 +12613,6 @@ mod tests {
         std::fs::write(&plugin_path, b"the plugin the helper reads").expect("fixture written");
         let state = state_with_registry_file(&root);
 
-        let swapped_path = plugin_path.clone();
         let scan = crate::block_on_test(scan_plugins_with_backend(
             vec![root.display().to_string()],
             false,
@@ -9111,11 +12620,10 @@ mod tests {
             UNCONSTRAINED_SCAN_BUDGET,
             &state,
             move |_format, path, _timeout| {
-                // The helper has read the file; now something else replaces it.
-                let replacement = swapped_path.with_extension("replacement");
-                std::fs::write(&replacement, b"a file no helper ever read")
-                    .expect("replacement written");
-                std::fs::rename(&replacement, path).expect("replacement renamed over");
+                // The helper has read the file; now an in-place write changes
+                // its bytes without changing its inode.
+                std::fs::write(path, b"a file no helper ever read")
+                    .expect("replacement written in place");
                 Ok(vec![descriptor("com.vendor.swapped")])
             },
             fake_successful_instance_scan,
@@ -9188,12 +12696,10 @@ mod tests {
             &state,
             fake_successful_descriptor_scan,
             |_format, path: &Path, _plugin_id, _timeout| {
-                // The instance helper has inspected the file; now something
-                // else replaces it.
-                let replacement = path.with_extension("replacement");
-                std::fs::write(&replacement, b"a file no helper ever read")
-                    .expect("replacement written");
-                std::fs::rename(&replacement, path).expect("replacement renamed over");
+                // The instance helper has inspected the file; now an in-place
+                // write changes its bytes without changing its inode.
+                std::fs::write(path, b"a file no helper ever read")
+                    .expect("replacement written in place");
                 Ok(scanner::ScannedInstance::default())
             },
         ))
@@ -10097,7 +13603,8 @@ mod tests {
         assert_eq!(
             ordered
                 .iter()
-                .map(|path| path
+                .map(|root| root
+                    .path()
                     .file_name()
                     .and_then(|name| name.to_str())
                     .unwrap_or(""))
@@ -10123,9 +13630,14 @@ mod tests {
         let allowed = created_temp_scan_root("mixed-authorized");
         let policy = PluginScanPolicy::with_allowed_roots(vec![allowed.clone()]);
 
+        // Absolute on every host, unlike `/definitely/not/granted`, which has no
+        // drive and is relative on Windows; never created.
         let (ordered, errors) = authorize_scan_roots(
             &policy,
-            vec![PathBuf::from("/definitely/not/granted"), allowed.clone()],
+            vec![
+                unique_temp_scan_root("definitely-not-granted"),
+                allowed.clone(),
+            ],
         );
 
         let _ = std::fs::remove_dir_all(&allowed);
@@ -10152,7 +13664,7 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&present);
         assert!(errors.is_empty(), "{errors:?}");
-        assert_eq!(ordered, vec![present]);
+        assert_eq!(root_paths(&ordered), vec![present]);
     }
 
     /// A folder the user added under a default root is theirs, so its absence
@@ -10200,9 +13712,1097 @@ mod tests {
 
         assert!(errors.is_empty(), "{errors:?}");
         assert_eq!(
-            ordered,
+            root_paths(&ordered),
             vec![expected],
             "both roots resolve to the same canonical folder and must be walked once"
+        );
+    }
+
+    /// Every authorized root is held open until the walk reaches it, so the
+    /// number held at once is bounded however many paths a request names.
+    #[test]
+    fn authorize_scan_roots_holds_at_most_the_root_limit_open() {
+        let temp_root = unique_temp_scan_root("authorize-scan-roots-limit");
+        std::fs::create_dir_all(&temp_root).expect("temp root created");
+        // Canonical because the policy refuses a path through a link, and
+        // macOS's temp folder sits under one.
+        let temp_root = std::fs::canonicalize(&temp_root).expect("temp root resolves");
+        let requested: Vec<PathBuf> = (0..=MAX_SCAN_ROOTS)
+            .map(|index| temp_root.join(format!("Folder{index:03}")))
+            .collect();
+        for folder in &requested {
+            std::fs::create_dir_all(folder).expect("requested folder created");
+        }
+        let policy = PluginScanPolicy::with_allowed_roots(vec![temp_root.clone()]);
+
+        let (ordered, errors) = authorize_scan_roots(&policy, requested);
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(ordered.len(), MAX_SCAN_ROOTS, "{errors:?}");
+        assert_eq!(
+            errors,
+            vec![format!(
+                "Plugin scan path limit exceeded: only the first {MAX_SCAN_ROOTS} folders are scanned"
+            )]
+        );
+    }
+
+    /// The limit drops the lowest-ranked folders, so a request that names a
+    /// full limit of the user's folders ahead of the platform's own still
+    /// scans the platform's.
+    #[test]
+    fn authorize_scan_roots_keeps_platform_roots_when_custom_folders_fill_the_limit() {
+        let temp_root = unique_temp_scan_root("authorize-scan-roots-ranked-limit");
+        std::fs::create_dir_all(&temp_root).expect("temp root created");
+        let temp_root = std::fs::canonicalize(&temp_root).expect("temp root resolves");
+        let defaults = vec![temp_root.join("DefaultA"), temp_root.join("DefaultB")];
+        let grant = temp_root.join("Custom");
+        let custom: Vec<PathBuf> = (0..MAX_SCAN_ROOTS)
+            .map(|index| grant.join(format!("Folder{index:03}")))
+            .collect();
+        for folder in defaults.iter().chain(&custom) {
+            std::fs::create_dir_all(folder).expect("folder created");
+        }
+        let policy = PluginScanPolicy::with_granted_roots(defaults.clone(), vec![grant]);
+        let requested = custom.iter().chain(&defaults).cloned().collect();
+
+        let (ordered, errors) = authorize_scan_roots(&policy, requested);
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        let held = root_paths(&ordered);
+        assert_eq!(held.len(), MAX_SCAN_ROOTS, "{errors:?}");
+        assert_eq!(held[..defaults.len()], defaults[..], "{held:?}");
+        assert_eq!(
+            errors,
+            vec![format!(
+                "Plugin scan path limit exceeded: only the first {MAX_SCAN_ROOTS} folders are scanned"
+            )]
+        );
+    }
+
+    fn root_paths(roots: &[PinnedDirectory]) -> Vec<PathBuf> {
+        roots.iter().map(|root| root.path().to_path_buf()).collect()
+    }
+
+    /// A link to a directory, in each platform's ordinary form: a symlink on
+    /// unix, a junction on Windows (made without the symlink privilege).
+    fn link_directory(target: &Path, link: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).expect("directory symlink created");
+        #[cfg(windows)]
+        {
+            // `mklink` takes the drive spelling, not the verbatim one.
+            let plain = |path: &Path| {
+                PathBuf::from(
+                    path.to_string_lossy()
+                        .trim_start_matches(r"\\?\")
+                        .to_string(),
+                )
+            };
+            let status = std::process::Command::new("cmd")
+                .arg("/C")
+                .arg("mklink")
+                .arg("/J")
+                .arg(plain(link))
+                .arg(plain(target))
+                .status()
+                .expect("cmd runs");
+            assert!(status.success(), "junction {} created", link.display());
+        }
+    }
+
+    /// A canonical temp tree holding `root/Vendor/Kept.clap` and, beside the
+    /// root, `outside/Planted.clap`.
+    fn kept_and_planted_tree(test_name: &str) -> PathBuf {
+        let temp_root = created_temp_scan_root(test_name);
+        std::fs::create_dir_all(temp_root.join("root").join("Vendor")).expect("root created");
+        std::fs::create_dir_all(temp_root.join("outside")).expect("outside created");
+        std::fs::write(
+            temp_root.join("root").join("Vendor").join("Kept.clap"),
+            b"kept",
+        )
+        .expect("kept fixture written");
+        std::fs::write(temp_root.join("outside").join("Planted.clap"), b"planted")
+            .expect("planted fixture written");
+        temp_root
+    }
+
+    /// The candidate file names one walk of `root` finds, and its rows.
+    fn walked_names(root: &PinnedDirectory) -> (Vec<String>, Vec<String>) {
+        let mut candidates = Vec::new();
+        let mut errors = Vec::new();
+        let mut notices = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let _ = scanner::scan_directory_bounded(
+            root,
+            &mut candidates,
+            &mut errors,
+            &mut notices,
+            (MAX_SCAN_CANDIDATES, deadline),
+        );
+        let names = candidates
+            .iter()
+            .filter_map(|candidate| candidate.path.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .collect();
+        (names, errors)
+    }
+
+    /// The window between authorizing a root and walking it: the root is
+    /// swapped for a link to somewhere else once it is authorized. The walk
+    /// lists the folder authorization opened, not the link's target.
+    #[test]
+    fn a_root_swapped_for_a_link_after_it_is_authorized_is_walked_as_authorized() {
+        let temp_root = kept_and_planted_tree("authorized-root-swap");
+        let root = temp_root.join("root");
+        let policy = PluginScanPolicy::with_allowed_roots(vec![root.clone()]);
+        let (roots, errors) = authorize_scan_roots(&policy, vec![root.clone()]);
+        let authorized = roots.first().expect("the root is authorized");
+
+        std::fs::rename(&root, temp_root.join("moved")).expect("root moved aside");
+        link_directory(&temp_root.join("outside"), &root);
+        let (names, walk_errors) = walked_names(authorized);
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(names, vec!["Kept.clap".to_string()], "{walk_errors:?}");
+    }
+
+    /// A real directory (not a link) renamed into the root's place between
+    /// authorization and open must be refused rather than opened as the root.
+    #[test]
+    fn a_real_directory_renamed_into_the_roots_place_between_authorization_and_open_is_refused() {
+        let temp_root = kept_and_planted_tree("real-dir-swap-between-auth-and-open");
+        let root = temp_root.join("root");
+        let policy = PluginScanPolicy::with_allowed_roots(vec![root.clone()]);
+
+        let (ranked, mut errors) = prepare_authorized_scan_roots(&policy, vec![root.clone()]);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(ranked.len(), 1);
+
+        std::fs::rename(&root, temp_root.join("moved")).expect("root moved aside");
+        std::fs::rename(temp_root.join("outside"), &root).expect("replacement moved into place");
+
+        let opened = open_authorized_scan_roots(&policy, ranked, &mut errors);
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert!(opened.is_empty(), "{opened:?}");
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.contains("it no longer resolves to the authorized folder")),
+            "{errors:?}"
+        );
+    }
+
+    /// A missing root that becomes a real directory between authorization and
+    /// open was not present when authorized and must be refused.
+    #[test]
+    fn an_absent_root_replaced_by_a_real_directory_before_open_is_refused() {
+        let temp_root = kept_and_planted_tree("absent-dir-replaced-before-open");
+        let missing = temp_root.join("missing");
+        let policy = PluginScanPolicy::with_allowed_roots(vec![missing.clone()]);
+
+        let (ranked, mut errors) = prepare_authorized_scan_roots(&policy, vec![missing.clone()]);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(ranked.len(), 1);
+
+        std::fs::rename(temp_root.join("outside"), &missing).expect("replacement moved into place");
+
+        let opened = open_authorized_scan_roots(&policy, ranked, &mut errors);
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert!(opened.is_empty(), "{opened:?}");
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.contains("it no longer resolves to the authorized folder")),
+            "{errors:?}"
+        );
+    }
+
+    /// The same window one level down: a folder the walk has opened is
+    /// swapped for a link before the walk lists it.
+    #[test]
+    fn a_folder_swapped_for_a_link_after_it_is_opened_is_walked_as_opened() {
+        let temp_root = kept_and_planted_tree("opened-folder-swap");
+        let root = temp_root.join("root");
+        let pinned_root = PinnedDirectory::open(&root).expect("the root opens");
+        let vendor = pinned_root
+            .entries()
+            .expect("the root lists")
+            .map(|entry| entry.expect("the entry reads"))
+            .find(|entry| entry.name == "Vendor")
+            .expect("Vendor is listed");
+        let pinned_vendor = pinned_root.open_child(&vendor).expect("Vendor opens");
+
+        std::fs::rename(root.join("Vendor"), root.join("Moved")).expect("Vendor moved aside");
+        link_directory(&temp_root.join("outside"), &root.join("Vendor"));
+        let (names, errors) = walked_names(&pinned_vendor);
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(names, vec!["Kept.clap".to_string()], "{errors:?}");
+    }
+
+    /// A link inside an authorized root, in the platform's own form, is
+    /// reported and never descended into.
+    #[test]
+    fn a_directory_link_inside_an_authorized_root_is_skipped() {
+        let temp_root = kept_and_planted_tree("authorized-inner-link");
+        let root = temp_root.join("root");
+        link_directory(&temp_root.join("outside"), &root.join("Linked"));
+
+        let (names, errors) = walked_names(&PinnedDirectory::open(&root).expect("root opens"));
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(names, vec!["Kept.clap".to_string()], "{errors:?}");
+        assert!(
+            errors.iter().any(
+                |error| error.starts_with("Skipping symlinked plugin path: ")
+                    && error.ends_with("Linked")
+            ),
+            "{errors:?}"
+        );
+    }
+
+    /// A root reached through a link does not open, whether the link is its
+    /// last component or one above it.
+    #[test]
+    fn a_root_reached_through_a_link_does_not_open() {
+        let temp_root = kept_and_planted_tree("linked-root-open");
+        link_directory(&temp_root.join("root"), &temp_root.join("link"));
+
+        let at_the_link = PinnedDirectory::open(&temp_root.join("link"));
+        let below_the_link = PinnedDirectory::open(&temp_root.join("link").join("Vendor"));
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert!(
+            matches!(at_the_link, Err(PinRefusal::Link)),
+            "{at_the_link:?}"
+        );
+        assert!(
+            matches!(below_the_link, Err(PinRefusal::Link | PinRefusal::Moved)),
+            "{below_the_link:?}"
+        );
+    }
+
+    #[test]
+    fn a_candidate_whose_parent_was_replaced_with_another_directory_after_the_walk_is_refused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("candidate-parent-replaced");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        let moved = temp_root.join("moved");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let victim = vendor.join("B-Victim.clap");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&victim, b"victim").expect("victim written");
+        std::fs::hard_link(&victim, outside.join("B-Victim.clap")).expect("hard link created");
+
+        let state = AppState::default();
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let vendor_path = vendor.clone();
+        let outside_path = outside.clone();
+        let moved_path = moved.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::rename(&vendor_path, &moved_path).expect("vendor moved aside");
+                    std::fs::rename(&outside_path, &vendor_path).expect("outside moved into place");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim), 0);
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("it no longer resolves to the authorized folder")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[test]
+    fn a_candidate_whose_parent_was_swapped_for_a_link_after_the_walk_is_refused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("candidate-parent-swapped-link");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        let moved = temp_root.join("moved");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let victim = vendor.join("B-Victim.clap");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&victim, b"victim").expect("victim written");
+        std::fs::write(outside.join("B-Victim.clap"), b"planted").expect("planted written");
+
+        let state = AppState::default();
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let vendor_path = vendor.clone();
+        let outside_path = outside.clone();
+        let moved_path = moved.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::rename(&vendor_path, &moved_path).expect("vendor moved aside");
+                    link_directory(&outside_path, &vendor_path);
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim), 0);
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_candidate_swapped_for_a_link_after_the_walk_is_refused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("candidate-swapped-link");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let victim = vendor.join("B-Victim.clap");
+        let planted = outside.join("Planted.clap");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&victim, b"victim").expect("victim written");
+        std::fs::write(&planted, b"planted").expect("planted written");
+
+        let state = AppState::default();
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let victim_path = victim.clone();
+        let planted_path = planted.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::remove_file(&victim_path).expect("victim removed");
+                    std::os::unix::fs::symlink(&planted_path, &victim_path)
+                        .expect("symlink planted");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim), 0);
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[test]
+    fn a_candidate_replaced_with_a_different_file_after_the_walk_is_refused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("candidate-replaced-file");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let victim = vendor.join("B-Victim.clap");
+        let replacement = outside.join("Replacement.clap");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&victim, b"victim").expect("victim written");
+        std::fs::write(&replacement, b"replacement").expect("replacement written");
+
+        let state = AppState::default();
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let victim_path = victim.clone();
+        let replacement_path = replacement.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::rename(&replacement_path, &victim_path)
+                        .expect("replacement renamed over victim");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim), 0);
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("it no longer resolves to the authorized folder")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_candidate_swapped_for_a_link_during_descriptor_scan_is_refused_before_instance_scan() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("candidate-link-during-descriptor");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let victim = vendor.join("Victim.clap");
+        let planted = outside.join("Planted.clap");
+        std::fs::write(&victim, b"victim").expect("victim written");
+        std::fs::write(&planted, b"planted").expect("planted written");
+
+        let state = AppState::default();
+        let instance_calls = scan_call_log();
+        let victim_path = victim.clone();
+        let planted_path = planted.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, _timeout| {
+                if path == victim_path {
+                    std::fs::remove_file(&victim_path).expect("victim removed");
+                    std::os::unix::fs::symlink(&planted_path, &victim_path)
+                        .expect("symlink planted");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(Arc::clone(&instance_calls)),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&instance_calls, &victim), 0);
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(result.quarantined.is_empty(), "{:?}", result.quarantined);
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_candidate_swapped_for_a_link_during_instance_scan_is_refused_before_publish() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("candidate-link-during-instance");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let victim = vendor.join("Victim.clap");
+        let planted = outside.join("Planted.clap");
+        std::fs::write(&victim, b"victim").expect("victim written");
+        std::fs::write(&planted, b"planted").expect("planted written");
+
+        let state = AppState::default();
+        let victim_path = victim.clone();
+        let planted_path = planted.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, _timeout| Ok(vec![descriptor_for(path)]),
+            move |_format, path, _plugin_id, _timeout| {
+                if path == victim_path {
+                    std::fs::remove_file(&victim_path).expect("victim removed");
+                    std::os::unix::fs::symlink(&planted_path, &victim_path)
+                        .expect("symlink planted");
+                }
+                Ok(ScannedInstance::default())
+            },
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(result.quarantined.is_empty(), "{:?}", result.quarantined);
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[test]
+    fn a_cached_candidate_whose_parent_was_replaced_after_the_walk_is_not_reused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("cached-candidate-parent-replaced");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        let moved = temp_root.join("moved");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let victim = vendor.join("B-Victim.clap");
+        std::fs::write(&trigger, b"trigger-v1").expect("trigger written");
+        std::fs::write(&victim, b"victim").expect("victim written");
+        std::fs::hard_link(&victim, outside.join("B-Victim.clap")).expect("hard link created");
+
+        let state = state_with_registry_file(&temp_root);
+        let first_scan =
+            scan_fixture_root(&root, false, &state, &scan_call_log(), &scan_call_log());
+        assert_eq!(first_scan.plugins.len(), 2, "{:?}", first_scan.plugins);
+
+        std::fs::write(&trigger, b"trigger-version-2").expect("trigger updated");
+
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let vendor_path = vendor.clone();
+        let outside_path = outside.clone();
+        let moved_path = moved.clone();
+        let second_scan = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::rename(&vendor_path, &moved_path).expect("vendor moved aside");
+                    std::fs::rename(&outside_path, &vendor_path).expect("outside moved into place");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("second scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim), 0);
+        assert!(
+            !second_scan
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim.display().to_string()),
+            "{:?}",
+            second_scan.plugins
+        );
+        assert!(
+            second_scan
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("it no longer resolves to the authorized folder")),
+            "{:?}",
+            second_scan.errors
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_bundle_candidate_whose_module_becomes_a_symlink_after_the_walk_is_refused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("bundle-module-symlink");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let victim_bundle = vendor.join("B-Victim.clap");
+        let victim_macos = victim_bundle.join("Contents").join("MacOS");
+        let victim_module = victim_macos.join("B-Victim");
+        let planted = outside.join("Planted");
+        std::fs::create_dir_all(&victim_macos).expect("bundle created");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&victim_module, b"victim-module").expect("victim module written");
+        std::fs::write(&planted, b"planted-module").expect("planted written");
+
+        let state = AppState::default();
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let victim_module_path = victim_module.clone();
+        let planted_path = planted.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::remove_file(&victim_module_path).expect("module removed");
+                    std::os::unix::fs::symlink(&planted_path, &victim_module_path)
+                        .expect("module symlinked");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim_bundle), 0);
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim_bundle.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim_bundle.display().to_string())
+                    && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_bundle_candidate_whose_module_becomes_a_dangling_symlink_after_the_walk_is_refused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("bundle-module-dangling-symlink");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let victim_bundle = vendor.join("B-Victim.clap");
+        let victim_macos = victim_bundle.join("Contents").join("MacOS");
+        let victim_module = victim_macos.join("B-Victim");
+        let missing_target = outside.join("DoesNotExist");
+        std::fs::create_dir_all(&victim_macos).expect("bundle created");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&victim_module, b"victim-module").expect("victim module written");
+
+        let state = AppState::default();
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let victim_module_path = victim_module.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::remove_file(&victim_module_path).expect("module removed");
+                    std::os::unix::fs::symlink(&missing_target, &victim_module_path)
+                        .expect("dangling module symlinked");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim_bundle), 0);
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim_bundle.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim_bundle.display().to_string())
+                    && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_vst3_bundle_candidate_whose_moduleinfo_becomes_a_symlink_after_the_walk_is_refused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("vst3-moduleinfo-symlink");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let resources_victim = vendor.join("B-ResourcesVictim.vst3");
+        let contents_victim = vendor.join("C-ContentsVictim.vst3");
+        let resources_info = resources_victim
+            .join("Contents")
+            .join("Resources")
+            .join("moduleinfo.json");
+        let contents_info = contents_victim.join("Contents").join("moduleinfo.json");
+        let outside_info = outside.join("moduleinfo.json");
+        std::fs::create_dir_all(resources_info.parent().expect("resources parent"))
+            .expect("resources bundle created");
+        std::fs::create_dir_all(contents_info.parent().expect("contents parent"))
+            .expect("contents bundle created");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&resources_info, b"{}").expect("resources moduleinfo written");
+        std::fs::write(&contents_info, b"{}").expect("contents moduleinfo written");
+        std::fs::write(&outside_info, b"{}").expect("outside moduleinfo written");
+
+        let state = AppState::default();
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let resources_info_path = resources_info.clone();
+        let contents_info_path = contents_info.clone();
+        let outside_info_path = outside_info.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::remove_file(&resources_info_path).expect("resources info removed");
+                    std::os::unix::fs::symlink(&outside_info_path, &resources_info_path)
+                        .expect("resources info symlinked");
+                    std::fs::remove_file(&contents_info_path).expect("contents info removed");
+                    std::os::unix::fs::symlink(&outside_info_path, &contents_info_path)
+                        .expect("contents info symlinked");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &resources_victim), 0);
+        assert_eq!(scan_calls_for(&descriptor_calls, &contents_victim), 0);
+        assert!(
+            !result.plugins.iter().any(|plugin| plugin.path
+                == resources_victim.display().to_string()
+                || plugin.path == contents_victim.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            result.errors.iter().any(|error| error
+                .contains(&resources_victim.display().to_string())
+                && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+        assert!(
+            result.errors.iter().any(|error| error
+                .contains(&contents_victim.display().to_string())
+                && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_vst3_bundle_candidate_whose_info_plist_becomes_a_symlink_after_the_walk_is_refused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("vst3-info-plist-symlink");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let victim_bundle = vendor.join("B-Victim.vst3");
+        let victim_contents = victim_bundle.join("Contents");
+        let victim_plist = victim_contents.join("Info.plist");
+        let outside_plist = outside.join("Info.plist");
+        std::fs::create_dir_all(&victim_contents).expect("bundle created");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&victim_plist, b"<plist/>").expect("victim plist written");
+        std::fs::write(&outside_plist, b"<plist/>").expect("outside plist written");
+
+        let state = AppState::default();
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let victim_plist_path = victim_plist.clone();
+        let outside_plist_path = outside_plist.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::remove_file(&victim_plist_path).expect("plist removed");
+                    std::os::unix::fs::symlink(&outside_plist_path, &victim_plist_path)
+                        .expect("plist symlinked");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim_bundle), 0);
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim_bundle.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim_bundle.display().to_string())
+                    && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[test]
+    fn a_quarantined_candidate_whose_parent_was_replaced_after_the_walk_stays_quarantined_on_retry()
+    {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("quarantined-parent-replaced-retry");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        let moved = temp_root.join("moved");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let victim = vendor.join("B-Victim.clap");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&victim, b"victim").expect("victim written");
+        std::fs::hard_link(&victim, outside.join("B-Victim.clap")).expect("hard link created");
+
+        let state = AppState::default();
+        state.plugin_registry_store.quarantine_failure(
+            &victim,
+            "Plugin scan helper timed out".to_string(),
+            1,
+        );
+
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let vendor_path = vendor.clone();
+        let outside_path = outside.clone();
+        let moved_path = moved.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            true,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::rename(&vendor_path, &moved_path).expect("vendor moved aside");
+                    std::fs::rename(&outside_path, &vendor_path).expect("outside moved into place");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("retry scan should succeed");
+        let still_quarantined = state
+            .plugin_registry_store
+            .is_quarantined(&victim)
+            .is_some();
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim), 0);
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            still_quarantined,
+            "victim must stay quarantined on failed bind"
+        );
+        assert!(
+            result
+                .quarantined
+                .iter()
+                .any(|entry| entry.path == victim.display().to_string()),
+            "{:?}",
+            result.quarantined
+        );
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("it no longer resolves to the authorized folder")),
+            "{:?}",
+            result.errors
         );
     }
 
@@ -10260,7 +14860,7 @@ mod tests {
 
         match result {
             Err(error) => assert_eq!(
-                error,
+                error.to_string(),
                 format!("VST3 plugin {path} reports no descriptor id in the registry entry for vst3-fixture. Rescan the plugin directory.")
             ),
             Ok(instance) => panic!("a VST3 row with no class id unexpectedly loaded: {instance:?}"),
@@ -10276,7 +14876,7 @@ mod tests {
             create_hosted_runtime,
         ));
         assert_eq!(
-            duplicate.unwrap_err(),
+            duplicate.unwrap_err().to_string(),
             "Plugin instance already exists: vst3-instance"
         );
     }
@@ -10335,7 +14935,7 @@ mod tests {
             ));
 
             match result {
-                Err(error) => assert_eq!(error, expected, "wrong refusal for {format}"),
+                Err(error) => assert_eq!(error.to_string(), expected, "wrong refusal for {format}"),
                 Ok(instance) => panic!("{format} unexpectedly loaded: {instance:?}"),
             }
         }
@@ -10360,7 +14960,8 @@ mod tests {
                 Some(refusal) => {
                     let error = looked_up
                         .err()
-                        .unwrap_or_else(|| panic!("{wire_name} must not be hostable"));
+                        .unwrap_or_else(|| panic!("{wire_name} must not be hostable"))
+                        .to_string();
                     assert_eq!(
                         error, refusal,
                         "{wire_name} must refuse in the scanner's own words"
@@ -10429,7 +15030,10 @@ mod tests {
             create_hosted_runtime,
         ));
 
-        assert_eq!(result.unwrap_err(), "Unknown plugin format: mystery");
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "Unknown plugin format: mystery"
+        );
     }
 
     #[test]
@@ -10449,6 +15053,7 @@ mod tests {
 
     #[test]
     fn unload_preserves_failed_engine_owner_and_cleans_command_owner() {
+        let _hint_guard = crate::host::hint_test_support::guard();
         let _gate_serial = serialize_against_exclusive_gate_holds();
         let state = AppState::default();
         insert_engine_owned_fixture(&state, "active-instance", vec![1, 2, 3]);
@@ -10525,8 +15130,8 @@ mod tests {
         let first = crate::block_on_test(unload_plugin_runtime("command-instance", None, &state));
         let retry = crate::block_on_test(unload_plugin_runtime("command-instance", None, &state));
 
-        assert_eq!(first, Ok(Vec::new()));
-        assert_eq!(retry, Ok(Vec::new()));
+        assert_eq!(first.map_err(|error| error.to_string()), Ok(Vec::new()));
+        assert_eq!(retry.map_err(|error| error.to_string()), Ok(Vec::new()));
         assert!(!state
             .plugins
             .lock()
@@ -10649,6 +15254,58 @@ mod tests {
             fenced_batches(&state),
             fences_before + 1,
             "the release the engine took is one fence, and the registry numbers it"
+        );
+    }
+
+    /// An ask the plugin recorded while its unload was under way lost its wake
+    /// to the refused visit. When the unload is cancelled the instance is live
+    /// again, and the hint that brings the watcher to its recorded ask has to be
+    /// raised again, or the ask waits until the plugin asks a second time.
+    ///
+    /// The cancel is the real one: no engine runs, so the scheduler removal
+    /// fails after `begin_unload` has already been called.
+    #[test]
+    fn a_cancelled_unload_raises_the_hints_its_refused_visits_spent() {
+        let _hint = crate::host::hint_test_support::guard();
+        let state = AppState::default();
+        let wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("Engine Owned Fixture", Vec::new(), true);
+        wrapper
+            .engine_owned_command_fixture_host_state()
+            .mark_main_thread_callback_requested();
+        let runtime = Arc::new(SharedHostedPlugin::new(wrapper.into()));
+        state
+            .engine_plugins
+            .lock()
+            .expect("engine_plugins lock should be available")
+            .insert(
+                "inst-1".to_string(),
+                EnginePluginInstanceData {
+                    engine_plugin_id: 17,
+                    runtime: Arc::clone(&runtime),
+                    name: "Engine Owned Fixture".to_string(),
+                    parameters: Vec::new(),
+                    has_gui: false,
+                    chain_kind: DeviceKind::Effect,
+                    parameter_events: None,
+                    load_resolution: crate::commands::plugins::VettedRegistryEntry::fixture(),
+                },
+            );
+        runtime.begin_unload();
+        // The watcher's visit while unloading: refused, and its wake spent.
+        daw_plugin_host::take_pending_main_thread_callback_signal();
+
+        let error = crate::block_on_test(unload_plugin_runtime("inst-1", None, &state))
+            .expect_err("no engine runs, so the scheduler removal fails and the unload cancels");
+
+        assert_eq!(error.to_string(), "Native engine not running");
+        assert!(
+            runtime.ensure_public_control_allowed().is_ok(),
+            "the cancelled unload must return the instance to active"
+        );
+        assert!(
+            daw_plugin_host::take_pending_main_thread_callback_signal(),
+            "the cancel must raise the hint that carries the standing request_callback ask"
         );
     }
 
@@ -10878,6 +15535,7 @@ mod tests {
                 kind: "track",
                 id: "lead".to_string(),
                 device_ids: vec!["d-comp".to_string(), "d-limiter".to_string()],
+                grand_boule_preview_targets: Vec::new(),
             }],
             "the reply must report the strip's final chain with the unloaded \
              instance's device gone and the others in their original order, \
@@ -10933,6 +15591,7 @@ mod tests {
                 kind: "track",
                 id: "lead".to_string(),
                 device_ids: Vec::new(),
+                grand_boule_preview_targets: Vec::new(),
             }],
             "the strip both instances shared must appear exactly once, \
              carrying its final (empty) chain, got: {:?}",
@@ -10951,6 +15610,7 @@ mod tests {
                 kind: "track",
                 id: "lead".to_string(),
                 device_ids: vec!["d-comp".to_string()],
+                grand_boule_preview_targets: Vec::new(),
             }],
         })
         .expect("the unload reply serializes");
@@ -10970,7 +15630,7 @@ mod tests {
 
         let result = read_plugin_state_chunk("engine-owned-fixture", &state);
 
-        assert_eq!(result, Ok(vec![1, 2, 3]));
+        assert_eq!(result.map_err(|error| error.to_string()), Ok(vec![1, 2, 3]));
     }
 
     #[test]
@@ -10981,8 +15641,11 @@ mod tests {
         let set_result = write_plugin_state_chunk("engine-owned-fixture", &[9, 8, 7], &state);
         let get_result = read_plugin_state_chunk("engine-owned-fixture", &state);
 
-        assert_eq!(set_result, Ok(()));
-        assert_eq!(get_result, Ok(vec![9, 8, 7]));
+        assert_eq!(set_result.map_err(|error| error.to_string()), Ok(()));
+        assert_eq!(
+            get_result.map_err(|error| error.to_string()),
+            Ok(vec![9, 8, 7])
+        );
     }
 
     /// The body's contract is the bytes; how they cross the wire is the
@@ -11030,6 +15693,356 @@ mod tests {
         assert_eq!(restored, chunk);
     }
 
+    /// A backend whose tail the test moves after construction, standing in for
+    /// a VST3 plugin switched to a longer preset: nothing tells the host, and
+    /// only asking the plugin again shows it.
+    struct MovableTailPlugin {
+        tail_samples: Arc<std::sync::atomic::AtomicU32>,
+        processing: Arc<daw_plugin_host::ProcessingGate>,
+    }
+
+    impl AudioPlugin for MovableTailPlugin {
+        fn process(
+            &mut self,
+            _inputs: &[&[f32]],
+            _outputs: &mut [&mut [f32]],
+            _num_samples: usize,
+        ) {
+        }
+
+        fn set_parameter(&mut self, _param_id: u32, _value: f64) {}
+
+        fn get_parameters(&self) -> Vec<PluginParameter> {
+            Vec::new()
+        }
+
+        fn get_state(&self) -> Result<Vec<u8>, PluginError> {
+            Ok(Vec::new())
+        }
+
+        fn set_state(&mut self, _state: &[u8]) -> Result<(), PluginError> {
+            Ok(())
+        }
+
+        fn get_name(&self) -> &str {
+            "movable-tail"
+        }
+    }
+
+    impl HostedPluginRuntime for MovableTailPlugin {
+        fn is_activated(&self) -> bool {
+            true
+        }
+
+        fn processing_gate(&self) -> Arc<daw_plugin_host::ProcessingGate> {
+            Arc::clone(&self.processing)
+        }
+
+        fn sync_processing_state(&mut self) {}
+
+        fn set_transport(&mut self, _transport: daw_plugin_host::HostTransport) {}
+
+        fn process_with_parameter_updates(
+            &mut self,
+            _inputs: &[&[f32]],
+            _outputs: &mut [&mut [f32]],
+            _num_samples: usize,
+            _parameter_updates: &[daw_plugin_host::HostParameterUpdate],
+        ) {
+        }
+
+        fn process_with_midi_and_parameters(
+            &mut self,
+            _inputs: &[&[f32]],
+            _outputs: &mut [&mut [f32]],
+            _num_samples: usize,
+            _midi_events: &[daw_plugin_host::HostMidiEvent],
+            _parameter_updates: &[daw_plugin_host::HostParameterUpdate],
+        ) {
+        }
+
+        fn apply_host_parameter_write_to_editor(&mut self, _param_id: u32, _value: f64) {}
+
+        fn poll_latency_change(&mut self) -> Result<Option<u32>, PluginError> {
+            Ok(None)
+        }
+
+        fn latency_ms(&self) -> f64 {
+            0.0
+        }
+
+        fn latency_samples(&self) -> u32 {
+            0
+        }
+
+        fn tail_samples(&self) -> u32 {
+            self.tail_samples.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    fn movable_tail_runtime(
+        initial: u32,
+    ) -> (
+        Arc<SharedHostedPlugin<MovableTailPlugin>>,
+        Arc<std::sync::atomic::AtomicU32>,
+    ) {
+        let tail_samples = Arc::new(std::sync::atomic::AtomicU32::new(initial));
+        let runtime = Arc::new(SharedHostedPlugin::new(MovableTailPlugin {
+            tail_samples: Arc::clone(&tail_samples),
+            processing: Arc::new(daw_plugin_host::ProcessingGate::default()),
+        }));
+        (runtime, tail_samples)
+    }
+
+    /// A read's wait when the test holds the seam and releases it itself: long
+    /// enough that only the release, never the clock, ends the read.
+    const HELD_SEAM_READ_DEADLINE: Duration = Duration::from_secs(10);
+
+    fn read_tails<Runtime: HostedPluginRuntime>(
+        runtimes: Vec<(String, Arc<SharedHostedPlugin<Runtime>>)>,
+    ) -> Vec<PluginTailReading> {
+        read_tails_within(TAIL_READ_TIMEOUT, runtimes)
+    }
+
+    /// A reading with its sequence blanked, for assertions about the figure.
+    fn figure_of(readings: Vec<PluginTailReading>) -> Vec<(String, u32)> {
+        readings
+            .into_iter()
+            .map(|reading| (reading.instance_id, reading.tail_samples))
+            .collect()
+    }
+
+    #[test]
+    fn a_load_tail_read_is_numbered_after_a_figure_a_predecessor_published() {
+        let plugin = MovableTailPlugin {
+            tail_samples: Arc::new(std::sync::atomic::AtomicU32::new(96_000)),
+            processing: Arc::new(daw_plugin_host::ProcessingGate::default()),
+        };
+        let predecessor_event = next_tail_sequence();
+
+        let (tail_samples, tail_sequence) = read_load_tail(&plugin);
+
+        assert_eq!(tail_samples, 96_000);
+        assert!(
+            tail_sequence > predecessor_event,
+            "the load read {tail_sequence} must outrank an event numbered {predecessor_event}"
+        );
+    }
+
+    #[test]
+    fn a_tail_that_changed_after_load_is_read_back_from_the_plugin() {
+        let (runtime, tail_samples) = movable_tail_runtime(96_000);
+        let figure = |tail| vec![("inst-1".to_string(), tail)];
+
+        assert_eq!(
+            figure_of(read_tails(vec![(
+                "inst-1".to_string(),
+                Arc::clone(&runtime)
+            )])),
+            figure(96_000)
+        );
+
+        tail_samples.store(240_000, std::sync::atomic::Ordering::SeqCst);
+
+        assert_eq!(
+            figure_of(read_tails(vec![("inst-1".to_string(), runtime)])),
+            figure(240_000),
+            "a tail revised after load must be the one the read answers"
+        );
+    }
+
+    /// The same guarantee from the read's side: a number taken while the read
+    /// still waits for the audio thread's seam is older than an event that got in
+    /// first, so the read must take its own once the control path is reached.
+    #[test]
+    fn a_tail_read_takes_its_sequence_once_the_control_path_is_reached() {
+        let state = AppState::default();
+        insert_engine_owned_fixture(&state, "engine-owned-fixture", Vec::new());
+        let runtime = engine_fixture_runtime(&state, "engine-owned-fixture");
+        let seam = runtime
+            .try_claim_control()
+            .expect("an idle fixture's access seam is free");
+
+        let reading_runtime = Arc::clone(&runtime);
+        let (started, reading_started) = std::sync::mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            started.send(()).expect("the test is listening");
+            // A deadline only the release below can beat, so a slow machine
+            // cannot end the read before the test has taken its marker.
+            read_tails_within(
+                HELD_SEAM_READ_DEADLINE,
+                vec![("engine-owned-fixture".to_string(), reading_runtime)],
+            )
+        });
+        reading_started
+            .recv_timeout(Duration::from_secs(2))
+            .expect("the reader starts");
+        // Let the reader reach the seam wait. A stall that delays it past the
+        // marker can only make this test pass vacuously (the read then takes its
+        // sequence after the marker either way); it can never make it fail.
+        std::thread::sleep(Duration::from_millis(50));
+        let marker = next_tail_sequence();
+        drop(seam);
+        let readings = reader.join().expect("the reader thread finishes");
+
+        let sequence = readings
+            .first()
+            .expect("the seam was released inside the deadline, so the read answered")
+            .sequence;
+        assert!(
+            sequence > marker,
+            "the read's sequence {sequence} was taken before the control path was reached ({marker} came later)"
+        );
+    }
+
+    #[test]
+    fn only_a_busy_control_path_is_an_expected_tail_refusal() {
+        let refused = |refusal| PluginControlError::Refused(refusal);
+        let plugin = || "fixture".to_string();
+
+        assert!(is_expected_tail_refusal(&refused(
+            PluginControlRefusal::GateBusy { plugin: plugin() }
+        )));
+        assert!(!is_expected_tail_refusal(&refused(
+            PluginControlRefusal::TimedOut { plugin: plugin() }
+        )));
+        assert!(!is_expected_tail_refusal(&refused(
+            PluginControlRefusal::Retired { plugin: plugin() }
+        )));
+        assert!(!is_expected_tail_refusal(&refused(
+            PluginControlRefusal::Unresponsive { plugin: plugin() }
+        )));
+    }
+
+    #[test]
+    fn a_later_read_of_the_same_instance_carries_a_larger_sequence() {
+        let (runtime, _tail) = movable_tail_runtime(96_000);
+
+        let sequence_of_a_read = || {
+            read_tails(vec![("inst-1".to_string(), Arc::clone(&runtime))])
+                .first()
+                .expect("an idle instance answers")
+                .sequence
+        };
+        let first = sequence_of_a_read();
+        let second = sequence_of_a_read();
+
+        assert!(
+            second > first,
+            "the frontend ranks a read against an event by sequence: {first} then {second}"
+        );
+    }
+
+    #[test]
+    fn an_instance_whose_control_path_is_busy_is_left_out_of_the_tail_answer() {
+        let (busy, _busy_tail) = movable_tail_runtime(96_000);
+        let (idle, _idle_tail) = movable_tail_runtime(48_000);
+
+        let answer = busy
+            .with_control(Duration::from_millis(50), |_| {
+                Ok::<_, std::convert::Infallible>(read_tails(vec![
+                    ("busy".to_string(), Arc::clone(&busy)),
+                    ("idle".to_string(), Arc::clone(&idle)),
+                ]))
+            })
+            .expect("the control path is free for the outer call");
+
+        assert_eq!(
+            figure_of(answer),
+            vec![("idle".to_string(), 48_000)],
+            "an unreached instance must be omitted, not answered with a made-up tail"
+        );
+    }
+
+    #[test]
+    fn read_plugin_tails_omits_an_unknown_instance_and_answers_the_known_one() {
+        let state = AppState::default();
+        insert_engine_owned_fixture(&state, "engine-owned-fixture", Vec::new());
+
+        let answer = crate::block_on_test(read_plugin_tails(
+            vec![
+                "no-such-instance".to_string(),
+                "engine-owned-fixture".to_string(),
+            ],
+            &state,
+        ))
+        .expect("the tail read should succeed");
+
+        assert_eq!(
+            figure_of(answer),
+            vec![("engine-owned-fixture".to_string(), 0)]
+        );
+    }
+
+    /// The reads wait on the audio thread for up to `TAIL_READ_TIMEOUT` each, so
+    /// they must not do it holding the `engine_plugins` map every other command
+    /// reads. The seam is held by the test, so the read can only end by its
+    /// deadline; the map has to be free while it is still waiting.
+    #[test]
+    fn a_tail_read_waiting_on_the_audio_seam_does_not_hold_the_engine_plugins_map() {
+        let state = Arc::new(AppState::default());
+        insert_engine_owned_fixture(&state, "engine-owned-fixture", Vec::new());
+        let runtime = engine_fixture_runtime(&state, "engine-owned-fixture");
+        let seam = runtime
+            .try_claim_control()
+            .expect("an idle fixture's access seam is free");
+
+        let (started, reading_started) = std::sync::mpsc::channel();
+        let (answered, answer) = std::sync::mpsc::channel();
+        let reader_state = Arc::clone(&state);
+        let reader = std::thread::spawn(move || {
+            started.send(()).expect("the test is listening");
+            let readings = read_plugin_tails_within(
+                HELD_SEAM_READ_DEADLINE,
+                vec!["engine-owned-fixture".to_string()],
+                &reader_state,
+            );
+            answered.send(readings).expect("the test is listening");
+        });
+        reading_started
+            .recv_timeout(Duration::from_secs(2))
+            .expect("the reader starts");
+        // The deadline is far away, so the read cannot end before the release
+        // below; the pause only gives the reader time to park on the seam.
+        std::thread::sleep(Duration::from_millis(50));
+
+        let map_is_free = state.engine_plugins.try_lock().is_ok();
+        let still_waiting = answer.try_recv().is_err();
+        drop(seam);
+        let released_answer = answer
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the read answers once the seam is released");
+        reader.join().expect("the reader thread finishes");
+
+        assert!(
+            released_answer.is_ok(),
+            "the read answers once the seam is released"
+        );
+        assert!(
+            still_waiting,
+            "the check ran after the read ended, so it observed nothing"
+        );
+        assert!(
+            map_is_free,
+            "a read parked on the audio seam must not hold the engine_plugins map"
+        );
+    }
+
+    #[test]
+    fn the_tail_reading_serializes_with_the_snake_case_wire_names_the_frontend_reads() {
+        let json = serde_json::to_string(&PluginTailReading {
+            instance_id: "inst-7".to_string(),
+            tail_samples: 1024,
+            sequence: 31,
+        })
+        .expect("reading serialises");
+
+        assert_eq!(
+            json,
+            r#"{"instance_id":"inst-7","tail_samples":1024,"sequence":31}"#
+        );
+    }
+
     #[test]
     fn plugin_state_accessors_reject_an_unknown_instance() {
         let state = AppState::default();
@@ -11038,11 +16051,11 @@ mod tests {
         let write = write_plugin_state_chunk("no-such-instance", &[1], &state);
 
         assert_eq!(
-            read,
+            read.map_err(|error| error.to_string()),
             Err("No plugin instance: no-such-instance".to_string())
         );
         assert_eq!(
-            write,
+            write.map_err(|error| error.to_string()),
             Err("No plugin instance: no-such-instance".to_string())
         );
     }
@@ -11058,6 +16071,18 @@ mod tests {
     }
 
     #[test]
+    fn update_parameter_cache_after_enqueue_drops_the_text_of_the_replaced_value() {
+        let mut parameters = vec![plugin_parameter(7, 1.0)];
+        parameters[0].display_text = Some("1.00 dB".to_string());
+
+        let result = update_parameter_cache_after_enqueue(&mut parameters, 7, 0.5, Ok(()));
+
+        assert!(result.is_ok());
+        assert_eq!(parameters[0].value, 0.5);
+        assert_eq!(parameters[0].display_text, None);
+    }
+
+    #[test]
     fn update_parameter_cache_after_enqueue_preserves_cache_when_queue_is_full() {
         let mut parameters = vec![plugin_parameter(7, 0.25)];
 
@@ -11065,11 +16090,15 @@ mod tests {
             &mut parameters,
             7,
             0.75,
-            Err("Pending parameter queue full for plugin 'test'".to_string()),
+            Err(PluginCommandError::ParameterWrite(
+                ParameterWriteError::QueueFull {
+                    plugin: "test".to_string(),
+                },
+            )),
         );
 
         assert_eq!(
-            result,
+            result.map_err(|error| error.to_string()),
             Err("Pending parameter queue full for plugin 'test'".to_string())
         );
         assert_eq!(parameters[0].value, 0.25);
@@ -11083,12 +16112,16 @@ mod tests {
             &mut parameters,
             7,
             0.75,
-            Err("No engine-owned plugin instance: test".to_string()),
+            Err(PluginCommandError::ParameterWrite(
+                ParameterWriteError::Refused(PluginControlRefusal::Retired {
+                    plugin: "test".to_string(),
+                }),
+            )),
         );
 
         assert_eq!(
-            result,
-            Err("No engine-owned plugin instance: test".to_string())
+            result.map_err(|error| error.to_string()),
+            Err("Engine-owned plugin instance 'test' has been retired".to_string())
         );
         assert_eq!(parameters[0].value, 0.25);
     }
@@ -11101,10 +16134,13 @@ mod tests {
         let result = remove_engine_plugin_record_after_scheduler_removal(
             &mut engine_plugins,
             "engine-owned-1",
-            Err("Audio command queue full".to_string()),
+            Err(PluginCommandError::Engine(CommandError::QueueFull)),
         );
 
-        assert_eq!(result, Err("Audio command queue full".to_string()));
+        assert_eq!(
+            result.map_err(|error| error.to_string()),
+            Err("Audio command queue full".to_string())
+        );
         assert_eq!(engine_plugins.get("engine-owned-1"), Some(&42_u32));
     }
 
@@ -11119,7 +16155,7 @@ mod tests {
             Ok(()),
         );
 
-        assert_eq!(result, Ok(Some(42_u32)));
+        assert_eq!(result.map_err(|error| error.to_string()), Ok(Some(42_u32)));
         assert!(!engine_plugins.contains_key("engine-owned-1"));
     }
 
@@ -11153,13 +16189,6 @@ mod tests {
     }
 
     // ── Scan deduplication: one plugin, however many copies are installed ──
-
-    fn candidate(path: &str, format: PluginFormat) -> scanner::ScanCandidate {
-        scanner::ScanCandidate {
-            path: PathBuf::from(path),
-            format,
-        }
-    }
 
     /// The rule the VST3 specification states for its own folders, applied to
     /// the identity field every hosted format fills.
@@ -11211,20 +16240,51 @@ mod tests {
     /// survivor is the first sighting, which is the higher-priority root's.
     #[test]
     fn a_path_walked_under_two_roots_is_scanned_once() {
+        let temp_root = created_temp_scan_root("dedup-two-roots");
+        let user_root = temp_root.join("user");
+        let system_root = temp_root.join("system");
+        let user_reverb = user_root.join("Reverb.vst3");
+        let system_delay = system_root.join("Delay.vst3");
+        std::fs::create_dir_all(&user_reverb).expect("user reverb bundle created");
+        std::fs::create_dir_all(&system_delay).expect("system delay bundle created");
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut user_candidates = Vec::new();
+        let mut system_candidates = Vec::new();
+        let mut errors = Vec::new();
+        let mut notices = Vec::new();
+        let pinned_user = PinnedDirectory::open(&user_root).expect("user root opens");
+        let pinned_system = PinnedDirectory::open(&system_root).expect("system root opens");
+        assert!(scanner::scan_directory_bounded(
+            &pinned_user,
+            &mut user_candidates,
+            &mut errors,
+            &mut notices,
+            (MAX_SCAN_CANDIDATES, deadline),
+        ));
+        assert!(scanner::scan_directory_bounded(
+            &pinned_system,
+            &mut system_candidates,
+            &mut errors,
+            &mut notices,
+            (MAX_SCAN_CANDIDATES, deadline),
+        ));
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(user_candidates.len(), 1, "{user_candidates:?}");
+        assert_eq!(system_candidates.len(), 1, "{system_candidates:?}");
+        let expected = vec![user_candidates[0].clone(), system_candidates[0].clone()];
         let mut candidates = vec![
-            candidate("/user/Reverb.vst3", PluginFormat::Vst3),
-            candidate("/system/Delay.vst3", PluginFormat::Vst3),
-            candidate("/user/Reverb.vst3", PluginFormat::Vst3),
+            user_candidates[0].clone(),
+            system_candidates[0].clone(),
+            user_candidates[0].clone(),
         ];
 
         retain_first_candidate_per_path(&mut candidates);
 
         assert_eq!(
-            candidates,
-            vec![
-                candidate("/user/Reverb.vst3", PluginFormat::Vst3),
-                candidate("/system/Delay.vst3", PluginFormat::Vst3),
-            ],
+            candidates, expected,
             "deduplication must not reorder the roots it was given"
         );
     }
@@ -11323,6 +16383,35 @@ mod tests {
             },
         )
         .expect("the persisted plugin must resolve in a new session")
+        .entry;
+
+        assert_eq!(entry.path, plugin_path.display().to_string());
+        assert_eq!(entry.descriptor_id, "com.vendor.reverb");
+    }
+
+    /// The scan runs in its own process with its own store. A plugin it found
+    /// after this process hydrated loads in the same session, not only after a
+    /// relaunch.
+    #[test]
+    fn an_activation_resolves_a_plugin_the_scan_process_found_after_this_one_hydrated() {
+        let fixture = PersistedRegistryFixture::create("activation-sibling-scan");
+        let session_registry = Mutex::new(HashMap::new());
+        let session_store = fixture.store();
+        session_store.hydrate_into(&session_registry, &fixture.scan_policy());
+        let plugin_path = fixture.write_plugin_file("Reverb.clap", b"clap-bytes");
+        // `persist` writes through a store of its own: the scan process's.
+        fixture.persist("aaaa1111", &plugin_path);
+
+        let entry = resolve_registry_entry(
+            &session_registry,
+            &session_store,
+            &fixture.scan_policy(),
+            "aaaa1111",
+            |_format, path, _plugin_id, _descriptor_id| {
+                panic!("a row the scan process wrote must resolve without rescanning {path:?}")
+            },
+        )
+        .expect("a plugin the scan just found must resolve in the same session")
         .entry;
 
         assert_eq!(entry.path, plugin_path.display().to_string());
@@ -11533,7 +16622,8 @@ mod tests {
                 )))
             },
         )
-        .expect_err("a last known path symlinked outside the policy must not resolve");
+        .expect_err("a last known path symlinked outside the policy must not resolve")
+        .to_string();
 
         assert!(
             error.starts_with(&format!(
@@ -11614,7 +16704,8 @@ mod tests {
                 )))
             },
         )
-        .expect_err("a bundle whose module is symlinked outside the policy must not resolve");
+        .expect_err("a bundle whose module is symlinked outside the policy must not resolve")
+        .to_string();
 
         assert!(
             registry.lock().expect("registry lock").is_empty(),
@@ -11713,7 +16804,8 @@ mod tests {
             "aaaa1111",
             rescan,
         )
-        .expect_err("a removed plugin must not resolve");
+        .expect_err("a removed plugin must not resolve")
+        .to_string();
         let second = resolve_registry_entry(
             &registry,
             &store,
@@ -11721,7 +16813,8 @@ mod tests {
             "aaaa1111",
             rescan,
         )
-        .expect_err("a removed plugin must not resolve");
+        .expect_err("a removed plugin must not resolve")
+        .to_string();
 
         assert_eq!(
             rescans.get(),
@@ -11757,7 +16850,8 @@ mod tests {
                 )))
             },
         )
-        .expect_err("a removed plugin must not resolve");
+        .expect_err("a removed plugin must not resolve")
+        .to_string();
 
         assert!(
             error.contains("Vendor Reverb") && error.contains(&plugin_path.display().to_string()),
@@ -11797,7 +16891,8 @@ mod tests {
                 Err(a_helper_timeout())
             },
         )
-        .expect_err("a check that did not finish must refuse this load");
+        .expect_err("a check that did not finish must refuse this load")
+        .to_string();
         let second = resolve_registry_entry(
             &registry,
             &store,
@@ -11846,7 +16941,8 @@ mod tests {
                 Err(RescanFailure::Verdict("no plugin declared".to_string()))
             },
         )
-        .expect_err("a refused rescan must not resolve");
+        .expect_err("a refused rescan must not resolve")
+        .to_string();
 
         assert!(
             error.contains("no plugin declared") && error.contains("moved, removed or replaced"),
@@ -11874,77 +16970,311 @@ mod tests {
         next_launch
     }
 
-    /// A scan quarantines a path whose helper crashed or hung, and the crash
-    /// can come from the instance pass the targeted rescan never runs. A
-    /// descriptor read that succeeds therefore disproves nothing, and clearing
-    /// the quarantine would let the next ordinary scan spawn the helper that
-    /// hangs.
-    ///
-    /// Mutation this catches: clearing the quarantine of the scanned path on
-    /// `rescan_and_publish`'s success path.
-    #[test]
-    fn a_successful_rescan_leaves_the_quarantine_of_the_path_it_scanned() {
-        let fixture = PersistedRegistryFixture::create("activation-rescan-keeps-quarantine-ok");
-        let plugin_path = fixture.write_plugin_file("Reverb.clap", b"clap-bytes");
-        fixture.persist("aaaa1111", &plugin_path);
-        let store = quarantined_in_a_previous_launch(&fixture, &plugin_path);
-        assert!(
-            store.is_quarantined(&plugin_path).is_some(),
-            "the quarantine must be in force before the rescan, or this test proves nothing"
-        );
-
-        resolve_registry_entry(
-            &Mutex::new(HashMap::new()),
-            &store,
-            &fixture.scan_policy(),
-            "aaaa1111",
-            |format, path, plugin_id, descriptor_id| {
-                Ok(ScannedPlugin {
-                    format: format.to_string(),
-                    path: path.display().to_string(),
-                    descriptor_id: descriptor_id.to_string(),
-                    ..scanned(plugin_id, descriptor_id, format)
-                })
-            },
+    /// The refusal a load of a quarantined `plugin_path` gives.
+    fn quarantined_refusal(name: &str, plugin_path: &Path, reason: &str) -> String {
+        format!(
+            "Plugin '{name}' at {} will not be loaded: a plugin scan quarantined it ({reason}). Retry quarantined plugins from the plugin scan settings once it has been fixed or updated.",
+            plugin_path.display()
         )
-        .expect("a quarantined plugin whose rescan succeeds must resolve");
-
-        assert!(
-            store.is_quarantined(&plugin_path).is_some(),
-            "a descriptor read that succeeded does not disprove a quarantine"
-        );
     }
 
-    /// Only a rescan that publishes disproves a quarantine.
+    /// A rescan double that counts its calls and would publish the plugin it
+    /// was handed, so a load that reaches it resolves.
+    fn counting_rescan(
+        rescans: &std::cell::Cell<usize>,
+    ) -> impl FnOnce(&str, &Path, &str, &str) -> Result<ScannedPlugin, RescanFailure> + '_ {
+        move |format, path, plugin_id, descriptor_id| {
+            rescans.set(rescans.get() + 1);
+            Ok(ScannedPlugin {
+                format: format.to_string(),
+                path: path.display().to_string(),
+                descriptor_id: descriptor_id.to_string(),
+                ..scanned(plugin_id, descriptor_id, format)
+            })
+        }
+    }
+
+    /// A row quarantined when this process hydrated is a miss, and the miss is
+    /// refused as quarantined before any rescan: the crash can come from the
+    /// instance pass the targeted rescan never runs, so a descriptor read that
+    /// succeeds disproves nothing.
     ///
-    /// Mutation this catches: clearing the quarantine before the rescan's
-    /// outcome is known.
+    /// Mutation this catches: dropping the quarantine check before
+    /// `resolve_registry_entry_once`'s rescan claim, which rescans and loads.
     #[test]
-    fn a_refused_rescan_leaves_the_quarantine_of_the_path_it_scanned() {
-        let fixture = PersistedRegistryFixture::create("activation-rescan-keeps-quarantine");
+    fn a_miss_on_a_row_quarantined_at_hydration_is_refused_without_a_rescan() {
+        let fixture = PersistedRegistryFixture::create("activation-miss-quarantined");
         let plugin_path = fixture.write_plugin_file("Reverb.clap", b"clap-bytes");
         fixture.persist("aaaa1111", &plugin_path);
         let store = quarantined_in_a_previous_launch(&fixture, &plugin_path);
+        assert!(
+            store.last_known_entry("aaaa1111").is_some(),
+            "the row must be the last-known location, or the miss never reaches a rescan"
+        );
+        let rescans = std::cell::Cell::new(0);
 
         let error = resolve_registry_entry(
             &Mutex::new(HashMap::new()),
             &store,
             &fixture.scan_policy(),
             "aaaa1111",
-            |_format, _path, _plugin_id, _descriptor_id| {
-                Err(RescanFailure::Verdict("no plugin declared".to_string()))
-            },
+            counting_rescan(&rescans),
         )
-        .expect_err("a refused rescan must not resolve");
+        .expect_err("a quarantined plugin must not load")
+        .to_string();
 
-        assert!(
-            error.contains("no plugin declared"),
-            "the miss must have reached the rescan, got: {error}"
+        assert_eq!(
+            error,
+            quarantined_refusal(
+                "Vendor Reverb",
+                &plugin_path,
+                "Plugin scan helper timed out"
+            )
         );
+        assert_eq!(rescans.get(), 0, "no helper runs for a quarantined binary");
         assert!(
             store.is_quarantined(&plugin_path).is_some(),
-            "a refusal proves nothing about the helper"
+            "a refused load leaves the quarantine in force"
         );
+    }
+
+    /// A stale row the file quarantines after this process hydrated is
+    /// refused the same way: the quarantine is read from the file, not only
+    /// from what hydration saw.
+    ///
+    /// Mutation this catches: answering the miss's quarantine check from this
+    /// process's hydrated view alone (`is_quarantined`), which rescans.
+    #[test]
+    fn a_miss_on_a_row_the_file_quarantines_after_hydration_is_refused_without_a_rescan() {
+        let fixture = PersistedRegistryFixture::create("activation-miss-quarantined-elsewhere");
+        let plugin_path = fixture.write_plugin_file("Reverb.clap", b"clap-bytes");
+        fixture.persist("aaaa1111", &plugin_path);
+        std::fs::write(&plugin_path, b"clap-bytes-version-2")
+            .expect("the plugin should be updated in place");
+        let session_registry = Mutex::new(HashMap::new());
+        let session = fixture.store();
+        session.hydrate_into(&session_registry, &fixture.scan_policy());
+        assert!(
+            session_registry.lock().expect("registry lock").is_empty(),
+            "the stale row must be a miss"
+        );
+        let scan_process = fixture.store();
+        scan_process.quarantine_failure(
+            &plugin_path,
+            "Plugin scan helper timed out".to_string(),
+            1,
+        );
+        scan_process.persist(&[]);
+        let rescans = std::cell::Cell::new(0);
+
+        let error = resolve_registry_entry(
+            &session_registry,
+            &session,
+            &fixture.scan_policy(),
+            "aaaa1111",
+            counting_rescan(&rescans),
+        )
+        .expect_err("a plugin the file quarantines must not load")
+        .to_string();
+
+        assert_eq!(
+            error,
+            quarantined_refusal(
+                "Vendor Reverb",
+                &plugin_path,
+                "Plugin scan helper timed out"
+            )
+        );
+        assert_eq!(rescans.get(), 0, "no helper runs for a quarantined binary");
+    }
+
+    /// A row the scan process wrote after this one hydrated, for a binary it
+    /// also quarantined, is adopted as the last-known location only, and the
+    /// miss that follows is refused as quarantined.
+    ///
+    /// Mutation this catches: dropping the file's quarantine from
+    /// `adopt_entry_written_elsewhere`'s check, which makes the row a hit;
+    /// or dropping the miss's quarantine check, which rescans and loads.
+    #[test]
+    fn a_row_adopted_from_the_file_with_its_quarantine_is_refused_without_a_rescan() {
+        let fixture = PersistedRegistryFixture::create("activation-adopted-quarantined");
+        let session_registry = Mutex::new(HashMap::new());
+        let session = fixture.store();
+        session.hydrate_into(&session_registry, &fixture.scan_policy());
+        let plugin_path = fixture.write_plugin_file("Reverb.clap", b"clap-bytes");
+        fixture.persist("aaaa1111", &plugin_path);
+        let scan_process = fixture.store();
+        scan_process.quarantine_failure(
+            &plugin_path,
+            "Plugin scan helper timed out".to_string(),
+            1,
+        );
+        scan_process.persist(&[]);
+        let rescans = std::cell::Cell::new(0);
+
+        let error = resolve_registry_entry(
+            &session_registry,
+            &session,
+            &fixture.scan_policy(),
+            "aaaa1111",
+            counting_rescan(&rescans),
+        )
+        .expect_err("a plugin the file quarantines must not load")
+        .to_string();
+
+        assert_eq!(
+            error,
+            quarantined_refusal(
+                "Vendor Reverb",
+                &plugin_path,
+                "Plugin scan helper timed out"
+            )
+        );
+        assert_eq!(rescans.get(), 0, "no helper runs for a quarantined binary");
+        assert!(
+            !session_registry
+                .lock()
+                .expect("registry lock")
+                .contains_key("aaaa1111"),
+            "a quarantined row is never adopted as a hit"
+        );
+        assert!(
+            session.last_known_entry("aaaa1111").is_some(),
+            "it is adopted as the last-known location"
+        );
+    }
+
+    /// The issue's reproduction: a healthy row this session hydrated, then
+    /// quarantined by the scan process on the unchanged binary, is refused —
+    /// the matching fingerprint does not settle the hit.
+    ///
+    /// Mutation this catches: dropping the quarantine check from
+    /// `vet_registry_hit`, which loads the binary that hung the helper.
+    #[test]
+    fn a_hit_the_scan_process_quarantines_after_hydration_is_refused() {
+        let fixture = PersistedRegistryFixture::create("activation-hit-quarantined-elsewhere");
+        let plugin_path = fixture.write_plugin_file("Reverb.clap", b"clap-bytes");
+        fixture.persist("aaaa1111", &plugin_path);
+        let session_registry = Mutex::new(HashMap::new());
+        let session = fixture.store();
+        session.hydrate_into(&session_registry, &fixture.scan_policy());
+        assert!(
+            session_registry
+                .lock()
+                .expect("registry lock")
+                .contains_key("aaaa1111"),
+            "the healthy row must be a hit"
+        );
+        let scan_process = fixture.store();
+        scan_process.quarantine_failure(
+            &plugin_path,
+            "Plugin scan helper timed out".to_string(),
+            1,
+        );
+        scan_process.persist(&[]);
+        let rescans = std::cell::Cell::new(0);
+
+        let error = resolve_registry_entry(
+            &session_registry,
+            &session,
+            &fixture.scan_policy(),
+            "aaaa1111",
+            counting_rescan(&rescans),
+        )
+        .expect_err("a hit the file quarantines must not load")
+        .to_string();
+
+        assert_eq!(
+            error,
+            quarantined_refusal(
+                "Vendor Reverb",
+                &plugin_path,
+                "Plugin scan helper timed out"
+            )
+        );
+        assert_eq!(rescans.get(), 0, "an unchanged file is never rescanned");
+    }
+
+    /// A hit whose file changed would take the targeted rescan; quarantined,
+    /// it is refused before the rescan is claimed, so no helper runs and no
+    /// verdict is recorded against the key.
+    ///
+    /// Mutation this catches: dropping the quarantine check from
+    /// `vet_registry_hit`, which claims the rescan and publishes.
+    #[test]
+    fn a_changed_hit_the_scan_process_quarantines_is_refused_without_a_rescan() {
+        let fixture = PersistedRegistryFixture::create("activation-changed-hit-quarantined");
+        let plugin_path = fixture.write_plugin_file("Reverb.clap", b"clap-bytes");
+        fixture.persist("aaaa1111", &plugin_path);
+        let session_registry = Mutex::new(HashMap::new());
+        let session = fixture.store();
+        session.hydrate_into(&session_registry, &fixture.scan_policy());
+        std::fs::write(&plugin_path, b"clap-bytes-version-2")
+            .expect("the plugin should be updated in place");
+        let scan_process = fixture.store();
+        scan_process.quarantine_failure(
+            &plugin_path,
+            "Plugin scan helper timed out".to_string(),
+            1,
+        );
+        scan_process.persist(&[]);
+        let rescans = std::cell::Cell::new(0);
+
+        let error = resolve_registry_entry(
+            &session_registry,
+            &session,
+            &fixture.scan_policy(),
+            "aaaa1111",
+            counting_rescan(&rescans),
+        )
+        .expect_err("a changed hit the file quarantines must not load")
+        .to_string();
+
+        assert_eq!(
+            error,
+            quarantined_refusal(
+                "Vendor Reverb",
+                &plugin_path,
+                "Plugin scan helper timed out"
+            )
+        );
+        assert_eq!(rescans.get(), 0, "no helper runs for a quarantined binary");
+        assert!(
+            matches!(session.claim_rescan("aaaa1111"), RescanClaim::Granted(_)),
+            "the refusal claimed no rescan and recorded no verdict"
+        );
+    }
+
+    /// The only route back: once a retry of quarantined plugins clears the
+    /// record in the file, the same session loads the plugin.
+    #[test]
+    fn a_hit_loads_again_once_the_file_clears_its_quarantine() {
+        let fixture = PersistedRegistryFixture::create("activation-hit-quarantine-cleared");
+        let plugin_path = fixture.write_plugin_file("Reverb.clap", b"clap-bytes");
+        fixture.persist("aaaa1111", &plugin_path);
+        let session_registry = Mutex::new(HashMap::new());
+        let session = fixture.store();
+        session.hydrate_into(&session_registry, &fixture.scan_policy());
+        let scan_process = fixture.store();
+        scan_process.quarantine_failure(
+            &plugin_path,
+            "Plugin scan helper timed out".to_string(),
+            1,
+        );
+        scan_process.persist(&[]);
+        scan_process.clear_quarantine(&plugin_path);
+        scan_process.persist(&[]);
+
+        resolve_registry_entry(
+            &session_registry,
+            &session,
+            &fixture.scan_policy(),
+            "aaaa1111",
+            |_format, path, _plugin_id, _descriptor_id| {
+                panic!("an unchanged hit must load without rescanning {path:?}")
+            },
+        )
+        .expect("a plugin whose quarantine was cleared loads");
     }
 
     #[test]
@@ -12678,5 +18008,479 @@ mod tests {
         assert_eq!(first_recorded, None);
         assert_eq!(next_recorded, Some(filled));
         assert_eq!(other_recorded, None);
+    }
+
+    // ── Dormant vendor calls ────────────────────────────────────────────
+
+    /// How long a held call may take to answer before the test calls it hung.
+    /// A bound on failure, never an ordering: every ordering below is a
+    /// channel.
+    const HUNG_CALL_BOUND: Duration = Duration::from_secs(5);
+
+    /// The shortened gate deadline the held fixtures run under, so a call
+    /// queued behind a held one gives up without waiting out the production
+    /// figure.
+    const SHORT_GATE_DEADLINE: Duration = Duration::from_millis(50);
+
+    /// Run `call` on its own thread and answer what it returned, or `None`
+    /// once [`HUNG_CALL_BOUND`] has passed — a call still parked then is the
+    /// failure, and the test must report it rather than hang the run.
+    fn answer_within<Answer: Send + 'static>(
+        call: impl FnOnce() -> Answer + Send + 'static,
+    ) -> Option<Answer> {
+        let (answered, answer) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = answered.send(call());
+        });
+        answer.recv_timeout(HUNG_CALL_BOUND).ok()
+    }
+
+    /// Park a dormant instance whose vendor calls wait inside the plugin, plus
+    /// an ordinary dormant instance beside it.
+    fn dormant_state_with_a_held_instance() -> (Arc<AppState>, crate::state::HeldVendorCalls) {
+        let state = Arc::new(AppState::default());
+        let (held, calls) = PluginInstanceData::dormant_fixture_holding_vendor_calls(
+            "Held Dormant",
+            SHORT_GATE_DEADLINE,
+        );
+        let mut plugins = state.plugins.lock().expect("plugins lock");
+        plugins.insert("held".to_string(), held);
+        plugins.insert(
+            "other".to_string(),
+            PluginInstanceData::dormant_fixture(HostedRuntime::from(
+                ClapWrapper::new_engine_owned_command_fixture("Other Dormant", vec![7], false),
+            )),
+        );
+        drop(plugins);
+        (state, calls)
+    }
+
+    /// Start `call` on the held instance and wait until it is inside the plugin.
+    fn hold_a_call_inside_the_plugin<Answer: Send + 'static>(
+        state: &Arc<AppState>,
+        calls: &crate::state::HeldVendorCalls,
+        call: impl FnOnce(&AppState) -> Answer + Send + 'static,
+    ) -> std::thread::JoinHandle<Answer> {
+        let caller_state = Arc::clone(state);
+        let held_call = std::thread::spawn(move || call(&caller_state));
+        calls
+            .entered
+            .recv_timeout(HUNG_CALL_BOUND)
+            .expect("the held call must reach the plugin");
+        held_call
+    }
+
+    /// While one dormant instance's call is still inside the plugin, the map
+    /// is free and a command on another instance answers.
+    fn assert_a_held_dormant_call_holds_only_its_own_instance<Answer: Send + 'static>(
+        call: impl FnOnce(&AppState) -> Answer + Send + 'static,
+    ) -> Answer {
+        let (state, calls) = dormant_state_with_a_held_instance();
+        let held_call = hold_a_call_inside_the_plugin(&state, &calls, call);
+
+        assert!(
+            state.plugins.try_lock().is_ok(),
+            "a vendor call on a dormant instance must not run under the plugin map lock"
+        );
+        let other_state = Arc::clone(&state);
+        let other = answer_within(move || {
+            (
+                write_plugin_parameter(
+                    PluginInstanceId("other".to_string()),
+                    1,
+                    0.25,
+                    &other_state,
+                )
+                .map_err(|error| error.to_string()),
+                read_plugin_state_chunk("other", &other_state).map_err(|error| error.to_string()),
+            )
+        })
+        .expect("a command on another dormant instance must not wait for the held call");
+        assert_eq!(other, (Ok(()), Ok(vec![7])));
+
+        drop(calls.release);
+        held_call.join().expect("the held call must return")
+    }
+
+    #[test]
+    fn a_dormant_parameter_write_left_inside_the_plugin_holds_only_its_own_instance() {
+        let written = assert_a_held_dormant_call_holds_only_its_own_instance(|state| {
+            write_plugin_parameter(PluginInstanceId("held".to_string()), 3, 0.5, state)
+                .map_err(|error| error.to_string())
+        });
+        assert_eq!(written, Ok(()));
+    }
+
+    #[test]
+    fn a_dormant_parameter_read_left_inside_the_plugin_holds_only_its_own_instance() {
+        let read = assert_a_held_dormant_call_holds_only_its_own_instance(|state| {
+            read_plugin_parameters(PluginInstanceId("held".to_string()), state)
+                .map(|parameters| parameters.len())
+                .map_err(|error| error.to_string())
+        });
+        assert_eq!(read, Ok(0));
+    }
+
+    #[test]
+    fn a_dormant_state_read_left_inside_the_plugin_holds_only_its_own_instance() {
+        let read = assert_a_held_dormant_call_holds_only_its_own_instance(|state| {
+            read_plugin_state_chunk("held", state).map_err(|error| error.to_string())
+        });
+        assert_eq!(read, Ok(Vec::new()));
+    }
+
+    #[test]
+    fn a_dormant_state_write_left_inside_the_plugin_holds_only_its_own_instance() {
+        let written = assert_a_held_dormant_call_holds_only_its_own_instance(|state| {
+            write_plugin_state_chunk("held", &[1, 2], state).map_err(|error| error.to_string())
+        });
+        assert_eq!(written, Ok(()));
+    }
+
+    /// A call queued behind one still inside a dormant plugin gives up at the
+    /// gate deadline with the unresponsive refusal, later calls refuse the same
+    /// way at once, and the instance answers again once the held call returns.
+    #[test]
+    fn a_call_behind_a_hung_dormant_call_refuses_as_unresponsive_until_it_returns() {
+        let (state, calls) = dormant_state_with_a_held_instance();
+        let held_call = hold_a_call_inside_the_plugin(&state, &calls, |state| {
+            write_plugin_parameter(PluginInstanceId("held".to_string()), 3, 0.5, state)
+                .map_err(|error| error.to_string())
+        });
+
+        let queued_state = Arc::clone(&state);
+        let refusals = answer_within(move || {
+            [
+                write_plugin_parameter(
+                    PluginInstanceId("held".to_string()),
+                    3,
+                    0.75,
+                    &queued_state,
+                )
+                .map_err(|error| error.to_string()),
+                read_plugin_state_chunk("held", &queued_state)
+                    .map(|_| ())
+                    .map_err(|error| error.to_string()),
+                read_plugin_parameters(PluginInstanceId("held".to_string()), &queued_state)
+                    .map(|_| ())
+                    .map_err(|error| error.to_string()),
+            ]
+        })
+        .expect("a call behind a hung dormant call must give up at the gate deadline");
+        for refusal in &refusals {
+            let reason = refusal
+                .as_ref()
+                .expect_err("a call behind a hung dormant call must be refused");
+            assert!(
+                reason.starts_with("plugin-unresponsive:"),
+                "the refusal must carry the unresponsive marker: {reason}"
+            );
+        }
+
+        drop(calls.release);
+        assert_eq!(held_call.join().expect("the held call must return"), Ok(()));
+        assert_eq!(
+            write_plugin_parameter(PluginInstanceId("held".to_string()), 3, 1.0, &state)
+                .map_err(|error| error.to_string()),
+            Ok(()),
+            "the instance must answer again once the held call has returned"
+        );
+    }
+
+    fn assert_scoped_restore_releases_teardown(keyed: bool) {
+        let _gate_serial = serialize_against_exclusive_gate_holds();
+        let (state, calls) = dormant_state_with_a_held_instance();
+        let document = HostedPluginDocument {
+            window_id: "window".into(),
+            document_id: "source".into(),
+        };
+        state
+            .set_hosted_plugin_document(Some(document.clone()))
+            .unwrap();
+        let held_call = hold_a_call_inside_the_plugin(&state, &calls, move |state| {
+            crate::block_on_test(set_plugin_state_bytes(
+                "held".into(),
+                &[10, 23],
+                document,
+                state,
+            ))
+        });
+
+        let unload_state = Arc::clone(&state);
+        let unloaded = answer_within(move || {
+            crate::block_on_test(unload_plugin(
+                keyed.then(|| PluginInstanceId("held".into())),
+                &NoWindowHost,
+                &unload_state,
+            ))
+            .map(|reply| (reply.unloaded_instance_ids, reply.errors))
+        });
+        let removed_while_held = !locked_or_poisoned(&state.plugins).contains_key("held");
+        let sibling_present_while_held = locked_or_poisoned(&state.plugins).contains_key("other");
+        let teardown_while_held = !locked_or_poisoned(&calls.teardown_threads).is_empty();
+        if keyed && removed_while_held {
+            locked_or_poisoned(&state.plugins).insert(
+                "held".into(),
+                PluginInstanceData::dormant_fixture(
+                    ClapWrapper::new_engine_owned_command_fixture("Replacement", vec![38], false)
+                        .into(),
+                ),
+            );
+        }
+        drop(calls.release);
+        let late_restore = held_call
+            .join()
+            .expect("the released vendor call must return");
+
+        let expected = if keyed {
+            vec!["held"]
+        } else {
+            vec!["held", "other"]
+        };
+        assert_eq!(
+            unloaded,
+            Some(Ok((
+                expected.into_iter().map(str::to_string).collect(),
+                vec![]
+            ))),
+            "the teardown must answer while the vendor restore is held"
+        );
+        assert!(removed_while_held);
+        assert_eq!(sibling_present_while_held, keyed);
+        assert!(
+            !teardown_while_held,
+            "the pinned runtime must outlive its vendor call"
+        );
+        assert!(
+            late_restore.is_err(),
+            "a retired runtime must not publish a restore"
+        );
+        if keyed {
+            assert_eq!(read_plugin_state_chunk("held", &state).unwrap(), [38]);
+        }
+    }
+
+    #[test]
+    fn hosted_reload_scoped_restore_allows_keyed_teardown_before_vendor_returns() {
+        assert_scoped_restore_releases_teardown(true);
+    }
+
+    #[test]
+    fn hosted_reload_scoped_restore_allows_global_teardown_before_vendor_returns() {
+        assert_scoped_restore_releases_teardown(false);
+    }
+
+    #[test]
+    fn hosted_reload_metadata_read_allows_global_teardown_before_vendor_returns() {
+        let _gate_serial = serialize_against_exclusive_gate_holds();
+        let fixture = LoadFixtureRoot::create("held-hosted-recovery");
+        let (state, calls) = dormant_state_with_a_held_instance();
+        let (engine, _commands, _retired) =
+            daw_engine::engine_handle_for_command_capture(64).unwrap();
+        *state.engine.lock().unwrap() = Some(engine);
+        fixture.publish(
+            &state,
+            &[scanned("aaaa1111", "com.vendor.original", "clap")],
+        );
+        let original = crate::block_on_test(resolve_plugin_registry_entry(
+            "aaaa1111",
+            &state,
+            fixture.scan_policy(),
+            unexpected_rescan,
+        ))
+        .unwrap();
+        let outgoing = HostedPluginDocument {
+            window_id: "window".into(),
+            document_id: "source".into(),
+        };
+        let current = HostedPluginDocument {
+            window_id: "window".into(),
+            document_id: "successor".into(),
+        };
+        let request = HostedReloadRequest {
+            project_id: "aaaa4050-9999-4368-851f-c754297c6180".into(),
+            device_id: "saved-device".into(),
+            saved_state_sha256: Some(state_digest(&[7, 26])),
+        };
+        {
+            let mut plugins = state.plugins.lock().unwrap();
+            let held = plugins.get_mut("held").unwrap();
+            held.load_resolution = original;
+            Arc::get_mut(&mut held.plugin).unwrap().reload_receipt =
+                Some(Arc::new(Mutex::new(HostedReloadReceipt {
+                    owner: outgoing,
+                    project_id: request.project_id().unwrap(),
+                    device_id: request.device_id.clone(),
+                    plugin_id: "aaaa1111".into(),
+                    accepted_state_sha256: request.saved_state_sha256.clone(),
+                })));
+        }
+        state
+            .set_hosted_plugin_document(Some(current.clone()))
+            .unwrap();
+        let held_call = hold_a_call_inside_the_plugin(&state, &calls, move |state| {
+            crate::block_on_test(activate_plugin_with_backend(
+                PluginActivation {
+                    plugin_id: PluginId("aaaa1111".into()),
+                    instance_id: PluginInstanceId("held".into()),
+                    scope: Some((&current, Some(&request))),
+                },
+                &NoWindowHost,
+                state,
+                fixture.scan_policy(),
+                unexpected_rescan,
+                |_, _, _, _, _| panic!("recovery must use the retained instance"),
+            ))
+        });
+        let unload_state = Arc::clone(&state);
+        let unloaded = answer_within(move || {
+            crate::block_on_test(unload_plugin(None, &NoWindowHost, &unload_state))
+                .map(|reply| reply.unloaded_instance_ids)
+        });
+        let removed_while_held = locked_or_poisoned(&state.plugins).is_empty();
+        let teardown_while_held = !locked_or_poisoned(&calls.teardown_threads).is_empty();
+        drop(calls.release);
+        let late_recovery = held_call
+            .join()
+            .expect("the released metadata call must return");
+
+        assert_eq!(
+            unloaded,
+            Some(Ok(vec!["held".into(), "other".into()])),
+            "global teardown must answer while the recovery read is held in vendor code"
+        );
+        assert!(removed_while_held);
+        assert!(
+            !teardown_while_held,
+            "the pinned runtime must outlive its vendor call"
+        );
+        assert!(
+            late_recovery.is_err(),
+            "a retired runtime must not transfer ownership"
+        );
+    }
+
+    /// An unload of a dormant instance whose call is still inside the plugin
+    /// returns, and the runtime outlives that call: it is torn down by a sweep
+    /// on the sweeping thread once the call lets go, never under the call and
+    /// never on the call's own thread.
+    #[test]
+    fn unloading_a_dormant_instance_mid_call_keeps_it_alive_until_the_call_returns() {
+        let _gate_serial = serialize_against_exclusive_gate_holds();
+        let (state, calls) = dormant_state_with_a_held_instance();
+        let held_call = hold_a_call_inside_the_plugin(&state, &calls, |state| {
+            write_plugin_parameter(PluginInstanceId("held".to_string()), 3, 0.5, state)
+                .map_err(|error| error.to_string())
+        });
+
+        let unload_state = Arc::clone(&state);
+        let unloaded = answer_within(move || {
+            crate::block_on_test(unload_plugin(
+                Some(PluginInstanceId("held".to_string())),
+                &NoWindowHost,
+                &unload_state,
+            ))
+            .map(|reply| reply.unloaded_instance_ids)
+        })
+        .expect("an unload must not wait for the call still inside the plugin");
+        assert_eq!(unloaded, Ok(vec!["held".to_string()]));
+        assert!(!locked_or_poisoned(&state.plugins).contains_key("held"));
+        assert!(
+            locked_or_poisoned(&calls.teardown_threads).is_empty(),
+            "the runtime must not be torn down while a call is still inside it"
+        );
+
+        drop(calls.release);
+        assert_eq!(held_call.join().expect("the held call must return"), Ok(()));
+        assert!(
+            locked_or_poisoned(&calls.teardown_threads).is_empty(),
+            "the returning call must not become the runtime's final owner"
+        );
+
+        state.sweep_retired_engine_plugins(&NoWindowHost);
+        assert_eq!(
+            locked_or_poisoned(&calls.teardown_threads).clone(),
+            [std::thread::current().id()],
+            "the sweep must tear the released runtime down, on the sweeping thread"
+        );
+    }
+
+    /// The engine attach never takes a dormant instance a call is still inside:
+    /// handing it over would put a second thread into the plugin beside that
+    /// call. It stays dormant, and the attach after the call returns takes it.
+    #[test]
+    fn the_attach_leaves_a_dormant_instance_a_call_is_inside_for_the_next_batch() {
+        let _gate_serial = serialize_against_exclusive_gate_holds();
+        let (state, calls) = dormant_state_with_a_held_instance();
+        locked_or_poisoned(&state.plugins).remove("other");
+        let (engine, _command_rx, _retired_adoption_rx) =
+            daw_engine::engine_handle_for_command_capture(64).unwrap();
+        *state.engine.lock().expect("the engine slot is free") = Some(engine);
+        let held_call = hold_a_call_inside_the_plugin(&state, &calls, |state| {
+            write_plugin_parameter(PluginInstanceId("held".to_string()), 3, 0.5, state)
+                .map_err(|error| error.to_string())
+        });
+
+        let attach_state = Arc::clone(&state);
+        let attached = answer_within(move || {
+            attach_dormant_plugins(&attach_state, 1)
+                .map(|attached| attached.len())
+                .map_err(|error| error.to_string())
+        })
+        .expect("the attach must not wait for the call still inside the plugin");
+        assert_eq!(attached, Ok(0));
+        assert!(locked_or_poisoned(&state.plugins).contains_key("held"));
+        assert!(locked_or_poisoned(&state.engine_plugins).is_empty());
+
+        drop(calls.release);
+        assert_eq!(held_call.join().expect("the held call must return"), Ok(()));
+        assert_eq!(
+            attach_dormant_plugins(&state, 1)
+                .map(|attached| attached.len())
+                .map_err(|error| error.to_string()),
+            Ok(1)
+        );
+        assert!(locked_or_poisoned(&state.engine_plugins).contains_key("held"));
+    }
+
+    /// An editor visit snapshots each store in turn, so a tick that ran while
+    /// the attach moved an instance between them saw it in neither and spent
+    /// the hint. The attach wakes the next tick to look again.
+    #[test]
+    fn an_attach_wakes_the_editor_drain_for_the_instances_it_moved() {
+        let _hint_guard = crate::host::hint_test_support::guard();
+        let _gate_serial = serialize_against_exclusive_gate_holds();
+        let state = AppState::default();
+        let wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("Command Fixture", vec![], true);
+        locked_or_poisoned(&state.plugins).insert(
+            "moved".to_string(),
+            PluginInstanceData::dormant_fixture(HostedRuntime::from(wrapper)),
+        );
+        let (engine, _command_rx, _retired_adoption_rx) =
+            daw_engine::engine_handle_for_command_capture(64).unwrap();
+        *state.engine.lock().expect("the engine slot is free") = Some(engine);
+        daw_plugin_host::take_pending_editor_resize_signal();
+
+        let attached = attach_dormant_plugins(&state, 1).map(|attached| attached.len());
+
+        assert_eq!(attached.map_err(|error| error.to_string()), Ok(1));
+        assert!(
+            daw_plugin_host::take_pending_editor_resize_signal(),
+            "the moved instance is visited again in its new store"
+        );
+    }
+
+    #[test]
+    fn an_attach_with_nothing_dormant_raises_no_editor_wake() {
+        let _hint_guard = crate::host::hint_test_support::guard();
+        let _gate_serial = serialize_against_exclusive_gate_holds();
+        let state = AppState::default();
+        daw_plugin_host::take_pending_editor_resize_signal();
+
+        let attached = attach_dormant_plugins(&state, 1).map(|attached| attached.len());
+
+        assert_eq!(attached.map_err(|error| error.to_string()), Ok(0));
+        assert!(!daw_plugin_host::take_pending_editor_resize_signal());
     }
 }

@@ -1,4 +1,6 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { inject } from '#/infra/di/inject';
+
+import { AudioEngineToken } from '../engineAccess/audioEngineToken';
 import { isCrumbsChainDevice } from '../livePlayback/isCrumbsChainDevice';
 import { isDeviceCarriedByNativeSession } from '../livePlayback/isDeviceCarriedByNativeSession';
 import { sendNativeDeviceBypass } from '../livePlayback/sendNativeDeviceBypass';
@@ -34,12 +36,17 @@ import { nativeBuiltinWriteTarget } from './nativeBuiltinWriteTarget';
  */
 function carriesNativeCrumbs(trackId: string, deviceId: string): boolean {
     const type = deviceTypeOnStrip(trackId, deviceId);
-    return type !== null && isCrumbsChainDevice(type) && isDeviceCarriedByNativeSession(trackId, deviceId);
+    return (
+        type !== null && isCrumbsChainDevice(type) && isDeviceCarriedByNativeSession(trackId, deviceId, 'signal-path')
+    );
 }
 
-export function updateDeviceBypass(trackId: string, deviceId: string, bypassed: boolean): void {
-    audioEngine.updateDeviceBypass(trackId, deviceId, bypassed);
-    if (nativeBuiltinWriteTarget(trackId, deviceId) || carriesNativeCrumbs(trackId, deviceId)) {
-        void sendNativeDeviceBypass({ trackId, deviceId, bypassed });
-    }
-}
+export const updateDeviceBypass = inject({ audioEngine: AudioEngineToken })(
+    ({ audioEngine }) =>
+        function updateDeviceBypass(trackId: string, deviceId: string, bypassed: boolean): void {
+            audioEngine.updateDeviceBypass(trackId, deviceId, bypassed);
+            if (nativeBuiltinWriteTarget(trackId, deviceId) || carriesNativeCrumbs(trackId, deviceId)) {
+                void sendNativeDeviceBypass({ trackId, deviceId, bypassed });
+            }
+        }
+);

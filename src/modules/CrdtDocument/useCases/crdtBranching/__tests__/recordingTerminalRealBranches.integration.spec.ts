@@ -2,6 +2,9 @@ import { toJS } from '@automerge/automerge';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerKernelPorts } from '#/app/registerKernelPorts';
@@ -56,6 +59,15 @@ import { resetCrdtProjectAuthority } from '../../resetCrdtProjectAuthority';
 import { whenBranchStateSettled } from '../../whenBranchStateSettled';
 import { forkProjectBranch } from '../forkProjectBranch';
 import { switchBranch } from '../switchBranch';
+
+beforeEach(() => {
+    fillTransportRegisteredPorts();
+});
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 
@@ -145,7 +157,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     getCompensationDelay: () => 0,
     startAudioRecording: mocks.startAudioRecording,
     stopAudioRecording: mocks.stopAudioRecording,
-    audioEngine: {
+    AudioEngineToken: {
         beginAudioPreviewIntent: () => ({
             signal: new AbortController().signal,
             isCurrent: () => true,
@@ -415,7 +427,6 @@ describe('recording terminals through actual project branch transitions', () => 
             activeRecordingRef.capturedRootIdentity = null;
             flushAutomergeStorageWrites();
             configureAutomergeStoragePort(null);
-            configureDurableAudioBufferOwnership(null);
             automergeRepository.reset();
             vi.restoreAllMocks();
             vi.unstubAllGlobals();

@@ -56,6 +56,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     getTrackStrip: () => ({ deviceNodes: engineStub.nodes }),
 }));
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
     configureAutomergeStoragePort,
@@ -80,7 +82,7 @@ import {
     recordingMidiSourceBeatAt,
     isRecordingMidiInputExcluded,
 } from '#/modules/Arrangement/useCases';
-import { audioEngine, builtinSynthVoice } from '#/modules/AudioEngine/useCases';
+import { builtinSynthVoice, readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -117,6 +119,10 @@ import { transportStore } from '../../../stores/transportStore';
 import { forgetHeldNoteExpression } from '../forgetHeldNoteExpression';
 import { scheduleMidiNotes } from '../scheduleMidiNotes';
 
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
 registerSupportingServicePorts();
 builtinSynthVoice.configure(synthVoices);
 
@@ -124,7 +130,6 @@ const TRACK_ID = 'track-midi';
 const DEVICE_ID = 'gb-1';
 /** At 120 BPM and 48 kHz a beat is 24 000 frames. */
 const BEAT_FRAMES = 24_000;
-let disposeRecordingAdmission = (): void => {};
 
 const noActionHistoryMetadataPort = {
     record: () => [],
@@ -141,6 +146,7 @@ const noActionHistoryMetadataPort = {
  */
 describe('a recorded controller-only take, played by the window scheduler', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('controller take playback integration');
         removeCrdtDoc('root');
@@ -195,7 +201,7 @@ describe('a recorded controller-only take, played by the window scheduler', () =
         });
         takeLaneStore.set({ lanes: [] });
         midiStore.set({ notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} });
-        disposeRecordingAdmission = setRecordingMidiAdmissionPort({
+        setRecordingMidiAdmissionPort({
             admitRecordingMidiNoteOn,
             admitRecordingMidiNoteOff,
             admitRecordingMidiExpression,
@@ -219,7 +225,6 @@ describe('a recorded controller-only take, played by the window scheduler', () =
     afterEach(() => {
         transportStore.set({ ...transportStore.value!, isRecording: false, overdubEnabled: false });
         destroyWebMidi();
-        disposeRecordingAdmission();
         playheadClockRef.hold = null;
         playheadWrapCountRef.current = 0;
         clearHandlerRegistry();
@@ -408,7 +413,7 @@ describe('a recorded controller-only take, played by the window scheduler', () =
         playheadWrapCountRef.current = 1;
         const sendBend = (beat: number, lsb: number, msb: number): void => {
             playheadClockRef.hold = { generation: 123, beat };
-            expect(captureEventPositionAt({ audioTime: audioEngine.context.currentTime })).toEqual({
+            expect(captureEventPositionAt({ audioTime: readAudioEngine().context.currentTime })).toEqual({
                 beat,
                 passIndex: 1,
             });

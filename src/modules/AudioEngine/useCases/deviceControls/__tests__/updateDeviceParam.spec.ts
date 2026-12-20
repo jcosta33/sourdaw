@@ -1,19 +1,18 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { clampDeviceParamWrite, trackStore, type Device, type Track } from '#/modules/Arrangement/stores';
 
-import { audioEngine } from '../../../repositories/createWebAudioEngine';
 import { isDeviceCarriedByNativeSession } from '../../livePlayback/isDeviceCarriedByNativeSession';
 import { sendNativeDeviceParameters } from '../../livePlayback/sendNativeDeviceParameters';
 import { updateDeviceParam } from '../updateDeviceParam';
+import { updateDeviceParameters } from '../updateDeviceParameters';
 
 registerDeviceEnginePorts();
 
-vi.mock('../../../repositories/createWebAudioEngine', () => ({
-    audioEngine: {
-        updateDeviceParam: vi.fn(),
-    },
+const audioEngine = vi.hoisted(() => ({
+    updateDeviceParam: vi.fn(),
 }));
 
 vi.mock('../../livePlayback/isDeviceCarriedByNativeSession', () => ({
@@ -50,19 +49,23 @@ function projectHolding(device: Device): void {
     });
 }
 
+beforeEach(() => {
+    fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
+    vi.mocked(audioEngine.updateDeviceParam).mockReset();
+    vi.mocked(sendNativeDeviceParameters).mockClear();
+    vi.mocked(isDeviceCarriedByNativeSession).mockReset();
+    vi.mocked(isDeviceCarriedByNativeSession).mockReturnValue(false);
+    vi.mocked(clampDeviceParamWrite).mockReset();
+    vi.mocked(clampDeviceParamWrite).mockImplementation(({ value }) => value);
+});
+
+afterEach(() => {
+    trackStore.set(null);
+});
+
 describe('updateDeviceParam', () => {
     beforeEach(() => {
-        vi.mocked(audioEngine.updateDeviceParam).mockClear();
-        vi.mocked(sendNativeDeviceParameters).mockClear();
-        vi.mocked(isDeviceCarriedByNativeSession).mockReset();
-        vi.mocked(isDeviceCarriedByNativeSession).mockReturnValue(false);
-        vi.mocked(clampDeviceParamWrite).mockReset();
-        vi.mocked(clampDeviceParamWrite).mockImplementation(({ value }) => value);
         projectHolding(createDevice({ id: 'd1', type: 'fermenter' }));
-    });
-
-    afterEach(() => {
-        trackStore.set(null);
     });
 
     it('should forward to the audio engine', () => {
@@ -102,11 +105,14 @@ describe('updateDeviceParam', () => {
         expect(audioEngine.updateDeviceParam).toHaveBeenCalledTimes(1);
         expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('t1', 'd1', 'oscEngine', 0.75);
         expect(sendNativeDeviceParameters).toHaveBeenCalledTimes(1);
-        expect(sendNativeDeviceParameters).toHaveBeenCalledWith({
-            trackId: 't1',
-            deviceId: 'd1',
-            values: { engine: 0.75 },
-        });
+        expect(sendNativeDeviceParameters).toHaveBeenCalledWith(
+            {
+                trackId: 't1',
+                deviceId: 'd1',
+                values: { engine: 0.75 },
+            },
+            expect.any(Function)
+        );
     });
 
     it('sends the carried native body the value the law allowed, not the value the caller asked for', () => {
@@ -118,11 +124,14 @@ describe('updateDeviceParam', () => {
         expect(audioEngine.updateDeviceParam).toHaveBeenCalledTimes(1);
         expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('t1', 'd1', 'oscEngine', 1);
         expect(sendNativeDeviceParameters).toHaveBeenCalledTimes(1);
-        expect(sendNativeDeviceParameters).toHaveBeenCalledWith({
-            trackId: 't1',
-            deviceId: 'd1',
-            values: { engine: 1 },
-        });
+        expect(sendNativeDeviceParameters).toHaveBeenCalledWith(
+            {
+                trackId: 't1',
+                deviceId: 'd1',
+                values: { engine: 1 },
+            },
+            expect.any(Function)
+        );
     });
 
     // A built-in whose ids are already the engine's names still goes over the
@@ -136,11 +145,49 @@ describe('updateDeviceParam', () => {
         updateDeviceParam('t1', 'd1', 'shift_semitones', 3);
 
         expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('t1', 'd1', 'shift_semitones', 3);
-        expect(sendNativeDeviceParameters).toHaveBeenCalledWith({
-            trackId: 't1',
-            deviceId: 'd1',
-            values: { shift_semitones: 3 },
-        });
+        expect(sendNativeDeviceParameters).toHaveBeenCalledWith(
+            {
+                trackId: 't1',
+                deviceId: 'd1',
+                values: { shift_semitones: 3 },
+            },
+            expect.any(Function)
+        );
+    });
+
+    it('writes the same stock EQ value under the Web Audio and carried native parameter names', () => {
+        projectHolding(createDevice({ id: 'd1', type: 'builtin-eq' }));
+        vi.mocked(isDeviceCarriedByNativeSession).mockReturnValue(true);
+        vi.mocked(clampDeviceParamWrite).mockReturnValue(24);
+
+        updateDeviceParam('t1', 'd1', 'eq-high-gain', 30);
+
+        expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('t1', 'd1', 'eq-high-gain', 24);
+        expect(sendNativeDeviceParameters).toHaveBeenCalledWith(
+            {
+                trackId: 't1',
+                deviceId: 'd1',
+                values: { high_gain: 24 },
+            },
+            expect.any(Function)
+        );
+    });
+
+    it('writes stock Gain decibels under the project and carried native parameter names', () => {
+        projectHolding(createDevice({ id: 'd1', type: 'builtin-gain' }));
+        vi.mocked(isDeviceCarriedByNativeSession).mockReturnValue(true);
+
+        updateDeviceParam('t1', 'd1', 'gain-level', -20);
+
+        expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('t1', 'd1', 'gain-level', -20);
+        expect(sendNativeDeviceParameters).toHaveBeenCalledWith(
+            {
+                trackId: 't1',
+                deviceId: 'd1',
+                values: { gain_db: -20 },
+            },
+            expect.any(Function)
+        );
     });
 
     // A device the session is not carrying is still Web Audio's to sound, and
@@ -170,6 +217,79 @@ describe('updateDeviceParam', () => {
         updateDeviceParam('t1', 'd1', 'gain', 0.75);
 
         expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('t1', 'd1', 'gain', 0.75);
+        expect(sendNativeDeviceParameters).not.toHaveBeenCalled();
+    });
+});
+
+describe('updateDeviceParameters', () => {
+    beforeEach(() => {
+        projectHolding(createDevice({ id: 'd1', type: 'crust' }));
+    });
+
+    it('writes clamped parameters in their supplied order with no native send for an uncarried Crust', () => {
+        vi.mocked(clampDeviceParamWrite).mockReturnValueOnce(2).mockReturnValueOnce(7);
+
+        updateDeviceParameters('t1', 'd1', [
+            ['style', 19],
+            ['algorithm', 25],
+        ]);
+
+        expect(vi.mocked(clampDeviceParamWrite).mock.calls).toEqual([
+            [{ deviceId: 'd1', paramId: 'style', value: 19 }],
+            [{ deviceId: 'd1', paramId: 'algorithm', value: 25 }],
+        ]);
+        expect(vi.mocked(audioEngine.updateDeviceParam).mock.calls).toEqual([
+            ['t1', 'd1', 'style', 2],
+            ['t1', 'd1', 'algorithm', 7],
+        ]);
+        expect(sendNativeDeviceParameters).not.toHaveBeenCalled();
+    });
+
+    it('sends one carried Crust command with all the clamped values under their native names', () => {
+        vi.mocked(isDeviceCarriedByNativeSession).mockReturnValue(true);
+        vi.mocked(clampDeviceParamWrite).mockReturnValueOnce(1).mockReturnValueOnce(4).mockReturnValueOnce(1);
+
+        updateDeviceParameters('t1', 'd1', [
+            ['style', 1],
+            ['algorithm', 4],
+            ['attackAuto', 8],
+        ]);
+
+        expect(vi.mocked(audioEngine.updateDeviceParam).mock.calls).toEqual([
+            ['t1', 'd1', 'style', 1],
+            ['t1', 'd1', 'algorithm', 4],
+            ['t1', 'd1', 'attackAuto', 1],
+        ]);
+        expect(sendNativeDeviceParameters).toHaveBeenCalledExactlyOnceWith(
+            {
+                trackId: 't1',
+                deviceId: 'd1',
+                values: { style: 1, algorithm: 4, attack_auto: 1 },
+            },
+            expect.any(Function)
+        );
+    });
+
+    it('propagates a Web Audio failure without sending an incomplete native command', () => {
+        vi.mocked(isDeviceCarriedByNativeSession).mockReturnValue(true);
+        const failure = new Error('Web Audio update failed');
+        vi.mocked(audioEngine.updateDeviceParam)
+            .mockImplementationOnce(() => {})
+            .mockImplementationOnce(() => {
+                throw failure;
+            });
+
+        expect(() =>
+            updateDeviceParameters('t1', 'd1', [
+                ['style', 1],
+                ['algorithm', 4],
+                ['attackAuto', 1],
+            ])
+        ).toThrow(failure);
+        expect(vi.mocked(audioEngine.updateDeviceParam).mock.calls).toEqual([
+            ['t1', 'd1', 'style', 1],
+            ['t1', 'd1', 'algorithm', 4],
+        ]);
         expect(sendNativeDeviceParameters).not.toHaveBeenCalled();
     });
 });

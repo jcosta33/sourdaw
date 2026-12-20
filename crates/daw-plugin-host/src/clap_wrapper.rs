@@ -18,6 +18,15 @@
 /// clamp `num_samples` to `MAX_BUFFER`, so a larger callback would be
 /// silently truncated to this many frames per block.
 pub const MAX_BUFFER: usize = 4096;
+
+/// The fewest frames this host promises a `process` call will carry, stated
+/// to `activate` as `min_frames_count`.
+///
+/// One, the floor CLAP bounds the range by, because it is the only promise the
+/// engine keeps: a callback is split at a loop seam into spans as short as the
+/// distance to the loop end, and a device may run at any period. Promising more
+/// lets a plugin size scratch or assert from a bound the host then breaks.
+pub const MIN_PROCESS_FRAMES: u32 = 1;
 /// Maximum parameter events processed per audio block. Extra pending values remain host-side.
 const MAX_PARAMETER_EVENTS: usize = 64;
 
@@ -42,35 +51,43 @@ const MAX_RUNTIME_AUDIO_CHANNELS: u32 = 256;
 const MAX_LATENCY_REQUERY_PASSES: u32 = 4;
 
 use crate::clap_host::{create_host_descriptor, HostCallbackState, LatencyChangeNotifier};
+use crate::clap_midi_events::{fill_midi_scratch, ClapInputMidiEvent};
+use crate::clap_module::{ClapModule, ClapModuleError};
+#[cfg(unix)]
+use crate::editor_run_loop::{register_editor_run_loop, EditorRunLoopRegistration};
 use crate::parameter_events::{
     PluginParameterEvent, PluginParameterEventKind, PluginParameterEventQueue,
 };
 use crate::params::PluginParameter;
-use crate::scanner::{category_from_clap_features, clap_library_path, owned_feature_list};
+use crate::scanner::{category_from_clap_features, owned_feature_list, ScanError};
 use crate::traits::{
-    signal_pending_process_refusal, AudioPlugin, EditorWindowResizer, HostMidiEvent,
-    HostParameterUpdate, HostTransport, HostedPluginRuntime, PluginHostRequestNotifier,
-    ProcessMode, ProcessingGate, MAX_MIDI_EVENTS_PER_BLOCK,
+    signal_pending_process_refusal, signal_pending_service_change, AudioPlugin, AudioPort,
+    AudioPortConnection, AudioPortDirection, AudioPortIdentity, AudioPortLayoutUnavailable,
+    AudioPortRole, AudioPortUnavailable, ClapAuxOutput, ClapAuxOutputBinding, ClapAuxOutputs,
+    ClapDetectorBinding, EditorClosed, EditorVisibility, EditorWindowAsks, EditorWindowResizer,
+    HostMidiEvent, HostParameterUpdate, HostTransport, HostedPluginRuntime, PluginError,
+    PluginHostRequestNotifier, ProcessMode, ProcessingGate, ProgrammeBinding, ServiceChange,
+    SharedEditorWindow, MAX_MIDI_EVENTS_PER_BLOCK,
 };
 use clap_sys::audio_buffer::clap_audio_buffer;
 use clap_sys::entry::clap_plugin_entry;
 use clap_sys::events::{
-    clap_event_header, clap_event_note, clap_event_param_gesture, clap_event_param_value,
-    clap_event_transport, clap_input_events, clap_output_events, CLAP_CORE_EVENT_SPACE_ID,
-    CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON, CLAP_EVENT_PARAM_GESTURE_BEGIN,
-    CLAP_EVENT_PARAM_GESTURE_END, CLAP_EVENT_PARAM_VALUE, CLAP_EVENT_TRANSPORT,
-    CLAP_TRANSPORT_HAS_BEATS_TIMELINE, CLAP_TRANSPORT_HAS_SECONDS_TIMELINE,
+    clap_event_header, clap_event_param_gesture, clap_event_param_value, clap_event_transport,
+    clap_input_events, clap_output_events, CLAP_CORE_EVENT_SPACE_ID,
+    CLAP_EVENT_PARAM_GESTURE_BEGIN, CLAP_EVENT_PARAM_GESTURE_END, CLAP_EVENT_PARAM_VALUE,
+    CLAP_EVENT_TRANSPORT, CLAP_TRANSPORT_HAS_BEATS_TIMELINE, CLAP_TRANSPORT_HAS_SECONDS_TIMELINE,
     CLAP_TRANSPORT_HAS_TEMPO, CLAP_TRANSPORT_HAS_TIME_SIGNATURE, CLAP_TRANSPORT_IS_PLAYING,
 };
 use clap_sys::ext::audio_ports::{
-    clap_audio_port_info, clap_plugin_audio_ports, CLAP_EXT_AUDIO_PORTS,
+    clap_audio_port_info, clap_plugin_audio_ports, CLAP_AUDIO_PORT_IS_MAIN, CLAP_EXT_AUDIO_PORTS,
 };
 #[cfg(target_os = "windows")]
 use clap_sys::ext::gui::CLAP_WINDOW_API_WIN32;
 #[cfg(target_os = "linux")]
 use clap_sys::ext::gui::CLAP_WINDOW_API_X11;
 use clap_sys::ext::gui::{
-    clap_plugin_gui, clap_window, clap_window_handle, CLAP_EXT_GUI, CLAP_WINDOW_API_COCOA,
+    clap_gui_resize_hints, clap_plugin_gui, clap_window, clap_window_handle, CLAP_EXT_GUI,
+    CLAP_WINDOW_API_COCOA,
 };
 use clap_sys::ext::latency::{clap_plugin_latency, CLAP_EXT_LATENCY};
 use clap_sys::ext::note_ports::{
@@ -78,7 +95,7 @@ use clap_sys::ext::note_ports::{
 };
 use clap_sys::ext::params::{
     clap_param_info, clap_plugin_params, CLAP_EXT_PARAMS, CLAP_PARAM_IS_AUTOMATABLE,
-    CLAP_PARAM_IS_HIDDEN, CLAP_PARAM_IS_READONLY,
+    CLAP_PARAM_IS_ENUM, CLAP_PARAM_IS_HIDDEN, CLAP_PARAM_IS_READONLY, CLAP_PARAM_IS_STEPPED,
 };
 use clap_sys::ext::render::{clap_plugin_render, CLAP_EXT_RENDER, CLAP_RENDER_OFFLINE};
 use clap_sys::ext::state::{clap_plugin_state, CLAP_EXT_STATE};
@@ -86,27 +103,28 @@ use clap_sys::ext::tail::{clap_plugin_tail, CLAP_EXT_TAIL};
 use clap_sys::factory::plugin_factory::{clap_plugin_factory, CLAP_PLUGIN_FACTORY_ID};
 use clap_sys::fixedpoint::{CLAP_BEATTIME_FACTOR, CLAP_SECTIME_FACTOR};
 use clap_sys::host::clap_host;
+use clap_sys::id::CLAP_INVALID_ID;
 use clap_sys::plugin::clap_plugin;
 use clap_sys::process::{clap_process, clap_process_status, CLAP_PROCESS_ERROR, CLAP_PROCESS_TAIL};
 use clap_sys::stream::{clap_istream, clap_ostream};
-use libloading::Library;
 use std::ffi::{c_void, CStr, CString};
 use std::mem;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::ptr;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 #[cfg(feature = "engine-owned-command-fixture")]
 use std::sync::Mutex;
 
 /// Holds a loaded CLAP plugin instance and its associated resources.
+///
+/// **Field order is drop order and it is load bearing.** `Drop::drop` tears
+/// down the editor, stops processing, deactivates, and calls `plugin.destroy()`
+/// before any field drops. Fields then drop top-to-bottom, ending with
+/// `_module` last — so the shared DSO (`clap_entry.deinit()` + `Library`
+/// unload) can only release after `plugin.destroy()`, `_host`, and `host_state`
+/// have all finished tearing down.
 pub struct ClapWrapper {
-    /// The dynamically loaded shared library — must outlive the plugin instance.
-    _library: Option<Library>,
-    /// The bundle's `clap_entry`. Its `init` ran before this wrapper existed;
-    /// its `deinit` runs in `Drop`, after the plugin instance is destroyed and
-    /// — because a `Drop` body runs before any field drops — while `_library`
-    /// still has the DSO mapped. Null for fixture wrappers that loaded no bundle.
-    entry: *const clap_plugin_entry,
     /// Pointer to the clap_plugin struct.
     plugin: *const clap_plugin,
     /// Host descriptor — the plugin holds a pointer to it, so it must outlive
@@ -139,6 +157,17 @@ pub struct ClapWrapper {
     /// from inside the plugin after the open has returned. Dropped on close: a
     /// window that has gone away is not one to resize.
     editor_resizer: Option<EditorWindowResizer>,
+    /// The window this plugin's editor is drawn into, for answering what the
+    /// plugin asks of it. Installed and released with the resizer.
+    editor_window: Option<SharedEditorWindow>,
+    /// This instance's place in the shared editor pump, which services the
+    /// timers and descriptors it registered through `clap.timer-support` and
+    /// `clap.posix-fd-support`. Taken only once construction has succeeded, so a
+    /// failed load leaves nothing behind in the pump, and given up first in
+    /// `Drop`, so no pass can call into the instance while it is torn down.
+    /// The shell pumps only on Linux, and only while an editor is open.
+    #[cfg(unix)]
+    run_loop_registration: Option<EditorRunLoopRegistration>,
     /// Split ownership of the CLAP processing state. Shared with the runtime
     /// owner so an unload can request a stop without touching the wrapper.
     processing: Arc<ProcessingGate>,
@@ -174,10 +203,19 @@ pub struct ClapWrapper {
     /// still passed through: only a caller that needs every block processed
     /// (an offline print) refuses on it.
     processing_start_refused: bool,
+    /// Whether the refusal standing now has already raised the service hint.
+    /// Cleared when the start succeeds, or when the host stops wanting processing
+    /// (which raises the hint so the control path retracts the refusal), so each
+    /// refusal episode raises it once; `processing_start_refused` is the
+    /// sticky record that one ever happened. Audio thread plain write.
+    start_refusal_signalled: bool,
     /// Whether that refusal has already been reported. A plugin that fails every
     /// block would otherwise print once per control visit for the rest of the
     /// session.
     process_refusal_reported: bool,
+    /// The out-of-service reason this wrapper last answered `take_service_change`
+    /// with, so a state it already published is not published again.
+    published_out_of_service: Option<String>,
     /// The plugin's declared audio port layout and the preallocated buffers
     /// that honour it. Replaces a hardcoded stereo pair that ignored the
     /// declaration entirely.
@@ -194,9 +232,16 @@ pub struct ClapWrapper {
     /// default when none was stated before the editor opened.
     editor_content_scale: f64,
     /// Preallocated MIDI event scratch list. Cleared + refilled each block, never reallocated.
-    midi_scratch: Vec<clap_event_note>,
+    midi_scratch: Vec<ClapInputMidiEvent>,
     /// Preallocated parameter event scratch list. Cleared + refilled each block, never reallocated.
     parameter_scratch: Vec<clap_event_param_value>,
+    /// Host writes from blocks the plugin refused to process, carried to the
+    /// head of the first block it does.
+    held_host_writes: HeldHostWrites,
+    /// The block's input list in time order, as indexes into the two scratch
+    /// lists above (see [`merge_event_order`]). Preallocated at both lists'
+    /// capacities together; cleared and refilled each block, never reallocated.
+    event_order_scratch: Vec<u32>,
     /// Where the plugin's *own* parameter events land — the mirror of
     /// `parameter_scratch`, which carries host writes the other way.
     ///
@@ -205,6 +250,11 @@ pub struct ClapWrapper {
     parameter_events: Arc<PluginParameterEventQueue>,
     #[cfg(feature = "engine-owned-command-fixture")]
     command_fixture: Option<EngineOwnedCommandFixture>,
+    /// Shared, ref-counted CLAP module owning `clap_entry.init`/`deinit` and
+    /// the mapped DSO. Declared **last** so `Drop::drop` (which calls
+    /// `plugin.destroy()`) and every per-instance host field finish dropping
+    /// before this `Arc` is released. `None` only for in-memory fixtures.
+    _module: Option<Arc<ClapModule>>,
 }
 
 #[cfg(feature = "engine-owned-command-fixture")]
@@ -257,6 +307,21 @@ struct EngineOwnedCommandFixture {
     /// is a contract for the same reason teardown is, and the only way to prove
     /// it is to be told what the installing thread was holding at the time.
     notifier_install_observer: Option<Box<dyn Fn() + Send + Sync>>,
+    /// Run at the top of `set_parameter`, `get_parameters`, `get_state`,
+    /// `set_state`, `open_gui` and `close_gui`, standing in for the vendor code
+    /// each of them reaches.
+    ///
+    /// Third-party code of unbounded duration again, so a host's lock
+    /// discipline around these calls is a contract: an observer that blocks is
+    /// how a test holds a call inside the plugin and reads what that holds up.
+    vendor_call_observer: Option<Box<dyn Fn() + Send + Sync>>,
+}
+
+#[cfg(feature = "engine-owned-command-fixture")]
+fn observe_vendor_call(fixture: &EngineOwnedCommandFixture) {
+    if let Some(observe) = fixture.vendor_call_observer.as_ref() {
+        observe();
+    }
 }
 
 #[cfg(feature = "engine-owned-command-fixture")]
@@ -270,9 +335,9 @@ fn record_gui_lifecycle_thread(fixture: &EngineOwnedCommandFixture) {
 
 // SAFETY: the only non-`Send` fields are raw pointers: into this struct's own
 // boxed scratch and host descriptor (heap addresses that move with it), and to
-// the entry, instance and extension structs the plugin owns, which are not tied
-// to the creating thread. CLAP binds each *call* to a thread, not the objects;
-// this type does not enforce that — the embedding host does, by constructing and
+// the instance and extension structs the plugin owns, which are not tied to the
+// creating thread. CLAP binds each *call* to a thread, not the objects; this
+// type does not enforce that — the embedding host does, by constructing and
 // dropping on its UI thread and reaching the wrapper only through its exclusive
 // access seam (`SharedHostedPlugin` in `sourdaw-native`).
 unsafe impl Send for ClapWrapper {}
@@ -289,6 +354,12 @@ unsafe impl Sync for ClapWrapper {}
 /// descriptors the plugin is handed.
 type PortBuffers = (Box<[f32]>, Vec<*mut f32>, Vec<clap_audio_buffer>);
 
+#[derive(Default)]
+struct ClapProcessPorts<'a> {
+    detector: Option<(ClapDetectorBinding, &'a [f32])>,
+    auxiliary: ClapAuxOutputs<'a>,
+}
+
 /// The plugin's declared audio port layout and the preallocated buffers that
 /// honour it.
 ///
@@ -304,6 +375,12 @@ type PortBuffers = (Box<[f32]>, Vec<*mut f32>, Vec<clap_audio_buffer>);
 /// ports" — the spec's own words — so it is handed zero buffers and its slot
 /// passes audio through, which is the truthful treatment of a note effect.
 struct AudioBusLayout {
+    generation: u64,
+    previous_detector_channel: Option<usize>,
+    aux_return_allowed: bool,
+    ports: Vec<AudioPort>,
+    programme_input: Option<ClapProgramme>,
+    programme_output: Option<ClapProgramme>,
     /// One flat sample scratch per direction, sized to that direction's
     /// declared channels × MAX_BUFFER and carved up per port by the buffer
     /// tables below. Channels past the engine's stereo pair stay zeroed on the
@@ -330,10 +407,41 @@ struct AudioBusLayout {
     output_buffers: Vec<clap_audio_buffer>,
 }
 
+struct ClapProgramme {
+    sample_offset: usize,
+    channels: usize,
+}
+
+impl ClapProgramme {
+    fn bind(
+        direction: AudioPortDirection,
+        widths: &[u32],
+        ports: &mut [AudioPort],
+    ) -> Option<Self> {
+        let programme = ProgrammeBinding::bind((0, *widths.first()? as usize), direction, ports)?;
+        let preceding_channels: usize = widths[..programme.row]
+            .iter()
+            .map(|width| *width as usize)
+            .sum();
+        Some(Self {
+            sample_offset: preceding_channels * MAX_BUFFER,
+            channels: programme.channels,
+        })
+    }
+}
+
+static NEXT_AUDIO_LAYOUT: AtomicU64 = AtomicU64::new(1);
+
 impl AudioBusLayout {
     /// The layout of a plugin that declares no audio ports.
     fn portless() -> Self {
         Self {
+            generation: 0,
+            previous_detector_channel: None,
+            aux_return_allowed: false,
+            ports: Vec::new(),
+            programme_input: None,
+            programme_output: None,
             input_scratch: Box::new([]),
             output_scratch: Box::new([]),
             input_channel_ptrs: Vec::new(),
@@ -348,19 +456,25 @@ impl AudioBusLayout {
     ///
     /// Free of any plugin call so the buffer arithmetic is testable against
     /// plain numbers, and so the load path only owes the reading.
-    fn declared(input_ports: &[u32], output_ports: &[u32]) -> Result<Self, String> {
-        let build = |ports: &[u32], direction: &str| -> Result<PortBuffers, String> {
+    #[cfg(test)]
+    fn declared(input_ports: &[u32], output_ports: &[u32]) -> Result<Self, ClapError> {
+        Self::build(input_ports, output_ports, Vec::new(), Vec::new())
+    }
+
+    fn build(
+        input_ports: &[u32],
+        output_ports: &[u32],
+        mut input_descriptions: Vec<AudioPort>,
+        mut output_descriptions: Vec<AudioPort>,
+    ) -> Result<Self, ClapError> {
+        let build = |ports: &[u32], direction: PortDirection| -> Result<PortBuffers, ClapError> {
             let total_channels: u32 = ports.iter().copied().try_fold(0u32, |sum, channels| {
                 sum.checked_add(channels)
                     .filter(|_| channels > 0)
-                    .ok_or_else(|| {
-                        format!("CLAP {direction} port declares an unusable channel count")
-                    })
+                    .ok_or(ClapError::PortChannelCountUnusable { direction })
             })?;
             if total_channels > MAX_RUNTIME_AUDIO_CHANNELS {
-                return Err(format!(
-                    "CLAP {direction} audio channel count exceeds runtime bounds"
-                ));
+                return Err(ClapError::AudioChannelCountExceedsBounds { direction });
             }
             let mut scratch = vec![0.0f32; total_channels as usize * MAX_BUFFER].into_boxed_slice();
             let mut pointers = Vec::with_capacity(total_channels as usize);
@@ -391,9 +505,28 @@ impl AudioBusLayout {
             Ok((scratch, pointers, buffers))
         };
 
-        let (input_scratch, input_channel_ptrs, input_buffers) = build(input_ports, "input")?;
-        let (output_scratch, output_channel_ptrs, output_buffers) = build(output_ports, "output")?;
+        let (input_scratch, input_channel_ptrs, input_buffers) =
+            build(input_ports, PortDirection::Input)?;
+        let (output_scratch, output_channel_ptrs, output_buffers) =
+            build(output_ports, PortDirection::Output)?;
+        let programme_input = ClapProgramme::bind(
+            AudioPortDirection::Input,
+            input_ports,
+            &mut input_descriptions,
+        );
+        let programme_output = ClapProgramme::bind(
+            AudioPortDirection::Output,
+            output_ports,
+            &mut output_descriptions,
+        );
+        input_descriptions.extend(output_descriptions);
         Ok(Self {
+            generation: NEXT_AUDIO_LAYOUT.fetch_add(1, Ordering::Relaxed),
+            previous_detector_channel: None,
+            aux_return_allowed: false,
+            ports: input_descriptions,
+            programme_input,
+            programme_output,
             input_scratch,
             output_scratch,
             input_channel_ptrs,
@@ -402,6 +535,47 @@ impl AudioBusLayout {
             output_buffers,
         })
     }
+}
+
+fn describe_audio_ports(
+    direction: AudioPortDirection,
+    descriptors: &[clap_audio_port_info],
+) -> impl Iterator<Item = AudioPort> + '_ {
+    // CLAP requires the single marked main port, when present, to be first.
+    // The callback retains its first-row mapping for old or malformed plugins.
+    let malformed_roles = descriptors
+        .iter()
+        .skip(1)
+        .any(|port| port.flags & CLAP_AUDIO_PORT_IS_MAIN != 0);
+    descriptors.iter().enumerate().map(move |(index, info)| {
+        let name = bounded_clap_name(&info.name);
+        let role = if info.flags & CLAP_AUDIO_PORT_IS_MAIN != 0 {
+            AudioPortRole::Main
+        } else {
+            AudioPortRole::Auxiliary
+        };
+        let duplicate_id = descriptors
+            .iter()
+            .enumerate()
+            .any(|(other_index, other)| other_index != index && other.id == info.id);
+        let availability = if info.id == CLAP_INVALID_ID || duplicate_id {
+            Err(AudioPortUnavailable::AmbiguousIdentity)
+        } else if malformed_roles || !matches!(info.channel_count, 1 | 2) {
+            Err(AudioPortUnavailable::UnsupportedLayout)
+        } else if name.is_none() {
+            Err(AudioPortUnavailable::UnreadableMetadata)
+        } else {
+            Ok(AudioPortIdentity::Clap(info.id))
+        };
+        AudioPort {
+            direction,
+            name,
+            role: Some(role),
+            channels: Some(info.channel_count as usize),
+            availability,
+            connection: AudioPortConnection::Disconnected,
+        }
+    })
 }
 
 /// Empty input events list (no MIDI/parameter events for now).
@@ -514,6 +688,133 @@ impl BlockHostWrites {
         }
         // SAFETY: non-empty, so this function's own contract holds for the parts.
         unsafe { std::slice::from_raw_parts(self.events, self.count) }
+    }
+}
+
+/// Host parameter writes from blocks the plugin refused to process, waiting
+/// for the first block it does.
+///
+/// The engine drains a block's writes from its pending queue before handing
+/// them over, so a refused block is the only place they exist. Held here they
+/// land at the head of the next processed block, each parameter on the last
+/// value it was written, which is what the VST3 half does with its gesture
+/// queue. Notes are not held: one that sounds blocks after it was played is
+/// wrong, not late. Nor are the writes of a block that arrives while the
+/// wrapper is not activated: those are ignored, as they always were.
+///
+/// Touched only through the wrapper's `&mut self` — by the thread that runs
+/// its blocks, or by a state load holding it exclusively — so it needs no
+/// atomics. Allocated once at load and never grown, so it holds at most
+/// `MAX_PARAMETER_EVENTS` distinct parameters: refused blocks that write more
+/// than that between them leave the parameters past it unheld.
+struct HeldHostWrites {
+    writes: Box<[HostParameterUpdate; MAX_PARAMETER_EVENTS]>,
+    count: usize,
+}
+
+impl HeldHostWrites {
+    fn new() -> Self {
+        Self {
+            writes: Box::new([HostParameterUpdate::default(); MAX_PARAMETER_EVENTS]),
+            count: 0,
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+
+    /// Hold one value, replacing the one already held for its parameter.
+    fn hold(&mut self, param_id: u32, value: f64) {
+        let held = &mut self.writes[..self.count];
+        if let Some(write) = held.iter_mut().find(|write| write.param_id == param_id) {
+            write.value = value;
+            return;
+        }
+        if self.count == MAX_PARAMETER_EVENTS {
+            return;
+        }
+        self.writes[self.count] = HostParameterUpdate {
+            param_id,
+            value,
+            sample_offset: 0,
+        };
+        self.count += 1;
+    }
+
+    /// Let go of every held write for a parameter `block_writes` writes at the
+    /// block's head: that newer value would replace it before any sample used
+    /// it. A block write later in the block leaves the held value standing for
+    /// the samples before it.
+    fn discard_superseded(&mut self, block_writes: &[HostParameterUpdate]) {
+        let mut kept = 0;
+        for index in 0..self.count {
+            let write = self.writes[index];
+            if block_writes
+                .iter()
+                .any(|update| update.param_id == write.param_id && update.sample_offset == 0)
+            {
+                continue;
+            }
+            self.writes[kept] = write;
+            kept += 1;
+        }
+        self.count = kept;
+    }
+
+    /// Move up to `room` held writes into `scratch`, at the head of the block,
+    /// oldest held first. The rest stay held for the next processed block.
+    fn drain_into(&mut self, scratch: &mut Vec<clap_event_param_value>, room: usize) {
+        let delivered = self.count.min(room);
+        for write in &self.writes[..delivered] {
+            scratch.push(host_parameter_event(write));
+        }
+        self.writes.copy_within(delivered..self.count, 0);
+        self.count -= delivered;
+    }
+
+    /// Let go of every held write for a parameter `block_writes` writes at any
+    /// offset. Called after `drain_into`, so what remains did not fit in the
+    /// block: the block's own write of its parameter is newer, and delivering
+    /// the held one at the next block's head would revert it.
+    fn discard_overridden_by_block(&mut self, block_writes: &[HostParameterUpdate]) {
+        let mut kept = 0;
+        for index in 0..self.count {
+            let write = self.writes[index];
+            if block_writes
+                .iter()
+                .any(|update| update.param_id == write.param_id)
+            {
+                continue;
+            }
+            self.writes[kept] = write;
+            kept += 1;
+        }
+        self.count = kept;
+    }
+
+    fn clear(&mut self) {
+        self.count = 0;
+    }
+}
+
+/// One host write as the CLAP input event that carries it, at its offset.
+fn host_parameter_event(update: &HostParameterUpdate) -> clap_event_param_value {
+    clap_event_param_value {
+        header: clap_event_header {
+            size: mem::size_of::<clap_event_param_value>() as u32,
+            time: update.sample_offset,
+            space_id: CLAP_CORE_EVENT_SPACE_ID,
+            type_: CLAP_EVENT_PARAM_VALUE,
+            flags: 0,
+        },
+        param_id: update.param_id,
+        cookie: ptr::null_mut(),
+        note_id: -1,
+        port_index: -1,
+        channel: -1,
+        key: -1,
+        value: update.value,
     }
 }
 
@@ -657,6 +958,12 @@ unsafe fn read_output_event(header: &clap_event_header) -> Option<PluginParamete
             // `clap_event_param_value` (checked above), which begins with this header.
             let event =
                 unsafe { &*(header as *const clap_event_header as *const clap_event_param_value) };
+            // A non-finite value is refused, as VST3's `performEdit` and
+            // `record_processor_output` refuse one: the renderer rejects a whole
+            // batch that carries one, gesture ends with it.
+            if !event.value.is_finite() {
+                return None;
+            }
             Some(PluginParameterEvent::value(event.param_id, event.value))
         }
         CLAP_EVENT_PARAM_GESTURE_BEGIN | CLAP_EVENT_PARAM_GESTURE_END => {
@@ -758,17 +1065,281 @@ unsafe extern "C" fn istream_read(
     to_read as i64
 }
 
+/// Which way a CLAP audio port carries signal, as a refusal names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PortDirection {
+    Input,
+    Output,
+}
+
+impl PortDirection {
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Input => "input",
+            Self::Output => "output",
+        }
+    }
+}
+
+/// Why a CLAP plugin could not be loaded, saved, restored, re-activated, or
+/// driven through its editor.
+///
+/// Every variant is built on the control path. The process path reports a
+/// refusal through flags and never builds one of these.
+#[derive(Debug)]
+pub enum ClapError {
+    /// The plugin path does not resolve to a loadable library.
+    LibraryPath(ScanError),
+    /// The dynamic loader refused the library.
+    LibraryNotLoaded {
+        plugin_path: String,
+        cause: libloading::Error,
+    },
+    /// The library exports no `clap_entry`.
+    NoEntrySymbol {
+        plugin_path: String,
+        cause: libloading::Error,
+    },
+    /// The library's `clap_entry` is null.
+    NullEntry,
+    /// The plugin path contains a NUL byte.
+    InvalidPluginPath,
+    /// `clap_entry.init` returned false.
+    EntryInitFailed,
+    /// The entry has no `get_factory`.
+    NoFactoryLookup,
+    /// The entry returned no plugin factory.
+    NullFactory,
+    /// The plugin id contains a NUL byte.
+    InvalidPluginId,
+    /// The factory has no `create_plugin`.
+    NoCreatePlugin,
+    /// The factory returned no instance for the id.
+    InstanceNotCreated { plugin_id: String },
+    /// `plugin.init` returned false.
+    PluginInitFailed,
+    /// The plugin requires real-time rendering and was asked to render offline.
+    RequiresRealtime { name: String },
+    /// `clap.render` refused offline rendering.
+    OfflineRefused { name: String },
+    /// `clap.audio-ports` has no `count`.
+    AudioPortsNoCount { direction: PortDirection },
+    /// `clap.audio-ports` reports more ports than the runtime carries.
+    AudioPortCountExceedsBounds { direction: PortDirection },
+    /// `clap.audio-ports` has no `get`.
+    AudioPortsNoInfo { direction: PortDirection },
+    /// `clap.audio-ports` returned false for a port it counted.
+    AudioPortNoInfo {
+        direction: PortDirection,
+        index: u32,
+    },
+    /// A declared port carries zero channels, or the total overflows.
+    PortChannelCountUnusable { direction: PortDirection },
+    /// The declared ports carry more channels than the runtime carries.
+    AudioChannelCountExceedsBounds { direction: PortDirection },
+    /// `state.load` returned false.
+    StateLoadFailed { name: String },
+    /// `state.save` returned false.
+    StateSaveRefused { name: String },
+    /// The plugin has no editor.
+    GuiUnsupported,
+    /// The editor is already open.
+    GuiAlreadyOpen,
+    /// `gui.is_api_supported` refused this platform's embedded API.
+    EmbeddedGuiUnsupported { name: String },
+    /// `clap.gui` has no `create`.
+    GuiNoCreate,
+    /// `gui.create` returned false.
+    GuiCreateFailed { name: String },
+    /// `gui.set_parent` returned false.
+    GuiSetParentFailed { name: String },
+    /// The command fixture has no open editor to resize.
+    FixtureNoEditorToResize,
+    /// The command fixture has no open editor to re-scale.
+    FixtureNoEditorToRescale,
+    /// The open editor cannot be resized by the host.
+    NoResizableEditor { name: String },
+    /// No editor is open to resize.
+    NoEditorToResize { name: String },
+    /// `gui.adjust_size` refused the request.
+    EditorSizeRefused { name: String },
+    /// `gui.set_size` refused the adjusted size.
+    AdjustedSizeRefused { name: String },
+    /// The display scale is not finite and positive.
+    InvalidContentScale { name: String, scale: f64 },
+    /// No editor is open to re-scale.
+    NoEditorToRescale { name: String },
+    /// `gui.get_size` states no size at the new display scale.
+    NoSizeAtScale { name: String },
+    /// The module file's metadata could not be read for its fingerprint.
+    ModuleUnreadable {
+        module: PathBuf,
+        cause: std::io::Error,
+    },
+    /// A live instance still holds an older build of the CLAP bundle.
+    SharedBuildOutdated { key: PathBuf },
+    /// `plugin.activate` returned false after a latency change.
+    LatencyReactivationFailed { name: String },
+}
+
+impl std::fmt::Display for ClapError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::LibraryPath(error) => write!(f, "{error}"),
+            Self::LibraryNotLoaded { plugin_path, cause } => {
+                write!(f, "Failed to load CLAP plugin at {plugin_path}: {cause}")
+            }
+            Self::NoEntrySymbol { plugin_path, cause } => {
+                write!(f, "No clap_entry symbol in {plugin_path}: {cause}")
+            }
+            Self::NullEntry => f.write_str("clap_entry symbol is null"),
+            Self::InvalidPluginPath => f.write_str("Invalid plugin path"),
+            Self::EntryInitFailed => f.write_str("clap_entry.init() returned false"),
+            Self::NoFactoryLookup => f.write_str("clap_entry has no get_factory"),
+            Self::NullFactory => f.write_str("Plugin factory is null"),
+            Self::InvalidPluginId => f.write_str("Invalid plugin ID"),
+            Self::NoCreatePlugin => f.write_str("Factory has no create_plugin function"),
+            Self::InstanceNotCreated { plugin_id } => {
+                write!(f, "Failed to create plugin instance: {plugin_id}")
+            }
+            Self::PluginInitFailed => f.write_str("plugin.init() returned false"),
+            Self::RequiresRealtime { name } => write!(
+                f,
+                "[CLAP] '{name}' requires real-time rendering and cannot render offline"
+            ),
+            Self::OfflineRefused { name } => write!(f, "[CLAP] '{name}' refused to render offline"),
+            Self::AudioPortsNoCount { direction } => write!(
+                f,
+                "CLAP {} audio-ports has no count callback",
+                direction.label()
+            ),
+            Self::AudioPortCountExceedsBounds { direction } => write!(
+                f,
+                "CLAP {} audio port count exceeds runtime bounds",
+                direction.label()
+            ),
+            Self::AudioPortsNoInfo { direction } => write!(
+                f,
+                "CLAP {} audio-ports has no info callback",
+                direction.label()
+            ),
+            Self::AudioPortNoInfo { direction, index } => write!(
+                f,
+                "CLAP {} audio port {index} returned no port info",
+                direction.label()
+            ),
+            Self::PortChannelCountUnusable { direction } => write!(
+                f,
+                "CLAP {} port declares an unusable channel count",
+                direction.label()
+            ),
+            Self::AudioChannelCountExceedsBounds { direction } => write!(
+                f,
+                "CLAP {} audio channel count exceeds runtime bounds",
+                direction.label()
+            ),
+            Self::StateLoadFailed { name } => write!(f, "[CLAP] state.load() failed for {name}"),
+            Self::StateSaveRefused { name } => {
+                write!(f, "[CLAP] '{name}' refused to save its state")
+            }
+            Self::GuiUnsupported => f.write_str("Plugin does not support GUI"),
+            Self::GuiAlreadyOpen => f.write_str("GUI is already open"),
+            Self::EmbeddedGuiUnsupported { name } => write!(
+                f,
+                "Plugin '{name}' does not support embedded GUI on this platform"
+            ),
+            Self::GuiNoCreate => f.write_str("Plugin GUI has no create function"),
+            Self::GuiCreateFailed { name } => write!(f, "Plugin '{name}' gui.create() failed"),
+            Self::GuiSetParentFailed { name } => {
+                write!(f, "Plugin '{name}' gui.set_parent() failed")
+            }
+            Self::FixtureNoEditorToResize => f.write_str("Plugin has no open editor to resize"),
+            Self::FixtureNoEditorToRescale => f.write_str("Plugin has no open editor to re-scale"),
+            Self::NoResizableEditor { name } => {
+                write!(f, "Plugin '{name}' has no resizable open editor")
+            }
+            Self::NoEditorToResize { name } => {
+                write!(f, "Plugin '{name}' has no open editor to resize")
+            }
+            Self::EditorSizeRefused { name } => {
+                write!(f, "Plugin '{name}' refused the requested editor size")
+            }
+            Self::AdjustedSizeRefused { name } => write!(
+                f,
+                "Plugin '{name}' refused to move to the adjusted editor size"
+            ),
+            Self::InvalidContentScale { name, scale } => write!(
+                f,
+                "Plugin '{name}' cannot be told a display scale of {scale}"
+            ),
+            Self::NoEditorToRescale { name } => {
+                write!(f, "Plugin '{name}' has no open editor to re-scale")
+            }
+            Self::NoSizeAtScale { name } => write!(
+                f,
+                "Plugin '{name}' states no editor size at the new display scale"
+            ),
+            Self::ModuleUnreadable { module, cause } => {
+                write!(f, "Cannot read CLAP module {}: {cause}", module.display())
+            }
+            Self::SharedBuildOutdated { key } => write!(
+                f,
+                "An older build of {} is still loaded by another instance; remove those \
+                 instances or restart Sourdaw to load the updated plugin",
+                key.display()
+            ),
+            Self::LatencyReactivationFailed { name } => write!(
+                f,
+                "[CLAP] reactivation for latency change failed for {name}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ClapError {}
+
+impl From<ScanError> for ClapError {
+    fn from(error: ScanError) -> Self {
+        Self::LibraryPath(error)
+    }
+}
+
+impl From<ClapModuleError> for ClapError {
+    fn from(error: ClapModuleError) -> Self {
+        match error {
+            ClapModuleError::LibraryPath(error) => Self::LibraryPath(error),
+            ClapModuleError::Unreadable { module, cause } => {
+                Self::ModuleUnreadable { module, cause }
+            }
+            ClapModuleError::CannotLoad { bundle, cause } => Self::LibraryNotLoaded {
+                plugin_path: bundle.to_string_lossy().into_owned(),
+                cause,
+            },
+            ClapModuleError::NoEntrySymbol { bundle, cause } => Self::NoEntrySymbol {
+                plugin_path: bundle.to_string_lossy().into_owned(),
+                cause,
+            },
+            ClapModuleError::NullEntry { .. } => Self::NullEntry,
+            ClapModuleError::InvalidPath { .. } => Self::InvalidPluginPath,
+            ClapModuleError::InitRefused { .. } => Self::EntryInitFailed,
+            ClapModuleError::SharedBuildOutdated { key } => Self::SharedBuildOutdated { key },
+        }
+    }
+}
+
 struct StreamCursor {
     data: Vec<u8>,
     pos: usize,
 }
 
-fn state_load_result(plugin_name: &str, loaded: bool) -> Result<(), String> {
+fn state_load_result(plugin_name: &str, loaded: bool) -> Result<(), ClapError> {
     if loaded {
         return Ok(());
     }
 
-    Err(format!("[CLAP] state.load() failed for {}", plugin_name))
+    Err(ClapError::StateLoadFailed {
+        name: plugin_name.to_string(),
+    })
 }
 
 /// Read a display string out of a fixed-size CLAP char array, or `None` when it
@@ -778,13 +1349,33 @@ fn state_load_result(plugin_name: &str, loaded: bool) -> Result<(), String> {
 /// NUL somewhere; a name that fills the array reads past it. The scanner has
 /// always failed closed on exactly this; the runtime host owes it the same
 /// refusal rather than an unbounded read.
-fn bounded_parameter_name(value: &[std::os::raw::c_char]) -> Option<String> {
+fn bounded_clap_name(value: &[std::os::raw::c_char]) -> Option<String> {
     let length = value.iter().position(|character| *character == 0)?;
     let bytes = value[..length]
         .iter()
         .map(|character| *character as u8)
         .collect::<Vec<_>>();
     Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// Room for one parameter's value text; a longer answer is the plugin's to
+/// truncate, and one that fills it without terminating reads as no text.
+const CLAP_PARAMETER_TEXT_CAPACITY: usize = 256;
+
+/// The step count the seam reports for a CLAP parameter: 0 when continuous,
+/// else the span of its range, at least 1 so a stepped parameter is never
+/// read as continuous. A range with a non-finite end has no span to count, so
+/// it is continuous too: a toggle over it would edit to a bound that is not a
+/// number.
+fn clap_step_count(info: &clap_param_info) -> u32 {
+    if info.flags & CLAP_PARAM_IS_STEPPED == 0 {
+        return 0;
+    }
+    let span = info.max_value - info.min_value;
+    if !span.is_finite() {
+        return 0;
+    }
+    (span.round() as u32).max(1)
 }
 
 impl ClapWrapper {
@@ -796,7 +1387,7 @@ impl ClapWrapper {
     ///   supplied by the caller. It is not the output device's rate: the two can
     ///   differ, and the plugin only ever sees engine-rendered audio, so
     ///   activating on the device's clock detunes everything the plugin does.
-    pub fn new(plugin_path: &str, plugin_id: &str, sample_rate: f64) -> Result<Self, String> {
+    pub fn new(plugin_path: &str, plugin_id: &str, sample_rate: f64) -> Result<Self, ClapError> {
         Self::new_with_mode(plugin_path, plugin_id, sample_rate, ProcessMode::Realtime)
     }
 
@@ -812,103 +1403,64 @@ impl ClapWrapper {
         plugin_id: &str,
         sample_rate: f64,
         mode: ProcessMode,
-    ) -> Result<Self, String> {
-        let path = Path::new(plugin_path);
-        let library_path = clap_library_path(path)?;
-        // 1. Load the shared library
-        // SAFETY: loading runs the bundle's initialisers, which is what hosting a
-        // CLAP bundle means; this path is the user's chosen, already-resolved bundle,
-        // loaded on the host's UI thread as the crate's lifecycle rule requires.
-        let library = unsafe { Library::new(&library_path) }
-            .map_err(|e| format!("Failed to load CLAP plugin at {}: {}", plugin_path, e))?;
+    ) -> Result<Self, ClapError> {
+        let module = ClapModule::open(Path::new(plugin_path))?;
+        // SAFETY: `module` is an opened, initialized `ClapModule` whose entry
+        // stays valid for as long as `module` is held; `load_from_module`
+        // attaches `module` to the returned wrapper on success and drops it
+        // (decrementing the shared refcount) on failure.
+        unsafe { Self::load_from_module(module, plugin_id, sample_rate, mode) }
+    }
 
-        // 2. Get the clap_entry symbol
-        // SAFETY: CLAP defines `clap_entry` as an exported `clap_plugin_entry`
-        // struct, so the symbol's address read as `*const clap_plugin_entry` is
-        // correctly typed; `library` outlives the `Symbol` borrow.
-        let entry: libloading::Symbol<*const clap_plugin_entry> =
-            unsafe { library.get(b"clap_entry\0") }
-                .map_err(|e| format!("No clap_entry symbol in {}: {}", plugin_path, e))?;
-
-        let entry_ptr = *entry;
-        if entry_ptr.is_null() {
-            return Err("clap_entry symbol is null".to_string());
-        }
-
-        // SAFETY: `entry_ptr` is non-null (checked above) and points into `library`,
-        // which stays loaded for the whole of this function.
-        let entry_ref = unsafe { &*entry_ptr };
-
-        // 3. Call init. A false return leaves the entry not initialised, so
-        //    the spec's init/deinit pairing never starts — same rule as the
-        //    scan-time loader in `scanner.rs`.
-        if let Some(init_fn) = entry_ref.init {
-            let path_c = CString::new(plugin_path).map_err(|_| "Invalid plugin path")?;
-            // SAFETY: `init_fn` is the entry's own `init`, matched as `Some`; it gets
-            // the NUL-terminated bundle path, which `path_c` keeps alive for the call.
-            let ok = unsafe { init_fn(path_c.as_ptr()) };
-            if !ok {
-                return Err("clap_entry.init() returned false".to_string());
-            }
-        }
-
-        // 4-9. `load_initialized_entry` owns the back half of the entry's
-        // init/deinit pairing on every path out — including its own
-        // failures, which is why the `?` below cannot leak an init.
-        // SAFETY: the entry's `init` returned true above (or it declares none), and
-        // `library` is attached to the returned wrapper below, so it stays loaded for
-        // the wrapper's life; on failure it is dropped only after the deinit.
+    /// Load one plugin instance from an opened, shared [`ClapModule`].
+    ///
+    /// `ClapModule` owns the bundle's `clap_entry.init`/`deinit` pairing across
+    /// all sibling instances. On failure, any half-built `clap_plugin` is
+    /// destroyed inside `create_instance_from_entry` before `module` drops: if
+    /// this call held the final `Arc<ClapModule>`, `ClapModule::drop` runs
+    /// `deinit` after `plugin.destroy`; if sibling instances remain alive,
+    /// `module` stays initialized for them.
+    ///
+    /// # Safety
+    /// `module.entry()` must point to a live, initialized `clap_plugin_entry`.
+    unsafe fn load_from_module(
+        module: Arc<ClapModule>,
+        plugin_id: &str,
+        sample_rate: f64,
+        mode: ProcessMode,
+    ) -> Result<Self, ClapError> {
+        let entry_ptr = module.entry();
+        // SAFETY: `module` stays alive across `create_instance_from_entry`, so
+        // `entry_ptr` points to a live, initialized `clap_plugin_entry`.
         let mut wrapper =
-            unsafe { Self::load_initialized_entry(entry_ptr, plugin_id, sample_rate, mode) }?;
-
-        // The entry and plugin pointers the wrapper holds are only sound
-        // while this library stays loaded, so it is attached before the
-        // wrapper escapes this function.
-        wrapper._library = Some(library);
+            unsafe { Self::create_instance_from_entry(entry_ptr, plugin_id, sample_rate, mode) }?;
+        // Attach the shared module before the wrapper escapes: declared last
+        // in `ClapWrapper` so it drops strictly after `plugin.destroy()`.
+        wrapper._module = Some(module);
         Ok(wrapper)
     }
 
-    /// Load one plugin instance from an entry whose `init` has already run.
-    ///
-    /// The CLAP spec pairs `clap_entry.init`/`deinit` per entry, with `deinit`
-    /// after every plugin instance is destroyed and before the library is
-    /// unloaded. A bundle may register global resources in `init` and release
-    /// them only in `deinit`, so a load path that skips it leaks per
-    /// load/unload cycle and can fault when the library unloads code a
-    /// registration still points at. This function keeps that pairing whole on
-    /// every path: on failure it deinits before returning, and on success the
-    /// returned wrapper's `Drop` deinits after destroying the plugin. `new`
-    /// attaches the owning `Library` to the wrapper afterwards.
+    /// Test helper for loading a static fake `clap_plugin_entry` wrapped in an
+    /// unshared [`ClapModule`].
     ///
     /// # Safety
-    /// `entry_ptr` must point to a `clap_plugin_entry` whose `init` succeeded,
-    /// and whose library stays loaded for as long as the returned wrapper lives.
+    /// `entry_ptr` must point to a live, initialized `clap_plugin_entry` that
+    /// outlives the returned wrapper.
+    #[cfg(test)]
     unsafe fn load_initialized_entry(
         entry_ptr: *const clap_plugin_entry,
         plugin_id: &str,
         sample_rate: f64,
         mode: ProcessMode,
-    ) -> Result<Self, String> {
-        // SAFETY: this fn's own contract: `entry_ptr` is a live entry whose `init`
-        // succeeded, which is `create_instance_from_entry`'s precondition.
-        let loaded =
-            unsafe { Self::create_instance_from_entry(entry_ptr, plugin_id, sample_rate, mode) };
-        match loaded {
-            Ok(wrapper) => Ok(wrapper),
-            Err(error) => {
-                // No wrapper exists to carry the deinit, so it runs here —
-                // the capture-then-deinit shape the scan-time loader uses.
-                // SAFETY: the entry is initialised (this fn's contract), still loaded,
-                // and no instance survives the failed load, so `deinit` may run once.
-                unsafe { deinit_entry(entry_ptr) };
-                Err(error)
-            }
-        }
+    ) -> Result<Self, ClapError> {
+        // SAFETY: caller's contract matches `from_initialized_entry_for_test`.
+        let module = unsafe { ClapModule::from_initialized_entry_for_test(entry_ptr) };
+        // SAFETY: `module` wraps the initialized `entry_ptr`.
+        unsafe { Self::load_from_module(module, plugin_id, sample_rate, mode) }
     }
 
     /// Factory query through activation, producing a wrapper that does not yet
-    /// own the library the entry lives in (`new` attaches it) but records the
-    /// entry so its `Drop` can deinit.
+    /// hold its `Arc<ClapModule>` (`load_from_module` attaches it before returning).
     ///
     /// # Safety
     /// `entry_ptr` must point to a live, initialised `clap_plugin_entry`.
@@ -917,7 +1469,7 @@ impl ClapWrapper {
         plugin_id: &str,
         sample_rate: f64,
         mode: ProcessMode,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, ClapError> {
         // 4. Get the plugin factory
         let factory_id = CLAP_PLUGIN_FACTORY_ID.as_ptr();
         // SAFETY: `entry_ptr` points to a live, initialised entry (this fn's contract).
@@ -926,11 +1478,11 @@ impl ClapWrapper {
             // as `Some`, given the static NUL-terminated `CLAP_PLUGIN_FACTORY_ID`.
             unsafe { get_factory(factory_id) }
         } else {
-            return Err("clap_entry has no get_factory".to_string());
+            return Err(ClapError::NoFactoryLookup);
         };
 
         if factory_ptr.is_null() {
-            return Err("Plugin factory is null".to_string());
+            return Err(ClapError::NullFactory);
         }
 
         // SAFETY: non-null (checked above), and CLAP defines the object returned for
@@ -946,18 +1498,18 @@ impl ClapWrapper {
         let host_ptr: *const clap_host = &*host;
 
         // 6. Create the plugin instance
-        let id_c = CString::new(plugin_id).map_err(|_| "Invalid plugin ID")?;
+        let id_c = CString::new(plugin_id).map_err(|_| ClapError::InvalidPluginId)?;
 
-        let create_plugin = factory
-            .create_plugin
-            .ok_or("Factory has no create_plugin function")?;
+        let create_plugin = factory.create_plugin.ok_or(ClapError::NoCreatePlugin)?;
 
         // SAFETY: `create_plugin` is the factory's own callback, matched as `Some`;
         // `host_ptr` points into the `host` box and `id_c` is NUL-terminated, both
         // alive for the call (and `host` for the instance's life, via the wrapper).
         let plugin = unsafe { create_plugin(factory, host_ptr, id_c.as_ptr()) };
         if plugin.is_null() {
-            return Err(format!("Failed to create plugin instance: {}", plugin_id));
+            return Err(ClapError::InstanceNotCreated {
+                plugin_id: plugin_id.to_string(),
+            });
         }
 
         // 7. Init the plugin
@@ -972,7 +1524,7 @@ impl ClapWrapper {
                 // SAFETY: the live, never-activated instance created above, on the
                 // loading (main) thread; this error path does not use it again.
                 unsafe { destroy_abandoned_instance(plugin) };
-                return Err("plugin.init() returned false".to_string());
+                return Err(ClapError::PluginInitFailed);
             }
         }
 
@@ -1015,7 +1567,7 @@ impl ClapWrapper {
             unsafe { Self::query_extension::<clap_plugin_tail>(plugin_ref, CLAP_EXT_TAIL) };
         // SAFETY: the instance is live, initialised and not yet activated (activation
         // is step 9 below), and this is the loading (main) thread.
-        let audio = match unsafe { Self::read_audio_bus_layout(plugin_ref) } {
+        let mut audio = match unsafe { Self::read_audio_bus_layout(plugin_ref) } {
             Ok(audio) => audio,
             Err(error) => {
                 // SAFETY: the live, initialised, never-activated instance created
@@ -1069,13 +1621,21 @@ impl ClapWrapper {
         let processing = Arc::new(ProcessingGate::default());
         if activated {
             processing.request_start();
+            // SAFETY: the load thread still holds the newly activated instance exclusively.
+            audio.aux_return_allowed =
+                is_instrument && unsafe { read_latency_ext(latency_ext, plugin) } == 0;
         }
 
         eprintln!("[CLAP] Loaded plugin: {} (activated={})", name, activated);
 
+        // Last, so every failure exit above leaves nothing in the pump.
+        // SAFETY: `plugin` is the live instance initialised above, on the loading
+        // (main) thread, and the wrapper built below gives the registration up
+        // before it destroys the instance.
+        #[cfg(unix)]
+        let run_loop_registration = Some(unsafe { join_editor_pump(&host_state, plugin) });
+
         Ok(Self {
-            _library: None,
-            entry: entry_ptr,
             plugin,
             _host: host,
             activated,
@@ -1089,6 +1649,9 @@ impl ClapWrapper {
             host_state,
             gui_open: false,
             editor_resizer: None,
+            editor_window: None,
+            #[cfg(unix)]
+            run_loop_registration,
             processing,
             transport_scratch: Box::new(empty_transport_event()),
             has_transport: false,
@@ -1096,16 +1659,21 @@ impl ClapWrapper {
             tail_mode_reported: false,
             process_refused: false,
             processing_start_refused: false,
+            start_refusal_signalled: false,
             process_refusal_reported: false,
+            published_out_of_service: None,
             audio,
             is_instrument,
             accepts_note_events,
             editor_content_scale: crate::traits::DEFAULT_EDITOR_CONTENT_SCALE,
             midi_scratch: Vec::with_capacity(MAX_MIDI_EVENTS_PER_BLOCK),
             parameter_scratch: Vec::with_capacity(MAX_PARAMETER_EVENTS),
+            held_host_writes: HeldHostWrites::new(),
+            event_order_scratch: event_order_scratch(),
             parameter_events: Arc::new(PluginParameterEventQueue::default()),
             #[cfg(feature = "engine-owned-command-fixture")]
             command_fixture: None,
+            _module: None,
         })
     }
 
@@ -1122,8 +1690,6 @@ impl ClapWrapper {
     #[doc(hidden)]
     pub fn new_engine_owned_command_fixture(name: &str, state: Vec<u8>, has_gui: bool) -> Self {
         Self {
-            _library: None,
-            entry: ptr::null(),
             plugin: ptr::null(),
             _host: Box::new(create_host_descriptor()),
             activated: true,
@@ -1137,6 +1703,9 @@ impl ClapWrapper {
             host_state: Box::new(HostCallbackState::default()),
             gui_open: false,
             editor_resizer: None,
+            editor_window: None,
+            #[cfg(unix)]
+            run_loop_registration: None,
             processing: Arc::new(ProcessingGate::fixture_already_processing()),
             transport_scratch: Box::new(empty_transport_event()),
             has_transport: false,
@@ -1144,13 +1713,17 @@ impl ClapWrapper {
             tail_mode_reported: false,
             process_refused: false,
             processing_start_refused: false,
+            start_refusal_signalled: false,
             process_refusal_reported: false,
+            published_out_of_service: None,
             audio: AudioBusLayout::portless(),
             is_instrument: false,
             accepts_note_events: true,
             editor_content_scale: crate::traits::DEFAULT_EDITOR_CONTENT_SCALE,
             midi_scratch: Vec::with_capacity(MAX_MIDI_EVENTS_PER_BLOCK),
             parameter_scratch: Vec::with_capacity(MAX_PARAMETER_EVENTS),
+            held_host_writes: HeldHostWrites::new(),
+            event_order_scratch: event_order_scratch(),
             parameter_events: Arc::new(PluginParameterEventQueue::default()),
             command_fixture: Some(EngineOwnedCommandFixture {
                 state,
@@ -1162,7 +1735,9 @@ impl ClapWrapper {
                 editor_support_threads: Arc::new(Mutex::new(Vec::new())),
                 teardown_observer: None,
                 notifier_install_observer: None,
+                vendor_call_observer: None,
             }),
+            _module: None,
         }
     }
 
@@ -1289,6 +1864,25 @@ impl ClapWrapper {
         }
     }
 
+    /// Be told — and held up, if the observer blocks — every time this
+    /// fixture's `set_parameter`, `get_parameters`, `get_state`, `set_state`,
+    /// `open_gui` or `close_gui` runs.
+    ///
+    /// Each of those is a vendor call of unbounded duration in a real plugin,
+    /// and a fixture has no plugin to be slow; an observer that waits on a
+    /// channel is how a downstream host test keeps one inside the plugin while
+    /// it checks what else still runs.
+    #[cfg(feature = "engine-owned-command-fixture")]
+    #[doc(hidden)]
+    pub fn observe_engine_owned_command_fixture_vendor_calls(
+        &mut self,
+        observe: Box<dyn Fn() + Send + Sync>,
+    ) {
+        if let Some(fixture) = self.command_fixture.as_mut() {
+            fixture.vendor_call_observer = Some(observe);
+        }
+    }
+
     /// Leave a fixture unactivated, as a plugin whose `activate` failed is.
     ///
     /// A fixture has no plugin to fail an activation, and a host cannot make one
@@ -1326,6 +1920,24 @@ impl ClapWrapper {
         self.latch_process_refusal();
     }
 
+    /// Latch a refused start of processing on a fixture, exactly as the audio
+    /// thread does: the wrapper's own flag, and the process-wide service hint.
+    /// A fixture has no plugin to refuse `start_processing`, so this is the only
+    /// way a downstream host can drive the visit that publishes it.
+    #[cfg(feature = "engine-owned-command-fixture")]
+    #[doc(hidden)]
+    pub fn latch_engine_owned_command_fixture_processing_start_refusal(&mut self) {
+        // A refusal stands while the host wants processing and the plugin is not
+        // in it, so the gate is left in exactly that state.
+        self.processing.request_start();
+        self.processing.mark_stopped();
+        if !self.start_refusal_signalled {
+            self.start_refusal_signalled = true;
+            self.processing_start_refused = true;
+            signal_pending_service_change();
+        }
+    }
+
     /// Whether the recorded failure has already been said out loud. Read back to
     /// prove the visit reported it, and reported it once.
     #[cfg(feature = "engine-owned-command-fixture")]
@@ -1347,7 +1959,7 @@ impl ClapWrapper {
         plugin_ref: &clap_plugin,
         name: &str,
         mode: ProcessMode,
-    ) -> Result<(), String> {
+    ) -> Result<(), ClapError> {
         if mode == ProcessMode::Realtime {
             return Ok(());
         }
@@ -1371,9 +1983,9 @@ impl ClapWrapper {
                 unsafe { requires(plugin) }
             });
         if hard_realtime {
-            return Err(format!(
-                "[CLAP] '{name}' requires real-time rendering and cannot render offline"
-            ));
+            return Err(ClapError::RequiresRealtime {
+                name: name.to_string(),
+            });
         }
         let accepted = render.set.is_some_and(|set| {
             // SAFETY: the render extension's own `[main-thread & !active]` `set`,
@@ -1381,7 +1993,9 @@ impl ClapWrapper {
             unsafe { set(plugin, CLAP_RENDER_OFFLINE) }
         });
         if !accepted {
-            return Err(format!("[CLAP] '{name}' refused to render offline"));
+            return Err(ClapError::OfflineRefused {
+                name: name.to_string(),
+            });
         }
         Ok(())
     }
@@ -1419,7 +2033,7 @@ impl ClapWrapper {
     /// # Safety
     /// `plugin_ref` must be a live, initialised, deactivated `clap_plugin` instance
     /// (or a sound test double), called on the thread that owns its main-thread calls.
-    unsafe fn read_audio_bus_layout(plugin_ref: &clap_plugin) -> Result<AudioBusLayout, String> {
+    unsafe fn read_audio_bus_layout(plugin_ref: &clap_plugin) -> Result<AudioBusLayout, ClapError> {
         // SAFETY: this fn's contract is `query_extension`'s, and
         // `clap_plugin_audio_ports` is the struct CLAP defines for `CLAP_EXT_AUDIO_PORTS`.
         let extension = unsafe {
@@ -1431,23 +2045,25 @@ impl ClapWrapper {
         // SAFETY: non-null (checked above); CLAP keeps an extension struct valid for
         // the life of the instance, which outlives this call.
         let audio_ports = unsafe { &*extension };
-        let read_direction = |is_input: bool| -> Result<Vec<u32>, String> {
-            let direction = if is_input { "input" } else { "output" };
+        let read_direction = |is_input: bool| -> Result<Vec<clap_audio_port_info>, ClapError> {
+            let direction = if is_input {
+                PortDirection::Input
+            } else {
+                PortDirection::Output
+            };
             let count = audio_ports
                 .count
-                .ok_or_else(|| format!("CLAP {direction} audio-ports has no count callback"))?;
+                .ok_or(ClapError::AudioPortsNoCount { direction })?;
             // SAFETY: `count` is the extension's own callback, matched as `Some`, called
             // on the live, deactivated instance on its main thread (this fn's contract).
             let count = unsafe { count(plugin_ref as *const clap_plugin, is_input) };
             if count > MAX_RUNTIME_AUDIO_PORTS {
-                return Err(format!(
-                    "CLAP {direction} audio port count exceeds runtime bounds"
-                ));
+                return Err(ClapError::AudioPortCountExceedsBounds { direction });
             }
             let get = audio_ports
                 .get
-                .ok_or_else(|| format!("CLAP {direction} audio-ports has no info callback"))?;
-            let mut channels = Vec::with_capacity(count as usize);
+                .ok_or(ClapError::AudioPortsNoInfo { direction })?;
+            let mut ports = Vec::with_capacity(count as usize);
             for index in 0..count {
                 // SAFETY: `clap_audio_port_info` is a C struct of integers, a char
                 // array and a raw pointer, for all of which all-zero bytes are valid.
@@ -1455,17 +2071,22 @@ impl ClapWrapper {
                 // SAFETY: `get` is the extension's own callback, matched as `Some`;
                 // `index < count`, and `info` is a live, writable out-parameter.
                 if !unsafe { get(plugin_ref as *const clap_plugin, index, is_input, &mut info) } {
-                    return Err(format!(
-                        "CLAP {direction} audio port {index} returned no port info"
-                    ));
+                    return Err(ClapError::AudioPortNoInfo { direction, index });
                 }
-                channels.push(info.channel_count);
+                ports.push(info);
             }
-            Ok(channels)
+            Ok(ports)
         };
         let inputs = read_direction(true)?;
         let outputs = read_direction(false)?;
-        AudioBusLayout::declared(&inputs, &outputs)
+        let input_widths: Vec<_> = inputs.iter().map(|port| port.channel_count).collect();
+        let output_widths: Vec<_> = outputs.iter().map(|port| port.channel_count).collect();
+        AudioBusLayout::build(
+            &input_widths,
+            &output_widths,
+            describe_audio_ports(AudioPortDirection::Input, &inputs).collect(),
+            describe_audio_ports(AudioPortDirection::Output, &outputs).collect(),
+        )
     }
 
     /// Whether the plugin takes note events in the dialect this host sends.
@@ -1670,28 +2291,33 @@ impl ClapWrapper {
     /// 4. gui.get_size(&w, &h)
     /// 5. gui.set_parent(window)
     /// 6. gui.show()
-    pub fn open_gui(&mut self, handle_ptr: *mut c_void) -> Result<(u32, u32), String> {
+    pub fn open_gui(&mut self, handle_ptr: *mut c_void) -> Result<(u32, u32), ClapError> {
         #[cfg(feature = "engine-owned-command-fixture")]
         if let Some(fixture) = self.command_fixture.as_ref() {
             record_gui_lifecycle_thread(fixture);
+            observe_vendor_call(fixture);
             if !fixture.has_gui {
-                return Err("Plugin does not support GUI".to_string());
+                return Err(ClapError::GuiUnsupported);
             }
             if self.gui_open {
-                return Err("GUI is already open".to_string());
+                return Err(ClapError::GuiAlreadyOpen);
             }
 
+            self.host_state.discard_editor_window_asks();
             self.gui_open = true;
             return Ok((800, 600));
         }
 
         if self.gui_ext.is_null() || self.plugin.is_null() {
-            return Err("Plugin does not support GUI".to_string());
+            return Err(ClapError::GuiUnsupported);
         }
 
         if self.gui_open {
-            return Err("GUI is already open".to_string());
+            return Err(ClapError::GuiAlreadyOpen);
         }
+
+        // Anything a previous editor asked of its window is about that window.
+        self.host_state.discard_editor_window_asks();
 
         // SAFETY: non-null (checked above); `gui_ext` is the plugin's own extension
         // struct from load, valid while the instance `self` owns is alive.
@@ -1703,19 +2329,20 @@ impl ClapWrapper {
             // SAFETY: the extension's callback, matched as `Some`, on the live
             // instance `self.plugin`; `api` is a static NUL-terminated CLAP API id.
             if !unsafe { is_supported(self.plugin, api.as_ptr(), false) } {
-                return Err(format!(
-                    "Plugin '{}' does not support embedded GUI on this platform",
-                    self.name
-                ));
+                return Err(ClapError::EmbeddedGuiUnsupported {
+                    name: self.name.clone(),
+                });
             }
         }
 
         // 2. Create GUI
-        let create = gui.create.ok_or("Plugin GUI has no create function")?;
+        let create = gui.create.ok_or(ClapError::GuiNoCreate)?;
         // SAFETY: the extension's `create`, unwrapped above, on the live instance with
         // the static API id; no editor is open (`gui_open` checked above).
         if !unsafe { create(self.plugin, api.as_ptr(), false) } {
-            return Err(format!("Plugin '{}' gui.create() failed", self.name));
+            return Err(ClapError::GuiCreateFailed {
+                name: self.name.clone(),
+            });
         }
 
         // 3. Set scale — the host's stated display scale, defaulting to
@@ -1773,7 +2400,9 @@ impl ClapWrapper {
                     // the editor `create` made above; it is not used again.
                     unsafe { destroy(self.plugin) };
                 }
-                return Err(format!("Plugin '{}' gui.set_parent() failed", self.name));
+                return Err(ClapError::GuiSetParentFailed {
+                    name: self.name.clone(),
+                });
             }
         }
 
@@ -1810,7 +2439,154 @@ impl ClapWrapper {
     /// stops existing.
     fn release_editor_window_resizer(&mut self) {
         self.editor_resizer = None;
+        self.editor_window = None;
         self.host_state.set_editor_resize_available(false);
+    }
+
+    /// Install the window this editor is drawn into, so what the plugin asks
+    /// of it — to be shown, hidden, or closed, or to have its resizability
+    /// re-read — has somewhere to go. Released with the resizer.
+    pub fn set_editor_window(&mut self, window: SharedEditorWindow) {
+        self.editor_window = Some(window);
+    }
+
+    /// The window the pending asks go to, leaving them recorded. Control path
+    /// only; no plugin call.
+    pub fn editor_window_with_pending_asks(&self) -> Option<SharedEditorWindow> {
+        if !self.host_state.has_pending_editor_window_asks() {
+            return None;
+        }
+        self.editor_window.clone()
+    }
+
+    /// The window a pending `request_resize` is applied in, leaving the size
+    /// recorded. Control path only; no plugin call.
+    pub fn editor_window_with_pending_resize(&self) -> Option<SharedEditorWindow> {
+        if !self.host_state.has_pending_editor_resize() {
+            return None;
+        }
+        self.editor_window.clone()
+    }
+
+    /// Take what the plugin asked of its editor window, with the window to
+    /// answer it through. Control path only; no plugin call.
+    ///
+    /// Nothing is taken while no window is installed: the asks wait for the
+    /// next open, which discards them as belonging to a window that is gone.
+    pub fn take_editor_window_asks(&mut self) -> Option<(EditorWindowAsks, SharedEditorWindow)> {
+        let window = self.editor_window.clone()?;
+        let asks = self.host_state.take_editor_window_asks();
+        if asks.is_empty() {
+            return None;
+        }
+        Some((asks, window))
+    }
+
+    /// Carry out what the plugin asked of its editor window. **On the thread
+    /// that owns the window** — every answer calls into the editor.
+    ///
+    /// A closed editor is answered alone: the other asks were about a view
+    /// that no longer exists.
+    pub fn answer_editor_window_asks(&mut self, asks: EditorWindowAsks) {
+        if let Some(closed) = asks.closed {
+            self.acknowledge_editor_closed(closed);
+            return;
+        }
+        if let Some(visibility) = asks.visibility {
+            self.apply_editor_visibility(visibility);
+        }
+        if asks.resize_hints_changed {
+            let resizable = self.editor_can_resize();
+            if let Some(window) = self.editor_window.as_ref() {
+                window.set_resizable(resizable);
+            }
+        }
+    }
+
+    /// End the editor session the plugin ended. **Window thread only.**
+    ///
+    /// gui.h: with `was_destroyed` the host must call `destroy` to acknowledge,
+    /// and the view is already gone, so it is not hidden first. The window is
+    /// destroyed last, once the editor has left it; the shell's close path then
+    /// drops the editor record and tells the renderer the editor closed, as it
+    /// does for a window the user closed.
+    fn acknowledge_editor_closed(&mut self, closed: EditorClosed) {
+        let window = self.editor_window.clone();
+
+        #[cfg(feature = "engine-owned-command-fixture")]
+        if let Some(fixture) = self.command_fixture.as_ref() {
+            record_gui_lifecycle_thread(fixture);
+            self.gui_open = false;
+            self.release_editor_window_resizer();
+            if let Some(window) = window {
+                window.destroy();
+            }
+            return;
+        }
+
+        if self.gui_open && !self.gui_ext.is_null() && !self.plugin.is_null() {
+            // SAFETY: non-null (checked above); `gui_ext` is the plugin's own extension
+            // struct from load, valid while the instance `self` owns is alive.
+            let gui = unsafe { &*self.gui_ext };
+            if !closed.was_destroyed {
+                if let Some(hide) = gui.hide {
+                    // SAFETY: the extension's callback, matched as `Some`, on the live
+                    // instance whose editor the plugin reports closed but not destroyed.
+                    unsafe { hide(self.plugin) };
+                }
+            }
+            if let Some(destroy) = gui.destroy {
+                // SAFETY: the extension's callback, matched as `Some`, acknowledging the
+                // editor the plugin reported closed; `gui_open` is cleared below so no
+                // later close destroys it again.
+                unsafe { destroy(self.plugin) };
+            }
+        }
+
+        self.gui_open = false;
+        self.release_editor_window_resizer();
+        if let Some(window) = window {
+            window.destroy();
+        }
+    }
+
+    /// Show or hide the editor and its window together. **Window thread only.**
+    fn apply_editor_visibility(&mut self, visibility: EditorVisibility) {
+        let Some(window) = self.editor_window.clone() else {
+            return;
+        };
+
+        #[cfg(feature = "engine-owned-command-fixture")]
+        if let Some(fixture) = self.command_fixture.as_ref() {
+            record_gui_lifecycle_thread(fixture);
+            match visibility {
+                EditorVisibility::Show => window.show(),
+                EditorVisibility::Hide => window.hide(),
+            }
+            return;
+        }
+
+        // SAFETY: window thread, which is `open_gui_extension`'s contract; the
+        // extension outlives this borrow of `self`.
+        let gui = unsafe { self.open_gui_extension() };
+        match visibility {
+            EditorVisibility::Show => {
+                if let Some(show) = gui.and_then(|gui| gui.show) {
+                    // SAFETY: the extension's callback, matched as `Some`, on the live
+                    // instance whose editor is open (`open_gui_extension` returned it).
+                    unsafe { show(self.plugin) };
+                }
+                window.show();
+            }
+            EditorVisibility::Hide => {
+                if let Some(hide) = gui.and_then(|gui| gui.hide) {
+                    // SAFETY: the extension's callback, matched as `Some`, on the live
+                    // instance whose editor is open (`open_gui_extension` returned it).
+                    unsafe { hide(self.plugin) };
+                }
+                window.hide();
+            }
+        }
     }
 
     /// Resize the window this editor is drawn into, where the host gave one.
@@ -1858,12 +2634,38 @@ impl ClapWrapper {
         let Some(gui) = (unsafe { self.open_gui_extension() }) else {
             return false;
         };
-        match gui.can_resize {
-            // SAFETY: the extension's callback, matched as `Some`, on the live instance
-            // whose editor is open (`open_gui_extension` returned `Some`).
-            Some(can_resize) => unsafe { can_resize(self.plugin) },
-            None => false,
+        let Some(can_resize) = gui.can_resize else {
+            return false;
+        };
+        // SAFETY: the extension's callback, matched as `Some`, on the live instance
+        // whose editor is open (`open_gui_extension` returned `Some`).
+        if !unsafe { can_resize(self.plugin) } {
+            return false;
         }
+        self.resize_hints_allow_some_axis(gui)
+    }
+
+    /// Whether the plugin's resize hints leave the user an axis to drag along.
+    ///
+    /// A plugin with no hints has stated no constraint, so `can_resize` stands.
+    /// One that refuses both axes is not resizable whatever `can_resize` said.
+    fn resize_hints_allow_some_axis(&self, gui: &clap_plugin_gui) -> bool {
+        let Some(get_resize_hints) = gui.get_resize_hints else {
+            return true;
+        };
+        let mut hints = clap_gui_resize_hints {
+            can_resize_horizontally: true,
+            can_resize_vertically: true,
+            preserve_aspect_ratio: false,
+            aspect_ratio_width: 0,
+            aspect_ratio_height: 0,
+        };
+        // SAFETY: the extension's callback, matched as `Some`, on the live instance
+        // whose editor is open, with one live out-parameter.
+        if !unsafe { get_resize_hints(self.plugin, &mut hints) } {
+            return true;
+        }
+        hints.can_resize_horizontally || hints.can_resize_vertically
     }
 
     /// Resize the editor because the host's window was resized, reporting the
@@ -1882,22 +2684,25 @@ impl ClapWrapper {
     /// The size arrives and leaves in the window seam's logical units; the
     /// plugin is asked and told in its own, which on win32 and x11 are physical
     /// pixels.
-    pub fn request_editor_size(&mut self, width: u32, height: u32) -> Result<(u32, u32), String> {
+    pub fn request_editor_size(
+        &mut self,
+        width: u32,
+        height: u32,
+    ) -> Result<(u32, u32), ClapError> {
         #[cfg(feature = "engine-owned-command-fixture")]
         if let Some(fixture) = self.command_fixture.as_ref() {
             record_gui_lifecycle_thread(fixture);
             if !self.gui_open {
-                return Err("Plugin has no open editor to resize".to_string());
+                return Err(ClapError::FixtureNoEditorToResize);
             }
             self.resize_host_window(width, height);
             return Ok((width, height));
         }
 
         if !self.editor_can_resize() {
-            return Err(format!(
-                "Plugin '{}' has no resizable open editor",
-                self.name
-            ));
+            return Err(ClapError::NoResizableEditor {
+                name: self.name.clone(),
+            });
         }
 
         let previous = self.get_gui_size();
@@ -1905,20 +2710,18 @@ impl ClapWrapper {
         // SAFETY: control path only, which is `open_gui_extension`'s contract; the
         // extension outlives this borrow of `self`.
         let Some(gui) = (unsafe { self.open_gui_extension() }) else {
-            return Err(format!(
-                "Plugin '{}' has no open editor to resize",
-                self.name
-            ));
+            return Err(ClapError::NoEditorToResize {
+                name: self.name.clone(),
+            });
         };
 
         if let Some(adjust_size) = gui.adjust_size {
             // SAFETY: the extension's callback, matched as `Some`, on the live instance
             // with an open editor, with two live out-parameters.
             if !unsafe { adjust_size(self.plugin, &mut granted_width, &mut granted_height) } {
-                return Err(format!(
-                    "Plugin '{}' refused the requested editor size",
-                    self.name
-                ));
+                return Err(ClapError::EditorSizeRefused {
+                    name: self.name.clone(),
+                });
             }
         }
 
@@ -1933,10 +2736,9 @@ impl ClapWrapper {
                     let (width, height) = self.to_logical_units(previous);
                     self.resize_host_window(width, height);
                 }
-                return Err(format!(
-                    "Plugin '{}' refused to move to the adjusted editor size",
-                    self.name
-                ));
+                return Err(ClapError::AdjustedSizeRefused {
+                    name: self.name.clone(),
+                });
             }
         }
 
@@ -1951,12 +2753,12 @@ impl ClapWrapper {
     /// re-read rather than assumed: `set_scale` is what makes a plugin lay itself
     /// out at the new density, and `get_size` is the only way to learn what that
     /// came to.
-    pub fn apply_editor_content_scale(&mut self, scale: f64) -> Result<(u32, u32), String> {
+    pub fn apply_editor_content_scale(&mut self, scale: f64) -> Result<(u32, u32), ClapError> {
         #[cfg(feature = "engine-owned-command-fixture")]
         if let Some(fixture) = self.command_fixture.as_ref() {
             record_gui_lifecycle_thread(fixture);
             let Some((width, height)) = self.get_gui_size().filter(|_| self.gui_open) else {
-                return Err("Plugin has no open editor to re-scale".to_string());
+                return Err(ClapError::FixtureNoEditorToRescale);
             };
             self.editor_content_scale = scale;
             self.resize_host_window(width, height);
@@ -1964,20 +2766,19 @@ impl ClapWrapper {
         }
 
         if !(scale.is_finite() && scale > 0.0) {
-            return Err(format!(
-                "Plugin '{}' cannot be told a display scale of {scale}",
-                self.name
-            ));
+            return Err(ClapError::InvalidContentScale {
+                name: self.name.clone(),
+                scale,
+            });
         }
         self.editor_content_scale = scale;
 
         // SAFETY: control path only, which is `open_gui_extension`'s contract; the
         // extension outlives this borrow of `self`.
         let Some(gui) = (unsafe { self.open_gui_extension() }) else {
-            return Err(format!(
-                "Plugin '{}' has no open editor to re-scale",
-                self.name
-            ));
+            return Err(ClapError::NoEditorToRescale {
+                name: self.name.clone(),
+            });
         };
         // Skipped for cocoa for the same reason the open path skips it:
         // its logical sizes already carry the OS scale.
@@ -1989,12 +2790,11 @@ impl ClapWrapper {
             }
         }
 
-        let stated = self.get_gui_size().ok_or_else(|| {
-            format!(
-                "Plugin '{}' states no editor size at the new display scale",
-                self.name
-            )
-        })?;
+        let stated = self
+            .get_gui_size()
+            .ok_or_else(|| ClapError::NoSizeAtScale {
+                name: self.name.clone(),
+            })?;
         // Converted through the scale just stored: what the plugin lays out at
         // the new density is stated in its own units, and the window it sits in
         // is sized in the seam's.
@@ -2017,10 +2817,6 @@ impl ClapWrapper {
 
     /// Install the wake fired for this host's `[main-thread]` asks, answered off
     /// the calling thread. First install wins; a second call reports `false`.
-    ///
-    /// The install also gates the `[thread-safe]` asks' acceptance — the drain
-    /// thread that answers them serves exactly the instances the native engine
-    /// took, which is exactly where this is installed.
     pub fn set_plugin_host_request_notifier(&self, notifier: PluginHostRequestNotifier) -> bool {
         #[cfg(feature = "engine-owned-command-fixture")]
         if let Some(observe) = self
@@ -2086,6 +2882,7 @@ impl ClapWrapper {
         #[cfg(feature = "engine-owned-command-fixture")]
         if let Some(fixture) = self.command_fixture.as_ref() {
             record_gui_lifecycle_thread(fixture);
+            observe_vendor_call(fixture);
             self.gui_open = false;
             return;
         }
@@ -2138,11 +2935,99 @@ impl ClapWrapper {
         self.process_with_midi_and_parameters(inputs, outputs, num_samples, &[], parameter_updates);
     }
 
+    /// Resolve an independent mono input on the currently activated layout.
+    /// This is a control-side lookup. The callback receives only its address.
+    pub(crate) fn resolve_detector_input(&self, port_id: u32) -> Option<ClapDetectorBinding> {
+        if !self.activated
+            || !self
+                .audio
+                .programme_input
+                .as_ref()
+                .is_some_and(|port| port.channels == 2)
+            || !self
+                .audio
+                .programme_output
+                .as_ref()
+                .is_some_and(|port| port.channels == 2)
+        {
+            return None;
+        }
+        let binding = ProgrammeBinding::resolve(
+            AudioPortDirection::Input,
+            &self.audio.ports,
+            &AudioPortIdentity::Clap(port_id),
+        )?;
+        let port = &self.audio.ports[binding.row];
+        if port.role != Some(AudioPortRole::Auxiliary)
+            || port.connection != AudioPortConnection::Disconnected
+            || binding.channels != 1
+            || self.audio.input_buffers.get(binding.row)?.channel_count != 1
+        {
+            return None;
+        }
+        let channel = self.audio.input_buffers[..binding.row]
+            .iter()
+            .map(|input| input.channel_count as usize)
+            .sum();
+        Some(ClapDetectorBinding {
+            layout: self.audio.generation,
+            channel,
+        })
+    }
+
+    /// Resolve a declared mono or stereo output while holding the instance's control claim.
+    pub(crate) fn resolve_aux_output(&self, port_id: u32) -> Option<ClapAuxOutputBinding> {
+        if !self.activated || !self.audio.aux_return_allowed || self.has_pending_latency_change() {
+            return None;
+        }
+        let identity = AudioPortIdentity::Clap(port_id);
+        let (row, port) = self
+            .audio
+            .ports
+            .iter()
+            .filter(|port| port.direction == AudioPortDirection::Output)
+            .enumerate()
+            .find(|(_, port)| {
+                port.availability.as_ref() == Ok(&identity)
+                    && port.role == Some(AudioPortRole::Auxiliary)
+                    && port.connection == AudioPortConnection::Disconnected
+                    && matches!(port.channels, Some(1 | 2))
+            })?;
+        let declared = port.channels?;
+        let width = self.audio.output_buffers.get(row)?.channel_count as usize;
+        if width != declared {
+            return None;
+        }
+        let channel: usize = self.audio.output_buffers[..row]
+            .iter()
+            .map(|output| output.channel_count as usize)
+            .sum();
+        Some(ClapAuxOutputBinding {
+            layout: self.audio.generation,
+            channels: [channel, channel + usize::from(width == 2)],
+        })
+    }
+
     /// Process audio with MIDI and CLAP parameter events.
     ///
     /// RT-safe: reuses preallocated MIDI and parameter scratch vectors. Values beyond
     /// the fixed capacities are ignored by this block; the engine-side pending queue
     /// is sized to this same bound, so accepted parameter updates fit here.
+    ///
+    /// Each update's `sample_offset` becomes its event's `time`, and the plugin
+    /// reads parameter values and notes as one list in non-decreasing time, as
+    /// CLAP requires of `in_events`. Both slices arrive in non-decreasing time
+    /// already; at one time a parameter value is listed ahead of a note, so a
+    /// note sounds with the value written for its own sample.
+    ///
+    /// This block's own writes keep the first `MAX_PARAMETER_EVENTS` slots
+    /// they always had; any past that are ignored. Writes held from blocks the
+    /// plugin refused to process take the room left over, at time 0 ahead of
+    /// the block's own. A held write for a parameter this block writes at
+    /// sample 0 is dropped, because the block's value replaces it before any
+    /// sample uses it; one the block writes only later still leads the list,
+    /// so the samples before that write run on it. A held write that does not
+    /// fit stays held for the next processed block.
     pub fn process_with_midi_and_parameters(
         &mut self,
         inputs: &[&[f32]],
@@ -2151,9 +3036,89 @@ impl ClapWrapper {
         midi_events: &[HostMidiEvent],
         parameter_updates: &[HostParameterUpdate],
     ) {
+        self.process_with_detector(
+            inputs,
+            outputs,
+            num_samples,
+            midi_events,
+            parameter_updates,
+            None,
+        );
+    }
+
+    pub(crate) fn process_with_detector(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        num_samples: usize,
+        midi_events: &[HostMidiEvent],
+        parameter_updates: &[HostParameterUpdate],
+        detector: Option<(ClapDetectorBinding, &[f32])>,
+    ) {
+        self.process_with_ports(
+            inputs,
+            outputs,
+            num_samples,
+            midi_events,
+            parameter_updates,
+            ClapProcessPorts {
+                detector,
+                auxiliary: [None, None],
+            },
+        );
+    }
+
+    pub(crate) fn process_with_aux_outputs(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        num_samples: usize,
+        midi_events: &[HostMidiEvent],
+        parameter_updates: &[HostParameterUpdate],
+        auxiliary: ClapAuxOutputs<'_>,
+    ) {
+        let auxiliary = auxiliary.map(|destination| {
+            destination.and_then(|output| {
+                let current = self.audio.aux_return_allowed
+                    && output.binding.layout == self.audio.generation
+                    && output
+                        .binding
+                        .channels
+                        .iter()
+                        .all(|channel| *channel < self.audio.output_channel_ptrs.len());
+                if !current {
+                    *output.activation_invalidated = true;
+                }
+                (current && output.mix_enabled).then_some(output)
+            })
+        });
+        self.process_with_ports(
+            inputs,
+            outputs,
+            num_samples,
+            midi_events,
+            parameter_updates,
+            ClapProcessPorts {
+                detector: None,
+                auxiliary,
+            },
+        );
+    }
+
+    fn process_with_ports(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        num_samples: usize,
+        midi_events: &[HostMidiEvent],
+        parameter_updates: &[HostParameterUpdate],
+        ports: ClapProcessPorts<'_>,
+    ) {
         if !self.activated
             || self.plugin.is_null()
-            || (midi_events.is_empty() && parameter_updates.is_empty())
+            || (midi_events.is_empty()
+                && parameter_updates.is_empty()
+                && self.held_host_writes.is_empty())
         {
             self.process_audio_internal(
                 inputs,
@@ -2161,43 +3126,46 @@ impl ClapWrapper {
                 num_samples,
                 &EMPTY_INPUT_EVENTS,
                 BlockHostWrites::NONE,
+                ports,
             );
             return;
         }
 
-        fill_note_scratch(&mut self.midi_scratch, midi_events);
+        fill_midi_scratch(&mut self.midi_scratch, midi_events);
         self.parameter_scratch.clear();
-        for update in parameter_updates.iter().take(MAX_PARAMETER_EVENTS) {
-            self.parameter_scratch.push(clap_event_param_value {
-                header: clap_event_header {
-                    size: mem::size_of::<clap_event_param_value>() as u32,
-                    time: 0,
-                    space_id: CLAP_CORE_EVENT_SPACE_ID,
-                    type_: CLAP_EVENT_PARAM_VALUE,
-                    flags: 0,
-                },
-                param_id: update.param_id,
-                cookie: ptr::null_mut(),
-                note_id: -1,
-                port_index: -1,
-                channel: -1,
-                key: -1,
-                value: update.value,
-            });
+        let block_writes = &parameter_updates[..parameter_updates.len().min(MAX_PARAMETER_EVENTS)];
+        self.held_host_writes.discard_superseded(block_writes);
+        self.held_host_writes.drain_into(
+            &mut self.parameter_scratch,
+            MAX_PARAMETER_EVENTS - block_writes.len(),
+        );
+        self.held_host_writes
+            .discard_overridden_by_block(block_writes);
+        for update in block_writes {
+            self.parameter_scratch.push(host_parameter_event(update));
         }
+        merge_event_order(
+            &mut self.event_order_scratch,
+            &self.parameter_scratch,
+            &self.midi_scratch,
+        );
 
         // Raw pointer into the scratch vec — safe because process_audio_internal
         // does not touch event scratch (it only uses input_scratch/output_scratch/plugin).
-        let midi_events_ptr: *const clap_event_note = self.midi_scratch.as_ptr();
+        let midi_events_ptr: *const ClapInputMidiEvent = self.midi_scratch.as_ptr();
         let midi_events_count = self.midi_scratch.len() as u32;
         let parameter_events_ptr: *const clap_event_param_value = self.parameter_scratch.as_ptr();
         let parameter_events_count = self.parameter_scratch.len() as u32;
+        let event_order_ptr: *const u32 = self.event_order_scratch.as_ptr();
 
         struct EventListCtx {
-            midi_events: *const clap_event_note,
+            midi_events: *const ClapInputMidiEvent,
             midi_count: u32,
             parameter_events: *const clap_event_param_value,
             parameter_count: u32,
+            /// `midi_count + parameter_count` entries, each naming an event by
+            /// the unmerged index: parameters first, then notes.
+            order: *const u32,
         }
 
         unsafe extern "C" fn event_list_size(list: *const clap_input_events) -> u32 {
@@ -2221,7 +3189,21 @@ impl ClapWrapper {
             let ctx = unsafe { (*list).ctx } as *const EventListCtx;
             // SAFETY: that list's `ctx` is the stack `EventListCtx` below, which
             // outlives the `process` call.
-            if index < unsafe { (*ctx).parameter_count } {
+            let parameter_count = unsafe { (*ctx).parameter_count };
+            // SAFETY: as above — the live stack `EventListCtx`.
+            let midi_count = unsafe { (*ctx).midi_count };
+            if index >= parameter_count + midi_count {
+                return ptr::null();
+            }
+            // SAFETY: as above — the live stack `EventListCtx`.
+            let order = unsafe { (*ctx).order };
+            // SAFETY: `order` is `event_order_scratch.as_ptr()`, filled with
+            // exactly `parameter_count + midi_count` entries, and `index` is below that.
+            let entry = unsafe { order.add(index as usize) };
+            // SAFETY: `entry` points at an initialised element of
+            // `event_order_scratch`, untouched while `process` runs.
+            let index = unsafe { *entry };
+            if index < parameter_count {
                 // SAFETY: as above — the live stack `EventListCtx`.
                 let parameter_events = unsafe { (*ctx).parameter_events };
                 // SAFETY: `parameter_events` is `parameter_scratch.as_ptr()` with
@@ -2232,10 +3214,8 @@ impl ClapWrapper {
                 return unsafe { &(*event).header as *const clap_event_header };
             }
 
-            // SAFETY: as above — the live stack `EventListCtx`.
-            let midi_index = index - unsafe { (*ctx).parameter_count };
-            // SAFETY: as above — the live stack `EventListCtx`.
-            if midi_index >= unsafe { (*ctx).midi_count } {
+            let midi_index = index - parameter_count;
+            if midi_index >= midi_count {
                 return ptr::null();
             }
             // SAFETY: as above — the live stack `EventListCtx`.
@@ -2245,7 +3225,7 @@ impl ClapWrapper {
             let event = unsafe { midi_events.add(midi_index as usize) };
             // SAFETY: `event` points at an initialised element of `midi_scratch`,
             // untouched while `process` runs.
-            unsafe { &(*event).header as *const clap_event_header }
+            unsafe { (*event).header() }
         }
 
         let mut ctx = EventListCtx {
@@ -2253,6 +3233,7 @@ impl ClapWrapper {
             midi_count: midi_events_count,
             parameter_events: parameter_events_ptr,
             parameter_count: parameter_events_count,
+            order: event_order_ptr,
         };
         let input_events = clap_input_events {
             ctx: &mut ctx as *mut EventListCtx as *mut c_void,
@@ -2264,7 +3245,14 @@ impl ClapWrapper {
             events: parameter_events_ptr,
             count: parameter_events_count as usize,
         };
-        self.process_audio_internal(inputs, outputs, num_samples, &input_events, host_writes);
+        self.process_audio_internal(
+            inputs,
+            outputs,
+            num_samples,
+            &input_events,
+            host_writes,
+            ports,
+        );
     }
 
     /// The processing gate shared with this plugin's runtime owner. Clone it to
@@ -2308,6 +3296,12 @@ impl ClapWrapper {
             };
             if started {
                 self.processing.mark_started();
+                if self.start_refusal_signalled {
+                    // A refused start has now succeeded: the slot is served
+                    // again, and the control path publishes it.
+                    self.start_refusal_signalled = false;
+                    signal_pending_service_change();
+                }
             }
             return;
         }
@@ -2379,6 +3373,7 @@ impl ClapWrapper {
         num_samples: usize,
         in_events: &clap_input_events,
         host_writes: BlockHostWrites,
+        ports: ClapProcessPorts<'_>,
     ) {
         if !self.activated || self.plugin.is_null() {
             copy_inputs_to_outputs(inputs, outputs, num_samples);
@@ -2394,9 +3389,19 @@ impl ClapWrapper {
         if !self.processing.is_processing() {
             // Either the plugin refused to start, or a stop has been requested
             // and performed. Either way it must not be handed a block.
-            if self.processing.wants_processing() {
+            if !self.processing.wants_processing() {
+                if self.start_refusal_signalled {
+                    // The host stopped what the plugin refused to start: the
+                    // control path retracts the out-of-service line.
+                    self.start_refusal_signalled = false;
+                    signal_pending_service_change();
+                }
+            } else if !self.start_refusal_signalled {
+                self.start_refusal_signalled = true;
                 self.processing_start_refused = true;
+                signal_pending_service_change();
             }
+            self.hold_host_writes(host_writes);
             copy_inputs_to_outputs(inputs, outputs, num_samples);
             return;
         }
@@ -2460,6 +3465,7 @@ impl ClapWrapper {
         // rest as the silence they were zeroed to at load, and one declaring
         // fewer reads the leading channels. No allocation on the RT path.
         fill_input_scratch(&mut self.audio, inputs, n_samp);
+        fill_detector_scratch(&mut self.audio, ports.detector, n_samp);
         // Zero the whole output scratch: the plugin is not obliged to write
         // every channel it was handed, and the previous block's audio must not
         // leak into this one.
@@ -2549,6 +3555,12 @@ impl ClapWrapper {
 
         self.observe_tail_status(status);
 
+        if ports.auxiliary.iter().any(Option::is_some) && !self.has_pending_latency_change() {
+            for auxiliary in ports.auxiliary.into_iter().flatten() {
+                sum_aux_output(&self.audio, auxiliary, n_samp);
+            }
+        }
+
         if self.audio.output_buffers.is_empty() {
             // A successful process with no declared output bus is an
             // input-only analyzer: it taps the signal and produces none of
@@ -2559,6 +3571,20 @@ impl ClapWrapper {
             copy_inputs_to_outputs(inputs, outputs, num_samples);
         } else {
             read_output_scratch(&self.audio, outputs, n_samp);
+        }
+    }
+
+    /// Keep the writes of a block the plugin is not handed for the next one it
+    /// is. `host_writes` carries every write this block admitted, led by the
+    /// held writes that fitted beside them; the held writes that did not fit
+    /// never left the store. In list order a later value for one parameter
+    /// replaces an earlier one.
+    fn hold_host_writes(&mut self, host_writes: BlockHostWrites) {
+        // SAFETY: `host_writes` describes `parameter_scratch` or nothing, and
+        // the loop below writes only `held_host_writes`, never the scratch.
+        let written = unsafe { host_writes.as_slice() };
+        for write in written {
+            self.held_host_writes.hold(write.param_id, write.value);
         }
     }
 
@@ -2667,26 +3693,59 @@ fn silence_outputs(outputs: &mut [&mut [f32]], num_samples: usize) {
 
 /// Copy the engine's stereo channels into the declared input scratch.
 ///
-/// Only the first declared port is connected to the engine's bus — the DAW
-/// convention for sidechain and auxiliary input ports is that an unconnected
-/// port gets silence, and this host has nothing to feed one with. Engine
-/// channel *i* therefore lands in the first port's channel *i*; every channel
-/// past the first port's count belongs to a later port and keeps its load-time
-/// zeros, which is sound because the plugin may not write input buffers. A
-/// former bug wired the engine's right channel into a `[1, 1]` bundle's second
-/// port — the sidechain detector of a compressor tracking the very signal it
-/// was meant to duck against.
+/// Programme is confined to its own confirmed or legacy input row. The
+/// other rows hold silence unless addressed by a separate detector binding.
 fn fill_input_scratch(audio: &mut AudioBusLayout, inputs: &[&[f32]], n_samp: usize) {
-    let connected_channels = audio
-        .input_buffers
-        .first()
-        .map_or(0, |main_port| main_port.channel_count as usize);
-    let channels = (inputs.len().min(2)).min(connected_channels);
+    let Some(programme) = &audio.programme_input else {
+        return;
+    };
+    let channels = inputs.len().min(2).min(programme.channels);
     for (channel, source) in inputs.iter().enumerate().take(channels) {
-        let destination = &mut audio.input_scratch[channel * MAX_BUFFER..][..n_samp];
+        let offset = programme.sample_offset + channel * MAX_BUFFER;
+        let destination = &mut audio.input_scratch[offset..][..n_samp];
         let len = source.len().min(n_samp);
         destination[..len].copy_from_slice(&source[..len]);
         destination[len..].fill(0.0);
+    }
+}
+
+fn fill_detector_scratch(
+    audio: &mut AudioBusLayout,
+    detector: Option<(ClapDetectorBinding, &[f32])>,
+    frames: usize,
+) {
+    let detector = detector.filter(|(binding, _)| {
+        binding.layout == audio.generation
+            && binding.channel < audio.input_scratch.len() / MAX_BUFFER
+    });
+    let channel = detector.map(|(binding, _)| binding.channel);
+    if let Some(previous) = audio
+        .previous_detector_channel
+        .filter(|previous| Some(*previous) != channel)
+    {
+        let offset = previous * MAX_BUFFER;
+        audio.input_scratch[offset..][..MAX_BUFFER].fill(0.0);
+    }
+    audio.previous_detector_channel = channel;
+    if let Some((binding, samples)) = detector {
+        let offset = binding.channel * MAX_BUFFER;
+        let destination = &mut audio.input_scratch[offset..][..frames];
+        let count = samples.len().min(frames);
+        destination[..count].copy_from_slice(&samples[..count]);
+        destination[count..].fill(0.0);
+    }
+}
+
+fn sum_aux_output(audio: &AudioBusLayout, auxiliary: ClapAuxOutput<'_>, frames: usize) {
+    let binding = auxiliary.binding;
+    for (channel, target) in [auxiliary.left, auxiliary.right].into_iter().enumerate() {
+        let offset = binding.channels[channel] * MAX_BUFFER;
+        for (dst, src) in target
+            .iter_mut()
+            .zip(&audio.output_scratch[offset..][..frames])
+        {
+            *dst += *src;
+        }
     }
 }
 
@@ -2695,26 +3754,25 @@ fn fill_input_scratch(audio: &mut AudioBusLayout, inputs: &[&[f32]], n_samp: usi
 /// Only the *main* output port — the first declared one — is the engine's
 /// stereo return. Its own channel count decides how many scratch channels are
 /// copied, and every later port is auxiliary: its buses go to their own
-/// scratch, which nothing reads, because an unconnected auxiliary signal that
-/// leaked into the return would sit directly in the mix. Declared channel 0 is
+/// scratch. Only an explicitly routed auxiliary is read, separately from
+/// programme, into its receiving Bus. Declared channel 0 is
 /// the engine's left and channel 1 its right. A main port declaring a single
 /// channel is mono, and a mono plugin on a stereo bus sounds from the middle —
 /// every DAW duplicates it to both channels, where a literal copy would leave
 /// the right channel silent.
 fn read_output_scratch(audio: &AudioBusLayout, outputs: &mut [&mut [f32]], n_samp: usize) {
-    let main_port_channels = audio
-        .output_buffers
-        .first()
-        .map_or(0, |main_port| main_port.channel_count as usize);
+    let Some(programme) = &audio.programme_output else {
+        return;
+    };
     let copy_channel = |channel: usize, out: &mut [f32]| {
         let len = n_samp.min(out.len());
-        out[..len].copy_from_slice(&audio.output_scratch[channel * MAX_BUFFER..][..len]);
+        let offset = programme.sample_offset + channel * MAX_BUFFER;
+        out[..len].copy_from_slice(&audio.output_scratch[offset..][..len]);
     };
     if outputs.is_empty() {
         return;
     }
-    match main_port_channels {
-        0 => {}
+    match programme.channels {
         1 => {
             if let Some(left) = outputs.first_mut() {
                 copy_channel(0, left);
@@ -2725,7 +3783,7 @@ fn read_output_scratch(audio: &AudioBusLayout, outputs: &mut [&mut [f32]], n_sam
         }
         _ => {
             for (channel, out) in outputs.iter_mut().enumerate() {
-                if channel >= main_port_channels {
+                if channel >= programme.channels {
                     break;
                 }
                 copy_channel(channel, out);
@@ -2746,20 +3804,23 @@ fn copy_inputs_to_outputs(inputs: &[&[f32]], outputs: &mut [&mut [f32]], num_sam
     }
 }
 
-/// Run the entry's `deinit` — the half of the CLAP init/deinit pairing that
-/// releases whatever the bundle registered globally during `init`.
+/// Hand an instance's run loop the plugin it delivers to, then put it in the
+/// shared editor pump. Timers and descriptors the plugin registered during
+/// `init` are already in the run loop, and fire from the next pass.
 ///
 /// # Safety
-/// `entry_ptr` must point to a live, initialised `clap_plugin_entry` whose
-/// library is still loaded; after every plugin instance created through it has
-/// been destroyed, as the spec requires.
-unsafe fn deinit_entry(entry_ptr: *const clap_plugin_entry) {
-    // SAFETY: `entry_ptr` is a live entry in a still-loaded library (this fn's contract).
-    if let Some(deinit) = unsafe { (*entry_ptr).deinit } {
-        // SAFETY: the entry's own `deinit`, matched as `Some`, run once after every
-        // instance is destroyed and before the library unloads (this fn's contract).
-        unsafe { deinit() };
-    }
+/// `plugin` must be the live, initialised instance whose `host_data` is
+/// `host_state`, called on its main thread, and the returned registration must
+/// be dropped before the instance is destroyed.
+#[cfg(unix)]
+unsafe fn join_editor_pump(
+    host_state: &HostCallbackState,
+    plugin: *const clap_plugin,
+) -> EditorRunLoopRegistration {
+    // SAFETY: the live, initialised instance on its main thread, outliving the
+    // registration returned below (this fn's contract).
+    unsafe { host_state.run_loop().attach(plugin) };
+    register_editor_run_loop(Arc::clone(host_state.run_loop()))
 }
 
 /// Destroy an instance a load is abandoning before the wrapper takes ownership
@@ -2796,7 +3857,9 @@ unsafe fn activate_plugin(plugin: *const clap_plugin, sample_rate: f64) -> bool 
         // SAFETY: the instance's own `activate`, matched as `Some`, on a live instance
         // not yet activated (this fn's contract); `MAX_BUFFER` is the block ceiling
         // `process_audio_internal` clamps every block to.
-        Some(activate) => unsafe { activate(plugin, sample_rate, 32, MAX_BUFFER as u32) },
+        Some(activate) => unsafe {
+            activate(plugin, sample_rate, MIN_PROCESS_FRAMES, MAX_BUFFER as u32)
+        },
         None => false,
     }
 }
@@ -2817,36 +3880,38 @@ fn empty_transport_event() -> clap_event_transport {
     transport
 }
 
-/// Refill the block's note scratch from the host's events.
-///
-/// Each event's `frame_offset` becomes the CLAP header's `time`, which is what
-/// makes an instrument sound a note on the sample it was written on rather than
-/// at the head of whichever block carried it. The scratch was reserved once at
-/// [`MAX_MIDI_EVENTS_PER_BLOCK`], the most the seam hands over in one call, so
-/// the `take` never cuts a caller's events: it only stops a caller breaking
-/// that contract from growing the scratch on the audio thread.
-fn fill_note_scratch(scratch: &mut Vec<clap_event_note>, midi_events: &[HostMidiEvent]) {
-    scratch.clear();
-    for event in midi_events.iter().take(MAX_MIDI_EVENTS_PER_BLOCK) {
-        scratch.push(clap_event_note {
-            header: clap_event_header {
-                size: mem::size_of::<clap_event_note>() as u32,
-                time: event.frame_offset,
-                space_id: CLAP_CORE_EVENT_SPACE_ID,
-                type_: if event.is_note_on {
-                    CLAP_EVENT_NOTE_ON
-                } else {
-                    CLAP_EVENT_NOTE_OFF
-                },
-                flags: 0,
-            },
-            note_id: -1,
-            port_index: 0,
-            channel: event.channel,
-            key: i16::from(event.note),
-            velocity: f64::from(event.velocity) / 127.0,
-        });
+/// Refill `order` with the block's input list in non-decreasing time: a stable
+/// merge of the parameter values and the MIDI events (keys and channel
+/// messages), each already in time order, naming an event by its unmerged
+/// index — parameter `i` as `i`, MIDI event `j` as `parameters.len() + j`. At
+/// one time the parameter value goes first, so a key or a controller acts with
+/// the value written for its own sample. `order` was reserved at both lists'
+/// capacities together, so the pushes never reallocate.
+fn merge_event_order(
+    order: &mut Vec<u32>,
+    parameters: &[clap_event_param_value],
+    midi: &[ClapInputMidiEvent],
+) {
+    order.clear();
+    let (mut parameter, mut event) = (0, 0);
+    while parameter < parameters.len() || event < midi.len() {
+        let parameter_first = event == midi.len()
+            || (parameter < parameters.len()
+                && parameters[parameter].header.time <= midi[event].time());
+        if parameter_first {
+            order.push(parameter as u32);
+            parameter += 1;
+        } else {
+            order.push((parameters.len() + event) as u32);
+            event += 1;
+        }
     }
+}
+
+/// An empty merge-order scratch reserved for a full block of parameter values
+/// and MIDI events, so `merge_event_order` never grows it on the audio thread.
+fn event_order_scratch() -> Vec<u32> {
+    Vec::with_capacity(MAX_PARAMETER_EVENTS + MAX_MIDI_EVENTS_PER_BLOCK)
 }
 
 /// Refill a preallocated transport event from the host timeline.
@@ -3024,7 +4089,10 @@ impl ClapWrapper {
     /// concurrently — which is also why the audio thread cannot perform the stop
     /// this cycle needs, and why the off-audio-thread fallback is used and
     /// counted here. Restarting is left to the first block after the cycle.
-    pub fn reactivate_for_latency(&mut self) -> Result<u32, String> {
+    pub fn reactivate_for_latency(&mut self) -> Result<u32, ClapError> {
+        // This restart keeps the old port table. It supplies no witness for
+        // routing that table's auxiliary outputs in the new activation.
+        self.audio.aux_return_allowed = false;
         if self.plugin.is_null() {
             return Ok(self.latency_samples());
         }
@@ -3050,11 +4118,17 @@ impl ClapWrapper {
             // SAFETY: the instance's own callback, matched as `Some`, on an instance
             // deactivated above (or never active); `MAX_BUFFER` is the block ceiling
             // `process_audio_internal` clamps to.
-            if !unsafe { activate_fn(self.plugin, self.sample_rate, 32, MAX_BUFFER as u32) } {
-                return Err(format!(
-                    "[CLAP] reactivation for latency change failed for {}",
-                    self.name
-                ));
+            if !unsafe {
+                activate_fn(
+                    self.plugin,
+                    self.sample_rate,
+                    MIN_PROCESS_FRAMES,
+                    MAX_BUFFER as u32,
+                )
+            } {
+                return Err(ClapError::LatencyReactivationFailed {
+                    name: self.name.clone(),
+                });
             }
             self.activated = true;
             // A new activation is a new steady clock: the counter describes
@@ -3069,12 +4143,18 @@ impl ClapWrapper {
         Ok(self.latency_samples())
     }
 
+    /// Whether the plugin has flagged a latency change not yet polled. Reads
+    /// the host's flag only; the plugin is not called.
+    pub fn has_pending_latency_change(&self) -> bool {
+        self.host_state.is_latency_dirty()
+    }
+
     /// If the plugin flagged a latency change (via `clap_host_latency.changed()`
     /// or `request_restart()`), reactivate and re-read latency, returning
     /// `Some(new_samples)`. Returns `Ok(None)` when nothing changed. The flag is
     /// consumed (read-and-cleared) whether or not a reactivation follows.
     /// Main/control-thread only.
-    pub fn poll_latency_change(&mut self) -> Result<Option<u32>, String> {
+    pub fn poll_latency_change(&mut self) -> Result<Option<u32>, ClapError> {
         self.report_plugin_observations();
 
         if !self.host_state.take_latency_dirty() {
@@ -3151,20 +4231,75 @@ impl ClapWrapper {
     fn host_callback_state(&self) -> &HostCallbackState {
         &self.host_state
     }
+
+    /// Whether this instance can actually receive bytes through `clap.state.load`.
+    pub(crate) fn supports_state_restore(&self) -> bool {
+        #[cfg(feature = "engine-owned-command-fixture")]
+        if self.command_fixture.is_some() {
+            return true;
+        }
+        // SAFETY: the extension pointer belongs to this still-live instance.
+        !self.plugin.is_null()
+            && unsafe { self.state_ext.as_ref() }.is_some_and(|state| state.load.is_some())
+    }
+
+    /// Hand the plugin a saved state through `clap.state`'s `load`.
+    fn load_state(&mut self, state_data: &[u8]) -> Result<(), PluginError> {
+        #[cfg(feature = "engine-owned-command-fixture")]
+        if let Some(fixture) = self.command_fixture.as_mut() {
+            observe_vendor_call(fixture);
+            fixture.state = state_data.to_vec();
+            return Ok(());
+        }
+
+        if self.state_ext.is_null() || self.plugin.is_null() {
+            return Ok(());
+        }
+
+        // SAFETY: non-null (checked above); `state_ext` is the plugin's own
+        // extension struct from load, valid while the instance `self` owns is alive.
+        let state = unsafe { &*self.state_ext };
+        let load_fn = match state.load {
+            Some(f) => f,
+            None => return Ok(()),
+        };
+
+        let mut cursor = StreamCursor {
+            data: state_data.to_vec(),
+            pos: 0,
+        };
+
+        let istream = clap_istream {
+            ctx: &mut cursor as *mut StreamCursor as *mut c_void,
+            read: Some(istream_read),
+        };
+
+        // SAFETY: the extension's `load`, matched as `Some`, on the live non-null
+        // instance; `istream` and the `cursor` its `ctx` names outlive the call.
+        let loaded = unsafe { load_fn(self.plugin, &istream) };
+        state_load_result(&self.name, loaded)?;
+        Ok(())
+    }
 }
 
 impl AudioPlugin for ClapWrapper {
+    /// Through the event builder even with nothing new to send, so writes held
+    /// from a refused block still reach the plugin.
     fn process(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], num_samples: usize) {
-        self.process_audio_internal(
-            inputs,
-            outputs,
-            num_samples,
-            &EMPTY_INPUT_EVENTS,
-            BlockHostWrites::NONE,
-        );
+        self.process_with_midi_and_parameters(inputs, outputs, num_samples, &[], &[]);
     }
 
     fn set_parameter(&mut self, param_id: u32, value: f64) {
+        if !value.is_finite() {
+            return;
+        }
+
+        #[cfg(feature = "engine-owned-command-fixture")]
+        if let Some(fixture) = self.command_fixture.as_ref() {
+            observe_vendor_call(fixture);
+            return;
+        }
+
         if self.params_ext.is_null() || self.plugin.is_null() {
             return;
         }
@@ -3218,7 +4353,16 @@ impl AudioPlugin for ClapWrapper {
     fn get_parameters(&self) -> Vec<PluginParameter> {
         #[cfg(feature = "engine-owned-command-fixture")]
         if let Some(fixture) = self.command_fixture.as_ref() {
-            return fixture.parameters.clone();
+            observe_vendor_call(fixture);
+            return fixture
+                .parameters
+                .iter()
+                .cloned()
+                .map(|parameter| PluginParameter {
+                    display_text: None,
+                    ..parameter
+                })
+                .collect();
         }
 
         if self.params_ext.is_null() || self.plugin.is_null() {
@@ -3270,7 +4414,7 @@ impl AudioPlugin for ClapWrapper {
             // array the moment it is treated as a C string. A parameter
             // whose name cannot be read within its own bounds is skipped,
             // exactly as one whose `get_info` refused to answer.
-            let Some(name) = bounded_parameter_name(&info.name) else {
+            let Some(name) = bounded_clap_name(&info.name) else {
                 continue;
             };
 
@@ -3286,10 +4430,54 @@ impl AudioPlugin for ClapWrapper {
                 max_value: info.max_value,
                 unit: None, // CLAP does not expose units in clap_param_info
                 is_automatable: is_automatable && !is_readonly,
+                // Text is a plugin callback per parameter; the caller asks for it
+                // through `parameter_value_text`, outside whatever gate holds
+                // this enumeration.
+                display_text: None,
+                step_count: clap_step_count(&info),
+                is_list: info.flags & CLAP_PARAM_IS_ENUM != 0,
+                is_read_only: is_readonly,
             });
         }
 
         result
+    }
+
+    fn parameter_value_text(&self, param_id: u32, value: f64) -> Option<String> {
+        #[cfg(feature = "engine-owned-command-fixture")]
+        if let Some(fixture) = self.command_fixture.as_ref() {
+            observe_vendor_call(fixture);
+            return fixture
+                .parameters
+                .iter()
+                .find(|parameter| parameter.id == param_id)
+                .and_then(|parameter| parameter.display_text.clone());
+        }
+
+        if self.params_ext.is_null() || self.plugin.is_null() {
+            return None;
+        }
+
+        // SAFETY: non-null (checked above); `params_ext` is the plugin's own extension
+        // struct from load, valid while the instance `self` owns is alive.
+        let params = unsafe { &*self.params_ext };
+        let value_to_text = params.value_to_text?;
+        let mut buffer = [0 as std::os::raw::c_char; CLAP_PARAMETER_TEXT_CAPACITY];
+        // SAFETY: the extension's `value_to_text`, matched as `Some`, on the live
+        // instance with a writable buffer of the capacity passed beside it.
+        let answered = unsafe {
+            value_to_text(
+                self.plugin,
+                param_id,
+                value,
+                buffer.as_mut_ptr(),
+                CLAP_PARAMETER_TEXT_CAPACITY as u32,
+            )
+        };
+        if !answered {
+            return None;
+        }
+        bounded_clap_name(&buffer).filter(|text| !text.is_empty())
     }
 
     /// The plugin's saved state, or its refusal to produce one.
@@ -3298,9 +4486,10 @@ impl AudioPlugin for ClapWrapper {
     /// the true answer for it. A plugin whose `save` fails has state it would not
     /// give, and answering empty there tells the project it saved when it did
     /// not.
-    fn get_state(&self) -> Result<Vec<u8>, String> {
+    fn get_state(&self) -> Result<Vec<u8>, PluginError> {
         #[cfg(feature = "engine-owned-command-fixture")]
         if let Some(fixture) = self.command_fixture.as_ref() {
+            observe_vendor_call(fixture);
             return Ok(fixture.state.clone());
         }
 
@@ -3324,47 +4513,20 @@ impl AudioPlugin for ClapWrapper {
         // SAFETY: the extension's `save`, matched as `Some`, on the live non-null
         // instance; `ostream` and the `buffer` its `ctx` names outlive the call.
         if !unsafe { save_fn(self.plugin, &ostream) } {
-            return Err(format!("[CLAP] '{}' refused to save its state", self.name));
+            return Err(ClapError::StateSaveRefused {
+                name: self.name.clone(),
+            }
+            .into());
         }
         Ok(buffer)
     }
 
-    fn set_state(&mut self, state_data: &[u8]) -> Result<(), String> {
-        #[cfg(feature = "engine-owned-command-fixture")]
-        if let Some(fixture) = self.command_fixture.as_mut() {
-            fixture.state = state_data.to_vec();
-            return Ok(());
-        }
-
-        if self.state_ext.is_null() || self.plugin.is_null() {
-            return Ok(());
-        }
-
-        {
-            // SAFETY: non-null (checked above); `state_ext` is the plugin's own
-            // extension struct from load, valid while the instance `self` owns is alive.
-            let state = unsafe { &*self.state_ext };
-            let load_fn = match state.load {
-                Some(f) => f,
-                None => return Ok(()),
-            };
-
-            let mut cursor = StreamCursor {
-                data: state_data.to_vec(),
-                pos: 0,
-            };
-
-            let istream = clap_istream {
-                ctx: &mut cursor as *mut StreamCursor as *mut c_void,
-                read: Some(istream_read),
-            };
-
-            // SAFETY: the extension's `load`, matched as `Some`, on the live non-null
-            // instance; `istream` and the `cursor` its `ctx` names outlive the call.
-            let loaded = unsafe { load_fn(self.plugin, &istream) };
-            state_load_result(&self.name, loaded)?;
-        }
-
+    /// A loaded state replaces every parameter value, so a write held from
+    /// before it would put a stale value back over the loaded one — the same
+    /// reason the engine's own pending writes are invalidated by a load.
+    fn set_state(&mut self, state_data: &[u8]) -> Result<(), PluginError> {
+        self.load_state(state_data)?;
+        self.held_host_writes.clear();
         Ok(())
     }
 
@@ -3381,8 +4543,8 @@ impl AudioPlugin for ClapWrapper {
         ClapWrapper::has_gui(self)
     }
 
-    fn open_gui(&mut self, handle_ptr: *mut c_void) -> Result<(u32, u32), String> {
-        ClapWrapper::open_gui(self, handle_ptr)
+    fn open_gui(&mut self, handle_ptr: *mut c_void) -> Result<(u32, u32), PluginError> {
+        Ok(ClapWrapper::open_gui(self, handle_ptr)?)
     }
 
     fn close_gui(&mut self) {
@@ -3395,6 +4557,26 @@ impl AudioPlugin for ClapWrapper {
 
     fn apply_pending_editor_resize(&mut self) -> Option<(u32, u32)> {
         ClapWrapper::apply_pending_editor_resize(self)
+    }
+
+    fn set_editor_window(&mut self, window: SharedEditorWindow) {
+        ClapWrapper::set_editor_window(self, window)
+    }
+
+    fn editor_window_with_pending_asks(&self) -> Option<SharedEditorWindow> {
+        ClapWrapper::editor_window_with_pending_asks(self)
+    }
+
+    fn editor_window_with_pending_resize(&self) -> Option<SharedEditorWindow> {
+        ClapWrapper::editor_window_with_pending_resize(self)
+    }
+
+    fn take_editor_window_asks(&mut self) -> Option<(EditorWindowAsks, SharedEditorWindow)> {
+        ClapWrapper::take_editor_window_asks(self)
+    }
+
+    fn answer_editor_window_asks(&mut self, asks: EditorWindowAsks) {
+        ClapWrapper::answer_editor_window_asks(self, asks)
     }
 
     fn take_state_dirty(&mut self) -> bool {
@@ -3448,12 +4630,12 @@ impl AudioPlugin for ClapWrapper {
         ClapWrapper::editor_can_resize(self)
     }
 
-    fn request_editor_size(&mut self, width: u32, height: u32) -> Result<(u32, u32), String> {
-        ClapWrapper::request_editor_size(self, width, height)
+    fn request_editor_size(&mut self, width: u32, height: u32) -> Result<(u32, u32), PluginError> {
+        Ok(ClapWrapper::request_editor_size(self, width, height)?)
     }
 
-    fn apply_editor_content_scale(&mut self, scale: f64) -> Result<(u32, u32), String> {
-        ClapWrapper::apply_editor_content_scale(self, scale)
+    fn apply_editor_content_scale(&mut self, scale: f64) -> Result<(u32, u32), PluginError> {
+        Ok(ClapWrapper::apply_editor_content_scale(self, scale)?)
     }
 }
 
@@ -3463,6 +4645,14 @@ impl AudioPlugin for ClapWrapper {
 impl HostedPluginRuntime for ClapWrapper {
     fn is_activated(&self) -> bool {
         ClapWrapper::is_activated(self)
+    }
+
+    fn audio_ports(&self) -> Result<&[AudioPort], AudioPortLayoutUnavailable> {
+        if self.activated {
+            Ok(&self.audio.ports)
+        } else {
+            Err(AudioPortLayoutUnavailable::Inactive)
+        }
     }
 
     fn processing_gate(&self) -> Arc<ProcessingGate> {
@@ -3511,8 +4701,8 @@ impl HostedPluginRuntime for ClapWrapper {
         )
     }
 
-    fn poll_latency_change(&mut self) -> Result<Option<u32>, String> {
-        ClapWrapper::poll_latency_change(self)
+    fn poll_latency_change(&mut self) -> Result<Option<u32>, PluginError> {
+        Ok(ClapWrapper::poll_latency_change(self)?)
     }
 
     fn service_main_thread_callback(&mut self) {
@@ -3550,6 +4740,23 @@ impl HostedPluginRuntime for ClapWrapper {
     fn has_passed_a_block_unprocessed(&self) -> bool {
         self.processing_start_refused
     }
+
+    fn take_service_change(&mut self) -> Option<ServiceChange> {
+        // The latch is sticky, so "out of service now" is the refusal still
+        // standing: the host wants processing and the plugin is not in it. A
+        // requested stop is not a refusal.
+        let refused_now = self.processing_start_refused
+            && self.processing.wants_processing()
+            && !self.processing.is_processing();
+        let current = refused_now.then(|| {
+            // The refused-start path always hands the engine's input back
+            // (`copy_inputs_to_outputs`), instrument or not.
+            "it refused to start processing; its blocks pass through unprocessed".to_string()
+        });
+        let change = ServiceChange::between(&self.published_out_of_service, &current)?;
+        self.published_out_of_service = current;
+        Some(change)
+    }
 }
 
 impl Drop for ClapWrapper {
@@ -3564,6 +4771,13 @@ impl Drop for ClapWrapper {
         {
             observe();
         }
+
+        // Out of the editor pump before any teardown, and waiting out a pass
+        // already inside this instance: a pass calls `on_timer` and `on_fd`,
+        // which must not overlap `destroy`. The run loop itself lives on in
+        // `host_state` until the fields drop, after `destroy`.
+        #[cfg(unix)]
+        drop(self.run_loop_registration.take());
 
         // Close GUI if it's still open
         if self.gui_open {
@@ -3598,20 +4812,11 @@ impl Drop for ClapWrapper {
             eprintln!("[CLAP] Unloaded plugin: {}", self.name);
         }
 
-        // The CLAP spec pairs `clap_entry.init`/`deinit` per entry, and places
-        // `deinit` after every plugin instance is destroyed. A bundle may
-        // register global resources in `init` and release them only in
-        // `deinit`, so a dropped wrapper that skips this leaks them per
-        // load/unload cycle — and one whose library unloads while still
-        // registered faults when the registration is next touched. This Drop
-        // body runs before any field drops, so `_library` still has the DSO
-        // mapped and `deinit`'s code is callable. Null for fixture wrappers.
-        if !self.entry.is_null() {
-            // SAFETY: a non-null `entry` is the initialised entry `new` loaded; the one
-            // instance it made was handed to `destroy` above, and `_library` (a field,
-            // dropped after this body) still has the DSO mapped.
-            unsafe { deinit_entry(self.entry) };
-        }
+        // `self._module` is declared last among `ClapWrapper`'s fields, so Rust
+        // drops it strictly after this `Drop` body (and `plugin.destroy()` above)
+        // and after `_host` / `host_state` drop. `ClapModule::drop` runs
+        // `clap_entry.deinit()` and unloads the DSO only when the final
+        // `Arc<ClapModule>` across all sibling instances is released.
     }
 }
 
@@ -3619,6 +4824,10 @@ impl Drop for ClapWrapper {
 mod tests {
     use super::*;
     use crate::clap_host::RESIZE_SIGNAL_TEST_LOCK;
+    use crate::traits::HostMidiMessage;
+    use clap_sys::events::{
+        clap_event_note, CLAP_EVENT_MIDI, CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON,
+    };
 
     // ── Note events ─────────────────────────────────────────────────────
 
@@ -3635,6 +4844,7 @@ mod tests {
             channel,
             is_note_on,
             frame_offset,
+            message: HostMidiMessage::Note,
         }
     }
 
@@ -3646,7 +4856,7 @@ mod tests {
     fn a_notes_frame_offset_becomes_the_event_headers_time() {
         let mut scratch = Vec::with_capacity(MAX_MIDI_EVENTS_PER_BLOCK);
 
-        fill_note_scratch(
+        fill_midi_scratch(
             &mut scratch,
             &[
                 host_note(60, 100, 1, true, 0),
@@ -3657,7 +4867,12 @@ mod tests {
 
         let stamps: Vec<(u32, u16, i16)> = scratch
             .iter()
-            .map(|event| (event.header.time, event.header.type_, event.key))
+            .map(|event| {
+                // SAFETY: every slot here was written as a key, headed by
+                // the header `header` points at.
+                let note = unsafe { *event.header().cast::<clap_event_note>() };
+                (note.header.time, note.header.type_, note.key)
+            })
             .collect();
         assert_eq!(
             stamps,
@@ -3678,7 +4893,7 @@ mod tests {
             .map(|index| host_note(60, 100, 0, true, index as u32))
             .collect();
 
-        fill_note_scratch(&mut scratch, &notes);
+        fill_midi_scratch(&mut scratch, &notes);
 
         assert_eq!(scratch.len(), MAX_MIDI_EVENTS_PER_BLOCK);
         assert_eq!(scratch.capacity(), MAX_MIDI_EVENTS_PER_BLOCK);
@@ -3835,6 +5050,7 @@ mod tests {
             .map(|param_id| HostParameterUpdate {
                 param_id: 1_000 + param_id,
                 value: 0.5,
+                sample_offset: 0,
             })
             .collect();
 
@@ -3846,6 +5062,131 @@ mod tests {
             .collect();
         expected.extend(expected_notes(&notes));
         assert_eq!(*read_events(), expected);
+    }
+
+    /// A parameter update's sample offset becomes its header's `time`, and
+    /// parameter values and notes are merged into one list in non-decreasing
+    /// time, as CLAP requires of `in_events`. At one time a parameter value is
+    /// read ahead of a note, so a note sounds with the value written for its
+    /// own sample. Two points for one parameter both reach the plugin, in order.
+    #[test]
+    fn parameter_values_and_notes_reach_the_plugin_merged_in_time_order() {
+        let _guard = event_read_test_guard();
+        let mut wrapper = event_reading_wrapper();
+        let notes = [
+            host_note(60, 100, 0, true, 10),
+            host_note(60, 0, 0, false, 100),
+        ];
+        let updates = [
+            HostParameterUpdate {
+                param_id: 4,
+                value: 0.2,
+                sample_offset: 10,
+            },
+            HostParameterUpdate {
+                param_id: 4,
+                value: 0.8,
+                sample_offset: 200,
+            },
+        ];
+
+        process_events(&mut wrapper, &notes, &updates);
+
+        assert_eq!(
+            *read_events(),
+            vec![
+                (CLAP_EVENT_PARAM_VALUE, 10, 4),
+                (CLAP_EVENT_NOTE_ON, 10, 60),
+                (CLAP_EVENT_NOTE_OFF, 100, 60),
+                (CLAP_EVENT_PARAM_VALUE, 200, 4),
+            ]
+        );
+    }
+
+    /// A channel message joins the same time-ordered merge as a key: it lands
+    /// between parameter values by its own sample, and at one time it is read
+    /// after the parameter value written there.
+    #[test]
+    fn channel_messages_reach_the_plugin_merged_in_time_order_with_parameters() {
+        let _guard = event_read_test_guard();
+        let mut wrapper = event_reading_wrapper();
+        let messages = [
+            HostMidiEvent {
+                message: HostMidiMessage::ControlChange {
+                    controller: 64,
+                    value: 127,
+                },
+                ..host_note(0, 0, 0, false, 10)
+            },
+            HostMidiEvent {
+                message: HostMidiMessage::PitchBend { value: 12_000 },
+                ..host_note(0, 0, 0, false, 120)
+            },
+        ];
+        let updates = [
+            HostParameterUpdate {
+                param_id: 4,
+                value: 0.2,
+                sample_offset: 10,
+            },
+            HostParameterUpdate {
+                param_id: 4,
+                value: 0.8,
+                sample_offset: 200,
+            },
+        ];
+
+        process_events(&mut wrapper, &messages, &updates);
+
+        assert_eq!(
+            *read_events(),
+            vec![
+                (CLAP_EVENT_PARAM_VALUE, 10, 4),
+                (CLAP_EVENT_MIDI, 10, u32::MAX),
+                (CLAP_EVENT_MIDI, 120, u32::MAX),
+                (CLAP_EVENT_PARAM_VALUE, 200, 4),
+            ]
+        );
+    }
+
+    /// Merging a full block of parameter values and notes into one time-ordered
+    /// list fills the order scratch to its bound, and it was reserved when the
+    /// wrapper was built: the block allocates nothing. Measured with the
+    /// crate's per-thread counting allocator over the first `process` call.
+    /// Mutation: build the wrapper with a zero-capacity `event_order_scratch`
+    /// — the merge allocates on the audio thread.
+    #[test]
+    fn a_full_merged_block_performs_no_heap_allocation() {
+        let _guard = event_read_test_guard();
+        let mut wrapper = event_reading_wrapper();
+        let notes = full_block_of_notes();
+        let updates: Vec<HostParameterUpdate> = (0..MAX_PARAMETER_EVENTS as u32)
+            .map(|param_id| HostParameterUpdate {
+                param_id: 1_000 + param_id,
+                value: 0.5,
+                sample_offset: (param_id * 3) % 256,
+            })
+            .collect();
+        // The stub's own log grows with the events it reads; reserving it here
+        // keeps that growth out of the count without a warm-up block, which
+        // would also grow the order scratch and hide an unreserved one.
+        read_events().reserve(MAX_PARAMETER_EVENTS + MAX_MIDI_EVENTS_PER_BLOCK);
+
+        let before = crate::allocation_counter::allocation_count();
+        process_events(&mut wrapper, &notes, &updates);
+        let after = crate::allocation_counter::allocation_count();
+
+        assert_eq!(
+            read_events().len(),
+            MAX_PARAMETER_EVENTS + MAX_MIDI_EVENTS_PER_BLOCK,
+            "the measured block was not the full one"
+        );
+        assert_eq!(
+            after - before,
+            0,
+            "the merged block allocated {} times",
+            after - before
+        );
     }
 
     // ── Latency query + change notification (PH-4) ──────────────────────
@@ -3980,8 +5321,6 @@ mod tests {
         let processing = Arc::new(ProcessingGate::default());
         processing.request_start();
         ClapWrapper {
-            _library: None,
-            entry: ptr::null(),
             plugin,
             _host: Box::new(create_host_descriptor()),
             activated: true,
@@ -3995,6 +5334,9 @@ mod tests {
             host_state: Box::new(HostCallbackState::default()),
             gui_open: false,
             editor_resizer: None,
+            editor_window: None,
+            #[cfg(unix)]
+            run_loop_registration: None,
             processing,
             transport_scratch: Box::new(empty_transport_event()),
             has_transport: false,
@@ -4002,7 +5344,9 @@ mod tests {
             tail_mode_reported: false,
             process_refused: false,
             processing_start_refused: false,
+            start_refusal_signalled: false,
             process_refusal_reported: false,
+            published_out_of_service: None,
             audio,
             // Derived from the stub's own descriptor, the way the loader
             // derives it, so a stub declaring `instrument` is hosted exactly as
@@ -4014,9 +5358,12 @@ mod tests {
             editor_content_scale: crate::traits::DEFAULT_EDITOR_CONTENT_SCALE,
             midi_scratch: Vec::with_capacity(MAX_MIDI_EVENTS_PER_BLOCK),
             parameter_scratch: Vec::with_capacity(MAX_PARAMETER_EVENTS),
+            held_host_writes: HeldHostWrites::new(),
+            event_order_scratch: event_order_scratch(),
             parameter_events: Arc::new(PluginParameterEventQueue::default()),
             #[cfg(feature = "engine-owned-command-fixture")]
             command_fixture: None,
+            _module: None,
         }
     }
 
@@ -4321,23 +5668,27 @@ mod tests {
 
     #[test]
     fn state_load_result_returns_ok_when_clap_load_succeeds() {
-        assert_eq!(state_load_result("fixture", true), Ok(()));
+        assert!(state_load_result("fixture", true).is_ok());
     }
 
     #[test]
     fn state_load_result_returns_error_when_clap_load_fails() {
+        let refusal = state_load_result("fixture", false).expect_err("load returned false");
+
+        assert!(matches!(&refusal, ClapError::StateLoadFailed { name } if name == "fixture"));
         assert_eq!(
-            state_load_result("fixture", false),
-            Err("[CLAP] state.load() failed for fixture".to_string())
+            refusal.to_string(),
+            "[CLAP] state.load() failed for fixture"
         );
     }
 
     // ── Entry init/deinit pairing on unload ─────────────────────────────
     //
-    // CLAP pairs `clap_entry.init`/`deinit` per entry: a bundle may register
-    // global resources in init and release them only in deinit. The wrapper
-    // loads one library per instance, so each instance's init owes exactly one
-    // deinit — from its own Drop, after its plugin is destroyed.
+    // CLAP pairs `clap_entry.init`/`deinit` per entry, with `deinit` strictly
+    // after every plugin instance from that bundle is destroyed. `ClapModule`
+    // owns the shared DSO handle and runs `deinit` once when its final `Arc`
+    // drops — after `ClapWrapper::drop` has deactivated and destroyed its
+    // instance.
 
     use clap_sys::version::CLAP_VERSION;
 
@@ -4536,7 +5887,8 @@ mod tests {
         .err()
         .expect("an entry whose factory query returns null must not load");
 
-        assert_eq!(error, "Plugin factory is null");
+        assert!(matches!(error, ClapError::NullFactory));
+        assert_eq!(error.to_string(), "Plugin factory is null");
         assert_eq!(
             entry_lifecycle(),
             ["entry_deinit"],
@@ -4561,7 +5913,8 @@ mod tests {
         .err()
         .expect("a plugin whose init returns false must not load");
 
-        assert_eq!(error, "plugin.init() returned false");
+        assert!(matches!(error, ClapError::PluginInitFailed));
+        assert_eq!(error.to_string(), "plugin.init() returned false");
         assert_eq!(
             entry_lifecycle(),
             ["plugin_destroy", "entry_deinit"],
@@ -4654,7 +6007,17 @@ mod tests {
         .err()
         .expect("a plugin whose port list cannot be read must not load");
 
-        assert_eq!(error, "CLAP input audio port 0 returned no port info");
+        assert!(matches!(
+            error,
+            ClapError::AudioPortNoInfo {
+                direction: PortDirection::Input,
+                index: 0
+            }
+        ));
+        assert_eq!(
+            error.to_string(),
+            "CLAP input audio port 0 returned no port info"
+        );
         assert_eq!(
             entry_lifecycle(),
             ["plugin_init", "plugin_destroy", "entry_deinit"],
@@ -4710,30 +6073,34 @@ mod tests {
     }
 
     #[test]
-    fn each_instance_of_an_entry_deinits_once_from_its_own_drop() {
+    fn sibling_instances_sharing_a_module_defer_entry_deinit_until_the_last_drops() {
         let _guard = ENTRY_LIFECYCLE_LOCK.lock().unwrap();
         clear_entry_lifecycle();
 
         // SAFETY: a static fake entry with no `init` to have run, live for the process.
+        let shared_module =
+            unsafe { ClapModule::from_initialized_entry_for_test(&raw const RECORDING_ENTRY) };
+
+        // SAFETY: `shared_module` wraps the static initialized fake entry.
         let first = unsafe {
-            ClapWrapper::load_initialized_entry(
-                &raw const RECORDING_ENTRY,
+            ClapWrapper::load_from_module(
+                Arc::clone(&shared_module),
                 LIFECYCLE_PLUGIN_ID,
                 48_000.0,
                 ProcessMode::Realtime,
             )
         }
-        .expect("the recording fake loads");
-        // SAFETY: as above — the static fake entry.
+        .expect("the first sibling loads");
+        // SAFETY: as above — both siblings share the same `Arc<ClapModule>`.
         let second = unsafe {
-            ClapWrapper::load_initialized_entry(
-                &raw const RECORDING_ENTRY,
+            ClapWrapper::load_from_module(
+                shared_module,
                 LIFECYCLE_PLUGIN_ID,
                 48_000.0,
                 ProcessMode::Realtime,
             )
         }
-        .expect("the recording fake loads");
+        .expect("the second sibling loads");
 
         drop(first);
         assert_eq!(
@@ -4745,9 +6112,9 @@ mod tests {
                 "plugin_activate",
                 "plugin_deactivate",
                 "plugin_destroy",
-                "entry_deinit",
             ],
-            "one instance down: one destroy/deinit pair, and only for the dropped one"
+            "dropping one sibling must deactivate and destroy only that instance — \
+             clap_entry.deinit must NOT run while another sibling still holds the module"
         );
 
         drop(second);
@@ -4760,13 +6127,72 @@ mod tests {
                 "plugin_activate",
                 "plugin_deactivate",
                 "plugin_destroy",
-                "entry_deinit",
                 "plugin_deactivate",
                 "plugin_destroy",
                 "entry_deinit",
             ],
-            "the sibling instance stays paired to its own init until its own drop — \
-             the host loads one entry per instance, so no shared owner defers deinit"
+            "dropping the final sibling destroys it first, then runs clap_entry.deinit once"
+        );
+    }
+
+    #[test]
+    fn a_failed_sibling_load_destroys_only_its_half_built_instance_and_keeps_the_module_alive() {
+        let _guard = ENTRY_LIFECYCLE_LOCK.lock().unwrap();
+        clear_entry_lifecycle();
+
+        // SAFETY: a static fake entry live for the process.
+        let shared_module =
+            unsafe { ClapModule::from_initialized_entry_for_test(&raw const RENDER_ENTRY) };
+
+        // SAFETY: `shared_module` wraps the initialized fake entry.
+        let live = unsafe {
+            ClapWrapper::load_from_module(
+                Arc::clone(&shared_module),
+                RENDER_ACCEPTING_PLUGIN_ID,
+                48_000.0,
+                ProcessMode::Realtime,
+            )
+        }
+        .expect("the live sibling loads");
+
+        // SAFETY: as above — sibling load fails in `clap.render.set`.
+        let refused = unsafe {
+            ClapWrapper::load_from_module(
+                shared_module,
+                RENDER_REFUSING_PLUGIN_ID,
+                48_000.0,
+                ProcessMode::Offline,
+            )
+        }
+        .err()
+        .expect("offline refusal must fail the second sibling load");
+        assert!(matches!(refused, ClapError::OfflineRefused { .. }));
+
+        assert_eq!(
+            entry_lifecycle(),
+            [
+                "plugin_init",
+                "plugin_activate",
+                "plugin_init",
+                "render_set_refused",
+                "plugin_destroy",
+            ],
+            "the failed sibling is destroyed without calling entry_deinit while a live sibling remains"
+        );
+
+        drop(live);
+        assert_eq!(
+            entry_lifecycle(),
+            [
+                "plugin_init",
+                "plugin_activate",
+                "plugin_init",
+                "render_set_refused",
+                "plugin_destroy",
+                "plugin_deactivate",
+                "plugin_destroy",
+                "entry_deinit",
+            ]
         );
     }
 
@@ -4876,7 +6302,7 @@ mod tests {
         get_factory: Some(render_get_factory),
     };
 
-    fn load_render_fake(plugin_id: &str, mode: ProcessMode) -> Result<ClapWrapper, String> {
+    fn load_render_fake(plugin_id: &str, mode: ProcessMode) -> Result<ClapWrapper, ClapError> {
         // SAFETY: `RENDER_ENTRY` is a static fake entry with no `init` to have run,
         // live for the process, so it satisfies the "initialised entry" contract.
         unsafe {
@@ -4921,8 +6347,9 @@ mod tests {
             .err()
             .expect("a plugin whose render.set refuses offline must not load offline");
 
+        assert!(matches!(&error, ClapError::OfflineRefused { .. }));
         assert_eq!(
-            error,
+            error.to_string(),
             format!("[CLAP] '{RENDER_REFUSING_PLUGIN_ID}' refused to render offline")
         );
         assert_eq!(
@@ -4955,6 +6382,257 @@ mod tests {
 
         assert!(wrapper.is_activated());
         assert_eq!(entry_lifecycle(), ["plugin_init", "plugin_activate"]);
+    }
+
+    // ── Construction exits and the editor pump (#6736) ──────────────────
+    //
+    // Every way a load can fail once an instance exists, and the success path
+    // for contrast. Each row's fake records its lifecycle calls and the thread
+    // `destroy` ran on, and keeps a weak handle on the instance's run loop:
+    // once the load has returned an error, nothing — the pump least of all —
+    // may still hold it.
+
+    #[cfg(unix)]
+    mod construction_exits {
+        use super::*;
+        use crate::clap_run_loop::ClapRunLoop;
+        use crate::editor_run_loop::{is_pumped, ServicedRunLoop};
+        use std::sync::{Mutex, Weak};
+        use std::thread::ThreadId;
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        enum Exit {
+            Loads,
+            InitFails,
+            PortsUnreadable,
+            RequiresRealtime,
+            RefusesOffline,
+        }
+
+        static EXIT: Mutex<Exit> = Mutex::new(Exit::Loads);
+        static RUN_LOOP: Mutex<Option<Weak<ClapRunLoop>>> = Mutex::new(None);
+        static DESTROYED_ON: Mutex<Option<ThreadId>> = Mutex::new(None);
+        /// Whether the instance was still in the editor pump when `destroy` ran.
+        static PUMPED_AT_DESTROY: Mutex<Option<bool>> = Mutex::new(None);
+
+        fn exit() -> Exit {
+            *EXIT.lock().unwrap()
+        }
+
+        /// Keep a weak handle on the run loop of the instance being initialised,
+        /// reached the way a plugin reaches its host: through `host_data`.
+        unsafe extern "C" fn observing_init(plugin: *const clap_plugin) -> bool {
+            record_lifecycle_call("plugin_init");
+            // SAFETY: `plugin` is the fake `observing_create_plugin` built, whose
+            // `plugin_data` is the live host the factory was handed.
+            let host = unsafe { (*plugin).plugin_data } as *const clap_host;
+            // SAFETY: the host the wrapper built, whose `host_data` is its pinned state.
+            let state = unsafe { (*host).host_data } as *const HostCallbackState;
+            // SAFETY: as above; the state outlives the instance.
+            let run_loop = unsafe { &*state }.run_loop();
+            run_loop.register_timer(10);
+            *RUN_LOOP.lock().unwrap() = Some(Arc::downgrade(run_loop));
+            exit() != Exit::InitFails
+        }
+
+        unsafe extern "C" fn observing_destroy(plugin: *const clap_plugin) {
+            *DESTROYED_ON.lock().unwrap() = Some(std::thread::current().id());
+            let pumped = observed_run_loop().is_some_and(|run_loop| {
+                let run_loop: Arc<dyn ServicedRunLoop> = run_loop;
+                is_pumped(&run_loop)
+            });
+            *PUMPED_AT_DESTROY.lock().unwrap() = Some(pumped);
+            // SAFETY: the instance the host is destroying, from `Box::into_raw`.
+            unsafe { recording_plugin_destroy(plugin) };
+        }
+
+        unsafe extern "C" fn hard_realtime(_plugin: *const clap_plugin) -> bool {
+            true
+        }
+
+        static HARD_REALTIME_RENDER: clap_plugin_render = clap_plugin_render {
+            has_hard_realtime_requirement: Some(hard_realtime),
+            set: Some(render_set_accepting),
+        };
+
+        unsafe extern "C" fn observing_get_extension(
+            _plugin: *const clap_plugin,
+            id: *const i8,
+        ) -> *const c_void {
+            // SAFETY: the host passes a NUL-terminated extension id.
+            let id = unsafe { CStr::from_ptr(id) };
+            match exit() {
+                Exit::PortsUnreadable if id == CLAP_EXT_AUDIO_PORTS => {
+                    &raw const UNREADABLE_AUDIO_PORTS as *const c_void
+                }
+                Exit::RequiresRealtime if id == CLAP_EXT_RENDER => {
+                    &raw const HARD_REALTIME_RENDER as *const c_void
+                }
+                Exit::RefusesOffline if id == CLAP_EXT_RENDER => {
+                    &raw const REFUSING_RENDER as *const c_void
+                }
+                _ => ptr::null(),
+            }
+        }
+
+        unsafe extern "C" fn observing_create_plugin(
+            _factory: *const clap_plugin_factory,
+            host: *const clap_host,
+            _plugin_id: *const i8,
+        ) -> *const clap_plugin {
+            Box::into_raw(Box::new(clap_plugin {
+                desc: ptr::null(),
+                plugin_data: host.cast_mut().cast(),
+                init: Some(observing_init),
+                destroy: Some(observing_destroy),
+                activate: Some(recording_plugin_activate),
+                deactivate: Some(recording_plugin_deactivate),
+                start_processing: None,
+                stop_processing: None,
+                reset: None,
+                process: None,
+                get_extension: Some(observing_get_extension),
+                on_main_thread: None,
+            }))
+        }
+
+        static OBSERVING_FACTORY: clap_plugin_factory = clap_plugin_factory {
+            get_plugin_count: None,
+            get_plugin_descriptor: None,
+            create_plugin: Some(observing_create_plugin),
+        };
+
+        unsafe extern "C" fn observing_get_factory(_factory_id: *const i8) -> *const c_void {
+            &raw const OBSERVING_FACTORY as *const c_void
+        }
+
+        static OBSERVING_ENTRY: clap_plugin_entry = clap_plugin_entry {
+            clap_version: CLAP_VERSION,
+            init: None,
+            deinit: Some(recording_entry_deinit),
+            get_factory: Some(observing_get_factory),
+        };
+
+        fn load(row: Exit, mode: ProcessMode) -> Result<ClapWrapper, ClapError> {
+            *EXIT.lock().unwrap() = row;
+            *RUN_LOOP.lock().unwrap() = None;
+            *DESTROYED_ON.lock().unwrap() = None;
+            *PUMPED_AT_DESTROY.lock().unwrap() = None;
+            clear_entry_lifecycle();
+            // SAFETY: a static fake entry with no `init` to have run, live for the process.
+            unsafe {
+                ClapWrapper::load_initialized_entry(
+                    &raw const OBSERVING_ENTRY,
+                    LIFECYCLE_PLUGIN_ID,
+                    48_000.0,
+                    mode,
+                )
+            }
+        }
+
+        fn observed_run_loop() -> Option<Arc<ClapRunLoop>> {
+            RUN_LOOP.lock().unwrap().as_ref().and_then(Weak::upgrade)
+        }
+
+        #[test]
+        fn every_failure_exit_destroys_before_deinit_on_the_loading_thread_and_leaves_no_pump_entry(
+        ) {
+            let _guard = ENTRY_LIFECYCLE_LOCK.lock().unwrap();
+            let rows: [(Exit, ProcessMode, &[&str]); 4] = [
+                (
+                    Exit::InitFails,
+                    ProcessMode::Realtime,
+                    &["plugin_init", "plugin_destroy", "entry_deinit"],
+                ),
+                (
+                    Exit::PortsUnreadable,
+                    ProcessMode::Realtime,
+                    &["plugin_init", "plugin_destroy", "entry_deinit"],
+                ),
+                (
+                    Exit::RequiresRealtime,
+                    ProcessMode::Offline,
+                    &["plugin_init", "plugin_destroy", "entry_deinit"],
+                ),
+                (
+                    Exit::RefusesOffline,
+                    ProcessMode::Offline,
+                    &[
+                        "plugin_init",
+                        "render_set_refused",
+                        "plugin_destroy",
+                        "entry_deinit",
+                    ],
+                ),
+            ];
+
+            for (row, mode, lifecycle) in rows {
+                let error = load(row, mode).err();
+                let error = error.unwrap_or_else(|| panic!("{row:?} must not load"));
+                let expected_error = match row {
+                    Exit::InitFails => matches!(error, ClapError::PluginInitFailed),
+                    Exit::PortsUnreadable => matches!(error, ClapError::AudioPortNoInfo { .. }),
+                    Exit::RequiresRealtime => matches!(error, ClapError::RequiresRealtime { .. }),
+                    Exit::RefusesOffline => matches!(error, ClapError::OfflineRefused { .. }),
+                    Exit::Loads => false,
+                };
+                assert!(expected_error, "{row:?} failed as {error}");
+                assert_eq!(entry_lifecycle(), lifecycle, "{row:?}");
+                assert_eq!(
+                    *DESTROYED_ON.lock().unwrap(),
+                    Some(std::thread::current().id()),
+                    "{row:?} destroys on the thread that loaded it"
+                );
+                assert_eq!(
+                    *PUMPED_AT_DESTROY.lock().unwrap(),
+                    Some(false),
+                    "{row:?} never joined the pump"
+                );
+                assert!(
+                    RUN_LOOP.lock().unwrap().is_some(),
+                    "{row:?} reached init, so it had a run loop to leave behind"
+                );
+                assert!(
+                    observed_run_loop().is_none(),
+                    "{row:?} left its run loop alive — the pump still holds it"
+                );
+            }
+        }
+
+        #[test]
+        fn a_loaded_instance_is_pumped_until_its_drop_and_then_released() {
+            let _guard = ENTRY_LIFECYCLE_LOCK.lock().unwrap();
+            let wrapper = load(Exit::Loads, ProcessMode::Realtime).expect("the fake loads");
+
+            let run_loop: Arc<dyn ServicedRunLoop> =
+                observed_run_loop().expect("a live instance keeps its run loop");
+            assert!(
+                is_pumped(&run_loop),
+                "a constructed instance joins the pump"
+            );
+            drop(run_loop);
+
+            drop(wrapper);
+            assert_eq!(
+                *PUMPED_AT_DESTROY.lock().unwrap(),
+                Some(false),
+                "the instance leaves the pump before it is destroyed"
+            );
+            assert_eq!(
+                entry_lifecycle(),
+                [
+                    "plugin_init",
+                    "plugin_activate",
+                    "plugin_deactivate",
+                    "plugin_destroy",
+                    "entry_deinit",
+                ]
+            );
+            assert!(
+                observed_run_loop().is_none(),
+                "a dropped instance leaves the pump"
+            );
+        }
     }
 
     // ── Plugin-initiated host requests: editor resize + state dirty ─────
@@ -5026,18 +6704,19 @@ mod tests {
         );
     }
 
-    /// An instance the host never installed a wake on — one the native engine
-    /// did not take, whose asks nothing would ever carry to the control path —
-    /// must refuse the resize rather than accept it and drop it. A refused
-    /// plugin lays itself out at the size it has; an accepted one waits forever
-    /// for a window that never changes.
+    /// An instance the host never installed a wake on — one loaded before the
+    /// native engine ran — still has its editor drain, so a resize its window
+    /// can take is accepted and applied rather than refused.
     #[test]
-    fn an_editor_resize_is_refused_while_no_wake_carries_it_to_the_control_path() {
+    fn an_editor_resize_is_applied_with_a_window_and_no_wake_installed() {
+        let _guard = RESIZE_SIGNAL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut wrapper = stub_wrapper(stub_plugin_ptr());
         wrapper.set_editor_window_resizer(Arc::new(|_, _| {}));
 
-        assert!(!wrapper.host_state.request_editor_resize(1024, 768));
-        assert_eq!(wrapper.apply_pending_editor_resize(), None);
+        assert!(wrapper.host_state.request_editor_resize(1024, 768));
+        assert_eq!(wrapper.apply_pending_editor_resize(), Some((1024, 768)));
     }
 
     /// An edit inside the plugin's own editor has to cross from the callback
@@ -5242,6 +6921,230 @@ mod tests {
             0,
             "no fallback was needed while the audio thread was still pumping"
         );
+    }
+
+    /// Whether the stub below accepts `start_processing`; a test flips it to model
+    /// a plugin that refuses once and then accepts.
+    static STUB_START_ACCEPTS: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
+
+    unsafe extern "C" fn stub_start_processing_refusing(_plugin: *const clap_plugin) -> bool {
+        STUB_START_ACCEPTS.load(Ordering::Relaxed)
+    }
+
+    /// A refused start publishes out of service once; the start that later
+    /// succeeds raises the hint and publishes back in service once. A requested
+    /// stop after a refusal is not out of service.
+    #[test]
+    fn a_refused_start_that_later_succeeds_is_published_back_in_service_once() {
+        let _guard = PROCESSING_TEST_LOCK.lock().unwrap();
+        reset_processing_counters();
+        STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
+        // SAFETY: `clap_plugin` is raw pointers and `Option` fn pointers, for which
+        // all-zero bytes are null and `None`.
+        let mut plugin: clap_plugin = unsafe { mem::zeroed() };
+        plugin.get_extension = Some(stub_get_extension);
+        plugin.activate = Some(stub_activate);
+        plugin.deactivate = Some(stub_deactivate);
+        plugin.start_processing = Some(stub_start_processing_refusing);
+        plugin.stop_processing = Some(stub_stop_processing_counting);
+        plugin.process = Some(stub_process_capturing);
+        let mut wrapper = stub_wrapper(Box::into_raw(Box::new(plugin)) as *const clap_plugin);
+        crate::traits::take_pending_service_change_signal();
+
+        process_one_block(&mut wrapper);
+        assert!(matches!(
+            wrapper.take_service_change(),
+            Some(ServiceChange::OutOfService { .. })
+        ));
+        assert_eq!(wrapper.take_service_change(), None);
+        crate::traits::take_pending_service_change_signal();
+
+        STUB_START_ACCEPTS.store(true, Ordering::Relaxed);
+        process_one_block(&mut wrapper);
+        assert!(
+            crate::traits::take_pending_service_change_signal(),
+            "the start that succeeds after a refusal raises the service hint"
+        );
+        assert_eq!(
+            wrapper.take_service_change(),
+            Some(ServiceChange::BackInService)
+        );
+        assert_eq!(wrapper.take_service_change(), None);
+        STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
+    }
+
+    /// Each refusal episode is published once: a refusal, its recovery, a stop
+    /// and a second refused start raise the hint and publish out of service
+    /// again, and the blocks inside either episode add nothing.
+    #[test]
+    fn a_second_refusal_after_a_recovery_is_published_once_more() {
+        let _guard = PROCESSING_TEST_LOCK.lock().unwrap();
+        reset_processing_counters();
+        STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
+        // SAFETY: as above.
+        let mut plugin: clap_plugin = unsafe { mem::zeroed() };
+        plugin.get_extension = Some(stub_get_extension);
+        plugin.activate = Some(stub_activate);
+        plugin.deactivate = Some(stub_deactivate);
+        plugin.start_processing = Some(stub_start_processing_refusing);
+        plugin.stop_processing = Some(stub_stop_processing_counting);
+        plugin.process = Some(stub_process_capturing);
+        let mut wrapper = stub_wrapper(Box::into_raw(Box::new(plugin)) as *const clap_plugin);
+        crate::traits::take_pending_service_change_signal();
+
+        process_one_block(&mut wrapper);
+        assert!(crate::traits::take_pending_service_change_signal());
+        assert!(matches!(
+            wrapper.take_service_change(),
+            Some(ServiceChange::OutOfService { .. })
+        ));
+
+        STUB_START_ACCEPTS.store(true, Ordering::Relaxed);
+        process_one_block(&mut wrapper);
+        assert_eq!(
+            wrapper.take_service_change(),
+            Some(ServiceChange::BackInService)
+        );
+        crate::traits::take_pending_service_change_signal();
+
+        wrapper.processing_gate().request_stop();
+        process_one_block(&mut wrapper);
+        STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
+        wrapper.processing_gate().request_start();
+        process_one_block(&mut wrapper);
+        process_one_block(&mut wrapper);
+
+        assert!(
+            crate::traits::take_pending_service_change_signal(),
+            "a refusal after a recovery raises the service hint again"
+        );
+        assert!(matches!(
+            wrapper.take_service_change(),
+            Some(ServiceChange::OutOfService { .. })
+        ));
+        assert_eq!(wrapper.take_service_change(), None);
+        assert!(
+            !crate::traits::take_pending_service_change_signal(),
+            "the blocks inside one episode raise the hint once"
+        );
+    }
+
+    /// A stop the host requests after a refusal retracts the out-of-service
+    /// line: the stop raises the hint, so the later start the plugin accepts has
+    /// nothing left to publish.
+    #[test]
+    fn a_stop_after_a_refusal_publishes_the_recovery() {
+        let _guard = PROCESSING_TEST_LOCK.lock().unwrap();
+        reset_processing_counters();
+        STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
+        // SAFETY: as above.
+        let mut plugin: clap_plugin = unsafe { mem::zeroed() };
+        plugin.get_extension = Some(stub_get_extension);
+        plugin.activate = Some(stub_activate);
+        plugin.deactivate = Some(stub_deactivate);
+        plugin.start_processing = Some(stub_start_processing_refusing);
+        plugin.stop_processing = Some(stub_stop_processing_counting);
+        plugin.process = Some(stub_process_capturing);
+        let mut wrapper = stub_wrapper(Box::into_raw(Box::new(plugin)) as *const clap_plugin);
+        crate::traits::take_pending_service_change_signal();
+
+        process_one_block(&mut wrapper);
+        let refused_hint = crate::traits::take_pending_service_change_signal();
+        let refused_change = wrapper.take_service_change();
+
+        wrapper.processing_gate().request_stop();
+        process_one_block(&mut wrapper);
+        STUB_START_ACCEPTS.store(true, Ordering::Relaxed);
+        wrapper.processing_gate().request_start();
+        process_one_block(&mut wrapper);
+        STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
+
+        assert!(refused_hint);
+        assert!(matches!(
+            refused_change,
+            Some(ServiceChange::OutOfService { .. })
+        ));
+        assert!(
+            crate::traits::take_pending_service_change_signal(),
+            "the stop after a refusal raises the service hint"
+        );
+        assert_eq!(
+            wrapper.take_service_change(),
+            Some(ServiceChange::BackInService)
+        );
+        assert_eq!(wrapper.take_service_change(), None);
+    }
+
+    /// A stop requested after a refusal leaves the plugin unprocessed, which is
+    /// not the host taking it out of service.
+    #[test]
+    fn a_requested_stop_after_a_refused_start_is_not_out_of_service() {
+        let _guard = PROCESSING_TEST_LOCK.lock().unwrap();
+        reset_processing_counters();
+        STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
+        // SAFETY: as above.
+        let mut plugin: clap_plugin = unsafe { mem::zeroed() };
+        plugin.get_extension = Some(stub_get_extension);
+        plugin.activate = Some(stub_activate);
+        plugin.deactivate = Some(stub_deactivate);
+        plugin.start_processing = Some(stub_start_processing_refusing);
+        plugin.stop_processing = Some(stub_stop_processing_counting);
+        plugin.process = Some(stub_process_capturing);
+        let mut wrapper = stub_wrapper(Box::into_raw(Box::new(plugin)) as *const clap_plugin);
+
+        process_one_block(&mut wrapper);
+        assert!(matches!(
+            wrapper.take_service_change(),
+            Some(ServiceChange::OutOfService { .. })
+        ));
+
+        wrapper.processing_gate().request_stop();
+        assert_eq!(
+            wrapper.take_service_change(),
+            Some(ServiceChange::BackInService)
+        );
+    }
+
+    /// A plugin that answers `start_processing` with false is taken out of
+    /// service by the block that finds it so: the audio thread raises the
+    /// service hint on that transition, and the control path then publishes the
+    /// reason once.
+    #[test]
+    fn a_plugin_refusing_to_start_processing_raises_the_service_hint_and_is_published_once() {
+        let _guard = PROCESSING_TEST_LOCK.lock().unwrap();
+        reset_processing_counters();
+        // SAFETY: `clap_plugin` is raw pointers and `Option` fn pointers, for which
+        // all-zero bytes are null and `None`.
+        let mut plugin: clap_plugin = unsafe { mem::zeroed() };
+        plugin.get_extension = Some(stub_get_extension);
+        plugin.activate = Some(stub_activate);
+        plugin.deactivate = Some(stub_deactivate);
+        plugin.start_processing = Some(stub_start_processing_refusing);
+        plugin.stop_processing = Some(stub_stop_processing_counting);
+        plugin.process = Some(stub_process_capturing);
+        let mut wrapper = stub_wrapper(Box::into_raw(Box::new(plugin)) as *const clap_plugin);
+        crate::traits::take_pending_service_change_signal();
+
+        process_one_block(&mut wrapper);
+
+        assert!(
+            crate::traits::take_pending_service_change_signal(),
+            "the refused start raises the service hint"
+        );
+        process_one_block(&mut wrapper);
+        assert!(
+            !crate::traits::take_pending_service_change_signal(),
+            "a refusal already latched raises nothing again"
+        );
+        let Some(ServiceChange::OutOfService { reason }) = wrapper.take_service_change() else {
+            panic!("a refused start is published as out of service");
+        };
+        assert_eq!(
+            reason,
+            "it refused to start processing; its blocks pass through unprocessed"
+        );
+        assert_eq!(wrapper.take_service_change(), None);
     }
 
     /// The claim the rest of this section only approximates: both transitions
@@ -5947,8 +7850,8 @@ mod tests {
             .collect();
         assert_eq!(
             (input_channels.as_slice(), output_channels.as_slice()),
-            ([2, 1].as_slice(), [2].as_slice()),
-            "stereo main plus mono sidechain in, stereo out — exactly what the plugin declared"
+            ([2, 1].as_slice(), [1, 2, 1].as_slice()),
+            "stereo main plus mono sidechain in, with separate mono and stereo outputs"
         );
 
         // And a plugin that does not implement the extension is portless, which
@@ -5961,6 +7864,7 @@ mod tests {
         let portless = unsafe { ClapWrapper::read_audio_bus_layout(&bare) }
             .expect("a plugin without audio-ports loads");
         assert!(portless.input_buffers.is_empty() && portless.output_buffers.is_empty());
+        assert!(portless.ports.is_empty());
     }
 
     /// The wiring half: a wrapper built by the real load path carries the
@@ -5984,8 +7888,11 @@ mod tests {
         unsafe extern "C" fn port_declaring_create_plugin(
             _factory: *const clap_plugin_factory,
             _host: *const clap_host,
-            _plugin_id: *const i8,
+            plugin_id: *const i8,
         ) -> *const clap_plugin {
+            // SAFETY: the host passes its NUL-terminated descriptor ID.
+            let malformed =
+                unsafe { CStr::from_ptr(plugin_id) } == c"org.sourdaw.test.malformed-ports";
             Box::into_raw(Box::new(clap_plugin {
                 desc: ptr::null(),
                 plugin_data: ptr::null_mut(),
@@ -5993,11 +7900,15 @@ mod tests {
                 destroy: Some(port_declaring_plugin_destroy),
                 activate: Some(stub_activate),
                 deactivate: Some(stub_deactivate),
-                start_processing: None,
-                stop_processing: None,
+                start_processing: Some(stub_start_processing),
+                stop_processing: Some(stub_stop_processing),
                 reset: None,
-                process: None,
-                get_extension: Some(audio_ports_get_extension),
+                process: Some(stub_process_input_sampling),
+                get_extension: Some(if malformed {
+                    malformed_audio_ports_get_extension
+                } else {
+                    audio_ports_get_extension
+                }),
                 on_main_thread: None,
             }))
         }
@@ -6019,45 +7930,126 @@ mod tests {
             get_factory: Some(port_declaring_get_factory),
         };
 
-        // SAFETY: a static fake entry with no `init` to have run, live for the process.
-        let wrapper = unsafe {
-            ClapWrapper::load_initialized_entry(
-                &raw const PORT_DECLARING_ENTRY,
-                "org.sourdaw.test.port-declaring",
-                48_000.0,
-                ProcessMode::Realtime,
-            )
-        }
-        .expect("a plugin describing its ports loads");
+        let load = |descriptor| {
+            // SAFETY: a static fake entry with no `init` to have run, live for the process.
+            unsafe {
+                ClapWrapper::load_initialized_entry(
+                    &raw const PORT_DECLARING_ENTRY,
+                    descriptor,
+                    48_000.0,
+                    ProcessMode::Realtime,
+                )
+            }
+            .expect("a plugin describing its ports loads")
+        };
+        let mut wrapper = load("org.sourdaw.test.port-declaring");
 
-        let input_channels: Vec<u32> = wrapper
-            .audio
-            .input_buffers
-            .iter()
-            .map(|buffer| buffer.channel_count)
-            .collect();
-        let output_channels: Vec<u32> = wrapper
-            .audio
-            .output_buffers
-            .iter()
-            .map(|buffer| buffer.channel_count)
-            .collect();
+        use crate::traits::{
+            AudioPortConnection, AudioPortDirection, AudioPortIdentity, AudioPortRole,
+        };
+
+        let stereo = process_stereo_block(&mut wrapper, 0.75, -0.25);
+
         assert_eq!(
-            (input_channels.as_slice(), output_channels.as_slice()),
-            ([2, 1].as_slice(), [2].as_slice()),
-            "the load path wires the declaration into the buffers process will hand the plugin"
+            stereo,
+            (10.0, 10.0),
+            "only the mono main reaches the return"
         );
+        assert_eq!(*SAMPLED_INPUT_CHANNELS.lock().unwrap(), [0.75, -0.25, 0.0]);
+        let captured = captured_buffers();
+        assert_eq!((captured.input_count, captured.output_count), (2, 3));
+        assert_eq!(
+            (
+                captured.first_input_channels,
+                captured.second_input_channels
+            ),
+            (2, 1)
+        );
+        assert_eq!(captured.first_output_channels, 1);
+
+        let ports = wrapper.audio_ports().expect("active CLAP port layout");
+        let actual: Vec<_> = ports
+            .iter()
+            .take(3)
+            .map(|port| {
+                let identity = port.availability.as_ref().expect("fixture port is usable");
+                (
+                    port.direction,
+                    port.role.unwrap(),
+                    port.name.as_deref().unwrap(),
+                    port.channels.unwrap(),
+                    identity.clone(),
+                    port.connection,
+                )
+            })
+            .collect();
+        use AudioPortConnection::{Disconnected, LegacyProgramme, Programme};
+        use AudioPortDirection::{Input, Output};
+        use AudioPortRole::{Auxiliary, Main};
+        assert_eq!(
+            actual,
+            [
+                (
+                    Input,
+                    Main,
+                    "Main In",
+                    2,
+                    AudioPortIdentity::Clap(91),
+                    Programme
+                ),
+                (
+                    Input,
+                    Auxiliary,
+                    "Detector",
+                    1,
+                    AudioPortIdentity::Clap(42),
+                    Disconnected
+                ),
+                (
+                    Output,
+                    Main,
+                    "Main Out",
+                    1,
+                    AudioPortIdentity::Clap(91),
+                    Programme
+                ),
+            ]
+        );
+
+        assert_eq!(ports.len(), 5);
+        for auxiliary in &ports[3..] {
+            assert_eq!(auxiliary.direction, Output);
+            assert_eq!(auxiliary.role, Some(Auxiliary));
+            assert_eq!(auxiliary.connection, Disconnected);
+            assert_eq!(
+                auxiliary.availability,
+                Err(AudioPortUnavailable::AmbiguousIdentity)
+            );
+        }
+
+        let mut legacy = load("org.sourdaw.test.malformed-ports");
+        let ports = legacy.audio_ports().expect("legacy CLAP port layout");
+        assert_eq!(ports[0].connection, LegacyProgramme);
+        assert_eq!(
+            ports[0].availability,
+            Err(AudioPortUnavailable::UnsupportedLayout)
+        );
+        assert_eq!(ports[1].role, Some(Main));
+        assert_eq!(ports[1].connection, Disconnected);
+        assert_eq!(ports[2].role, Some(Auxiliary));
+        assert_eq!(ports[2].connection, LegacyProgramme);
+        assert_eq!(process_stereo_block(&mut legacy, -0.5, 0.25), (10.0, 10.0));
+        assert_eq!(*SAMPLED_INPUT_CHANNELS.lock().unwrap(), [-0.5, 0.25, 0.0]);
     }
 
     /// A plugin's port description, answering the runtime's audio-ports query
-    /// with an asymmetric layout: a stereo main input plus a mono sidechain,
-    /// and a stereo output. Shared by the reader test and the load-wiring test
-    /// so both fail against the same hardcode.
+    /// with an asymmetric layout: stereo programme and mono detector inputs,
+    /// and a mono main output followed by two auxiliary outputs with a duplicate ID.
     unsafe extern "C" fn stub_audio_port_count(_plugin: *const clap_plugin, is_input: bool) -> u32 {
         if is_input {
             2
         } else {
-            1
+            3
         }
     }
 
@@ -6070,18 +8062,28 @@ mod tests {
         if info.is_null() {
             return false;
         }
-        let channel_count = match (is_input, index) {
-            (true, 0) => 2,
-            (true, 1) => 1,
-            (false, 0) => 2,
+        let (id, label, channel_count): (u32, &[u8], u32) = match (is_input, index) {
+            (true, 0) => (91, b"Main In", 2),
+            (true, 1) => (42, b"Detector", 1),
+            (false, 0) => (91, b"Main Out", 1),
+            (false, 1) => (28, b"First Aux", 2),
+            (false, 2) => (28, b"Second Aux", 1),
             _ => return false,
         };
+        let mut name = [0; clap_sys::string_sizes::CLAP_NAME_SIZE];
+        for (slot, byte) in name.iter_mut().zip(label) {
+            *slot = *byte as std::os::raw::c_char;
+        }
         // SAFETY: non-null (checked above); the host passes a live, writable out-param.
         unsafe {
             *info = clap_audio_port_info {
-                id: index,
-                name: [0; clap_sys::string_sizes::CLAP_NAME_SIZE],
-                flags: 0,
+                id,
+                name,
+                flags: if index == 0 {
+                    CLAP_AUDIO_PORT_IS_MAIN
+                } else {
+                    0
+                },
                 channel_count,
                 port_type: ptr::null(),
                 in_place_pair: clap_sys::id::CLAP_INVALID_ID,
@@ -6102,6 +8104,42 @@ mod tests {
         // SAFETY: the host only queries with a NUL-terminated `CLAP_EXT_*` id.
         if unsafe { CStr::from_ptr(id) } == CLAP_EXT_AUDIO_PORTS {
             return &raw const DECLARED_AUDIO_PORTS as *const c_void;
+        }
+        ptr::null()
+    }
+
+    unsafe extern "C" fn malformed_audio_port_get(
+        plugin: *const clap_plugin,
+        index: u32,
+        is_input: bool,
+        info: *mut clap_audio_port_info,
+    ) -> bool {
+        // SAFETY: the fixture receives the same out-parameter as the ordinary descriptor callback.
+        if !unsafe { stub_audio_port_get(plugin, index, is_input, info) } {
+            return false;
+        }
+        // SAFETY: the ordinary descriptor callback just initialized this non-null parameter.
+        unsafe {
+            (*info).flags = if is_input && index == 1 {
+                CLAP_AUDIO_PORT_IS_MAIN
+            } else {
+                0
+            };
+        }
+        true
+    }
+
+    unsafe extern "C" fn malformed_audio_ports_get_extension(
+        _plugin: *const clap_plugin,
+        id: *const i8,
+    ) -> *const c_void {
+        static PORTS: clap_plugin_audio_ports = clap_plugin_audio_ports {
+            count: Some(stub_audio_port_count),
+            get: Some(malformed_audio_port_get),
+        };
+        // SAFETY: the host only queries with a NUL-terminated CLAP extension ID.
+        if unsafe { CStr::from_ptr(id) } == CLAP_EXT_AUDIO_PORTS {
+            return &raw const PORTS as *const c_void;
         }
         ptr::null()
     }
@@ -6610,8 +8648,12 @@ mod tests {
             .expect_err("a fixed-size editor must refuse a host-chosen size");
 
         assert!(
-            refusal.contains("no resizable open editor"),
+            matches!(refusal, ClapError::NoResizableEditor { .. }),
             "got: {refusal}"
+        );
+        assert_eq!(
+            refusal.to_string(),
+            "Plugin 'stub' has no resizable open editor"
         );
         assert_eq!(
             editor_steps(),
@@ -6750,7 +8792,9 @@ mod tests {
         // Keep the output write the other stubs perform, so the block still
         // carries observable audio.
         // SAFETY: forwards the same live process struct the host handed this call.
-        unsafe { stub_process_buffer_capturing(_plugin, process) }
+        unsafe { stub_process_buffer_capturing(_plugin, process) };
+        // SAFETY: the same live process struct lets the test distinguish output ports.
+        unsafe { stub_process_port_distinct_output(_plugin, process) }
     }
 
     fn input_sampling_plugin_ptr() -> *const clap_plugin {
@@ -6797,11 +8841,11 @@ mod tests {
             .map(|byte| *byte as std::os::raw::c_char)
             .collect();
         terminated[..name.len()].copy_from_slice(&name);
-        assert_eq!(bounded_parameter_name(&terminated).as_deref(), Some("Gain"));
+        assert_eq!(bounded_clap_name(&terminated).as_deref(), Some("Gain"));
 
         let unterminated = [b'x' as std::os::raw::c_char; 64];
         assert_eq!(
-            bounded_parameter_name(&unterminated),
+            bounded_clap_name(&unterminated),
             None,
             "a name with no terminator inside its own array cannot be read as a C string"
         );
@@ -6855,6 +8899,200 @@ mod tests {
             AudioPlugin::get_parameters(&wrapper).is_empty(),
             "a parameter whose name cannot be read within its own bounds is skipped, like one whose get_info refused"
         );
+    }
+
+    unsafe extern "C" fn text_parameter_count(_plugin: *const clap_plugin) -> u32 {
+        2
+    }
+
+    unsafe extern "C" fn text_parameter_info(
+        _plugin: *const clap_plugin,
+        index: u32,
+        info: *mut clap_param_info,
+    ) -> bool {
+        if index > 1 || info.is_null() {
+            return false;
+        }
+        // SAFETY: `clap_param_info` is integers, floats, char arrays and a raw
+        // pointer, for all of which all-zero bytes are valid.
+        let mut parameter: clap_param_info = unsafe { mem::zeroed() };
+        // The stepped parameter's range is -2..2, so its step count (4) is the
+        // span, which neither its maximum nor its minimum alone gives.
+        let (id, name, flags, min_value, max_value) = if index == 0 {
+            (
+                21,
+                b"Shape",
+                CLAP_PARAM_IS_AUTOMATABLE
+                    | CLAP_PARAM_IS_STEPPED
+                    | CLAP_PARAM_IS_ENUM
+                    | CLAP_PARAM_IS_READONLY,
+                -2.0,
+                2.0,
+            )
+        } else {
+            (22, b"Level", CLAP_PARAM_IS_AUTOMATABLE, 0.0, 1.0)
+        };
+        for (slot, byte) in parameter.name.iter_mut().zip(name) {
+            *slot = *byte as std::os::raw::c_char;
+        }
+        parameter.id = id;
+        parameter.flags = flags;
+        parameter.min_value = min_value;
+        parameter.max_value = max_value;
+        // SAFETY: non-null (checked above); the host passes a live, writable out-param.
+        unsafe { *info = parameter };
+        true
+    }
+
+    unsafe extern "C" fn text_parameter_value(
+        _plugin: *const clap_plugin,
+        _id: u32,
+        value: *mut f64,
+    ) -> bool {
+        // SAFETY: the host passes a live, writable out-param.
+        unsafe { *value = 2.0 };
+        true
+    }
+
+    /// Answers text for the stepped parameter; the other refuses, after writing
+    /// text anyway, so only the refusal itself can keep that text from the host.
+    unsafe extern "C" fn text_parameter_value_to_text(
+        _plugin: *const clap_plugin,
+        id: u32,
+        value: f64,
+        out_buffer: *mut std::os::raw::c_char,
+        out_buffer_capacity: u32,
+    ) -> bool {
+        let text = if id == 21 {
+            format!("Saw {value}\0")
+        } else {
+            format!("Refused {value}\0")
+        };
+        assert!(text.len() <= out_buffer_capacity as usize);
+        for (offset, byte) in text.bytes().enumerate() {
+            // SAFETY: `offset` is within the capacity the host passed (asserted above).
+            let slot = unsafe { out_buffer.add(offset) };
+            // SAFETY: `slot` points inside the host's writable buffer, per the bound above.
+            unsafe { *slot = byte as std::os::raw::c_char };
+        }
+        id == 21
+    }
+
+    /// Calls `COUNTED_TEXT_PARAMETERS` has answered `value_to_text` for. Only
+    /// the test that enumerates through that table touches it.
+    static TEXT_PARAMETER_TEXT_CALLS: std::sync::atomic::AtomicUsize =
+        std::sync::atomic::AtomicUsize::new(0);
+
+    unsafe extern "C" fn counted_text_parameter_value_to_text(
+        plugin: *const clap_plugin,
+        id: u32,
+        value: f64,
+        out_buffer: *mut std::os::raw::c_char,
+        out_buffer_capacity: u32,
+    ) -> bool {
+        TEXT_PARAMETER_TEXT_CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        // SAFETY: forwards the host's own arguments unchanged.
+        unsafe { text_parameter_value_to_text(plugin, id, value, out_buffer, out_buffer_capacity) }
+    }
+
+    static COUNTED_TEXT_PARAMETERS: clap_plugin_params = clap_plugin_params {
+        count: Some(text_parameter_count),
+        get_info: Some(text_parameter_info),
+        get_value: Some(text_parameter_value),
+        value_to_text: Some(counted_text_parameter_value_to_text),
+        text_to_value: None,
+        flush: None,
+    };
+
+    static TEXT_PARAMETERS: clap_plugin_params = clap_plugin_params {
+        count: Some(text_parameter_count),
+        get_info: Some(text_parameter_info),
+        get_value: Some(text_parameter_value),
+        value_to_text: Some(text_parameter_value_to_text),
+        text_to_value: None,
+        flush: None,
+    };
+
+    #[test]
+    fn the_parameter_list_carries_step_count_and_flags_but_asks_for_no_text() {
+        let mut wrapper = stub_wrapper(stub_plugin_ptr());
+        wrapper.params_ext = &raw const COUNTED_TEXT_PARAMETERS;
+        TEXT_PARAMETER_TEXT_CALLS.store(0, std::sync::atomic::Ordering::SeqCst);
+
+        let parameters = AudioPlugin::get_parameters(&wrapper);
+
+        assert_eq!(
+            TEXT_PARAMETER_TEXT_CALLS.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "enumeration runs under the control gate, so it makes no text callback"
+        );
+        assert!(parameters
+            .iter()
+            .all(|parameter| parameter.display_text.is_none()));
+
+        let shape = &parameters[0];
+        assert_eq!(shape.step_count, 4);
+        assert!(shape.is_list);
+        assert!(shape.is_read_only);
+        assert!(
+            !shape.is_automatable,
+            "a read-only parameter is never automatable"
+        );
+
+        let level = &parameters[1];
+        assert_eq!(level.step_count, 0);
+        assert!(!level.is_list);
+        assert!(!level.is_read_only);
+        assert!(level.is_automatable);
+    }
+
+    fn stepped_info(min_value: f64, max_value: f64) -> clap_param_info {
+        // SAFETY: `clap_param_info` is integers, floats, char arrays and a raw
+        // pointer, for all of which all-zero bytes are valid.
+        let mut info: clap_param_info = unsafe { mem::zeroed() };
+        info.flags = CLAP_PARAM_IS_STEPPED;
+        info.min_value = min_value;
+        info.max_value = max_value;
+        info
+    }
+
+    #[test]
+    fn a_stepped_parameter_counts_the_span_of_a_finite_range() {
+        assert_eq!(clap_step_count(&stepped_info(-2.0, 2.0)), 4);
+        assert_eq!(clap_step_count(&stepped_info(0.0, 1.0)), 1);
+        assert_eq!(clap_step_count(&stepped_info(0.0, 12.0)), 12);
+        assert_eq!(clap_step_count(&stepped_info(0.0, 0.0)), 1);
+    }
+
+    #[test]
+    fn a_stepped_parameter_with_a_non_finite_range_is_continuous() {
+        for (min_value, max_value) in [
+            (f64::NAN, 1.0),
+            (0.0, f64::NAN),
+            (f64::NEG_INFINITY, 1.0),
+            (0.0, f64::INFINITY),
+            (f64::NEG_INFINITY, f64::INFINITY),
+            (f64::INFINITY, f64::INFINITY),
+            (-f64::MAX, f64::MAX),
+        ] {
+            assert_eq!(
+                clap_step_count(&stepped_info(min_value, max_value)),
+                0,
+                "range {min_value}..{max_value} has no span to count"
+            );
+        }
+    }
+
+    #[test]
+    fn the_text_of_a_value_comes_from_the_plugin() {
+        let mut wrapper = stub_wrapper(stub_plugin_ptr());
+        wrapper.params_ext = &raw const TEXT_PARAMETERS;
+
+        assert_eq!(
+            AudioPlugin::parameter_value_text(&wrapper, 21, 3.0).as_deref(),
+            Some("Saw 3")
+        );
+        assert_eq!(AudioPlugin::parameter_value_text(&wrapper, 22, 0.5), None);
     }
 
     // ── Plugin → host parameter events (#2984) ──────────────────────────
@@ -7128,6 +9366,144 @@ mod tests {
         assert!(unsafe { output_events_try_push(&list, &gesture.header) });
 
         assert!(!queue.has_pending());
+    }
+
+    /// Non-finite parameter values cannot be represented over JSON IPC, and the
+    /// renderer's batch validator rejects an entire `plugin-parameter-events`
+    /// batch if any element carries one — dropping valid edits and `gesture_end`
+    /// boundaries with it.
+    #[test]
+    fn read_output_event_rejects_non_finite_parameter_values() {
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let event = param_value_event(4, value);
+            // SAFETY: `event.header` heads a correctly sized stack `clap_event_param_value`.
+            let parsed = unsafe { read_output_event(&event.header) };
+            assert!(
+                parsed.is_none(),
+                "non-finite value {value:?} must not be admitted as a parameter event"
+            );
+        }
+
+        for value in [0.0, 0.25, -1.0] {
+            let event = param_value_event(4, value);
+            // SAFETY: `event.header` heads a correctly sized stack `clap_event_param_value`.
+            let parsed = unsafe { read_output_event(&event.header) };
+            assert_eq!(
+                parsed,
+                Some(PluginParameterEvent::value(4, value)),
+                "finite value {value} must still be admitted"
+            );
+        }
+    }
+
+    /// A plugin emitting a non-finite parameter value inside a gesture during
+    /// `process` must have only the bad readings absorbed so valid edits and the
+    /// closing `gesture_end` survive intact, without counting a queue overflow or
+    /// signalling `false` (which would cause the plugin to stop pushing or retry).
+    #[test]
+    fn a_mixed_process_batch_drops_non_finite_values_and_keeps_valid_edits_and_gestures() {
+        let _guard = EMIT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        stage_emitted_events(vec![
+            PluginParameterEvent::gesture_begin(4),
+            PluginParameterEvent::value(4, 0.2),
+            PluginParameterEvent::value(4, f64::NAN),
+            PluginParameterEvent::value(4, f64::INFINITY),
+            PluginParameterEvent::value(4, f64::NEG_INFINITY),
+            PluginParameterEvent::value(4, 0.6),
+            PluginParameterEvent::gesture_end(4),
+        ]);
+        let mut wrapper = stub_wrapper(emitting_plugin_ptr());
+
+        process_one_block(&mut wrapper);
+
+        assert_eq!(
+            captured_events(&wrapper),
+            vec![
+                PluginParameterEvent::gesture_begin(4),
+                PluginParameterEvent::value(4, 0.2),
+                PluginParameterEvent::value(4, 0.6),
+                PluginParameterEvent::gesture_end(4),
+            ]
+        );
+        assert_eq!(
+            emit_answers(),
+            vec![true; 7],
+            "non-finite events are absorbed so the plugin finishes pushing the rest of the block"
+        );
+        assert_eq!(
+            wrapper.parameter_event_queue().take_dropped(),
+            0,
+            "absorbing non-finite events must not count as a queue overflow drop"
+        );
+    }
+
+    /// The off-audio-thread flush path uses `capture_output_events` rather than
+    /// `capture_host_write_events` and must enforce the same non-finite refusal.
+    #[test]
+    fn an_off_audio_thread_flush_drops_non_finite_values_and_keeps_valid_edits_and_gestures() {
+        let _guard = EMIT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        stage_emitted_events(vec![
+            PluginParameterEvent::gesture_begin(8),
+            PluginParameterEvent::value(8, 0.25),
+            PluginParameterEvent::value(8, f64::NAN),
+            PluginParameterEvent::value(8, f64::INFINITY),
+            PluginParameterEvent::value(8, f64::NEG_INFINITY),
+            PluginParameterEvent::value(8, 0.75),
+            PluginParameterEvent::gesture_end(8),
+        ]);
+        FLUSH_CALLS.store(0, Ordering::Relaxed);
+        let mut wrapper = stub_wrapper(emitting_plugin_ptr());
+        wrapper.params_ext = &raw const EMITTING_PARAMS;
+        wrapper.processing.request_stop();
+        wrapper.host_state.request_parameters_flush();
+
+        assert!(wrapper.flush_parameters_off_audio_thread());
+
+        assert_eq!(FLUSH_CALLS.load(Ordering::Relaxed), 1);
+        assert_eq!(
+            captured_events(&wrapper),
+            vec![
+                PluginParameterEvent::gesture_begin(8),
+                PluginParameterEvent::value(8, 0.25),
+                PluginParameterEvent::value(8, 0.75),
+                PluginParameterEvent::gesture_end(8),
+            ]
+        );
+        assert_eq!(emit_answers(), vec![true; 7]);
+        assert_eq!(wrapper.parameter_event_queue().take_dropped(), 0);
+    }
+
+    /// Mirroring `Vst3Wrapper::set_parameter`: a non-finite host write must
+    /// never be flushed into a CLAP plugin.
+    #[test]
+    fn set_parameter_refuses_non_finite_values_without_flushing_the_plugin() {
+        let _guard = EMIT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        stage_emitted_events(Vec::new());
+        FLUSH_CALLS.store(0, Ordering::Relaxed);
+        let mut wrapper = stub_wrapper(emitting_plugin_ptr());
+        wrapper.params_ext = &raw const EMITTING_PARAMS;
+
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            AudioPlugin::set_parameter(&mut wrapper, 8, value);
+        }
+        assert_eq!(
+            FLUSH_CALLS.load(Ordering::Relaxed),
+            0,
+            "non-finite host writes must not invoke params.flush"
+        );
+
+        AudioPlugin::set_parameter(&mut wrapper, 8, 0.5);
+        assert_eq!(
+            FLUSH_CALLS.load(Ordering::Relaxed),
+            1,
+            "finite host writes must still invoke params.flush"
+        );
     }
 
     /// CLAP defines `false` from `try_push`, and it is the truthful answer to a
@@ -7434,6 +9810,7 @@ mod tests {
                 &[HostParameterUpdate {
                     param_id: 8,
                     value: 0.44,
+                    sample_offset: 0,
                 }],
             );
 
@@ -7463,6 +9840,296 @@ mod tests {
         }
     }
 
+    /// Whether the held-write stub below accepts `start_processing`. Its own
+    /// flag, read under `EMIT_TEST_LOCK`, so the processing tests' stub is not
+    /// shared across locks.
+    static HELD_WRITE_START_ACCEPTS: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
+
+    /// Every parameter value the held-write stub was handed on `process`, as
+    /// `(time, param_id, value)`, across every block since the last reset.
+    static RECEIVED_PARAMETER_VALUES: std::sync::Mutex<Vec<(u32, u32, f64)>> =
+        std::sync::Mutex::new(Vec::new());
+
+    /// Recovered from a poisoned lock, so one failing case cannot turn the
+    /// next into a poison panic that hides its own result.
+    fn received_parameter_log() -> std::sync::MutexGuard<'static, Vec<(u32, u32, f64)>> {
+        RECEIVED_PARAMETER_VALUES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn received_parameter_values() -> Vec<(u32, u32, f64)> {
+        std::mem::take(&mut *received_parameter_log())
+    }
+
+    fn held_write_test_guard() -> std::sync::MutexGuard<'static, ()> {
+        EMIT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    unsafe extern "C" fn stub_start_processing_once_accepted(_plugin: *const clap_plugin) -> bool {
+        HELD_WRITE_START_ACCEPTS.load(Ordering::Relaxed)
+    }
+
+    /// Record every parameter value the plugin reads off its input list, then
+    /// behave like [`stub_process_echoing_inputs`].
+    unsafe extern "C" fn stub_process_recording_and_echoing_values(
+        plugin: *const clap_plugin,
+        process: *const clap_process,
+    ) -> i32 {
+        // SAFETY: the host hands a live process struct for the length of this call.
+        let in_events = unsafe { (*process).in_events };
+        // SAFETY: and a live, non-null input event list inside it.
+        let events = unsafe { &*in_events };
+        let (Some(size), Some(get)) = (events.size, events.get) else {
+            return CLAP_PROCESS_ERROR;
+        };
+        // SAFETY: the list's own `size`, on the live list.
+        for index in 0..unsafe { size(events) } {
+            // SAFETY: the list's own `get`, on the live list, with `index < size`.
+            let header = unsafe { get(events, index) };
+            // SAFETY: a non-null header the host's list returned is live for the call.
+            if header.is_null() || unsafe { (*header).type_ } != CLAP_EVENT_PARAM_VALUE {
+                continue;
+            }
+            // SAFETY: a PARAM_VALUE header heads a `clap_event_param_value`.
+            let value = unsafe { &*(header as *const clap_event_param_value) };
+            received_parameter_log().push((value.header.time, value.param_id, value.value));
+        }
+        // SAFETY: this function's own arguments, handed on unchanged.
+        unsafe { stub_process_echoing_inputs(plugin, process) }
+    }
+
+    /// A plugin that refuses `start_processing` until the test lets it start.
+    fn start_refusing_recording_wrapper() -> ClapWrapper {
+        // SAFETY: `clap_plugin` is raw pointers and `Option` fn pointers, for which
+        // all-zero bytes are null and `None`.
+        let mut plugin: clap_plugin = unsafe { mem::zeroed() };
+        plugin.get_extension = Some(stub_get_extension);
+        plugin.activate = Some(stub_activate);
+        plugin.deactivate = Some(stub_deactivate);
+        plugin.start_processing = Some(stub_start_processing_once_accepted);
+        plugin.stop_processing = Some(stub_stop_processing);
+        plugin.process = Some(stub_process_recording_and_echoing_values);
+        HELD_WRITE_START_ACCEPTS.store(false, Ordering::Relaxed);
+        received_parameter_values();
+        stub_wrapper(Box::into_raw(Box::new(plugin)) as *const clap_plugin)
+    }
+
+    fn write(param_id: u32, sample_offset: u32, value: f64) -> HostParameterUpdate {
+        HostParameterUpdate {
+            param_id,
+            value,
+            sample_offset,
+        }
+    }
+
+    /// The engine drains a block's writes from its pending queue before it
+    /// hands them over, so a block the plugin refuses to process is the only
+    /// place they exist. They land on the first block the plugin processes, at
+    /// its head, each parameter on the last value it was written — as they do
+    /// for VST3.
+    #[test]
+    fn a_write_in_a_block_a_clap_plugin_refused_to_start_lands_on_its_first_processed_block() {
+        let _guard = held_write_test_guard();
+        stage_emitted_events(Vec::new());
+        let mut wrapper = start_refusing_recording_wrapper();
+
+        // Three refused blocks: the writes, one carrying nothing new, and a
+        // newer value for one of them.
+        process_one_block_with_updates(&mut wrapper, &[write(5, 2, 0.2), write(6, 4, 0.3)]);
+        process_one_block(&mut wrapper);
+        process_one_block_with_updates(&mut wrapper, &[write(5, 6, 0.7)]);
+        assert_eq!(
+            received_parameter_values(),
+            Vec::new(),
+            "a refused block is never handed to the plugin"
+        );
+
+        HELD_WRITE_START_ACCEPTS.store(true, Ordering::Relaxed);
+        process_one_block(&mut wrapper);
+        // At one time, the order between two parameters carries no meaning.
+        let mut received = received_parameter_values();
+        received.sort_by_key(|(_, param_id, _)| *param_id);
+        assert_eq!(
+            received,
+            vec![(0, 5, 0.7), (0, 6, 0.3)],
+            "the first processed block carries every held write at its head"
+        );
+
+        process_one_block(&mut wrapper);
+        assert_eq!(
+            received_parameter_values(),
+            Vec::new(),
+            "a held write is delivered once"
+        );
+    }
+
+    /// A held write is the parameter's value from the head of the first
+    /// processed block until that block writes the parameter itself. A block
+    /// write at the head replaces it outright; a later one leaves the held
+    /// value in force for the samples before it.
+    #[test]
+    fn a_held_write_stands_until_the_first_processed_block_writes_its_parameter() {
+        let _guard = held_write_test_guard();
+        stage_emitted_events(Vec::new());
+        for (block_offset, expected) in
+            [(0, vec![(0, 5, 0.9)]), (4, vec![(0, 5, 0.2), (4, 5, 0.9)])]
+        {
+            let mut wrapper = start_refusing_recording_wrapper();
+
+            process_one_block_with_updates(&mut wrapper, &[write(5, 0, 0.2)]);
+            HELD_WRITE_START_ACCEPTS.store(true, Ordering::Relaxed);
+            process_one_block_with_updates(&mut wrapper, &[write(5, block_offset, 0.9)]);
+            process_one_block(&mut wrapper);
+
+            assert_eq!(
+                received_parameter_values(),
+                expected,
+                "a block write at sample {block_offset}"
+            );
+        }
+    }
+
+    /// A processed block's own writes keep every slot they had before any
+    /// write was held. Held writes take the room left at the head, and the ones
+    /// that do not fit wait for the next processed block rather than being lost.
+    #[test]
+    fn a_processed_blocks_own_writes_are_never_crowded_out_by_held_ones() {
+        let _guard = held_write_test_guard();
+        stage_emitted_events(Vec::new());
+        let mut wrapper = start_refusing_recording_wrapper();
+        let held: Vec<HostParameterUpdate> = (100..110).map(|id| write(id, 0, 0.25)).collect();
+        let block: Vec<HostParameterUpdate> = (0..60).map(|id| write(id, id, 0.75)).collect();
+
+        process_one_block_with_updates(&mut wrapper, &held);
+        HELD_WRITE_START_ACCEPTS.store(true, Ordering::Relaxed);
+        process_one_block_with_updates(&mut wrapper, &block);
+
+        let mut expected: Vec<(u32, u32, f64)> = (100..104).map(|id| (0, id, 0.25)).collect();
+        expected.extend((0..60).map(|id| (id, id, 0.75)));
+        assert_eq!(
+            received_parameter_values(),
+            expected,
+            "all 60 block writes, and the 4 held writes that fit at the head"
+        );
+
+        process_one_block(&mut wrapper);
+        assert_eq!(
+            received_parameter_values(),
+            (104..110).map(|id| (0, id, 0.25)).collect::<Vec<_>>(),
+            "the held writes that did not fit lead the next processed block"
+        );
+    }
+
+    /// A held write that did not fit in the processed block is older than that
+    /// block's own write of its parameter, wherever in the block it falls, so
+    /// it must not reach the next block and revert the parameter.
+    #[test]
+    fn a_deferred_held_write_never_overrides_a_newer_write_of_its_parameter() {
+        let _guard = held_write_test_guard();
+        stage_emitted_events(Vec::new());
+        let mut wrapper = start_refusing_recording_wrapper();
+        let held: Vec<HostParameterUpdate> = (100..110).map(|id| write(id, 0, 0.25)).collect();
+        let mut block: Vec<HostParameterUpdate> = (0..59).map(|id| write(id, id, 0.75)).collect();
+        block.push(write(109, 59, 0.75));
+
+        process_one_block_with_updates(&mut wrapper, &held);
+        HELD_WRITE_START_ACCEPTS.store(true, Ordering::Relaxed);
+        process_one_block_with_updates(&mut wrapper, &block);
+        received_parameter_values();
+
+        process_one_block(&mut wrapper);
+        assert_eq!(
+            received_parameter_values(),
+            (104..109).map(|id| (0, id, 0.25)).collect::<Vec<_>>(),
+            "only the deferred writes no block write overrides lead the next block"
+        );
+    }
+
+    /// Refused blocks that write more distinct parameters than one block
+    /// carries still leave every parameter that is held on its newest value.
+    #[test]
+    fn refused_blocks_past_one_blocks_capacity_keep_the_newest_value_of_each_held_parameter() {
+        let _guard = held_write_test_guard();
+        stage_emitted_events(Vec::new());
+        let mut wrapper = start_refusing_recording_wrapper();
+        let first: Vec<HostParameterUpdate> = (0..40).map(|id| write(id, 0, 0.1)).collect();
+        let mut second: Vec<HostParameterUpdate> = (0..10).map(|id| write(id, 0, 0.9)).collect();
+        second.extend((100..130).map(|id| write(id, 0, 0.5)));
+        let newest = |id: u32| match id {
+            0..10 => 0.9,
+            100..130 => 0.5,
+            _ => 0.1,
+        };
+
+        process_one_block_with_updates(&mut wrapper, &first);
+        process_one_block_with_updates(&mut wrapper, &second);
+        HELD_WRITE_START_ACCEPTS.store(true, Ordering::Relaxed);
+        process_one_block(&mut wrapper);
+        process_one_block(&mut wrapper);
+
+        let received = received_parameter_values();
+        assert_eq!(
+            received.len(),
+            MAX_PARAMETER_EVENTS,
+            "a full store is delivered"
+        );
+        for (time, id, value) in &received {
+            assert_eq!((*time, *value), (0, newest(*id)), "parameter {id}");
+        }
+        let mut ids: Vec<u32> = received.iter().map(|(_, id, _)| *id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(
+            ids.len(),
+            received.len(),
+            "each parameter is delivered once"
+        );
+        assert!(
+            (0..10).all(|id| ids.contains(&id)),
+            "every parameter the newest refused block rewrote is held"
+        );
+    }
+
+    /// A held write is still a host write when it is finally delivered: the
+    /// plugin's echo of it is not an edit the user made.
+    #[test]
+    fn the_echo_of_a_held_write_is_not_reported_as_a_plugin_edit() {
+        let _guard = held_write_test_guard();
+        stage_emitted_events(vec![PluginParameterEvent::value(9, 0.10)]);
+        let mut wrapper = start_refusing_recording_wrapper();
+
+        process_one_block_with_updates(&mut wrapper, &[write(8, 0, 0.44)]);
+        HELD_WRITE_START_ACCEPTS.store(true, Ordering::Relaxed);
+        process_one_block(&mut wrapper);
+
+        assert_eq!(received_parameter_values(), vec![(0, 8, 0.44)]);
+        assert_eq!(
+            captured_events(&wrapper),
+            vec![PluginParameterEvent::value(9, 0.10)],
+            "the held parameter's echo is dropped and an unrelated edit still passes"
+        );
+    }
+
+    /// A state load replaces every parameter value, so a write held from
+    /// before it would put a stale value back over the loaded one.
+    #[test]
+    fn a_state_load_discards_the_writes_held_before_it() {
+        let _guard = held_write_test_guard();
+        stage_emitted_events(Vec::new());
+        let mut wrapper = start_refusing_recording_wrapper();
+
+        process_one_block_with_updates(&mut wrapper, &[write(5, 0, 0.2)]);
+        AudioPlugin::set_state(&mut wrapper, &[]).expect("a stub with no state extension loads");
+        HELD_WRITE_START_ACCEPTS.store(true, Ordering::Relaxed);
+        process_one_block(&mut wrapper);
+
+        assert_eq!(received_parameter_values(), Vec::new());
+    }
+
     /// Only a value can be an echo on `process` too. A gesture on an automated
     /// parameter is a user taking hold of it — the start of an automation
     /// override — and swallowing it would leave the boundary unpaired.
@@ -7481,6 +10148,7 @@ mod tests {
                 &[HostParameterUpdate {
                     param_id: 8,
                     value: 0.44,
+                    sample_offset: 0,
                 }],
             );
 
@@ -7513,7 +10181,9 @@ mod tests {
     // "the plugin failed to process, and the output buffers are in an undefined
     // state". A host that discards the answer plays those buffers.
 
-    use crate::traits::{take_pending_process_refusal_signal, PROCESS_REFUSAL_HINT_TEST_LOCK};
+    use crate::traits::{
+        take_pending_process_refusal_signal, ServiceChange, PROCESS_REFUSAL_HINT_TEST_LOCK,
+    };
     use clap_sys::process::{
         CLAP_PROCESS_CONTINUE, CLAP_PROCESS_CONTINUE_IF_NOT_QUIET, CLAP_PROCESS_SLEEP,
         CLAP_PROCESS_TAIL,
@@ -7748,6 +10418,31 @@ mod tests {
             wrapper.process_refused,
             "the portless path reads the status too"
         );
+    }
+
+    /// A refused start is published to the slot once, naming the plugin and what
+    /// happens to its blocks. The wake is covered where the transition is
+    /// raised on the audio path and in `sourdaw-native`'s drain tick.
+    #[test]
+    fn a_refused_start_is_published_as_a_service_change_once() {
+        let _guard = STATUS_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut wrapper = stub_wrapper_over(stereo_layout(), status_plugin_ptr());
+
+        assert_eq!(wrapper.take_service_change(), None);
+
+        wrapper.processing_start_refused = true;
+        wrapper.processing_gate().request_start();
+
+        let Some(ServiceChange::OutOfService { reason }) = wrapper.take_service_change() else {
+            panic!("a refused start is published as out of service");
+        };
+        assert_eq!(
+            reason,
+            "it refused to start processing; its blocks pass through unprocessed"
+        );
+        assert_eq!(wrapper.take_service_change(), None);
     }
 
     /// The audio thread may not print, so it latches the failure and raises the

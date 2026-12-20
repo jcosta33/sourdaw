@@ -86,6 +86,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     discardRecording: mocks.discardRecording,
 }));
 vi.mock('#/modules/Arrangement/stores', () => ({
+    isFrozenTrackRefusingRecording: () => false,
     gainEnvelopeStore: { value: null },
     activeRecordingRef: { current: [] },
     getTrackEligibility: () => ({ acceptsRecording: true }),
@@ -107,7 +108,8 @@ vi.mock('#/modules/Arrangement/stores', () => ({
 }));
 vi.mock('../../scheduling/scheduleFrozenTrack', () => ({ scheduleFrozenTrack: () => false }));
 vi.mock('#/modules/AudioEngine/useCases', () => ({
-    audioEngine: { beginAudioPreviewIntent: () => ({ release: vi.fn() }) },
+    AudioEngineToken: { beginAudioPreviewIntent: () => ({ release: vi.fn() }) },
+    readAudioEngine: () => ({ beginAudioPreviewIntent: () => ({ release: vi.fn() }) }),
     ensureCachedAudioBuffersDurable: vi.fn(),
     createNativeRecordingCaptureClock: () => ({ last: null, read: () => ({ carrier: 'browser' as const }) }),
     resumeEngine: mocks.resumeEngine,

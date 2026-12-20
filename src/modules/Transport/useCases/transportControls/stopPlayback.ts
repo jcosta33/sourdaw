@@ -1,6 +1,12 @@
+import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
 import { batchStoreUpdates } from '#/infra/store/createStore';
-import { audioEngine, stopAllScheduled, stopNativeLiveGraphSession } from '#/modules/AudioEngine/useCases';
+import {
+    AudioEngineToken,
+    type readAudioEngine,
+    stopAllScheduled,
+    stopNativeLiveGraphSession,
+} from '#/modules/AudioEngine/useCases';
 import { resetMidiState } from '#/modules/MIDI/useCases';
 
 import { getTempoAtBeat } from '../../models/TempoMap';
@@ -12,6 +18,7 @@ import { tempoMapStore } from '../../stores/tempoMapStore';
 import { stopPlayheadScheduler } from '../playheadScheduler/stopPlayheadScheduler';
 import { secondsBetweenBeats } from '../secondsBetweenBeats';
 
+import { captureManualRecordingEnd, type ManualRecordingGesture } from './captureManualRecordingEnd';
 import { panicYeastRuntime } from './panicYeastRuntime';
 import { stopActiveRecording } from './stopActiveRecording';
 
@@ -24,10 +31,13 @@ function captureTeardown(teardown: () => void | Promise<void>): Promise<void> {
     }
 }
 
-function haltTransport(): Promise<void> {
+function haltTransport(
+    engine: Pick<ReturnType<typeof readAudioEngine>, 'setTransportInfo'>,
+    recordingEnd: ManualRecordingGesture
+): Promise<void> {
     // Runtime recording can still be flushing after transport state turns false,
     // and this also cancels a pending count-in.
-    const recordingFlush = captureTeardown(stopActiveRecording);
+    const recordingFlush = captureTeardown(() => stopActiveRecording(undefined, recordingEnd));
     const state = getTransportState();
     if (!state) {
         return recordingFlush;
@@ -67,7 +77,7 @@ function haltTransport(): Promise<void> {
     });
 
     const tempo = getTempoAtBeat(changes, playheadPosition, state.tempo);
-    audioEngine.setTransportInfo(
+    engine.setTransportInfo(
         playheadPosition,
         positionSeconds,
         tempo,
@@ -77,7 +87,10 @@ function haltTransport(): Promise<void> {
         state.isLooping
     );
 
-    updateTransportState({ isPlaying: false, isRecording: false, playheadPosition });
+    const current = getTransportState();
+    if (current && (current.isPlaying || current.isRecording || current.playheadPosition !== playheadPosition)) {
+        updateTransportState({ isPlaying: false, isRecording: false, playheadPosition });
+    }
     playheadPositionRef.current = playheadPosition;
     // Same law as pause: the resting epoch above ends the counted roll, and a
     // parked capture reads the store, never the count.
@@ -86,14 +99,18 @@ function haltTransport(): Promise<void> {
 }
 
 /**
- * One Stop gesture is one transport publication. Stopping from a recording
+ * A Stop that changes transport state is one publication. Stopping from a recording
  * clears `isRecording` inside `stopActiveRecording` and `isPlaying` below, so
  * subscribers would otherwise see a rolling, not-recording transport in
  * between — the one state in which an armed Auto track is not heard — and
  * close and reopen its monitor edge. Notifications are held to the end of the
  * synchronous teardown and each store notifies once with its final value.
  */
-export function stopPlayback(): Promise<void> {
-    audioEngine.beginAudioPreviewIntent().release();
-    return batchStoreUpdates(haltTransport);
-}
+export const stopPlayback = inject({ audioEngine: AudioEngineToken })(
+    ({ audioEngine }) =>
+        function stopPlayback(): Promise<void> {
+            const recordingEnd = getTransportState()?.isRecording ? captureManualRecordingEnd() : undefined;
+            audioEngine.beginAudioPreviewIntent().release();
+            return batchStoreUpdates(() => haltTransport(audioEngine, recordingEnd));
+        }
+);

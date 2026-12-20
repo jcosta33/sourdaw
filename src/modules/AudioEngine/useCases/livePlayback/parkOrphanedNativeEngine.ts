@@ -13,6 +13,10 @@
  * one moment it must, or those strips sound a second time beside whatever
  * Web Audio is already carrying them.
  *
+ * The park also lets go the player's live holds (sustain, sostenuto, soft and
+ * the wheel), because a transport stop deliberately leaves them where the
+ * player put them.
+ *
  * Queued on the session's own command chain so it orders after any start or
  * stop already queued on it.
  */
@@ -36,6 +40,7 @@ function reasonOf(error: unknown): string {
 function retireOrphan(orphan: AudioGraphBackend): void {
     orphan.dispose();
     nativeLiveGraphSession.orphanedBackend = null;
+    nativeLiveGraphSession.inputMonitorTrackIds = [];
 }
 
 export function parkOrphanedNativeEngine(): Promise<void> {
@@ -48,6 +53,7 @@ export function parkOrphanedNativeEngine(): Promise<void> {
             const result = await orphan.apply({
                 schemaVersion: 1,
                 commands: [
+                    { kind: 'release-live-holds' },
                     {
                         kind: 'set-transport',
                         playing: false,
@@ -55,6 +61,11 @@ export function parkOrphanedNativeEngine(): Promise<void> {
                         // next native start sets its own.
                         positionSeconds: 0,
                     },
+                    ...nativeLiveGraphSession.inputMonitorTrackIds.map((trackId) => ({
+                        kind: 'set-track-input-monitoring' as const,
+                        trackId,
+                        enabled: false,
+                    })),
                 ],
             });
             if (result.application === 'applied') {

@@ -4,6 +4,7 @@ import { getCompensationDelay } from './getCompensationDelay';
 import { getDeviceLatencyMs } from './getDeviceLatencyMs';
 import { getTrackLatency } from './getTrackLatency';
 import { type LatencyCompensationInput } from './LatencyCompensationInput';
+import { readCapturedDeviceLatencyMs } from './readCapturedDeviceLatencyMs';
 
 export type GetSidechainKeyDelayInput = {
     sourceTrackId: string;
@@ -52,7 +53,7 @@ export function getSidechainKeyDelay(
         }
         if (!device.bypassed) {
             if (input) {
-                upstreamOfDetectorMs += input.deviceLatencyMs.get(device.id) ?? 0;
+                upstreamOfDetectorMs += readCapturedDeviceLatencyMs(input, device);
             } else {
                 upstreamOfDetectorMs += getDeviceLatencyMs(device.id, device.type);
             }

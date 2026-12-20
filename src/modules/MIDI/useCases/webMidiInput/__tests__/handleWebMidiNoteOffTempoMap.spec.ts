@@ -34,19 +34,33 @@ vi.mock('../../../repositories/webMidi/getMpeEnabled', () => ({
     getMpeEnabled: () => mpe_enabled.value,
 }));
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({
-    builtinSynthVoice: { read: vi.fn() },
-    audioEngine: {
-        context: audio_clock,
-        getTrackStrip: get_track_strip,
-    },
-    getCompensationDelay: () => 0,
-    getFactoryDrumKitByIndex: () => null,
-    isDeviceCarriedByNativeSession: () => false,
-    sendNativeLiveMidiControl: async () => true,
-    sendNativeLiveMidiNote: async () => true,
-    soundsNativeNotes: () => false,
-}));
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    const engine_double = { context: audio_clock, getTrackStrip: get_track_strip };
+    return {
+        resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
+        findPadOutputHost: actual.findPadOutputHost,
+        hasPadOutputHost: actual.hasPadOutputHost,
+        isMidiTransformDevice: actual.isMidiTransformDevice,
+        isBypassedNoteReceiver: actual.isBypassedNoteReceiver,
+        resolveDrumKitBy: actual.resolveDrumKitBy,
+        resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveLiveNoteControls: actual.resolveLiveNoteControls,
+        resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
+        builtinSynthVoice: { read: vi.fn() },
+        AudioEngineToken: engine_double,
+        readAudioEngine: () => engine_double,
+        getCompensationDelay: () => 0,
+        getFactoryDrumKitByIndex: () => null,
+        isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: async () => true,
+        releaseNativeLiveHolds: async () => undefined,
+        discardNativeLiveHoldReleases: async () => undefined,
+        sendNativeLiveMidiControl: async () => true,
+        sendNativeLiveMidiNote: async () => true,
+        takesCarriedNativeNotes: () => false,
+    };
+});
 
 const { handleWebMidiNoteOff } = await import('../handleWebMidiNoteOff');
 const { activeNotes, channelToNote } = await import('../../../repositories/webMidi/state');
@@ -90,7 +104,7 @@ function make_dependencies(
         eventBus: { emit: () => Promise.resolve(), on: () => () => {} },
         isDeviceCarriedByNativeSession: () => false,
         sendNativeLiveMidiNote: async () => true,
-        soundsNativeNotes: () => false,
+        takesCarriedNativeNotes: () => false,
         ...overrides,
     };
 }

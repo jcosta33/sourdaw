@@ -1,10 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { type VersionedCommandBatchEnvelope } from '../../models/VersionedCommandBatchEnvelope';
-import { commandBatchPreflightPort } from '../commandBatchPreflightPort';
 import { commandTrackDefaultsPort } from '../commandTrackDefaultsPort';
 import { compileVersionedCommandBatchEnvelope } from '../compileVersionedCommandBatchEnvelope';
 import { createExecutionCommandEnvelope } from '../createExecutionCommandEnvelope';
@@ -60,11 +60,13 @@ function reparse(envelope: VersionedCommandBatchEnvelope) {
 }
 
 describe('agent creation bindings', () => {
+    beforeEach(() => {
+        fillCommandRegisteredPorts();
+    });
+
     afterEach(() => {
         vi.restoreAllMocks();
         clearHandlerRegistry();
-        commandBatchPreflightPort.setProvider(null);
-        commandTrackDefaultsPort.setTrackColorProvider(null);
     });
 
     it('resolves a plan-local track binding into the clip it creates exactly once', () => {

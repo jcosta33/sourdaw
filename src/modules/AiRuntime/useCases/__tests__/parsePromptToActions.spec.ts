@@ -1,16 +1,29 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
-import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
+import { installTransactionalIndexedDb } from '#/infra/testing/installTransactionalIndexedDb';
+import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
+import { createTrack, getArrangementHandlers, setTrackStoreState } from '#/modules/Arrangement/useCases';
+import { capabilityStore } from '#/modules/BrowserAi/stores';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { createCrdtProject } from '#/modules/CrdtDocument/useCases';
+import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
+import { clearPianoRollSelection, setMidiStoreState, setPianoRollSelection } from '#/modules/MIDI/useCases';
+import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
+import { captureMusicalContentBinding } from '#/modules/Project/useCases';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import { AiRuntimeConfigurationChangedError } from '../../errors/AiRuntimeConfigurationChangedError';
+import { LocalModelDownloadRequiredError } from '../../errors/LocalModelDownloadRequiredError';
 import { type AgentRunProviderProposal } from '../../models/AgentRun';
 import { type ProjectContext } from '../../models/ProjectContext';
 import { type StemImportPromptScope } from '../../models/StemImportCapability';
 import { aiBackendPreferenceStore } from '../../stores/aiBackendPreferenceStore';
 import { hostedLlmProviderStatusStore } from '../../stores/hostedLlmProviderStatusStore';
+import { llmStatusStore } from '../../stores/llmStatusStore';
 import {
     buildPresetContext,
     tryPresetMatch,
@@ -20,6 +33,7 @@ import {
 import { getExplicitClipProtection } from '../agentReference/getExplicitlyProtectedClips';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { compilePlannedActionCommandBatch } from '../compilePlannedActionCommandBatch';
+import { describeNoAiBackendRemedy } from '../describeNoAiBackendRemedy';
 import { describePendingActionConfirmation } from '../describePendingActionConfirmation';
 import { getProjectContext } from '../getProjectContext';
 import { generateToolPlanningOutcome as generateToolCalls } from '../llmOrchestration/inference';
@@ -45,6 +59,7 @@ const {
     mockBuildLlmActionSystemPrompt,
     mockDoesProductionBriefAllowActionBatch,
     markerStoreValue,
+    mockGenerateWebLlmToolCalls,
 } = vi.hoisted(() => ({
     mockLogger: {
         warn: vi.fn(),
@@ -53,6 +68,7 @@ const {
         debug: vi.fn(),
     },
     mockBridgeGroundedLlmToolCalls: vi.fn(),
+    mockGenerateWebLlmToolCalls: vi.fn(),
     mockBuildLlmActionSystemPrompt: vi.fn(() => 'command system prompt'),
     mockDoesProductionBriefAllowActionBatch: vi.fn(() => true),
     markerStoreValue: {
@@ -94,6 +110,14 @@ vi.mock('../../transformers/promptParser/parsing', async (importOriginal) => {
         tryCompoundFastPath: vi.fn(original.tryCompoundFastPath),
     };
 });
+
+vi.mock('../../repositories/webLlm/toolCalling', () => ({
+    generateWebLlmToolCalls: mockGenerateWebLlmToolCalls,
+}));
+
+vi.mock('../../repositories/webLlm/initWebLlmEngine', () => ({ initWebLlmEngine: vi.fn() }));
+
+vi.mock('../../repositories/webLlm/isWebLlmLoaded', () => ({ isWebLlmLoaded: () => true }));
 
 vi.mock('../getProjectContext', async (importOriginal) => {
     const original = await importOriginal<typeof import('../getProjectContext')>();
@@ -140,6 +164,84 @@ const actualBridge = await vi.importActual<typeof import('../agentReference/brid
 const actualParsing = await vi.importActual<typeof import('../../transformers/promptParser/parsing')>(
     '../../transformers/promptParser/parsing'
 );
+
+const providerDouble = vi.hoisted(() => ({
+    chain: null as ('cloud' | 'webllm')[] | null,
+    generateCloudToolCalls: vi.fn(),
+}));
+
+// Both doubles delegate to the real boundary until a case names a chain, so no other case changes.
+vi.mock('../llmOrchestration/backendResolution/getBackendChain', async (importOriginal) => {
+    const original = await importOriginal<typeof import('../llmOrchestration/backendResolution/getBackendChain')>();
+    return {
+        ...original,
+        getBackendChain: (...args: Parameters<typeof original.getBackendChain>) =>
+            providerDouble.chain ?? original.getBackendChain(...args),
+    };
+});
+vi.mock('../../repositories/cloudLlm/cloudInference/generateCloudToolCalls', () => ({
+    generateCloudToolCalls: providerDouble.generateCloudToolCalls,
+}));
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null;
+}
+
+/** Reads the JSON string literal that opens at `start` in `text`, quote included. */
+function readJsonStringLiteral(text: string, start: number): string {
+    let end = start + 1;
+    while (text[end] !== '"') {
+        end += text[end] === '\\' ? 2 : 1;
+    }
+    const decoded: unknown = JSON.parse(text.slice(start, end + 1));
+    if (typeof decoded !== 'string') {
+        throw new TypeError('Expected a string literal');
+    }
+    return decoded;
+}
+
+/** The local message restates the receipts as the last line of its application-tool-loop summary. */
+function readReceiptsFromLocalMessage(message: string): readonly unknown[] {
+    const section = message.indexOf('"application-tool-loop"');
+    const valueStart = message.indexOf('"value":"', section) + '"value":'.length;
+    const summary = readJsonStringLiteral(message, valueStart);
+    const parsed: unknown = JSON.parse(summary.split('\n').at(-1) ?? '');
+    return isRecord(parsed) && Array.isArray(parsed.receipts) ? parsed.receipts : [];
+}
+
+function readReceiptsFromHostedHistory(history: readonly unknown[]): readonly unknown[] {
+    return history.flatMap((record) => {
+        if (!isRecord(record) || !Array.isArray(record.receipts)) {
+            return [];
+        }
+        return record.receipts;
+    });
+}
+
+function readProviderReceipts(
+    backend: 'webllm' | 'cloud',
+    localMessage: string,
+    hostedHistory: readonly unknown[]
+): readonly unknown[] {
+    if (backend === 'webllm') {
+        return readReceiptsFromLocalMessage(localMessage);
+    }
+    return readReceiptsFromHostedHistory(hostedHistory);
+}
+
+function readNotesByClip(receipts: readonly unknown[]): Record<string, { pitch: unknown; velocity: unknown }[]> {
+    const notes: Record<string, { pitch: unknown; velocity: unknown }[]> = {};
+    for (const receipt of receipts) {
+        const items =
+            isRecord(receipt) && isRecord(receipt.data) && Array.isArray(receipt.data.items) ? receipt.data.items : [];
+        for (const item of items) {
+            if (isRecord(item) && item.kind === 'note' && typeof item.ownerClipId === 'string') {
+                (notes[item.ownerClipId] ??= []).push({ pitch: item.pitch, velocity: item.velocity });
+            }
+        }
+    }
+    return notes;
+}
 
 const baseContext: ProjectContext = {
     tempo: 120,
@@ -257,14 +359,16 @@ function createDrumRoutingContext(): ProjectContext {
     };
 }
 
-type CompletePlanOutcome = {
+type PlanTurn = {
     status: 'complete';
     toolCalls: Array<{ id?: string; name: string; arguments: Record<string, unknown> }>;
 };
 
+type CompletePlanOutcome = PlanTurn & { proposal: null };
+
 function scriptedPlan(
     intake: ScriptedTurn,
-    planningTurns: readonly CompletePlanOutcome[],
+    planningTurns: readonly PlanTurn[],
     afterIntake = false
 ): CompletePlanOutcome {
     let providerTurn = afterIntake ? 1 : 0;
@@ -279,13 +383,15 @@ function scriptedPlan(
             const phase = providerTurn % phaseCount;
             providerTurn += 1;
             if (phase === 0) {
-                return Promise.resolve(resolve({ status: 'complete', toolCalls: intake(userMessage, schemas) }));
+                return Promise.resolve(
+                    resolve({ status: 'complete', toolCalls: intake(userMessage, schemas), proposal: null })
+                );
             }
             const outcome = planningTurns[phase - 1];
             if (outcome === undefined) {
                 throw new Error('Expected a configured provider planning turn.');
             }
-            return Promise.resolve(resolve(outcome));
+            return Promise.resolve(resolve({ ...outcome, proposal: null }));
         },
     } as unknown as CompletePlanOutcome;
 }
@@ -341,7 +447,7 @@ function completePlan<TToolCall extends { name: string; arguments: Record<string
     const workflowCalls = toolCalls.filter((call) => call.name === 'selectWorkflowCapability');
     const commandCalls = toolCalls.filter((call) => call.name !== 'selectWorkflowCapability');
     const commandNames = [...new Set(commandCalls.map((call) => call.name))];
-    const catalogPlan: CompletePlanOutcome = {
+    const catalogPlan: PlanTurn = {
         status: 'complete',
         toolCalls: [
             {
@@ -350,7 +456,7 @@ function completePlan<TToolCall extends { name: string; arguments: Record<string
             },
         ],
     };
-    const proposalPlan: CompletePlanOutcome = {
+    const proposalPlan: PlanTurn = {
         status: 'complete',
         toolCalls: [
             ...workflowCalls,
@@ -373,7 +479,7 @@ function completePlan<TToolCall extends { name: string; arguments: Record<string
             },
         ],
     };
-    const noActionPlan: CompletePlanOutcome = { status: 'complete', toolCalls: [] };
+    const noActionPlan: PlanTurn = { status: 'complete', toolCalls: [] };
     if (intake === undefined) {
         return {
             then() {
@@ -498,6 +604,8 @@ const stemImportPromptScope = {
 
 describe('parsePromptToActions', () => {
     beforeEach(() => {
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
         agentRunLifecycle.clear();
         vi.clearAllMocks();
         vi.mocked(tryPresetMatch).mockReturnValue([]);
@@ -527,7 +635,7 @@ describe('parsePromptToActions', () => {
         expect(generateToolCalls).not.toHaveBeenCalled();
     });
 
-    it('preserves free-text ambiguity and selects clipboard copy by its ID', async () => {
+    it('preserves free-text ambiguity and selects the loop toggle by its ID against the current state', async () => {
         const context = createMixerContext();
         context.selectedTrackId = 'track-vocals';
         context.selectedClipId = 'clip-vocal';
@@ -535,17 +643,24 @@ describe('parsePromptToActions', () => {
             { id: 'clip-vocal', name: 'Vocal', type: 'audio', startBeat: 0, endBeat: 4, noteCount: 0 },
         ];
         vi.mocked(tryPresetMatch).mockImplementation(actualParsing.tryPresetMatch);
-        for (const prompt of ['Open Mixer Panel', 'copy clip']) {
+        for (const prompt of ['Open Mixer Panel', 'click track']) {
             const result = await parsePromptToActions({ prompt, context, providerPlanning: 'disabled' });
             expect(result.actions).toEqual([]);
             expect(result.metricGoalState).toBeUndefined();
         }
-        const copied = await parsePromptToActions({
-            prompt: 'Copy Clip',
+        const enabling = await parsePromptToActions({
+            prompt: 'Toggle Loop',
             context,
-            preset: { id: 'copy-clip', expectedContext: buildPresetContext(context) },
+            preset: { id: 'loop', expectedContext: buildPresetContext(context) },
         });
-        expect(copied.actions).toEqual([{ type: 'copyClip' }]);
+        expect(enabling.actions).toEqual([{ type: 'setLoopEnabled', payload: { enabled: true } }]);
+        const looping = { ...context, isLooping: true };
+        const disabling = await parsePromptToActions({
+            prompt: 'Toggle Loop',
+            context: looping,
+            preset: { id: 'loop', expectedContext: buildPresetContext(looping) },
+        });
+        expect(disabling.actions).toEqual([{ type: 'setLoopEnabled', payload: { enabled: false } }]);
         expect(generateToolCalls).not.toHaveBeenCalled();
     });
 
@@ -556,7 +671,7 @@ describe('parsePromptToActions', () => {
         ['missing track', 'add-eq', 'Add EQ', 'none'],
         ['stale track', 'add-eq', 'Add EQ', 'stale-track'],
         ['changed track kind', 'add-eq', 'Add EQ', 'track-kind'],
-        ['changed clip type', 'copy-clip', 'Copy Clip', 'clip-type'],
+        ['changed clip type', 'normalize-clip', 'Normalize Clip', 'clip-type'],
         ['unavailable MIDI clip', 'quantize', 'Quantize Notes', 'audio-clip'],
         ['null builder', 'add-auto-lane', 'Add Automation Lane', 'track'],
         ['readonly', 'play', 'Play', 'readonly'],
@@ -606,8 +721,8 @@ describe('parsePromptToActions', () => {
             producer: 'parameterized' as const,
         },
         {
-            prompt: 'remove all tracks',
-            action: { type: 'removeAllTracks' as const },
+            prompt: 'remove the vocals track',
+            action: { type: 'removeTrack' as const, payload: { trackId: 'track-vocals' } },
             producer: 'preset' as const,
         },
     ])('applies app-owned confirmation policy to a single $producer action', async ({ prompt, action, producer }) => {
@@ -725,6 +840,20 @@ describe('parsePromptToActions', () => {
             trackId: 'track-vocals',
             gain: 1,
         });
+        expect(generateToolCalls).not.toHaveBeenCalled();
+    });
+
+    it('names the fader ceiling when the fast path asks for a level above it', async () => {
+        vi.mocked(tryParameterizedPath).mockImplementation(actualParsing.tryParameterizedPath);
+        const context: ProjectContext = { ...createMixerContext(), selectedTrackId: 'track-vocals' };
+        vi.mocked(getProjectContext).mockReturnValue(context);
+
+        const result = await parsePromptToActions({ prompt: 'set volume to 300', context });
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejectionReason).toBe(
+            "Recognized command failed runtime validation: setTrackGain: 9.5 dB is above this control's ceiling of 6.0 dB"
+        );
         expect(generateToolCalls).not.toHaveBeenCalled();
     });
 
@@ -1388,6 +1517,25 @@ describe('parsePromptToActions', () => {
             expect(JSON.stringify(result.planningOutcome)).not.toMatch(/OpenAI|Anthropic|Claude|GPT|Gemini/iu);
         });
 
+        it('shows the same remedy when the local model is in the chain but its download needs consent', async () => {
+            vi.mocked(generateToolCalls).mockRejectedValue(
+                new LocalModelDownloadRequiredError(
+                    'Explicit model-download consent is required before WebLLM can fetch this artifact set.'
+                )
+            );
+
+            const result = await parsePromptToActions({
+                prompt: 'make the chorus feel warmer',
+                context: baseContext,
+                projectRevision: 'revision-1',
+            });
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejectionReason).toBeUndefined();
+            expect(result.planningOutcome).toEqual({ kind: 'denied', reason: describeNoAiBackendRemedy() });
+            expect(JSON.stringify(result.planningOutcome)).not.toMatch(/WebLLM|OpenAI|Anthropic|Claude|GPT|Gemini/iu);
+        });
+
         it('says first that Automatic never uses a configured hosted provider', async () => {
             hostedLlmProviderStatusStore.set({
                 provider: 'anthropic',
@@ -1409,6 +1557,47 @@ describe('parsePromptToActions', () => {
                 /^Automatic uses only the local model and never sends requests to a hosted provider\. This request needs an AI model/u
             );
             expect(reason).not.toMatch(/OpenAI|Anthropic|Claude|GPT|Gemini/iu);
+        });
+    });
+
+    describe('with the local model chosen and its download awaiting consent', () => {
+        beforeEach(() => {
+            aiBackendPreferenceStore.set('auto');
+            capabilityStore.set({
+                phase: 'done',
+                report: {
+                    capability: 'supported',
+                    webGpu: { status: 'supported' },
+                    webGpuTier: 'not-measured',
+                    crossOriginIsolated: true,
+                    workerAvailable: true,
+                    opfsAvailable: true,
+                    inference: { status: 'not-measured', reason: 'not-requested' },
+                    detectedAt: 0,
+                },
+            });
+            mockGenerateWebLlmToolCalls.mockRejectedValue(
+                new LocalModelDownloadRequiredError('Explicit model-download consent is required.')
+            );
+        });
+
+        afterEach(() => {
+            capabilityStore.set({ phase: 'idle' });
+            mockGenerateWebLlmToolCalls.mockReset();
+        });
+
+        // The real chain loop and application tool loop run here, so the typed error must survive both.
+        it('denies with the remedy and settles the answering status to it, never a provider failure', async () => {
+            const result = await parsePromptToActions({
+                prompt: 'make the chorus feel warmer',
+                context: baseContext,
+                projectRevision: 'revision-1',
+            });
+
+            expect(mockGenerateWebLlmToolCalls).toHaveBeenCalled();
+            expect(result.rejectionReason).toBeUndefined();
+            expect(result.planningOutcome).toEqual({ kind: 'denied', reason: describeNoAiBackendRemedy() });
+            expect(llmStatusStore.value).toEqual({ state: 'error', message: describeNoAiBackendRemedy() });
         });
     });
 
@@ -2000,7 +2189,7 @@ describe('parsePromptToActions', () => {
         vi.mocked(generateToolCalls).mockImplementation(async (_system, userMessage, schemas) => {
             turn += 1;
             if (turn === 1) {
-                return { status: 'complete', toolCalls: literalMetricIntakeTurn(userMessage, schemas) };
+                return { status: 'complete', toolCalls: literalMetricIntakeTurn(userMessage, schemas), proposal: null };
             }
             return proposal;
         });
@@ -2075,6 +2264,9 @@ describe('parsePromptToActions', () => {
         vi.mocked(generateToolCalls).mockImplementation(async () => {
             const plan = plans[Math.floor(planIndex / 3)];
             planIndex += 1;
+            if (plan === undefined) {
+                throw new Error('Expected a configured provider plan for this turn.');
+            }
             return plan;
         });
         const providerContext: ProjectContext = {
@@ -2468,64 +2660,336 @@ describe('parsePromptToActions', () => {
     });
 
     it('proposes a grounded whole-clip MIDI transform as one confirmable atomic action', async () => {
-        mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeGroundedLlmToolCalls);
-        const providerContext: ProjectContext = {
-            ...baseContext,
-            tracks: [
+        const previousTrack = structuredClone(trackStore.value);
+        const previousMidi = structuredClone(midiStore.value);
+        const previousProject = structuredClone(projectStore.value);
+        vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
+        const database = installTransactionalIndexedDb();
+        try {
+            await createCrdtProject('Whole clip quantize');
+            const track = createTrack({ id: 'track-piano', name: 'Piano', kind: 'midi' });
+            track.clips = [
                 {
-                    id: 'track-piano',
-                    name: 'Piano',
-                    kind: 'midi',
+                    id: 'clip-piano-midi',
+                    trackId: track.id,
+                    name: 'Piano MIDI',
+                    type: 'midi',
+                    startBeat: 0,
+                    endBeat: 8,
                     muted: false,
-                    soloed: false,
-                    soloSafe: false,
-                    armed: false,
-                    gain: 0.8,
-                    pan: 0,
-                    automationMode: 'read',
-                    outputId: 'master',
-                    clipCount: 1,
-                    deviceCount: 0,
-                    clips: [
+                    locked: false,
+                    color: '',
+                    gain: 1,
+                    fadeInBeats: 0,
+                    fadeOutBeats: 0,
+                },
+            ];
+            setTrackStoreState({ ...structuredClone(defaultTrackState), tracks: [track], selectedTrackId: track.id });
+            setMidiStoreState({
+                ...structuredClone(defaultMidiStoreState),
+                notesByClipId: {
+                    'clip-piano-midi': [
+                        { id: 'note-1', pitch: 60, startBeat: 0, duration: 1, velocity: 100, probability: 1 },
+                    ],
+                },
+            });
+            projectStore.set(structuredClone(defaultProjectStoreState));
+            setPianoRollSelection('clip-piano-midi', [], ['clip-piano-midi']);
+            const musicalContentBinding = captureMusicalContentBinding();
+            mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeGroundedLlmToolCalls);
+            const providerContext: ProjectContext = {
+                ...baseContext,
+                tracks: [
+                    {
+                        id: 'track-piano',
+                        name: 'Piano',
+                        kind: 'midi',
+                        muted: false,
+                        soloed: false,
+                        soloSafe: false,
+                        armed: false,
+                        gain: 0.8,
+                        pan: 0,
+                        automationMode: 'read',
+                        outputId: 'master',
+                        clipCount: 1,
+                        deviceCount: 0,
+                        clips: [
+                            {
+                                id: 'clip-piano-midi',
+                                name: 'Piano MIDI',
+                                type: 'midi',
+                                startBeat: 0,
+                                endBeat: 8,
+                                noteCount: 4,
+                            },
+                        ],
+                        devices: [],
+                        sends: [],
+                    },
+                ],
+                selectedTrackId: 'track-piano',
+                selectedClipId: 'clip-piano-midi',
+                selectedClipIds: ['clip-piano-midi'],
+            };
+            vi.mocked(generateToolCalls).mockResolvedValue(
+                scriptedPlan(
+                    nonAcousticMetricIntakeTurn({
+                        modeId: 'edit',
+                        targetObjectIds: ['clip-piano-midi'],
+                        dimensions: ['midi-content'],
+                    }),
+                    [
                         {
-                            id: 'clip-piano-midi',
-                            name: 'Piano MIDI',
-                            type: 'midi',
-                            startBeat: 0,
-                            endBeat: 8,
-                            noteCount: 4,
+                            status: 'complete',
+                            toolCalls: [
+                                {
+                                    name: 'project.query',
+                                    arguments: {
+                                        type: 'musical-content',
+                                        filters: { stableId: 'clip-piano-midi', startBeat: 0, endBeat: 8 },
+                                        page: { limit: 50 },
+                                    },
+                                },
+                            ],
+                        },
+                        {
+                            status: 'complete',
+                            toolCalls: [
+                                {
+                                    name: 'agent.catalog.discover',
+                                    arguments: { category: 'command', names: ['quantizeNoteLengths'] },
+                                },
+                            ],
+                        },
+                        {
+                            status: 'complete',
+                            toolCalls: [
+                                {
+                                    name: 'command.batch.propose',
+                                    arguments: {
+                                        commands: [
+                                            {
+                                                name: 'quantizeNoteLengths',
+                                                arguments: { clipId: 'clip-piano-midi', gridSize: 0.25 },
+                                            },
+                                        ],
+                                    },
+                                },
+                            ],
+                        },
+                    ]
+                )
+            );
+
+            const result = await parsePromptToActions({
+                prompt: 'quantize note lengths in Piano MIDI to a 0.25 beat grid',
+                context: providerContext,
+                musicalContentBinding,
+                projectRevision: musicalContentBinding.expectedRevision,
+            });
+
+            expect(result.actions, JSON.stringify(result)).toEqual([
+                { type: 'quantizeNoteLengths', payload: { clipId: 'clip-piano-midi', gridSize: 0.25 } },
+            ]);
+            expect(result.applicationToolReceipts).toContainEqual(
+                expect.objectContaining({ toolName: 'project.query', status: 'success' })
+            );
+            expect(result.requiresConfirmation).toBe(true);
+            expect(result.executionMode).toBe('atomic');
+        } finally {
+            clearPianoRollSelection();
+            trackStore.set(previousTrack);
+            midiStore.set(previousMidi);
+            projectStore.set(previousProject);
+            await database.dispose();
+            vi.unstubAllGlobals();
+        }
+    });
+
+    // The planner and the provider loop are real; only the provider repository answers, so the text
+    // checked is what the repository receives: the local message, or the hosted turn's replayed history.
+    it.each(['webllm', 'cloud'] as const)(
+        'hands the %s provider repository both contrasting phrase readings with their own notes',
+        async (backend) => {
+            const previousTrack = structuredClone(trackStore.value);
+            const previousMidi = structuredClone(midiStore.value);
+            const previousProject = structuredClone(projectStore.value);
+            const networkTrap = vi.fn(() => {
+                throw new Error('The planner must not reach the network');
+            });
+            vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
+            vi.stubGlobal('fetch', networkTrap);
+            const database = installTransactionalIndexedDb();
+            try {
+                await createCrdtProject('Two phrases');
+                const track = createTrack({ id: 'track-phrases', name: 'Phrases', kind: 'midi' });
+                track.clips = ['phrase-a', 'phrase-b'].map((id) => ({
+                    id,
+                    trackId: track.id,
+                    name: id,
+                    type: 'midi' as const,
+                    startBeat: 0,
+                    endBeat: 4,
+                    muted: false,
+                    locked: false,
+                    color: '',
+                    gain: 1,
+                    fadeInBeats: 0,
+                    fadeOutBeats: 0,
+                }));
+                setTrackStoreState({
+                    ...structuredClone(defaultTrackState),
+                    tracks: [track],
+                    selectedTrackId: track.id,
+                });
+                setMidiStoreState({
+                    ...structuredClone(defaultMidiStoreState),
+                    notesByClipId: {
+                        'phrase-a': [
+                            { id: 'a1', pitch: 61, startBeat: 0, duration: 1, velocity: 41 },
+                            { id: 'a2', pitch: 63, startBeat: 2, duration: 1, velocity: 51 },
+                        ],
+                        'phrase-b': [
+                            { id: 'b1', pitch: 78, startBeat: 0, duration: 1, velocity: 118 },
+                            { id: 'b2', pitch: 84, startBeat: 2, duration: 1, velocity: 124 },
+                        ],
+                    },
+                });
+                projectStore.set(structuredClone(defaultProjectStoreState));
+                setPianoRollSelection('phrase-a', [], ['phrase-a']);
+                const musicalContentBinding = captureMusicalContentBinding();
+                mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeGroundedLlmToolCalls);
+                const providerContext: ProjectContext = {
+                    ...baseContext,
+                    tracks: [
+                        {
+                            id: 'track-phrases',
+                            name: 'Phrases',
+                            kind: 'midi',
+                            muted: false,
+                            soloed: false,
+                            soloSafe: false,
+                            armed: false,
+                            gain: 0.8,
+                            pan: 0,
+                            automationMode: 'read',
+                            outputId: 'master',
+                            clipCount: 2,
+                            deviceCount: 0,
+                            clips: ['phrase-a', 'phrase-b'].map((id) => ({
+                                id,
+                                name: id,
+                                type: 'midi' as const,
+                                startBeat: 0,
+                                endBeat: 4,
+                                noteCount: 2,
+                            })),
+                            devices: [],
+                            sends: [],
                         },
                     ],
-                    devices: [],
-                    sends: [],
-                },
-            ],
-            selectedTrackId: 'track-piano',
-            selectedClipId: 'clip-piano-midi',
-            selectedClipIds: ['clip-piano-midi'],
-        };
-        vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan(
-                [{ name: 'quantizeNoteLengths', arguments: { clipId: 'clip-piano-midi', gridSize: 0.25 } }],
-                nonAcousticMetricIntakeTurn({
+                    selectedTrackId: 'track-phrases',
+                    selectedClipId: 'phrase-a',
+                    selectedClipIds: ['phrase-a'],
+                };
+                const query = (stableId: string) => ({
+                    name: 'project.query',
+                    arguments: { type: 'musical-content', filters: { stableId, startBeat: 0, endBeat: 4 } },
+                });
+                const intake = nonAcousticMetricIntakeTurn({
                     modeId: 'edit',
-                    targetObjectIds: ['clip-piano-midi'],
+                    targetObjectIds: ['phrase-a', 'phrase-b'],
                     dimensions: ['midi-content'],
-                })
-            )
-        );
+                });
+                let providerTurn = 0;
+                const nextCalls = (userMessage: string, providerView: Parameters<ScriptedTurn>[1]) => {
+                    providerTurn += 1;
+                    if (providerTurn === 1) {
+                        return intake(userMessage, providerView);
+                    }
+                    if (providerTurn === 2) {
+                        return [query('phrase-a'), query('phrase-b')];
+                    }
+                    return [
+                        {
+                            name: 'command.batch.decline',
+                            arguments: { kind: 'clarify', reason: 'Which edit?', questions: ['Which edit?'] },
+                        },
+                    ];
+                };
+                let finalHostedHistory: readonly unknown[] = [];
+                let finalLocalMessage = '';
+                if (backend === 'webllm') {
+                    providerDouble.chain = ['webllm'];
+                    mockGenerateWebLlmToolCalls.mockImplementation((_system: string, userMessage: string, tools) => {
+                        finalLocalMessage = userMessage;
+                        return Promise.resolve({ status: 'complete', toolCalls: nextCalls(userMessage, tools) });
+                    });
+                } else {
+                    providerDouble.chain = ['cloud'];
+                    hostedLlmProviderStatusStore.set({
+                        provider: 'anthropic',
+                        model: 'hosted-model',
+                        baseUrl: 'https://api.anthropic.com',
+                        authentication: 'api-key',
+                        reasoningEffort: null,
+                        thinking: null,
+                    });
+                    providerDouble.generateCloudToolCalls.mockImplementation(
+                        (
+                            _system: string,
+                            userMessage: string,
+                            tools: Parameters<ScriptedTurn>[1],
+                            _maxOutputTokens: unknown,
+                            _directive: unknown,
+                            _signal: unknown,
+                            replayedTurn?: { history: readonly unknown[] }
+                        ) => {
+                            finalHostedHistory = replayedTurn?.history ?? [];
+                            return Promise.resolve({
+                                providerRequestId: null,
+                                calls: nextCalls(userMessage, tools),
+                                assistantItems: [],
+                                strictToolSchemas: false,
+                                usage: null,
+                            });
+                        }
+                    );
+                }
 
-        const result = await parsePromptToActions({
-            prompt: 'quantize note lengths in Piano MIDI to a 0.25 beat grid',
-            context: providerContext,
-        });
+                await parsePromptToActions({
+                    prompt: 'compare the phrase-a and phrase-b clips',
+                    context: providerContext,
+                    musicalContentBinding,
+                    projectRevision: musicalContentBinding.expectedRevision,
+                });
 
-        expect(result.actions).toEqual([
-            { type: 'quantizeNoteLengths', payload: { clipId: 'clip-piano-midi', gridSize: 0.25 } },
-        ]);
-        expect(result.requiresConfirmation).toBe(true);
-        expect(result.executionMode).toBe('atomic');
-    });
+                expect(providerTurn).toBeGreaterThanOrEqual(3);
+                const receipts = readProviderReceipts(backend, finalLocalMessage, finalHostedHistory);
+                expect(readNotesByClip(receipts)).toEqual({
+                    'phrase-a': [
+                        { pitch: 61, velocity: 41 },
+                        { pitch: 63, velocity: 51 },
+                    ],
+                    'phrase-b': [
+                        { pitch: 78, velocity: 118 },
+                        { pitch: 84, velocity: 124 },
+                    ],
+                });
+                expect(networkTrap).not.toHaveBeenCalled();
+            } finally {
+                providerDouble.chain = null;
+                hostedLlmProviderStatusStore.set(null);
+                clearPianoRollSelection();
+                trackStore.set(previousTrack);
+                midiStore.set(previousMidi);
+                projectStore.set(previousProject);
+                await database.dispose();
+                vi.unstubAllGlobals();
+            }
+        }
+    );
 
     it('rejects provider MIDI transforms for audio, locked, empty, or missing selected clips', async () => {
         mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeGroundedLlmToolCalls);
@@ -2875,6 +3339,25 @@ describe('parsePromptToActions', () => {
 
         expect(result.rejectionReason).toBeUndefined();
         expect(result.actions).toEqual([{ type: 'setMasterGain', payload: { gain: 1.5 } }]);
+    });
+
+    it('names the level law reason when a provider setTrackGain asks for a level above the fader ceiling', async () => {
+        mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeGroundedLlmToolCalls);
+        vi.mocked(generateToolCalls).mockResolvedValue(
+            completePlan(
+                [{ name: 'setTrackGain', arguments: { trackId: 'track-guitar', gainDb: 9.5 } }],
+                literalMetricIntakeTurn
+            )
+        );
+
+        const result = await parsePromptToActions({
+            prompt: 'set Guitar gain to 9.5 dB',
+            context: createMixerContext(),
+        });
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejectionReason).toContain("setTrackGain: 9.5 dB is above this control's ceiling of 6.0 dB");
+        expect(result.rejectionReason).not.toContain('6.0 dB.');
     });
 
     it('does not partially accept a provider batch containing a rejected call', async () => {

@@ -24,6 +24,8 @@
  *   { type: 'loadSample', loadToken, data: Float32Array, channels, sampleRate }
  *   { type: 'noteOn', note, velocity, sampleFrame? }
  *   { type: 'noteOff', note, sampleFrame? }
+ *   { type: 'padAuditionOn', note, velocity, auditionId }
+ *   { type: 'padAuditionOff', auditionId }
  *   { type: 'allNotesOff' } | { type: 'allSoundOff' }
  *   { type: 'param', name, value }
  *   { type: 'mode', mode }
@@ -31,16 +33,26 @@
  *   { type: 'dispose' }
  */
 
+import {
+    advanceWorkletFrameClock,
+    createWorkletFrameClock,
+    nextWorkletFrame,
+    WORKLET_RENDER_QUANTUM_FRAMES,
+} from '#/infra/audioWorklet/workletFrameClock';
+
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { CrumbsInstance, initSync } from '../wasm/daw_dsp.js';
 
 import { WasmView } from './wasmView';
+import { createProcessFault, reportProcessFault } from './workletProcessFault';
 
 type CrumbsMsg =
     | { type: 'init' }
     | { type: 'loadSample'; loadToken: number; data: Float32Array; channels: number; sampleRate: number }
     | { type: 'noteOn'; note: number; velocity: number; sampleFrame?: number }
     | { type: 'noteOff'; note: number; sampleFrame?: number }
+    | { type: 'padAuditionOn'; note: number; velocity: number; auditionId: number }
+    | { type: 'padAuditionOff'; auditionId: number }
     | { type: 'allNotesOff' }
     | { type: 'allSoundOff' }
     | { type: 'param'; name: string; value: number }
@@ -56,7 +68,9 @@ class CrumbsProcessor extends AudioWorkletProcessor {
     _instance: CrumbsInstance | null = null;
     _memory: WebAssembly.Memory | null = null;
     _ready = false;
+    _clock = createWorkletFrameClock();
     _faulted = false;
+    _processFault = createProcessFault();
     _disposed = false;
     _bypassed = false;
     _pendingMessages: CrumbsMsg[] = [];
@@ -155,7 +169,7 @@ class CrumbsProcessor extends AudioWorkletProcessor {
 
     _handleMessage(msg: CrumbsMsg): void {
         if ((msg.type === 'noteOn' || msg.type === 'noteOff') && msg.sampleFrame !== undefined) {
-            if (msg.sampleFrame > currentFrame) {
+            if (msg.sampleFrame > nextWorkletFrame(this._clock, currentFrame)) {
                 this._enqueue({ ...msg, sampleFrame: msg.sampleFrame });
                 return;
             }
@@ -205,6 +219,12 @@ class CrumbsProcessor extends AudioWorkletProcessor {
             case 'noteOff':
                 inst.note_off(msg.note);
                 break;
+            case 'padAuditionOn':
+                inst.pad_audition_on(msg.note, msg.velocity, msg.auditionId);
+                break;
+            case 'padAuditionOff':
+                inst.pad_audition_off(msg.auditionId);
+                break;
             case 'allNotesOff':
                 // Drop any not-yet-dispatched scheduled notes first so a queued
                 // future noteOn cannot retrigger after the release, nor a stale
@@ -247,6 +267,7 @@ class CrumbsProcessor extends AudioWorkletProcessor {
     }
 
     process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+        const blockStart = advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
         if (this._disposed) {
             return false;
         }
@@ -266,9 +287,8 @@ class CrumbsProcessor extends AudioWorkletProcessor {
         const frames = out0.length;
         const processFrames = Math.min(frames, 4096);
 
-        this._drainQueue(currentFrame + frames);
-
         try {
+            this._drainQueue(blockStart + frames);
             const inst = this._instance;
             const mem = this._memory?.buffer;
             if (!mem) {
@@ -287,9 +307,12 @@ class CrumbsProcessor extends AudioWorkletProcessor {
             if (out1) {
                 out1.set(this._outRightView.get(outMem, rightPtr, processFrames));
             }
-        } catch (error) {
+        } catch {
             this._faulted = true;
-            this.port.postMessage({ type: 'error', message: String(error) });
+            for (let channelIndex = 0; channelIndex < output.length; channelIndex++) {
+                output[channelIndex]?.fill(0);
+            }
+            reportProcessFault(this.port, this._processFault, this._clock.frame, 'process-failed');
         }
 
         return true;

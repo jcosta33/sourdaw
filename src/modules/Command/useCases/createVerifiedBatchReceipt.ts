@@ -30,7 +30,7 @@ type BatchExecutionObservation = {
     reason?: string;
     warning?: string;
     warningDetails?: ReadonlyArray<{
-        kind: 'semantic-cleanup' | 'observer' | 'history' | 'external-effect';
+        kind: 'observer' | 'history' | 'external-effect';
         message: string;
         commandId?: string;
         pendingEffect?: {
@@ -101,7 +101,14 @@ function parseRevision(normalizedRevision: string) {
 }
 
 function commandAffectedIds(command: VersionedCommandEnvelope): string[] {
+    let editedNoteIds: string[] = [];
+    if (command.operation === 'editMidiNotes') {
+        editedNoteIds = command.objectReferences
+            .filter(({ argument }) => /^operations\[\d+\]\.noteId$/.test(argument))
+            .map(({ id }) => id);
+    }
     return [
+        ...editedNoteIds,
         ...getVersionedCommandTargetReferences(command).map(({ id }) => id),
         ...command.applicationAssignedIds.map(({ value }) => value),
     ]

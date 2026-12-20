@@ -1,5 +1,5 @@
 import { logger } from '#/infra/logger/appLogger';
-import { type persistDeviceParam, type resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
+import { type resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
 import { type sendNativeLiveMidiControl, type writeNativeBuiltinParameters } from '#/modules/AudioEngine/useCases';
 import { createRafBatcher } from '#/utils/DOM/createRafBatcher';
 
@@ -20,6 +20,7 @@ import {
 import { type autoLoadLevainSamples } from '../autoLoadSamples';
 import { getLevainProjectParameterId } from '../getLevainProjectParameterId';
 import { hydrateLevainStateFromProject } from '../hydrateLevainStateFromProject';
+import { type levainParameterPersistencePort } from '../levainParameterPersistencePort';
 import { projectLevainPatchToEngineParameters } from '../projectLevainPatchToEngineParameters';
 
 import { camelToSnake } from './camelToSnake';
@@ -43,7 +44,7 @@ type CommittedBank = {
 };
 
 export type LevainBridgeDeps = {
-    persistDeviceParam: typeof persistDeviceParam;
+    persistDeviceParam: typeof levainParameterPersistencePort.write;
     autoLoadLevainSamples: typeof autoLoadLevainSamples;
     /**
      * The panel's loaded-bank readout. `loadSamplesForInstrument` is the only
@@ -245,6 +246,17 @@ export function createLevainBridge(deps: LevainBridgeDeps) {
         }
         keys.add(compositeKey);
         paramBatcher.schedule(compositeKey, value, flushParam);
+    }
+
+    function isMasterGainQueued(deviceId: string): boolean {
+        return pendingKeysByDevice.get(deviceId)?.has(`${deviceId}:master_gain`) ?? false;
+    }
+
+    function captureRegistration(deviceId: string): () => boolean {
+        const device = activeDevices.get(deviceId);
+        const port = activePorts.get(deviceId);
+        return () =>
+            device !== undefined && activeDevices.get(deviceId) === device && activePorts.get(deviceId) === port;
     }
 
     async function followCurrentSampleLoad(operation: SampleLoadOperation): Promise<LevainSampleLoadOutcome> {
@@ -566,21 +578,7 @@ export function createLevainBridge(deps: LevainBridgeDeps) {
         }
     }
 
-    /**
-     * Push a whole patch to the engine, the way registration and offline render do.
-     *
-     * Loading an instrument replaces every patch field at once, and forwarding a
-     * hand-listed subset is what let the engine keep the previous instrument's mic
-     * mix and articulation while the panel showed the new instrument's defaults.
-     * Sharing `projectLevainPatchToEngineParameters` with the other two paths means
-     * a field added to the patch cannot be forgotten by only one of them.
-     *
-     * Unlike registration this persists, because it is a user edit rather than a
-     * replay of what was already saved. `current_articulation` is the exception:
-     * articulation identity rides `Device.deviceState` (committed by
-     * `initLevainDeviceStatePersistence`), so persisting the engine id here would
-     * write a second, competing source of truth for the same choice.
-     */
+    /** Reflect an accepted patch without writing it back or discarding unrelated queued edits. */
     function applyPatchToEngine(deviceId: string, patch: LevainPatch): void {
         const target = deps.resolveEligibleDeviceWriteTarget(deviceId);
         if (target.status !== 'eligible') {
@@ -588,11 +586,10 @@ export function createLevainBridge(deps: LevainBridgeDeps) {
         }
 
         for (const { name, value } of projectLevainPatchToEngineParameters(patch)) {
-            if (name === 'current_articulation') {
-                setRuntimeParam(target, name, value);
-                continue;
-            }
-            queueParam(deviceId, name, value);
+            const key = `${deviceId}:${name}`;
+            paramBatcher.cancel(key);
+            pendingKeysByDevice.get(deviceId)?.delete(key);
+            setRuntimeParam(target, name, value);
         }
     }
 
@@ -625,6 +622,8 @@ export function createLevainBridge(deps: LevainBridgeDeps) {
         setLevainParamWithAudio,
         setMacroWithAudio,
         sendMicParamToEngine,
+        isMasterGainQueued,
+        captureRegistration,
         applyPatchToEngine,
         readRegistrySizes,
     };

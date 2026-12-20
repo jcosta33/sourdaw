@@ -9,7 +9,6 @@
 
 import { logger } from '#/infra/logger/appLogger';
 import { isDeviceReleaseAdmitted } from '#/infra/release/deviceReleaseAdmission';
-import { getFaustModuleLatencyMs, isFaustModule } from '#/modules/PluginHost/useCases';
 
 import { type BuiltinDeviceNode } from '../models/AudioEngineState';
 import { type DeviceRuntimeLiveFacts } from '../models/BuiltinDeviceRuntime';
@@ -23,6 +22,7 @@ import {
     type BacteriaNodeModAssignment,
     type BacteriaNodeResult,
 } from './BacteriaNode';
+import { createCrumbsPreparation } from './createCrumbsPreparation';
 import { isCrumbsDevice, createCrumbsNode, type CrumbsNodeResult } from './CrumbsNode';
 import { isCrustDevice, createCrustNode, type CrustNodeResult } from './CrustNode';
 import { attachFaustMeterBridge, detachFaustMeterBridge } from './faustMeterReadings';
@@ -65,7 +65,7 @@ export type WasmDeviceCreateDeps = {
 
 export type WasmDeviceDescriptor = {
     requiresContent: boolean;
-    matches(deviceType: string): boolean;
+    matches(deviceType: string, isFaustModule: (deviceType: string) => boolean): boolean;
     runtime: DeviceRuntimeLiveFacts;
     create(deps: WasmDeviceCreateDeps): {
         placeholder: BuiltinDeviceNode;
@@ -141,8 +141,8 @@ async function waitForDeviceReady(input: WaitForDeviceReadyInput): Promise<Recor
         resolveAbort = () => resolve(null);
     });
     const handleAbort = (): void => {
-        disposeResult();
         resolveAbort();
+        disposeResult();
     };
     signal?.addEventListener('abort', handleAbort, { once: true });
 
@@ -154,6 +154,9 @@ async function waitForDeviceReady(input: WaitForDeviceReadyInput): Promise<Recor
         return readyData;
     } catch (error) {
         disposeResult();
+        if (signal?.aborted) {
+            return null;
+        }
         throw error;
     } finally {
         signal?.removeEventListener('abort', handleAbort);
@@ -180,15 +183,9 @@ const fermenterDescriptor: WasmDeviceDescriptor = {
         const placeholder = loadingBypassNode(context, deviceId, deviceType);
         let runtimeFailureMessage: string | null = null;
         let publishedNode: BuiltinDeviceNode | null = null;
-        let publishedResult: FermenterNodeResult | null = null;
         let runtimeFailureHandled = false;
         const applyRuntimeFailure = (): void => {
-            if (
-                runtimeFailureHandled ||
-                runtimeFailureMessage === null ||
-                publishedNode === null ||
-                publishedResult === null
-            ) {
+            if (runtimeFailureHandled || runtimeFailureMessage === null || publishedNode === null) {
                 return;
             }
             runtimeFailureHandled = true;
@@ -206,7 +203,7 @@ const fermenterDescriptor: WasmDeviceDescriptor = {
             }
             const replaced = replaceRuntimeFailure?.(publishedNode, placeholder) === true;
             try {
-                publishedResult.destroy();
+                publishedNode.dispose?.();
             } catch (error) {
                 logger.warn(`[WebAudioEngine] ${deviceType} runtime cleanup failed: ${String(error)}`);
             }
@@ -252,16 +249,23 @@ const fermenterDescriptor: WasmDeviceDescriptor = {
                 if (pendingPatch) {
                     result.setPatch(pendingPatch);
                 }
-                result.onTelemetry((data) => {
-                    getAudioDeviceRuntimeSink().setFermenterTelemetry(deviceId, data);
-                });
+                let releaseTelemetry = () => {};
+                let destroyed = false;
+                function isDestroyed(): boolean {
+                    return destroyed;
+                }
+                const destroy = () => {
+                    destroyed = true;
+                    releaseTelemetry();
+                    result.destroy();
+                };
                 const loadedNode: BuiltinDeviceNode = {
                     deviceId,
                     type: deviceType,
                     nodes: [result.workletNode],
                     inputNode: result.workletNode,
                     outputNode: result.workletNode,
-                    dispose: result.destroy,
+                    dispose: destroy,
                     processorLifecycle: result.processorLifecycle,
                     controller: {
                         ready: true,
@@ -271,7 +275,7 @@ const fermenterDescriptor: WasmDeviceDescriptor = {
                         setParam: result.setParam,
                         setPatch: result.setPatch,
                         setBypass: result.setBypass,
-                        destroy: result.destroy,
+                        destroy,
                     },
                     fermenterControls: {
                         ready: true,
@@ -282,15 +286,21 @@ const fermenterDescriptor: WasmDeviceDescriptor = {
                         setParam: result.setParam,
                         setPatch: result.setPatch,
                         setBypass: result.setBypass,
-                        destroy: result.destroy,
+                        destroy,
                     },
                 };
                 const accepted = onLoaded(loadedNode);
-                if (accepted === false) {
+                if (accepted === false || isDestroyed()) {
                     return;
                 }
                 publishedNode = loadedNode;
-                publishedResult = result;
+                const telemetry = getAudioDeviceRuntimeSink().acquireFermenterTelemetry(deviceId);
+                releaseTelemetry = telemetry.release;
+                if (isDestroyed()) {
+                    releaseTelemetry();
+                    return;
+                }
+                result.onTelemetry(telemetry.publish);
                 applyRuntimeFailure();
                 return;
             })
@@ -659,6 +669,7 @@ const crumbsDescriptor: WasmDeviceDescriptor = {
         const placeholder = loadingBypassNode(context, deviceId, deviceType);
         placeholder.crumbsControls = {
             ready: false,
+            startPadAudition: () => undefined,
             noteOn: () => {},
             noteOff: () => {},
             allNotesOff: () => {},
@@ -681,13 +692,18 @@ const crumbsDescriptor: WasmDeviceDescriptor = {
                 for (const [name, value] of pendingParams) {
                     result.setParam(name, value);
                 }
+                const preparation = createCrumbsPreparation(deviceId, deviceType, result.workletNode.port, signal);
+                const destroy = (): void => {
+                    preparation.dispose();
+                    result.destroy();
+                };
                 const loadedNode: BuiltinDeviceNode = {
                     deviceId,
                     type: deviceType,
                     nodes: [result.workletNode],
                     inputNode: result.workletNode,
                     outputNode: result.workletNode,
-                    dispose: result.destroy,
+                    dispose: destroy,
                     controller: {
                         ready: true,
                         noteOn: result.noteOn,
@@ -695,17 +711,19 @@ const crumbsDescriptor: WasmDeviceDescriptor = {
                         allNotesOff: result.allNotesOff,
                         setParam: result.setParam,
                         setBypass: result.setBypass,
-                        destroy: result.destroy,
+                        destroy,
                     },
                     crumbsControls: {
                         ready: true,
+                        startPadAudition: result.startPadAudition,
                         noteOn: result.noteOn,
                         noteOff: result.noteOff,
                         allNotesOff: result.allNotesOff,
                         setParam: result.setParam,
                         setMode: result.setMode,
+                        refreshSample: preparation.refresh,
                         setBypass: result.setBypass,
-                        destroy: result.destroy,
+                        destroy,
                     },
                 };
                 const accepted = onLoaded(loadedNode);
@@ -724,11 +742,7 @@ const crumbsDescriptor: WasmDeviceDescriptor = {
                 // same use case the offline chain awaits, so the two registries
                 // cannot configure two different engines.
                 try {
-                    const outcome = await getAudioDeviceRuntimeSink().prepareCrumbsDevice({
-                        deviceId,
-                        port: result.workletNode.port,
-                        signal,
-                    });
+                    const outcome = await preparation.start();
                     onContentLoadSettled?.(outcome);
                 } catch (error) {
                     onContentLoadSettled?.('failed');
@@ -1377,6 +1391,7 @@ const grinderDescriptor: WasmDeviceDescriptor = {
                     controller: {
                         setParam: result.setParam,
                         setPatch: result.setPatch,
+                        applyGrinderPreset: result.applyPreset,
                         setBypass: result.setBypass,
                         reset: result.reset,
                         destroy: () => {
@@ -1684,7 +1699,7 @@ const grandBouleDescriptor: WasmDeviceDescriptor = {
             // The failed stand-in stays in the chain, so the device has not left
             // the project and its failure announces no removal.
             replaceRuntimeFailure?.(publishedNode, placeholder);
-            publishedResult.destroy();
+            publishedNode.controller?.destroy?.();
         };
         const onRuntimeFailure = (message: string): void => {
             if (runtimeFailureMessage !== null) {
@@ -1697,6 +1712,7 @@ const grandBouleDescriptor: WasmDeviceDescriptor = {
         const placeholder = loadingBypassNode(context, deviceId, deviceType);
         placeholder.grandBouleControls = {
             ready: false,
+            startPreviewNote: () => undefined,
             noteOn: () => {},
             noteOff: () => {},
             noteExpression: () => {},
@@ -1724,6 +1740,14 @@ const grandBouleDescriptor: WasmDeviceDescriptor = {
                 for (const [name, value, sampleFrame] of pendingParams) {
                     result.setParam(name, value, sampleFrame);
                 }
+                const retirement = new AbortController();
+                const destroy = (): void => {
+                    if (loadedNode.grandBouleControls) {
+                        loadedNode.grandBouleControls.ready = false;
+                    }
+                    retirement.abort();
+                    result.destroy();
+                };
                 const loadedNode: BuiltinDeviceNode = {
                     deviceId,
                     type: deviceType,
@@ -1743,13 +1767,15 @@ const grandBouleDescriptor: WasmDeviceDescriptor = {
                         setTemperament: result.setTemperament,
                         allNotesOff: result.allNotesOff,
                         setBypass: result.setBypass,
-                        destroy: result.destroy,
+                        destroy,
                     },
                     grandBouleControls: {
                         ready: true,
+                        retirement: retirement.signal,
                         noteOn: result.noteOn,
                         noteOff: result.noteOff,
                         noteExpression: result.noteExpression,
+                        startPreviewNote: result.startPreviewNote,
                         setParam: result.setParam,
                         setSustain: result.setSustain,
                         setUnaCorda: result.setUnaCorda,
@@ -1759,7 +1785,7 @@ const grandBouleDescriptor: WasmDeviceDescriptor = {
                         setTemperament: result.setTemperament,
                         allNotesOff: result.allNotesOff,
                         setBypass: result.setBypass,
-                        destroy: result.destroy,
+                        destroy,
                     },
                 };
                 const accepted = onLoaded(loadedNode);
@@ -1785,7 +1811,7 @@ const grandBouleDescriptor: WasmDeviceDescriptor = {
 
 const faustDescriptor: WasmDeviceDescriptor = {
     requiresContent: false,
-    matches: isFaustModule,
+    matches: (deviceType, isFaustModule) => isFaustModule(deviceType),
     runtime: {
         source: 'AudioEngine.wasmDeviceRegistry',
         ports: { availability: 'runtime-dependent' },
@@ -1830,7 +1856,7 @@ const faustDescriptor: WasmDeviceDescriptor = {
                 // here, before any parameter lands. Without this the Brick-Wall
                 // Limiter's look-ahead delay was unreported and its track slid
                 // against every other one; see `getFaustModuleLatencyMs`.
-                collaborators.reportLatency(deviceId, getFaustModuleLatencyMs(deviceType));
+                collaborators.reportLatency(deviceId, collaborators.getFaustModuleLatencyMs(deviceType));
                 for (const event of pending) {
                     if (event.kind === 'param') {
                         if (event.time !== undefined) {
@@ -2106,13 +2132,19 @@ const WASM_DEVICE_DESCRIPTORS: WasmDeviceDescriptor[] = [
     kneadDescriptor,
 ];
 
-export function findWasmDescriptor(deviceType: string): WasmDeviceDescriptor | undefined {
-    return WASM_DEVICE_DESCRIPTORS.find((data) => data.matches(deviceType));
+export function findWasmDescriptor(
+    deviceType: string,
+    isFaustModule: (deviceType: string) => boolean
+): WasmDeviceDescriptor | undefined {
+    return WASM_DEVICE_DESCRIPTORS.find((descriptor) => descriptor.matches(deviceType, isFaustModule));
 }
 
-export function findReleasedWasmDescriptor(deviceType: string): WasmDeviceDescriptor | undefined {
+export function findReleasedWasmDescriptor(
+    deviceType: string,
+    isFaustModule: (deviceType: string) => boolean
+): WasmDeviceDescriptor | undefined {
     if (!isDeviceReleaseAdmitted(deviceType)) {
         return undefined;
     }
-    return findWasmDescriptor(deviceType);
+    return findWasmDescriptor(deviceType, isFaustModule);
 }

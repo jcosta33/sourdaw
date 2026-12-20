@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
@@ -365,6 +366,7 @@ function scriptTurns(
         }
         return {
             status: 'complete',
+            proposal: null,
             toolCalls: [
                 {
                     ...call,
@@ -393,6 +395,7 @@ function scriptTurns(
         planning.mockResolvedValueOnce({
             status: 'complete',
             toolCalls,
+            proposal: null,
             providerTurn: { provider: 'openai', assistantItems: null },
         });
     }
@@ -583,6 +586,7 @@ function commandIdsOf(confirmationId: string): string[] {
 }
 
 beforeEach(() => {
+    fillCommandRegisteredPorts();
     configureAiWorkflowCommandPreflightFixture();
     configureAutomergeStoragePort(null);
     resetCrdtProjectAuthority('preview measurement test');
@@ -636,7 +640,6 @@ afterEach(() => {
     clearPendingActionConfirmations();
     agentRunLifecycle.clear();
     resetAiWorkflowCommandPreflightFixture();
-    commandTrackDefaultsPort.setTrackColorProvider(null);
     clearHandlerRegistry();
     clearUndoHistory();
     resetActionReplayAuthority();
@@ -1156,10 +1159,14 @@ describe('a measured preview through proposal and approval', () => {
         const expansion: unknown = receipts.find(({ callId }) => callId === 'expand-1')?.data;
         const expandedValues =
             typeof expansion === 'object' && expansion !== null && 'values' in expansion ? expansion.values : null;
-        expect(expandedValues).toMatchObject(recipeValues);
-        // A placed Compressor already holds ratio 4 and release 100, so only the other three are written.
+        // The recipe's compressor step also states Auto Makeup on, a single-value window the call leaves
+        // to the recipe, so the expansion reports it first, at its window's middle.
+        expect(expandedValues).toMatchObject([{ paramId: 'comp-auto-makeup', value: 1 }, ...recipeValues]);
+        // A placed Compressor already holds ratio 4 and release 100, so only the other four are written:
+        // the switch on, against a placed Compressor's off, among them.
         expect(planned.actions).toMatchObject([
             { type: 'addDevice', payload: { trackId: 'drums', deviceType: 'builtin-compressor' } },
+            { type: 'setDeviceParameter', payload: { paramId: 'comp-auto-makeup', value: 1 } },
             { type: 'setDeviceParameter', payload: { paramId: 'comp-threshold', value: -18 } },
             { type: 'setDeviceParameter', payload: { paramId: 'comp-attack', value: 30 } },
             { type: 'setDeviceParameter', payload: { paramId: 'comp-makeup', value: 4.5 } },
@@ -1172,7 +1179,7 @@ describe('a measured preview through proposal and approval', () => {
         ]);
         expect(view?.recipes).toHaveLength(1);
         expect(planned.adoptedRecipes ?? []).toEqual([]);
-        expect(planned.actions).toHaveLength(4);
+        expect(planned.actions).toHaveLength(5);
         const [target] = view?.measuredPreview?.targets ?? [];
         const loudness = target?.metrics.find((metric) => metric.metricId === 'integratedLoudness');
         expect(target?.targetId).toBe('drums');
@@ -1229,15 +1236,17 @@ describe('a measured preview through proposal and approval', () => {
                 ['resolve-target', 'discover-1', 'expand-1'].map((callId) => ({ callId, status: 'success' }))
             )
         );
-        // A placed Compressor already holds ratio 4, so only the other four are written.
+        // A placed Compressor already holds ratio 4, so only the other five are written: the recipe's
+        // Auto Makeup on, against a placed Compressor's off, among them.
         expect(planned.actions).toMatchObject([
             { type: 'addDevice', payload: { trackId: 'drums', deviceType: 'builtin-compressor' } },
+            { type: 'setDeviceParameter', payload: { paramId: 'comp-auto-makeup', value: 1 } },
             { type: 'setDeviceParameter', payload: { paramId: 'comp-threshold', value: -16 } },
             { type: 'setDeviceParameter', payload: { paramId: 'comp-attack', value: 25 } },
             { type: 'setDeviceParameter', payload: { paramId: 'comp-release', value: 90 } },
             { type: 'setDeviceParameter', payload: { paramId: 'comp-makeup', value: 4.5 } },
         ]);
-        expect(planned.actions).toHaveLength(5);
+        expect(planned.actions).toHaveLength(6);
         expect(planned.measuredPreview).toBeUndefined();
     });
 
@@ -2164,6 +2173,7 @@ describe('real caller sequential measurement opportunity', () => {
                     if (outcome === 'decline') {
                         return {
                             status: 'complete',
+                            proposal: null,
                             toolCalls: [
                                 {
                                     id: 'decline',
@@ -2181,6 +2191,7 @@ describe('real caller sequential measurement opportunity', () => {
                     return {
                         status: 'complete',
                         toolCalls: [call('improved', improvedLevel)],
+                        proposal: null,
                         providerTurn: { provider: 'openai', assistantItems: null },
                     };
                 }
@@ -2188,6 +2199,7 @@ describe('real caller sequential measurement opportunity', () => {
             vi.mocked(generateToolPlanningOutcome).mockResolvedValueOnce({
                 status: 'complete',
                 toolCalls: [proposeCall({ commands: [], compiledCallIds: ['improved'] })],
+                proposal: null,
                 providerTurn: { provider: 'openai', assistantItems: null },
             });
             const planned = await parsePromptToActions({
@@ -2471,6 +2483,7 @@ describe('real caller sequential measurement opportunity', () => {
             expect(catalog.modes).toContain('literal');
             return {
                 status: 'complete',
+                proposal: null,
                 toolCalls: [
                     {
                         id: 'literal-intake',
@@ -2523,7 +2536,11 @@ describe('real caller sequential measurement opportunity', () => {
                 }),
             ],
         ]) {
-            vi.mocked(generateToolPlanningOutcome).mockResolvedValueOnce({ status: 'complete', toolCalls: calls });
+            vi.mocked(generateToolPlanningOutcome).mockResolvedValueOnce({
+                status: 'complete',
+                toolCalls: calls,
+                proposal: null,
+            });
         }
         const planned = await parsePromptToActions({
             prompt,

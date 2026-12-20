@@ -506,7 +506,6 @@ afterEach(() => {
     agentRunLifecycle.clear();
     agentResourceLimitsStore.set(DEFAULT_AGENT_RESOURCE_LIMITS);
     resetAiWorkflowCommandPreflightFixture();
-    commandTrackDefaultsPort.setTrackColorProvider(null);
     clearHandlerRegistry();
     clearUndoHistory();
     resetActionReplayAuthority();
@@ -703,8 +702,9 @@ describe('a planner measurement draws on the run budgets', () => {
                         arguments: measureCallArguments('project', DRUMS_AND_BASS, SHORT_RANGE),
                     },
                 ],
+                proposal: null,
             })
-            .mockResolvedValueOnce({ status: 'complete', toolCalls: [] });
+            .mockResolvedValueOnce({ status: 'complete', toolCalls: [], proposal: null });
 
         const planned = await planPromptActions({
             prompt: 'how loud are the drums and the bass',
@@ -847,39 +847,33 @@ describe('a planner measurement is bounded in duration', () => {
 
     // Red when the allowance is sized for one render although a two-target preview runs four of them.
     it('lets a two-target preview finish four renders that together outlast one render’s allowance', async () => {
+        const realSetTimeout = globalThis.setTimeout;
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-        let rendersInFlight = 0;
-        engine.renderTrackSubgraphOffline.mockImplementation(
-            () =>
-                new Promise((resolve) => {
-                    rendersInFlight += 1;
-                    setTimeout(() => {
-                        rendersInFlight -= 1;
-                        resolve(sineBuffer(0.5));
-                    }, 3_000);
-                })
-        );
-        let settled = false;
-        // 2.5 rendered seconds at 120 BPM: one render's allowance is the 10 s floor, four renders' is 40 s.
-        const pending = measure('preview', DRUMS_AND_BASS, { startBeat: 0, endBeat: 5 }).finally(() => {
-            settled = true;
-        });
-
-        // Lockstep: the clock moves only once a render's own timer is pending beside the deadline's,
-        // so real async work (hashing, previews) never lets the fake clock run ahead of the renders.
-        for (let tick = 0; tick < 10_000 && !settled; tick += 1) {
-            await new Promise((resolve) => {
-                setImmediate(resolve);
+        const fakeSetTimeout = globalThis.setTimeout;
+        // Reduction yields must run on the real event loop; deadlines and renders use the fake clock.
+        const timeoutSpy = vi
+            .spyOn(globalThis, 'setTimeout')
+            .mockImplementation((callback, delay, ...args) =>
+                delay === 0 ? realSetTimeout(callback, delay, ...args) : fakeSetTimeout(callback, delay, ...args)
+            );
+        try {
+            engine.renderTrackSubgraphOffline.mockImplementation(() => {
+                const render = new Promise<AudioBuffer>((resolve) => {
+                    setTimeout(() => resolve(sineBuffer(0.5)), 3_000);
+                });
+                vi.advanceTimersByTime(3_000);
+                return render;
             });
-            if (rendersInFlight > 0 || vi.getTimerCount() > 1) {
-                await vi.advanceTimersToNextTimerAsync();
-            }
-        }
-        const read = await pending;
 
-        expect(read.receipt.error).toBeNull();
-        expect(read.receipt.status).toBe('success');
-        expect(engine.renderTrackSubgraphOffline).toHaveBeenCalledTimes(4);
+            // 2.5 rendered seconds at 120 BPM: one render's allowance is the 10 s floor, four renders' is 40 s.
+            const read = await measure('preview', DRUMS_AND_BASS, { startBeat: 0, endBeat: 5 });
+
+            expect(read.receipt.error).toBeNull();
+            expect(read.receipt.status).toBe('success');
+            expect(engine.renderTrackSubgraphOffline).toHaveBeenCalledTimes(4);
+        } finally {
+            timeoutSpy.mockRestore();
+        }
     });
 
     // Red when the deadline stops reaching the renders, or its expiry reads as a user cancel.
@@ -1683,7 +1677,7 @@ describe('no sample data reaches a hosted provider through a vibe batch value re
         createRun();
 
         const bodies = await recordHostedBodies(() =>
-            chooseVibeBatchValues({ runId: RUN_ID, request: valueRequest(0.42) })
+            chooseVibeBatchValues({ runId: RUN_ID, request: valueRequest(0.42), plannedTier: 'hosted' })
         );
 
         expect(bodies.length).toBeGreaterThan(0);
@@ -1699,7 +1693,7 @@ describe('no sample data reaches a hosted provider through a vibe batch value re
             createRun();
 
             const bodies = await recordHostedBodies(() =>
-                chooseVibeBatchValues({ runId: RUN_ID, request: valueRequest(SAMPLE_SERIES) })
+                chooseVibeBatchValues({ runId: RUN_ID, request: valueRequest(SAMPLE_SERIES), plannedTier: 'hosted' })
             );
 
             expect(bodies.length).toBeGreaterThan(0);

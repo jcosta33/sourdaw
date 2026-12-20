@@ -18,6 +18,10 @@ function isCompRegionSupportPath(path: string): boolean {
     );
 }
 
+function isMidiNoteEditSupportPath(path: string): boolean {
+    return path.startsWith('guard.') && path !== 'guard.trackId';
+}
+
 /** The arguments paths an action derives from a source it promotes, which carry no intent of their own. */
 const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportPathPredicate | null } = {
     importStemSet: noSupportPath,
@@ -68,6 +72,7 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     setLoopEnabled: noSupportPath,
     setMetronomeEnabled: noSupportPath,
     restoreLoopRegion: noSupportPath,
+    restoreTimeSignatureChanges: noSupportPath,
     addClip: noSupportPath,
     moveClip: noSupportPath,
     restoreClipPlacement: noSupportPath,
@@ -98,7 +103,15 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     setExternalPluginState: noSupportPath,
     setDeviceState: noSupportPath,
     setFermenterPatch: noSupportPath,
+    setLevainIdentity: noSupportPath,
     setGrandBouleDeviceState: noSupportPath,
+    setToasterFactoryKit: noSupportPath,
+    setToasterMasterGain: noSupportPath,
+    setBacteriaFactoryPatch: noSupportPath,
+    setCrustFactoryPreset: noSupportPath,
+    setGlutenFactoryPreset: noSupportPath,
+    setGrinderFactoryPreset: noSupportPath,
+    setProofPatchSelection: noSupportPath,
     createBus: noSupportPath,
     createFolder: noSupportPath,
     setSend: noSupportPath,
@@ -151,7 +164,9 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     removeAutomationLane: noSupportPath,
     setAutomationLaneEnabled: noSupportPath,
     addAutomationPoint: noSupportPath,
+    insertAutomationLanePoints: noSupportPath,
     quantizeNotes: noSupportPath,
+    editMidiNotes: isMidiNoteEditSupportPath,
     removeShortMidiOverlaps: noSupportPath,
     createDrumPreviewBranches: noSupportPath,
     deleteDrumPreviewBranches: noSupportPath,
@@ -174,6 +189,7 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     setClipFade: noSupportPath,
     importMidiFile: noSupportPath,
     normalizeClip: noSupportPath,
+    relinkClipAudioSources: noSupportPath,
     reverseClip: noSupportPath,
     restoreReversedClip: noSupportPath,
     glueClips: noSupportPath,
@@ -310,7 +326,6 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     variationMidi: noSupportPath,
     generateBassline: noSupportPath,
     replayGeneratedMidi: noSupportPath,
-    stemSeparate: noSupportPath,
     autoOrganizeProject: noSupportPath,
     addChordEvent: noSupportPath,
     moveChordEvent: noSupportPath,
@@ -352,6 +367,7 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     compareToReference: noSupportPath,
     toggleControlRoomMono: noSupportPath,
     toggleControlRoomDim: noSupportPath,
+    setAuditionOutput: noSupportPath,
     switchMonitor: noSupportPath,
     getMentorTips: noSupportPath,
     searchSamples: noSupportPath,
@@ -383,6 +399,7 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     elasticToggleMarkerLock: noSupportPath,
     elasticSetTool: noSupportPath,
     toggleNodeView: noSupportPath,
+    setClapAuxReturn: noSupportPath,
     setControlSurface: noSupportPath,
     addCvOutput: noSupportPath,
     removeCvOutput: noSupportPath,
@@ -393,6 +410,7 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     loadRaveModel: noSupportPath,
     setRaveBlend: noSupportPath,
     enableWarping: noSupportPath,
+    setClipWarpState: noSupportPath,
     setWarpAlgorithm: noSupportPath,
     setWarpPitchShift: noSupportPath,
     setYeastProcessorParam: noSupportPath,

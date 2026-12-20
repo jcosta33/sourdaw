@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -13,6 +16,7 @@ import {
 } from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
+    mutateCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
@@ -22,6 +26,22 @@ import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { trackStore } from '../../../stores/trackStore';
 import { handleRemoveTrack } from '../handleRemoveTrack';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
+function hostedDevice() {
+    return {
+        id: 't1-plugin',
+        name: 'Reverb',
+        type: 'external-plugin',
+        bypassed: false,
+        parameterValues: {},
+        externalPluginId: 'plugin-abc',
+        externalInstanceId: 't1-instance',
+    } as const;
+}
 
 function createAutomationLane(id: string, trackId: string) {
     return {
@@ -56,6 +76,7 @@ function createTakeLane(id: string, trackId: string) {
 }
 
 const mocks = vi.hoisted(() => ({
+    unloadPluginCarryingLiveState: vi.fn<(instanceId: string) => Promise<void>>(),
     getTrackStoreState: vi.fn(),
     removeTrack: vi.fn(),
     publishTrackRemoved: vi.fn(),
@@ -78,6 +99,11 @@ const noActionHistoryMetadataPort = {
     markReverted: () => ({ status: 'unavailable' as const }),
     clear: () => undefined,
 };
+
+vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/PluginHost/useCases')>()),
+    unloadPluginCarryingLiveState: mocks.unloadPluginCarryingLiveState,
+}));
 
 vi.mock('../../../useCases/getTrackStoreState', () => ({
     getTrackStoreState: mocks.getTrackStoreState,
@@ -145,6 +171,7 @@ vi.mock('../../../stores/clipSatelliteState', () => ({
 describe('handleRemoveTrack', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('remove track handler test');
         removeCrdtDoc('root');
@@ -192,7 +219,7 @@ describe('handleRemoveTrack', () => {
         it.each(['afterCommit', 'afterAmbiguousCommit'] as const)(
             'retires strip, modulation, routing and removed-event continuations after root removal, phase=%s',
             async (phase) => {
-                mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1' }] });
+                mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', devices: [] }] });
                 const result = await handleRemoveTrack.execute({ type: 'removeTrack', payload: { trackId: 't1' } });
                 if (!result) {
                     throw new Error('Expected removal continuation');
@@ -206,6 +233,61 @@ describe('handleRemoveTrack', () => {
                 expect(mocks.publishTrackRemoved).not.toHaveBeenCalled();
             }
         );
+
+        // #6557: a peer that restores the track before the release runs keeps its plugins in use. The release
+        // is part of the use case's runtime removal, so holding that back holds the plugins back.
+        it('unloads the removed track hosted instances through the action', async () => {
+            const actual = await vi.importActual<typeof import('../../../useCases/removeTrack')>(
+                '../../../useCases/removeTrack'
+            );
+            injectDependencies(actual.removeTrack, { eventBus: { emit: vi.fn() } });
+            fillAudioEngineToken();
+            mocks.removeTrack.mockImplementation(actual.removeTrack);
+            mocks.unloadPluginCarryingLiveState.mockResolvedValue(undefined);
+            const track = TrackDummy.create({ id: 't1', devices: [hostedDevice()] });
+            trackStore.set({ tracks: [track], selectedTrackId: null, ghostClips: [] });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [track], selectedTrackId: null });
+
+            const result = await handleRemoveTrack.execute({ type: 'removeTrack', payload: { trackId: 't1' } });
+            await result?.afterCommit?.();
+
+            expect(mocks.unloadPluginCarryingLiveState.mock.calls).toEqual([['t1-instance']]);
+        });
+
+        it('holds the runtime removal back when committed truth holds the track again before afterCommit', async () => {
+            const track = TrackDummy.create({ id: 't1', devices: [hostedDevice()] });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [track], selectedTrackId: null });
+            const result = await handleRemoveTrack.execute({ type: 'removeTrack', payload: { trackId: 't1' } });
+            mutateCrdtDoc<{ tracks: unknown }>({
+                id: 'root',
+                changeFn: (document) => {
+                    document.tracks = { tracks: [track], selectedTrackId: null };
+                },
+            });
+
+            await result?.afterCommit?.();
+
+            expect(mocks.finalizeRuntimeRemoval).not.toHaveBeenCalled();
+            expect(mocks.publishTrackRemoved).not.toHaveBeenCalled();
+        });
+
+        it('holds the runtime removal back when an ambiguous commit leaves the track in committed truth only', async () => {
+            const track = TrackDummy.create({ id: 't1', devices: [hostedDevice()] });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [track], selectedTrackId: null });
+            const result = await handleRemoveTrack.execute({ type: 'removeTrack', payload: { trackId: 't1' } });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [], selectedTrackId: null });
+            mutateCrdtDoc<{ tracks: unknown }>({
+                id: 'root',
+                changeFn: (document) => {
+                    document.tracks = { tracks: [track], selectedTrackId: null };
+                },
+            });
+
+            await result?.afterAmbiguousCommit?.();
+
+            expect(mocks.finalizeRuntimeRemoval).not.toHaveBeenCalled();
+            expect(mocks.publishTrackRemoved).not.toHaveBeenCalled();
+        });
 
         it('rejects an alternative-content guard mismatch before project or runtime removal', async () => {
             const alternativeClip = ClipDummy.create({ id: 'c-hidden', trackId: 't1' });
@@ -328,6 +410,25 @@ describe('handleRemoveTrack', () => {
 
             expect(mocks.finalizeModulationRemoval).toHaveBeenCalledOnce();
             expect(mocks.publishTrackRemoved).toHaveBeenCalledWith({ trackId: 't1' });
+        });
+
+        // #6557: an ambiguous commit finalizes the runtime removal, which releases the plugins, only of a
+        // track committed truth no longer holds.
+        it.each([
+            { committed: 'absent', committedTracks: [], finalizeCalls: 1 },
+            { committed: 'present', committedTracks: ['t1'], finalizeCalls: 0 },
+        ])('finalizes the runtime removal after an ambiguous commit only when the track is $committed', async (row) => {
+            const track = TrackDummy.create({ id: 't1', devices: [hostedDevice()] });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [track], selectedTrackId: null });
+            const result = await handleRemoveTrack.execute({ type: 'removeTrack', payload: { trackId: 't1' } });
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: row.committedTracks.map(() => track),
+                selectedTrackId: null,
+            });
+
+            await result?.afterAmbiguousCommit?.();
+
+            expect(mocks.finalizeRuntimeRemoval).toHaveBeenCalledTimes(row.finalizeCalls);
         });
 
         it('rebuilds a track that remains in durable truth after an ambiguous commit', async () => {

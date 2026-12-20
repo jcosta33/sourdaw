@@ -167,7 +167,7 @@ if (typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.releasePo
     HTMLElement.prototype.releasePointerCapture = (): void => {};
 }
 
-// Web Audio — module singleton `createWebAudioEngine` instantiates on import; jsdom has no Audio APIs.
+// Web Audio — the engine is composed over this stub when a spec asks for one; jsdom has no Audio APIs.
 const DEFAULT_STUB_SAMPLE_RATE = 48_000;
 
 function createMinimalBaseAudioContext(sampleRate: number = DEFAULT_STUB_SAMPLE_RATE): {
@@ -178,6 +178,7 @@ function createMinimalBaseAudioContext(sampleRate: number = DEFAULT_STUB_SAMPLE_
     createGain: () => GainNode;
     createAnalyser: () => AnalyserNode;
     createChannelSplitter: () => ChannelSplitterNode;
+    createChannelMerger: () => ChannelMergerNode;
     resume: () => Promise<void>;
     suspend: () => Promise<void>;
 } {
@@ -231,11 +232,17 @@ function createMinimalBaseAudioContext(sampleRate: number = DEFAULT_STUB_SAMPLE_
     const context = {
         state: 'running' as AudioContextState,
         sampleRate,
-        destination: stubNode as unknown as AudioDestinationNode,
+        destination: {
+            ...stubNode,
+            maxChannelCount: 2,
+            channelCount: 2,
+            channelInterpretation: 'speakers',
+        } as unknown as AudioDestinationNode,
         audioWorklet: { addModule: async (): Promise<void> => {} },
         createGain,
         createAnalyser,
         createChannelSplitter,
+        createChannelMerger: () => stubNode,
         resume: async (): Promise<void> => {},
         suspend: async (): Promise<void> => {},
     };

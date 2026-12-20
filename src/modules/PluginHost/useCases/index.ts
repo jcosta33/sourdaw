@@ -12,6 +12,7 @@ export { isFaustInstrumentModule } from './faustEngine/isFaustInstrumentModule';
 
 export { getPluginHostHandlers } from './getPluginHostHandlers';
 
+export { listClapAuxOutputs } from './pluginLifecycle/listClapAuxOutputs';
 export { loadPlugin } from './pluginLifecycle/loadPlugin';
 export { unloadPlugin } from './pluginLifecycle/unloadPlugin';
 export { unloadPluginCarryingLiveState } from './pluginLifecycle/unloadPluginCarryingLiveState';
@@ -31,6 +32,8 @@ export { registerReleasedStripReportSink } from './pluginLifecycle/registerRelea
 export { setPluginParameter } from './pluginLifecycle/setPluginParameter';
 export { editExternalPluginParameter } from './pluginLifecycle/editExternalPluginParameter';
 export { refreshExternalPluginParameters } from './pluginLifecycle/refreshExternalPluginParameters';
+export { formatExternalPluginParameterValue } from './pluginLifecycle/formatExternalPluginParameterValue';
+export { refreshExternalPluginTails } from './pluginLifecycle/refreshExternalPluginTails';
 export { setPluginBypass } from './pluginLifecycle/setPluginBypass';
 export { readPluginState } from './pluginLifecycle/readPluginState';
 export { readExternalPluginStateForCapture } from './pluginLifecycle/readExternalPluginStateForCapture';

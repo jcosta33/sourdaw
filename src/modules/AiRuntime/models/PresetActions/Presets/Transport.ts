@@ -1,4 +1,34 @@
-import { type PresetAction } from './Types';
+import { type RuntimeAction } from '../../RuntimeAction';
+
+import { type PresetAction, type PresetContext } from './Types';
+
+function buildLoopToggle(ctx: PresetContext): RuntimeAction | null {
+    if (ctx.loopEnabled === undefined) {
+        return null;
+    }
+    return { type: 'setLoopEnabled', payload: { enabled: !ctx.loopEnabled } };
+}
+
+function buildMetronomeToggle(ctx: PresetContext): RuntimeAction | null {
+    if (ctx.metronomeEnabled === undefined) {
+        return null;
+    }
+    return { type: 'setMetronomeEnabled', payload: { enabled: !ctx.metronomeEnabled } };
+}
+
+function buildCountInToggle(ctx: PresetContext): RuntimeAction | null {
+    if (ctx.countInEnabled === undefined) {
+        return null;
+    }
+    return { type: 'toggleCountIn', payload: { enabled: !ctx.countInEnabled } };
+}
+
+function buildPreRollToggle(ctx: PresetContext): RuntimeAction | null {
+    if (ctx.preRollEnabled === undefined) {
+        return null;
+    }
+    return { type: 'togglePreRoll', payload: { enabled: !ctx.preRollEnabled } };
+}
 
 export const transportPresets: readonly PresetAction[] = [
     {
@@ -31,14 +61,14 @@ export const transportPresets: readonly PresetAction[] = [
         keywords: ['loop', 'cycle', 'toggle loop'],
         commandAliases: ['loop', 'cycle'],
         category: 'Transport',
-        buildAction: () => ({ type: 'toggleLoop' }),
+        buildAction: buildLoopToggle,
     },
     {
         id: 'metronome',
         label: 'Toggle Metronome',
         keywords: ['metronome', 'click', 'click track', 'toggle metronome'],
         category: 'Transport',
-        buildAction: () => ({ type: 'toggleMetronome' }),
+        buildAction: buildMetronomeToggle,
     },
     {
         id: 'punch-in-out-on',
@@ -59,13 +89,13 @@ export const transportPresets: readonly PresetAction[] = [
         label: 'Toggle Count-In',
         keywords: ['count in', 'count-in', 'precount', 'toggle count'],
         category: 'Transport',
-        buildAction: () => ({ type: 'toggleCountIn' }),
+        buildAction: buildCountInToggle,
     },
     {
         id: 'pre-roll',
         label: 'Toggle Pre-Roll',
         keywords: ['pre roll', 'pre-roll', 'preroll'],
         category: 'Transport',
-        buildAction: () => ({ type: 'togglePreRoll' }),
+        buildAction: buildPreRollToggle,
     },
 ];

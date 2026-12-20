@@ -31,7 +31,6 @@ describe('attachSidechainCompressor', () => {
             'sc-comp-ratio': 4,
             'sc-comp-attack': 5,
             'sc-comp-release': 180,
-            'sc-comp-knee': 6,
             'sc-comp-makeup': 2,
         });
     });
@@ -45,7 +44,6 @@ describe('attachSidechainCompressor', () => {
             ratio: 8,
             attack: 2,
             release: 100,
-            knee: 3,
             makeup: 4,
         });
         const device = track.devices[0]!;

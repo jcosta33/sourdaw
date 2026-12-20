@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 import { Container } from '#/infra/di/Container';
@@ -14,18 +14,21 @@ vi.mock('#/infra/store/useStore', () => ({
     useStore: vi.fn((_store, defaultValue) => defaultValue),
 }));
 
-// The panel's own handle, with the three pedal writes spied. `isReady` is
-// false, exactly as the disconnected handle the real resolver returns for an
-// unrendered track, so nothing but a pedal write can reach these.
+// The panel's engine boundary. By default it represents the disconnected
+// handle that the real resolver returns for an unrendered track.
 const pedalWrites = vi.hoisted(() => ({
     setSustain: vi.fn(),
     setSostenuto: vi.fn(),
     setUnaCorda: vi.fn(),
+    allNotesOff: vi.fn(),
+    startPreviewNote: vi.fn<(input: { midiNote: number; velocity: number }) => (() => void) | undefined>(),
+    ready: false,
 }));
 
 vi.mock('../../../useCases/resolveGrandBouleEngine', () => ({
     resolveGrandBouleEngine: () => ({
         noteOn: () => {},
+        startPreviewNote: pedalWrites.startPreviewNote,
         noteOnMidi2: () => {},
         noteOff: () => {},
         setParam: () => {},
@@ -34,8 +37,8 @@ vi.mock('../../../useCases/resolveGrandBouleEngine', () => ({
         setUnaCorda: pedalWrites.setUnaCorda,
         setSostenuto: pedalWrites.setSostenuto,
         setTemperament: () => {},
-        allNotesOff: () => {},
-        isReady: () => false,
+        allNotesOff: pedalWrites.allNotesOff,
+        isReady: () => pedalWrites.ready,
         getAnalyserNode: () => null,
         sampleRate: () => 48_000,
     }),
@@ -105,6 +108,109 @@ describe('GrandBoulePanel MIDI pedal subscription', () => {
         pedalWrites.setSustain.mockClear();
         pedalWrites.setSostenuto.mockClear();
         pedalWrites.setUnaCorda.mockClear();
+        pedalWrites.allNotesOff.mockClear();
+        pedalWrites.startPreviewNote.mockReset();
+        pedalWrites.ready = false;
+    });
+
+    it('keeps collecting velocity samples while MIDI Calibration is hidden', async () => {
+        const deviceId = 'panel-midi-A';
+        render(<GrandBoulePanel deviceId={deviceId} />);
+        const calibration = screen.getByRole('button', { name: 'MIDI Calibration' });
+        const performance = screen.getByRole('button', { name: 'Performance' });
+
+        await act(() => testEventBus.emit('midi.noteOn', { deviceId, midiNote: 60, velocity: 0.4 }));
+        expect(screen.queryByRole('img', { name: /Velocity histogram/ })).not.toBeInTheDocument();
+        fireEvent.click(calibration);
+        expect(calibration).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('slider', { name: 'Velocity Curve' })).toBeVisible();
+        expect(screen.getByRole('img', { name: 'Velocity histogram of the last 2 notes' })).toBeVisible();
+
+        fireEvent.click(performance);
+        await act(() => testEventBus.emit('midi.noteOn', { deviceId, midiNote: 61, velocity: 0.8 }));
+        fireEvent.click(calibration);
+        expect(screen.getByRole('img', { name: 'Velocity histogram of the last 3 notes' })).toBeVisible();
+    });
+
+    it.each(['blur', 'lostpointercapture'] as const)('releases the preview and reopens silent after %s', (event) => {
+        const release = vi.fn();
+        pedalWrites.ready = true;
+        pedalWrites.startPreviewNote.mockReturnValue(release);
+        render(<GrandBoulePanel deviceId="panel-midi-A" />);
+        const disclosure = screen.getByRole('button', { name: 'Piano keyboard' });
+        fireEvent.click(disclosure);
+        const canvas = screen.getByLabelText('Grand Boule interactive piano');
+        vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 480));
+        fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 100, clientY: 400 });
+        expect(screen.getByRole('status')).toHaveTextContent('Playing');
+        expect(disclosure).toHaveAttribute('aria-disabled', 'true');
+        if (event === 'blur') {
+            fireEvent.blur(window);
+        } else {
+            fireEvent(canvas, new PointerEvent(event, { bubbles: true, pointerId: 1 }));
+        }
+        expect(release).toHaveBeenCalledOnce();
+        expect(disclosure).not.toHaveAttribute('aria-disabled', 'true');
+        fireEvent.click(disclosure);
+        expect(canvas).not.toBeInTheDocument();
+        fireEvent.click(disclosure);
+        expect(screen.getByRole('status')).toHaveTextContent('No notes playing');
+        fireEvent.pointerUp(window, { pointerId: 1 });
+        expect(release).toHaveBeenCalledOnce();
+    });
+
+    it('silences the engine and clears both note sources when Panic is activated during a held preview', async () => {
+        const deviceId = 'panel-midi-A';
+        const release = vi.fn();
+        pedalWrites.ready = true;
+        pedalWrites.startPreviewNote.mockReturnValue(release);
+        render(<GrandBoulePanel deviceId={deviceId} />);
+
+        const disclosure = screen.getByRole('button', { name: 'Piano keyboard' });
+        fireEvent.click(disclosure);
+        const canvas = screen.getByLabelText('Grand Boule interactive piano');
+        vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 480));
+        fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 100, clientY: 400 });
+        expect(pedalWrites.startPreviewNote).toHaveBeenCalledExactlyOnceWith({ midiNote: 23, velocity: 0.8 });
+        await act(() => testEventBus.emit('midi.noteOn', { deviceId, midiNote: 60, velocity: 0.5 }));
+        const status = screen.getByRole('status');
+        expect(status).toHaveTextContent('Playing B0, C4');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Panic' }));
+        expect(pedalWrites.allNotesOff).toHaveBeenCalledOnce();
+        expect(status).toHaveTextContent('No notes playing');
+        expect(disclosure).toHaveAttribute('aria-disabled', 'true');
+        expect(release).not.toHaveBeenCalled();
+
+        fireEvent.pointerUp(canvas, { pointerId: 1 });
+        expect(release).toHaveBeenCalledOnce();
+        expect(disclosure).not.toHaveAttribute('aria-disabled', 'true');
+        expect(status).toHaveTextContent('No notes playing');
+    });
+
+    it('keeps an external held key lit when the same preview is released', async () => {
+        const release = vi.fn();
+        pedalWrites.ready = true;
+        pedalWrites.startPreviewNote.mockReturnValue(release);
+        render(<GrandBoulePanel deviceId="panel-midi-A" />);
+        fireEvent.click(screen.getByRole('button', { name: 'Piano keyboard' }));
+        const canvas = screen.getByLabelText('Grand Boule interactive piano');
+        vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 480));
+        fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 100, clientY: 400 });
+        const note = pedalWrites.startPreviewNote.mock.calls[0]?.[0].midiNote;
+        if (note === undefined) {
+            throw new Error('preview did not start');
+        }
+        await act(async () => {
+            await testEventBus.emit('midi.noteOn', { deviceId: 'panel-midi-A', midiNote: note, velocity: 0.5 });
+        });
+        fireEvent.pointerUp(canvas, { pointerId: 1 });
+        expect(release).toHaveBeenCalledOnce();
+        expect(screen.getByRole('status')).toHaveTextContent('Playing');
+        await act(async () => {
+            await testEventBus.emit('midi.noteOff', { deviceId: 'panel-midi-A', midiNote: note });
+        });
+        expect(screen.getByRole('status')).toHaveTextContent('No notes playing');
     });
 
     it('coerces a boolean CC64 value to a clamped numeric sustain position (#2)', async () => {

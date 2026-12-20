@@ -12,15 +12,17 @@ import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
 import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
 import { isBeatInEnabledClipLoopWindow, resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
-import { resolveDrumKitBy, resolveDrumKitOutputGain } from '#/utils/deviceTypeMatching';
 import { PITCH_BEND_MAX, PITCH_BEND_MIN } from '#/utils/midiData';
+import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 // Not `#/modules/Arrangement/useCases`. This file is the single edge that decides whether the
 // 43-module knot (Arrangement, Transport, Collaboration, CrdtDocument, Yeast, MIDI, AudioEngine, …)
 // is a cycle: importing that barrel here reds `deps:validate` with ~200 no-circular rows.
 import { resolveToasterPadIndex, TOASTER_NEUTRAL_MIDI_NOTE } from '#/utils/toasterNoteProjection';
 import { getToasterSwingOffsetBeats } from '#/utils/toasterSwingProjection';
+import { applyTrackMidiFx } from '#/utils/trackMidiFx/applyTrackMidiFx';
 
 import { hasNoteExpression, normalizeNoteExpression } from '../../engine/noteExpression';
+import { resolveDrumKitBy, resolveDrumKitOutputGain } from '../../models/DrumKitSelection';
 import { scheduleTrackAutomation } from '../../repositories/offlineScheduler/automationScheduling';
 import { type ScheduleCall } from '../../repositories/offlineScheduler/makeOfflineFrameScheduler';
 import { offlineDeviceParameterLawState } from '../../repositories/offlineScheduler/offlineDeviceParameterLawState';
@@ -42,16 +44,24 @@ import { type OfflineYeastMidiProcessor } from '../../repositories/offlineSchedu
 import { resolveDrumKit } from '../../services/deviceResolution';
 import { audioBufferCache } from '../../stores/audioBufferCache';
 import { type DeviceNodeEntry, buildDeviceChain } from '../buildDeviceChain';
+import { hasPadOutputHost } from '../deviceCapabilities/hasPadOutputHost';
+import { hostsPadOutputs } from '../deviceCapabilities/hostsPadOutputs';
+import { isMidiTransformDevice } from '../deviceCapabilities/isMidiTransformDevice';
 import { getCompensationDelay } from '../latencyCompensation/compensation/getCompensationDelay';
+import { type LatencyCompensationInput } from '../latencyCompensation/compensation/LatencyCompensationInput';
 import { getDefaultBendRangeSemitones } from '../noteExpression/getDefaultBendRangeSemitones';
 import { projectNoteExpressionCurves } from '../noteExpression/projectNoteExpressionCurves';
 import { builtinSynthVoice } from '../scheduling/builtinSynthVoice';
 
 import { type captureOfflineSchedulingInput } from './captureOfflineSchedulingInput';
-import { MIXER_AUTOMATION_PARAMETER_IDS, YIELD_EVERY_N_NOTES } from './constants';
+import { YIELD_EVERY_N_NOTES } from './constants';
+import { createOfflineVoiceLeaf } from './createOfflineVoiceLeaf';
+import { drivesTrackMixer } from './drivesTrackMixer';
 import { getSourceOccurrenceOffset } from './getSourceOccurrenceOffset';
+import { type OfflineRenderSessionSource } from './OfflineRenderSource';
 import { projectOfflineAudioClipPlaybacks } from './projectOfflineAudioClipPlaybacks';
 import { projectOfflineYeastTrackNotes } from './projectOfflineYeastTrackNotes';
+import { readPlayedFrozenBufferId } from './readPlayedFrozenBufferId';
 import { renderTempoTimeline } from './renderTempoTimeline';
 import { resolveTrackClipsWithComping, type ResolvedClip } from './resolveTrackClipsWithComping';
 import { scheduleOfflineClipSource } from './scheduleOfflineClipSource';
@@ -142,8 +152,16 @@ type OfflineProjectionDependencies = {
     projectChannelBend?: OfflineChannelBendProjector | null;
 };
 
+type OfflineModulators = OfflineRenderSessionSource['modulators'];
+
 export type ScheduleTrackClipsInput = {
-    captured?: ReturnType<typeof captureOfflineSchedulingInput>;
+    /** A render's captured input; `modulators` is the rack a subgraph render captured with it. */
+    captured?: ReturnType<typeof captureOfflineSchedulingInput> & { modulators?: OfflineModulators };
+    /**
+     * The resolved compensation input of a render that captured nothing else
+     * (a stem export). A captured input's own `latency` takes precedence.
+     */
+    latency?: LatencyCompensationInput;
     offlineCtx: OfflineAudioContext;
     track: Track;
     midi: NonNullable<MidiStoreState>;
@@ -217,8 +235,17 @@ export type ScheduleTrackClipsInput = {
     scheduleFrame?: ScheduleCall;
 };
 
+/** The render's resolved compensation input; none means the live session's figures. */
+function readCompensationInput(
+    captured: ScheduleTrackClipsInput['captured'],
+    latency: LatencyCompensationInput | undefined
+): LatencyCompensationInput | undefined {
+    return captured?.latency ?? latency;
+}
+
 export async function scheduleTrackClips({
     captured,
+    latency,
     offlineCtx,
     track,
     midi,
@@ -283,25 +310,20 @@ export async function scheduleTrackClips({
     // The map comp resolution writes each fragment's offset against.
     const tempoTimeline = renderTempoTimeline(projectBeatToSeconds, resolveClipTempo);
     const regionStartSec = projectBeatToSeconds(regionStartBeat);
-    const compensationDelay = captured
-        ? getCompensationDelay(track.id, undefined, undefined, captured.latency)
-        : getCompensationDelay(track.id);
+    const compensationInput = readCompensationInput(captured, latency);
+    const compensationDelay = getCompensationDelay(track.id, undefined, undefined, compensationInput);
 
     const allAutomationLanes = captured?.automationLanes ?? automationStore.value?.lanes ?? [];
     const buffers = captured?.buffers ?? audioBufferCache;
     const parameterLaw = captured?.deviceParameterLaw ?? offlineDeviceParameterLawState;
     const automationLanes = includeMixerAutomation
         ? allAutomationLanes
-        : allAutomationLanes.filter((lane) => {
-              const drivesThisTracksMixer =
-                  lane.trackId === track.id &&
-                  MIXER_AUTOMATION_PARAMETER_IDS.some((parameterId) => parameterId === lane.parameterId);
-              return !drivesThisTracksMixer;
-          });
+        : allAutomationLanes.filter((lane) => !drivesTrackMixer(lane, track.id));
     let deviceEntries: DeviceNodeEntry[] = [];
 
-    if (track.freezeState.status === 'frozen' && track.freezeState.frozenBufferId) {
-        const frozenBuf = buffers.get(track.freezeState.frozenBufferId);
+    const playedFrozenBufferId = readPlayedFrozenBufferId(track);
+    if (playedFrozenBufferId !== null) {
+        const frozenBuf = buffers.get(playedFrozenBufferId);
         if (frozenBuf) {
             // Frozen buffers render from the track's earliest clip startBeat
             // (scheduleFrozenTrack), not from timeline 0 — anchor the source
@@ -339,17 +361,16 @@ export async function scheduleTrackClips({
                     `Try unfreezing and re-freezing the track.`
             );
         }
-    } else {
+    } else if (deviceEntriesByTrack && deviceEntriesByTrack.has(track.id)) {
         // Use pre-built device chain if provided (Pass 2 of mixdown), otherwise build it (Stems export).
-        if (deviceEntriesByTrack && deviceEntriesByTrack.has(track.id)) {
-            deviceEntries = deviceEntriesByTrack.get(track.id)!;
-        } else {
-            deviceEntries = await buildDeviceChain(offlineCtx, track.devices, trackInputNode, trackPanNode, {
-                trackName: track.name,
-                onWarning,
-            });
-            trackPanNode.connect(destination);
-        }
+        deviceEntries = deviceEntriesByTrack.get(track.id)!;
+    } else {
+        deviceEntries = await buildDeviceChain(offlineCtx, track.devices, trackInputNode, trackPanNode, {
+            trackName: track.name,
+            onWarning,
+            deviceLatencyMs: compensationInput?.deviceLatencyMs,
+        });
+        offlineDeterministicSum(offlineCtx).connect(trackPanNode, destination);
     }
 
     // Apply the same region/latency corrections clip scheduling gets, so
@@ -375,9 +396,10 @@ export async function scheduleTrackClips({
         // `applyModulationToEngine` has no automationMode gate (mode `off`
         // stops the track's lanes, never the mappings aimed at it), so a
         // track automated out still has its mappings evaluated here.
-        const modulatorPlans = buildOfflineModulatorPlans({ tracks: allTracks ?? [track] }).filter(
-            (plan) => plan.targetTrackId === track.id
-        );
+        const modulatorPlans = buildOfflineModulatorPlans({
+            tracks: allTracks ?? [track],
+            modulators: captured?.modulators,
+        }).filter((plan) => plan.targetTrackId === track.id);
         scheduleTrackAutomation({
             // The mode gate stops the track's own lanes; passing none is how
             // the scheduler skips them while the modulator plans — grouped
@@ -445,7 +467,7 @@ export async function scheduleTrackClips({
         });
     }
 
-    if (track.freezeState.status === 'frozen' && track.freezeState.frozenBufferId) {
+    if (playedFrozenBufferId !== null) {
         return;
     }
 
@@ -473,7 +495,7 @@ export async function scheduleTrackClips({
         silent: receiverSilent,
     } = selectOfflineNoteReceiver(track.devices, deviceEntries);
     const instrumentControls = instrumentEntry?.instrumentControls ?? null;
-    const isToaster = instrumentEntry?.deviceType === 'toaster';
+    const isToaster = instrumentEntry !== undefined && hostsPadOutputs(instrumentEntry.deviceType);
     const toasterDeviceId = isToaster ? instrumentEntry.deviceId : null;
 
     // If this is a Toaster track, gather all clips from its child tracks.
@@ -587,7 +609,7 @@ export async function scheduleTrackClips({
     }
     const parentTrack =
         track.parentId && allTracks ? allTracks.find((candidate) => candidate.id === track.parentId) : null;
-    const isToasterChild = !instrumentControls && parentTrack?.devices.some((device) => device.type === 'toaster');
+    const isToasterChild = !instrumentControls && parentTrack && hasPadOutputHost(parentTrack.devices);
     const workletEvents: WorkletMidiEvent[] = [];
     // Read off the strategy, not `instrumentControls`, like expression: only an
     // instrument whose engine honours a stored controller carries one.
@@ -655,7 +677,7 @@ export async function scheduleTrackClips({
     function projectTrackChannelBend(): ReturnType<OfflineChannelBendProjector> {
         // A Yeast track's notes are the rack's, whichever instrument voices them: the stored controllers
         // take the same exclusion, live and here.
-        const hasYeast = track.devices.some((device) => device.type === 'yeast');
+        const hasYeast = track.devices.some((device) => isMidiTransformDevice(device.type));
         if (hasYeast || !instrumentEntry?.strategy.noteExpression || !projectChannelBend) {
             return [];
         }
@@ -784,38 +806,41 @@ export async function scheduleTrackClips({
             } else if (kitDef) {
                 voice.scheduleDrumKitNote(
                     offlineCtx,
-                    trackInputNode,
+                    createOfflineVoiceLeaf(offlineCtx, trackInputNode),
                     kitDef,
                     note.pitch,
                     startTime,
                     note.velocity,
                     note.clipGain,
-                    drumKitGain
+                    drumKitGain,
+                    offlineDeterministicSum(offlineCtx).connect
                 );
             } else if (drumKit) {
                 voice.scheduleKitNote(
                     offlineCtx,
-                    trackInputNode,
+                    createOfflineVoiceLeaf(offlineCtx, trackInputNode),
                     drumKit,
                     note.pitch,
                     startTime,
                     duration,
                     note.velocity,
                     note.clipGain,
-                    drumKitGain
+                    drumKitGain,
+                    offlineDeterministicSum(offlineCtx).connect
                 );
             } else {
                 const mpe = resolveScheduledMpe(note);
                 voice.scheduleNoteOffline(
                     offlineCtx,
-                    trackInputNode,
+                    createOfflineVoiceLeaf(offlineCtx, trackInputNode),
                     note.pitch,
                     startTime,
                     duration,
                     note.velocity,
                     synthParams!,
                     mpe,
-                    note.clipGain
+                    note.clipGain,
+                    offlineDeterministicSum(offlineCtx).connect
                 );
             }
 
@@ -835,7 +860,10 @@ export async function scheduleTrackClips({
     const yeastSourceTracks = new Map<string, Track>();
     if (processYeastMidi && !isToasterChild) {
         for (const { sourceTrack } of clipsToProcess) {
-            if (sourceTrack.kind === 'midi' && sourceTrack.devices.some((device) => device.type === 'yeast')) {
+            if (
+                sourceTrack.kind === 'midi' &&
+                sourceTrack.devices.some((device) => isMidiTransformDevice(device.type))
+            ) {
                 yeastSourceTracks.set(sourceTrack.id, sourceTrack);
             }
         }
@@ -914,7 +942,14 @@ export async function scheduleTrackClips({
                     const passStart = frozenRepeat.startBeat;
                     const passEnd = frozenRepeat.endBeat;
                     iterations.push({
-                        sourceNotes: window.notes
+                        sourceNotes: applyTrackMidiFx({
+                            midiFx: yeastSourceTrack.midiFx,
+                            notes: window.notes,
+                            clip,
+                            projectProbabilitySeed: midi.probabilitySeed,
+                            absoluteOccurrenceIndex,
+                            selectProbability: selectMidiEventProbability,
+                        })
                             .filter((note) =>
                                 selectMidiEventProbability({
                                     projectProbabilitySeed: midi.probabilitySeed,
@@ -943,7 +978,14 @@ export async function scheduleTrackClips({
                     // the trimmed region end, or stored at or past an
                     // anchorless loop's length, must stay silent, and a
                     // generator must never be fed it as pass input.
-                    sourceNotes: sourceNotes.filter(
+                    sourceNotes: applyTrackMidiFx({
+                        midiFx: yeastSourceTrack.midiFx,
+                        notes: sourceNotes,
+                        clip,
+                        projectProbabilitySeed: midi.probabilitySeed,
+                        absoluteOccurrenceIndex,
+                        selectProbability: selectMidiEventProbability,
+                    }).filter(
                         (note) =>
                             isBeatInEnabledClipLoopWindow({
                                 relativeBeat: note.startBeat - midiOffsetBeats,
@@ -1047,7 +1089,7 @@ export async function scheduleTrackClips({
             const sourceNotes = frozenSource
                 ? []
                 : selectMidiNotesForRecordingPass(midi.notesByClipId[clip.id] ?? [], clip.midiTakeRecordingPassIndex);
-            const hasYeast = sourceTrack.devices.some((device) => device.type === 'yeast');
+            const hasYeast = sourceTrack.devices.some((device) => isMidiTransformDevice(device.type));
             if (isToasterChild || (hasYeast && processYeastMidi)) {
                 continue;
             }
@@ -1136,7 +1178,14 @@ export async function scheduleTrackClips({
                 if (frozenSource && !frozenWindow) {
                     throw new Error('Invalid frozen MIDI take window');
                 }
-                const acceptedSourceNotes = (frozenWindow?.notes ?? sourceNotes).filter((note) =>
+                const acceptedSourceNotes = applyTrackMidiFx({
+                    midiFx: sourceTrack.midiFx,
+                    notes: frozenWindow?.notes ?? sourceNotes,
+                    clip,
+                    projectProbabilitySeed: midi.probabilitySeed,
+                    absoluteOccurrenceIndex,
+                    selectProbability: selectMidiEventProbability,
+                }).filter((note) =>
                     selectMidiEventProbability({
                         projectProbabilitySeed: midi.probabilitySeed,
                         clipId: frozenSource?.sourceClipId ?? clip.id,

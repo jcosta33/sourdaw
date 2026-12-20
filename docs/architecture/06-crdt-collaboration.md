@@ -22,10 +22,9 @@ executeAppAction(action)                src/modules/Command/useCases/executeAppA
         │
         ├─ handler lookup (registered in bootstrap, one map per module)
         ├─ noop check + describe() (pre-captures undo info)
-        ├─ setSemanticContext(...)      from CrdtDocument/stores
         │
         ▼
-Automerge storage transaction           the document is the write target
+Automerge storage transaction           owns the change message and write target
         │
         ▼
 projections refresh stores              CrdtDocument/useCases/projection/
@@ -41,8 +40,9 @@ Two consequences fall out of this shape:
     - An inverse is checked against the current document only by its own handler. A single entry refuses when the inverse's `execute` returns `conflict`, as `setClipGain` does when the clip's gain no longer equals the `expectedGain` the inverse captured; an atomic group, whose members all carry an inverse action, replays as one batch and also refuses when any member's `validate` rejects. A refusal writes nothing and keeps the entry. A group that mixes callback or inert entries undoes member by member, newest first, so a conflict part-way through keeps the newer members undone and leaves the conflicting member and every older one at the head, retryable. Undo adds one admission of its own: a recorded `trimClipStart` inverse without `midiOffsetBeats`, captured before MIDI trim offsets were stored, replays only when its clip still resolves to one eligible target and, in an atomic group, every inverse before it in the batch is a known metadata action (`getLegacyTrimInverseReplayFailure`); otherwise it refuses as a conflict. A mixed group replays each member alone, so it checks a legacy trim against its own clip only. An inverse with neither check writes unconditionally, so its undo overwrites a newer remote edit of the same target.
     - Undo steps past a refused unit onto the first unit beneath that is not fully inert, dropping the fully inert units in between, and undoes that unit only when every one of its members resolves to a handler declaring `canReportConflict`, the flag a handler sets once its `execute` has a genuine conflict path; the refused unit stays at the head, retryable. The inert units passed are dropped even when the unit beneath is refused, as the head's own inert purge drops them.
     - An entry whose inverse is `null` is inert: undo drops it without writing, and redo never re-applies it. A document write outside `executeAppAction` gets no entry unless its writer pushes a callback entry itself.
-    - The document's own history is a separate record and not the undo stack. `executeAppAction` attaches a semantic context, so each Automerge change carries a readable message, and `actionHistoryStore` holds labelled entries with metadata only, no inverse. `revertAction` replays through an in-memory, session-only replay capability (`src/modules/Command/stores/actionReplayCapabilities.ts`, bounded to the newest 200 entries) and returns `unavailable` when none exists, for example after a reload.
+    - The document's own history is a separate record and not the undo stack. `executeAppAction` supplies the transaction a readable message that stays with its writes, including captured preparation and writes re-entered after an await, and `actionHistoryStore` holds labelled entries with metadata only, no inverse. `revertAction` replays through an in-memory, session-only replay capability (`src/modules/Command/stores/actionReplayCapabilities.ts`, bounded to the newest 200 entries) and returns `unavailable` when none exists, for example after a reload.
 2. **Collaboration is a byproduct, not a feature.** Concurrent editors merge through the same document, so multi-user editing reuses the single-user write path exactly. The price of admission is rule 1: everything goes through the funnel.
+    - A conflict Automerge resolved is ordinary collaboration, not damage. Two editors who change one field at once leave a conflict that every peer resolves to the same winning value; the stores project that value and the project stays editable, and the losing alternatives stay in the document's history. The repair-required gate (`inspectCurrentAgentProjectRepairState`), which halts projection and refuses every edit, save and export, holds only for content the stores cannot carry (a raw projection loss), broken invariants, or an inspection that could not run. An agent's stale command on a conflicted target is still classified ambiguous and is not replayed (`inspectAgentProjectDivergence`).
 
 ## 2. Ownership: CrdtDocument vs. Collaboration
 
@@ -84,7 +84,7 @@ Collaboration ships three independent connectivity paths. They share the documen
 
 - **Serializable truth only.** No runtime handles (AudioContext, nodes, worklets, plugin instances, editor windows) in the document or CRDT-backed stores. Automerge must serialize and merge every value.
 - **Projections are disposable.** Stores fed from the document are derived views. Rebuild them; never patch them by hand; never treat them as truth.
-- **Semantics travel with actions.** Automerge guarantees convergence, not meaning. The semantic context attached at dispatch time is what makes document history reviewable; the inverse captured at dispatch time is what makes undo sane.
+- **Semantics travel with actions.** Automerge guarantees convergence, not meaning. The transaction message supplied at dispatch time makes document history reviewable; the inverse captured at dispatch time is what makes undo sane.
 - **One owner per write.** Cross-feature intent goes through `executeAppAction`; subscribers react, they do not become writers.
 
 ## References

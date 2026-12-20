@@ -10,6 +10,14 @@
  */
 
 import {
+    advanceWorkletFrameClock,
+    createWorkletFrameClock,
+    WORKLET_RENDER_QUANTUM_FRAMES,
+} from '#/infra/audioWorklet/workletFrameClock';
+
+import { createLatencyReport, isLatencyReportRequest } from '../models/OfflineLatencyReport';
+import {
+    applyProofParam,
     isProofRuntimeParameterId,
     normalizeProofParameter,
     PROOF_RUNTIME_PARAMETER_COUNT,
@@ -20,6 +28,7 @@ import { initSync, ProofInstance } from '../wasm/daw_dsp.js';
 
 import { beginTelemetryPublish, endTelemetryPublish } from './telemetrySeqlock';
 import { WasmView } from './wasmView';
+import { createProcessFault, reportProcessFault } from './workletProcessFault';
 
 /**
  * Port message discriminants, restated from the app-side owner
@@ -137,7 +146,9 @@ class ProofProcessor extends AudioWorkletProcessor {
     _instance: ProofInstance | null = null;
     _memory: WebAssembly.Memory | null = null;
     _ready = false;
+    _clock = createWorkletFrameClock();
     _faulted = false;
+    _processFault = createProcessFault();
     _meterCounter = 0;
     _sabView: Float32Array | null = null;
     _sabSeqView: Int32Array | null = null;
@@ -172,6 +183,8 @@ class ProofProcessor extends AudioWorkletProcessor {
                     wasmModule = null;
                 } else if (msg.type === INIT_SAB_MESSAGE_TYPE) {
                     this._initTelemetrySlot(msg.sab, msg.byteOffset);
+                } else if (isLatencyReportRequest(msg)) {
+                    this._reportLatency();
                 } else if (this._initializeFallbackControl(msg)) {
                     return;
                 } else if (this._instance !== null && !this._faulted) {
@@ -191,6 +204,14 @@ class ProofProcessor extends AudioWorkletProcessor {
                 });
             }
         };
+    }
+
+    _reportLatency(): void {
+        if (this._instance === null || this._faulted) {
+            this.port.postMessage(createLatencyReport(null));
+            return;
+        }
+        this.port.postMessage(createLatencyReport(this._instance.get_latency_samples()));
     }
 
     _initWasm(wasmModule: WebAssembly.Module): void {
@@ -339,11 +360,7 @@ class ProofProcessor extends AudioWorkletProcessor {
             }
             this._lastFallbackControlSequence = msg.correlation.controlSequence;
             const oldLatency = inst.get_latency_samples();
-            const value = normalizeProofParameter(msg.target.parameterId, msg.value, 'live');
-            if (value === null) {
-                return;
-            }
-            inst.set_param(msg.target.parameterId, value);
+            applyProofParam(inst, msg.target.parameterId, msg.value, 'live');
             const newLatency = inst.get_latency_samples();
             if (newLatency !== oldLatency) {
                 this.port.postMessage({ type: LATENCY_CHANGED_MESSAGE_TYPE, latency: newLatency });
@@ -358,10 +375,8 @@ class ProofProcessor extends AudioWorkletProcessor {
             case 'init':
                 break;
             case 'param': {
-                const name = msg.name;
-                const value = typeof name === 'string' ? normalizeProofParameter(name, msg.value) : null;
-                if (boundedId(name) && value !== null) {
-                    inst.set_param(name, value);
+                if (boundedId(msg.name)) {
+                    applyProofParam(inst, msg.name, msg.value);
                 }
                 break;
             }
@@ -399,19 +414,24 @@ class ProofProcessor extends AudioWorkletProcessor {
     }
 
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
-        if (!this._ready || this._faulted) {
+        advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
+        if (!this._ready) {
             return true;
         }
 
         const input = inputs[0];
         const output = outputs[0];
-        if (!input || input.length < 2 || !output || output.length < 2) {
+        if (!input || !output || output.length < 2) {
             return true;
         }
 
         const in0 = input[0];
         const out0 = output[0];
         if (!in0 || !out0) {
+            return true;
+        }
+        if (this._faulted) {
+            this._passthrough(input, output);
             return true;
         }
         const frames = out0.length;
@@ -485,9 +505,9 @@ class ProofProcessor extends AudioWorkletProcessor {
                     endTelemetryPublish(this._sabSeqView);
                 }
             }
-        } catch (error) {
+        } catch {
             this._faulted = true;
-            this.port.postMessage({ type: 'error', message: String(error) });
+            reportProcessFault(this.port, this._processFault, this._clock.frame, 'process-failed');
             this._passthrough(input, output);
         }
 

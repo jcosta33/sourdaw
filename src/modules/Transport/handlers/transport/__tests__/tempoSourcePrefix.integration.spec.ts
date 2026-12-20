@@ -1,6 +1,7 @@
 import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -33,7 +34,7 @@ import {
     replaceCrdtDocInLineage,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
+import { getChordTrackHandlers, getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { getProjectHandlers } from '#/modules/Project/useCases';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
 import { type AppAction } from '#/utils/handlerContract';
@@ -76,6 +77,7 @@ function registerHandlers(): void {
         getAutomationHandlers(),
         getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
         getMidiNoteTransformHandlers(),
+        getChordTrackHandlers(),
         getMidiGrooveHandlers(),
         getProjectHandlers(),
         getTransportHandlers(),
@@ -145,6 +147,7 @@ function installCrossing(): void {
 
 describe('ordered tempo and audio split source preparation', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         Container.clear();
         setNotificationEventBus(
             createEventBus<{ 'ui.notify': NotifyPayload; 'ui.confirm': ConfirmPayload; 'ui.prompt': PromptPayload }>()

@@ -30,6 +30,16 @@
  * applied here — where the span is fixed for the life of the pass — instead
  * of being re-decided on every pump against numbers that cannot have changed.
  *
+ * A compensated strip's loop span is the exception to "dropped" (#7610): its
+ * writes sound a delay late, so the stretch the delay pushes past the loop
+ * end is material from inside the region, and every pass after a wrap hears
+ * it that far past the loop start ({@link wrapDelayedOverhang}). The entry
+ * span still drops it — the entry pass never hears its own overhang — and
+ * still carries what the delay moved in from before the loop start, which
+ * the loop span never reads. The end stamp stays dropped either way: it is
+ * material at the loop end, delayed or not. So does a ramp still gliding at
+ * the loop end: no ramp is split, so its overhang is not carried either.
+ *
  * ── Why it does not await its own first pump ──────────────────────────────
  *
  * Every caller runs inside the session's serialised command chain, and the
@@ -49,10 +59,18 @@ import {
 } from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
 
-import { type AudioGraphParameterTarget, type AudioGraphParameterWrite } from '../../models/AudioGraphBackend';
+import {
+    type AudioGraphAddSendCommand,
+    type AudioGraphParameterTarget,
+    type AudioGraphParameterWrite,
+} from '../../models/AudioGraphBackend';
 
 import { carryQueuedStamps } from './carryQueuedStamps';
 import { currentStripTracks } from './currentStripTracks';
+import { floorDivideFrames } from './floorDivideFrames';
+import { liveAutomationCompensationDelay } from './liveAutomationCompensationDelay';
+import { loopFrameSeconds } from './loopFrameSeconds';
+import { loopSeamFrames } from './loopSeamFrames';
 import {
     nativeLiveAutomationWriter,
     writeStartSeconds,
@@ -62,10 +80,13 @@ import {
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { pumpNativeLiveAutomationWriter } from './pumpNativeLiveAutomationWriter';
 import { readLiveAutomationWrites } from './readLiveAutomationWrites';
+import { secondsToFrames } from './secondsToFrames';
 
 export type ArmNativeLiveAutomationWriterInput = Readonly<{
     /** The strips the session's topology built — the only ones a write may address. */
     stripTracks: readonly Track[];
+    /** The startup batch's sends, supplied only when first arming that topology. */
+    installedSends?: readonly AudioGraphAddSendCommand[];
     /** The frame grid this session's programme is placed on. */
     sampleRate: number;
     /** Where the session's programme ends, on the engine clock. */
@@ -87,7 +108,7 @@ export type ArmNativeLiveAutomationWriterInput = Readonly<{
 }>;
 
 /** One stretch of the engine clock a pass sends writes for. */
-type PassSpan = Readonly<{ startSeconds: number; endSeconds: number; clipsAtEnd: boolean }>;
+type PassSpan = Readonly<{ startSeconds: number; endSeconds: number; clipsAtEnd: boolean; wrapsOverhang: boolean }>;
 
 type PassSpans = Readonly<{ entry: PassSpan; loop: PassSpan | null }>;
 
@@ -100,13 +121,18 @@ function passSpans(input: ArmNativeLiveAutomationWriterInput): PassSpans {
                 startSeconds: input.positionSeconds,
                 endSeconds: input.programmeEndSeconds,
                 clipsAtEnd: false,
+                wrapsOverhang: false,
             },
             loop: null,
         };
     }
+    // The engine loops on the region's whole frames, so the spans are read on
+    // them too: the producer then stamps the loop's own edges, delayed, on
+    // the frames the seam geometry names (`loopSeamFrames`).
+    const { startSeconds, endSeconds } = loopFrameSeconds(loopRegion, input.sampleRate);
     return {
-        entry: { startSeconds: input.positionSeconds, endSeconds: loopRegion.endSeconds, clipsAtEnd: true },
-        loop: { startSeconds: loopRegion.startSeconds, endSeconds: loopRegion.endSeconds, clipsAtEnd: true },
+        entry: { startSeconds: input.positionSeconds, endSeconds, clipsAtEnd: true, wrapsOverhang: false },
+        loop: { startSeconds, endSeconds, clipsAtEnd: true, wrapsOverhang: true },
     };
 }
 
@@ -118,17 +144,65 @@ function writeLandSeconds(write: AudioGraphParameterWrite): number {
     return write.time;
 }
 
-/** `seconds_to_frames` in `graph.rs`, which is what every stamp is compared as. */
-function secondsToFrames(seconds: number, sampleRate: number): number {
-    return Math.round(seconds * sampleRate);
+function shiftWrite(write: AudioGraphParameterWrite, bySeconds: number): AudioGraphParameterWrite {
+    if (write.shape === 'ramp-to') {
+        return { ...write, startTime: write.startTime + bySeconds, landTime: write.landTime + bySeconds };
+    }
+    return { ...write, time: write.time + bySeconds };
+}
+
+/**
+ * A compensated strip's loop span as every pass after a wrap hears it: the
+ * region's material, delayed by `delaySeconds`, rotated onto the region.
+ *
+ * The region's own writes start `delaySeconds` in, and the stretch the delay
+ * pushes past the loop end lands that far past the loop start instead — taken
+ * modulo the loop length, so a delay of a loop or more lands each write on the
+ * pass position the delay names. The producer stamps the lane's opening value
+ * twice: undelayed on the loop start, to hold the gap a delayed lane opens on a
+ * pass that starts there, and delayed with the rest (a `segments` lane marks
+ * that delayed copy `restatesSeed` so it survives the converter's repeat
+ * gate). Only the delayed one is kept: on a pass after a wrap the stretch
+ * before it belongs to the previous pass's overhang. The stamp of the region
+ * end itself is dropped by frame: it is material at the loop end and never
+ * plays while looping.
+ *
+ * Every frame here is the seam geometry's (`loopSeamFrames`), the one the clip
+ * split cuts on: the span is read on the loop's whole frames, so the producer
+ * stamps the delayed loop start on `cutFrame` and the delayed loop end on
+ * `overhangEndFrame`, and the stretch between the loop end and the delayed
+ * loop end folds back to meet the cut, moving by whole loop frames per lap.
+ */
+function wrapDelayedOverhang(
+    writes: readonly AudioGraphParameterWrite[],
+    span: PassSpan,
+    delaySeconds: number,
+    sampleRate: number
+): readonly AudioGraphParameterWrite[] {
+    const seam = loopSeamFrames(span, delaySeconds, sampleRate);
+    // A loop of no length has no seam to carry a write across.
+    if (seam.lengthFrames <= 0) {
+        return writes;
+    }
+    return writes.flatMap((write) => {
+        const startFrame = secondsToFrames(writeStartSeconds(write), sampleRate);
+        if (startFrame < seam.cutFrame || startFrame >= seam.overhangEndFrame) {
+            return [];
+        }
+        const laps = floorDivideFrames(startFrame - seam.startFrame, seam.lengthFrames);
+        return [shiftWrite(write, (-laps * seam.lengthFrames) / sampleRate)];
+    });
 }
 
 function orderedWrites(
     writes: readonly AudioGraphParameterWrite[],
     span: PassSpan,
-    sampleRate: number
+    sampleRate: number,
+    delaySeconds: number
 ): readonly AudioGraphParameterWrite[] {
-    const ordered = [...writes].sort((left, right) => writeStartSeconds(left) - writeStartSeconds(right));
+    const placed =
+        span.wrapsOverhang && delaySeconds > 0 ? wrapDelayedOverhang(writes, span, delaySeconds, sampleRate) : writes;
+    const ordered = [...placed].sort((left, right) => writeStartSeconds(left) - writeStartSeconds(right));
     if (!span.clipsAtEnd) {
         return ordered;
     }
@@ -152,11 +226,18 @@ function readSpan(input: ArmNativeLiveAutomationWriterInput, span: PassSpan): Sp
         regionStartSeconds: span.startSeconds,
         regionEndSeconds: span.endSeconds,
     });
-    const targets = entries
+    const delayOf = span.wrapsOverhang ? liveAutomationCompensationDelay(input.stripTracks) : () => 0;
+    const admitted = entries.filter(({ target }) => {
+        if (target.kind !== 'track-send-level' || input.installedSends === undefined) {
+            return true;
+        }
+        return input.installedSends.some((send) => send.trackId === target.trackId && send.busId === target.busId);
+    });
+    const targets = admitted
         .map((entry): LiveAutomationWriterTarget => {
             return {
                 target: entry.target,
-                writes: orderedWrites(entry.writes, span, input.sampleRate),
+                writes: orderedWrites(entry.writes, span, input.sampleRate, delayOf(entry.target.trackId)),
                 cursor: 0,
                 queued: [],
             };
@@ -207,11 +288,27 @@ function readStripValues(stripTracks: readonly Track[]): LiveAutomationWriterPas
             {
                 multiplier: deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, groups }),
                 gain: track.gain,
-                muted: track.muted,
+                muted: track.disabled || track.muted,
                 soloGated: soloGatedByTrackId.get(track.id) ?? false,
             },
         ])
     );
+}
+
+function readSendLevels(
+    installedSends: readonly AudioGraphAddSendCommand[]
+): LiveAutomationWriterPass['inputs']['sendLevels'] {
+    const tracks = new Map((trackStore.value?.tracks ?? []).map((track) => [track.id, track]));
+    const levels = new Map<AudioGraphAddSendCommand, number>();
+    for (const installed of installedSends) {
+        const source = tracks.get(installed.trackId);
+        const destination = tracks.get(installed.busId);
+        const send = source?.sends.find((row) => row.busId === installed.busId);
+        if (destination?.kind === 'bus' && send && send.preFader === (installed.tap === 'pre-fader')) {
+            levels.set(installed, send.level);
+        }
+    }
+    return levels;
 }
 
 function unacceptedHolds(previous: LiveAutomationWriterPass | null): readonly AudioGraphParameterTarget[] {
@@ -244,6 +341,53 @@ function unacceptedHolds(previous: LiveAutomationWriterPass | null): readonly Au
     ];
 }
 
+function seekCanceledSendTargets(
+    previous: LiveAutomationWriterPass | null,
+    seekFrame: number | null
+): readonly AudioGraphParameterTarget[] {
+    if (!previous || seekFrame === null) {
+        return [];
+    }
+    return previous.targets
+        .filter(
+            ({ target, queued }) =>
+                target.kind === 'track-send-level' && queued.some((stamp) => stamp.startFrame >= seekFrame)
+        )
+        .map(({ target }) => target);
+}
+
+type WriterInputs = LiveAutomationWriterPass['inputs'];
+
+function seedInputBaselines({
+    previous,
+    stripTracks,
+    installedSends = [],
+    inheritedHolds,
+    inheritedStripControls,
+}: Readonly<{
+    previous: LiveAutomationWriterPass | null;
+    stripTracks: readonly Track[];
+    installedSends?: readonly AudioGraphAddSendCommand[];
+    inheritedHolds: WriterInputs['inheritedHolds'];
+    inheritedStripControls: NonNullable<WriterInputs['inheritedStripControls']>;
+}>): Pick<WriterInputs, 'revision' | 'strips' | 'sendLevels'> {
+    const hasPendingControls = inheritedHolds.length > 0 || inheritedStripControls.length > 0;
+    if (!previous) {
+        return {
+            revision: hasPendingControls || installedSends.length > 0 ? 1 : 0,
+            strips: readStripValues(stripTracks),
+            sendLevels: new Map(installedSends.map((send) => [send, send.level])),
+        };
+    }
+    const { inputs } = previous;
+    const refreshUnaccepted = inputs.revision !== inputs.acceptedRevision;
+    return {
+        revision: hasPendingControls || refreshUnaccepted ? 1 : 0,
+        strips: refreshUnaccepted ? inputs.strips : readStripValues(stripTracks),
+        sendLevels: inputs.sendLevels,
+    };
+}
+
 function observeInputs(pass: LiveAutomationWriterPass): void {
     const epoch = nativeLiveAutomationWriter.epoch;
     const backend = nativeLiveGraphSession.backend;
@@ -269,15 +413,17 @@ export function armNativeLiveAutomationWriter(input: ArmNativeLiveAutomationWrit
     for (const dispose of previousPass?.inputs.observers ?? []) {
         dispose();
     }
-    const inheritedHolds = unacceptedHolds(previousPass);
+    const installedSends = previousPass?.installedSends ?? input.installedSends;
+    const projectionInput = { ...input, installedSends };
+    const seekFrame = input.seek ? secondsToFrames(input.positionSeconds, input.sampleRate) : null;
+    const inheritedHolds = [...unacceptedHolds(previousPass), ...seekCanceledSendTargets(previousPass, seekFrame)];
     const inheritedStripControls = previousPass?.inputs.inheritedStripControls ?? [];
     const spans = passSpans(input);
-    const entry = readSpan(input, spans.entry);
-    const loop = spans.loop ? readSpan(input, spans.loop) : null;
+    const entry = readSpan(projectionInput, spans.entry);
+    const loop = spans.loop ? readSpan(projectionInput, spans.loop) : null;
     reportExclusions(entry.exclusions);
 
     if (previousPass !== null) {
-        const seekFrame = input.seek ? secondsToFrames(input.positionSeconds, input.sampleRate) : null;
         carryQueuedStamps(previousPass.targets, entry.targets, seekFrame);
     }
 
@@ -286,34 +432,30 @@ export function armNativeLiveAutomationWriter(input: ArmNativeLiveAutomationWrit
     // the whole world, so a request still standing would make the next feed
     // reading re-arm again for a device this pass already carries.
     nativeLiveAutomationWriter.pendingRearm = null;
-    let strips: LiveAutomationWriterPass['inputs']['strips'];
-    if (previousPass && previousPass.inputs.revision !== previousPass.inputs.acceptedRevision) {
-        strips = previousPass.inputs.strips;
-    } else {
-        strips = readStripValues(input.stripTracks);
-    }
     nativeLiveAutomationWriter.pass = {
         inputs: {
-            revision:
-                inheritedHolds.length > 0 ||
-                inheritedStripControls.length > 0 ||
-                previousPass?.inputs.revision !== previousPass?.inputs.acceptedRevision
-                    ? 1
-                    : 0,
+            ...seedInputBaselines({
+                previous: previousPass,
+                stripTracks: input.stripTracks,
+                installedSends,
+                inheritedHolds,
+                inheritedStripControls,
+            }),
             acceptedRevision: 0,
             referenceSpan: spans.entry,
             loopSpan: spans.loop,
             reference: entry.targets,
-            strips,
             readTargets: (span) =>
-                readSpan({ ...input, stripTracks: currentStripTracks(input.stripTracks) }, span).targets,
+                readSpan({ ...projectionInput, stripTracks: currentStripTracks(input.stripTracks) }, span).targets,
             readStrips: () => readStripValues(input.stripTracks),
+            readSendLevels: () => readSendLevels(installedSends ?? []),
             pending: null,
             inheritedHolds,
             inheritedStripControls,
             observers: [],
         },
         stripTracks: input.stripTracks,
+        installedSends,
         sampleRate: input.sampleRate,
         programmeEndSeconds: input.programmeEndSeconds,
         entrySeconds: input.positionSeconds,

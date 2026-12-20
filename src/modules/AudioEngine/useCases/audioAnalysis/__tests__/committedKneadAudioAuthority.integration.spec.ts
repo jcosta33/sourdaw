@@ -3,11 +3,16 @@ import { resolve } from 'node:path';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import { installTransactionalIndexedDb } from '#/infra/testing/installTransactionalIndexedDb';
 import { isDesktopRuntime } from '#/utils/desktopRuntime';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const SAMPLE_RATE = 44_100;
 const SOURCE_HZ = 220;
@@ -31,8 +36,8 @@ async function importRuntime() {
     const transport = await import('#/modules/Transport/useCases');
     const audio = await import('../../index');
     const cache = await import('../../../stores/audioBufferCache');
-    const pitch = await import('../commitPitchEdit');
     const dsp = await import('../../../wasm/daw_dsp.js');
+    const project = await import('#/modules/Project/stores');
     return {
         projections,
         arrangement,
@@ -45,8 +50,8 @@ async function importRuntime() {
         transport,
         audio,
         cache,
-        pitch,
         dsp,
+        project,
     };
 }
 
@@ -176,6 +181,11 @@ beforeAll(async () => {
     database = installTransactionalIndexedDb();
     vi.stubGlobal('AudioBuffer', MockAudioBuffer);
     runtime = await importRuntime();
+    runtime.knead.kneadClipOperations.configure({
+        updateAudio: runtime.arrangement.updateKneadClipAudio,
+        updateState: runtime.arrangement.updateKneadClipState,
+        captureRootIdentity: runtime.crdt.captureProjectRootIdentity,
+    });
     runtime.projections.registerProjectSlotProjections();
     // Preinitialise the same unmodified generated module the production adapter
     // imports; its normal async init then returns this real realm singleton.
@@ -193,6 +203,12 @@ beforeEach(() => {
     runtime.crdt.removeCrdtDoc('root');
     runtime.crdt.createCrdtDoc('root');
     runtime.crdt.registerCrdtStorageRuntime();
+    runtime.project.projectStore.set({
+        ...runtime.project.defaultProjectStoreState,
+        projectId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        initialized: true,
+        identityMigrationPending: false,
+    });
     runtime.commandStores.clearHandlerRegistry();
     runtime.commandStores.registerHandlerMap(runtime.arrangement.getArrangementHandlers());
     runtime.commandStores.registerHandlerMap(runtime.knead.getPitchHandlers());
@@ -212,7 +228,6 @@ beforeEach(() => {
     runtime.command.clearUndoHistory();
     runtime.arrangement.setArrangementEventBus({ emit: () => Promise.resolve() });
     runtime.knead.resetKneadForProject();
-    runtime.knead.setPitchEditDependencies({ commitPitchEdit: runtime.pitch.commitPitchEdit });
 });
 
 afterEach(async () => {
@@ -318,11 +333,11 @@ describe('Knead committed pitch audio and project authority', () => {
         await settlePublishedPcm([SOURCE_BUFFER_ID, renderedId]);
         expect(rawClip()).toMatchObject({
             audioBufferId: renderedId,
-            fileId: `pitch-edits/${CLIP_ID}/source_pitch.wav`,
+            fileId: expect.stringMatching(/^pitch-edits\/v2\/[a-f0-9]{64}\.wav$/),
         });
         expect(projectedClip()).toMatchObject({
             audioBufferId: renderedId,
-            fileId: `pitch-edits/${CLIP_ID}/source_pitch.wav`,
+            fileId: expect.stringMatching(/^pitch-edits\/v2\/[a-f0-9]{64}\.wav$/),
         });
         const rendered = expectShiftedPcm(renderedId);
         expect(historyDepth()).toBe(before + 1);
@@ -380,5 +395,115 @@ describe('Knead committed pitch audio and project authority', () => {
             );
         }
         expect(rawClip().audioBufferId).toBe(renderedId);
+
+        // A different edit after undo must preserve the first branch's durable PCM.
+        await runtime.command.undo();
+        await runtime.command.executeAppAction({
+            ...action,
+            payload: { ...action.payload, segments: [{ start_time_ms: 0, end_time_ms: 1000, shift_semitones: 7 }] },
+        });
+        const branchId = projectedClip().audioBufferId;
+        if (!branchId) {
+            throw new Error('Branch render did not publish PCM');
+        }
+        publishedBufferIds.add(branchId);
+        const branch = runtime.cache.audioBufferCache.get(branchId);
+        if (!branch) {
+            throw new Error('Branch PCM missing');
+        }
+        expect(branch.getChannelData(0)).not.toEqual(shiftedSnapshots[0]);
+        expect(branchId).not.toBe(renderedId);
+        const branchSnapshot = branch.getChannelData(0).slice();
+        await settlePublishedPcm([renderedId, branchId]);
+        await runtime.audio.clearRuntimeCachedAudioBuffers();
+        const branches = await runtime.audio.prepareCachedAudioBuffersFromIdb({
+            audioContext: {
+                createBuffer: (numberOfChannels, length, sampleRate) =>
+                    new AudioBuffer({ numberOfChannels, length, sampleRate }),
+            },
+            bufferIds: [renderedId, branchId],
+        });
+        if (!branches) {
+            throw new Error('Branch PCM records could not be read from IndexedDB');
+        }
+        try {
+            expect(branches.publish()).toBe(2);
+        } finally {
+            branches.cancel();
+        }
+        expect(runtime.cache.audioBufferCache.get(renderedId)?.getChannelData(0)).toEqual(shiftedSnapshots[0]);
+        expect(runtime.cache.audioBufferCache.get(branchId)?.getChannelData(0)).toEqual(branchSnapshot);
+
+        // Replace the real root and seed the other project's metadata projection.
+        // This exercises CRDT replacement, not the full project-load workflow.
+        runtime.crdt.removeCrdtDoc('root');
+        runtime.crdt.createCrdtDoc('root');
+        runtime.crdt.registerCrdtStorageRuntime();
+        runtime.project.projectStore.set({
+            ...runtime.project.defaultProjectStoreState,
+            projectId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+            initialized: true,
+            identityMigrationPending: false,
+        });
+        runtime.command.clearUndoHistory();
+        const otherSource = new AudioBuffer({ length: SAMPLE_RATE, numberOfChannels: 2, sampleRate: SAMPLE_RATE });
+        for (const [index, channel] of channels.entries()) {
+            otherSource.copyToChannel(
+                Float32Array.from(channel, (sample) => sample * 0.5),
+                index
+            );
+        }
+        runtime.audio.cacheAudioBuffer({ buffer: otherSource, bufferId: SOURCE_BUFFER_ID });
+        await settlePublishedPcm([SOURCE_BUFFER_ID]);
+        await runtime.command.executeAppAction({ type: 'setTempo', payload: { bpm: 120 } });
+        await runtime.command.executeAppAction({
+            type: 'addTrack',
+            payload: { id: TRACK_ID, name: 'Other project', kind: 'audio' },
+        });
+        await runtime.command.executeAppAction({
+            type: 'addClip',
+            payload: {
+                id: CLIP_ID,
+                trackId: TRACK_ID,
+                startBeat: 0,
+                endBeat: 2,
+                name: 'Other source',
+                type: 'audio',
+                audioBufferId: SOURCE_BUFFER_ID,
+            },
+        });
+        await runtime.command.executeAppAction({
+            type: 'restoreClipFileId',
+            payload: { clipId: CLIP_ID, fileId: SOURCE_FILE, audioBufferId: SOURCE_BUFFER_ID, ...originalAnalysis },
+        });
+        await runtime.command.executeAppAction(action);
+        const otherId = projectedClip().audioBufferId;
+        if (!otherId) {
+            throw new Error('Other project render missing');
+        }
+        publishedBufferIds.add(otherId);
+        expect(otherId).not.toBe(renderedId);
+        const otherPcm = runtime.cache.audioBufferCache.get(otherId)?.getChannelData(0);
+        expect(otherPcm).toBeDefined();
+        expect(otherPcm).not.toEqual(shiftedSnapshots[0]);
+        await settlePublishedPcm([renderedId, otherId]);
+        await runtime.audio.clearRuntimeCachedAudioBuffers();
+        const owners = await runtime.audio.prepareCachedAudioBuffersFromIdb({
+            audioContext: {
+                createBuffer: (numberOfChannels, length, sampleRate) =>
+                    new AudioBuffer({ numberOfChannels, length, sampleRate }),
+            },
+            bufferIds: [renderedId, otherId],
+        });
+        if (!owners) {
+            throw new Error('Project PCM records could not be read from IndexedDB');
+        }
+        try {
+            expect(owners.publish()).toBe(2);
+        } finally {
+            owners.cancel();
+        }
+        expect(runtime.cache.audioBufferCache.get(renderedId)?.getChannelData(0)).toEqual(shiftedSnapshots[0]);
+        expect(runtime.cache.audioBufferCache.get(otherId)?.getChannelData(0)).toEqual(otherPcm);
     });
 });

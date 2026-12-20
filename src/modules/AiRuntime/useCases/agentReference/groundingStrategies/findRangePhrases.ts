@@ -9,7 +9,7 @@ export type RangeBeats = { startBeat: number; endBeat: number };
 export type RangePhrase = RangeBeats & { start: number; end: number };
 
 /**
- * A single bar or the bars before a section that the musical range law refuses: where the phrase
+ * A single bar, the bars before a section or an ambiguous section that the musical range law refuses: where the phrase
  * sits and the law's own reason, so the request can be refused with it rather than as a mismatch.
  */
 export type RefusedRangePhrase = { start: number; end: number; refusal: string };
@@ -22,10 +22,14 @@ export const RANGE_CLOSING = String.raw`[\p{P}\s]*$`;
 /** A figure a range phrase or its target states. */
 export const RANGE_NUMBER = String.raw`\d+(?:\.\d+)?`;
 
+/** The units a range counts musical time in, as pattern sources: one bar or several, one beat or several. */
+export const BAR_WORD = 'bars?';
+export const BEAT_WORD = 'beats?';
+
 const SECTION_CONNECTOR_PATTERN = /(?<=^|\s)(?:in|during)\s+/giu;
 
 const BAR_RANGE_PATTERN = new RegExp(
-    String.raw`(?<=^|\s)(?:over|across|in|from|during)\s+bars?\s+(?<start>\d+)\s*(?:to|through|-|–)\s*(?:bar\s+)?(?<end>\d+)`,
+    String.raw`(?<=^|\s)(?:over|across|in|from|during)\s+${BAR_WORD}\s+(?<start>\d+)\s*(?:to|through|-|–)\s*(?:bar\s+)?(?<end>\d+)`,
     'giu'
 );
 
@@ -53,12 +57,12 @@ const COUNT_WORDS: Readonly<Record<string, number>> = {
 
 /** "the last 4 bars before": the section reference follows, read by the caller. */
 const BARS_BEFORE_PATTERN = new RegExp(
-    String.raw`(?<=^|\s)(?:in|over|across|during|for)\s+the\s+(?:last|final)\s+(?<count>\d+|${Object.keys(COUNT_WORDS).join('|')})\s+bars?\s+before\s+`,
+    String.raw`(?<=^|\s)(?:in|over|across|during|for)\s+the\s+(?:last|final)\s+(?<count>\d+|${Object.keys(COUNT_WORDS).join('|')})\s+${BAR_WORD}\s+before\s+`,
     'giu'
 );
 
 const BEAT_RANGE_PATTERN = new RegExp(
-    String.raw`(?<=^|\s)(?:over|across|from)\s+beats?\s+(?<start>${RANGE_NUMBER})\s*(?:to|through|-|–)\s*(?:beat\s+)?(?<end>${RANGE_NUMBER})`,
+    String.raw`(?<=^|\s)(?:over|across|from)\s+${BEAT_WORD}\s+(?<start>${RANGE_NUMBER})\s*(?:to|through|-|–)\s*(?:beat\s+)?(?<end>${RANGE_NUMBER})`,
     'giu'
 );
 
@@ -137,14 +141,20 @@ function findBarsBefore(text: string, context: ProjectContext): StatedRangePhras
     });
 }
 
-/** Each `in <reference>` whose longest whole-word reference names a place the project resolves. */
-function findSectionRanges(text: string, context: ProjectContext): RangePhrase[] {
+/**
+ * Each `in <reference>` whose longest whole-word reference names a place: one the project resolves, or
+ * several it cannot tell apart, which the law refuses with its own reason. An ambiguous reference
+ * claims its connector, so a single bar the same words could also read as never stands in its place;
+ * the law never picks between ambiguous references. A reference no place answers ("unknown-section",
+ * or an `invalid-range` that names none) falls through to shorter references and then to the other forms.
+ */
+function findSectionRanges(text: string, context: ProjectContext): StatedRangePhrase[] {
     return [...text.matchAll(SECTION_CONNECTOR_PATTERN)].flatMap((match) => {
         const referenceStart = match.index + match[0].length;
         for (const reference of getReferenceCandidates(text.slice(referenceStart))) {
-            const beats = resolveBeats({ section: reference }, context);
-            if (beats !== null) {
-                return [{ ...beats, start: match.index, end: referenceStart + reference.length }];
+            const resolution = resolveProjectRange({ section: reference }, context);
+            if (resolution.kind === 'resolved' || resolution.kind === 'ambiguous-section') {
+                return [toStatedPhrase(resolution, match.index, referenceStart + reference.length)];
             }
         }
         return [];
@@ -156,13 +166,14 @@ function findSectionRanges(text: string, context: ProjectContext): RangePhrase[]
  * resolver finds, `over bars N to M`, `over beats N to M` (`from beat N to beat M` alike), `in bar N`
  * and `the last N bars before <section>`. The resolver decides what counts as a place, so a phrase
  * names a range only when a range write would resolve it; the exceptions are the last two forms,
- * which are unambiguous about what they ask and so are kept, carrying the law's reason, when it
- * refuses them. A section connector another form already read is not read again.
+ * which are unambiguous about what they ask, and a section reference the law finds ambiguous, which
+ * names a place it cannot pick: each is kept, carrying the law's reason, when it refuses them. A
+ * section connector another form already read is not read again.
  */
 export function findRangePhrases(text: string, context: ProjectContext): StatedRangePhrase[] {
     const sections = findSectionRanges(text, context);
     // A section whose name opens like a bar ("Bar 9 Drop") answers its own connector, so the section
-    // reading wins and a single bar stands only where no place answers.
+    // reading wins, resolved or ambiguous, and a single bar stands only where no place answers.
     const singleBars = findSingleBars(text, context).filter(
         (bar) => !sections.some((section) => section.start === bar.start)
     );

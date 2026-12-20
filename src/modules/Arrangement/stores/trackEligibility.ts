@@ -134,12 +134,21 @@ export function getTrackEligibility(kind: TrackEligibilityKind): Readonly<TrackE
     return TRACK_ELIGIBILITY.vca;
 }
 
-export function shouldCreateLiveTrackStrip(track: LiveStripTrack): boolean {
+/**
+ * A folder track holding a device that hosts one output per pad (Toaster) drives
+ * its child tracks, so it gets a live strip. Which device type does that is
+ * AudioEngine's answer (ADR 0063); the caller passes it in because a store may
+ * not reach a use case.
+ */
+export function shouldCreateLiveTrackStrip(
+    track: LiveStripTrack,
+    hostsPadOutputs: (deviceType: string) => boolean
+): boolean {
     if (getTrackEligibility(track.kind).createsLiveStrip) {
         return true;
     }
     if (track.kind !== 'folder') {
         return false;
     }
-    return track.devices.some((device) => device.type === 'toaster');
+    return track.devices.some((device) => hostsPadOutputs(device.type));
 }

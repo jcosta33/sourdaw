@@ -386,7 +386,43 @@ export type AudioGraphClipPlayback = Readonly<{
     envelope?: readonly AudioGraphClipEnvelopeAnchor[];
     /** Per-clip fades, and the anti-click floor both of them are held to. */
     fade: AudioGraphClipFade;
+    /**
+     * The loop passes this playback sounds on. Absent means every pass, which
+     * is what an offline render and every playback that never meets a loop
+     * seam ask for. The live producer scopes the parts of a compensated clip
+     * that its delay carries across a seam (`splitPlaybackAtLoopSeam`).
+     */
+    passScope?: AudioGraphClipPassScope;
+    /**
+     * The stretch of this playback that sounds, and where. Absent means the
+     * whole playback, which is what every producer but the loop seam split
+     * sends. A windowed playback states the parent's own fields unchanged, so
+     * the engine reads its fades, source and gain at the window's position
+     * inside the parent. Only the native engine plays one; the Web Audio
+     * carrier refuses it.
+     */
+    window?: AudioGraphClipWindow;
 }>;
+
+/**
+ * A window onto a clip playback, in whole frames at `sampleRate`: the
+ * parent's frames `[fromFrame, toFrame)`, counted from its first frame, sound
+ * from the absolute timeline frame `atFrame`. Mirrors native `ClipWindowPayload`.
+ */
+export type AudioGraphClipWindow = Readonly<{
+    fromFrame: number;
+    toFrame: number;
+    atFrame: number;
+    /** The engine rate the frames are counted at; the engine refuses any other. */
+    sampleRate: number;
+}>;
+
+/**
+ * Which passes round an active loop a playback sounds on: every pass, only
+ * the pass the transport entered on (no wrap since play start or a locate),
+ * or only the passes a wrap began. Mirrors native `ClipPassScope`.
+ */
+export type AudioGraphClipPassScope = 'every-pass' | 'entry-pass' | 'after-wrap';
 
 /**
  * One anchor of a clip's gain-envelope curve: when the curve reaches this
@@ -478,6 +514,27 @@ export type AudioGraphSetTrackOutputCommand = Readonly<{
     kind: 'set-track-output';
     trackId: AudioGraphStripId;
     target: AudioGraphRouteTarget;
+}>;
+
+export type AudioGraphSetTrackInputMonitoringCommand = Readonly<{
+    kind: 'set-track-input-monitoring';
+    trackId: AudioGraphStripId;
+    enabled: boolean;
+}>;
+
+export type AudioGraphClapAuxReturnCommand =
+    | Readonly<{
+          kind: 'connect-clap-aux-return';
+          sourceTrackId: string;
+          busId: string;
+          source: Readonly<{ deviceId: string; instanceId: string; portId: number; layoutWitness: string }>;
+      }>
+    | Readonly<{ kind: 'disconnect-clap-aux-return'; busId?: never; engineIncarnation?: never }>
+    | Readonly<{ kind: 'disconnect-clap-aux-return'; busId: string; engineIncarnation: string }>;
+
+export type AudioGraphReleaseTrackInputCarrierCommand = Readonly<{
+    kind: 'release-track-input-carrier';
+    trackId: AudioGraphStripId;
 }>;
 
 export type AudioGraphAddSendCommand = Readonly<{
@@ -574,6 +631,7 @@ export type AudioGraphSetGrinderModelCommand = Readonly<{
     requestId: string;
     modelJson: string | null;
     values: Readonly<Record<string, number>>;
+    resetParameterIds?: readonly string[];
 }>;
 
 export type AudioGraphSetDeviceParametersCommand = Readonly<{
@@ -644,6 +702,20 @@ export type AudioGraphScheduleClipCommand = Readonly<{
 }>;
 
 /**
+ * Take every clip earlier batches scheduled off a track strip.
+ *
+ * With `schedule-clip` after it in the same batch, this re-places a strip's
+ * programme under a running play without rebuilding the strip: a batch is one
+ * visibility, so no block renders the strip with its clips half replaced. The
+ * live session sends the pair when the loop region moves, because the seam
+ * law cuts a compensated clip where the loop is.
+ */
+export type AudioGraphClearClipsCommand = Readonly<{
+    kind: 'clear-clips';
+    trackId: AudioGraphStripId;
+}>;
+
+/**
  * One note and the position on the backend's clock it sounds at.
  *
  * No block offset: the backend places the note inside whichever block renders
@@ -682,6 +754,34 @@ export type AudioGraphMidiNoteEvent = Readonly<{
 }>;
 
 /**
+ * A MIDI channel message a hosted instrument plays from the track's stored
+ * MIDI, in the units the MIDI 1.0 wire carries it: a control change and
+ * channel pressure as 7-bit values, a pitch bend as the unsigned 14-bit wheel
+ * position with its centre on `8192`.
+ */
+export type AudioGraphMidiChannelMessage =
+    | Readonly<{ kind: 'control-change'; controller: number; value: number }>
+    | Readonly<{ kind: 'pitch-bend'; value: number }>
+    | Readonly<{ kind: 'channel-pressure'; value: number }>;
+
+/**
+ * One channel message and the position on the backend's clock it plays at,
+ * placed in a device's note store beside its notes so it reaches the
+ * instrument on the frame it was written for. Like a note it names a
+ * position, not a block offset.
+ */
+export type AudioGraphMidiChannelEvent = Readonly<{
+    /** Absolute position on the backend's clock. */
+    time: number;
+    /** `0` through `15`. */
+    channel: number;
+    message: AudioGraphMidiChannelMessage;
+}>;
+
+/** What a `schedule-midi` writes into a note store: a note, or a channel message. */
+export type AudioGraphScheduledMidiEvent = AudioGraphMidiNoteEvent | AudioGraphMidiChannelEvent;
+
+/**
  * Write notes into the note store a device holds.
  *
  * A rewrite is an {@link AudioGraphClearMidiCommand} and this together, in one
@@ -710,7 +810,8 @@ export type AudioGraphScheduleMidiCommand = Readonly<{
      * backend that supplied its own.
      */
     probabilitySeed: number;
-    notes: readonly AudioGraphMidiNoteEvent[];
+    /** Ascending by time; a channel message rides only to a hosted instrument. */
+    notes: readonly AudioGraphScheduledMidiEvent[];
 }>;
 
 /**
@@ -737,6 +838,79 @@ export type AudioGraphSendMidiNoteCommand = Readonly<{
     /** `0` through `15`. */
     channel: number;
     isNoteOn: boolean;
+}>;
+
+/**
+ * One channel voice message the player sent, passed through to a hosted
+ * instrument (#7685): a control change (any controller, RPN and NRPN selects,
+ * data entry and channel-mode messages included, as the wire bytes), a pitch
+ * bend, or channel pressure.
+ *
+ * MIDI thru. It reaches the plugin at the head of the first block the backend
+ * renders after this batch is applied, playing or stopped, and merges with the
+ * stored messages the transport plays rather than taking over from them: a live
+ * message lands at the block head and a stored one at its own frame, so the
+ * last one to reach the instrument wins. A pedal it presses is the player's
+ * foot, never tracked as stored, so no stop, locate or loop wrap lifts it, and
+ * no edge moves a bend, pressure or controller it set. The renderer stops
+ * sending to a session it parks, which carries no live input until the next
+ * Play.
+ *
+ * Only a device the backend hosts as a plugin takes it; a built-in body voices
+ * keys alone and is refused, as is a channel the wire has no room for.
+ */
+export type AudioGraphSendMidiChannelCommand = Readonly<{
+    kind: 'send-midi-channel';
+    target: AudioGraphDeviceTarget;
+    /** `0` through `15`. */
+    channel: number;
+    message: AudioGraphMidiChannelMessage;
+}>;
+
+/** A hold the player can have on a hosted instrument: a pedal, or the pitch wheel. */
+export type AudioGraphLiveHold = 'sustain' | 'sostenuto' | 'soft' | 'wheel';
+
+/**
+ * Let go the pedals and the wheel the player holds live, when input stops
+ * reaching the hosted instrument that took it (#7685).
+ *
+ * The engine answers from its own record of what the player holds: it lifts a
+ * pedal the player holds or put down (unless stored playback holds it too, when
+ * only the player's claim ends) and recentres a wheel the player left bent. A
+ * live message sent after it supersedes it, in order. It is idempotent: sent
+ * twice, or where nothing is held, it does nothing.
+ *
+ * It names no track or device, because live input reaches exactly one target at
+ * a time. `channel` absent means all sixteen; `holds` absent means all four, and
+ * an empty list is refused.
+ */
+export type AudioGraphReleaseLiveHoldsCommand = Readonly<{
+    kind: 'release-live-holds';
+    /** `0` through `15`. */
+    channel?: number;
+    holds?: readonly AudioGraphLiveHold[];
+}>;
+
+/** One realized native Grand Boule body. Its generation is supplied by the live engine. */
+export type AudioGraphGrandBoulePreviewTarget = Readonly<{
+    deviceId: string;
+    generation: string;
+}>;
+
+export type AudioGraphStartGrandBoulePreviewCommand = Readonly<{
+    kind: 'start-grand-boule-preview';
+    target: AudioGraphDeviceTarget;
+    generation: string;
+    strikeId: number;
+    note: number;
+    velocity: number;
+}>;
+
+export type AudioGraphReleaseGrandBoulePreviewCommand = Readonly<{
+    kind: 'release-grand-boule-preview';
+    target: AudioGraphDeviceTarget;
+    generation: string;
+    strikeId: number;
 }>;
 
 /**
@@ -869,6 +1043,9 @@ export type AudioGraphCommand =
     | AudioGraphCreateTrackStripCommand
     | AudioGraphCreateBusStripCommand
     | AudioGraphSetTrackOutputCommand
+    | AudioGraphClapAuxReturnCommand
+    | AudioGraphSetTrackInputMonitoringCommand
+    | AudioGraphReleaseTrackInputCarrierCommand
     | AudioGraphAddSendCommand
     | AudioGraphRemoveSendCommand
     | AudioGraphInsertDeviceCommand
@@ -881,8 +1058,13 @@ export type AudioGraphCommand =
     | AudioGraphSetDeviceBypassCommand
     | AudioGraphSetDeviceModAssignmentsCommand
     | AudioGraphScheduleClipCommand
+    | AudioGraphClearClipsCommand
     | AudioGraphScheduleMidiCommand
     | AudioGraphSendMidiNoteCommand
+    | AudioGraphSendMidiChannelCommand
+    | AudioGraphReleaseLiveHoldsCommand
+    | AudioGraphStartGrandBoulePreviewCommand
+    | AudioGraphReleaseGrandBoulePreviewCommand
     | AudioGraphSendMidiControlCommand
     | AudioGraphClearMidiCommand
     | AudioGraphSetTransportCommand
@@ -911,6 +1093,8 @@ export type AudioGraphCorrelation = RuntimeGraphCorrelation;
  */
 export type AudioGraphCommandBatch = Readonly<{
     schemaVersion: 1;
+    /** In-memory final admission proof for a rolling clip move; never serialized. */
+    nativeLiveClipMoveAdmission?: () => void;
     /** Native runtime residency authority, never serialized project truth. */
     timelineLease?: string;
     correlation?: AudioGraphCorrelation;
@@ -954,6 +1138,7 @@ export type AudioGraphStripReport = Readonly<{
      * command it sent.
      */
     deviceIds: readonly string[];
+    grandBoulePreviewTargets?: readonly AudioGraphGrandBoulePreviewTarget[];
 }>;
 
 /**
@@ -1020,6 +1205,8 @@ export type AudioGraphApplyResult =
     | (Readonly<{
           acceptance: 'rejected';
           application: 'not-applied';
+          /** The transport may have admitted the batch before its reply failed. */
+          admissionUnknown?: true;
           reason: string;
       }> &
           AudioGraphCallAttachedCrumbs)

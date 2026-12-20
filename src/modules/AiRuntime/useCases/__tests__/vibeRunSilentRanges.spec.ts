@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import {
-    audioEngine,
+    readAudioEngine,
     initEngineDeviceCollaborators,
     removeTrackStrip,
     type renderTrackSubgraphOffline,
@@ -30,6 +31,7 @@ import { agentResourceLimitsStore } from '../../stores/agentResourceLimitsStore'
 import { clearAiHistory } from '../../stores/aiActionHistoryStore';
 import { chatStore } from '../../stores/chatStore';
 import { pendingActionConfirmationStore } from '../../stores/pendingActionConfirmationStore';
+import { digestScheduledVibeRunPlan } from '../../validators/digestScheduledVibeRunPlan';
 import { readScheduledVibeRunPlan } from '../../validators/readScheduledVibeRunPlan';
 import { readVibeRunInitialReceipt } from '../../validators/readVibeRunInitialReceipt';
 import { groundVibeRunBatch } from '../agentRequestOrchestration/groundVibeRunBatch';
@@ -44,6 +46,10 @@ import { sendChatMessage as sendChatMessageWithoutDocumentFlush } from '../sendC
 import { readCreativeInterpretationCatalog, selectCreativeInterpretationCall } from './highLevelIntentWorkflowFixture';
 import { landProjectEdit } from './landProjectEdit';
 import { configureMetricGoalProject, metricGoalAudioBuffer, resetMetricGoalProject } from './metricGoalWorkflowFixture';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 registerSupportingServicePorts();
@@ -217,7 +223,7 @@ function scriptBriefRoute(): void {
         if (turn === undefined) {
             throw new Error(`Expected at most ${String(turns.length)} provider turns`);
         }
-        return { status: 'complete', toolCalls: turn({ userMessage, schemas }) };
+        return { status: 'complete', toolCalls: turn({ userMessage, schemas }), proposal: null };
     });
 }
 
@@ -339,13 +345,18 @@ function requireSchedule(card: Confirmation) {
 
 /** Re-seal a tampered plan's digests so only the tampered field can make the reader refuse it. */
 function resealed(
-    plan: Pick<MeasuredScheduledVibeRunPlan, 'briefRevision' | 'initial'> & { batches: unknown }
+    plan: Pick<MeasuredScheduledVibeRunPlan, 'briefRevision' | 'initial' | 'valueChoiceTier'> & { batches: unknown }
 ): string {
     const initialDigest = digest(plan.initial);
     return JSON.stringify({
         ...plan,
         initialDigest,
-        planDigest: digest({ briefRevision: plan.briefRevision, batches: plan.batches, initialDigest }),
+        planDigest: digestScheduledVibeRunPlan({
+            briefRevision: plan.briefRevision,
+            batches: plan.batches,
+            initialDigest,
+            valueChoiceTier: plan.valueChoiceTier,
+        }),
     });
 }
 
@@ -435,7 +446,7 @@ afterEach(() => {
     for (const trackId of [DRUMS_ID, VOCAL_ID, BASS_ID]) {
         removeTrackStrip(trackId);
     }
-    audioEngine.setUseCaseDeviceCollaborators(null);
+    readAudioEngine().setUseCaseDeviceCollaborators(null);
     agentResourceLimitsStore.set(DEFAULT_AGENT_RESOURCE_LIMITS);
     clearAiHistory();
     resetMetricGoalProject();

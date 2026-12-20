@@ -24,14 +24,13 @@ describe('ProjectMutationRefusedBanner', () => {
         vi.clearAllMocks();
     });
 
-    it('names every unresolved conflict and the broken project structure', () => {
+    it('names the broken project structure', () => {
         render(
             <ProjectMutationRefusedBanner
                 onRepair={mocks.repairProjectData}
                 onUnlock={mocks.unlockProjectScopedBrief}
                 refusal={repairRefusal({
                     audioGraphValid: false,
-                    conflictCount: 3,
                     inspectionAvailable: true,
                     invariantsValid: false,
                 })}
@@ -41,28 +40,7 @@ describe('ProjectMutationRefusedBanner', () => {
         expect(screen.getByText("This project can't be edited or saved")).toBeInTheDocument();
         expect(
             screen.getByText(
-                "Sourdaw found a problem in the project's data and paused edits to protect it (3 unresolved conflicts, invalid project structure). Ask the assistant to repair the project."
-            )
-        ).toBeInTheDocument();
-    });
-
-    it('names a single conflict in the singular', () => {
-        render(
-            <ProjectMutationRefusedBanner
-                onRepair={mocks.repairProjectData}
-                onUnlock={mocks.unlockProjectScopedBrief}
-                refusal={repairRefusal({
-                    audioGraphValid: true,
-                    conflictCount: 1,
-                    inspectionAvailable: true,
-                    invariantsValid: true,
-                })}
-            />
-        );
-
-        expect(
-            screen.getByText(
-                "Sourdaw found a problem in the project's data and paused edits to protect it (1 unresolved conflict). Ask the assistant to repair the project."
+                "Sourdaw found a problem in the project's data and paused edits to protect it (invalid project structure). Ask the assistant to repair the project."
             )
         ).toBeInTheDocument();
     });
@@ -74,7 +52,6 @@ describe('ProjectMutationRefusedBanner', () => {
                 onUnlock={mocks.unlockProjectScopedBrief}
                 refusal={repairRefusal({
                     audioGraphValid: false,
-                    conflictCount: 0,
                     inspectionAvailable: true,
                     invariantsValid: true,
                 })}
@@ -95,7 +72,6 @@ describe('ProjectMutationRefusedBanner', () => {
                 onUnlock={mocks.unlockProjectScopedBrief}
                 refusal={repairRefusal({
                     audioGraphValid: true,
-                    conflictCount: 0,
                     inspectionAvailable: true,
                     invariantsValid: true,
                 })}
@@ -116,7 +92,6 @@ describe('ProjectMutationRefusedBanner', () => {
                 onUnlock={mocks.unlockProjectScopedBrief}
                 refusal={repairRefusal({
                     audioGraphValid: false,
-                    conflictCount: 0,
                     inspectionAvailable: false,
                     invariantsValid: false,
                 })}
@@ -155,7 +130,6 @@ describe('ProjectMutationRefusedBanner', () => {
                 onUnlock={mocks.unlockProjectScopedBrief}
                 refusal={repairRefusal({
                     audioGraphValid: true,
-                    conflictCount: 1,
                     inspectionAvailable: true,
                     invariantsValid: true,
                 })}
@@ -193,7 +167,6 @@ describe('ProjectMutationRefusedBanner', () => {
                 onUnlock={mocks.unlockProjectScopedBrief}
                 refusal={repairRefusal({
                     audioGraphValid: true,
-                    conflictCount: 1,
                     inspectionAvailable: true,
                     invariantsValid: true,
                 })}

@@ -17,6 +17,7 @@ import {
     compileReorderDevicesAction,
     executeAddDeviceAction,
     executeRemoveDeviceAction,
+    isExternalPluginDeviceType,
     projectTrackToLiveStrip,
 } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
@@ -95,7 +96,7 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
         track.devices
             .filter(
                 (device) =>
-                    device.type === 'external-plugin' &&
+                    isExternalPluginDeviceType(device.type) &&
                     (!device.externalPluginId ||
                         !supportedExternalPluginIds.has(device.externalPluginId) ||
                         (device.externalInstanceId
@@ -123,7 +124,7 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
     // Every external-plugin device that has an instance id. Having an id does not mean
     // the host holds the instance; each derivation below narrows by the status it needs.
     const externalDeviceEditors = track.devices.flatMap((device) =>
-        device.type === 'external-plugin' && device.externalInstanceId
+        isExternalPluginDeviceType(device.type) && device.externalInstanceId
             ? [{ device, instanceId: device.externalInstanceId }]
             : []
     );
@@ -133,7 +134,7 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
         track.devices
             .filter(
                 (device) =>
-                    device.type === 'external-plugin' &&
+                    isExternalPluginDeviceType(device.type) &&
                     resolveExternalPluginEditorAccess(
                         device,
                         supportedExternalPlugins,
@@ -357,10 +358,21 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                                 'flex items-center justify-between cursor-grab active:cursor-grabbing',
                                 device.bypassed || unavailableExternalDeviceIds.has(device.id) ? 'opacity-50' : ''
                             )}
-                            onClick={() => {
+                            onClick={(event) => {
                                 const descriptor = getPluginById(device.type);
                                 if (descriptor?.hasCustomUI) {
-                                    showDevicePanelForType(device.type, device.id);
+                                    if (event.isTrusted && event.button === 0 && event.detail > 0) {
+                                        showDevicePanelForType(device.type, device.id, {
+                                            x: event.clientX,
+                                            y: event.clientY,
+                                            pointerType:
+                                                event.nativeEvent instanceof PointerEvent
+                                                    ? event.nativeEvent.pointerType
+                                                    : undefined,
+                                        });
+                                    } else {
+                                        showDevicePanelForType(device.type, device.id);
+                                    }
                                 } else {
                                     onSelectDevice(device.id);
                                 }
@@ -398,6 +410,14 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                                     <span className="text-xs text-foreground font-medium truncate">{device.name}</span>
                                     {unavailableExternalDeviceIds.has(device.id) ? (
                                         <span className="block text-[9px] text-muted-foreground">Unavailable</span>
+                                    ) : null}
+                                    {degradedExternalDeviceMessages.has(device.id) ? (
+                                        <span
+                                            className="block text-[length:var(--text-nano)] leading-tight text-[var(--color-state-warning)]"
+                                            data-testid={`device-degraded-${device.id}`}
+                                        >
+                                            {degradedExternalDeviceMessages.get(device.id)}
+                                        </span>
                                     ) : null}
                                 </div>
                             </Row>
@@ -483,7 +503,7 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                                         </TooltipContent>
                                     </Tooltip>
                                 ) : null}
-                                {device.type === 'external-plugin' &&
+                                {isExternalPluginDeviceType(device.type) &&
                                 device.externalInstanceId &&
                                 restoreFailedExternalDeviceIds.has(device.id) ? (
                                     <Tooltip>

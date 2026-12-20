@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerKernelPorts } from '#/app/registerKernelPorts';
 import { Container } from '#/infra/di/Container';
@@ -33,6 +34,10 @@ import {
 
 import { type Macro } from '../../../models/Macro';
 import { playMacro } from '../playback';
+
+beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
+});
 
 // The lane fold (#4962 review): a replayed addAutomationLane whose track
 // already owns a track-level lane for the parameter is dropped by the handler's

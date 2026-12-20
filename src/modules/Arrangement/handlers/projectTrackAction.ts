@@ -3,7 +3,11 @@ import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
 import { type Track } from '../stores/trackStore';
 import { clampClipGain } from '../transformers/clampClipGain';
+import { clampTrackHeight } from '../useCases/clampTrackHeight';
+import { projectClipFields } from '../useCases/clipEditing/projectClipFields';
+import { planRippleDelete } from '../useCases/rippleDelete/planRippleDelete';
 import { clampTrackGain } from '../useCases/setTrackGainPan/clampTrackGain';
+import { clampTrackPan } from '../useCases/setTrackGainPan/clampTrackPan';
 
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
 
@@ -13,6 +17,21 @@ function keepTrack(): void {
 
 function projectDiscardedClip(action: ActionOf<'discardDuplicatedClip'>, projected: Track): void {
     projected.clips = projected.clips.filter((clip) => clip.id !== action.payload.clipId);
+}
+
+function projectRemovedClip(action: ActionOf<'removeClip'>, projected: Track): void {
+    const clipId = action.payload.clipId;
+    if (!projected.clips.some((clip) => clip.id === clipId)) {
+        return;
+    }
+    // The removal closes the gap through the same plan the writer applies, so a later clip plans from where the ripple leaves it.
+    const plan = planRippleDelete(
+        { trackId: projected.id, clipIds: [clipId], ripple: action.payload.ripple },
+        { tracks: [projected] }
+    );
+    if (plan) {
+        projected.clips = plan.nextClips;
+    }
 }
 
 function projectTrackGain(action: ActionOf<'setTrackGain'>, projected: Track): void {
@@ -46,7 +65,44 @@ function projectTrackColor(action: ActionOf<'setTrackColor'>, projected: Track):
 }
 
 function projectTrackPan(action: ActionOf<'setTrackPan'>, projected: Track): void {
-    projected.pan = action.payload.pan;
+    // The writer clamps, so a later action plans against the pan the store will hold.
+    projected.pan = clampTrackPan(action.payload.pan);
+}
+
+function projectHidden(action: ActionOf<'hideTrack'>, projected: Track): void {
+    projected.hidden = action.payload.hidden;
+}
+
+function projectDisabled(action: ActionOf<'disableTrack'>, projected: Track): void {
+    projected.disabled = action.payload.disabled;
+}
+
+function projectRestoredDisabled(action: ActionOf<'restoreTrackDisabled'>, projected: Track): void {
+    projected.disabled = action.payload.replacement;
+}
+
+function projectNotes(action: ActionOf<'setTrackNotes'>, projected: Track): void {
+    projected.notes = action.payload.notes;
+}
+
+function projectFolded(action: ActionOf<'foldTrack'>, projected: Track): void {
+    projected.collapsed = action.payload.folded;
+}
+
+function projectTrackHeight(action: ActionOf<'setTrackHeight'>, projected: Track): void {
+    // The writer clamps, so a later action plans against the height the store will hold.
+    projected.height = clampTrackHeight(action.payload.height, 0);
+}
+
+function projectVerticalZoom(action: ActionOf<'zoomTracksVertical'>, projected: Track): void {
+    projected.height = clampTrackHeight(projected.height, action.payload.delta);
+}
+
+function projectRestoredHeights(action: ActionOf<'restoreTrackHeights'>, projected: Track): void {
+    const restored = action.payload.replacement.find((entry) => entry.trackId === projected.id);
+    if (restored) {
+        projected.height = restored.height;
+    }
 }
 
 function projectAutomationMode(action: ActionOf<'setAutomationMode'>, projected: Track): void {
@@ -59,6 +115,17 @@ function projectMute(action: ActionOf<'muteTrack'>, projected: Track): void {
 
 function projectSolo(action: ActionOf<'soloTrack'>, projected: Track): void {
     projected.soloed = action.payload.soloed;
+}
+
+function projectFreeze(_action: ActionOf<'freezeTrack'>, projected: Track): void {
+    projected.frozen = true;
+}
+
+function projectUnfreeze(_action: ActionOf<'unfreezeTrack'>, projected: Track): void {
+    // The use case clears the whole freeze aggregate, so a later action plans against an unfrozen track.
+    projected.frozen = false;
+    projected.frozenBufferId = undefined;
+    projected.freezeState = { status: 'unfrozen' };
 }
 
 function projectTrackOutput(action: ActionOf<'setTrackOutput'>, projected: Track): void {
@@ -164,8 +231,8 @@ export const trackProjectionByActionType: {
     setSoloSafe: keepTrack,
     restoreSoloSafe: keepTrack,
     armTrack: keepTrack,
-    freezeTrack: keepTrack,
-    unfreezeTrack: keepTrack,
+    freezeTrack: projectFreeze,
+    unfreezeTrack: projectUnfreeze,
     restoreFreezeState: keepTrack,
     flattenTrack: keepTrack,
     bounceInPlace: keepTrack,
@@ -188,21 +255,22 @@ export const trackProjectionByActionType: {
     setLoopEnabled: keepTrack,
     setMetronomeEnabled: keepTrack,
     restoreLoopRegion: keepTrack,
+    restoreTimeSignatureChanges: keepTrack,
     addClip: keepTrack,
     moveClip: keepTrack,
     restoreClipPlacement: keepTrack,
     duplicateClip: keepTrack,
     duplicateClipToNextBar: keepTrack,
     duplicateTrack: keepTrack,
-    removeClip: keepTrack,
-    renameClip: keepTrack,
+    removeClip: projectRemovedClip,
+    renameClip: projectClipFields,
     splitClip: keepTrack,
     restoreClipSplitState: keepTrack,
-    trimClipStart: keepTrack,
-    trimClipEnd: keepTrack,
+    trimClipStart: projectClipFields,
+    trimClipEnd: projectClipFields,
     restoreAudioClipStartTrim: keepTrack,
     restoreAudioClipSlip: keepTrack,
-    slipClipContent: keepTrack,
+    slipClipContent: projectClipFields,
     drawClip: keepTrack,
     discardDrawnClip: keepTrack,
     restoreDrawnClip: keepTrack,
@@ -218,7 +286,15 @@ export const trackProjectionByActionType: {
     setExternalPluginState: keepTrack,
     setDeviceState: keepTrack,
     setFermenterPatch: keepTrack,
+    setLevainIdentity: keepTrack,
     setGrandBouleDeviceState: keepTrack,
+    setToasterFactoryKit: keepTrack,
+    setToasterMasterGain: keepTrack,
+    setBacteriaFactoryPatch: keepTrack,
+    setCrustFactoryPreset: keepTrack,
+    setGlutenFactoryPreset: keepTrack,
+    setGrinderFactoryPreset: keepTrack,
+    setProofPatchSelection: keepTrack,
     createBus: keepTrack,
     createFolder: keepTrack,
     setSend: projectSendLevel,
@@ -271,7 +347,9 @@ export const trackProjectionByActionType: {
     removeAutomationLane: keepTrack,
     setAutomationLaneEnabled: keepTrack,
     addAutomationPoint: keepTrack,
+    insertAutomationLanePoints: keepTrack,
     quantizeNotes: keepTrack,
+    editMidiNotes: keepTrack,
     removeShortMidiOverlaps: keepTrack,
     createDrumPreviewBranches: keepTrack,
     deleteDrumPreviewBranches: keepTrack,
@@ -291,9 +369,10 @@ export const trackProjectionByActionType: {
     copyClip: keepTrack,
     cutClip: keepTrack,
     pasteClip: keepTrack,
-    setClipFade: keepTrack,
+    setClipFade: projectClipFields,
     importMidiFile: keepTrack,
     normalizeClip: keepTrack,
+    relinkClipAudioSources: keepTrack,
     reverseClip: keepTrack,
     restoreReversedClip: keepTrack,
     glueClips: keepTrack,
@@ -301,12 +380,12 @@ export const trackProjectionByActionType: {
     setCompRegion: keepTrack,
     removeCompRegion: keepTrack,
     restoreCompRegionInterval: keepTrack,
-    nudgeClip: keepTrack,
+    nudgeClip: projectClipFields,
     crossfadeClips: keepTrack,
     restoreCrossfadeClips: keepTrack,
     setClipGain: projectClipGain,
-    setClipColor: keepTrack,
-    lockClip: keepTrack,
+    setClipColor: projectClipFields,
+    lockClip: projectClipFields,
     consolidateSelection: keepTrack,
     bounceSelection: keepTrack,
     seekPlayhead: keepTrack,
@@ -319,7 +398,7 @@ export const trackProjectionByActionType: {
     setCountInBars: keepTrack,
     togglePreRoll: keepTrack,
     setPreRollBars: keepTrack,
-    zoomTracksVertical: keepTrack,
+    zoomTracksVertical: projectVerticalZoom,
     addTimeSignatureChange: keepTrack,
     removeTimeSignatureChange: keepTrack,
     setTrackOutput: projectTrackOutput,
@@ -327,10 +406,10 @@ export const trackProjectionByActionType: {
     removeSend: projectRemovedSend,
     removeAutomationPoint: keepTrack,
     setAutomationMode: projectAutomationMode,
-    hideTrack: keepTrack,
-    disableTrack: keepTrack,
-    restoreTrackDisabled: keepTrack,
-    setTrackHeight: keepTrack,
+    hideTrack: projectHidden,
+    disableTrack: projectDisabled,
+    restoreTrackDisabled: projectRestoredDisabled,
+    setTrackHeight: projectTrackHeight,
     setSnapValue: keepTrack,
     zoomToFit: keepTrack,
     zoomToSelection: keepTrack,
@@ -339,7 +418,7 @@ export const trackProjectionByActionType: {
     newProject: keepTrack,
     importAudioFile: keepTrack,
     exportMidi: keepTrack,
-    foldTrack: keepTrack,
+    foldTrack: projectFolded,
     groupTracks: keepTrack,
     ungroupTracks: keepTrack,
     scaleAutomation: keepTrack,
@@ -386,15 +465,15 @@ export const trackProjectionByActionType: {
     audioToMidi: keepTrack,
     commitPitchEdit: keepTrack,
     restoreClipFileId: keepTrack,
-    muteClip: keepTrack,
+    muteClip: projectClipFields,
     clearSolos: keepTrack,
     restoreTrackSoloStates: keepTrack,
-    setTrackNotes: keepTrack,
+    setTrackNotes: projectNotes,
     deleteTime: keepTrack,
     insertTime: keepTrack,
     duplicateTimeRange: keepTrack,
     restoreTimeOperationState: keepTrack,
-    restoreTrackHeights: keepTrack,
+    restoreTrackHeights: projectRestoredHeights,
     restoreTrackGroupMemberships: keepTrack,
     restoreTracks: keepTrack,
     restoreTrackClipStates: keepTrack,
@@ -430,7 +509,6 @@ export const trackProjectionByActionType: {
     variationMidi: keepTrack,
     generateBassline: keepTrack,
     replayGeneratedMidi: keepTrack,
-    stemSeparate: keepTrack,
     autoOrganizeProject: keepTrack,
     addChordEvent: keepTrack,
     moveChordEvent: keepTrack,
@@ -472,6 +550,7 @@ export const trackProjectionByActionType: {
     compareToReference: keepTrack,
     toggleControlRoomMono: keepTrack,
     toggleControlRoomDim: keepTrack,
+    setAuditionOutput: keepTrack,
     switchMonitor: keepTrack,
     getMentorTips: keepTrack,
     searchSamples: keepTrack,
@@ -503,6 +582,7 @@ export const trackProjectionByActionType: {
     elasticToggleMarkerLock: keepTrack,
     elasticSetTool: keepTrack,
     toggleNodeView: keepTrack,
+    setClapAuxReturn: keepTrack,
     setControlSurface: keepTrack,
     addCvOutput: keepTrack,
     removeCvOutput: keepTrack,
@@ -513,6 +593,7 @@ export const trackProjectionByActionType: {
     loadRaveModel: keepTrack,
     setRaveBlend: keepTrack,
     enableWarping: keepTrack,
+    setClipWarpState: keepTrack,
     setWarpAlgorithm: keepTrack,
     setWarpPitchShift: keepTrack,
     setYeastProcessorParam: keepTrack,

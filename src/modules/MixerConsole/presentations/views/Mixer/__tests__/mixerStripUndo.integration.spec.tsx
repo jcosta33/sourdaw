@@ -3,6 +3,7 @@ import { type ReactElement } from 'react';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
@@ -35,6 +36,10 @@ import { confirmUser } from '#/utils/Notification/confirmUser';
 
 import { useTracks } from '../../../hooks/useTracks';
 import { ExpandedChannelStrip } from '../ExpandedChannelStrip';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 /**
  * The mixer strip's own writes must reach the project the same way every other
@@ -142,6 +147,9 @@ vi.mock('#/modules/Arrangement/useCases', async () => {
 vi.mock('#/modules/MIDI/useCases', async () => {
     const actual = await vi.importActual<typeof import('#/modules/MIDI/useCases')>('#/modules/MIDI/useCases');
     return {
+        readPianoRollSelection: actual.readPianoRollSelection,
+        locatePianoRollSelectionWindows: actual.locatePianoRollSelectionWindows,
+        projectPianoRollTakeNotes: actual.projectPianoRollTakeNotes,
         captureEventPositionAt: actual.captureEventPositionAt,
         prepareRecordedControllersCommit: actual.prepareRecordedControllersCommit,
         captureRecordedControllerRetirement: actual.captureRecordedControllerRetirement,
@@ -157,11 +165,14 @@ vi.mock('#/modules/MIDI/useCases', async () => {
         addChordEvent: vi.fn(),
         appendMidiNotes: vi.fn(),
         arpeggiate: vi.fn(),
+        isValidMidiNoteSnapshot: actual.isValidMidiNoteSnapshot,
+        projectSyncopatedArpeggio: actual.projectSyncopatedArpeggio,
         assignGrooveTemplate: vi.fn(),
         canPrepareMidiClipGlueState: vi.fn(),
         createGrooveTemplate: vi.fn(),
         downloadMidiFile: vi.fn(),
         commitRecordedControllers: vi.fn(),
+        endRecordedControllerTake: vi.fn(() => Promise.resolve()),
         discardRecordedControllers: vi.fn(),
         planRecordedControllers: vi.fn(),
         isOverdubLanding: () => false,
@@ -233,6 +244,7 @@ vi.mock('#/modules/Project/useCases', async () => {
         newProject: actual.newProject,
         pendingProjectReplacements: actual.pendingProjectReplacements,
         pickFiles: actual.pickFiles,
+        prepareProjectSaveSnapshot: actual.prepareProjectSaveSnapshot,
         saveProject: actual.saveProject,
         saveProjectBeforeReplacement: actual.saveProjectBeforeReplacement,
     };
@@ -262,147 +274,190 @@ vi.mock('#/modules/Knead/useCases', async () => {
         restoreClipPitchAnalysis: vi.fn(),
     };
 });
-vi.mock('#/modules/AudioEngine/useCases', () => ({
-    captureOfflineRenderProjectSource: vi.fn(() => {
-        throw new Error('Unexpected selection render capture in this fixture');
-    }),
-    captureOfflineRenderRuntimeInput: vi.fn(() => {
-        throw new Error('Unexpected selection render capture in this fixture');
-    }),
-    builtinSynthVoice: { read: vi.fn() },
-    rearmCommittedTrackInputMonitoring: vi.fn(async () => undefined),
-    reconcileAutoInputMonitoring: vi.fn(),
-    suspendAutoInputMonitoring: vi.fn(() => vi.fn()),
-    getAgentBuiltinDeviceRuntimeManifest: vi.fn(() => []),
-    forgetProjectLatchedPedals: vi.fn(),
-    stopTrackInputMonitoring: vi.fn(),
-    startFaustNote: vi.fn(),
-    writeNativeBuiltinParameters: vi.fn(),
-    claimNativeSessionRearm: vi.fn(() => null),
-    nativeSessionRearmClaimHolds: vi.fn(() => false),
-    // Present only because the barrel-mock census requires every export of
-    // `#/modules/AudioEngine/useCases`; nothing this suite exercises reads it,
-    // so `false` is the value with no behaviour behind it.
-    nativeLiveGraphSessionOffered: vi.fn(() => false),
-    // The same census: the project session quiescer imports the disarm, and
-    // this suite never reaches a session teardown.
-    disarmRetrospectiveCapture: vi.fn(),
-    // The same census: the runtime graph repair reads the attachment port,
-    // and this suite never runs a repair.
-    engineAttachmentTracking: { configure: vi.fn(), read: vi.fn() },
-    openCachedAudioBufferHold: vi.fn(() => ({ retain: vi.fn(), release: vi.fn() })),
-    soundsNativeNotes: vi.fn(() => false),
-    updateDeviceParam: vi.fn(),
-    holdWebFallbackDeviceParam: vi.fn(),
-    getAudioContext: vi.fn(() => ({ currentTime: 0, sampleRate: 48000 })),
-    // The rate `projectTrackToLiveStrip` activates external plugins at. It must
-    getRuntimeGraphRevision: vi.fn(() => 0),
-    initializeTrackStripFromSnapshot: vi.fn(() => ({
-        acceptance: 'accepted' as const,
-        application: 'applied' as const,
-        correlation: { appRevision: 0, projectRevision: 'project-revision-1' },
-        runtimeRevision: 1,
-    })),
-    getAudioDevices: vi.fn(() => Promise.resolve([])),
-    getTrackPeakLevel: vi.fn(() => 0),
-    getMasterPeakLevel: vi.fn(() => 0),
-    removeTrackStrip: vi.fn(),
-    deactivateTrackStrip: vi.fn(),
-    ensureTrackStrip: vi.fn(),
-    addDeviceToStrip: vi.fn(),
-    updateDeviceBypass: vi.fn(),
-    reportLatency: vi.fn(),
-    resolveToasterPadBinding: vi.fn(() => null),
-    setTrackOutput: vi.fn(),
-    setTrackGain: vi.fn(),
-    setTrackPan: vi.fn(),
-    setTrackMute: vi.fn(),
-    setTrackSolo: vi.fn(),
-    setTrackSoloGate: vi.fn(),
-    addMidiFxToStrip: vi.fn(),
-    analyzePitchForClip: vi.fn(),
-    applyNoteExpression: vi.fn(),
-    startNoteExpression: vi.fn(),
-    advanceNoteExpression: vi.fn(),
-    relocateNoteExpression: vi.fn(),
-    applyRuntimeGraphDelta: vi.fn(() => ({ acceptance: 'accepted', application: 'applied' })),
-    audioEngine: vi.fn(),
-    cacheAudioBuffer: vi.fn(),
-    cancelPendingAudioBufferImport: vi.fn(),
-    cancelTrackAutomationRamps: vi.fn(),
-    clearReportedLatency: vi.fn(),
-    clearRuntimeCachedAudioBuffers: vi.fn(),
-    createBufferSource: vi.fn(),
-    createNativeRecordingCaptureClock: vi.fn(() => ({
-        admission: null,
-        last: null,
-        read: () => ({ carrier: 'browser' as const }),
-    })),
-    createRuntimeGraphTopologyFingerprint: vi.fn(),
-    decodeAudioFile: vi.fn(),
-    discardDecodedAudioFile: vi.fn(),
-    ensureCachedAudioBuffersDurable: vi.fn(),
-    exportCachedAudioBuffers: vi.fn(),
-    garbageCollectCachedAudioBuffersByAge: vi.fn(),
-    garbageCollectCachedAudioBuffersBySize: vi.fn(),
-    garbageCollectFreezeAudioBuffers: vi.fn(),
-    getCachedAudioBuffer: vi.fn(),
-    restoreUnpinnedAudioBuffersFromIdb: vi.fn(),
-    holdAudioBufferForSession: vi.fn(),
-    getCompensationDelay: vi.fn(),
-    getCurrentTime: vi.fn(),
-    getDefaultBendRangeSemitones: vi.fn(),
-    getNoteExpressionDimensions: vi.fn(),
-    getDeviceChainTailSeconds: vi.fn(),
-    getDrumKitByIndex: vi.fn(),
-    getFactoryDrumKitByIndex: vi.fn(),
-    getToasterDeviceControls: vi.fn(),
-    getTrackStrip: vi.fn(),
-    hasLiveNativeGraphSession: vi.fn(),
-    importCachedAudioBuffers: vi.fn(),
-    isDeviceCarriedByNativeSession: vi.fn(),
-    matchesRuntimeDeviceChainTopology: vi.fn(),
-    mirrorDeviceChainDelta: vi.fn(),
-    projectsToDifferentNativeBank: vi.fn(() => false),
-    nativeLiveGraphSessionSplice: vi.fn(),
-    prepareCachedAudioBuffersFromIdb: vi.fn(),
-    readNativeEnginePlayheadSeconds: vi.fn(),
-    refreshSidechainAlignment: vi.fn(),
-    registerScheduledSource: vi.fn(),
-    removeBusStrip: vi.fn(),
-    removeMidiFxFromStrip: vi.fn(),
-    renderTrackSubgraphOffline: vi.fn(),
-    repositionNativeLiveGraphSession: vi.fn(),
-    resetAudioGraph: vi.fn(),
-    resumeEngine: vi.fn(),
-    scheduleAdjustmentLayers: vi.fn(),
-    scheduleClick: vi.fn(),
-    scheduleFaustNote: vi.fn(),
-    scheduleSendAutomation: vi.fn(),
-    scheduleTrackGain: vi.fn(),
-    scheduleTrackPan: vi.fn(),
-    setMasterGainValue: vi.fn(),
-    startAudioRecording: vi.fn(),
-    startInputMonitoring: vi.fn(),
-    startNativeLiveGraphSession: vi.fn(),
-    stopAllScheduled: vi.fn(),
-    stopAudioRecording: vi.fn(),
-    stopInputMonitoring: vi.fn(),
-    stopNativeLiveGraphSession: vi.fn(),
-    updateMidiFxBypass: vi.fn(),
-    updateMidiFxParam: vi.fn(),
-    updateNativeLiveGraphSessionTransportMaps: vi.fn(),
-    waitForDevices: vi.fn(),
-    sendNativeLiveMidiControl: () => Promise.resolve(true),
-    sendNativeLiveMidiNote: () => Promise.resolve(true),
-}));
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    return {
+        isNativeProgrammeOutputOwned: () => false,
+        requestNativeLiveClipMove: vi.fn(),
+        ensureAudioEngineInitialized: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+        engineSampleRateOf: vi.fn((): number | null => null),
+        acceptsSidechainInput: actual.acceptsSidechainInput,
+        findPadOutputHost: actual.findPadOutputHost,
+        getSidechainTargetCapability: actual.getSidechainTargetCapability,
+        hostsStoredControllers: actual.hostsStoredControllers,
+        readStoredControllerDefault: actual.readStoredControllerDefault,
+        resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
+        hasPadOutputHost: actual.hasPadOutputHost,
+        hostsPadOutputs: actual.hostsPadOutputs,
+        findMidiTransformDevice: actual.findMidiTransformDevice,
+        isMidiTransformDevice: actual.isMidiTransformDevice,
+        commitPitchEdit: vi.fn(),
+        captureOfflineRenderSessionSource: vi.fn(() => {
+            throw new Error('Unexpected selection render capture in this fixture');
+        }),
+        describeSubgraphPrintInput: vi.fn(),
+        readLiveOfflineRenderProjectModels: vi.fn(),
+        readLiveOfflineRenderSessionModels: vi.fn(),
+        selectSubgraphPrintInput: vi.fn(),
+        subgraphPrintInputsMatch: vi.fn(() => true),
+        subscribeSubgraphPrintInputStores: vi.fn(() => () => undefined),
+        isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
+        isBypassedNoteReceiver: actual.isBypassedNoteReceiver,
+        isDrumDevice: actual.isDrumDevice,
+        isToasterDevice: actual.isToasterDevice,
+        resolveDrumKitBy: actual.resolveDrumKitBy,
+        resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveLiveNoteControls: actual.resolveLiveNoteControls,
+        resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
+        captureOfflineRenderProjectSource: vi.fn(() => {
+            throw new Error('Unexpected selection render capture in this fixture');
+        }),
+        captureOfflineRenderRuntimeInput: vi.fn(() => {
+            throw new Error('Unexpected selection render capture in this fixture');
+        }),
+        builtinSynthVoice: { read: vi.fn() },
+        rearmCommittedTrackInputMonitoring: vi.fn(async () => undefined),
+        reconcileAutoInputMonitoring: vi.fn(),
+        suspendAutoInputMonitoring: vi.fn(() => vi.fn()),
+        getAgentBuiltinDeviceRuntimeManifest: vi.fn(() => []),
+        forgetProjectLatchedPedals: vi.fn(),
+        stopTrackInputMonitoring: vi.fn(),
+        startFaustNote: vi.fn(),
+        writeNativeBuiltinParameters: vi.fn(),
+        claimNativeSessionRearm: vi.fn(() => null),
+        nativeSessionRearmClaimHolds: vi.fn(() => false),
+        // Present only because the barrel-mock census requires every export of
+        // `#/modules/AudioEngine/useCases`; nothing this suite exercises reads it,
+        // so `false` is the value with no behaviour behind it.
+        nativeLiveGraphSessionOffered: vi.fn(() => false),
+        // The same census: the project session quiescer imports the disarm, and
+        // this suite never reaches a session teardown.
+        disarmRetrospectiveCapture: vi.fn(),
+        // The same census: the runtime graph repair reads the attachment port,
+        // and this suite never runs a repair.
+        engineAttachmentTracking: { configure: vi.fn(), read: vi.fn() },
+        openCachedAudioBufferHold: vi.fn(() => ({ retain: vi.fn(), release: vi.fn() })),
+        takesCarriedNativeNotes: vi.fn(() => false),
+        updateDeviceParam: vi.fn(),
+        holdWebFallbackDeviceParam: vi.fn(),
+        getAudioContext: vi.fn(() => ({ currentTime: 0, sampleRate: 48000 })),
+        // The rate `projectTrackToLiveStrip` activates external plugins at. It must
+        getRuntimeGraphRevision: vi.fn(() => 0),
+        initializeTrackStripFromSnapshot: vi.fn(() => ({
+            acceptance: 'accepted' as const,
+            application: 'applied' as const,
+            correlation: { appRevision: 0, projectRevision: 'project-revision-1' },
+            runtimeRevision: 1,
+        })),
+        getAudioDevices: vi.fn(() => Promise.resolve([])),
+        getTrackPeakLevel: vi.fn(() => 0),
+        getMasterPeakLevel: vi.fn(() => 0),
+        removeTrackStrip: vi.fn(),
+        deactivateTrackStrip: vi.fn(),
+        ensureTrackStrip: vi.fn(),
+        addDeviceToStrip: vi.fn(),
+        updateDeviceBypass: vi.fn(),
+        reportLatency: vi.fn(),
+        resolveToasterPadBinding: vi.fn(() => null),
+        setTrackOutput: vi.fn(),
+        setTrackGain: vi.fn(),
+        setTrackPan: vi.fn(),
+        setTrackMute: vi.fn(),
+        setTrackSolo: vi.fn(),
+        setTrackSoloGate: vi.fn(),
+        addMidiFxToStrip: vi.fn(),
+        analyzePitchForClip: vi.fn(),
+        applyNoteExpression: vi.fn(),
+        startNoteExpression: vi.fn(),
+        advanceNoteExpression: vi.fn(),
+        relocateNoteExpression: vi.fn(),
+        applyRuntimeGraphDelta: vi.fn(() => ({ acceptance: 'accepted', application: 'applied' })),
+        AudioEngineToken: vi.fn(),
+        readAudioEngine: vi.fn(),
+        cacheAudioBuffer: vi.fn(),
+        cancelPendingAudioBufferImport: vi.fn(),
+        cancelTrackAutomationRamps: vi.fn(),
+        clearReportedLatency: vi.fn(),
+        clearRuntimeCachedAudioBuffers: vi.fn(),
+        createBufferSource: vi.fn(),
+        createNativeRecordingCaptureClock: vi.fn(() => ({
+            admission: null,
+            last: null,
+            read: () => ({ carrier: 'browser' as const }),
+        })),
+        createRuntimeGraphTopologyFingerprint: vi.fn(),
+        decodeAudioFile: vi.fn(),
+        discardDecodedAudioFile: vi.fn(),
+        ensureCachedAudioBuffersDurable: vi.fn(),
+        exportCachedAudioBuffers: vi.fn(),
+        garbageCollectCachedAudioBuffersByAge: vi.fn(),
+        garbageCollectCachedAudioBuffersBySize: vi.fn(),
+        garbageCollectFreezeAudioBuffers: vi.fn(),
+        getCachedAudioBuffer: vi.fn(),
+        restoreUnpinnedAudioBuffersFromIdb: vi.fn(),
+        holdAudioBufferForSession: vi.fn(),
+        getCompensationDelay: vi.fn(),
+        getCurrentTime: vi.fn(),
+        getDefaultBendRangeSemitones: vi.fn(),
+        getNoteExpressionDimensions: vi.fn(),
+        getDeviceChainTailSeconds: vi.fn(),
+        getDrumKitByIndex: vi.fn(),
+        getFactoryDrumKitByIndex: vi.fn(),
+        getToasterDeviceControls: vi.fn(),
+        getTrackStrip: vi.fn(),
+        hasLiveNativeGraphSession: vi.fn(),
+        importCachedAudioBuffers: vi.fn(),
+        isDeviceCarriedByNativeSession: vi.fn(),
+        matchesRuntimeDeviceChainTopology: vi.fn(),
+        mirrorDeviceChainDelta: vi.fn(),
+        projectsToDifferentNativeBank: vi.fn(() => false),
+        nativeLiveGraphSessionSplice: vi.fn(),
+        prepareCachedAudioBuffersFromIdb: vi.fn(),
+        readNativeEnginePlayheadSeconds: vi.fn(),
+        readNativeEngineStatus: vi.fn(() => ({ audibleCarrier: false, diagnostics: null })),
+        refreshSidechainAlignment: vi.fn(),
+        registerScheduledSource: vi.fn(),
+        removeBusStrip: vi.fn(),
+        removeMidiFxFromStrip: vi.fn(),
+        renderTrackSubgraphOffline: vi.fn(),
+        repositionNativeLiveGraphSession: vi.fn(),
+        resetAudioGraph: vi.fn(),
+        resumeEngine: vi.fn(),
+        scheduleAdjustmentLayers: vi.fn(),
+        scheduleClick: vi.fn(),
+        scheduleFaustNote: vi.fn(),
+        scheduleSendAutomation: vi.fn(),
+        scheduleTrackGain: vi.fn(),
+        scheduleTrackPan: vi.fn(),
+        setMasterGainValue: vi.fn(),
+        startAudioRecording: vi.fn(),
+        startInputMonitoring: vi.fn(),
+        startNativeLiveGraphSession: vi.fn(),
+        stopAllScheduled: vi.fn(),
+        stopAudioRecording: vi.fn(),
+        stopInputMonitoring: vi.fn(),
+        stopNativeLiveGraphSession: vi.fn(),
+        updateMidiFxBypass: vi.fn(),
+        updateMidiFxParam: vi.fn(),
+        updateNativeLiveGraphSessionTransportMaps: vi.fn(),
+        waitForDevices: vi.fn(),
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
+        releaseNativeLiveHolds: () => Promise.resolve(),
+        discardNativeLiveHoldReleases: () => Promise.resolve(),
+        sendNativeLiveMidiControl: () => Promise.resolve(true),
+        sendNativeLiveMidiNote: () => Promise.resolve(true),
+    };
+});
 vi.mock('#/modules/Routing/useCases', () => ({
+    captureClapAuxReturnProject: vi.fn(() => () => true),
+    describeClapAuxReturnEndpointRefusal: vi.fn(() => 'The CLAP instrument is unavailable on its source track.'),
+    getClapAuxReturn: vi.fn(() => null),
+    rememberClapAuxReturnWitness: vi.fn(),
     addSidechainRoute: vi.fn(),
     addSidechainRouteSnapshot: vi.fn(),
     ensureBusStrip: vi.fn(),
     getAllSidechainRoutes: vi.fn(() => []),
     getSidechainRoutesForTrack: vi.fn(),
-    getSidechainTargetCapability: vi.fn(),
     hydrateSidechainRoutes: vi.fn(),
     removeSend: vi.fn(),
     removeSidechainRoute: vi.fn(),
@@ -413,35 +468,61 @@ vi.mock('#/modules/Routing/useCases', () => ({
     setSidechainRoutes: vi.fn(),
     wireSidechainRoutes: vi.fn(),
 }));
-vi.mock('#/modules/PluginHost/useCases', () => ({
-    getAgentDeviceFactoryManifest: vi.fn(() => ({ devices: [] })),
-    activateExternalPlugin: vi.fn(() => Promise.resolve()),
-    beginProjectSessionPluginRetirement: vi.fn(),
-    clearExternalPluginRestoreFailure: vi.fn(),
-    findSupportedPlugin: vi.fn(),
-    hasUnresolvedExternalPluginRestoreFailure: vi.fn(() => false),
-    isFaustInstrumentModule: vi.fn(),
-    shouldWarnExternalPluginRestoreFailure: vi.fn(() => false),
-    observeExternalPluginParameterEdits: vi.fn(),
-    readPluginState: vi.fn(),
-    readExternalPluginStateForCapture: vi.fn(() =>
-        Promise.resolve({ status: 'preserve' as const, reason: 'not-loaded' as const })
-    ),
-    registerFaustDSP: vi.fn(),
-    restorePluginState: vi.fn(),
-    resetExternalPluginRuntimeForGraphRebuild: vi.fn(),
-    settleProjectSwitchPluginTeardown: vi.fn(),
-    unloadPlugin: vi.fn(),
-    unloadPluginCarryingLiveState: vi.fn(),
-    unloadPluginsBeforeProjectSwitch: vi.fn(() => Promise.resolve()),
-    watchPluginStateDirty: vi.fn(),
-}));
+vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
+    return {
+        listClapAuxOutputs: vi.fn().mockResolvedValue({ outputs: [], reason: 'The plug-in is not loaded.' }),
+        refreshExternalPluginTails: vi.fn(async () => {}),
+        isFaustModule: actual.isFaustModule,
+        isSupportedPluginFormat: actual.isSupportedPluginFormat,
+        compileFaustDSP: actual.compileFaustDSP,
+        createFaustNode: actual.createFaustNode,
+        forgetRetiredPluginInstances: actual.forgetRetiredPluginInstances,
+        getFaustModuleLatencyMs: actual.getFaustModuleLatencyMs,
+        markExternalPluginEngineAttached: actual.markExternalPluginEngineAttached,
+        readExternalPluginStatesBeforeEngineRetire: actual.readExternalPluginStatesBeforeEngineRetire,
+        registerBuiltinFaustDSP: actual.registerBuiltinFaustDSP,
+        setPluginBypass: actual.setPluginBypass,
+        setPluginParameter: actual.setPluginParameter,
+        getAgentDeviceFactoryManifest: vi.fn(() => ({ devices: [] })),
+        activateExternalPlugin: vi.fn(() => Promise.resolve()),
+        beginProjectSessionPluginRetirement: vi.fn(),
+        clearExternalPluginRestoreFailure: vi.fn(),
+        findSupportedPlugin: vi.fn(),
+        hasUnresolvedExternalPluginRestoreFailure: vi.fn(() => false),
+        isFaustInstrumentModule: vi.fn(),
+        shouldWarnExternalPluginRestoreFailure: vi.fn(() => false),
+        observeExternalPluginParameterEdits: vi.fn(),
+        readPluginState: vi.fn(),
+        readExternalPluginStateForCapture: vi.fn(() =>
+            Promise.resolve({ status: 'preserve' as const, reason: 'not-loaded' as const })
+        ),
+        registerFaustDSP: vi.fn(),
+        restorePluginState: vi.fn(),
+        resetExternalPluginRuntimeForGraphRebuild: vi.fn(),
+        settleProjectSwitchPluginTeardown: vi.fn(),
+        unloadPlugin: vi.fn(),
+        unloadPluginCarryingLiveState: vi.fn(),
+        unloadPluginsBeforeProjectSwitch: vi.fn(() => Promise.resolve()),
+        watchPluginStateDirty: vi.fn(),
+    };
+});
 /**
  * The remove handlers publish `track.removed` through
  * the DI event bus, which only `bootstrap.ts` wires. The bus contract is a
  * use-case-private type, so it is reached through `Parameters<>` rather than a
  * re-export.
  */
+const zeroLatencyContext = { baseLatency: 0, outputLatency: 0 } as unknown as AudioContext;
+
+function getZeroLatencyContext(): AudioContext {
+    return zeroLatencyContext;
+}
+
+function getZeroCompensationDelay(): number {
+    return 0;
+}
+
 const stubArrangementEventBus: Parameters<typeof setArrangementEventBus>[0] = {
     emit: () => Promise.resolve(),
 };
@@ -660,8 +741,8 @@ let reportedCursorBeat = 0;
  */
 function armGainAutomation(mode: 'write' | 'touch'): void {
     setAutomationRecordingDependencies({
-        getAudioContext: () => ({ baseLatency: 0, outputLatency: 0 }) as unknown as AudioContext,
-        getCompensationDelay: () => 0,
+        getAudioContext: getZeroLatencyContext,
+        getCompensationDelay: getZeroCompensationDelay,
     });
     reportedCursorBeat = 0;
     setGestureClockSource({

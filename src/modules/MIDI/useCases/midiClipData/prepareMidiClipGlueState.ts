@@ -12,6 +12,8 @@ import { snapshotMidiClipData } from './snapshotMidiClipData';
 type MidiGlueSource = {
     beatOffset: number;
     clipId: string;
+    timelineEndBeat?: number;
+    timelineStartBeat?: number;
     visibleEndBeat: number;
     visibleStartBeat: number;
 };
@@ -54,14 +56,58 @@ function compareCodeUnits(left: string, right: string): number {
  */
 function closingLineBeatOf(sources: readonly MidiGlueSource[], index: number): number {
     const source = sources[index]!;
-    const ownEnd = source.visibleEndBeat + source.beatOffset;
+    const ownEnd = source.timelineEndBeat ?? source.visibleEndBeat + source.beatOffset;
     const next = sources[index + 1];
-    return next ? Math.min(ownEnd, next.visibleStartBeat + next.beatOffset) : ownEnd;
+    const nextStart = next ? (next.timelineStartBeat ?? next.visibleStartBeat + next.beatOffset) : undefined;
+    return nextStart !== undefined ? Math.min(ownEnd, nextStart) : ownEnd;
 }
 
 function hasIdentityDependentProbability(note: MidiNote): boolean {
     const probability = note.probability ?? DEFAULT_NOTE_PROBABILITY;
     return probability > 0 && probability < 100;
+}
+
+function isValidTimelineBound(bound: number | undefined): boolean {
+    return bound === undefined || Number.isFinite(bound);
+}
+
+function glueStartBeatOf(source: MidiGlueSource): number {
+    return source.timelineStartBeat ?? source.visibleStartBeat + source.beatOffset;
+}
+
+function isValidGlueSource(source: MidiGlueSource): boolean {
+    if (
+        !Number.isFinite(source.beatOffset) ||
+        !Number.isFinite(source.visibleStartBeat) ||
+        !Number.isFinite(source.visibleEndBeat) ||
+        source.visibleEndBeat <= source.visibleStartBeat
+    ) {
+        return false;
+    }
+    if (!isValidTimelineBound(source.timelineStartBeat) || !isValidTimelineBound(source.timelineEndBeat)) {
+        return false;
+    }
+    if (source.timelineStartBeat === undefined && source.timelineEndBeat === undefined) {
+        return true;
+    }
+    const timelineStart = glueStartBeatOf(source);
+    const timelineEnd = source.timelineEndBeat ?? source.visibleEndBeat + source.beatOffset;
+    return timelineEnd > timelineStart;
+}
+
+function hasInvalidMergedRows(
+    mergedNotes: readonly MidiNote[],
+    mergedControlChanges: readonly MidiCC[],
+    mergedPitchBends: readonly MidiPitchBend[]
+): boolean {
+    return (
+        mergedNotes.some((row) => !Number.isFinite(row.startBeat) || !Number.isFinite(row.duration)) ||
+        mergedControlChanges.some((row) => !Number.isFinite(row.beat)) ||
+        mergedPitchBends.some((row) => !Number.isFinite(row.beat)) ||
+        hasDuplicateIds(mergedNotes) ||
+        hasDuplicateIds(mergedControlChanges) ||
+        hasDuplicateIds(mergedPitchBends)
+    );
 }
 
 export function prepareMidiClipGlueState({
@@ -75,13 +121,7 @@ export function prepareMidiClipGlueState({
         targetClipId.length === 0 ||
         sources.length < 2 ||
         new Set([...sourceIds, targetClipId]).size !== sources.length + 1 ||
-        sources.some(
-            (source) =>
-                !Number.isFinite(source.beatOffset) ||
-                !Number.isFinite(source.visibleStartBeat) ||
-                !Number.isFinite(source.visibleEndBeat) ||
-                source.visibleEndBeat <= source.visibleStartBeat
-        )
+        !sources.every(isValidGlueSource)
     ) {
         return null;
     }
@@ -126,15 +166,15 @@ export function prepareMidiClipGlueState({
             return null;
         }
         const closingLineBeat = closingLineBeatOf(sources, sourceIndex);
+        const glueBeat = glueStartBeatOf(source);
         const projected = projectMidiClipWindow({
             notes: sourceNotes,
             controlChanges,
             // The carry moves a row to the window start, so each row takes the beat it was recorded at along.
             pitchBends: pitchBends.map((bend) => ({ ...bend, recordedBeat: bend.beat })),
-            window: { ...source, closingLineBeat },
+            window: { ...source, timelineStartBeat: glueBeat, closingLineBeat },
             carriesRegisteredParameterLanes: false,
         });
-        const glueBeat = source.visibleStartBeat + source.beatOffset;
         const registeredParameters = declareGluedRegisteredParameters({
             gluedSoFar: mergedControlChanges,
             sourceControlChanges: controlChanges,
@@ -155,14 +195,7 @@ export function prepareMidiClipGlueState({
         );
         mergedPitchBends.push(...projected.pitchBends.map(({ recordedBeat: _recordedBeat, ...bend }) => bend));
     }
-    if (
-        mergedNotes.some((row) => !Number.isFinite(row.startBeat) || !Number.isFinite(row.duration)) ||
-        mergedControlChanges.some((row) => !Number.isFinite(row.beat)) ||
-        mergedPitchBends.some((row) => !Number.isFinite(row.beat)) ||
-        hasDuplicateIds(mergedNotes) ||
-        hasDuplicateIds(mergedControlChanges) ||
-        hasDuplicateIds(mergedPitchBends)
-    ) {
+    if (hasInvalidMergedRows(mergedNotes, mergedControlChanges, mergedPitchBends)) {
         return null;
     }
     mergedNotes.sort((left, right) => left.startBeat - right.startBeat || compareCodeUnits(left.id, right.id));

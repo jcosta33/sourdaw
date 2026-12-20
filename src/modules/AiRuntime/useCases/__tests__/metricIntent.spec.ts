@@ -40,6 +40,7 @@ import { prepareMetricIntentCatalog } from '../prepareMetricIntentCatalog';
 import { prepareWorkflowMetricScopes } from '../prepareWorkflowMetricScopes';
 import { projectPlanningProviderToolSchemas } from '../projectPlanningProviderToolSchemas';
 import { projectWorkflowMetricToolSchemas } from '../projectWorkflowMetricToolSchemas';
+import * as perceptualTermReader from '../readFirstPerceptualTerm';
 import { readUnaccountedQualityWord } from '../readUnaccountedQualityWord';
 
 import { readCreativeInterpretationCatalog, selectCreativeInterpretationCall } from './highLevelIntentWorkflowFixture';
@@ -133,7 +134,9 @@ describe('positive whole-request metric intent', () => {
         const value = fixture();
         const projected = projectOpenAiStrictToolSchema(value.schema);
         expect(matchesJsonSchema(value.call.arguments, value.schema.function.parameters)).toBe(true);
-        expect(matchesJsonSchema(value.call.arguments, projected.function.parameters)).toBe(true);
+        expect(
+            matchesJsonSchema({ ...value.call.arguments, creativeInterpretation: null }, projected.function.parameters)
+        ).toBe(true);
         const admitted = admitPlanningInterpretation({
             ...value,
             call: value.call,
@@ -265,6 +268,29 @@ describe('positive whole-request metric intent', () => {
             }
             return readUnaccountedQualityWord(prompt, context);
         }
+
+        it('keeps the first genuine quality after repeated masked and stated clauses', () => {
+            const prefix = `Mute Warm Pad. Say "Darken". Raise gain by 3 dB. ${'Thanks. '.repeat(20)}`;
+            expect(readQualityWord('Thanks. '.repeat(20))).toBeNull();
+            expect(readQualityWord(`${prefix}brighten. Darken`, 'Warm Pad')).toBe('brighten');
+            expect(readQualityWord(`${prefix}Darken. brighten`, 'Warm Pad')).toBe('Darken');
+        });
+
+        it('scans each repeated exact masked clause only once', () => {
+            const spy = vi.spyOn(perceptualTermReader, 'readFirstPerceptualTerm');
+            try {
+                expect(readQualityWord('Thanks. Thanks. THANKS. brighten')).toBe('brighten');
+                const control = spy.mock.calls.map(([clause]) => clause);
+                expect(control).toEqual(['Thanks', ' Thanks', ' THANKS', ' brighten']);
+                spy.mockClear();
+                expect(readQualityWord(`Thanks. Thanks. THANKS. ${'Thanks. THANKS. '.repeat(20)}brighten`)).toBe(
+                    'brighten'
+                );
+                expect(spy.mock.calls.map(([clause]) => clause)).toEqual(control);
+            } finally {
+                spy.mockRestore();
+            }
+        });
 
         it('admits the descriptor words of a real recipe id with its role removed, spaced or hyphenated, before "recipe"', () => {
             const recipe = getMixRecipeCatalog().recipes.find((candidate) =>
@@ -461,6 +487,31 @@ describe('positive whole-request metric intent', () => {
             });
             expect(readMetricPublication(schema)).toEqual(expected);
             expect(readMetricPublication(projectOpenAiStrictToolSchema(schema))).toEqual(expected);
+            // The local form keeps every objective, its id, kind, recipe and scopes, and prints no recipe's
+            // title or expectations, which recipe.discover reads.
+            const discovered = createPlanningInterpretationToolSchema({
+                creative,
+                answer,
+                metric,
+                binding: built.planningBinding,
+                recipeObjectiveDetail: 'discovered',
+            });
+            expect(readMetricPublication(discovered)).toEqual(
+                expected.map((objective) =>
+                    objective.kind === 'recipe' ? { ...objective, label: null, goals: [] } : objective
+                )
+            );
+            expect(expected.filter((objective) => objective.kind === 'recipe').length).toBeGreaterThan(0);
+            for (const objective of expected.filter((entry) => entry.kind === 'recipe')) {
+                const recipe = getMixRecipeCatalog().recipes.find((entry) => entry.id === objective.recipeId);
+                expect(objective.recipeId?.startsWith(`${recipe?.roles[0] ?? ''}-${recipe?.descriptor ?? ''}`)).toBe(
+                    true
+                );
+                expect(discovered.function.description).not.toContain(objective.label);
+            }
+            expect(discovered.function.description).toContain(
+                'muddy and thin recipes remove that fault, every other descriptor produces its quality'
+            );
             for (const objective of metric.objectives) {
                 for (const goal of objective.goals) {
                     if (goal.source.kind === 'recipe') {
@@ -670,7 +721,9 @@ describe('bounded metric control admission', () => {
                 },
             };
             const schema = provider === 'hosted' ? projectOpenAiStrictToolSchema(value.schema) : value.schema;
-            expect(matchesJsonSchema(call.arguments, schema.function.parameters)).toBe(true);
+            const wireArguments =
+                provider === 'hosted' ? { ...call.arguments, creativeInterpretation: null } : call.arguments;
+            expect(matchesJsonSchema(wireArguments, schema.function.parameters)).toBe(true);
             const admission = admitPlanningInterpretation({
                 ...value,
                 call,
@@ -762,6 +815,7 @@ describe('bounded metric control admission', () => {
                     return {
                         status: 'complete',
                         toolCalls: [{ name: 'setTrackGain', arguments: { trackId: targetId, gain: 0.7 } }],
+                        proposal: null,
                     };
                 }
                 const schema = schemas.find(
@@ -808,7 +862,7 @@ describe('bounded metric control admission', () => {
                     },
                 };
                 expect(matchesJsonSchema(call.arguments, schema.function.parameters)).toBe(true);
-                return { status: 'complete', toolCalls: [call] };
+                return { status: 'complete', toolCalls: [call], proposal: null };
             });
             value.context.tracks = [value.context.tracks[2]!];
             const prompt = 'Make Lead Vocal warmer with the selected authored objectives';

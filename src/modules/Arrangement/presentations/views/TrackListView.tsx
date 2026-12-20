@@ -1,7 +1,6 @@
 import {
     type ReactElement,
     type CSSProperties,
-    type DragEvent,
     type KeyboardEvent,
     type MouseEvent,
     useRef,
@@ -9,7 +8,7 @@ import {
     useLayoutEffect,
 } from 'react';
 
-import { Plus, FolderPlus, Rows3, Music, Mic2, GitBranch, FileStack, Wand2 } from 'lucide-react';
+import { Plus, FolderPlus, Rows3, Music, Mic2, GitBranch, FileStack, Wand2, Spline } from 'lucide-react';
 
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
@@ -27,6 +26,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip
 import { useStore } from '#/infra/store/useStore';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { injectPromptDraft } from '#/modules/AiRuntime/useCases';
+import { automationStore } from '#/modules/Automation/stores';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { isKeyboardEditableTarget } from '#/modules/CommandInterface/useCases';
 import { preferencesStore, type Preferences } from '#/modules/Preferences/stores';
@@ -34,14 +34,21 @@ import { defaultPreferences, setTrackHeight } from '#/modules/Preferences/useCas
 import { setWorkspaceMode } from '#/modules/WorkspaceShell/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 
-import { getVariationLaneCount, getVariationLaneExtent, VARIATION_LANE_HEIGHT } from '../../models/TimelineTrackExtent';
+import { getInlineAutomationRows } from '../../models/InlineAutomationRows';
+import { timelineEditingStore } from '../../stores/timelineEditingStore';
 import { timelineViewStore, setScrollY } from '../../stores/timelineViewStore';
+import { getTimelineRowTracks } from '../../useCases/getTimelineRowTracks';
 import { getTrackTemplates } from '../../useCases/getTrackTemplates';
+import { setShowHiddenTracks } from '../../useCases/timelineEditing/setShowHiddenTracks';
+import { toggleInlineAutomation } from '../../useCases/timelineEditing/toggleInlineAutomation';
 import { selectTrack } from '../../useCases/toggleTrackState/selectTrack';
+import { getTabStopTrackId } from '../helpers/getTabStopTrackId';
+import { useTrackListFocusRestore } from '../hooks/useTrackListFocusRestore';
 import { useTracks } from '../hooks/useTracks';
 
 import { MiniMasterSpectrum } from './MiniMasterSpectrum';
-import { TrackHeader } from './TrackHeader';
+import { ShowHiddenTracksButton } from './ShowHiddenTracksButton';
+import { TrackListRow } from './TrackListRow';
 
 /**
  * Both columns scroll the same range when the header list ends with exactly the
@@ -73,10 +80,16 @@ export const TrackListView = ({
     const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
     const dragTrackIdRef = useRef<string | null>(null);
     const scrollRef = useRef<HTMLDivElement>(null);
+    const gridRef = useRef<HTMLDivElement>(null);
     const isSyncingRef = useRef(false);
     const scrollRafRef = useRef<number | null>(null);
     const prefs = useStore(preferencesStore, defaultPreferences);
     const currentHeight = prefs.trackHeight;
+    const editing = useStoreSelector(timelineEditingStore, (state) => state);
+    const inlineAutomationVisible = editing?.automationVisibility === 'overlay';
+    const automationLanes = useStoreSelector(automationStore, (state) =>
+        inlineAutomationVisible ? state?.lanes : undefined
+    );
 
     // Subscribe to scrollY alone — reading the whole TimelineViewState would
     // re-render this non-virtualised header tree on every pixelsPerBeat /
@@ -145,26 +158,19 @@ export const TrackListView = ({
         };
     }, []);
 
-    const collapsedFolders = new Set(
-        tracks.filter((time) => time.kind === 'folder' && time.collapsed).map((time) => time.id)
+    const showHiddenTracks = editing?.showHiddenTracks ?? false;
+    const hiddenTrackCount = tracks.filter((track) => track.hidden && track.kind !== 'master').length;
+    const visibleTracks = getTimelineRowTracks(tracks, showHiddenTracks);
+    const automationRows = getInlineAutomationRows(visibleTracks, automationLanes ?? [], editing);
+
+    const tabStopTrackId = getTabStopTrackId(visibleTracks, selectedTrackId);
+    const { onFocus: handleRowFocus, onBlur: handleRowBlur } = useTrackListFocusRestore(
+        gridRef,
+        visibleTracks.map((track) => track.id)
     );
-    const visibleTracks = tracks.filter((time) => {
-        if (time.kind === 'master') {
-            return false;
-        }
-        if (!time.parentId) {
-            return true;
-        }
-        return !collapsedFolders.has(time.parentId);
-    });
 
     const handleDragStart = (trackId: string) => {
         dragTrackIdRef.current = trackId;
-    };
-
-    const handleDragOver = (event: DragEvent<HTMLDivElement>, index: number) => {
-        event.preventDefault();
-        setDragOverIndex(index);
     };
 
     const handleDrop = (index: number) => {
@@ -189,7 +195,7 @@ export const TrackListView = ({
     // The grid owns selection for both inputs: the keyboard in `handleKeyDown`,
     // the pointer through the row a click lands in.
     const handleRowClick = (event: MouseEvent<HTMLDivElement>): void => {
-        // Keyed by the track id, not the row role: the track header renders a row of its own.
+        // The track id identifies the owning TrackListRow even when a header control is the target.
         const row = event.target instanceof Element ? event.target.closest('[data-track-id]') : null;
         const trackId = row?.getAttribute('data-track-id');
         if (trackId) {
@@ -206,6 +212,8 @@ export const TrackListView = ({
             return;
         }
 
+        // -1 when nothing is selected or the selection is not drawn: Down then
+        // selects the first drawn row (the tab stop) and Up the last.
         const currentIndex = visibleTracks.findIndex((time) => time.id === selectedTrackId);
 
         if (event.key === 'ArrowDown') {
@@ -297,6 +305,27 @@ export const TrackListView = ({
                         <Tooltip>
                             <TooltipTrigger asChild>
                                 <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-xs"
+                                    aria-label="Inline automation"
+                                    aria-pressed={inlineAutomationVisible}
+                                    className="aria-pressed:bg-surface-well aria-pressed:text-[var(--color-accent-lavender)]"
+                                    onClick={toggleInlineAutomation}
+                                >
+                                    <Spline className="size-3" aria-hidden="true" />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>Inline automation</TooltipContent>
+                        </Tooltip>
+                        <ShowHiddenTracksButton
+                            hiddenCount={hiddenTrackCount}
+                            pressed={showHiddenTracks}
+                            onToggle={() => setShowHiddenTracks(!showHiddenTracks)}
+                        />
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <Button
                                     variant="ghost"
                                     size="icon-xs"
                                     aria-label={`Track height: ${HEIGHT_LABELS[currentHeight]}`}
@@ -362,61 +391,35 @@ export const TrackListView = ({
                 role="presentation"
                 className="min-h-0 flex-[1_1_0px] overflow-y-auto overflow-x-hidden"
                 onScroll={handleScroll}
-                onKeyDown={handleKeyDown}
+                onKeyDown={(event) => {
+                    if (!event.defaultPrevented) {
+                        handleKeyDown(event);
+                    }
+                }}
                 onClick={handleRowClick}
             >
-                <div role="grid" aria-label="Track list">
-                    {visibleTracks.map((track, index) => {
-                        return (
-                            <div
-                                key={track.id}
-                                role="row"
-                                tabIndex={track.id === selectedTrackId ? 0 : -1}
-                                aria-selected={track.id === selectedTrackId}
-                                draggable
-                                onDragStart={(event) => {
-                                    event.dataTransfer.setData('text/plain', track.id);
-                                    event.dataTransfer.effectAllowed = 'move';
-                                    handleDragStart(track.id);
-                                }}
-                                onDragOver={(event) => {
-                                    event.preventDefault();
-                                    event.dataTransfer.dropEffect = 'move';
-                                    handleDragOver(event, index);
-                                }}
-                                onDrop={(event) => {
-                                    event.preventDefault();
-                                    handleDrop(index);
-                                }}
-                                onDragEnd={handleDragEnd}
-                                data-track-id={track.id}
-                                className={
-                                    dragOverIndex === index
-                                        ? 'border-t-2 border-ring outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70'
-                                        : 'outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70'
-                                }
-                            >
-                                <TrackHeader track={track} isSelected={track.id === selectedTrackId} />
-                                {getVariationLaneCount(track) > 0 ? (
-                                    <div
-                                        data-testid={`variation-lanes-${track.id}`}
-                                        style={{ height: getVariationLaneExtent(track) }}
-                                    >
-                                        {track.alternatives.map((alternative) => (
-                                            <div
-                                                key={alternative.id}
-                                                data-testid="variation-lane-row"
-                                                className="box-border flex items-center overflow-hidden border-t border-border/20 bg-surface-well/60 px-3 text-[10px] text-muted-foreground"
-                                                style={{ height: VARIATION_LANE_HEIGHT }}
-                                            >
-                                                <span className="truncate">{alternative.name}</span>
-                                            </div>
-                                        ))}
-                                    </div>
-                                ) : null}
-                            </div>
-                        );
-                    })}
+                <div
+                    ref={gridRef}
+                    role="grid"
+                    aria-label="Track list"
+                    tabIndex={visibleTracks.length === 0 ? -1 : undefined}
+                    onFocus={handleRowFocus}
+                    onBlur={handleRowBlur}
+                >
+                    {visibleTracks.map((track, index) => (
+                        <TrackListRow
+                            key={track.id}
+                            track={track}
+                            isSelected={track.id === selectedTrackId}
+                            isTabStop={track.id === tabStopTrackId}
+                            isDragOver={dragOverIndex === index}
+                            automationLanes={automationRows.get(track.id)}
+                            onDragStart={() => handleDragStart(track.id)}
+                            onDragOver={() => setDragOverIndex(index)}
+                            onDrop={() => handleDrop(index)}
+                            onDragEnd={handleDragEnd}
+                        />
+                    ))}
 
                     {tracks.length === 0 ? (
                         <div className="p-4">

@@ -3,9 +3,10 @@ import { externalPluginParameterStore } from '#/modules/PluginHost/stores';
 
 import { getAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
 import { audioBufferCache } from '../../stores/audioBufferCache';
-import { getDeviceLatencyMs } from '../latencyCompensation/compensation/getDeviceLatencyMs';
+import { capturesNativeCalibration } from '../deviceCapabilities/capturesNativeCalibration';
 import { readLoadedExternalInstanceIds } from '../livePlayback/readLoadedExternalInstanceIds';
 
+import { captureFixedDeviceLatencyMs } from './captureFixedDeviceLatencyMs';
 import { type OfflineRenderRuntimeSource } from './OfflineRenderSource';
 
 type CaptureOfflineRenderRuntimeOptions = {
@@ -20,16 +21,14 @@ type CaptureOfflineRenderRuntimeOptions = {
 /** Capture runtime facts for the supplied document; PCM is copied when constructing the render input. */
 export function captureOfflineRenderRuntimeInput(
     tracks: readonly Track[],
-    sampleRate: number,
     { projectOnly = false }: CaptureOfflineRenderRuntimeOptions = {}
 ): OfflineRenderRuntimeSource {
     const sink = getAudioDeviceRuntimeSink();
-    const deviceLatencyMs = new Map<string, number>();
+    const deviceLatencyMs = captureFixedDeviceLatencyMs(tracks);
     const calibrationByDevice = new Map<string, Readonly<Record<string, number>> | null>();
     for (const track of tracks) {
         for (const device of track.devices) {
-            deviceLatencyMs.set(device.id, getDeviceLatencyMs(device.id, device.type, sampleRate));
-            if (device.type === 'grand-boule') {
+            if (capturesNativeCalibration(device.type)) {
                 calibrationByDevice.set(
                     device.id,
                     structuredClone(

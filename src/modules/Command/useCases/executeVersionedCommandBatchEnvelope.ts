@@ -1,3 +1,4 @@
+import { logger } from '#/infra/logger/appLogger';
 import { type AppAction, type ExecuteOptions } from '#/utils/handlerContract';
 
 import { type CommandBatchAuthority } from '../models/VersionedCommandBatchEnvelope';
@@ -79,6 +80,73 @@ function reportUnavailableProjectCommitFinalization(
     }
 }
 
+async function releaseFailedExecutionIdempotencyClaim(input: {
+    projectId: string;
+    idempotencyKey: string;
+    contentHash: string;
+}): Promise<void> {
+    try {
+        await commandBatchIdempotencyPort.release(input);
+    } catch (releaseError: unknown) {
+        // The execution error stays the outcome the caller sees; the failed release is reported, not raised.
+        logger.error(
+            new Error('Command batch idempotency release failed after the batch execution failed', {
+                cause: releaseError,
+            })
+        );
+    }
+}
+
+function reportVerifiedFinalizedProjectCommit(input: {
+    baseRevision: string;
+    batchId: string;
+    commands: Parameters<typeof parseStoredVerifiedBatchReceipt>[0]['commands'];
+    contentHash: string;
+    exactStorageCommitRevision: string | undefined;
+    finalProjectReceipt: ReturnType<typeof createVerifiedBatchReceipt>;
+    idempotencyKey: string;
+    options: ExecuteVersionedCommandBatchEnvelopeInput['options'];
+    projectId: string;
+    runId: string;
+    storageCommitRevisionError: Error | null;
+}): void {
+    const { exactStorageCommitRevision, options } = input;
+    try {
+        const checkpoint = getProjectCommandBatchIdempotencyCheckpoint({
+            projectId: input.projectId,
+            idempotencyKey: input.idempotencyKey,
+            contentHash: input.contentHash,
+        });
+        if (checkpoint.status !== 'complete' && checkpoint.status !== 'pending') {
+            throw new Error('The durable project checkpoint is unavailable for finalization evidence.');
+        }
+        const serializedFinalReceipt = JSON.stringify(input.finalProjectReceipt);
+        if (checkpoint.serializedReceipt !== serializedFinalReceipt) {
+            throw new Error('The durable project checkpoint does not contain the exact finalized receipt.');
+        }
+        const durableFinalReceipt = parseStoredVerifiedBatchReceipt({
+            baseRevision: input.baseRevision,
+            batchId: input.batchId,
+            commands: input.commands,
+            contentHash: input.contentHash,
+            runId: input.runId,
+            serializedReceipt: checkpoint.serializedReceipt,
+        });
+        if (!durableFinalReceipt) {
+            throw new Error('The durable project checkpoint receipt is invalid for finalization evidence.');
+        }
+        if (exactStorageCommitRevision === undefined) {
+            throw input.storageCommitRevisionError ?? new Error('The exact storage-commit revision is unavailable.');
+        }
+        options?.onProjectCommitFinalized?.({
+            receipt: durableFinalReceipt,
+            revision: exactStorageCommitRevision,
+        });
+    } catch (error) {
+        reportUnavailableProjectCommitFinalization(options, error);
+    }
+}
+
 function settlePreparedProjectCommitRecovery(input: {
     preparation: ProjectCommitRecoveryPreparation | null;
     envelope: Parameters<typeof getProjectCommandBatchIdempotencyCheckpoint>[0] & {
@@ -134,22 +202,15 @@ export async function executeVersionedCommandBatchEnvelope(input: ExecuteVersion
         return previewVersionedCommandBatchEnvelope(resolvedEnvelope);
     }
     const batchContentHash = await getCommandBatchContentHash(parsed.envelope);
-    const requiresDurableExecutionAuthority = commandBatchIdempotencyPort.isConfigured();
     let observedBaseRevision: string | null = null;
     const receiptWarnings: string[] = [];
     try {
-        if (commandProjectRevisionPort.isConfigured()) {
-            observedBaseRevision = commandProjectRevisionPort.capture();
-        } else {
-            receiptWarnings.push('Observed base revision is unavailable: revision provider is not configured');
-        }
+        observedBaseRevision = commandProjectRevisionPort.capture();
     } catch (error) {
         receiptWarnings.push(
             `Observed base revision could not be captured: ${error instanceof Error ? error.message : String(error)}`
         );
     }
-    const idempotencyContentHash = requiresDurableExecutionAuthority ? batchContentHash : null;
-    let mayReclaimPendingClaim = false;
     const projectCommitRecovery: {
         receipt: ReturnType<typeof createVerifiedBatchReceipt> | null;
         preparation: ProjectCommitRecoveryPreparation | null;
@@ -157,11 +218,37 @@ export async function executeVersionedCommandBatchEnvelope(input: ExecuteVersion
         preparation: null,
         receipt: null,
     };
-    if (requiresDurableExecutionAuthority) {
-        if (!commandBatchExecutionAuthorityPort.canExecute()) {
+    if (!commandBatchExecutionAuthorityPort.canExecute()) {
+        const result = {
+            status: 'rejected' as const,
+            reason: 'Only the authoritative collaboration host can execute a durable command batch',
+            actions: [] as [],
+        };
+        return {
+            ...result,
+            receipt: createVerifiedBatchReceipt({
+                contentHash: batchContentHash,
+                envelope: resolvedEnvelope,
+                observedBaseRevision,
+                receiptWarnings,
+                resultingRevision: observedBaseRevision,
+                result,
+            }),
+        };
+    }
+    const activeClaimId = `${parsed.envelope.projectId}\u0000${parsed.envelope.idempotencyKey}`;
+    try {
+        const projectCheckpoint = activeIdempotencyClaims.has(activeClaimId)
+            ? { status: 'missing' as const }
+            : getProjectCommandBatchIdempotencyCheckpoint({
+                  projectId: parsed.envelope.projectId,
+                  idempotencyKey: parsed.envelope.idempotencyKey,
+                  contentHash: batchContentHash,
+              });
+        if (projectCheckpoint.status === 'unsupported-schema') {
             const result = {
                 status: 'rejected' as const,
-                reason: 'Only the authoritative collaboration host can execute a durable command batch',
+                reason: 'Project idempotency ledger schema is unsupported',
                 actions: [] as [],
             };
             return {
@@ -176,145 +263,79 @@ export async function executeVersionedCommandBatchEnvelope(input: ExecuteVersion
                 }),
             };
         }
-        try {
-            const activeClaimId = `${parsed.envelope.projectId}\u0000${parsed.envelope.idempotencyKey}`;
-            const projectCheckpoint = activeIdempotencyClaims.has(activeClaimId)
-                ? { status: 'missing' as const }
-                : getProjectCommandBatchIdempotencyCheckpoint({
-                      projectId: parsed.envelope.projectId,
-                      idempotencyKey: parsed.envelope.idempotencyKey,
-                      contentHash: batchContentHash,
-                  });
-            if (projectCheckpoint.status === 'unsupported-schema') {
-                const result = {
+        if (projectCheckpoint.status === 'conflict') {
+            const result = {
+                status: 'rejected' as const,
+                reason: 'Idempotency key was already used for different batch content',
+                actions: [] as [],
+            };
+            return {
+                ...result,
+                receipt: createVerifiedBatchReceipt({
+                    contentHash: batchContentHash,
+                    envelope: resolvedEnvelope,
+                    observedBaseRevision,
+                    receiptWarnings,
+                    resultingRevision: observedBaseRevision,
+                    result,
+                }),
+            };
+        }
+        if (projectCheckpoint.status === 'complete') {
+            const receipt = parseStoredVerifiedBatchReceipt({
+                baseRevision: parsed.envelope.baseRevision,
+                batchId: parsed.envelope.batchId,
+                commands: parsed.envelope.commands,
+                contentHash: batchContentHash,
+                runId: parsed.envelope.runId,
+                serializedReceipt: projectCheckpoint.serializedReceipt,
+            });
+            if (!receipt) {
+                return {
                     status: 'rejected' as const,
-                    reason: 'Project idempotency ledger schema is unsupported',
+                    reason: 'Stored project idempotency receipt is invalid',
                     actions: [] as [],
                 };
-                return {
-                    ...result,
-                    receipt: createVerifiedBatchReceipt({
-                        contentHash: batchContentHash,
-                        envelope: resolvedEnvelope,
-                        observedBaseRevision,
-                        receiptWarnings,
-                        resultingRevision: observedBaseRevision,
-                        result,
-                    }),
-                };
             }
-            if (projectCheckpoint.status === 'conflict') {
-                const result = {
+            return { status: 'idempotent-replay' as const, actions: [] as [], receipt };
+        }
+        if (projectCheckpoint.status === 'pending') {
+            const receipt = parseStoredVerifiedBatchReceipt({
+                baseRevision: parsed.envelope.baseRevision,
+                batchId: parsed.envelope.batchId,
+                commands: parsed.envelope.commands,
+                contentHash: batchContentHash,
+                runId: parsed.envelope.runId,
+                serializedReceipt: projectCheckpoint.serializedReceipt,
+            });
+            if (!receipt) {
+                return {
                     status: 'rejected' as const,
-                    reason: 'Idempotency key was already used for different batch content',
+                    reason: 'Stored project idempotency receipt is invalid',
                     actions: [] as [],
                 };
+            }
+            const recoveryLeaseAcquired = await commandBatchIdempotencyPort.tryAcquireRecoveryLease({
+                projectId: parsed.envelope.projectId,
+                idempotencyKey: parsed.envelope.idempotencyKey,
+                contentHash: batchContentHash,
+            });
+            if (recoveryLeaseAcquired !== true) {
                 return {
-                    ...result,
-                    receipt: createVerifiedBatchReceipt({
-                        contentHash: batchContentHash,
-                        envelope: resolvedEnvelope,
-                        observedBaseRevision,
-                        receiptWarnings,
-                        resultingRevision: observedBaseRevision,
-                        result,
-                    }),
+                    status: 'ambiguous' as const,
+                    reason: 'Command batch external-effect recovery is already in progress',
+                    actions: [] as [],
+                    receipt,
                 };
             }
-            if (projectCheckpoint.status === 'complete') {
-                const receipt = parseStoredVerifiedBatchReceipt({
-                    baseRevision: parsed.envelope.baseRevision,
-                    batchId: parsed.envelope.batchId,
-                    commands: parsed.envelope.commands,
-                    contentHash: batchContentHash,
-                    runId: parsed.envelope.runId,
-                    serializedReceipt: projectCheckpoint.serializedReceipt,
-                });
-                if (!receipt) {
-                    return {
-                        status: 'rejected' as const,
-                        reason: 'Stored project idempotency receipt is invalid',
-                        actions: [] as [],
-                    };
-                }
-                return { status: 'idempotent-replay' as const, actions: [] as [], receipt };
-            }
-            if (projectCheckpoint.status === 'pending') {
-                const receipt = parseStoredVerifiedBatchReceipt({
-                    baseRevision: parsed.envelope.baseRevision,
-                    batchId: parsed.envelope.batchId,
-                    commands: parsed.envelope.commands,
-                    contentHash: batchContentHash,
-                    runId: parsed.envelope.runId,
-                    serializedReceipt: projectCheckpoint.serializedReceipt,
-                });
-                if (!receipt) {
-                    return {
-                        status: 'rejected' as const,
-                        reason: 'Stored project idempotency receipt is invalid',
-                        actions: [] as [],
-                    };
-                }
-                const recoveryLeaseAcquired = await commandBatchIdempotencyPort.tryAcquireRecoveryLease({
+            try {
+                const recoveryCheckpoint = getProjectCommandBatchIdempotencyCheckpoint({
                     projectId: parsed.envelope.projectId,
                     idempotencyKey: parsed.envelope.idempotencyKey,
                     contentHash: batchContentHash,
                 });
-                if (recoveryLeaseAcquired !== true) {
-                    return {
-                        status: 'ambiguous' as const,
-                        reason: 'Command batch external-effect recovery is already in progress',
-                        actions: [] as [],
-                        receipt,
-                    };
-                }
-                try {
-                    const recoveryCheckpoint = getProjectCommandBatchIdempotencyCheckpoint({
-                        projectId: parsed.envelope.projectId,
-                        idempotencyKey: parsed.envelope.idempotencyKey,
-                        contentHash: batchContentHash,
-                    });
-                    if (recoveryCheckpoint.status === 'complete') {
-                        const completedReceipt = parseStoredVerifiedBatchReceipt({
-                            baseRevision: parsed.envelope.baseRevision,
-                            batchId: parsed.envelope.batchId,
-                            commands: parsed.envelope.commands,
-                            contentHash: batchContentHash,
-                            runId: parsed.envelope.runId,
-                            serializedReceipt: recoveryCheckpoint.serializedReceipt,
-                        });
-                        if (!completedReceipt) {
-                            return {
-                                status: 'rejected' as const,
-                                reason: 'Stored project idempotency receipt is invalid',
-                                actions: [] as [],
-                            };
-                        }
-                        return { status: 'idempotent-replay' as const, actions: [] as [], receipt: completedReceipt };
-                    }
-                    if (recoveryCheckpoint.status === 'unsupported-schema') {
-                        return {
-                            status: 'rejected' as const,
-                            reason: 'Project idempotency ledger schema is unsupported',
-                            actions: [] as [],
-                        };
-                    }
-                    if (recoveryCheckpoint.status === 'conflict') {
-                        return {
-                            status: 'rejected' as const,
-                            reason: 'Idempotency key was already used for different batch content',
-                            actions: [] as [],
-                        };
-                    }
-                    if (recoveryCheckpoint.status === 'missing') {
-                        return {
-                            status: 'ambiguous' as const,
-                            reason: 'Project idempotency checkpoint disappeared during external-effect recovery',
-                            actions: [] as [],
-                            receipt,
-                        };
-                    }
-                    const recoveryReceipt = parseStoredVerifiedBatchReceipt({
+                if (recoveryCheckpoint.status === 'complete') {
+                    const completedReceipt = parseStoredVerifiedBatchReceipt({
                         baseRevision: parsed.envelope.baseRevision,
                         batchId: parsed.envelope.batchId,
                         commands: parsed.envelope.commands,
@@ -322,73 +343,110 @@ export async function executeVersionedCommandBatchEnvelope(input: ExecuteVersion
                         runId: parsed.envelope.runId,
                         serializedReceipt: recoveryCheckpoint.serializedReceipt,
                     });
-                    if (!recoveryReceipt) {
+                    if (!completedReceipt) {
                         return {
                             status: 'rejected' as const,
                             reason: 'Stored project idempotency receipt is invalid',
                             actions: [] as [],
                         };
                     }
+                    return { status: 'idempotent-replay' as const, actions: [] as [], receipt: completedReceipt };
+                }
+                if (recoveryCheckpoint.status === 'unsupported-schema') {
+                    return {
+                        status: 'rejected' as const,
+                        reason: 'Project idempotency ledger schema is unsupported',
+                        actions: [] as [],
+                    };
+                }
+                if (recoveryCheckpoint.status === 'conflict') {
+                    return {
+                        status: 'rejected' as const,
+                        reason: 'Idempotency key was already used for different batch content',
+                        actions: [] as [],
+                    };
+                }
+                if (recoveryCheckpoint.status === 'missing') {
                     return {
                         status: 'ambiguous' as const,
+                        reason: 'Project idempotency checkpoint disappeared during external-effect recovery',
                         actions: [] as [],
-                        reason: PROJECT_EFFECT_RECOVERY_REQUIRES_EXACT_CHECKPOINT_REVISION,
-                        receipt: recoveryReceipt,
+                        receipt,
                     };
-                } finally {
-                    try {
-                        await commandBatchIdempotencyPort.release({
-                            projectId: parsed.envelope.projectId,
-                            idempotencyKey: parsed.envelope.idempotencyKey,
-                            contentHash: batchContentHash,
-                        });
-                    } catch {
-                        // The recovery outcome remains authoritative; repository release is best effort.
-                    }
                 }
-            }
-            mayReclaimPendingClaim = true;
-            const prior = await commandBatchIdempotencyPort.lookup({
-                projectId: parsed.envelope.projectId,
-                idempotencyKey: parsed.envelope.idempotencyKey,
-                contentHash: batchContentHash,
-            });
-            if (prior?.status === 'complete') {
-                const receipt = parseStoredVerifiedBatchReceipt({
+                const recoveryReceipt = parseStoredVerifiedBatchReceipt({
                     baseRevision: parsed.envelope.baseRevision,
                     batchId: parsed.envelope.batchId,
                     commands: parsed.envelope.commands,
                     contentHash: batchContentHash,
                     runId: parsed.envelope.runId,
-                    serializedReceipt: prior.serializedReceipt,
+                    serializedReceipt: recoveryCheckpoint.serializedReceipt,
                 });
-                if (!receipt) {
+                if (!recoveryReceipt) {
                     return {
                         status: 'rejected' as const,
-                        reason: 'Stored idempotency receipt is invalid',
+                        reason: 'Stored project idempotency receipt is invalid',
                         actions: [] as [],
                     };
                 }
-                return { status: 'idempotent-replay' as const, actions: [] as [], receipt };
+                return {
+                    status: 'ambiguous' as const,
+                    actions: [] as [],
+                    reason: PROJECT_EFFECT_RECOVERY_REQUIRES_EXACT_CHECKPOINT_REVISION,
+                    receipt: recoveryReceipt,
+                };
+            } finally {
+                try {
+                    await commandBatchIdempotencyPort.release({
+                        projectId: parsed.envelope.projectId,
+                        idempotencyKey: parsed.envelope.idempotencyKey,
+                        contentHash: batchContentHash,
+                    });
+                } catch {
+                    // The recovery outcome remains authoritative; repository release is best effort.
+                }
             }
-        } catch (error) {
-            const result = {
-                status: 'rejected' as const,
-                reason: `Command batch idempotency admission failed: ${error instanceof Error ? error.message : String(error)}`,
-                actions: [] as [],
-            };
-            return {
-                ...result,
-                receipt: createVerifiedBatchReceipt({
-                    contentHash: batchContentHash,
-                    envelope: resolvedEnvelope,
-                    observedBaseRevision,
-                    receiptWarnings,
-                    resultingRevision: observedBaseRevision,
-                    result,
-                }),
-            };
         }
+        const prior = await commandBatchIdempotencyPort.lookup({
+            projectId: parsed.envelope.projectId,
+            idempotencyKey: parsed.envelope.idempotencyKey,
+            contentHash: batchContentHash,
+        });
+        if (prior?.status === 'complete') {
+            const receipt = parseStoredVerifiedBatchReceipt({
+                baseRevision: parsed.envelope.baseRevision,
+                batchId: parsed.envelope.batchId,
+                commands: parsed.envelope.commands,
+                contentHash: batchContentHash,
+                runId: parsed.envelope.runId,
+                serializedReceipt: prior.serializedReceipt,
+            });
+            if (!receipt) {
+                return {
+                    status: 'rejected' as const,
+                    reason: 'Stored idempotency receipt is invalid',
+                    actions: [] as [],
+                };
+            }
+            return { status: 'idempotent-replay' as const, actions: [] as [], receipt };
+        }
+    } catch (error) {
+        const result = {
+            status: 'rejected' as const,
+            reason: `Command batch idempotency admission failed: ${error instanceof Error ? error.message : String(error)}`,
+            actions: [] as [],
+        };
+        return {
+            ...result,
+            receipt: createVerifiedBatchReceipt({
+                contentHash: batchContentHash,
+                envelope: resolvedEnvelope,
+                observedBaseRevision,
+                receiptWarnings,
+                resultingRevision: observedBaseRevision,
+                result,
+            }),
+        };
     }
     if (!input.approvalBinding) {
         const result = {
@@ -408,73 +466,35 @@ export async function executeVersionedCommandBatchEnvelope(input: ExecuteVersion
             }),
         };
     }
-    if (idempotencyContentHash !== null) {
-        try {
-            const claim = await commandBatchIdempotencyPort.claim({
-                projectId: parsed.envelope.projectId,
-                idempotencyKey: parsed.envelope.idempotencyKey,
-                contentHash: idempotencyContentHash,
-                reclaimPending: mayReclaimPendingClaim,
+    try {
+        const claim = await commandBatchIdempotencyPort.claim({
+            projectId: parsed.envelope.projectId,
+            idempotencyKey: parsed.envelope.idempotencyKey,
+            contentHash: batchContentHash,
+            reclaimPending: true,
+        });
+        if (claim?.status === 'complete') {
+            const receipt = parseStoredVerifiedBatchReceipt({
+                baseRevision: parsed.envelope.baseRevision,
+                batchId: parsed.envelope.batchId,
+                commands: parsed.envelope.commands,
+                contentHash: batchContentHash,
+                runId: parsed.envelope.runId,
+                serializedReceipt: claim.serializedReceipt,
             });
-            if (claim?.status === 'complete') {
-                const receipt = parseStoredVerifiedBatchReceipt({
-                    baseRevision: parsed.envelope.baseRevision,
-                    batchId: parsed.envelope.batchId,
-                    commands: parsed.envelope.commands,
-                    contentHash: batchContentHash,
-                    runId: parsed.envelope.runId,
-                    serializedReceipt: claim.serializedReceipt,
-                });
-                if (!receipt) {
-                    return {
-                        status: 'rejected' as const,
-                        reason: 'Stored idempotency receipt is invalid',
-                        actions: [] as [],
-                    };
-                }
-                return { status: 'idempotent-replay' as const, actions: [] as [], receipt };
-            }
-            if (claim?.status === 'conflict') {
-                const result = {
+            if (!receipt) {
+                return {
                     status: 'rejected' as const,
-                    reason: 'Idempotency key was already used for different batch content',
+                    reason: 'Stored idempotency receipt is invalid',
                     actions: [] as [],
                 };
-                return {
-                    ...result,
-                    receipt: createVerifiedBatchReceipt({
-                        contentHash: batchContentHash,
-                        envelope: resolvedEnvelope,
-                        observedBaseRevision,
-                        receiptWarnings,
-                        resultingRevision: observedBaseRevision,
-                        result,
-                    }),
-                };
             }
-            if (claim?.status === 'pending') {
-                const result = {
-                    status: 'ambiguous' as const,
-                    reason: 'An identical command batch is already in progress',
-                    actions: [] as [],
-                };
-                return {
-                    ...result,
-                    receipt: createVerifiedBatchReceipt({
-                        contentHash: batchContentHash,
-                        envelope: resolvedEnvelope,
-                        observedBaseRevision,
-                        receiptWarnings,
-                        resultingRevision: observedBaseRevision,
-                        result,
-                    }),
-                };
-            }
-            activeIdempotencyClaims.add(`${parsed.envelope.projectId}\u0000${parsed.envelope.idempotencyKey}`);
-        } catch (error) {
+            return { status: 'idempotent-replay' as const, actions: [] as [], receipt };
+        }
+        if (claim?.status === 'conflict') {
             const result = {
                 status: 'rejected' as const,
-                reason: `Command batch idempotency admission failed: ${error instanceof Error ? error.message : String(error)}`,
+                reason: 'Idempotency key was already used for different batch content',
                 actions: [] as [],
             };
             return {
@@ -489,49 +509,81 @@ export async function executeVersionedCommandBatchEnvelope(input: ExecuteVersion
                 }),
             };
         }
+        if (claim?.status === 'pending') {
+            const result = {
+                status: 'ambiguous' as const,
+                reason: 'An identical command batch is already in progress',
+                actions: [] as [],
+            };
+            return {
+                ...result,
+                receipt: createVerifiedBatchReceipt({
+                    contentHash: batchContentHash,
+                    envelope: resolvedEnvelope,
+                    observedBaseRevision,
+                    receiptWarnings,
+                    resultingRevision: observedBaseRevision,
+                    result,
+                }),
+            };
+        }
+    } catch (error) {
+        const result = {
+            status: 'rejected' as const,
+            reason: `Command batch idempotency admission failed: ${error instanceof Error ? error.message : String(error)}`,
+            actions: [] as [],
+        };
+        return {
+            ...result,
+            receipt: createVerifiedBatchReceipt({
+                contentHash: batchContentHash,
+                envelope: resolvedEnvelope,
+                observedBaseRevision,
+                receiptWarnings,
+                resultingRevision: observedBaseRevision,
+                result,
+            }),
+        };
     }
-    let result: Awaited<ReturnType<typeof executeVersionedCommandBatch>>;
-    const callerShouldExecute = input.options?.shouldExecute;
-    const callerOnCommitted = input.options?.onCommitted;
-    let exactStorageCommitRevision: string | undefined;
-    let storageCommitRevisionError: Error | null = null;
+    activeIdempotencyClaims.add(activeClaimId);
     try {
-        result = await executeVersionedCommandBatch({
-            commands: resolvedCommands.map((command) =>
-                serializeVersionedCommandEnvelope({ ...command, groupId: parsed.envelope.batchId })
-            ),
-            divergenceTargetIds: getVersionedCommandBatchDivergenceTargetIds(resolvedEnvelope),
-            normalizedProjectRevision: parsed.envelope.baseRevision,
-            options: {
-                ...input.options,
-                authorizeFirstHandler: () => {
-                    const approval = consumeCommandApprovalBinding({
-                        approvalBinding: input.approvalBinding!,
-                        authority: input.authority,
-                        serialized: input.serialized,
-                    });
-                    return approval.status === 'invalid' ? approval.reason : null;
-                },
-                groupId: parsed.envelope.batchId,
-                shouldExecute: () =>
-                    (!requiresDurableExecutionAuthority || commandBatchExecutionAuthorityPort.canExecute()) &&
-                    (callerShouldExecute?.() ?? true),
-                onCommitted: (actions) => {
-                    try {
-                        if (!commandProjectRevisionPort.isConfigured()) {
-                            throw new Error('The project revision provider is unavailable at the storage commit.');
+        let result: Awaited<ReturnType<typeof executeVersionedCommandBatch>>;
+        const callerShouldExecute = input.options?.shouldExecute;
+        const callerOnCommitted = input.options?.onCommitted;
+        let exactStorageCommitRevision: string | undefined;
+        let storageCommitRevisionError: Error | null = null;
+        try {
+            result = await executeVersionedCommandBatch({
+                commands: resolvedCommands.map((command) =>
+                    serializeVersionedCommandEnvelope({ ...command, groupId: parsed.envelope.batchId })
+                ),
+                divergenceTargetIds: getVersionedCommandBatchDivergenceTargetIds(resolvedEnvelope),
+                normalizedProjectRevision: parsed.envelope.baseRevision,
+                options: {
+                    ...input.options,
+                    authorizeFirstHandler: () => {
+                        const approval = consumeCommandApprovalBinding({
+                            approvalBinding: input.approvalBinding!,
+                            authority: input.authority,
+                            serialized: input.serialized,
+                        });
+                        return approval.status === 'invalid' ? approval.reason : null;
+                    },
+                    groupId: parsed.envelope.batchId,
+                    shouldExecute: () =>
+                        commandBatchExecutionAuthorityPort.canExecute() && (callerShouldExecute?.() ?? true),
+                    onCommitted: (actions) => {
+                        try {
+                            exactStorageCommitRevision = commandProjectRevisionPort.capture();
+                        } catch (error) {
+                            storageCommitRevisionError =
+                                error instanceof Error
+                                    ? error
+                                    : new Error('Unknown storage-commit revision capture failure.');
                         }
-                        exactStorageCommitRevision = commandProjectRevisionPort.capture();
-                    } catch (error) {
-                        storageCommitRevisionError =
-                            error instanceof Error
-                                ? error
-                                : new Error('Unknown storage-commit revision capture failure.');
-                    }
-                    callerOnCommitted?.(actions);
-                },
-                onProjectCommitPrepared: (committedResult) => {
-                    if (idempotencyContentHash !== null) {
+                        callerOnCommitted?.(actions);
+                    },
+                    onProjectCommitPrepared: (committedResult) => {
                         const recoveryResult = {
                             status: 'committed-with-warning' as const,
                             actions: committedResult.actions,
@@ -557,82 +609,67 @@ export async function executeVersionedCommandBatchEnvelope(input: ExecuteVersion
                         recordProjectCommandBatchIdempotencyCheckpoint({
                             projectId: parsed.envelope.projectId,
                             idempotencyKey: parsed.envelope.idempotencyKey,
-                            contentHash: idempotencyContentHash,
+                            contentHash: batchContentHash,
                             state: 'effects-pending',
                             serializedReceipt: JSON.stringify(projectCommitRecovery.receipt),
                         });
                         projectCommitRecovery.preparation =
                             input.options?.onProjectCommitCheckpoint?.({ receipt: projectCommitRecovery.receipt }) ??
                             null;
-                    }
-                    input.onProjectCommitPrepared?.();
+                        input.onProjectCommitPrepared?.();
+                    },
+                    prepareValidation: ({ allowCompatibleProjectDivergence }) =>
+                        prepareCommandBatchPreflight(resolvedEnvelope, { allowCompatibleProjectDivergence }),
+                    requireCompensation: true,
                 },
-                prepareValidation: ({ allowCompatibleProjectDivergence }) =>
-                    prepareCommandBatchPreflight(resolvedEnvelope, { allowCompatibleProjectDivergence }),
-                requireCompensation: true,
-            },
-        });
-    } catch (error) {
-        if (idempotencyContentHash !== null) {
+            });
+        } catch (error) {
             settlePreparedProjectCommitRecovery({
                 preparation: projectCommitRecovery.preparation,
                 envelope: {
                     baseRevision: parsed.envelope.baseRevision,
                     batchId: parsed.envelope.batchId,
                     commands: parsed.envelope.commands,
-                    contentHash: idempotencyContentHash,
+                    contentHash: batchContentHash,
                     idempotencyKey: parsed.envelope.idempotencyKey,
                     projectId: parsed.envelope.projectId,
                     runId: parsed.envelope.runId,
                 },
             });
-        }
-        if (idempotencyContentHash !== null) {
-            await commandBatchIdempotencyPort.release({
+            await releaseFailedExecutionIdempotencyClaim({
                 projectId: parsed.envelope.projectId,
                 idempotencyKey: parsed.envelope.idempotencyKey,
-                contentHash: idempotencyContentHash,
+                contentHash: batchContentHash,
             });
+            throw error;
         }
-        activeIdempotencyClaims.delete(`${parsed.envelope.projectId}\u0000${parsed.envelope.idempotencyKey}`);
-        throw error;
-    }
-    let resultingRevision: string | null = null;
-    if (result.status === 'committed' || result.status === 'committed-with-warning') {
-        resultingRevision = exactStorageCommitRevision ?? null;
-        if (resultingRevision === null) {
-            if (!commandProjectRevisionPort.isConfigured()) {
-                receiptWarnings.push('Resulting project revision is unavailable: revision provider is not configured');
-            } else {
+        let resultingRevision: string | null = null;
+        if (result.status === 'committed' || result.status === 'committed-with-warning') {
+            resultingRevision = exactStorageCommitRevision ?? null;
+            if (resultingRevision === null) {
                 const reason = getStorageCommitRevisionFailureMessage(storageCommitRevisionError);
                 receiptWarnings.push(`Resulting project revision could not be captured: ${reason}`);
             }
-        }
-    } else {
-        try {
-            if (commandProjectRevisionPort.isConfigured()) {
+        } else {
+            try {
                 resultingRevision = commandProjectRevisionPort.capture();
-            } else {
-                receiptWarnings.push('Resulting project revision is unavailable: revision provider is not configured');
+            } catch (error) {
+                receiptWarnings.push(
+                    `Resulting project revision could not be captured: ${error instanceof Error ? error.message : String(error)}`
+                );
             }
-        } catch (error) {
-            receiptWarnings.push(
-                `Resulting project revision could not be captured: ${error instanceof Error ? error.message : String(error)}`
-            );
         }
-    }
-    let finalized = {
-        ...result,
-        receipt: createVerifiedBatchReceipt({
-            contentHash: batchContentHash,
-            envelope: resolvedEnvelope,
-            observedBaseRevision,
-            receiptWarnings,
-            resultingRevision,
-            result,
-        }),
-    };
-    if (idempotencyContentHash !== null) {
+        let finalized = {
+            ...result,
+            receipt: createVerifiedBatchReceipt({
+                contentHash: batchContentHash,
+                envelope: resolvedEnvelope,
+                observedBaseRevision,
+                receiptWarnings,
+                resultingRevision,
+                result,
+            }),
+        };
         if (result.status === 'committed' || result.status === 'committed-with-warning') {
             let finalizationEvidenceError: unknown = null;
             let finalProjectReceipt: ReturnType<typeof createVerifiedBatchReceipt> | null = null;
@@ -661,7 +698,7 @@ export async function executeVersionedCommandBatchEnvelope(input: ExecuteVersion
                 persistProjectCommandBatchIdempotencyCheckpoint({
                     projectId: parsed.envelope.projectId,
                     idempotencyKey: parsed.envelope.idempotencyKey,
-                    contentHash: idempotencyContentHash,
+                    contentHash: batchContentHash,
                     state: hasPendingExternalEffect ? 'effects-pending' : 'complete',
                     serializedReceipt: JSON.stringify(projectReceipt),
                 });
@@ -688,42 +725,19 @@ export async function executeVersionedCommandBatchEnvelope(input: ExecuteVersion
                         new Error('The durable project checkpoint could not be persisted for finalization evidence.')
                 );
             } else {
-                try {
-                    const checkpoint = getProjectCommandBatchIdempotencyCheckpoint({
-                        projectId: parsed.envelope.projectId,
-                        idempotencyKey: parsed.envelope.idempotencyKey,
-                        contentHash: idempotencyContentHash,
-                    });
-                    if (checkpoint.status !== 'complete' && checkpoint.status !== 'pending') {
-                        throw new Error('The durable project checkpoint is unavailable for finalization evidence.');
-                    }
-                    const serializedFinalReceipt = JSON.stringify(finalProjectReceipt);
-                    if (checkpoint.serializedReceipt !== serializedFinalReceipt) {
-                        throw new Error('The durable project checkpoint does not contain the exact finalized receipt.');
-                    }
-                    const durableFinalReceipt = parseStoredVerifiedBatchReceipt({
-                        baseRevision: parsed.envelope.baseRevision,
-                        batchId: parsed.envelope.batchId,
-                        commands: parsed.envelope.commands,
-                        contentHash: idempotencyContentHash,
-                        runId: parsed.envelope.runId,
-                        serializedReceipt: checkpoint.serializedReceipt,
-                    });
-                    if (!durableFinalReceipt) {
-                        throw new Error('The durable project checkpoint receipt is invalid for finalization evidence.');
-                    }
-                    if (exactStorageCommitRevision === undefined) {
-                        throw (
-                            storageCommitRevisionError ?? new Error('The exact storage-commit revision is unavailable.')
-                        );
-                    }
-                    input.options?.onProjectCommitFinalized?.({
-                        receipt: durableFinalReceipt,
-                        revision: exactStorageCommitRevision,
-                    });
-                } catch (error) {
-                    reportUnavailableProjectCommitFinalization(input.options, error);
-                }
+                reportVerifiedFinalizedProjectCommit({
+                    baseRevision: parsed.envelope.baseRevision,
+                    batchId: parsed.envelope.batchId,
+                    commands: parsed.envelope.commands,
+                    contentHash: batchContentHash,
+                    exactStorageCommitRevision,
+                    finalProjectReceipt,
+                    idempotencyKey: parsed.envelope.idempotencyKey,
+                    options: input.options,
+                    projectId: parsed.envelope.projectId,
+                    runId: parsed.envelope.runId,
+                    storageCommitRevisionError,
+                });
             }
         }
         settlePreparedProjectCommitRecovery({
@@ -732,7 +746,7 @@ export async function executeVersionedCommandBatchEnvelope(input: ExecuteVersion
                 baseRevision: parsed.envelope.baseRevision,
                 batchId: parsed.envelope.batchId,
                 commands: parsed.envelope.commands,
-                contentHash: idempotencyContentHash,
+                contentHash: batchContentHash,
                 idempotencyKey: parsed.envelope.idempotencyKey,
                 projectId: parsed.envelope.projectId,
                 runId: parsed.envelope.runId,
@@ -742,11 +756,10 @@ export async function executeVersionedCommandBatchEnvelope(input: ExecuteVersion
             await commandBatchIdempotencyPort.complete({
                 projectId: parsed.envelope.projectId,
                 idempotencyKey: parsed.envelope.idempotencyKey,
-                contentHash: idempotencyContentHash,
+                contentHash: batchContentHash,
                 serializedReceipt: JSON.stringify(finalized.receipt),
             });
         } catch (error) {
-            activeIdempotencyClaims.delete(`${parsed.envelope.projectId}\u0000${parsed.envelope.idempotencyKey}`);
             if (result.status === 'committed' || result.status === 'committed-with-warning') {
                 return finalized;
             }
@@ -763,7 +776,8 @@ export async function executeVersionedCommandBatchEnvelope(input: ExecuteVersion
                 }),
             };
         }
+        return finalized;
+    } finally {
+        activeIdempotencyClaims.delete(activeClaimId);
     }
-    activeIdempotencyClaims.delete(`${parsed.envelope.projectId}\u0000${parsed.envelope.idempotencyKey}`);
-    return finalized;
 }

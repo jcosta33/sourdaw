@@ -1,6 +1,8 @@
 import { clone as cloneAutomergeDoc, getHeads } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -36,11 +38,15 @@ import { toggleRecording } from '../toggleRecording';
 
 import type { NativeCaptureBoundary } from '../nativeRecordingCaptureHistory';
 
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
 const TRACK_ID = 'track-recording';
 
 type StartAudioRecordingFn = (typeof import('#/modules/AudioEngine/useCases'))['startAudioRecording'];
 type RecordingTerminal = Parameters<StartAudioRecordingFn>[1];
-type StartPlaybackFn = (typeof import('../startPlayback'))['startPlayback'];
+type StartPlaybackFn = (onRoll?: (contextSeconds: number, beat: number) => void) => Promise<void>;
 type CacheAudioBufferFn = (typeof import('#/modules/AudioEngine/useCases'))['cacheAudioBuffer'];
 
 type CommitRecordingFn = (typeof import('#/modules/Arrangement/useCases'))['commitRecording'];
@@ -264,6 +270,7 @@ async function startAudioRecordingGesture(): Promise<void> {
 
 describe('recording terminal publishes only under its captured root (issue #5289)', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('recording terminal branch witness');
         removeCrdtDoc('root');
@@ -343,7 +350,10 @@ describe('recording terminal publishes only under its captured root (issue #5289
 
         mocks.releaseHeldTerminal(completedAudioRecording());
         await vi.waitFor(() => {
-            expect(mocks.notifyUser).toHaveBeenCalled();
+            expect(mocks.notifyUser).toHaveBeenCalledWith(
+                'Recording stopped — the project switched branches while the take was finishing, so it was not kept.',
+                'warning'
+            );
         });
 
         expect(documentClipIds()).toEqual(successorClipIdsBeforeRelease);
@@ -450,7 +460,10 @@ describe('recording terminal publishes only under its captured root (issue #5289
 
         rejectCommit?.(new Error('commit refused'));
         await vi.waitFor(() => {
-            expect(mocks.notifyUser).toHaveBeenCalled();
+            expect(mocks.notifyUser).toHaveBeenCalledWith(
+                'Recording failed — the take was not kept on this branch.',
+                'error'
+            );
         });
 
         // The catch's guarded discard never ran: the successor keeps its clip in
@@ -459,10 +472,6 @@ describe('recording terminal publishes only under its captured root (issue #5289
         expect(storeClipIds()).toEqual(successorClipsWithProvisional);
         expect(documentClipIds()).toEqual(successorClipsWithProvisional);
         expect(committedEntryCount()).toBe(0);
-        expect(mocks.notifyUser).toHaveBeenCalledWith(
-            'Recording failed — the take was not kept on this branch.',
-            'error'
-        );
     });
 
     it('keeps the successor untouched through a real native wrap producer', async () => {

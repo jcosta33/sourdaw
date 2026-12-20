@@ -94,7 +94,7 @@ export const handleRemoveAllTracks = createHandler<'removeAllTracks'>({
         const runtimeAuthority = captureTrackRemovalRuntimeAuthority();
         const removals: Array<{
             trackId: string;
-            finalizeRuntimeRemoval: () => void;
+            finalizeRuntimeRemoval: () => Promise<void>;
             modulationRemoval: ReturnType<typeof removeTrackModulationReferences>;
         }> = [];
         for (const track of state.tracks) {

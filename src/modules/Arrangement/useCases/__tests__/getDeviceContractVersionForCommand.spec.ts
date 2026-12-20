@@ -29,14 +29,33 @@ const FAUST_RENAME_VERSION_BUMPS: Readonly<Record<string, string>> = {
     'faust-de-esser': 'descriptor-v1:d2abdc9c',
 };
 
+// Grinder command replay depends on Channel and Engine Mode automation admission
+// and the defaults used to undo a first edit of either microphone position.
+const GRINDER_CONTRACT_VERSION_BUMP: Readonly<Record<string, string>> = {
+    grinder: 'descriptor-v1:2772d80e',
+};
+
 // Spring guidance and retiring inert breakdown depth both change Bacteria’s
 // command contract fingerprint, just like the synth-family guidance above.
 const INTENTIONAL_DESCRIPTOR_VERSION_BUMPS: Readonly<Record<string, string>> = {
     ...SYNTH_FAMILY_GUIDANCE_VERSION_BUMPS,
     ...FAUST_RENAME_VERSION_BUMPS,
-    bacteria: 'descriptor-v1:37015492',
-    // Crust declares the hidden output-bit-depth default used for exact command replay.
-    crust: 'descriptor-v1:8b5fc693',
+    ...GRINDER_CONTRACT_VERSION_BUMP,
+    // Gluten Lookahead is unavailable for latency-changing automation.
+    gluten: 'descriptor-v1:03cf88ff',
+    bacteria: 'descriptor-v1:9d783f8c',
+    // Crust True Peak and Lookahead are unavailable for latency-changing automation.
+    crust: 'descriptor-v1:391f1e97',
+    // The compressor declares its Auto Makeup switch (ADR 0064).
+    'builtin-compressor': 'descriptor-v1:e1a4ea97',
+    // The limiter declares its Auto Makeup switch (ADR 0066).
+    'builtin-limiter': 'descriptor-v1:29b3d345',
+    // The stereo widener declares its Steep Mono Bass switch (ADR 0067).
+    'builtin-stereo-widener': 'descriptor-v1:79aea814',
+    // Fermenter model 5 (SEM) uses Q damping (1/Q) rather than 2 - value.
+    fermenter: 'descriptor-v1:c7a69f07',
+    // #8748 documents the electric piano's 0.45 per-voice headroom scale in ELECTRIC_PIANO_GUIDANCE.
+    'faust-rhodes': 'descriptor-v1:0a8866b4',
 };
 
 const BASELINE_DESCRIPTOR_VERSION_PINS: Readonly<Record<string, string>> = {
@@ -124,8 +143,6 @@ const BASELINE_DESCRIPTOR_VERSION_PINS: Readonly<Record<string, string>> = {
 describe('getDeviceContractVersionForCommand', () => {
     afterEach(() => {
         trackStore.set(null);
-        commandDeviceVersionsPort.setDeviceTypeResolver(null);
-        commandDeviceVersionsPort.setResolver(null);
     });
 
     it('derives a stable semantic version from the live built-in descriptor', () => {

@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
         return null;
     },
     bootstrap: vi.fn(),
+    bootstrapApplication: vi.fn<() => void>(),
     reportError: vi.fn(),
     logError: vi.fn<(error: Error) => void>(),
     clearInheritedRetrospectiveCaptureArm: vi.fn(),
@@ -139,6 +140,13 @@ vi.mock('../clearInheritedRetrospectiveCaptureArm', () => ({
 
 vi.mock('../reloadApplication', () => ({ reloadApplication: mocks.reloadApplication }));
 
+vi.mock('../registerDeviceEnginePorts', () => ({ registerDeviceEnginePorts: vi.fn() }));
+vi.mock('../registerSupportingServicePorts', () => ({ registerSupportingServicePorts: vi.fn() }));
+vi.mock('../registerKernelPorts', () => ({ registerKernelPorts: vi.fn() }));
+vi.mock('../registerLiveMidiInputPorts', () => ({ registerLiveMidiInputPorts: vi.fn() }));
+vi.mock('../initAudioBufferCacheAccess', () => ({ initAudioBufferCacheAccess: vi.fn() }));
+vi.mock('../configureDeviceRuntimeSink', () => ({ configureDeviceRuntimeSink: vi.fn() }));
+
 vi.mock('#/modules/WorkspaceShell/useCases', () => ({
     resetDisplayScaleForStartup: mocks.resetDisplayScaleForStartup,
     setWorkspaceEventBus: mocks.setWorkspaceEventBus,
@@ -149,6 +157,9 @@ vi.mock('#/modules/AiRuntime/useCases', () => ({
 }));
 
 vi.mock('#/modules/MIDI/useCases', () => ({
+    readPianoRollSelection: vi.fn(),
+    locatePianoRollSelectionWindows: vi.fn(),
+    projectPianoRollTakeNotes: vi.fn(),
     prepareRecordedControllersCommit: () => {
         throw new Error('Startup fixture must not prepare recorded controller commits');
     },
@@ -169,11 +180,14 @@ vi.mock('#/modules/MIDI/useCases', () => ({
     addChordEvent: vi.fn(),
     appendMidiNotes: vi.fn(),
     arpeggiate: vi.fn(),
+    isValidMidiNoteSnapshot: vi.fn(() => true),
+    projectSyncopatedArpeggio: vi.fn(() => null),
     assignGrooveTemplate: vi.fn(),
     canPrepareMidiClipGlueState: vi.fn(),
     createGrooveTemplate: vi.fn(),
     downloadMidiFile: vi.fn(),
     commitRecordedControllers: vi.fn(),
+    endRecordedControllerTake: vi.fn(() => Promise.resolve()),
     discardRecordedControllers: vi.fn(),
     planRecordedControllers: vi.fn(),
     isOverdubLanding: () => false,
@@ -244,6 +258,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     isAppActionConflictError: vi.fn(() => false),
     setCommandEventBus: mocks.setCommandEventBus,
     REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
+    UNDO_CONFLICT: Symbol('UNDO_CONFLICT'),
     clearUndoHistory: vi.fn(),
     describeAppActionRefusal: vi.fn(),
     isAppActionAdmissionRefusal: vi.fn(),
@@ -307,7 +322,7 @@ describe('app main composition', () => {
         mocks.resolveAppComposition.mockReturnValue('browser-host');
         vi.doMock('../bootstrap', () => {
             mocks.bootstrap();
-            return {};
+            return { bootstrapApplication: mocks.bootstrapApplication };
         });
         vi.doMock('../App', () => ({
             App: mocks.App,

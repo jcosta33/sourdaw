@@ -1,6 +1,7 @@
 import { Container } from '#/infra/di/Container';
+import { inject } from '#/infra/di/inject';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { audioEngine } from '#/modules/AudioEngine/useCases';
+import { AudioEngineToken } from '#/modules/AudioEngine/useCases';
 
 import { initWebMidi as initializeWebMidi } from '../../repositories/webMidi/lifecycle/initWebMidi';
 import { releaseHeldYeastVoices } from '../../repositories/webMidi/releaseHeldYeastVoices';
@@ -12,8 +13,12 @@ import { disposeWebMidiSubscriptions } from './disposeWebMidiSubscriptions';
 import { getMidiInputTrackOwnerId } from './getMidiInputTrackOwnerId';
 import { handleWebMidiMessage } from './handleWebMidiMessage';
 import { resolveInstrumentTrack } from './resolveInstrumentTrack';
+import { resolveYeastNoteOffReceiver } from './resolveYeastNoteOffReceiver';
 import { setMidiInputTrack } from './setMidiInputTrack';
+import { subscribeToHostedSinkMove } from './subscribeToHostedSinkMove';
+import { subscribeToInputReset } from './subscribeToInputReset';
 import { subscribeToRecordedControllerTake } from './subscribeToRecordedControllerTake';
+import { type TrackStripEngine } from './TrackStripEngine';
 import { webMidiSubscriptionState } from './webMidiSubscriptionState';
 
 function subscribeToTrackSelection(): void {
@@ -55,7 +60,7 @@ function subscribeToTrackSelection(): void {
     });
 }
 
-function subscribeToYeastNotesOff(): void {
+function subscribeToYeastNotesOff(engine: TrackStripEngine): void {
     if (webMidiSubscriptionState.disposeYeastNotesOffSubscription) {
         return;
     }
@@ -89,29 +94,37 @@ function subscribeToYeastNotesOff(): void {
             const instrumentSnapshot = instrumentTrack
                 ? {
                       id: instrumentTrack.id,
-                      devices: instrumentTrack.devices.map(({ id, type }) => ({ id, type })),
+                      receiver: resolveYeastNoteOffReceiver(
+                          instrumentTrack.devices,
+                          resolvedInstrument.toasterChildPad !== null
+                      ),
                   }
                 : null;
             routeYeastNoteOffsForTargetTrack(instrumentSnapshot, unroutedNoteOffs, {
                 emitGrandBouleEvent: (deviceId, midiNote) => {
                     void eventBus.emit('midi.noteOff', { deviceId, midiNote });
                 },
-                getTrackStrip: (trackId) => audioEngine.getTrackStrip(trackId),
+                getTrackStrip: (trackId) => engine.getTrackStrip(trackId),
             });
         }
     );
 }
 
-export function initWebMidi(): ReturnType<typeof initializeWebMidi> {
-    subscribeToTrackSelection();
-    subscribeToYeastNotesOff();
-    subscribeToRecordedControllerTake();
-    return initializeWebMidi({
-        onMidiMessage: (event) => {
-            void handleWebMidiMessage(event);
-        },
-    });
-}
+export const initWebMidi = inject({ audioEngine: AudioEngineToken })(
+    ({ audioEngine }) =>
+        function initWebMidi(): ReturnType<typeof initializeWebMidi> {
+            subscribeToTrackSelection();
+            subscribeToYeastNotesOff(audioEngine);
+            subscribeToRecordedControllerTake();
+            subscribeToHostedSinkMove();
+            subscribeToInputReset();
+            return initializeWebMidi({
+                onMidiMessage: (event) => {
+                    void handleWebMidiMessage(event);
+                },
+            });
+        }
+);
 
 import.meta.hot?.dispose(() => {
     disposeWebMidiSubscriptions();

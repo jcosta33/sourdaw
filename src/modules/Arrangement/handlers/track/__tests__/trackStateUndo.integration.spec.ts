@@ -12,8 +12,11 @@ vi.mock('../../../useCases/freezeBounce/renderOffline', () => ({
     renderTrackOffline: renderTrackOfflineMock,
 }));
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
-import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
+import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
+import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     executeAppAction,
@@ -23,13 +26,14 @@ import {
     undo,
 } from '#/modules/Command/useCases';
 import {
+    captureProjectRootIdentity,
     createCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { defaultKneadState, kneadStore } from '#/modules/Knead/stores';
-import { updateClipKneadState } from '#/modules/Knead/useCases';
+import { kneadClipOperations, updateClipKneadState } from '#/modules/Knead/useCases';
 import { LEGACY_MIDI_PROBABILITY_SEED, midiStore } from '#/modules/MIDI/stores';
 import { type AppAction } from '#/utils/handlerContract';
 
@@ -40,75 +44,115 @@ import { clipSelectionStore, defaultClipSelectionState } from '../../../stores/c
 import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { trackStore } from '../../../stores/trackStore';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
+import { updateKneadClipAudio } from '../../../useCases/updateKneadClipAudio';
+import { updateKneadClipState } from '../../../useCases/updateKneadClipState';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    kneadClipOperations.configure({
+        updateAudio: updateKneadClipAudio,
+        updateState: updateKneadClipState,
+        captureRootIdentity: captureProjectRootIdentity,
+    });
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+});
 
 // `disableTrack` and the solo-safe path drive the live engine strip, which jsdom's
 // stubbed AudioContext cannot build. The subject here is what project truth holds after
 // undo, so the engine seam is stubbed rather than exercised.
-vi.mock('#/modules/AudioEngine/useCases', () => ({
-    captureOfflineRenderProjectSource: vi.fn(() => {
-        throw new Error('Unexpected selection render capture in this fixture');
-    }),
-    captureOfflineRenderRuntimeInput: vi.fn(() => {
-        throw new Error('Unexpected selection render capture in this fixture');
-    }),
-    builtinSynthVoice: { read: vi.fn() },
-    rearmCommittedTrackInputMonitoring: vi.fn(async () => undefined),
-    startFaustNote: vi.fn(),
-    soundsNativeNotes: vi.fn(() => false),
-    writeNativeBuiltinParameters: vi.fn(),
-    mirrorDeviceChainDelta: vi.fn(() => Promise.resolve({ outcome: 'skipped', reason: 'no session' })),
-    projectsToDifferentNativeBank: vi.fn(() => false),
-    nativeLiveGraphSessionSplice: vi.fn(() => Promise.resolve({ outcome: 'skipped', reason: 'no session' })),
-    analyzePitchForClip: vi.fn(),
-    applyNoteExpression: vi.fn(),
-    applyRuntimeGraphDelta: vi.fn(),
-    audioEngine: {},
-    cacheAudioBuffer: vi.fn(),
-    clearReportedLatency: vi.fn(),
-    createRuntimeGraphTopologyFingerprint: vi.fn(),
-    ensureBusStrip: vi.fn(),
-    getAudioContext: vi.fn(() => ({ currentTime: 0, sampleRate: 48000 })),
-    getAudioDevices: vi.fn(() => Promise.resolve([])),
-    getCachedAudioBuffer: vi.fn(),
-    restoreUnpinnedAudioBuffersFromIdb: vi.fn(),
-    holdAudioBufferForSession: vi.fn(),
-    getCompensationDelay: vi.fn(),
-    getDefaultBendRangeSemitones: vi.fn(),
-    getDeviceChainTailSeconds: vi.fn(),
-    getEngineState: vi.fn(),
-    getFactoryDrumKitByIndex: vi.fn(),
-    getMasterAnalyser: vi.fn(() => null),
-    getRuntimeGraphRevision: vi.fn(),
-    getTrackAnalyser: vi.fn(() => null),
-    getTrackStrip: vi.fn(),
-    initializeTrackStripFromSnapshot: vi.fn(),
-    matchesRuntimeDeviceChainTopology: vi.fn(),
-    removeBusStrip: vi.fn(),
-    removeSend: vi.fn(),
-    removeTrackStrip: vi.fn(),
-    deactivateTrackStrip: vi.fn(),
-    stopTrackInputMonitoring: vi.fn(),
-    reconcileAutoInputMonitoring: vi.fn(),
-    startInputMonitoring: vi.fn(() => Promise.resolve(false)),
-    renderTrackSubgraphOffline: vi.fn(),
-    reportLatency: vi.fn(),
-    resolveToasterPadBinding: vi.fn(),
-    setBusGain: vi.fn(),
-    setSend: vi.fn(),
-    setTrackGain: vi.fn(),
-    setTrackMute: vi.fn(),
-    setTrackOutput: vi.fn(),
-    setTrackPan: vi.fn(),
-    setTrackSolo: vi.fn(),
-    setTrackSoloGate: vi.fn(),
-    unwireSidechainRoute: vi.fn(),
-    updateDeviceBypass: vi.fn(),
-    updateDeviceParam: vi.fn(),
-    wireSidechainRoute: vi.fn(),
-    isDeviceCarriedByNativeSession: () => false,
-    sendNativeLiveMidiControl: () => Promise.resolve(true),
-    sendNativeLiveMidiNote: () => Promise.resolve(true),
-}));
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    return {
+        isNativeProgrammeOutputOwned: () => false,
+        requestNativeLiveClipMove: vi.fn(),
+        clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+        configureAudioDeviceRuntimeSink: actual.configureAudioDeviceRuntimeSink,
+        resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
+        engineSampleRateOf: vi.fn((): number | null => null),
+        getSidechainTargetCapability: actual.getSidechainTargetCapability,
+        findPadOutputHost: actual.findPadOutputHost,
+        hasPadOutputHost: actual.hasPadOutputHost,
+        hostsPadOutputs: actual.hostsPadOutputs,
+        findMidiTransformDevice: actual.findMidiTransformDevice,
+        isMidiTransformDevice: actual.isMidiTransformDevice,
+        commitPitchEdit: vi.fn(),
+        captureOfflineRenderSessionSource: actual.captureOfflineRenderSessionSource,
+        describeSubgraphPrintInput: vi.fn(),
+        readLiveOfflineRenderProjectModels: vi.fn(),
+        readLiveOfflineRenderSessionModels: vi.fn(),
+        selectSubgraphPrintInput: vi.fn(),
+        captureOfflineRenderProjectSource: actual.captureOfflineRenderProjectSource,
+        captureOfflineRenderRuntimeInput: actual.captureOfflineRenderRuntimeInput,
+        builtinSynthVoice: { read: vi.fn() },
+        rearmCommittedTrackInputMonitoring: vi.fn(async () => undefined),
+        startFaustNote: vi.fn(),
+        takesCarriedNativeNotes: vi.fn(() => false),
+        writeNativeBuiltinParameters: vi.fn(),
+        mirrorDeviceChainDelta: vi.fn(() => Promise.resolve({ outcome: 'skipped', reason: 'no session' })),
+        projectsToDifferentNativeBank: vi.fn(() => false),
+        nativeLiveGraphSessionSplice: vi.fn(() => Promise.resolve({ outcome: 'skipped', reason: 'no session' })),
+        analyzePitchForClip: vi.fn(),
+        applyNoteExpression: vi.fn(),
+        applyRuntimeGraphDelta: vi.fn(),
+        AudioEngineToken: {},
+        readAudioEngine: vi.fn(),
+        cacheAudioBuffer: vi.fn(),
+        clearReportedLatency: vi.fn(),
+        createRuntimeGraphTopologyFingerprint: vi.fn(),
+        ensureBusStrip: vi.fn(),
+        getAudioContext: vi.fn(() => ({ currentTime: 0, sampleRate: 48000 })),
+        getAudioDevices: vi.fn(() => Promise.resolve([])),
+        getCachedAudioBuffer: vi.fn(),
+        restoreUnpinnedAudioBuffersFromIdb: vi.fn(),
+        holdAudioBufferForSession: vi.fn(),
+        getCompensationDelay: vi.fn(),
+        getDefaultBendRangeSemitones: vi.fn(),
+        getDeviceChainTailSeconds: vi.fn(),
+        getEngineState: vi.fn(),
+        getFactoryDrumKitByIndex: vi.fn(),
+        getMasterAnalyser: vi.fn(() => null),
+        getRuntimeGraphRevision: vi.fn(),
+        getTrackAnalyser: vi.fn(() => null),
+        getTrackStrip: vi.fn(),
+        initializeTrackStripFromSnapshot: vi.fn(),
+        matchesRuntimeDeviceChainTopology: vi.fn(),
+        removeBusStrip: vi.fn(),
+        removeSend: vi.fn(),
+        removeTrackStrip: vi.fn(),
+        deactivateTrackStrip: vi.fn(),
+        stopTrackInputMonitoring: vi.fn(),
+        reconcileAutoInputMonitoring: vi.fn(),
+        startInputMonitoring: vi.fn(() => Promise.resolve(false)),
+        renderTrackSubgraphOffline: vi.fn(),
+        reportLatency: vi.fn(),
+        resolveToasterPadBinding: vi.fn(),
+        setBusGain: vi.fn(),
+        setSend: vi.fn(),
+        setTrackGain: vi.fn(),
+        setTrackMute: vi.fn(),
+        setTrackOutput: vi.fn(),
+        setTrackPan: vi.fn(),
+        setTrackSolo: vi.fn(),
+        setTrackSoloGate: vi.fn(),
+        unwireSidechainRoute: vi.fn(),
+        updateDeviceBypass: vi.fn(),
+        updateDeviceParam: vi.fn(),
+        wireSidechainRoute: vi.fn(),
+        isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
+        releaseNativeLiveHolds: () => Promise.resolve(),
+        discardNativeLiveHoldReleases: () => Promise.resolve(),
+        sendNativeLiveMidiControl: () => Promise.resolve(true),
+        sendNativeLiveMidiNote: () => Promise.resolve(true),
+        isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
+        isBypassedNoteReceiver: actual.isBypassedNoteReceiver,
+        isDrumDevice: actual.isDrumDevice,
+        resolveDrumKitBy: actual.resolveDrumKitBy,
+        resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveLiveNoteControls: actual.resolveLiveNoteControls,
+        resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
+    };
+});
 
 const noActionHistoryMetadataPort = {
     record: () => [],
@@ -733,22 +777,23 @@ describe('track-state guarded undo integration', () => {
             expect(track('track-1')?.disabled).toBe(true);
         });
 
-        // `disabled` holds two states, so an edit landing after the action can only move it
-        // to the value undo was going to write anyway. That makes the guard's *conflict*
-        // branch unreachable from the store for this action — `isNoop` absorbs the
-        // divergence first — and leaves the no-op branch as the one worth pinning: undo
-        // must recognise the work as already done rather than write over it.
-        it('treats a disabled state already back at the pre-action value as nothing left to undo', async () => {
+        it('conflicts rather than silently consuming an undo whose disabled state a later edit reverted', async () => {
             await run({ type: 'disableTrack', payload: { trackId: 'track-1', disabled: true } });
             divergeTrack('track-1', { disabled: false });
 
-            await undo();
+            expect((await undo()).headConsumed).toBe(false);
             expect(track('track-1')?.disabled).toBe(false);
+            expect(undoStore.value?.past).toHaveLength(1);
+            expect(undoStore.value?.future ?? []).toEqual([]);
+            expect(notifyUserMock).toHaveBeenCalledWith(
+                'Cannot undo "Disable track": project state has changed',
+                'warning'
+            );
 
-            // The entry is spent, not retried: redo must move the track forward again
-            // rather than find an empty future.
+            // The conflicted entry stayed on past, so redo has nothing to re-apply and leaves
+            // the live disabled state untouched.
             await redo();
-            expect(track('track-1')?.disabled).toBe(true);
+            expect(track('track-1')?.disabled).toBe(false);
         });
     });
 

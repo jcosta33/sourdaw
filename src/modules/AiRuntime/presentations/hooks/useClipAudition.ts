@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { logger } from '#/infra/logger/appLogger';
 import { getTrackStoreState } from '#/modules/Arrangement/useCases';
-import { audioEngine, playAuditionNote } from '#/modules/AudioEngine/useCases';
+import { beginAudioPreviewIntent, playAuditionNote } from '#/modules/AudioEngine/useCases';
 import { getNotesForClip } from '#/modules/MIDI/useCases';
 import { DEFAULT_TEMPO_BPM } from '#/modules/Transport/stores';
 import { getTransportState } from '#/modules/Transport/useCases';
@@ -25,7 +25,7 @@ const MS_PER_MINUTE = 60_000;
  * longer in the project, in which case the user is told why.
  */
 export function startClipAudition(target: ClipAuditionTarget, onEnded: () => void): (() => void) | null {
-    const intent = audioEngine.beginAudioPreviewIntent();
+    const intent = beginAudioPreviewIntent();
     const trackExists = getTrackStoreState()?.tracks.some((track) => track.id === target.trackId) ?? false;
     const notes = getNotesForClip(target.clipId);
     if (!intent.isCurrent() || !trackExists || notes.length === 0) {

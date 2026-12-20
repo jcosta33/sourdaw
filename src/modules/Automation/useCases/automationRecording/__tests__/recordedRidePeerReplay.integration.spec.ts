@@ -1,6 +1,8 @@
 import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -48,8 +50,23 @@ import { setAutomationRecordingDependencies } from '../recordingDependencies';
 import { startAutomationRecording } from '../startAutomationRecording';
 import { stopAutomationRecording } from '../stopAutomationRecording';
 
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
+});
+
 type Root = { automation: AutomationStoreState; tracks: Pick<TrackStoreState, 'tracks'> };
 type Notifications = { 'ui.notify': NotifyPayload; 'ui.confirm': ConfirmPayload; 'ui.prompt': PromptPayload };
+
+let recordingContext: AudioContext;
+
+function getRecordingContext(): AudioContext {
+    return recordingContext;
+}
+
+function getNoCompensationDelay(): number {
+    return 0;
+}
 
 const gainBefore: AutomationPoint[] = [
     { id: 'gain-origin', beat: 0, value: 0.11, curve: 'linear', tension: 0 },
@@ -229,7 +246,11 @@ describe('recorded ride replay against actual peer lane changes', () => {
         transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 1 });
         const context = new AudioContext({ sampleRate: 48_000 });
         Object.defineProperties(context, { baseLatency: { value: 0 }, outputLatency: { value: 0 } });
-        setAutomationRecordingDependencies({ getAudioContext: () => context, getCompensationDelay: () => 0 });
+        recordingContext = context;
+        setAutomationRecordingDependencies({
+            getAudioContext: getRecordingContext,
+            getCompensationDelay: getNoCompensationDelay,
+        });
         flushAutomergeStorageWrites();
         await executeAppAction({
             type: 'renameTrack',

@@ -31,8 +31,6 @@ import {
     getStretchModeInfo,
     STRETCH_MODES,
     removeWarpMarker,
-    moveWarpMarker,
-    commitWarpMarkerBeatDrag,
     addManualWarpMarker,
 } from '#/modules/Arrangement/useCases';
 import { audioToMidi } from '#/modules/AudioAnalysis/useCases';
@@ -43,12 +41,14 @@ import {
     getCachedAudioBufferWaveformPeaks,
 } from '#/modules/AudioEngine/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
-import { captureProjectTransitionAuthority, verifyAudioBufferReferences } from '#/modules/Project/useCases';
+import { captureArrangementMediaAuthority, verifyAudioBufferReferences } from '#/modules/Project/useCases';
 import { isDesktopRuntime } from '#/utils/desktopRuntime';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { cn } from '#/utils/Styles/cn';
 import { menuBtnClass, menuSepClass } from '#/utils/UI/contextMenuStyles';
 import { resolveToken } from '#/utils/UI/resolveToken';
+
+import { useWarpMarkerDragPreview } from '../../hooks/useWarpMarkerDragPreview';
 
 // Consumer-local duplicate of Arrangement's WarpState shape (AGENTS.md §95 — model isolation).
 // Structurally compatible with the value returned by `getWarpState`.
@@ -73,6 +73,28 @@ type WaveformEditorProps = {
     clipId: string;
     audioBufferId?: string;
 };
+
+async function relinkDroppedAudio(input: {
+    sourceBufferId: string;
+    replacementBufferId: string;
+    fileName: string;
+    isCurrent: () => boolean;
+}): Promise<boolean | null> {
+    try {
+        const result = await relinkClipAudioSource({
+            sourceBufferId: input.sourceBufferId,
+            replacementBufferId: input.replacementBufferId,
+            shouldExecute: input.isCurrent,
+        });
+        return result.status === 'relinked';
+    } catch {
+        discardDecodedAudioFile(input.replacementBufferId);
+        if (input.isCurrent()) {
+            notifyUser(`Failed to relink "${input.fileName}"`, 'error');
+        }
+        return null;
+    }
+}
 
 type DrawWaveformInput = {
     canvas: HTMLCanvasElement;
@@ -201,7 +223,10 @@ export const WaveformEditor = ({ clipId, audioBufferId }: WaveformEditorProps): 
     const [zoom, setZoom] = useState(1);
     const [isDragging, setIsDragging] = useState(false);
     const [bufferVersion, setBufferVersion] = useState(0);
-    const warpState: WarpState = getWarpState(clipId);
+    const storedWarpState: WarpState = getWarpState(clipId);
+    // A marker drag previews here and writes the document once, on release.
+    const markerDrag = useWarpMarkerDragPreview(clipId);
+    const warpState = markerDrag.overlay(storedWarpState);
     const [waveCtxMenu, setWaveCtxMenu] = useState<WaveformMenu>(null);
     const waveCtxRef = useRef<HTMLDivElement>(null);
     // Warp marker drag state
@@ -223,22 +248,22 @@ export const WaveformEditor = ({ clipId, audioBufferId }: WaveformEditorProps): 
     // double-clicks arrive from user events, long after flush.
     useEffect(() => {
         didDragRef.current = false;
+        draggingMarkerRef.current = null;
     }, [clipId]);
 
     const handleToggleWarp = () => {
         if (warpState.enabled) {
-            disableWarp(clipId);
+            void disableWarp(clipId);
         } else {
-            enableWarp(clipId);
+            void enableWarp(clipId);
         }
     };
 
     const handleStretchMode = (mode: WarpState['stretchMode']) => {
-        setStretchMode(clipId, mode);
+        void setStretchMode(clipId, mode);
     };
 
     const handleDrop = async (event: DragEvent<HTMLDivElement>) => {
-        const authority = captureProjectTransitionAuthority();
         event.preventDefault();
         setIsDragging(false);
         const file = event.dataTransfer.files[0];
@@ -246,6 +271,7 @@ export const WaveformEditor = ({ clipId, audioBufferId }: WaveformEditorProps): 
             return;
         }
 
+        const authority = captureArrangementMediaAuthority();
         try {
             const { id: bufferId } = await decodeAudioFile(file);
             if (!authority.isCurrent()) {
@@ -260,9 +286,26 @@ export const WaveformEditor = ({ clipId, audioBufferId }: WaveformEditorProps): 
             // source at write time.
             const sourceBufferId = audioBufferId ?? clipId;
             const sourceIsMissing = getCachedAudioBuffer({ bufferId: sourceBufferId }) === null;
-            const repaired = sourceIsMissing
-                ? relinkClipAudioSource({ sourceBufferId, replacementBufferId: bufferId }).status === 'relinked'
-                : replaceClipAudioBuffer(clipId, bufferId);
+            let repaired: boolean | null;
+            if (sourceIsMissing) {
+                repaired = await relinkDroppedAudio({
+                    sourceBufferId,
+                    replacementBufferId: bufferId,
+                    fileName: file.name,
+                    isCurrent: authority.isCurrent,
+                });
+                if (repaired === null) {
+                    return;
+                }
+            } else {
+                repaired = replaceClipAudioBuffer(clipId, bufferId);
+            }
+            if (!authority.isCurrent()) {
+                if (!repaired) {
+                    discardDecodedAudioFile(bufferId);
+                }
+                return;
+            }
             if (repaired) {
                 // The panel holds a scan rather than a subscription — so a
                 // successful relink has to re-scan or it keeps counting a clip
@@ -279,6 +322,8 @@ export const WaveformEditor = ({ clipId, audioBufferId }: WaveformEditorProps): 
             if (authority.isCurrent()) {
                 notifyUser(`Failed to import "${file.name}" — unsupported format or corrupt file`, 'error');
             }
+        } finally {
+            authority.dispose();
         }
     };
 
@@ -335,6 +380,7 @@ export const WaveformEditor = ({ clipId, audioBufferId }: WaveformEditorProps): 
         const x = getCanvasX(event);
         const hit = hitTestMarker(x);
         if (hit) {
+            markerDrag.begin(hit.id);
             draggingMarkerRef.current = {
                 id: hit.id,
                 startX: x,
@@ -359,8 +405,19 @@ export const WaveformEditor = ({ clipId, audioBufferId }: WaveformEditorProps): 
         }
         if (didDragRef.current) {
             const newBeat = Math.max(0, x / beatWidth);
-            moveWarpMarker(clipId, draggingMarkerRef.current.id, newBeat);
+            markerDrag.move(draggingMarkerRef.current.id, newBeat);
         }
+    };
+
+    const endMarkerDrag = (): void => {
+        draggingMarkerRef.current = null;
+        setIsDraggingMarker(false);
+    };
+
+    // The pointer's cancelled gesture leaves the document untouched.
+    const cancelMarkerDrag = (): void => {
+        markerDrag.cancel();
+        endMarkerDrag();
     };
 
     const finishMarkerDrag = (): void => {
@@ -368,18 +425,8 @@ export const WaveformEditor = ({ clipId, audioBufferId }: WaveformEditorProps): 
         if (!drag) {
             return;
         }
-        commitWarpMarkerBeatDrag({
-            clipId,
-            markerId: drag.id,
-            beforeOriginalBeat: drag.startOriginalBeat,
-            beforeWarpedBeat: drag.startWarpedBeat,
-        });
-        draggingMarkerRef.current = null;
-        setIsDraggingMarker(false);
-    };
-
-    const handlePointerUp = () => {
-        finishMarkerDrag();
+        endMarkerDrag();
+        markerDrag.release(drag.id);
     };
 
     const handleDoubleClick = (event: MouseEvent<HTMLCanvasElement>) => {
@@ -394,9 +441,9 @@ export const WaveformEditor = ({ clipId, audioBufferId }: WaveformEditorProps): 
         const beat = x / beatWidth;
         const hitMarker = hitTestMarker(x);
         if (hitMarker) {
-            removeWarpMarker(clipId, hitMarker.id);
+            void removeWarpMarker(clipId, hitMarker.id);
         } else {
-            addManualWarpMarker({ clipId, beat });
+            void addManualWarpMarker({ clipId, beat });
         }
     };
 
@@ -513,8 +560,8 @@ export const WaveformEditor = ({ clipId, audioBufferId }: WaveformEditorProps): 
                     aria-label="Waveform editor"
                     onPointerDown={handlePointerDown}
                     onPointerMove={handlePointerMove}
-                    onPointerUp={handlePointerUp}
-                    onPointerCancel={finishMarkerDrag}
+                    onPointerUp={finishMarkerDrag}
+                    onPointerCancel={cancelMarkerDrag}
                     onLostPointerCapture={finishMarkerDrag}
                     onDoubleClick={handleDoubleClick}
                     onContextMenu={handleWaveContextMenu}
@@ -618,9 +665,9 @@ export const WaveformEditor = ({ clipId, audioBufferId }: WaveformEditorProps): 
                         role="menuitem"
                         onClick={waveAct(() => {
                             if (warpState.enabled) {
-                                disableWarp(clipId);
+                                void disableWarp(clipId);
                             } else {
-                                enableWarp(clipId);
+                                void enableWarp(clipId);
                             }
                         })}
                     >

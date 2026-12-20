@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { captureCommandBatchPreflightState } from '#/app/captureCommandBatchPreflightState';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import {
@@ -85,6 +86,10 @@ import {
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
 import { configuredLiteralMetricState } from './metricGoalWorkflowFixture';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 
@@ -463,7 +468,7 @@ describe('automation lane binding in one agent batch', () => {
             (expectedProjectRevision) => captureProjectRevision() === expectedProjectRevision
         );
         configureRuntimeGraphTopologyValidator(runtimeGraphTopology.matchesCurrentProject);
-        setAutomationParameterRangeResolver(getAutomationParameterRange);
+        setAutomationParameterRangeResolver(getAutomationParameterRange, () => null);
         clearHandlerRegistry();
         registerHandlerMap(getAutomationHandlers());
         clearUndoHistory();
@@ -483,10 +488,8 @@ describe('automation lane binding in one agent batch', () => {
 
     afterEach(() => {
         resetAiWorkflowCommandCheckpointRuntime();
-        commandBatchPreflightPort.setProvider(null);
         configureRuntimeGraphProjectRevisionValidator(null);
         configureRuntimeGraphTopologyValidator(null);
-        setAutomationParameterRangeResolver(null);
         clearUndoHistory();
         resetActionReplayAuthority();
         clearHandlerRegistry();

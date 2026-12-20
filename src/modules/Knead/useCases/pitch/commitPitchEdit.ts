@@ -1,14 +1,16 @@
 import { logger } from '#/infra/logger/appLogger';
 import { captureAutomergeStorageTransactionScope } from '#/infra/store/storage/createAutomergeStorage';
-import { updateClipInStore } from '#/modules/Arrangement/stores';
+import { resolveEligibleClipWriteTarget } from '#/modules/Arrangement/stores';
+import { commitPitchEdit as renderPitchEdit } from '#/modules/AudioEngine/useCases';
+import { getSettledProjectId } from '#/modules/Project/stores';
+import { digest } from '#/utils/canonicalDigest';
 import { notifyUser } from '#/utils/Notification/notifyUser';
-import { basename_from_path } from '#/utils/path-basename';
 
 import { type PitchContourSnapshot, type PitchEditSegmentSnapshot } from '../../events/kneadAppActions';
 import { clearClipPitchAnalysis } from '../clearClipPitchAnalysis';
+import { kneadClipOperations } from '../kneadClipOperations';
 
 import { findPitchEditClip } from './findPitchEditClip';
-import { getPitchEditDependencies } from './getPitchEditDependencies';
 
 export type CommitPitchEditInput = {
     clipId: string;
@@ -33,21 +35,41 @@ export type CommitPitchEditInput = {
  */
 const PITCH_EDIT_OUTPUT_ROOT = 'pitch-edits';
 
-/**
- * The native output path for one commit. The clip id disambiguates sources
- * that share a file name, so two clips' renders never overwrite each other,
- * and the `_pitch` suffix accumulates one segment per commit so successive
- * commits get distinct paths and an undone commit's render is never
- * overwritten by the next one.
- */
-function pitchEditOutputAudioPath(clipId: string, sourceFileId: string): string {
-    const sourceStem = basename_from_path(sourceFileId).replace(/\.wav$/i, '');
-    return `${PITCH_EDIT_OUTPUT_ROOT}/${clipId}/${sourceStem}_pitch.wav`;
+function pitchEditOutputAudioPath({
+    projectId,
+    clipId,
+    sourceFileId,
+    sourceAudioBufferId,
+    segments,
+    contour,
+    retuneSpeedMs,
+    formantPreserve,
+}: CommitPitchEditInput & {
+    projectId: string;
+    sourceFileId: string;
+    sourceAudioBufferId: string | undefined;
+}): string {
+    const identity = digest({
+        projectId,
+        clipId,
+        sourceFileId,
+        sourceAudioBufferId: sourceAudioBufferId ?? null,
+        segments,
+        contour: {
+            points: contour.points,
+            sample_rate: contour.sample_rate,
+            hop_size: contour.hop_size,
+            algorithm: contour.algorithm ?? null,
+        },
+        retuneSpeedMs,
+        formantPreserve,
+    });
+    return `${PITCH_EDIT_OUTPUT_ROOT}/v2/${identity}.wav`;
 }
 
 /**
  * Implementation behind the `commitPitchEdit` AppAction handler. Renders the manual
- * pitch shift through the injected AudioEngine dependency and swaps the clip's file
+ * pitch shift through the AudioEngine render and swaps the clip's file
  * pointer to the rendered output.
  *
  * Undo is handled by the action layer: `handleCommitPitchEdit.describe()` emits a
@@ -62,19 +84,42 @@ export async function commitPitchEdit({
     contour,
     retuneSpeedMs = 25,
     formantPreserve = false,
-}: CommitPitchEditInput): Promise<void> {
+}: CommitPitchEditInput): Promise<{ status: 'conflict'; reason: string } | void> {
     const targetClip = findPitchEditClip(clipId);
 
     if (!targetClip?.fileId) {
-        return;
+        return undefined;
     }
 
+    const projectId = getSettledProjectId();
+    if (!projectId) {
+        const error = new Error('Cannot commit pitch edit without a settled project identity');
+        logger.error(error);
+        notifyUser('Failed to commit pitch edit', 'error');
+        throw error;
+    }
+
+    const operations = kneadClipOperations.read('commitPitchEdit');
+    const rootIdentity = operations.captureRootIdentity();
     const originalFileId = targetClip.fileId;
-    const outputAudioPath = pitchEditOutputAudioPath(clipId, originalFileId);
-    // Derived from the output path rather than randomly generated: this runs inside
-    // a replicated action, where a fresh uuid would differ per peer. The path is a
-    // pure function of the clip and its current file, so every peer replaying the
-    // action derives the same id.
+    const originalAudioBufferId = targetClip.audioBufferId;
+    function sourceIsCurrent(): boolean {
+        const current = findPitchEditClip(clipId);
+        return (
+            resolveEligibleClipWriteTarget({ clipId }).status === 'eligible' &&
+            operations.captureRootIdentity() === rootIdentity &&
+            current?.fileId === originalFileId &&
+            current.audioBufferId === originalAudioBufferId
+        );
+    }
+    const renderInput = { segments, contour, retuneSpeedMs, formantPreserve };
+    const outputAudioPath = pitchEditOutputAudioPath({
+        projectId,
+        clipId,
+        sourceFileId: originalFileId,
+        sourceAudioBufferId: originalAudioBufferId,
+        ...renderInput,
+    });
     const outputAudioBufferId = `audio-pitch:${outputAudioPath}`;
 
     // Audit CC-10 — both writes below happen after `await renderPitchEdit`, by
@@ -84,32 +129,35 @@ export async function commitPitchEdit({
     // still left the clip pointing at the rendered file.
     const scope = captureAutomergeStorageTransactionScope();
 
+    let renderFinished = false;
     try {
-        const { commitPitchEdit: renderPitchEdit } = getPitchEditDependencies();
         const { renderedAudioBufferId } = await renderPitchEdit({
             inputAudioPath: originalFileId,
             outputAudioPath,
             outputAudioBufferId,
-            audioBufferId: targetClip.audioBufferId,
-            segments,
-            contour,
-            retuneSpeedMs,
-            formantPreserve,
+            audioBufferId: originalAudioBufferId,
+            ...renderInput,
         });
+        renderFinished = true;
+        if (!sourceIsCurrent()) {
+            return { status: 'conflict', reason: 'Pitch edit source changed during rendering' };
+        }
 
-        scope(() => {
-            // Both pointers move together, on every platform. `fileId` is the pitch
-            // surface's own record of the source file; `audioBufferId` is what
-            // playback, export, project reload and the next pitch analysis all
-            // resolve — nothing resolves a clip's audio through a path. Leaving it on
-            // the pre-edit buffer made the commit inaudible and left the render
-            // referenced by nothing, so it was never even saved with the project.
-            updateClipInStore(clipId, (clip) => ({
-                ...clip,
+        const didSwap = scope(() => {
+            if (operations.captureRootIdentity() !== rootIdentity) {
+                return false;
+            }
+            return operations.updateAudio(clipId, {
+                kind: 'render',
+                expectedFileId: originalFileId,
+                expectedAudioBufferId: originalAudioBufferId,
                 fileId: outputAudioPath,
                 audioBufferId: renderedAudioBufferId,
-            }));
+            });
         });
+        if (!didSwap) {
+            return { status: 'conflict', reason: 'Pitch edit source changed during rendering' };
+        }
 
         // The rendered audio replaces the clip's audio, so the analysis that
         // produced this edit no longer describes it — contour and blobs both go.
@@ -117,10 +165,12 @@ export async function commitPitchEdit({
         // and left standing over freshly baked audio they would apply the same
         // shift a second time. Only on success — the catch path rethrows before
         // this point and keeps the edit intact and re-committable.
-        scope(() => {
-            clearClipPitchAnalysis(clipId);
-        });
+        scope(() => clearClipPitchAnalysis(clipId));
+        return undefined;
     } catch (error) {
+        if (!renderFinished && !sourceIsCurrent()) {
+            return { status: 'conflict', reason: 'Pitch edit source changed during rendering' };
+        }
         // Surface the failure so a failed pitch commit does not look like success:
         // log through the project `logger` facade and notify the user. Rethrow so the
         // dispatch layer records no undo entry for an edit that never landed.

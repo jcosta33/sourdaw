@@ -13,12 +13,7 @@
  * Toaster folder + pad tracks use **muted oklch** strip/clip colors (not the kit’s bright PAD_COLORS).
  */
 import { assertReleaseAdmittedDevices } from '#/infra/release/deviceReleaseAdmission';
-import {
-    createTrack,
-    projectTrackToLiveStrip,
-    restoreMarkerSnapshot,
-    setTrackState,
-} from '#/modules/Arrangement/useCases';
+import { createTrack, projectTrackToLiveStrip, restoreMarkerSnapshot } from '#/modules/Arrangement/useCases';
 import { waitForDevices } from '#/modules/AudioEngine/useCases';
 import { createAutomationLane, restoreAutomationSnapshot } from '#/modules/Automation/useCases';
 import { addChordEvent, replaceChordTrackState, setMidiStoreState } from '#/modules/MIDI/useCases';
@@ -41,6 +36,8 @@ import { applyPreset } from '../demoUtils/applyPreset';
 import { createMidiClip } from '../demoUtils/createMidiClip';
 import { note } from '../demoUtils/note';
 import { syncArrangement } from '../demoUtils/syncArrangement';
+
+import { seedNebulaToasterState } from './seedNebulaToasterState';
 
 import type { MidiNote } from '../../../models/DemoProjectTypes';
 
@@ -197,10 +194,10 @@ export function demo5_NebulaDrift(): void {
         },
     ];
 
-    const defaultPadNames = templateDeviceContent.read('createNebulaDriftDemo').defaultPadNames();
+    const toasterPadNames = templateDeviceContent.read('createNebulaDriftDemo').toasterPadNames();
     const toasterPadTracks = Array.from({ length: 16 }, (_, index) => {
         const child = createTrack({
-            name: defaultPadNames[index] ?? `Pad ${index + 1}`,
+            name: toasterPadNames[index] ?? `Pad ${index + 1}`,
             kind: 'midi',
             parentId: toasterFolder.id,
         });
@@ -326,6 +323,7 @@ export function demo5_NebulaDrift(): void {
         'eq-high-q': 0.62,
     });
     addDev(masterTrack, 'builtin-compressor', 'Glue', {
+        'comp-auto-makeup': 1,
         'comp-threshold': -14,
         'comp-ratio': 2.4,
         'comp-attack': 35,
@@ -334,12 +332,13 @@ export function demo5_NebulaDrift(): void {
         'comp-makeup': 1.8,
     });
     addDev(masterTrack, 'builtin-stereo-widener', 'Width', {
+        'width-mono-bass-steep': 1,
         'width-amount': 1.2,
         'width-mid': 0.06,
         'width-side': 1.38,
         'width-mono-bass': 155,
     });
-    addDev(masterTrack, 'builtin-limiter', 'Ceiling', { 'lim-threshold': -0.9 });
+    addDev(masterTrack, 'builtin-limiter', 'Ceiling', { 'lim-auto-makeup': 1, 'lim-threshold': -0.9 });
     addDev(masterTrack, 'builtin-lufs-meter', 'LUFS', { 'lufs-target': -15 });
 
     // Drones + motion FX
@@ -845,20 +844,14 @@ export function demo5_NebulaDrift(): void {
         const pat = (() => {
             if (b < S.build1) {
                 return seqIntro;
+            } else if (b < S.peak) {
+                return seqBuild;
+            } else if (b < S.breakdown) {
+                return seqPeak;
+            } else if (b < S.final) {
+                return seqBreak;
             } else {
-                if (b < S.peak) {
-                    return seqBuild;
-                } else {
-                    if (b < S.breakdown) {
-                        return seqPeak;
-                    } else {
-                        if (b < S.final) {
-                            return seqBreak;
-                        } else {
-                            return seqFinal;
-                        }
-                    }
-                }
+                return seqFinal;
             }
         })();
 
@@ -904,20 +897,14 @@ export function demo5_NebulaDrift(): void {
         const phrase = (() => {
             if (bm < S.build1) {
                 return phraseA;
+            } else if (bm < S.peak) {
+                return phraseB;
+            } else if (bm < S.breakdown) {
+                return phraseC;
+            } else if (bm < S.final) {
+                return phraseD;
             } else {
-                if (bm < S.peak) {
-                    return phraseB;
-                } else {
-                    if (bm < S.breakdown) {
-                        return phraseC;
-                    } else {
-                        if (bm < S.final) {
-                            return phraseD;
-                        } else {
-                            return phraseA;
-                        }
-                    }
-                }
+                return phraseA;
             }
         })();
         const inBreak = bm >= S.breakdown && bm < S.final - 16;
@@ -1256,7 +1243,7 @@ export function demo5_NebulaDrift(): void {
                 continue;
             }
             const [st, en] = toasterSegRanges[state]!;
-            const padName = defaultPadNames[padIdx] ?? `Pad ${padIdx + 1}`;
+            const padName = toasterPadNames[padIdx] ?? `Pad ${padIdx + 1}`;
             const context = createMidiClip(time.id, `${padName} · ${toasterSegLabels[state]}`, st, en, time.color);
             list.push(context);
             toasterNotesByClipId[context.id] = arr;
@@ -1360,7 +1347,7 @@ export function demo5_NebulaDrift(): void {
     ];
 
     assertReleaseAdmittedDevices(tracks);
-    setTrackState({ tracks, selectedTrackId: tLeadMoog.id });
+    const committedTracks = seedNebulaToasterState(tracks, toasterFolder, tLeadMoog.id);
 
     const notesByClipId: Record<string, MidiNote[]> = {
         [cSub.id]: subN,
@@ -2329,7 +2316,7 @@ export function demo5_NebulaDrift(): void {
         addSidechainRoute(toasterPadTracks[0]!.id, tBassGroove.id, reeseSidechainDev.id, 'sc-comp-threshold');
     }
 
-    syncArrangement(tracks);
+    syncArrangement(committedTracks);
 
     projectTrackToLiveStrip({ trackId: toasterFolder.id });
 

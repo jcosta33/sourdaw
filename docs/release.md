@@ -129,6 +129,112 @@ layout or architecture is wrong; or source, web, and desktop evidence does not
 bind to the same revision. It also verifies the packaged Electron fuses,
 `libffmpeg.dylib`, and `app.asar` renderer against the exact installed runtime
 and renderer output used by the in-process desktop build. Unreferenced files
-also fail the candidate's closed file census. The aggregate release inventory,
+also fail the candidate's closed file census. The installed macOS arm64 FFmpeg
+bytes are checked against the independently pinned Electron archive member digest;
+the packaged digest is recorded separately. If signing changes those bytes,
+the proof compares the remaining complete file content and requires strict macOS
+code-signature verification of both snapshots. The aggregate release inventory,
 Electron provenance, LGPL provenance, and project-license gate runs for the
 same unchanged revision before the candidate directory is published.
+
+### Private Windows and Linux corresponding-source proof
+
+From a clean Sourdaw checkout on macOS or Linux, assemble one source-only
+candidate for Windows x64 and Linux x64. Use a new external output directory
+and local Electron and FFmpeg Git checkouts at the revisions in
+`public/legal/ELECTRON-SOURCES.json`.
+
+```sh
+pnpm guard --profile broad -- node scripts/releaseProof.ts assemble-source \
+  --output <private-source-candidate-directory> \
+  --electron-source <electron-git-checkout> \
+  --ffmpeg-source <ffmpeg-git-checkout>
+
+pnpm guard --profile broad -- node scripts/releaseProof.ts check-source \
+  --candidate <private-source-candidate-directory>
+```
+
+The verifier reconstructs each archived Git tree, checks the pinned commit
+objects, and compares the adjacent Electron build inputs and ordered FFmpeg
+patches to the verified Electron tree. It checks both platform recipes in
+`corresponding-source-proof.json` against the pinned Electron release build.
+Follow the [native build prerequisites and steps](desktop-ffmpeg-source.md#prepare-the-matching-source-tree)
+to produce `ffmpeg.dll` on Windows and `libffmpeg.so` on Linux.
+
+These commands verify source and build inputs for a private rehearsal. Binary
+rebuild equivalence, installer correspondence, legal completeness, and public
+distribution acceptance require separate evidence. Use the aggregate release
+proof above for release admission.
+
+## Desktop asset verification
+
+Check the correspondence between a desktop candidate's package bytes and its smoke receipts:
+
+```sh
+node scripts/verifyDesktopReleaseAssets.ts <candidate-directory> <X.Y.Z> <40-hex-sha>
+```
+
+Supply the expected version and full source revision from the release proposal independently of the
+candidate. Keep the candidate in a private staging directory with no concurrent writers. The
+directory contains exactly four package files, their four `smokeDesktopPackage.ts` receipts named
+`dmg.json`, `zip.json`, `nsis.json` and `appimage.json`, and `desktop-release-assets.json`.
+
+To assemble the manifest in a private candidate directory, start with just the four packages and
+their receipts. Run the following with `candidate`, `version` and `revision` set from the release
+proposal and your staging location.
+
+```sh
+manifest=$(node scripts/verifyDesktopReleaseAssets.ts --print-manifest "$candidate" "$version" "$revision") &&
+    (set -C; printf '%s\n' "$manifest" > "$candidate/desktop-release-assets.json")
+```
+
+The command calculates the sizes and hashes from the package files and emits JSON only after all
+four receipts match those packages and the proposed revision. On failure, the staging directory
+stays available for diagnosis. Run the verification command above on the assembled directory.
+
+The manifest has `schemaVersion` set to `1`, the release `version`, the full `sourceRevision`, and
+an `assets` array. Each row contains `format`, `platform`, `arch`, the package filename `name`, a
+positive byte `size` below GitHub Releases' 2 GiB per-file limit, and lowercase hexadecimal
+`sha256`. Include one asset for each row below and substitute the expected release version into
+each filename.
+
+| Format     | Platform | Architecture | Filename                          |
+| ---------- | -------- | ------------ | --------------------------------- |
+| `dmg`      | `darwin` | `arm64`      | `Sourdaw-<version>-arm64.dmg`     |
+| `zip`      | `darwin` | `arm64`      | `Sourdaw-<version>-arm64-mac.zip` |
+| `nsis`     | `win32`  | `x64`        | `Sourdaw Setup <version>.exe`     |
+| `appimage` | `linux`  | `x64`        | `Sourdaw-<version>.AppImage`      |
+
+The verifier checks the package name against the expected release version and the local file's size
+and SHA-256 against the manifest. Each matching receipt must record a successful launch, a bundled
+sample read, native IPC and CLAP fixture discovery on the required platform. The DMG and ZIP
+receipts must also report the pinned macOS minimum as the string `13.0`. Treat a pass as evidence
+of consistency between the filenames, bytes, manifest, and receipts. Release admission
+still requires verifying the version inside each installer, a trusted producer to authenticate
+the manifest and receipts, platform signature and notarization checks, corresponding source and
+notices, and workflow acceptance after downloading the exact distribution bytes. Those steps
+and public publication are outside this command.
+
+## Re-landing Dependabot security-update PRs
+
+Dependabot cannot run `pnpm release:restamp` or pass Sourdaw's branch, commit-author, and
+release-inventory gates directly. Re-land open Dependabot security-update PRs into an owned lane
+instead of merging the bot's branch:
+
+```sh
+pnpm lane:reland-dependabot <pr-number> --model <model> [--type <build|fix>] [--slug <slug>] [--path <absolute-checkout-path>]
+```
+
+The command validates that `<pr-number>` is an open `dependabot[bot]` PR targeting `main`, opens
+an owned lane via `lane:open`, fetches `refs/pull/<pr-number>/head` in an isolated git directory
+without touching `FETCH_HEAD`, cherry-picks the non-merge dependency changes onto `origin/main`
+(failing closed if any file outside dependency manifests/lockfiles was modified), installs
+dependencies with `--ignore-scripts`, runs `pnpm release:restamp` and `checkReleaseInventory`, and
+commits the restamped tree under the lane's author App identity.
+
+Deliver the replacement lane through the standard route:
+
+1. Run `pnpm typecheck` and affected tests in the lane if the bump introduces API changes.
+2. Publish from the protected primary checkout with `pnpm lane:publish --lane <lane-path> --summary ... --test ...`.
+3. Complete `Gate` and blind review (`pnpm review:prepare`, blind draws, `pnpm review:publish`), then merge with `pnpm deliver <new-pr>`.
+4. Close the original Dependabot PR with `pnpm pr:supersede <pr-number> --head <dependabot-head-sha> --replacement <merged-pr> --lineage <lineage-json>`.

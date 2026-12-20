@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { logger } from '#/infra/logger/appLogger';
 import { type Store } from '#/infra/store/types';
 import { type Track, type Clip } from '#/modules/Arrangement/stores';
@@ -10,7 +12,7 @@ import {
     type startRecording,
     type stopRecording,
 } from '#/modules/Arrangement/useCases';
-import { type startAudioRecording } from '#/modules/AudioEngine/useCases';
+import { configureAudioDeviceRuntimeSink, type startAudioRecording } from '#/modules/AudioEngine/useCases';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 
 const nativeWire = vi.hoisted(() => ({
@@ -191,7 +193,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
         >(() => ({ status: 'ineligible' })),
         adjustmentLayerStore: { value: null },
         gainEnvelopeStore: { value: null },
-        getTrackEligibility: vi.fn(),
+        getTrackEligibility: vi.fn(() => ({ acceptsRecording: true })),
         markerStore: { value: null },
         updateClipInStore: vi.fn(() => false),
         warpStateStore: { value: null },
@@ -387,13 +389,20 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getTrackStrip: vi.fn(),
         getCompensationDelay: (...args: unknown[]) =>
             (audioEngineMocks.getCompensationDelay as (...a: unknown[]) => unknown)(...args),
-        audioEngine: {
+        AudioEngineToken: {
             get context() {
                 return audioEngineMocks.getAudioContext();
             },
             setTransportInfo: (...args: unknown[]) =>
                 (audioEngineMocks.audioEngine.setTransportInfo as (...a: unknown[]) => unknown)(...args),
         },
+        readAudioEngine: () => ({
+            get context() {
+                return audioEngineMocks.getAudioContext();
+            },
+            setTransportInfo: (...args: unknown[]) =>
+                (audioEngineMocks.audioEngine.setTransportInfo as (...a: unknown[]) => unknown)(...args),
+        }),
         stopAllScheduled: (...args: unknown[]) =>
             (audioEngineMocks.stopAllScheduled as (...a: unknown[]) => unknown)(...args),
         startAudioRecording: (...args: unknown[]) =>
@@ -615,6 +624,8 @@ async function runSchedulerTick(worker: SchedulerWorkerHarness): Promise<void> {
 
 describe('startPlayheadScheduler', () => {
     beforeEach(() => {
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+        fillActionDispatchRegisteredPorts();
         // Clear the relative-path mocks (resolved to shared spies) and reset
         // every holder spy individually — vi.clearAllMocks() does not reach the
         // holder-held fns behind the forwarder wrappers.
@@ -776,7 +787,7 @@ describe('startPlayheadScheduler', () => {
         transportStoreState.value = playingState({ playheadPosition: 0, isLooping: true, loopStart: 0, loopEnd: 4 });
         let audition: ReturnType<typeof audio.playExclusiveAudioBufferPreview> | undefined;
         const restoration = Promise.withResolvers<ReturnType<typeof applied>>();
-        const retained = installRetainedSource(audio.audioEngine.context);
+        const retained = installRetainedSource(audio.readAudioEngine().context);
         try {
             const session = await audio.startNativeLiveGraphSession({
                 positionSeconds: 0,
@@ -898,6 +909,24 @@ describe('startPlayheadScheduler', () => {
         expect(audioEngineMocks.scheduleAdjustmentLayers).toHaveBeenCalledTimes(1);
         expect(schedulerTimingDiagnostics.snapshot().messagesReceived).toBe(1);
         expect(schedulerTimingDiagnostics.snapshot().ticksSettled).toBe(1);
+    });
+
+    it('forwards the rolling tick clock to the ordinary audio window', async () => {
+        transportStoreState.value = playingState({ playheadPosition: 0 });
+        ctxTime.now = 10;
+        startPlayheadScheduler();
+        const worker = schedulerSession.worker;
+        if (!worker) {
+            throw new Error('Scheduler worker was not created');
+        }
+        ctxTime.now = 10 + 256 / 48000;
+        await runSchedulerTick({
+            onmessage: ({ data }) => worker.onmessage?.(new MessageEvent('message', { data })),
+        });
+        const metronomeCall = vi.mocked(scheduleMetronome).mock.calls[0]!;
+        const audioCall = vi.mocked(scheduleAudioClips).mock.calls[0]!;
+        expect(audioCall[8]?.rollingSchedulingAnchor).toBe(metronomeCall[4]);
+        expect(metronomeCall[4]).toBe(10 + 256 / 48000);
     });
 
     it('skips a tick when a prior tick is still in flight', async () => {
@@ -1166,6 +1195,7 @@ describe('startPlayheadScheduler', () => {
         if (!audio) {
             throw new Error('The public audio fixture did not initialize.');
         }
+        const engineContext = audio.readAudioEngine().context;
         const buffer = retainedAudioBuffer();
         audio.cacheAudioBuffer({ bufferId: 'fenced-programme-buffer', buffer });
         trackStoreState.value = {
@@ -1196,8 +1226,8 @@ describe('startPlayheadScheduler', () => {
                     throw new Error('The fixture requires one source pair per admitted pass.');
                 }
                 _scheduled.add('fenced-programme');
-                const compensated = scheduledSource(audio.audioEngine.context, buffer, anchorTime, 0.25);
-                const plain = scheduledSource(audio.audioEngine.context, buffer, anchorTime, 0);
+                const compensated = scheduledSource(engineContext, buffer, anchorTime, 0.25);
+                const plain = scheduledSource(engineContext, buffer, anchorTime, 0);
                 compensated.start(anchorTime + 0.25);
                 plain.start(anchorTime);
                 sources.set(anchorTime, { compensated, plain });
@@ -1999,6 +2029,57 @@ describe('startPlayheadScheduler', () => {
         expect(audioEngineMocks.startAudioRecording).not.toHaveBeenCalled();
         expect(arrangementMocks.stopRecording).not.toHaveBeenCalled();
         expect(schedulerSession.punchRecordingActive).toBe(false);
+    });
+
+    // #7239 — a frozen track plays only its buffer and never starts a take, so
+    // a punch-in with only a frozen track armed must not engage a recording
+    // that captures nothing.
+    it('does not punch in when the only armed track is frozen', async () => {
+        trackStoreState.value = {
+            tracks: [recordingTrack({ id: 'rec-1', armed: true, kind: 'midi', frozen: true, clips: [] })],
+        };
+        transportStoreState.value = playingState({
+            punchInEnabled: true,
+            punchInBeat: 0,
+            punchOutBeat: 8,
+        });
+        startPlayheadScheduler();
+        ctxTime.now = 0.1;
+        const worker = schedulerSession.worker as unknown as SchedulerWorkerHarness;
+        emitSchedulerTick(worker);
+        await vi.waitFor(() => expect(schedulerSession.tickInFlight).toBe(false));
+
+        expect(arrangementMocks.startRecording).not.toHaveBeenCalled();
+        expect(arrangementMocks.updateTransportState).not.toHaveBeenCalledWith({ isRecording: true });
+        expect(schedulerSession.punchRecordingActive).toBe(false);
+    });
+
+    // A frozen armed audio track beside the track that opens the punch is no
+    // take target, so it must not ask for the input: an input failure there
+    // would report the whole punch as discarded.
+    it('captures no input for a frozen armed audio track beside an unfrozen armed MIDI punch', async () => {
+        trackStoreState.value = {
+            tracks: [
+                recordingTrack({ id: 'midi-1', armed: true, kind: 'midi', clips: [] }),
+                recordingTrack({ id: 'audio-frozen', armed: true, kind: 'audio', frozen: true, clips: [] }),
+            ],
+        };
+        transportStoreState.value = playingState({
+            punchInEnabled: true,
+            punchInBeat: 0,
+            punchOutBeat: 8,
+        });
+        arrangementMocks.startRecording.mockReturnValueOnce([{ trackId: 'midi-1', id: 'clip-midi-1', startBeat: 0 }]);
+        startPlayheadScheduler();
+        ctxTime.now = 0.1;
+        const worker = schedulerSession.worker as unknown as SchedulerWorkerHarness;
+        emitSchedulerTick(worker);
+        await vi.waitFor(() => {
+            expect(arrangementMocks.startRecording).toHaveBeenCalledTimes(1);
+            expect(schedulerSession.tickInFlight).toBe(false);
+        });
+
+        expect(audioEngineMocks.startAudioRecording).not.toHaveBeenCalled();
     });
 
     // The punched clip is anchored on the punch point, so a note played on the

@@ -16,6 +16,10 @@ export type DragResizeHandleProps = {
     direction?: 'horizontal' | 'vertical';
     onResize: (delta: number) => void;
     onResizeEnd?: () => void;
+    /** Overrides onResizeEnd when the initiating pointer is canceled. */
+    onResizeCancel?: () => void;
+    /** Watches an active captured resize and returns cleanup. Calling finish settles the current size. */
+    onCapturedResizeStart?: (finish: () => void) => () => void;
     className?: string;
     cursor?: string;
     'aria-label': string;
@@ -77,12 +81,10 @@ const computeKeyboardDelta = ({
         } else if (key === 'ArrowLeft') {
             delta = -step;
         }
-    } else {
-        if (key === 'ArrowDown') {
-            delta = step;
-        } else if (key === 'ArrowUp') {
-            delta = -step;
-        }
+    } else if (key === 'ArrowDown') {
+        delta = step;
+    } else if (key === 'ArrowUp') {
+        delta = -step;
     }
 
     if (delta !== null) {
@@ -100,7 +102,9 @@ const computeKeyboardDelta = ({
     return null;
 };
 
-const releaseCapturedPointer = (captured: { element: HTMLElement; pointerId: number } | null): void => {
+type CapturedPointer = { element: HTMLElement; pointerId: number };
+
+const releaseCapturedPointer = (captured: CapturedPointer | null): void => {
     if (!captured) {
         return;
     }
@@ -118,10 +122,13 @@ const releaseCapturedPointer = (captured: { element: HTMLElement; pointerId: num
     }
 };
 
-const attachDocumentListeners = (
-    onMove: (event: globalThis.MouseEvent | globalThis.PointerEvent) => void,
-    onEnd: () => void
-): void => {
+type DragEvent = globalThis.MouseEvent | globalThis.PointerEvent;
+type DragOwner = number | 'mouse' | null;
+
+const ownsDragEvent = (owner: DragOwner, event: DragEvent): boolean =>
+    owner === ('pointerId' in event ? event.pointerId : 'mouse');
+
+const attachDocumentListeners = (onMove: (event: DragEvent) => void, onEnd: (event: DragEvent) => void): void => {
     document.addEventListener('mousemove', onMove);
     document.addEventListener('mouseup', onEnd);
     document.addEventListener('pointermove', onMove);
@@ -129,10 +136,7 @@ const attachDocumentListeners = (
     document.addEventListener('pointercancel', onEnd);
 };
 
-const detachDocumentListeners = (
-    onMove: (event: globalThis.MouseEvent | globalThis.PointerEvent) => void,
-    onEnd: () => void
-): void => {
+const detachDocumentListeners = (onMove: (event: DragEvent) => void, onEnd: (event: DragEvent) => void): void => {
     document.removeEventListener('mousemove', onMove);
     document.removeEventListener('mouseup', onEnd);
     document.removeEventListener('pointermove', onMove);
@@ -140,10 +144,7 @@ const detachDocumentListeners = (
     document.removeEventListener('pointercancel', onEnd);
 };
 
-const capturePointer = (
-    targetElement?: HTMLElement,
-    pointerId?: number
-): { element: HTMLElement; pointerId: number } | null => {
+const capturePointer = (targetElement?: HTMLElement, pointerId?: number): CapturedPointer | null => {
     if (targetElement && pointerId !== undefined && typeof targetElement.setPointerCapture === 'function') {
         try {
             targetElement.setPointerCapture(pointerId);
@@ -165,12 +166,63 @@ const clearBodyDragStyles = (): void => {
     document.body.style.userSelect = '';
 };
 
+type ResizePointerCapture = {
+    pointer: CapturedPointer | null;
+    stopWatching: (() => void) | null;
+};
+
+const releaseResizePointerCapture = (capture: ResizePointerCapture): void => {
+    const { pointer, stopWatching } = capture;
+    capture.pointer = null;
+    capture.stopWatching = null;
+    stopWatching?.();
+    releaseCapturedPointer(pointer);
+};
+
+const watchResizePointerCapture = (
+    capture: ResizePointerCapture,
+    onCapturedResizeStart: DragResizeHandleProps['onCapturedResizeStart'],
+    finishResize: () => void
+): void => {
+    const { pointer } = capture;
+    if (!onCapturedResizeStart || !pointer) {
+        return;
+    }
+    const { element, pointerId } = pointer;
+    if (!element.hasPointerCapture?.(pointerId)) {
+        return;
+    }
+
+    const finish = (): void => {
+        if (capture.pointer === pointer) {
+            finishResize();
+        }
+    };
+    const onLostCapture = (event: globalThis.PointerEvent): void => {
+        if (event.target === element && event.pointerId === pointerId) {
+            finish();
+        }
+    };
+    const stopWatching = onCapturedResizeStart(finish);
+    if (capture.pointer !== pointer) {
+        stopWatching();
+        return;
+    }
+    element.addEventListener('lostpointercapture', onLostCapture);
+    capture.stopWatching = () => {
+        element.removeEventListener('lostpointercapture', onLostCapture);
+        stopWatching();
+    };
+};
+
 type UseDragResizeOptions = {
     vertical: boolean;
     effectiveSide: 'left' | 'right' | 'top' | 'bottom';
     cursor?: string;
     onResize: (delta: number) => void;
     onResizeEnd?: () => void;
+    onResizeCancel?: () => void;
+    onCapturedResizeStart?: DragResizeHandleProps['onCapturedResizeStart'];
     onMouseDown?: (event: MouseEvent<HTMLDivElement>) => void;
     onPointerDown?: (event: PointerEvent<HTMLDivElement>) => void;
 };
@@ -181,29 +233,34 @@ const useDragResize = ({
     cursor,
     onResize,
     onResizeEnd,
+    onResizeCancel,
+    onCapturedResizeStart,
     onMouseDown,
     onPointerDown,
 }: UseDragResizeOptions) => {
-    const draggingRef = useRef(false);
+    const dragOwnerRef = useRef<DragOwner>(null);
+    const isDragging = (): boolean => dragOwnerRef.current !== null;
     const startRef = useRef(0);
     const onResizeRef = useRef(onResize);
     const onResizeEndRef = useRef(onResizeEnd);
+    const onResizeCancelRef = useRef(onResizeCancel ?? onResizeEnd);
     const verticalRef = useRef(vertical);
     const sideRef = useRef(effectiveSide);
     const cursorRef = useRef(cursor);
-    const capturedPointerRef = useRef<{ element: HTMLElement; pointerId: number } | null>(null);
+    const pointerCaptureRef = useRef<ResizePointerCapture>({ pointer: null, stopWatching: null });
 
     useEffect(() => {
         onResizeRef.current = onResize;
         onResizeEndRef.current = onResizeEnd;
+        onResizeCancelRef.current = onResizeCancel ?? onResizeEnd;
         verticalRef.current = vertical;
         sideRef.current = effectiveSide;
         cursorRef.current = cursor;
-    }, [onResize, onResizeEnd, vertical, effectiveSide, cursor]);
+    }, [onResize, onResizeEnd, onResizeCancel, vertical, effectiveSide, cursor]);
 
-    const handleDocumentMoveRef = useRef<(event: globalThis.MouseEvent | globalThis.PointerEvent) => void>(() => {});
-    handleDocumentMoveRef.current = (event: globalThis.MouseEvent | globalThis.PointerEvent) => {
-        if (!draggingRef.current) {
+    const handleDocumentMoveRef = useRef<(event: DragEvent) => void>(() => {});
+    handleDocumentMoveRef.current = (event) => {
+        if (!ownsDragEvent(dragOwnerRef.current, event)) {
             return;
         }
         const current = verticalRef.current ? event.clientX : event.clientY;
@@ -216,55 +273,48 @@ const useDragResize = ({
         onResizeRef.current(delta);
     };
 
-    const moveListenerRef = useRef((event: globalThis.MouseEvent | globalThis.PointerEvent) => {
+    const moveListenerRef = useRef((event: DragEvent) => {
         handleDocumentMoveRef.current(event);
     });
 
-    const endListenerRef = useRef(() => {
-        handleDocumentEndRef.current();
+    const endListenerRef = useRef((event: DragEvent) => {
+        handleDocumentEndRef.current(event);
     });
 
     const cleanupDrag = () => {
-        if (!draggingRef.current) {
+        if (dragOwnerRef.current === null) {
             return;
         }
-        draggingRef.current = false;
+        dragOwnerRef.current = null;
         detachDocumentListeners(moveListenerRef.current, endListenerRef.current);
         clearBodyDragStyles();
-
-        releaseCapturedPointer(capturedPointerRef.current);
-        capturedPointerRef.current = null;
+        releaseResizePointerCapture(pointerCaptureRef.current);
     };
 
-    const handleDocumentEndRef = useRef<() => void>(() => {});
-    handleDocumentEndRef.current = () => {
-        if (!draggingRef.current) {
+    const handleDocumentEndRef = useRef<(event: DragEvent) => void>(() => {});
+    handleDocumentEndRef.current = (event) => {
+        if (!ownsDragEvent(dragOwnerRef.current, event)) {
             return;
         }
         cleanupDrag();
-        onResizeEndRef.current?.();
+        const callback = event.type === 'pointercancel' ? onResizeCancelRef.current : onResizeEndRef.current;
+        callback?.();
     };
 
-    useEffect(() => {
-        return () => {
-            if (draggingRef.current) {
-                cleanupDrag();
-            }
-        };
-    }, []);
+    useEffect(() => cleanupDrag, []);
 
     const startDrag = (clientX: number, clientY: number, targetElement?: HTMLElement, pointerId?: number): void => {
-        draggingRef.current = true;
+        dragOwnerRef.current = pointerId ?? 'mouse';
         startRef.current = verticalRef.current ? clientX : clientY;
         setBodyDragStyles(cursorRef.current ?? (verticalRef.current ? 'col-resize' : 'row-resize'));
 
-        capturedPointerRef.current = capturePointer(targetElement, pointerId);
+        pointerCaptureRef.current.pointer = capturePointer(targetElement, pointerId);
         attachDocumentListeners(moveListenerRef.current, endListenerRef.current);
     };
 
     const handleMouseDown = (event: MouseEvent<HTMLDivElement>): void => {
         onMouseDown?.(event);
-        if (event.button !== 0 || draggingRef.current) {
+        if (event.button !== 0 || isDragging()) {
             return;
         }
         event.preventDefault();
@@ -273,14 +323,20 @@ const useDragResize = ({
 
     const handlePointerDown = (event: PointerEvent<HTMLDivElement>): void => {
         onPointerDown?.(event);
-        if (event.button !== 0 || draggingRef.current) {
+        if (event.button !== 0 || isDragging()) {
             return;
         }
         event.preventDefault();
         startDrag(event.clientX, event.clientY, event.currentTarget, event.pointerId);
+        if (event.isPrimary) {
+            watchResizePointerCapture(pointerCaptureRef.current, onCapturedResizeStart, () => {
+                cleanupDrag();
+                onResizeEndRef.current?.();
+            });
+        }
     };
 
-    return { handleMouseDown, handlePointerDown };
+    return { handleMouseDown, handlePointerDown, isDragging };
 };
 
 /**
@@ -293,6 +349,8 @@ export const DragResizeHandle = ({
     direction,
     onResize,
     onResizeEnd,
+    onResizeCancel,
+    onCapturedResizeStart,
     className,
     cursor,
     'aria-label': ariaLabel,
@@ -308,17 +366,22 @@ export const DragResizeHandle = ({
     const vertical = isVertical(direction, side);
     const effectiveSide = side ?? (vertical ? 'right' : 'bottom');
 
-    const { handleMouseDown, handlePointerDown } = useDragResize({
+    const { handleMouseDown, handlePointerDown, isDragging } = useDragResize({
         vertical,
         effectiveSide,
         cursor,
         onResize,
         onResizeEnd,
+        onResizeCancel,
+        onCapturedResizeStart,
         onMouseDown,
         onPointerDown,
     });
 
     const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+        if (isDragging()) {
+            return;
+        }
         const bound = homeEndBound(event.key, ariaValueMin, ariaValueMax);
         if (onSetSize !== undefined && bound !== undefined) {
             event.preventDefault();

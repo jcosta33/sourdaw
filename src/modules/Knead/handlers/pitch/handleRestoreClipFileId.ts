@@ -1,6 +1,6 @@
-import { updateClipInStore } from '#/modules/Arrangement/stores';
 import { createHandler } from '#/utils/createHandler';
 
+import { kneadClipOperations } from '../../useCases/kneadClipOperations';
 import { restoreClipPitchAnalysis } from '../../useCases/restoreClipPitchAnalysis';
 
 /**
@@ -16,12 +16,15 @@ import { restoreClipPitchAnalysis } from '../../useCases/restoreClipPitchAnalysi
 export const handleRestoreClipFileId = createHandler<'restoreClipFileId'>({
     execute: (action) => {
         const { clipId, fileId, audioBufferId, blobs, contour } = action.payload;
-        updateClipInStore(clipId, (clip) => ({
-            ...clip,
-            fileId,
-            ...(audioBufferId === undefined ? {} : { audioBufferId }),
-        }));
+        if (
+            !kneadClipOperations
+                .read('restoreClipFileId')
+                .updateAudio(clipId, { kind: 'restore', fileId, audioBufferId })
+        ) {
+            return { status: 'conflict' };
+        }
         restoreClipPitchAnalysis(clipId, { blobs, contour });
+        return undefined;
     },
     describe: () => ({ label: 'Restore Clip Audio' }),
     undoable: false,

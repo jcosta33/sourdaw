@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
+import { nextUp } from '#/helpers/__tests__/floatSteps';
 import { getBuiltinPlugins } from '#/modules/Arrangement/useCases';
+import { acceptsSidechainInput } from '#/modules/AudioEngine/useCases';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import { type ProjectContext } from '../../../models/ProjectContext';
@@ -45,6 +47,11 @@ const projectContext: ProjectContext = {
             devices: [],
         },
     ],
+};
+
+const folderContext: ProjectContext = {
+    ...projectContext,
+    tracks: [...projectContext.tracks, { ...projectContext.tracks[0]!, id: 'track-drums-folder', kind: 'folder' }],
 };
 
 const foreignCall = { name: 'addMarker', arguments: { beat: 0, name: 'Intro' } };
@@ -94,6 +101,104 @@ describe('trackStrategy', () => {
             });
         }
     });
+
+    describe('display edits', () => {
+        const bridge = (name: string, args: Record<string, unknown>, context = folderContext) =>
+            bridgeTrackToolCall({ call: { name, arguments: args }, context, index: 0 });
+
+        it('bridges fold and height to their payloads', () => {
+            expect(bridge('foldTrack', { trackId: 'track-drums-folder', folded: true })).toEqual({
+                type: 'foldTrack',
+                payload: { trackId: 'track-drums-folder', folded: true },
+            });
+            expect(bridge('setTrackHeight', { trackId: 'track-vox', height: 120 })).toEqual({
+                type: 'setTrackHeight',
+                payload: { trackId: 'track-vox', height: 120 },
+            });
+        });
+
+        it('bridges hide and show to their payloads', () => {
+            expect(bridge('hideTrack', { trackId: 'track-vox', hidden: true })).toEqual({
+                type: 'hideTrack',
+                payload: { trackId: 'track-vox', hidden: true },
+            });
+            expect(bridge('hideTrack', { trackId: 'track-drums-folder', hidden: false })).toEqual({
+                type: 'hideTrack',
+                payload: { trackId: 'track-drums-folder', hidden: false },
+            });
+        });
+
+        const masterContext: ProjectContext = {
+            ...folderContext,
+            tracks: [...folderContext.tracks, { ...folderContext.tracks[0]!, id: 'master', kind: 'master' }],
+        };
+
+        it('bridges disable and enable to their payloads', () => {
+            expect(bridge('disableTrack', { trackId: 'track-vox', disabled: true })).toEqual({
+                type: 'disableTrack',
+                payload: { trackId: 'track-vox', disabled: true },
+            });
+            expect(bridge('disableTrack', { trackId: 'track-drums-folder', disabled: false })).toEqual({
+                type: 'disableTrack',
+                payload: { trackId: 'track-drums-folder', disabled: false },
+            });
+        });
+
+        it('bridges notes to their payload, including empty notes and notes of exactly the limit', () => {
+            expect(bridge('setTrackNotes', { trackId: 'track-vox', notes: 'Re-record the bridge' })).toEqual({
+                type: 'setTrackNotes',
+                payload: { trackId: 'track-vox', notes: 'Re-record the bridge' },
+            });
+            expect(bridge('setTrackNotes', { trackId: 'track-vox', notes: '' })).toEqual({
+                type: 'setTrackNotes',
+                payload: { trackId: 'track-vox', notes: '' },
+            });
+            expect(bridge('setTrackNotes', { trackId: 'track-vox', notes: 'x'.repeat(2000) })).toEqual({
+                type: 'setTrackNotes',
+                payload: { trackId: 'track-vox', notes: 'x'.repeat(2000) },
+            });
+        });
+
+        it('rejects disabling the master track', () => {
+            expect(bridge('disableTrack', { trackId: 'master', disabled: true }, masterContext)).toEqual({
+                index: 0,
+                name: 'disableTrack',
+                reason: 'Expected an available non-master trackId and boolean disabled value',
+            });
+        });
+
+        const FOLD_REASON = 'Expected an available folder trackId and boolean folded value';
+        const HIDE_REASON = 'Expected an available trackId and boolean hidden value';
+        const HEIGHT_REASON = 'Expected an available trackId and a height from 30 through 300';
+        const DISABLE_REASON = 'Expected an available non-master trackId and boolean disabled value';
+        const NOTES_REASON = 'Expected an available trackId and notes text of at most 2000 characters';
+
+        it.each([
+            ['disableTrack', { trackId: 'ghost', disabled: true }, DISABLE_REASON],
+            ['disableTrack', { trackId: 'track-vox', disabled: 'yes' }, DISABLE_REASON],
+            ['disableTrack', { trackId: 'track-vox' }, DISABLE_REASON],
+            ['setTrackNotes', { trackId: 'ghost', notes: 'x' }, NOTES_REASON],
+            ['setTrackNotes', { trackId: 'track-vox', notes: 5 }, NOTES_REASON],
+            ['setTrackNotes', { trackId: 'track-vox' }, NOTES_REASON],
+            ['setTrackNotes', { trackId: 'track-vox', notes: 'x'.repeat(2001) }, NOTES_REASON],
+            ['setTrackNotes', { trackId: 'track-vox', notes: 'x', expectedNotes: 'y' }, NOTES_REASON],
+            ['hideTrack', { trackId: 'ghost', hidden: true }, HIDE_REASON],
+            ['hideTrack', { trackId: 'track-vox', hidden: 'yes' }, HIDE_REASON],
+            ['hideTrack', { trackId: 'track-vox' }, HIDE_REASON],
+            ['hideTrack', { trackId: 'track-vox', hidden: true, expectedHidden: false }, HIDE_REASON],
+            ['foldTrack', { trackId: 'track-vox', folded: true }, FOLD_REASON],
+            ['foldTrack', { trackId: 'ghost', folded: true }, FOLD_REASON],
+            ['foldTrack', { trackId: 'track-drums-folder', folded: 'yes' }, FOLD_REASON],
+            ['foldTrack', { trackId: 'track-drums-folder', folded: true, extra: 1 }, FOLD_REASON],
+            ['setTrackHeight', { trackId: 'track-vox', height: 29 }, HEIGHT_REASON],
+            ['setTrackHeight', { trackId: 'track-vox', height: 301 }, HEIGHT_REASON],
+            ['setTrackHeight', { trackId: 'ghost', height: 100 }, HEIGHT_REASON],
+            ['setTrackHeight', { trackId: 'track-vox', height: Number.NaN }, HEIGHT_REASON],
+            ['setTrackHeight', { trackId: 'track-vox', height: '100' }, HEIGHT_REASON],
+        ])('rejects %s with %j', (name, args, reason) => {
+            expect(bridge(name, args)).toEqual({ index: 0, name, reason });
+        });
+    });
 });
 
 describe('routingStrategy', () => {
@@ -104,6 +209,7 @@ describe('routingStrategy', () => {
     it('returns null for a name owned by another family', () => {
         expect(
             bridgeRoutingToolCall({
+                acceptsSidechainInput,
                 call: foreignCall,
                 context: projectContext,
                 index: 0,
@@ -115,6 +221,7 @@ describe('routingStrategy', () => {
     it('reproduces the createBus rejection reason for an empty name', () => {
         expect(
             bridgeRoutingToolCall({
+                acceptsSidechainInput,
                 call: { name: 'createBus', arguments: { name: '' } },
                 context: projectContext,
                 index: 4,
@@ -220,6 +327,7 @@ const bridgeCall = (name: string, args: Record<string, unknown>, index = 0): unk
         return track;
     }
     const routing = bridgeRoutingToolCall({
+        acceptsSidechainInput,
         call: { name, arguments: args },
         context: guardContext,
         index,
@@ -259,6 +367,52 @@ describe('track, routing, and device strategy guards (issue #4110)', () => {
             { trackId: 'track-vox', gain: -0.01 },
             `Expected an available trackId and finite gain from 0 through ${String(FADER_MAX_GAIN)}`
         );
+    });
+
+    it('setTrackGain names the level law reason for a level outside the fader range', () => {
+        const ceilingReason = "9.5 dB is above this control's ceiling of 6.0 dB";
+        const name = 'setTrackGain';
+        expect(bridgeCall(name, { trackId: 'track-vox', gainDb: 9.5 })).toEqual({
+            index: 0,
+            name,
+            reason: ceilingReason,
+        });
+        expect(bridgeCall(name, { trackId: 'track-vox', gain: 3 })).toEqual({ index: 0, name, reason: ceilingReason });
+        expect(bridgeCall(name, { trackId: 'track-vox', gainDb: -70 })).toEqual({
+            index: 0,
+            name,
+            reason: "-70.0 dB is below this control's floor of -60.0 dB",
+        });
+        expect(bridgeCall(name, { trackId: 'missing', gainDb: 9.5 })).toEqual({
+            index: 0,
+            name,
+            reason: ceilingReason,
+        });
+    });
+
+    it('setTrackGain names the ceiling for a linear gain one ulp above the fader maximum', () => {
+        const name = 'setTrackGain';
+        expect(bridgeCall(name, { trackId: 'track-vox', gain: nextUp(FADER_MAX_GAIN) })).toEqual({
+            index: 0,
+            name,
+            reason: "A level just above this control's ceiling of 6.0 dB",
+        });
+    });
+
+    it('setTrackGain keeps the generic text for a malformed call with an in-range or absent level', () => {
+        const name = 'setTrackGain';
+        const reason = `Expected an available trackId and finite gain from 0 through ${String(FADER_MAX_GAIN)}`;
+        expect(bridgeCall(name, { trackId: 'missing', gainDb: -6 })).toEqual({ index: 0, name, reason });
+        expect(bridgeCall(name, { trackId: 'track-vox' })).toEqual({ index: 0, name, reason });
+        expect(bridgeCall(name, { trackId: 'track-vox', gain: 0.5, gainDb: 20 })).toEqual({ index: 0, name, reason });
+        expect(bridgeCall(name, { trackId: 'missing', gain: FADER_MAX_GAIN })).toEqual({ index: 0, name, reason });
+        // A relative change has no level to start from on a missing track; resolved from unity it
+        // would read as a 12 dB ceiling refusal that blames the level for a missing track.
+        expect(bridgeCall(name, { trackId: 'missing', deltaDb: 12 })).toEqual({ index: 0, name, reason });
+        expect(bridgeCall(name, { trackId: 'track-vox', gainDb: -6 })).toEqual({
+            type: 'setTrackGain',
+            payload: expect.objectContaining({ trackId: 'track-vox' }),
+        });
     });
 
     it('setTrackPan rejects an above-50 pan while accepting the 50 upper bound', () => {
@@ -333,8 +487,47 @@ describe('track, routing, and device strategy guards (issue #4110)', () => {
         expectRejected(
             'setSend',
             { trackId: 'track-vox', busId: 'bus-drums', level: 1.01 },
-            'Expected an available source track, distinct bus track, and finite level from 0 through 1'
+            "0.1 dB is above this control's ceiling of 0.0 dB"
         );
+    });
+
+    it('setSend and addSend name the level law reason for a level outside the send range', () => {
+        const rows = [
+            [
+                'setSend',
+                { trackId: 'track-vox', busId: 'bus-drums', levelDb: 3 },
+                "3.0 dB is above this control's ceiling of 0.0 dB",
+            ],
+            [
+                'addSend',
+                { trackId: 'track-vox', busId: 'bus-empty', levelDb: 3 },
+                "3.0 dB is above this control's ceiling of 0.0 dB",
+            ],
+            [
+                'setSend',
+                { trackId: 'track-vox', busId: 'bus-drums', levelDb: -70 },
+                "-70.0 dB is below this control's floor of -60.0 dB",
+            ],
+        ] as const;
+        const results = rows.map(([name, args]) => bridgeCall(name, args));
+        expect(results).toEqual(rows.map(([name, , reason]) => ({ index: 0, name, reason })));
+    });
+
+    it('keeps the generic send text when the level is in range or absent', () => {
+        const setSendReason =
+            'Expected an available source track, distinct bus track, and finite level from 0 through 1';
+        const addSendReason =
+            'Expected an available source, a distinct bus without an existing send, and a finite level from 0 through 1';
+        const results = [
+            bridgeCall('setSend', { trackId: 'track-vox', busId: 'bus-drums', levelDb: -6, preFader: true }),
+            bridgeCall('setSend', { trackId: 'track-vox', busId: 'bus-drums' }),
+            bridgeCall('addSend', { trackId: 'track-vox', busId: 'master', levelDb: -6 }),
+        ];
+        expect(results).toEqual([
+            { index: 0, name: 'setSend', reason: setSendReason },
+            { index: 0, name: 'setSend', reason: setSendReason },
+            { index: 0, name: 'addSend', reason: addSendReason },
+        ]);
     });
 
     it('addSend treats a master target as non-bus while accepting a distinct bus', () => {

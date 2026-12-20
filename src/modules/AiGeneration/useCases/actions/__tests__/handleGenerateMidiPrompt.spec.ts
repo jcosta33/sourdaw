@@ -293,30 +293,34 @@ describe('handleGenerateMidiPrompt', () => {
         expect(errorUpdate?.error).toContain('"Synth"');
     });
 
-    it('generates on a selected track that already owns a drum kit without touching its instruments', async () => {
-        mocks.getTrackStoreState.mockReturnValue({
-            tracks: [
-                {
-                    id: 'midi-1',
-                    kind: 'midi',
-                    clips: [],
-                    devices: [
-                        { id: 'dev-kit', name: 'Kit', type: 'builtin-drum-kit', bypassed: false, parameterValues: {} },
-                    ],
-                },
-            ],
-            selectedTrackId: 'midi-1',
-        });
+    // `drum-kit` is the bare legacy id factory presets carry; it is a drum device too, so no second kit is added.
+    it.each(['builtin-drum-kit', 'drum-kit', 'builtin-drum-machine-808', 'builtin-drum-machine-custom'])(
+        'generates on a selected track that already owns a %s device without touching its instruments',
+        async (deviceType) => {
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [
+                    {
+                        id: 'midi-1',
+                        kind: 'midi',
+                        clips: [],
+                        devices: [
+                            { id: 'dev-kit', name: 'Kit', type: deviceType, bypassed: false, parameterValues: {} },
+                        ],
+                    },
+                ],
+                selectedTrackId: 'midi-1',
+            });
 
-        await handleGenerateMidiPrompt('[Instrument: Drum Kit] beat please');
+            await handleGenerateMidiPrompt('[Instrument: Drum Kit] beat please');
 
-        const [actions] = mocks.executeAppActionBatch.mock.calls[0] as [
-            Array<{ type: string; payload: Record<string, unknown> }>,
-            unknown,
-        ];
-        expect(actions.map((action) => action.type)).toEqual(['addClip', 'addNotes']);
-        expect(mocks.updateTask).toHaveBeenCalledWith('task-1', expect.objectContaining({ status: 'success' }));
-    });
+            const [actions] = mocks.executeAppActionBatch.mock.calls[0] as [
+                Array<{ type: string; payload: Record<string, unknown> }>,
+                unknown,
+            ];
+            expect(actions.map((action) => action.type)).toEqual(['addClip', 'addNotes']);
+            expect(mocks.updateTask).toHaveBeenCalledWith('task-1', expect.objectContaining({ status: 'success' }));
+        }
+    );
 
     it('leaves non-drum instrument choices on the default instrument path', async () => {
         await handleGenerateMidiPrompt('[Instrument: Acoustic Piano] a melody');

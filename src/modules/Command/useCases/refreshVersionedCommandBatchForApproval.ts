@@ -5,6 +5,7 @@ import { type CommandBatchAuthority } from '../models/VersionedCommandBatchEnvel
 import { commandProjectDivergencePort } from './commandProjectDivergencePort';
 import { commandProjectRevisionPort } from './commandProjectRevisionPort';
 import { compileVersionedCommandBatchEnvelope } from './compileVersionedCommandBatchEnvelope';
+import { describeCommandConflict } from './describeCommandConflict';
 import { getCommandHandler } from './getCommandHandler';
 import { getVersionedCommandBatchDivergenceTargetIds } from './getVersionedCommandBatchDivergenceTargetIds';
 import { hasCurrentCommandDeviceVersions } from './hasCurrentCommandDeviceVersions';
@@ -18,15 +19,6 @@ type RefreshVersionedCommandBatchForApprovalInput = {
     serialized: string;
 };
 
-/** The owner's own reason, when it gives one, so the musician reads why rather than the operation name. */
-function describeValidationConflict(actionType: string, refusal: string | null): string {
-    const conflict = `Action conflicts with current project state: ${actionType}`;
-    if (refusal === null) {
-        return conflict;
-    }
-    return `${conflict}: ${refusal}`;
-}
-
 function failureReason(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
@@ -35,12 +27,6 @@ export function refreshVersionedCommandBatchForApproval(input: RefreshVersionedC
     const parsed = parseVersionedCommandBatchEnvelope(input.serialized, input.authority);
     if (parsed.status === 'invalid') {
         return { status: 'rejected' as const, reason: parsed.reason };
-    }
-    if (!commandProjectRevisionPort.isConfigured() || !commandProjectDivergencePort.isConfigured()) {
-        return {
-            status: 'rejected' as const,
-            reason: 'Command batch project divergence classification is unavailable',
-        };
     }
     const envelope = parsed.envelope;
     const resolvedCommands = resolveVersionedCommandBatchBindings(envelope);
@@ -58,9 +44,6 @@ export function refreshVersionedCommandBatchForApproval(input: RefreshVersionedC
         commandsCompatible,
         targetIds,
     });
-    if (!divergence) {
-        return { status: 'rejected' as const, reason: 'Command batch project divergence could not be classified' };
-    }
     if (!divergence.mayReapply) {
         return {
             status: 'conflicted' as const,
@@ -90,8 +73,8 @@ export function refreshVersionedCommandBatchForApproval(input: RefreshVersionedC
                 const refusal = handler?.validationRefusalReason?.(action, validationContext) ?? null;
                 return {
                     status: 'conflicted' as const,
-                    divergence: incompatible ?? divergence,
-                    reason: describeValidationConflict(action.type, refusal),
+                    divergence: incompatible,
+                    reason: describeCommandConflict(action.type, refusal, 'null-only'),
                     refusal,
                 };
             }

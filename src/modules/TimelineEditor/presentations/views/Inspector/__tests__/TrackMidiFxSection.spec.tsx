@@ -234,12 +234,27 @@ describe('TrackMidiFxSection', () => {
         expect(mockUpdateMidiFxParam).toHaveBeenCalledWith('track-1', 'fx-vel', 'offset', 0.5);
     });
 
-    it('should default and update the probability seed knob', () => {
+    it('should default and update the probability chance and seed knobs', () => {
         render(<TrackMidiFxSection track={makeTrack([probabilityFx])} />);
-        const knob = screen.getByTestId('knob');
-        expect(knob.getAttribute('data-value')).toBe('12345');
-        fireEvent.click(knob);
+        const [chanceKnob, seedKnob] = screen.getAllByTestId('knob');
+        expect(chanceKnob?.getAttribute('data-value')).toBe('100');
+        expect(seedKnob?.getAttribute('data-value')).toBe('12345');
+        fireEvent.click(chanceKnob as HTMLElement);
+        expect(mockUpdateMidiFxParam).toHaveBeenCalledWith('track-1', 'fx-prob', 'chance', 0.5);
+        fireEvent.click(seedKnob as HTMLElement);
         expect(mockUpdateMidiFxParam).toHaveBeenCalledWith('track-1', 'fx-prob', 'seed', 0.5);
+    });
+
+    it('should show the seed the engine plays for a stored zero, which it clamps to the minimum', () => {
+        const zeroSeed: MidiFx = { ...probabilityFx, parameterValues: { seed: 0 } };
+        render(<TrackMidiFxSection track={makeTrack([zeroSeed])} />);
+        expect(screen.getAllByTestId('knob')[1]?.getAttribute('data-value')).toBe('1');
+    });
+
+    it('should show a stored chance of zero, not the default', () => {
+        const never: MidiFx = { ...probabilityFx, parameterValues: { chance: 0 } };
+        render(<TrackMidiFxSection track={makeTrack([never])} />);
+        expect(screen.getAllByTestId('knob')[0]?.getAttribute('data-value')).toBe('0');
     });
 
     it('should honour existing arp parameter values over defaults', () => {

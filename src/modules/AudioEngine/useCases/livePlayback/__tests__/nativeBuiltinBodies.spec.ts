@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { getPluginById } from '#/modules/Arrangement/useCases';
 import { FERMENTER_PARAMS, getFermenterFactoryPresets } from '#/modules/Fermenter/useCases';
 import {
@@ -199,8 +200,38 @@ describe('nativeBuiltinBody', () => {
         expect(nativeBuiltinBody('toaster')).not.toBeNull();
         expect(nativeBuiltinBody('levain')).not.toBeNull();
         expect(nativeBuiltinBody('native-scoring')).not.toBeNull();
-        expect(nativeBuiltinBody('builtin-eq')).toBeNull();
+        expect(nativeBuiltinBody('builtin-eq')).not.toBeNull();
+        expect(nativeBuiltinBody('builtin-filter')).not.toBeNull();
+        expect(nativeBuiltinBody('builtin-autopan')).not.toBeNull();
+        expect(nativeBuiltinBody('builtin-tremolo')).not.toBeNull();
+        expect(nativeBuiltinBody('builtin-flanger')).toBeNull();
         expect(nativeBuiltinBody('external-plugin')).toBeNull();
+    });
+
+    it.each([
+        ['builtin-tremolo', 'trem'],
+        ['builtin-autopan', 'autopan'],
+    ])('projects every %s parameter and addresses its live write', (deviceType, prefix) => {
+        const body = bodyOf(deviceType);
+        const parameters = new Map([
+            [`${prefix}-rate`, 'rate_hz'],
+            [`${prefix}-depth`, 'depth'],
+            [`${prefix}-shape`, 'shape'],
+        ]);
+        expect(getPluginById(deviceType)?.parameters.map((parameter) => parameter.id)).toEqual([...parameters.keys()]);
+        for (const [parameterId, wireName] of parameters) {
+            expect(body.addressesParameter(parameterId)).toBe(true);
+            expect(body.parameterName(parameterId)).toBe(wireName);
+        }
+        expect(
+            body.projectPatch({
+                [`${prefix}-rate`]: 3.5,
+                [`${prefix}-depth`]: 0.25,
+                [`${prefix}-shape`]: 1,
+                unrelated: 17,
+            })
+        ).toEqual({ rate_hz: 3.5, depth: 0.25, shape: 1 });
+        expect(body.addressesParameter('unrelated')).toBe(false);
     });
 
     // The mapper case-folds a device type before resolving it, because the same
@@ -209,6 +240,41 @@ describe('nativeBuiltinBody', () => {
         expect(nativeBuiltinBody('Fermenter')).toBe(nativeBuiltinBody('fermenter'));
         expect(nativeBuiltinBody('Bacteria')).toBe(nativeBuiltinBody('bacteria'));
         expect(nativeBuiltinBody('Dutch-Oven')).toBe(nativeBuiltinBody('dutch-oven'));
+    });
+
+    it.each([
+        {
+            deviceType: 'builtin-delay',
+            controls: [
+                { key: 'delay-time', wire: 'time_ms', value: 100.5 },
+                { key: 'delay-feedback', wire: 'feedback', value: 0.3 },
+                { key: 'delay-lowcut', wire: 'lowcut_hz', value: 124 },
+                { key: 'delay-highcut', wire: 'highcut_hz', value: 11_000 },
+                { key: 'delay-mix', wire: 'mix', value: 0.75 },
+            ],
+        },
+        {
+            deviceType: 'builtin-bitcrusher',
+            controls: [
+                { key: 'crush-bits', wire: 'bits', value: 7 },
+                { key: 'crush-rate', wire: 'rate', value: 2.5 },
+                { key: 'crush-mix', wire: 'mix', value: 0.6 },
+            ],
+        },
+    ])('projects and addresses every $deviceType control', ({ deviceType, controls }) => {
+        const body = bodyOf(deviceType);
+        const descriptorKeys = getPluginById(deviceType)?.parameters.map((parameter) => parameter.id);
+        expect(descriptorKeys).toEqual(controls.map(({ key }) => key));
+        for (const { key, wire } of controls) {
+            expect(body.addressesParameter(key)).toBe(true);
+            expect(body.parameterName(key)).toBe(wire);
+        }
+        const patch = Object.fromEntries(controls.map(({ key, value }) => [key, value]));
+        expect(body.projectPatch({ ...patch, unrelated: 17 })).toEqual(
+            Object.fromEntries(controls.map(({ wire, value }) => [wire, value]))
+        );
+        expect(body.addressesParameter('unrelated')).toBe(false);
+        expect(body.latencyCompensatedByEngine).toBe(false);
     });
 
     // Mirrors `BuiltinEffectType::sounds_notes`, which is what decides whether
@@ -646,6 +712,63 @@ describe('the bacteria body', () => {
         });
     });
 
+    it('projects the saved Bacteria band override without a later native broadcast', () => {
+        const saved = {
+            bitDepth: 16,
+            band2_bitDepth: 4,
+            band4_bitDepth: 8,
+            inputGain: 2,
+            band2_inputGain: 10,
+            unfamiliarControl: 7,
+        };
+
+        expect(bodyOf('bacteria').projectPatch(saved)).toEqual({
+            band0_bitDepth: 16,
+            band1_bitDepth: 16,
+            band2_bitDepth: 4,
+            band3_bitDepth: 16,
+            band4_bitDepth: 8,
+            band5_bitDepth: 16,
+            inputGain: 2,
+            band2_inputGain: 10,
+            unfamiliarControl: 7,
+        });
+    });
+
+    it('protects the saved active Bacteria crossover from dormant neighbors in native replay', () => {
+        const saved = Object.freeze({
+            bandCount: 3,
+            crossoverFreq2: 4000,
+            crossoverFreq3: 2500,
+            crossoverFreq4: 3000,
+        });
+
+        expect(bodyOf('bacteria').projectPatch(saved)).toEqual({
+            bandCount: 3,
+            crossoverFreq2: 4000,
+            crossoverFreq3: 4000,
+            crossoverFreq4: 4000,
+        });
+        expect(saved.crossoverFreq3).toBe(2500);
+    });
+
+    it('leaves non-finite Bacteria values for native wire validation', () => {
+        const saved = {
+            bitDepth: Number.NaN,
+            band0_bitDepth: 16,
+            band1_bitDepth: 16,
+            band2_bitDepth: 4,
+            band3_bitDepth: 16,
+            band4_bitDepth: 16,
+            band5_bitDepth: 16,
+            bandCount: 3,
+            crossoverFreq2: 4000,
+            crossoverFreq3: Number.NEGATIVE_INFINITY,
+        };
+
+        expect(bodyOf('bacteria').projectPatch(saved)).toEqual(saved);
+    });
+
     // The wire narrows every value to an `f32`, and shape is the whole of what
     // the carrier refuses by: a non-number has no value to send, and a key a
     // hyphen or a space breaks the shape would refuse the whole batch if it
@@ -949,13 +1072,14 @@ describe('the levain body', () => {
     // still the module's own, read through its published translation.
     beforeEach(() => {
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             nativeBuiltinParameterName: ({ deviceType, paramId }) =>
                 deviceType === 'levain' ? getLevainEngineParameterName({ paramId }) : null,
         });
     });
 
     afterEach(() => {
-        setAudioDeviceRuntimeSink({});
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     });
 
     it('spells a project id in the engine vocabulary the sampler matches on', () => {

@@ -1,6 +1,7 @@
 import { clone, merge } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import {
     configureAutomergeStoragePort,
@@ -18,7 +19,7 @@ import {
     replaceCrdtDocInLineage,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { midiStore, type MidiNote, type MidiStoreState } from '#/modules/MIDI/stores';
+import { midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
 
 import { appendRecordedMidiNote } from '../../appendRecordedMidiNote';
 import { getMidiClipNotesSnapshot } from '../../midiNoteTransforms/getMidiClipNotesSnapshot';
@@ -30,6 +31,8 @@ import { resizeMidiNote } from '../resizeMidiNote';
 import { restoreMidiNoteMembershipIfUnchanged } from '../restoreMidiNoteMembershipIfUnchanged';
 import { setNotesForClip } from '../setNotesForClip';
 import { splitMidiNotesAtBeat } from '../splitMidiNotesAtBeat';
+
+type MidiNote = MidiStoreState['notesByClipId'][string][number];
 
 const clipId = 'clip-1';
 
@@ -88,6 +91,7 @@ function findNote(id: string): MidiNote {
 }
 
 beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
     configureAutomergeStoragePort(null);
     resetCrdtProjectAuthority('targeted MIDI note undo');
     removeCrdtDoc('root');

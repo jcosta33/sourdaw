@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -152,6 +153,10 @@ function trimAndKeepInverse(clipId: string): Extract<AppAction, { type: 'trimCli
     return description.inverseAction;
 }
 
+beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
+});
+
 describe('a slip-then-trim undo chain round-trips the stored figures (#5512)', () => {
     afterEach(() => {
         trackStore.set(structuredClone(defaultTrackState));
@@ -241,7 +246,7 @@ describe('a non-finite restored offset capture drops to the absent behavior (#55
         // duration-derived length 6, and a zero row shift.
         seed([durationDerivedLoopedClip('c-loop')]);
 
-        expect(trimClipStart('c-loop', 2, undefined, Number.POSITIVE_INFINITY)).toBe(true);
+        expect(trimClipStart('c-loop', 2, undefined, undefined, Number.POSITIVE_INFINITY)).toBe(true);
 
         const restored = readClip('c-loop');
         expect(Number.isFinite(restored.midiOffsetBeats)).toBe(true);
@@ -327,7 +332,7 @@ describe('finite captured offsets refuse unsafe derived MIDI coordinates', () =>
         const documentBefore = JSON.stringify(getCrdtDoc('root'));
         const historyBefore = structuredClone(undoHistoryStore.value);
 
-        expect(trimClipStart('c-loop', 0, undefined, Number.MAX_VALUE)).toBe(false);
+        expect(trimClipStart('c-loop', 0, undefined, undefined, Number.MAX_VALUE)).toBe(false);
         expect(trackStore.value).toBe(tracksBefore);
         expect(midiStore.value).toBe(midiBefore);
         expect(handleTrimClipStart.execute(action)).toEqual({ status: 'conflict' });

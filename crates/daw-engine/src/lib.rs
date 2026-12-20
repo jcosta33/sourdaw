@@ -12,6 +12,7 @@
 pub mod audio_thread;
 pub mod capture;
 mod capture_clock;
+mod project_take;
 #[cfg(feature = "command-capture-fixture")]
 pub use audio_thread::CaptureLifecycleDriver;
 pub use audio_thread::{
@@ -31,12 +32,23 @@ pub mod midi;
 pub mod midi_fx;
 pub mod offline;
 pub mod pdc;
+pub mod playback_windows;
 pub mod plugin_slot;
 pub mod scheduler;
+mod stock_bitcrusher;
+mod stock_delay;
+mod stock_eq;
+mod stock_filter;
+mod stock_modulation;
 pub mod timeline;
 pub mod transport_map;
 
 pub use audio_thread::AudioThreadError;
+
+/// The command ring a started engine boots with. A channel swap only ever
+/// grows the ring, so every live engine's ring holds at least this many.
+pub const COMMAND_RING_CAPACITY: usize = 256;
+
 use audio_thread::{spawn_audio_thread_with_diagnostics, AudioThreadHandle};
 use daw_dsp::toaster::transient::TransientShaperError;
 use engine_events::{engine_event_channel, EngineEvent, StreamErrorKind, StreamSide};
@@ -307,6 +319,7 @@ pub struct EngineHandle {
     /// callback still holds, so the next registration is admitted here and
     /// then refused where nobody can hear it.
     capture_consumers: Vec<usize>,
+    timeline_monitors_input: bool,
     /// One attempt per nonempty input-holder period, including a refused open.
     capture_period_requested: bool,
     capture_period_used: bool,
@@ -378,7 +391,111 @@ pub struct EngineHandle {
     retrospective: crate::retrospective::RetrospectiveControl,
 }
 
+/// A bounded native input request in engine frames.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectTakeRequest {
+    pub first_frame: u64,
+    pub frame_count: u32,
+    pub endpoints: Vec<ProjectTakeEndpoint>,
+}
+
+/// A stereo selection from a named input endpoint.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectTakeEndpoint {
+    pub endpoint: String,
+    pub left: u32,
+    pub right: u32,
+}
+
+/// A completed take, in request endpoint order.
+#[derive(Debug, PartialEq)]
+pub struct ProjectTake {
+    pub first_frame: u64,
+    pub channels: Vec<Vec<f32>>,
+}
+
+/// Why a project take could not be captured.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ProjectTakeError {
+    InvalidRequest,
+    UnqualifiedClock,
+    Interrupted,
+    Deadline,
+    InputFailed,
+    Overflow,
+    Busy,
+}
+
+pub struct ProjectTakeTicket {
+    receiver: std::sync::mpsc::Receiver<Result<ProjectTake, ProjectTakeError>>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl ProjectTakeTicket {
+    pub fn wait(self) -> Result<ProjectTake, ProjectTakeError> {
+        self.receiver
+            .recv()
+            .unwrap_or(Err(ProjectTakeError::Interrupted))
+    }
+}
+
+impl Drop for ProjectTakeTicket {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Release);
+    }
+}
+
+const PROJECT_TAKE_MAX_ROUTES: usize = 2;
+const PROJECT_TAKE_MAX_FRAMES: u32 = 65_536;
+const MAX_SAFE_JS_INTEGER: u64 = 9_007_199_254_740_991;
+
+fn validate_project_take(request: &ProjectTakeRequest) -> Result<(), ProjectTakeError> {
+    if request.frame_count == 0
+        || request.frame_count > PROJECT_TAKE_MAX_FRAMES
+        || request.endpoints.is_empty()
+        || request.endpoints.len() > PROJECT_TAKE_MAX_ROUTES
+        || request
+            .first_frame
+            .checked_add(u64::from(request.frame_count))
+            .is_none_or(|end| end > MAX_SAFE_JS_INTEGER)
+    {
+        return Err(ProjectTakeError::InvalidRequest);
+    }
+    for (index, endpoint) in request.endpoints.iter().enumerate() {
+        if endpoint.endpoint.is_empty()
+            || endpoint.left == endpoint.right
+            || request.endpoints[..index]
+                .iter()
+                .any(|previous| previous.endpoint == endpoint.endpoint)
+        {
+            return Err(ProjectTakeError::InvalidRequest);
+        }
+    }
+    Ok(())
+}
+
 impl EngineHandle {
+    /// Enqueue a bounded take; dropping its ticket cancels the capture.
+    pub fn request_project_take(
+        &mut self,
+        request: ProjectTakeRequest,
+    ) -> Result<ProjectTakeTicket, ProjectTakeError> {
+        validate_project_take(&request)?;
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let pending = project_take::PendingProjectTake {
+            request,
+            engine_epoch: self.instance_id,
+            result: sender,
+            cancel: Arc::clone(&cancel),
+            active: Arc::new(AtomicBool::new(true)),
+            deadline,
+        };
+        self.audio_thread.request_project_take(pending)?;
+        Ok(ProjectTakeTicket { receiver, cancel })
+    }
+
     pub fn instance_id(&self) -> u64 {
         self.instance_id
     }
@@ -406,7 +523,7 @@ impl EngineHandle {
         // Reserve before opening a stream. Failed construction burns an id;
         // retirement or a fallback start can never reuse an old receipt.
         let instance_id = reserve_engine_instance_id(&NEXT_ENGINE_INSTANCE)?;
-        let (tx, rx) = RingBuffer::new(256);
+        let (tx, rx) = RingBuffer::new(COMMAND_RING_CAPACITY);
         let (diagnostics_tx, diagnostics_reader) = active_midi_rt_diagnostics_channel();
         let (timeline_diagnostics_tx, timeline_diagnostics_reader) =
             timeline_rt_diagnostics_channel();
@@ -477,6 +594,7 @@ impl EngineHandle {
             // start from a zeroed snapshot.
             reconciled_effect_refusals: 0,
             capture_consumers: Vec::with_capacity(CRUMBS_CAPTURE_RESERVE),
+            timeline_monitors_input: false,
             capture_period_requested: false,
             capture_period_used: false,
             capture_period_revoked: spawned.capture_period_revoked,
@@ -599,9 +717,28 @@ impl EngineHandle {
         self.close_unused_capture();
     }
 
+    /// The admitted timeline graph holds capture while any track monitors it.
+    pub fn set_timeline_input_monitoring(&mut self, enabled: bool) {
+        self.timeline_monitors_input = enabled;
+        if enabled {
+            self.request_capture_open();
+        } else {
+            self.close_unused_capture();
+        }
+    }
+
+    pub fn timeline_input_monitor_ready(&self) -> bool {
+        if !self.timeline_monitors_input {
+            return false;
+        }
+        let period = self.capture_period.snapshot();
+        self.capture_period.monitor_ready() && !period.closed && period.failure.is_none()
+    }
+
     fn close_unused_capture(&mut self) {
         if !self.capture_period_requested
             || !self.capture_consumers.is_empty()
+            || self.timeline_monitors_input
             || self.retrospective.target_track_id().is_some()
         {
             return;
@@ -769,6 +906,32 @@ impl EngineHandle {
         Ok(())
     }
 
+    /// Make room for `headroom` single pushes the caller is about to make,
+    /// with no batch in front of them.
+    ///
+    /// The reservation [`Self::send_graph_batch_with_headroom`] makes, for a
+    /// caller that pushes outside a batch: a ring a batch left full refuses
+    /// the next push as "queue full", so the room is provisioned first. The
+    /// audio thread only pops, so room seen here can only grow while this
+    /// handle stays borrowed. Nothing holds it once the borrow ends: every
+    /// holder of the handle may push, so a caller that pushes under a later
+    /// acquisition re-checks [`Self::has_command_headroom`] there.
+    ///
+    /// Provisioning may wait, boundedly, for the callback to drain the old
+    /// ring; a caller must not hold anything else that waits across it.
+    pub fn ensure_command_headroom(&mut self, headroom: usize) -> Result<(), CommandError> {
+        if self.command_tx.slots() < headroom {
+            self.provision_command_channel(headroom)?;
+        }
+        Ok(())
+    }
+
+    /// Whether the ring can take `headroom` more pushes right now. Never
+    /// waits: the room only grows while this handle stays borrowed.
+    pub fn has_command_headroom(&self, headroom: usize) -> bool {
+        self.command_tx.slots() >= headroom
+    }
+
     /// Reallocate the command channel to hold `needed` commands and hand the
     /// audio thread the new ends through a swap fence on the old ring.
     ///
@@ -786,7 +949,7 @@ impl EngineHandle {
     /// `RETIREMENT_QUEUE_CAPACITY` at every size, which is what lets the
     /// drain's batch fence never defer an admitted batch for good.
     fn provision_command_channel(&mut self, needed: usize) -> Result<(), CommandError> {
-        const SWAP_PUSH_ATTEMPTS: usize = 500;
+        const SWAP_PUSH_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
         const SWAP_PUSH_INTERVAL: std::time::Duration = std::time::Duration::from_millis(2);
 
         let capacity = needed.max(self.command_tx.buffer().capacity());
@@ -800,12 +963,15 @@ impl EngineHandle {
         // the ring every device period, so a full ring frees within
         // milliseconds; one still full after the whole wait means the engine
         // is not draining at all, and the batch refuses rather than blocking
-        // the control thread forever.
+        // the control thread forever. The wait is a wall-clock deadline, not
+        // a count of sleeps: a loaded host oversleeps every interval, and a
+        // count of them held the caller's engine lock for seconds.
         let mut swap = GraphCommand::SwapCommandChannel {
             commands: command_rx,
             retired_tx,
         };
-        for _ in 0..SWAP_PUSH_ATTEMPTS {
+        let deadline = std::time::Instant::now() + SWAP_PUSH_WAIT;
+        loop {
             match self.command_tx.push(swap) {
                 Ok(()) => {
                     // Dropping the old producer marks the old ring abandoned,
@@ -815,12 +981,14 @@ impl EngineHandle {
                     return Ok(());
                 }
                 Err(PushError::Full(returned)) => {
+                    if std::time::Instant::now() >= deadline {
+                        return Err(CommandError::ChannelSwapStalled);
+                    }
                     swap = returned;
                     std::thread::sleep(SWAP_PUSH_INTERVAL);
                 }
             }
         }
-        Err(CommandError::ChannelSwapStalled)
     }
 
     /// Read the latest fixed numeric MIDI diagnostics outside the audio
@@ -1768,6 +1936,7 @@ fn engine_handle_fixture(
         effect_registrations: 0,
         reconciled_effect_refusals: 0,
         capture_consumers: Vec::with_capacity(CRUMBS_CAPTURE_RESERVE),
+        timeline_monitors_input: false,
         capture_period_requested: false,
         capture_period_used: false,
         capture_period_revoked: Arc::new(AtomicBool::new(false)),
@@ -2048,7 +2217,11 @@ mod tests {
             .try_recv()
             .expect("the swapped-in retirement ring");
 
-        // One drain: swap fence, then the whole batch, atomically.
+        // One drain: swap fence, then the whole batch, atomically. The debug
+        // allocator also rejects freeing the abandoned ring on the callback.
+        #[cfg(debug_assertions)]
+        assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+        #[cfg(not(debug_assertions))]
         scheduler.update_graph();
 
         assert_eq!(scheduler.timeline().track_count(), 1);
@@ -2056,10 +2229,15 @@ mod tests {
 
         // Everything the batch gave up crossed the new retirement ring: the
         // 150 removed tracks plus the swapped-out old command consumer.
-        let mut retirements = 0;
-        while new_retired_rx.pop().is_ok() {
-            retirements += 1;
-        }
+        let retirements = std::thread::spawn(move || {
+            let mut count = 0;
+            while new_retired_rx.pop().is_ok() {
+                count += 1;
+            }
+            count
+        })
+        .join()
+        .expect("the retirement reclaimer must finish");
         assert_eq!(retirements, 151);
     }
 
@@ -3792,6 +3970,28 @@ mod tests {
             engine.drain_engine_events().is_empty(),
             "the slot swaps back to zero, so a second drain reports nothing further"
         );
+    }
+
+    /// A caller pushing outside a batch onto a ring a batch nearly filled gets
+    /// the room it reserved: the loose pushes that follow all land. Mutation:
+    /// make `ensure_command_headroom` return `Ok(())` without provisioning, and
+    /// the second push is refused as `QueueFull`.
+    #[test]
+    fn command_headroom_makes_room_for_the_loose_pushes_that_follow() {
+        let (mut engine, _command_rx, _retired_adoption_rx) =
+            engine_handle_for_command_capture(4).unwrap();
+        for id in 0..3 {
+            engine
+                .remove_plugin(id)
+                .expect("the ring has room for three");
+        }
+
+        engine
+            .ensure_command_headroom(2)
+            .expect("a ring with one slot left can swap in a larger one");
+
+        engine.remove_plugin(10).expect("the first reserved slot");
+        engine.remove_plugin(11).expect("the second reserved slot");
     }
 
     /// A fresh fixture starts rendering with no fault recorded — the same

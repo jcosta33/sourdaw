@@ -190,8 +190,8 @@ describe('CrumbsPanel', () => {
         render(<CrumbsPanel deviceId={DEVICE} />);
 
         expect(screen.getByText('Sample')).toBeInTheDocument();
-        expect(screen.getByText('Status')).toBeInTheDocument();
-        expect(screen.getByText('Controls')).toBeInTheDocument();
+        expect(screen.getByRole('group', { name: 'Status' })).toContainElement(screen.getByRole('status'));
+        expect(screen.getByRole('region', { name: 'Controls' })).toBeInTheDocument();
         expect(screen.getByText('Waveform')).toBeInTheDocument();
     });
 
@@ -229,6 +229,14 @@ describe('CrumbsPanel', () => {
         expect(screen.getByText('percussive')).toBeInTheDocument();
     });
 
+    it('displays the full loaded sample filename', () => {
+        const fileName = 'a-very-long-unbroken-sample-filename-that-must-remain-readable.wav';
+        setActiveSample(DEVICE, seedSample({ fileName }));
+        render(<CrumbsPanel deviceId={DEVICE} />);
+
+        expect(screen.getByText(fileName)).not.toHaveClass('sr-only');
+    });
+
     it('shows an em dash for missing root and bpm', () => {
         setActiveSample(DEVICE, seedSample({ detectedRoot: null, detectedBpm: null }));
         render(<CrumbsPanel deviceId={DEVICE} />);
@@ -247,7 +255,7 @@ describe('CrumbsPanel', () => {
     // The panel no longer owns the instance's lifetime (#4204), so the readout
     // is read from the engine's own state rather than remembered from one
     // resolved promise at mount.
-    it('reads "Ready" from the engine attaching this instance while the create is still in flight', async () => {
+    it('keeps an attached sampler loading until native playback state is restored', async () => {
         nativeAvailableMock.mockReturnValue(true);
         act(() => {
             markCrumbsInstanceCreating(DEVICE);
@@ -258,6 +266,12 @@ describe('CrumbsPanel', () => {
 
         act(() => {
             markCrumbsInstanceAttached(DEVICE);
+        });
+
+        expect(screen.queryByText(hasOwnText('Ready'))).not.toBeInTheDocument();
+        expect(screen.getByText(hasOwnText('Loading...'))).toBeInTheDocument();
+        act(() => {
+            markCrumbsInstanceBound(DEVICE);
         });
 
         expect(await screen.findByText(hasOwnText('Ready'))).toBeInTheDocument();
@@ -481,29 +495,23 @@ describe('CrumbsPanel', () => {
         expect(screen.getAllByText(isThreeVoices).length).toBeGreaterThan(0);
     });
 
-    it('establishes min-height floor and allows bottom drawer scrolling without overflow-hidden', () => {
-        const { container } = render(<CrumbsPanel deviceId={DEVICE} />);
-        const faceplate = container.querySelector<HTMLElement>('.crumbs-faceplate');
-        expect(faceplate).not.toBeNull();
-        expect(faceplate?.className).toContain('min-h-[440px]');
-        expect(faceplate?.className).not.toContain('overflow-hidden');
-
-        const grid = faceplate?.querySelector<HTMLElement>('.grid');
-        expect(grid).not.toBeNull();
-        expect(grid?.className).toContain('min-h-[440px]');
+    it('keeps the gain control keyboard-operable inside the named region', () => {
+        render(<CrumbsPanel deviceId={DEVICE} />);
+        const region = screen.getByRole('region', { name: 'Crumbs controls' });
+        const gain = screen.getByRole('slider', { name: 'Gain' });
+        expect(region).toContainElement(gain);
+        fireEvent.keyDown(gain, { key: 'ArrowUp' });
+        expect(setParamMock).toHaveBeenCalledExactlyOnceWith(DEVICE, 'masterGain', 0.81, false);
     });
 
     it('prevents section cards from collapsing when faceplate is compressed', () => {
         setMode(DEVICE, 'drum');
         const { container } = render(<CrumbsPanel deviceId={DEVICE} />);
         const cards = container.querySelectorAll('.crumbs-window.shrink-0');
-        expect(cards.length).toBeGreaterThanOrEqual(5);
-        for (const title of ['Sample', 'Pad bay', 'Status', 'Waveform', 'Controls']) {
-            const heading = screen.getByText(title);
-            const section = heading.closest('section');
-            expect(section).not.toBeNull();
-            expect(section?.className).toContain('shrink-0');
-            expect(section?.className).toContain('crumbs-window');
+        expect(cards.length).toBeGreaterThanOrEqual(4);
+        for (const title of ['Sample', 'Pad bay', 'Waveform', 'Controls']) {
+            const section = screen.getByRole('region', { name: title });
+            expect(section).toHaveClass('shrink-0', 'crumbs-window');
         }
     });
 });

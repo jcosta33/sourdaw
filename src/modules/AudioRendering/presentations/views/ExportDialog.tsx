@@ -25,8 +25,10 @@ import {
     type Track,
 } from '#/modules/Arrangement/stores';
 import { getPluginById } from '#/modules/Arrangement/useCases';
+import { defaultEngineRtDiagnosticsState, engineRtDiagnosticsStore } from '#/modules/AudioEngine/stores';
 import {
     cancelExport,
+    engineSampleRateOf,
     exportStems,
     getAudioContext,
     getAutoDetectedTailSeconds,
@@ -36,35 +38,38 @@ import {
 } from '#/modules/AudioEngine/useCases';
 import { automationStore, type AutomationLane } from '#/modules/Automation/stores';
 import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
+import { defaultExternalPluginTailState, externalPluginTailStore } from '#/modules/PluginHost/stores';
+import { refreshExternalPluginTails } from '#/modules/PluginHost/useCases';
 import { isNativeProjectRuntimeAvailable } from '#/modules/Project/useCases';
 import { listToasterPatternsOutsideArrangement } from '#/modules/Toaster/useCases';
 import { transportStore, defaultTransportState } from '#/modules/Transport/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import {
+    EXPORT_SAMPLE_RATES,
+    MAX_MANUAL_TAIL_SECONDS,
+    MIN_EXPORT_TARGET_LUFS,
+    MAX_EXPORT_TARGET_LUFS,
+    R128_CEILING_DB_TP,
+    R128_TARGET_LUFS,
+    type ExportDither,
+    type ExportFormat,
+    type ExportNormalization,
+    type Mp3BitRate,
+} from '../../models/ExportSettings';
 import { applyDeliveryPreset } from '../../useCases/applyDeliveryPreset';
 import { selectNativeAudioExportDirectory } from '../../useCases/audioExport/selectNativeAudioExportDirectory';
 import { selectNativeAudioExportFile } from '../../useCases/audioExport/selectNativeAudioExportFile';
 import { streamExport } from '../../useCases/audioExport/streamExport';
 import { validateWavLoudnessReportPlan } from '../../useCases/audioExport/validateWavLoudnessReportPlan';
 import { getDeliveryPresets } from '../../useCases/getDeliveryPresets';
+import { loadExportSettings } from '../../useCases/loadExportSettings';
 import { renderToClip } from '../../useCases/renderToClip';
 import { resolveDeliveryTargets } from '../../useCases/resolveDeliveryTargets';
+import { saveExportSettings } from '../../useCases/saveExportSettings';
 
 import { deriveStemFileBaseNames } from './deriveStemFileBaseNames';
-import {
-    EXPORT_SAMPLE_RATES,
-    loadExportSettings,
-    MAX_MANUAL_TAIL_SECONDS,
-    MIN_EXPORT_TARGET_LUFS,
-    MAX_EXPORT_TARGET_LUFS,
-    R128_CEILING_DB_TP,
-    R128_TARGET_LUFS,
-    saveExportSettings,
-    type ExportDither,
-    type ExportFormat,
-    type ExportNormalization,
-    type Mp3BitRate,
-} from './exportSettings';
+import { ExportFidelityLoudness } from './ExportFidelityLoudness';
 import { resolveExportBitDepths } from './resolveExportBitDepths';
 import { resolveExportDither } from './resolveExportDither';
 
@@ -74,6 +79,8 @@ type TailDetectionSnapshot = {
     tracks: readonly Track[];
     soloMode: SoloMode;
     automationLanes: readonly AutomationLane[];
+    hostedTailSamplesByInstanceId: Readonly<Record<string, number>>;
+    engineSampleRate: number | null;
 };
 
 const DEFAULT_EXPORT_TAIL_SECONDS = 2;
@@ -160,8 +167,12 @@ const AutoDetectedTailLabel = ({
     soloMode: SoloMode;
     automationLanes: readonly AutomationLane[];
 }): ReactElement => {
+    const hostedTails = useStore(externalPluginTailStore, defaultExternalPluginTailState);
+    const engineDiagnostics = useStore(engineRtDiagnosticsStore, defaultEngineRtDiagnosticsState);
     const detected = getAutoDetectedTailSeconds({
         tailForDeviceType: (deviceType) => getPluginById(deviceType)?.tail,
+        hostedTailSamplesByInstanceId: hostedTails.tailSamplesByInstanceId,
+        engineSampleRate: engineSampleRateOf(engineDiagnostics),
         honorMuted,
         tracks,
         soloMode,
@@ -249,7 +260,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
     };
     const cancelledRef = useRef(false);
     const commitStartedRef = useRef(false);
-    const activeExportCancellationRef = useRef<AbortController | null>(null);
+    const activeExportRef = useRef<{ session: number; cancellation: AbortController } | null>(null);
 
     // AppShell keeps this dialog mounted and toggles only `open`, so the last
     // export's progress, status and error would otherwise survive a close — a
@@ -262,13 +273,16 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
             setProgress(0);
             setStatusText('');
             setErrorText('');
+            // A VST3 plugin never announces a revised tail, so the label would
+            // keep the load-time figure; ask the instances when the dialog opens.
+            void refreshExternalPluginTails();
             return () => {
                 openSessionRef.current += 1;
                 clearTimers(sessionTimersRef.current);
                 if (commitStartedRef.current) {
                     return;
                 }
-                const cancellation = activeExportCancellationRef.current;
+                const cancellation = activeExportRef.current?.cancellation;
                 if (cancellation && !cancellation.signal.aborted) {
                     cancelledRef.current = true;
                     cancellation.abort();
@@ -322,6 +336,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
     const detectTail = (honorMuted: boolean, snapshot: TailDetectionSnapshot) =>
         getAutoDetectedTailSeconds({
             tailForDeviceType: deviceTailFor,
+            hostedTailSamplesByInstanceId: snapshot.hostedTailSamplesByInstanceId,
+            engineSampleRate: snapshot.engineSampleRate,
             honorMuted,
             tracks: snapshot.tracks,
             soloMode: snapshot.soloMode,
@@ -378,6 +394,11 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
             updateDraft({ ...activeDraft.settings, targetLufs: value });
         }
     };
+    const updateCeilingDbTp = (value: number) => {
+        if (Number.isFinite(value) && value >= -20 && value <= 0) {
+            updateDraft({ ...activeDraft.settings, ceilingDbTp: value });
+        }
+    };
     const selectDeliveryPreset = (id: string) => {
         if (id === 'custom') {
             setDeliveryPreset(id);
@@ -419,7 +440,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
             return;
         }
         cancelledRef.current = true;
-        activeExportCancellationRef.current?.abort();
+        activeExportRef.current?.cancellation.abort();
         cancelExport();
         setStatusText('Cancelling export…');
     };
@@ -427,12 +448,16 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
     const handleClose = () => {
         cancelledRef.current = true;
         if (!commitStartedRef.current) {
-            activeExportCancellationRef.current?.abort();
+            activeExportRef.current?.cancellation.abort();
             cancelExport();
         }
         onClose();
     };
     const handleExport = async () => {
+        const session = openSessionRef.current;
+        if (activeExportRef.current?.session === session) {
+            return;
+        }
         setErrorText('');
         const audioContextSnapshot = getAudioContext();
         const exportMode = mode === 'stems' ? 'stems' : 'mixdown';
@@ -481,16 +506,16 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
         cancelledRef.current = false;
         commitStartedRef.current = false;
         const cancellation = new AbortController();
-        activeExportCancellationRef.current = cancellation;
-        const clearActiveCancellation = () => {
-            if (activeExportCancellationRef.current === cancellation) {
-                activeExportCancellationRef.current = null;
+        const activeExport = { session, cancellation };
+        activeExportRef.current = activeExport;
+        const clearActiveExport = () => {
+            if (activeExportRef.current === activeExport) {
+                activeExportRef.current = null;
                 commitStartedRef.current = false;
             }
         };
         const canonicalSampleRate =
             targetPlan.length > 0 ? Math.max(...targetPlan.map((target) => target.sampleRate)) : sampleRate;
-        const session = openSessionRef.current;
         const currentSession = () => sessionOwnsDialog(session);
         const destinationBelongsToSession = () => !cancellation.signal.aborted && currentSession();
         const finishCancelledPreparation = () => {
@@ -526,7 +551,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     ) {
                         nativeDirPath = await selectNativeAudioExportDirectory();
                         if (!nativeDirPath) {
-                            clearActiveCancellation();
+                            clearActiveExport();
                             return;
                         }
                     } else {
@@ -535,14 +560,14 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                             suggestedName: `${baseName}.${targetPlan[0]!.formats[0] ?? 'wav'}`,
                         });
                         if (!nativeFilePath) {
-                            clearActiveCancellation();
+                            clearActiveExport();
                             return;
                         }
                     }
                 }
                 if (cancellation.signal.aborted || !currentSession()) {
                     finishCancelledPreparation();
-                    clearActiveCancellation();
+                    clearActiveExport();
                     return;
                 }
                 const archive =
@@ -580,17 +605,17 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                 }
             } catch (error) {
                 if (!currentSession()) {
-                    clearActiveCancellation();
+                    clearActiveExport();
                     return;
                 }
                 if (cancelledRef.current) {
                     finishCancelledPreparation();
-                    clearActiveCancellation();
+                    clearActiveExport();
                     return;
                 }
                 if (error instanceof Error && error.name === 'AbortError') {
                     setExporting(false);
-                    clearActiveCancellation();
+                    clearActiveExport();
                     return;
                 }
                 const message = error instanceof Error ? error.message : 'Export storage is unavailable.';
@@ -599,7 +624,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                 setStatusText('Export failed.');
                 setProgress(0);
                 notifyUser(message, 'error');
-                clearActiveCancellation();
+                clearActiveExport();
                 return;
             }
         }
@@ -613,7 +638,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
             if (cancellation.signal.aborted && currentSession()) {
                 finishCancelledPreparation();
             }
-            clearActiveCancellation();
+            clearActiveExport();
             return;
         }
 
@@ -669,6 +694,10 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                 );
             }
 
+            // The tail is sized from what each hosted plugin reports now: a preset switched
+            // after load lengthens a decay the load-time figure would cut off.
+            await refreshExternalPluginTails();
+
             // Cancel only raises the render's flag while a render holds the lock, so one pressed
             // during the restore above is seen here or nowhere: no render may start after it.
             if (endedCancelled()) {
@@ -680,6 +709,10 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                 tracks,
                 soloMode: soloModeStore.value?.soloMode ?? defaultSoloModeState.soloMode,
                 automationLanes: automationStore.value?.lanes ?? [],
+                // Read after the refresh above, so the render sizes from what it just re-read.
+                hostedTailSamplesByInstanceId: (externalPluginTailStore.value ?? defaultExternalPluginTailState)
+                    .tailSamplesByInstanceId,
+                engineSampleRate: engineSampleRateOf(engineRtDiagnosticsStore.value),
             };
             const { startBeat, durationBeats } = resolveRange(tracks);
             // Stems keep muted tracks, so they may need a longer tail than the
@@ -846,7 +879,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
             if (output) {
                 await output.commit(() => {
                     committed = true;
-                    if (activeExportCancellationRef.current === cancellation) {
+                    if (activeExportRef.current === activeExport) {
                         commitStartedRef.current = true;
                     }
                 });
@@ -904,7 +937,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                 // progress===100 drives the Close button state; exporting===false re-enables export.
                 setExporting(false);
             }
-            clearActiveCancellation();
+            clearActiveExport();
         }
     };
 
@@ -1031,11 +1064,12 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     Cancel
                 </Button>
                 <Button
+                    variant="primary"
                     size="sm"
                     onClick={handleExport}
                     data-testid="export-start"
                     disabled={(mode !== 'render-to-clip' && formats.size === 0) || isExportActive()}
-                    className="border-t border-orange-400/30 bg-orange-600 font-medium text-white shadow-[0_0_15px_rgba(234,88,12,0.3)] transition-all hover:bg-orange-500 hover:shadow-[0_0_20px_rgba(249,115,22,0.5)]"
+                    className="shadow-[0_0_15px_rgba(234,88,12,0.3)] transition-all hover:shadow-[0_0_20px_rgba(249,115,22,0.5)]"
                 >
                     <Flame className="mr-1.5 size-3.5 opacity-80" />
                     {mode === 'render-to-clip' ? 'Render to clip' : `Export ${mode}`}
@@ -1054,7 +1088,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
             }}
         >
             <DialogContent
-                className="max-h-[calc(100vh-2rem)] w-[480px] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-xl border border-orange-900/40 bg-surface-base p-0 shadow-[0_0_40px_rgba(234,88,12,0.1)]"
+                className="max-h-[calc(100vh-2rem)] w-[min(620px,calc(100vw-2rem))] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-xl border border-orange-900/40 bg-surface-base p-0 shadow-[0_0_40px_rgba(234,88,12,0.1)] sm:max-w-[620px]"
                 showCloseButton={!exporting && progress !== 100}
             >
                 <DialogHeader
@@ -1075,7 +1109,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     </p>
                 </DialogHeader>
 
-                <DawDialogBody scrollable className="gap-4 bg-transparent px-6 py-5">
+                <DawDialogBody scrollable className="gap-4 bg-transparent px-6 py-5 scroll-pb-5">
                     <DawDialogSection tone="warm" title="Export type">
                         <Grid cols={3} gap={2}>
                             <Button
@@ -1339,9 +1373,9 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                                 type="button"
                                                 key={freq.value}
                                                 data-testid={`export-format-${freq.value}`}
-                                                className={`rounded-lg border px-3 py-2.5 text-left transition-all ${
+                                                className={`flex-col items-stretch justify-start gap-0 whitespace-normal rounded-lg border px-3 py-2.5 text-left transition-all ${
                                                     active
-                                                        ? 'border-orange-500/40 bg-orange-950/40 shadow-[inset_0_1px_0_rgba(251,146,60,0.1)]'
+                                                        ? 'border-primary/50 bg-primary/10 shadow-[inset_0_1px_0_var(--color-light-edge)]'
                                                         : 'border-border-hairline bg-surface-panel hover:border-border hover:bg-surface-raised'
                                                 }`}
                                                 onClick={() => toggleFormat(freq.value)}
@@ -1350,13 +1384,11 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                                 disabled={exporting}
                                             >
                                                 <div
-                                                    className={`text-sm font-semibold ${active ? 'text-orange-200' : 'text-muted-foreground'}`}
+                                                    className={`min-w-0 text-sm font-semibold ${active ? 'text-primary' : 'text-text-secondary'}`}
                                                 >
                                                     {freq.label}
                                                 </div>
-                                                <div
-                                                    className={`mt-0.5 text-[10px] ${active ? 'text-orange-400/80' : 'text-muted-foreground/60'}`}
-                                                >
+                                                <div className="mt-0.5 min-w-0 text-[10px] text-text-secondary">
                                                     {freq.desc}
                                                 </div>
                                             </Button>
@@ -1369,7 +1401,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 tone="warm"
                                 title="Fidelity"
                                 detail="Choose sample rate, bit depth, and compression quality."
-                                bodyClassName={`grid gap-4 ${formats.has('mp3') ? 'grid-cols-3' : 'grid-cols-2'}`}
+                                bodyClassName="grid grid-cols-2 items-start gap-4"
                             >
                                 <div className="rounded-lg border border-border-hairline bg-surface-well/50 p-3">
                                     <label
@@ -1470,73 +1502,6 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                         size="sm"
                                         className="mb-2 block font-bold tracking-widest text-muted-foreground/70"
                                     >
-                                        Loudness
-                                    </DawEyebrowLabel>
-                                    <Row align="stretch" wrap gap={1}>
-                                        {(
-                                            [
-                                                { value: 'off', label: 'As mixed' },
-                                                { value: 'r128', label: `${targetLufs} LUFS` },
-                                            ] as const
-                                        ).map((option) => (
-                                            <Button
-                                                key={option.value}
-                                                variant="ghost"
-                                                size="sm"
-                                                className={`h-6 rounded-md px-2 text-[10px] ${
-                                                    normalization === option.value
-                                                        ? 'bg-surface-raised text-foreground font-medium shadow-sm'
-                                                        : 'text-muted-foreground hover:bg-surface-panel hover:text-foreground'
-                                                }`}
-                                                onClick={() => updateNormalization(option.value)}
-                                                disabled={exporting}
-                                            >
-                                                {option.label}
-                                            </Button>
-                                        ))}
-                                    </Row>
-                                    {normalization === 'r128' ? (
-                                        <Input
-                                            aria-label="Target loudness"
-                                            type="number"
-                                            min={MIN_EXPORT_TARGET_LUFS}
-                                            max={MAX_EXPORT_TARGET_LUFS}
-                                            step={0.1}
-                                            value={targetLufs}
-                                            disabled={exporting}
-                                            onChange={(event) => updateTargetLufs(Number(event.target.value))}
-                                        />
-                                    ) : null}
-                                    <Input
-                                        aria-label="True peak ceiling"
-                                        type="number"
-                                        min={-20}
-                                        max={0}
-                                        step={0.1}
-                                        value={ceilingDbTp}
-                                        disabled={exporting}
-                                        onChange={(event) => {
-                                            // An emptied field is not 0 dBTP; keep the last ceiling.
-                                            if (event.target.value === '') {
-                                                return;
-                                            }
-                                            const value = Number(event.target.value);
-                                            if (Number.isFinite(value) && value >= -20 && value <= 0) {
-                                                updateDraft({ ...activeDraft.settings, ceilingDbTp: value });
-                                            }
-                                        }}
-                                    />
-                                    <p className="mt-1.5 text-dense text-muted-foreground/70">
-                                        Measures programme loudness and inter-sample peaks, then applies one gain to
-                                        reach the target without exceeding {ceilingDbTp} dBTP.
-                                    </p>
-                                </div>
-
-                                <div className="rounded-lg border border-border-hairline bg-surface-well/50 p-3">
-                                    <DawEyebrowLabel
-                                        size="sm"
-                                        className="mb-2 block font-bold tracking-widest text-muted-foreground/70"
-                                    >
                                         Dither
                                     </DawEyebrowLabel>
                                     <Row align="stretch" wrap gap={1}>
@@ -1571,8 +1536,18 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                     </p>
                                 </div>
 
+                                <ExportFidelityLoudness
+                                    normalization={normalization}
+                                    targetLufs={targetLufs}
+                                    ceilingDbTp={ceilingDbTp}
+                                    exporting={exporting}
+                                    onNormalizationChange={updateNormalization}
+                                    onTargetLufsChange={updateTargetLufs}
+                                    onCeilingDbTpChange={updateCeilingDbTp}
+                                />
+
                                 {formats.has('mp3') ? (
-                                    <div className="rounded-lg border border-border-hairline bg-surface-well/50 p-3">
+                                    <div className="col-span-2 rounded-lg border border-border-hairline bg-surface-well/50 p-3">
                                         <DawEyebrowLabel
                                             size="sm"
                                             className="mb-2 block font-bold tracking-widest text-muted-foreground/70"

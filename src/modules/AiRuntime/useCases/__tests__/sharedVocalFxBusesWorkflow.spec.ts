@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { markerStore, trackStore, type Track } from '#/modules/Arrangement/stores';
@@ -66,6 +67,10 @@ import {
 } from './highLevelIntentWorkflowFixture';
 import { literalMetricIntakeTurn, readMetricPublication } from './metricGoalWorkflowFixture';
 import { withWorkflowCapabilitySelection } from './workflowCapabilitySelectionFixture';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 
@@ -1107,7 +1112,6 @@ describe('shared vocal FX buses workflow', () => {
         clearUndoHistory();
         resetActionReplayAuthority();
         clearHandlerRegistry();
-        commandTrackDefaultsPort.setTrackColorProvider(null);
         clearAiHistory();
         clearPendingActionConfirmations();
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
@@ -1115,7 +1119,6 @@ describe('shared vocal FX buses workflow', () => {
         automationStore.set({ lanes: [] });
         transportStore.set({ ...defaultTransportState });
         configureAutomergeStoragePort(null);
-        commandProjectRevisionPort.setProvider(null);
         await cloudSession.clear();
         removeCrdtDoc('root');
         localStorage.removeItem('sourdaw:command-batch-idempotency:v1');
@@ -1217,6 +1220,7 @@ describe('shared vocal FX buses workflow', () => {
                     deviceId: 'device-lead-delay',
                     expectedTrackId: 'track-lead-vocal',
                     expectedDeviceIds: ['device-lead-eq', 'device-lead-delay'],
+                    expectedFrozen: false,
                 },
             },
             {
@@ -1234,6 +1238,7 @@ describe('shared vocal FX buses workflow', () => {
                     deviceId: 'device-lead-double-delay',
                     expectedTrackId: 'track-lead-double',
                     expectedDeviceIds: ['device-lead-double-delay'],
+                    expectedFrozen: false,
                 },
             },
             {
@@ -1251,6 +1256,7 @@ describe('shared vocal FX buses workflow', () => {
                     deviceId: 'device-bgv-reverb',
                     expectedTrackId: 'track-bgv-high',
                     expectedDeviceIds: ['device-bgv-reverb'],
+                    expectedFrozen: false,
                 },
             },
             {
@@ -1268,6 +1274,7 @@ describe('shared vocal FX buses workflow', () => {
                     deviceId: 'device-bgv-low-reverb',
                     expectedTrackId: 'track-bgv-low',
                     expectedDeviceIds: ['device-bgv-low-reverb'],
+                    expectedFrozen: false,
                 },
             },
             {

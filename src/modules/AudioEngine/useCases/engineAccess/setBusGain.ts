@@ -1,5 +1,10 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { inject } from '#/infra/di/inject';
 
-export function setBusGain(busId: string, gain: number): void {
-    audioEngine.setBusGain(busId, gain);
-}
+import { AudioEngineToken } from './audioEngineToken';
+
+export const setBusGain = inject({ audioEngine: AudioEngineToken })(
+    ({ audioEngine }) =>
+        function setBusGain(busId: string, gain: number): void {
+            audioEngine.setBusGain(busId, gain);
+        }
+);

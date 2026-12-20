@@ -3,9 +3,14 @@ import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { addAutomationLane } from '../../useCases/automation/addAutomationLane';
-import { getAutomationParameterRangeResolver } from '../../useCases/automation/getAutomationParameterRangeResolver';
+import {
+    automationParameterRangePort,
+    automationParameterUnavailableReasonPort,
+} from '../../useCases/automation/automationParameterRangeDependencies';
 import { getSendAutomationBusId } from '../../useCases/automation/getSendAutomationBusId';
 import { getAutomationStoreState } from '../../useCases/getAutomationStoreState';
+
+import { isAddAutomationLaneSessionEntry } from './validateAutomationSessionEntries';
 
 type AddAutomationLaneAction = {
     payload: { trackId: string; parameterId: string; parameterName: string; laneId?: string };
@@ -65,10 +70,12 @@ function isAutomatableTarget({ trackId, parameterId }: AddAutomationLaneAction['
         const track = trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
         return track?.sends.some((send) => send.busId === busId) === true;
     }
-    const resolveParameterRange = getAutomationParameterRangeResolver();
-    return (
-        resolveParameterRange !== null && resolveParameterRange({ trackId, parameterTargetId: parameterId }) !== null
-    );
+    const resolveParameterRange = automationParameterRangePort.read();
+    return resolveParameterRange({ trackId, parameterTargetId: parameterId }) !== null;
+}
+
+function findUnavailableReason({ trackId, parameterId }: AddAutomationLaneAction['payload']): string | null {
+    return automationParameterUnavailableReasonPort.read()({ trackId, parameterTargetId: parameterId });
 }
 
 function referencesLane(candidate: AppAction, laneId: string): boolean {
@@ -136,6 +143,10 @@ function findAddAutomationLaneRefusal(
     if (!trackStore.value?.tracks.some((track) => track.id === trackId)) {
         return `Track is unavailable: ${trackId}`;
     }
+    const unavailableReason = findUnavailableReason(action.payload);
+    if (unavailableReason) {
+        return `Automation is unavailable: ${unavailableReason}`;
+    }
     if (!isAutomatableTarget(action.payload)) {
         return `Parameter ${parameterId} is not an automatable target on track ${trackId}.`;
     }
@@ -157,6 +168,10 @@ export const handleAddAutomationLane = createHandler<'addAutomationLane'>({
     },
     validate: (action, context) => findAddAutomationLaneRefusal(action, context) === null,
     validationRefusalReason: findAddAutomationLaneRefusal,
+    admitForwardDispatch: (action) => {
+        const reason = findUnavailableReason(action.payload);
+        return reason ? `Automation is unavailable: ${reason}` : null;
+    },
     describe: (action, context) => {
         const label = `Add automation: ${action.payload.parameterName}`;
         // A displaced lane must keep its own id, so validation can still see the
@@ -173,5 +188,6 @@ export const handleAddAutomationLane = createHandler<'addAutomationLane'>({
         };
     },
     isNoop: isAddAutomationLaneNoop,
+    validateSessionEntry: isAddAutomationLaneSessionEntry,
     undoable: true,
 });

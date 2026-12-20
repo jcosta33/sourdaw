@@ -148,6 +148,8 @@ pub(crate) struct NegotiatedInput {
 /// is no capture" is only actionable for a host that can say why.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InputOpenRefusal {
+    /// The backend cannot prove a common clock and engine correlation.
+    UnqualifiedClock,
     /// This build's device backend has no capture path at all.
     CaptureUnsupportedOnPlatform,
     /// The machine exposes no default input device.
@@ -173,7 +175,9 @@ impl InputOpenRefusal {
             Self::SampleRateMismatch { .. } | Self::UnsupportedConfiguration => {
                 StreamErrorKind::StreamInvalidated
             }
-            Self::CaptureUnsupportedOnPlatform => StreamErrorKind::BackendSpecific,
+            Self::CaptureUnsupportedOnPlatform | Self::UnqualifiedClock => {
+                StreamErrorKind::BackendSpecific
+            }
             Self::Backend(kind) => kind,
         }
     }
@@ -181,10 +185,8 @@ impl InputOpenRefusal {
 
 /// Accept a device's shape for the engine, or name what makes it unusable.
 ///
-/// The rate check lives on the seam rather than inside a backend so every
-/// backend answers a mismatch identically, and so the refusal is provable
-/// without a device attached.
-#[cfg(any(not(windows), test))]
+/// Capture admission applies this check before it sizes the ring or starts
+/// a stream, regardless of how the backend obtained the device shape.
 pub(crate) fn accept_input(
     device: NegotiatedInput,
     request: InputOpenRequest,
@@ -203,6 +205,29 @@ pub(crate) fn accept_input(
     Ok(device)
 }
 
+/// Backend evidence tying an opened source to one engine epoch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SourceQualification {
+    pub domain_id: u64,
+    pub engine_epoch: u64,
+    pub stream_epoch: u64,
+    pub source_anchor_frame: u64,
+    pub engine_anchor_frame: u64,
+    pub valid: bool,
+}
+
+/// Source identity and first source frame for one callback block.
+/// None on the callback means the backend has no qualified date. An invalid
+/// stamp must not be used even if its identity matches the opened stream.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SourceBlock {
+    pub domain_id: u64,
+    pub engine_epoch: u64,
+    pub stream_epoch: u64,
+    pub first_frame: u64,
+    pub valid: bool,
+}
+
 /// The engine's capture callback: take `data` — interleaved f32 carrying a
 /// whole number of frames of a device currently running `channels` channels.
 /// The channel count travels per call for the reason it does on
@@ -215,16 +240,25 @@ pub(crate) fn accept_input(
 /// have preferred. A block above it is not corruption — the ring refuses
 /// what it cannot hold and counts the refusal — but it is lost audio, which
 /// makes the bound worth stating rather than discovering.
-pub(crate) type CaptureFn = Box<dyn FnMut(&[f32], usize) + Send + 'static>;
+pub(crate) type CaptureFn = Box<dyn FnMut(&[f32], usize, Option<SourceBlock>) + Send + 'static>;
 
 /// A platform's way of opening the default input device.
 pub(crate) trait InputBackend {
     type Open: OpenInput;
 
     /// Open the default input and negotiate format. No audio flows yet: the
-    /// caller reads [`OpenInput::negotiated`], sizes its capture ring on
-    /// those facts, then starts the stream.
+    /// caller validates [`OpenInput::negotiated`] before sizing its capture
+    /// ring and starting the stream.
     fn open_default_input(request: InputOpenRequest) -> Result<Self::Open, InputOpenRefusal>;
+
+    /// Refuse before device work unless this backend can qualify project input.
+    fn open_project_input(
+        _request: InputOpenRequest,
+        _endpoint: &str,
+        _engine_epoch: u64,
+    ) -> Result<Self::Open, InputOpenRefusal> {
+        Err(InputOpenRefusal::UnqualifiedClock)
+    }
 }
 
 /// An opened, negotiated, not-yet-running input stream.
@@ -234,6 +268,11 @@ pub(crate) trait OpenInput {
 
     fn negotiated(&self) -> NegotiatedInput;
 
+    /// Evidence supplied by the backend for this particular opened stream.
+    fn qualification(&self) -> Option<SourceQualification> {
+        None
+    }
+
     /// Start the stream: `capture` receives every device buffer from here on,
     /// and `on_error` every mid-stream error the backend sees.
     fn start(
@@ -241,6 +280,32 @@ pub(crate) trait OpenInput {
         capture: CaptureFn,
         on_error: StreamErrorFn,
     ) -> Result<Self::Stream, InputOpenRefusal>;
+}
+
+/// An input admitted against the engine format before any stream starts.
+pub(crate) struct PreparedInput<O: OpenInput> {
+    open: O,
+    negotiated: NegotiatedInput,
+}
+
+impl<O: OpenInput> PreparedInput<O> {
+    pub(crate) fn new(open: O, request: InputOpenRequest) -> Result<Self, InputOpenRefusal> {
+        let negotiated = accept_input(open.negotiated(), request)?;
+        Ok(Self { open, negotiated })
+    }
+    pub(crate) fn negotiated(&self) -> NegotiatedInput {
+        self.negotiated
+    }
+    pub(crate) fn qualification(&self) -> Option<SourceQualification> {
+        self.open.qualification()
+    }
+    pub(crate) fn start(
+        self,
+        capture: CaptureFn,
+        on_error: StreamErrorFn,
+    ) -> Result<O::Stream, InputOpenRefusal> {
+        self.open.start(capture, on_error)
+    }
 }
 
 /// The backend this build routes device opens through: Windows compiles

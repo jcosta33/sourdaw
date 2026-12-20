@@ -2,17 +2,14 @@
 
 A test, check or piece of evidence is invalid when it passes without observing its subject: its entry point is never
 admitted, it drives a helper the production caller bypasses, its oracle is computed by the code under test, its pin
-cannot fail alone, or its fixture never holds the deciding input. Each probe answers the baseline question from the
-Review section of root `AGENTS.md` (what must break for this check to fail, and does it observe what its name claims?)
-and carries its baseline mechanical probe unrestated: revert the behavioral hunk or apply one targeted mutation, run
-the named spec, and a remaining green fails the round. Run mutations only on a committed head through [reviewer
-isolation](README.md#reviewer-isolation). Report a probe that cannot run with its exact mutation, named check and
-limitation, never as passed.
+cannot fail alone, or its fixture never holds the deciding input. Determine what should make a check fail and whether
+it observes its claim. For temporary mutations, follow [reviewer isolation](README.md#reviewer-isolation). Report
+unrun checks and their limitations.
 
 To record an escape, cite its pull request on the probe whose wording would have caught it. Add a
 probe only for a failure mode none of these names; retire one only when a named check enforces it.
 
-Split out by defect class (a stance matching one carries that file, not this one): timing, deadlines, fixture state
+Related defect classes: timing, deadlines, fixture state
 and interleaving in `test-timing-and-isolation.md`; single-place observation and replaced boundaries in
 `test-observation-scope.md`; maintained end-to-end specs and their serving setup in `maintained-e2e-specs.md`;
 release and provenance drift in `release-provenance-drift.md`.
@@ -20,8 +17,8 @@ release and provenance drift in `release-provenance-drift.md`.
 ## Standing probes
 
 1. **Conditional admission: the case can finish without reaching its subject.**
-   Runs: CI; the reviewer reads the "Affected end-to-end" jobs on the head for a Playwright case. From the fixed
-   commit the reviewer reads whether any assertion is reachable only through the conditional; a Vitest case takes
+   Run a Playwright case on the head under the guard (`pnpm guard --profile broad -- pnpm test:e2e <spec>`) and read the latest nightly result for it. From the fixed
+   commit check whether any assertion is reachable only through the conditional; a Vitest case takes
    the mutation under the focused guard directly.
    A body inside `if (await locator.isVisible().catch(() => false))`, an optional locator, an early
    successful return, input sent to an element the consumer does not listen on, a parameter name the
@@ -122,6 +119,15 @@ src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts` and
    preset audition” project and same-ID device replacement cases, and assert both rendered slot buttons disabled
    after raw owner replacement. Reverting owner observation must fail those cases; a value-changing fixture alone
    is not the owner oracle.
+   Missing-source relink (#4013; provenance in `command-entry-and-state-oracles.md` probe 6) was covered by captured
+   callback invocation without real Command conflict handling or a later authoritative source. Drive the real
+   Locate caller, CRDT adapter and Undo/Redo with active and inactive aliases; change one source/owner after the
+   commit and require a whole-unit refusal while unrelated gain survives valid replay. Hold the actual picker or
+   decoder promise across arrangement A → B → A with a shared missing buffer and assert no stale repair or retained
+   decoded asset. Removing the source guard or arrangement binding must fail
+   `src/modules/Project/useCases/__tests__/locateMissingMediaAuthority.integration.spec.ts`; doubled picker/audio IO
+   proves neither a browser picker, network peer delivery nor audible output. Read raw truth before blaming a
+   store write: this adapter persisted it even though the callback inverse lacked replay authority.
    (#3905, #2648, #1049, #5277, #5339, #4128, #2811, #2083, #5643, #5254, #5247, #5215, #474, #5798, #5565, #5387, #5805)
 
 4. **The oracle is computed by the code under test.**
@@ -130,7 +136,7 @@ src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts` and
    documented contract (an inclusive billing total), independent arithmetic (seconds from a tempo
    ramp's integral), or real public commands run from the same prestate. Two chunkings through one
    copy path, a helper repeating the production mapping, an expectation derived from the helper's own
-   constant, and an untraced anchor prescribed by the orchestrator are self-consistent and cannot
+   constant, and an untraced prescribed anchor are self-consistent and cannot
    redden. Mutating the shared expression must fail the case. An exact count or shape must derive from
    the thing observed, not from what the code currently produces.
    (#4491, #4393, #5239, #5437, #5723, #5243, #5323, #5495, #5578)
@@ -161,6 +167,8 @@ src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts` and
    (#638, #1874, #2169, #471, #645, #5649)
 
 7. **The fixture never holds the deciding input.**
+   Freeze adjustment reach (#7341/#7711): use the source-association swap and unchanged-reach control
+   in `correctness.md` probe 3. Removing source association must fail the named observer spec.
    #2591's 4 MiB ASCII capture fixture (`5cfdc662e38e`, historical reviewer tier and prompt unknown)
    could not discriminate raw-byte preservation or a full-review diff exceeding the ordinary cap.
    Include non-UTF-8 bytes and a one-byte replacement that decodes identically: the intact Git patch
@@ -202,7 +210,8 @@ src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts` and
    a matched observer entry must still pass with valid reference and app-work evidence even when
    the cold SDK span exceeds the relative allowance. Match observer long tasks to exactly one
    qualified trace task and keep the full 100 ms frame-gap predicate.
-   (#4068, #805, #5199, #4987, #2078, #4897, #5209, #4986, #2055, #5858, #2079, #4128, #5274, #4630, #939)
+   Save-only checkpoints (#6240): `ai-request-authority.md` probe 7.
+   (#4068, #805, #5199, #4987, #2078, #4897, #5209, #4986, #2055, #5858, #2079, #4128, #5274, #4630, #939, #6240)
 
 8. **A spec or report diff launders behavior or strands its sites.**
    Probe: for a spec-only red-to-green diff, read the product code each hunk observes and decide stale
@@ -223,10 +232,19 @@ src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts` and
    Vitest fixture through the wrapper, hold an import after worker setup, and assert the persisted
    stages on both sides of that boundary. Remove the reporter or setup marker to make the fixture
    fail; process presence alone is not a worker-admission oracle. (#5231)
+10. **A redo-capture test mutates after the capture and reloads before replay (#5282, #8719).** Failure: a
+    recording test checks Undo → Redo immediately and never has a later peer take or comp edit present when the
+    stale redo capture is read, so losing it stays green. Probe: after the real recording commit, add a same-clip
+    peer take with a distinct payload and edit comp regions, confirm raw truth holds them, then Undo → Redo and
+    compare raw Automerge truth and projection for exact identities and payload. Round-trip the entry through
+    session hydration so the paired inverse and redo arrays are independent, and keep a legacy entry control.
+    Removing the undo-time refresh, or making Redo read only the commit-time capture, must fail the case.
 
 ## Retired lessons
 
-- Listing `vi.mock` barrel factories break when a diff adds a barrel export or import → enforced by `pnpm test:barrel-mocks` (`scripts/checkBarrelMockCoverage.ts`), Validation › Types and contracts › Barrel mock coverage
+- Listing `vi.mock` barrel factories break when a diff adds a barrel export or import → enforced by `pnpm test:barrel-mocks` (`scripts/checkBarrelMockCoverage.ts`), Validation › Types and contracts › Barrel mock coverage.
+  The stale Yeast MIDI FX mock surfaced only in the combined tree when #7650 merged its
+  transitive AudioEngine export rename after #7702 added the spec, which #7650's tested head lacked.
 - A Vitest-green spec is not type evidence → enforced by `pnpm typecheck:test`, `pnpm typecheck:scripts` and `pnpm typecheck:e2e` in Validation › Types and contracts
 - Rust-only changes skipped campaign fixture freshness → enforced by `scripts/__tests__/agentCampaignHarness.spec.ts` "records each fixture as the tree actually holds it" (the digest-mismatch assertion), which Validation › Types and contracts › Campaign fixture freshness runs, with that step's wiring pinned by `scripts/__tests__/healthGatesWorkflow.spec.ts` "requires campaign fixture freshness for Rust-only changes"
 - The required Rust job fetched its compiler before restoring caches → enforced by `scripts/__tests__/healthGatesWorkflow.spec.ts` "restores only an exact installed Linux compiler before setup and health gates"

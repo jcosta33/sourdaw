@@ -70,6 +70,15 @@
                     "minValue": 0,
                     "maxValue": 30,
                     "unit": "dB"
+                },
+                {
+                    "id": "comp-auto-makeup",
+                    "name": "Auto Makeup",
+                    "type": "bool",
+                    "value": 0,
+                    "minValue": 0,
+                    "maxValue": 1,
+                    "unit": ""
                 }
             ]
         },
@@ -586,7 +595,12 @@
                         }
                     ]
                 }
-            ]
+            ],
+            "canonicalRole": {
+                "role": "bass",
+                "source": "name-tags",
+                "evidence": "name-tokens"
+            }
         },
         {
             "id": "track-lead-vocal",
@@ -669,7 +683,12 @@
             "clipCount": 0,
             "deviceCount": 0,
             "clips": [],
-            "devices": []
+            "devices": [],
+            "canonicalRole": {
+                "role": "guitar",
+                "source": "name-tags",
+                "evidence": "name-tokens"
+            }
         },
         {
             "id": "track-keys",
@@ -686,7 +705,12 @@
             "clipCount": 0,
             "deviceCount": 0,
             "clips": [],
-            "devices": []
+            "devices": [],
+            "canonicalRole": {
+                "role": "keys",
+                "source": "name-tags",
+                "evidence": "name-tokens"
+            }
         },
         {
             "id": "track-drum-bus",
@@ -703,7 +727,12 @@
             "clipCount": 0,
             "deviceCount": 0,
             "clips": [],
-            "devices": []
+            "devices": [],
+            "canonicalRole": {
+                "role": "bus",
+                "source": "name-tags",
+                "evidence": "structural-kind"
+            }
         },
         {
             "id": "track-reverb-bus",
@@ -720,7 +749,12 @@
             "clipCount": 0,
             "deviceCount": 0,
             "clips": [],
-            "devices": []
+            "devices": [],
+            "canonicalRole": {
+                "role": "bus",
+                "source": "name-tags",
+                "evidence": "structural-kind"
+            }
         }
     ],
     "selectedTrackId": null,

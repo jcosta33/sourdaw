@@ -1,5 +1,8 @@
 import {
+    getSidechainTargetCapability,
+    hostsPadOutputs,
     initializeTrackStripFromSnapshot,
+    isMidiTransformDevice,
     reportLatency,
     setTrackGain,
     setTrackPan,
@@ -9,14 +12,15 @@ import {
 import { activateExternalPlugin } from '#/modules/PluginHost/useCases';
 import { getAllSidechainRoutes, setSend, wireSidechainRoutes } from '#/modules/Routing/useCases';
 import { orderDeviceParametersForReplay } from '#/utils/devicePatchPrecedence';
-import { getSidechainTargetCapability } from '#/utils/getSidechainTargetCapability';
 import { hasRoutingCycle } from '#/utils/routingCycle';
 
 import { resolveEligibleDeviceWriteTarget } from '../stores/resolveEligibleDeviceWriteTarget';
 import { getTrackEligibility, shouldCreateLiveTrackStrip } from '../stores/trackEligibility';
 import { trackStore } from '../stores/trackStore';
 
+import { captureHostedPluginReloadIdentity } from './captureHostedPluginReloadIdentity';
 import { compileTrackStripInitializationSnapshot } from './compileTrackStripInitializationSnapshot';
+import { hostedPluginProjectIdentity } from './hostedPluginProjectIdentity';
 import { applySoloLogic } from './toggleTrackState/applySoloLogic';
 
 import type { Device, Track } from '../stores/trackStore';
@@ -27,7 +31,7 @@ type ProjectTrackToLiveStripInput = {
     deferSidechainWiring?: boolean;
     deferSends?: boolean;
     activateDormantExternalPlugins?: boolean;
-    onExternalPluginActivation?: (activation: ReturnType<typeof activateExternalPlugin>) => void;
+    onExternalPluginActivation?: (activation: ReturnType<typeof activateExternalPlugin>, instanceId: string) => void;
 };
 
 type ProjectDeviceControlsInput = {
@@ -45,9 +49,23 @@ type ProjectTrackSendsInput = {
 
 type ProjectTrackSendsResult = { status: 'projected' } | { status: 'rejected'; reason: string };
 
+function hasHostedPluginIdentity(
+    device: Device
+): device is Device & { externalPluginId: string; externalInstanceId: string } {
+    return device.type === 'external-plugin' && !!device.externalPluginId && !!device.externalInstanceId;
+}
+
+function readProjectIdForHostedReplay(enabled: boolean, candidates: readonly Device[]): string | undefined {
+    if (!enabled || !candidates.some(hasHostedPluginIdentity)) {
+        return undefined;
+    }
+    return hostedPluginProjectIdentity.read();
+}
+
 type ReplayDeviceToLiveStripInput = {
     trackId: string;
     device: Device;
+    projectId: string | undefined;
     activateDormantExternalPlugins?: boolean;
     onExternalPluginActivation?: ProjectTrackToLiveStripInput['onExternalPluginActivation'];
 };
@@ -57,25 +75,23 @@ type ReplayDeviceToLiveStripInput = {
 function replayDeviceToLiveStrip({
     trackId,
     device,
+    projectId,
     activateDormantExternalPlugins = false,
     onExternalPluginActivation,
 }: ReplayDeviceToLiveStripInput): void {
-    let instanceId: string | undefined;
-    if (activateDormantExternalPlugins && device.type === 'external-plugin' && device.externalInstanceId) {
-        instanceId = device.externalInstanceId;
-    }
-    const pluginId = device.externalPluginId;
-    if (instanceId && pluginId) {
+    if (activateDormantExternalPlugins && hasHostedPluginIdentity(device)) {
         // Idempotent load + state restore; skips if the instance is already live,
         // so the project-open rebuild and every Play/record rebuild stay cheap.
         // The native engine activates it at its own negotiated rate.
+        const reloadIdentity = captureHostedPluginReloadIdentity(projectId, trackId, device);
         const activation = activateExternalPlugin({
-            pluginId,
-            instanceId,
+            pluginId: device.externalPluginId,
+            instanceId: device.externalInstanceId,
             stateChunk: device.externalStateChunk,
+            reloadIdentity,
             onLatencyMs: (latencyMs) => reportLatency(device.id, latencyMs),
         });
-        onExternalPluginActivation?.(activation);
+        onExternalPluginActivation?.(activation, device.externalInstanceId);
     }
     for (const [parameterId, value] of orderDeviceParametersForReplay(device.type, device.parameterValues)) {
         if (typeof value === 'number') {
@@ -112,7 +128,9 @@ function replayTrackSends(track: Track, owners: TrackOwners): void {
 }
 
 function hasPersistedLiveRoutingCycle(tracks: readonly Track[], owners: TrackOwners): boolean {
-    const liveTracks = tracks.filter((track) => shouldCreateLiveTrackStrip(track) && owners.get(track.id) === track);
+    const liveTracks = tracks.filter(
+        (track) => shouldCreateLiveTrackStrip(track, hostsPadOutputs) && owners.get(track.id) === track
+    );
     const liveIds = new Set(liveTracks.map((track) => track.id));
     const sidechainTargets = new Map<string, Set<string>>();
     for (const track of liveTracks) {
@@ -165,7 +183,7 @@ export function projectTrackToLiveStrip(
     }
     const owners = indexTrackOwners(tracks);
     const track = owners.get(trackId);
-    if (!track || !shouldCreateLiveTrackStrip(track)) {
+    if (!track || !shouldCreateLiveTrackStrip(track, hostsPadOutputs)) {
         if (input.mode === 'sends') {
             return { status: 'rejected', reason: `Track ${trackId} has no unique eligible routing owner` };
         }
@@ -198,12 +216,19 @@ export function projectTrackToLiveStrip(
         ) {
             return undefined;
         }
-        replayDeviceToLiveStrip({ trackId, device, activateDormantExternalPlugins, onExternalPluginActivation });
+        const projectId = readProjectIdForHostedReplay(activateDormantExternalPlugins, [device]);
+        replayDeviceToLiveStrip({
+            trackId,
+            device,
+            projectId,
+            activateDormantExternalPlugins,
+            onExternalPluginActivation,
+        });
         return undefined;
     }
     const { deferSidechainWiring = false, deferSends = false } = input;
 
-    const audioDevices = track.devices.filter((device) => device.type !== 'yeast');
+    const audioDevices = track.devices.filter((device) => !isMidiTransformDevice(device.type));
     for (const device of audioDevices) {
         const target = resolveEligibleDeviceWriteTarget(device.id);
         if (target.status !== 'eligible' || target.trackId !== track.id || target.deviceId !== device.id) {
@@ -217,6 +242,7 @@ export function projectTrackToLiveStrip(
     if (!snapshot) {
         return undefined;
     }
+    const projectId = readProjectIdForHostedReplay(activateDormantExternalPlugins, audioDevices);
     const initialization = initializeTrackStripFromSnapshot(snapshot);
     if (initialization.acceptance === 'rejected' || initialization.application === 'needs-reconcile') {
         return initialization;
@@ -230,6 +256,7 @@ export function projectTrackToLiveStrip(
         replayDeviceToLiveStrip({
             trackId: track.id,
             device,
+            projectId,
             activateDormantExternalPlugins,
             onExternalPluginActivation,
         });

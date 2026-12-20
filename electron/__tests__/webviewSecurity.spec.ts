@@ -15,7 +15,7 @@
  * The command sets are pinned in `commands.spec.ts`, where they are re-derived
  * from Rust.
  */
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -33,6 +33,8 @@ import {
     isNavigationAllowed,
     trustedFrameGuard,
 } from '../security.js';
+
+import { scanProductionSources, WHOLE_TREE_SCAN_TIMEOUT_MS } from './productionTypescript.js';
 
 // `protocol.ts` imports Electron's `app`, `net` and `protocol` at load time.
 // `vi.mock` is hoisted above the imports, so the real module is never reached.
@@ -72,24 +74,10 @@ const findThemeScript = (html: string): HTMLScriptElement | null =>
         (script) => script.namespaceURI === 'http://www.w3.org/1999/xhtml'
     ) ?? null;
 
-/** Every production TypeScript source under a directory, concatenated. */
-const readProductionTypescript = (directory: string): string =>
-    readdirSync(directory, { withFileTypes: true })
-        .filter((entry) => entry.name !== '__tests__')
-        .flatMap((entry) => {
-            const path = join(directory, entry.name);
-            if (entry.isDirectory()) {
-                return [readProductionTypescript(path)];
-            }
-            if (!entry.name.endsWith('.ts') && !entry.name.endsWith('.tsx')) {
-                return [];
-            }
-            if (entry.name.includes('.spec.') || entry.name.includes('.stories.') || entry.name.includes('.e2e.')) {
-                return [];
-            }
-            return [readFileSync(path, 'utf8')];
-        })
-        .join('\n');
+const findUnbundledWorkerPaths = (directory: string): Promise<string[]> =>
+    scanProductionSources(directory, (path, source) =>
+        /new\s+Worker\s*\(\s*URL\.createObjectURL/u.test(source) ? path : undefined
+    );
 
 describe('the production Content-Security-Policy', () => {
     const directives = parseCsp(PRODUCTION_CSP);
@@ -140,46 +128,50 @@ describe('the production Content-Security-Policy', () => {
         expect(findThemeScript(indexHtml)).not.toBeNull();
     });
 
-    it('admits only bundled workers and the enumerated provider and model hosts', () => {
-        expect(directives.get('worker-src')).toEqual(["'self'"]);
-        // This shell's renderer egress, and nothing wider. Each source is a
-        // host renderer code in this build actually fetches: loopback HTTP for
-        // a user-run OpenAI-compatible LLM server (a hosted https provider
-        // streams through the native gateway over IPC, which no CSP directive
-        // governs), Hugging Face plus its CDN redirect hosts for Kokoro/WebLLM
-        // model artifacts, raw.githubusercontent.com for the MLC wasm runtime,
-        // and only the exact Magenta DDSP checkpoint path whose artifacts are
-        // sha256-pinned. A host with no consumer stays out, and a bare `https:`
-        // is an open exfiltration channel that must never return.
-        expect(directives.get('connect-src')).toEqual([
-            "'self'",
-            'http://localhost:*',
-            'http://127.0.0.1:*',
-            'https://huggingface.co',
-            'https://*.huggingface.co',
-            'https://*.hf.co',
-            'https://raw.githubusercontent.com',
-            MAGENTA_DDSP_CSP_SOURCE,
-        ]);
-        for (const broadSource of [
-            'https://storage.googleapis.com',
-            'https://storage.googleapis.com/',
-            'https://storage.googleapis.com/*',
-            'https://*.googleapis.com',
-            'https://storage.googleapis.com/magentadata/js/checkpoints/',
-            'https://storage.googleapis.com/magentadata/js/checkpoints/ddsp/*',
-        ]) {
-            expect(directives.get('connect-src')).not.toContain(broadSource);
+    it(
+        'admits only bundled workers and the enumerated provider and model hosts',
+        { timeout: WHOLE_TREE_SCAN_TIMEOUT_MS },
+        async () => {
+            expect(directives.get('worker-src')).toEqual(["'self'"]);
+            // This shell's renderer egress, and nothing wider. Each source is a
+            // host renderer code in this build actually fetches: loopback HTTP for
+            // a user-run OpenAI-compatible LLM server (a hosted https provider
+            // streams through the native gateway over IPC, which no CSP directive
+            // governs), Hugging Face plus its CDN redirect hosts for Kokoro/WebLLM
+            // model artifacts, raw.githubusercontent.com for the MLC wasm runtime,
+            // and only the exact Magenta DDSP checkpoint path whose artifacts are
+            // sha256-pinned. A host with no consumer stays out, and a bare `https:`
+            // is an open exfiltration channel that must never return.
+            expect(directives.get('connect-src')).toEqual([
+                "'self'",
+                'http://localhost:*',
+                'http://127.0.0.1:*',
+                'https://huggingface.co',
+                'https://*.huggingface.co',
+                'https://*.hf.co',
+                'https://raw.githubusercontent.com',
+                MAGENTA_DDSP_CSP_SOURCE,
+            ]);
+            for (const broadSource of [
+                'https://storage.googleapis.com',
+                'https://storage.googleapis.com/',
+                'https://storage.googleapis.com/*',
+                'https://*.googleapis.com',
+                'https://storage.googleapis.com/magentadata/js/checkpoints/',
+                'https://storage.googleapis.com/magentadata/js/checkpoints/ddsp/*',
+            ]) {
+                expect(directives.get('connect-src')).not.toContain(broadSource);
+            }
+            expect(directives.get('connect-src')).not.toContain('https:');
+            expect([...directives.values()].flat()).not.toContain('https:');
+            expect([...directives.values()].flat()).not.toContain('http:');
+            expect([...directives.values()].flat()).not.toContain('ws:');
+            // `worker-src 'self'` refuses a blob: worker at runtime, on a machine
+            // in front of a musician. This scan fails the same mistake at test
+            // time instead.
+            expect(await findUnbundledWorkerPaths('src')).toEqual([]);
         }
-        expect(directives.get('connect-src')).not.toContain('https:');
-        expect([...directives.values()].flat()).not.toContain('https:');
-        expect([...directives.values()].flat()).not.toContain('http:');
-        expect([...directives.values()].flat()).not.toContain('ws:');
-        // `worker-src 'self'` refuses a blob: worker at runtime, on a machine
-        // in front of a musician. This scan fails the same mistake at test
-        // time instead.
-        expect(readProductionTypescript('src')).not.toMatch(/new\s+Worker\s*\(\s*URL\.createObjectURL/gu);
-    });
+    );
 
     it('keeps the exact Magenta DDSP egress source aligned with release admission', () => {
         const connectSources = new Set<string>(directives.get('connect-src') ?? []);

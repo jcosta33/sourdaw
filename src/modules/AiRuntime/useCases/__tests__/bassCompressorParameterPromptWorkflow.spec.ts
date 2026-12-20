@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import {
     configureAutomergeStoragePort,
@@ -64,7 +65,21 @@ import {
 import { advertisedAnswerSchema } from './answerWireFixture';
 import { literalMetricIntakeTurn } from './metricGoalWorkflowFixture';
 
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
 registerDeviceEnginePorts();
+
+const zeroLatencyContext = { baseLatency: 0, outputLatency: 0 } as AudioContext;
+
+function getZeroLatencyContext(): AudioContext {
+    return zeroLatencyContext;
+}
+
+function getZeroCompensationDelay(): number {
+    return 0;
+}
 
 const PROMPT =
     'Set the Bass DI compressor threshold to -18 dB and ratio to 4:1, leaving attack, release, and makeup gain unchanged.';
@@ -78,6 +93,7 @@ const INITIAL_PARAMETERS = {
     'comp-release': 180,
     'comp-knee': 6,
     'comp-makeup': 3,
+    'comp-auto-makeup': 0,
 };
 
 type ProviderCall = { name: string; arguments: Record<string, unknown> };
@@ -584,6 +600,8 @@ describe('Bass DI compressor parameter prompt workflow', () => {
                 { id: 'comp-attack', value: 12 },
                 { id: 'comp-release', value: 180 },
                 { id: 'comp-makeup', value: 3 },
+                // "makeup gain unchanged" names the Auto Makeup switch too.
+                { id: 'comp-auto-makeup', value: 0 },
             ],
             track: { id: 'track-bass-di', name: 'Bass DI' },
         });
@@ -641,6 +659,10 @@ describe('Bass DI compressor parameter prompt workflow', () => {
             {
                 id: `${COMPRESSOR_ID}:comp-makeup`,
                 name: 'Bass DI Compressor Makeup = 3 dB',
+            },
+            {
+                id: `${COMPRESSOR_ID}:comp-auto-makeup`,
+                name: 'Bass DI Compressor Auto Makeup = 0',
             },
         ]);
         expect(confirmation?.actionLabels).toEqual([
@@ -899,8 +921,8 @@ describe('Bass DI compressor parameter prompt workflow', () => {
                 tempo: 120,
             });
             setAutomationRecordingDependencies({
-                getAudioContext: () => ({ baseLatency: 0, outputLatency: 0 }) as AudioContext,
-                getCompensationDelay: () => 0,
+                getAudioContext: getZeroLatencyContext,
+                getCompensationDelay: getZeroCompensationDelay,
             });
             startAutomationRecording();
             recordAutomationValue('track-bass-di', parameterId, -22, 2);

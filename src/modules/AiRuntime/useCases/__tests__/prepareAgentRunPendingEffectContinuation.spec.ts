@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { type RenderProjectSectionJobSnapshot } from '#/modules/AudioRendering/events';
 import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
@@ -94,6 +95,7 @@ function buildReceipt(input: {
 
 describe('prepareAgentRunPendingEffectContinuation', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         clearAgentRuns();
         clearHandlerRegistry();
         registerHandlerMap(getAudioRenderingHandlers());

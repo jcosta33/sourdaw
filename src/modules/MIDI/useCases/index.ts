@@ -31,6 +31,7 @@ export { isExactMidiClipDataActionSnapshot } from './midiClipData/isExactMidiCli
 export { commitRecordedControllers } from './recordedControllerTake/commitRecordedControllers';
 export { countSettledOverdubPasses } from './recordedControllerTake/countSettledOverdubPasses';
 export { discardRecordedControllers } from './recordedControllerTake/discardRecordedControllers';
+export { endRecordedControllerTake } from './recordedControllerTake/endRecordedControllerTake';
 export { isOverdubLanding } from './recordedControllerTake/isOverdubLanding';
 export { planRecordedControllers } from './recordedControllerTake/planRecordedControllers';
 export { waitForOverdubLanding } from './recordedControllerTake/waitForOverdubLanding';
@@ -85,6 +86,8 @@ export { getGrooveExtractionActionErrorCode } from './grooveTemplates/getGrooveE
 export { getScopedGrooveAssignment } from './grooveTemplates/getScopedGrooveAssignment';
 export { getScopedGrooveConsumerId } from './grooveTemplates/getScopedGrooveConsumerId';
 export { getCanonicalGrooveTemplateKey } from './grooveTemplates/getCanonicalGrooveTemplateKey';
+export { getGrooveSourceClipName } from './grooveTemplates/getGrooveSourceClipName';
+export { resolveGrooveExtractionTemplateId } from './grooveTemplates/resolveGrooveExtractionTemplateId';
 export { getGrooveTemplate } from './grooveTemplates/getGrooveTemplate';
 export { getSupportedGrooveSubdivisions } from './grooveTemplates/getSupportedGrooveSubdivisions';
 export { getStraightGrooveTemplateId } from './grooveTemplates/getStraightGrooveTemplateId';
@@ -126,6 +129,7 @@ export { addMidiNote } from './midiNoteCrud/addMidiNote';
 export { appendMidiNotes } from './midiNoteCrud/appendMidiNotes';
 export { batchAddMidiNotes } from './midiNoteCrud/batchAddMidiNotes';
 export { duplicateClipNotes } from './midiNoteCrud/duplicateClipNotes';
+export { findEditableBaseMidiClip } from './midiNoteCrud/findEditableBaseMidiClip';
 export { getNotesForClip } from './midiNoteCrud/getNotesForClip';
 export { isMidiRowCoordinateCapture } from './midiNoteCrud/isMidiRowCoordinateCapture';
 export { getMidiClipNotesSnapshot } from './midiNoteTransforms/getMidiClipNotesSnapshot';
@@ -183,6 +187,10 @@ export { setStepRecordBeat } from './stepRecording/setStepRecordBeat';
 export { toggleStepRecordingForClip } from './stepRecording/toggleStepRecordingForClip';
 
 export { getMidiNoteTransformHandlers } from './getMidiNoteTransformHandlers';
+export { projectPianoRollTakeNotes } from './midiClipData/projectPianoRollTakeNotes';
+export { clearPianoRollSelection } from './clearPianoRollSelection';
+export { readPianoRollSelection } from './readPianoRollSelection';
+export { setPianoRollSelection } from './setPianoRollSelection';
 export { getMidiTransformProtocolContract } from './getMidiTransformProtocolContract';
 export { getMidiGrooveHandlers } from './getMidiGrooveHandlers';
 
@@ -216,3 +224,4 @@ export { getWebMidiInputHandlers } from './getWebMidiInputHandlers';
 
 // ── MIDI Effect Plugins ───────────────────────────────────────────────────────
 export { MIDI_EFFECT_FACTORIES } from './midiEffectPlugins/registry';
+export { locatePianoRollSelectionWindows } from './locatePianoRollSelectionWindows';

@@ -11,9 +11,9 @@ use crate::scanner::{
     ScannedInstanceCapabilities, ScannedParameterDescriptor,
 };
 use crate::vst3_class_id::normalized_class_id;
-use crate::vst3_module::{factory_info, Vst3Module};
+use crate::vst3_module::{factory_info, ModuleError, Vst3Module};
 use crate::vst3_module_info::{parse_module_info, ModuleInfo};
-use crate::vst3_wrapper::{format_class_id, read_parameters, Vst3Instance};
+use crate::vst3_wrapper::{format_class_id, read_parameters, Vst3Error, Vst3Instance};
 use std::path::Path;
 use vst3::ComPtr;
 use vst3::Steinberg::Vst::{BusDirections_, BusInfo, IComponentTrait, MediaTypes_};
@@ -31,6 +31,41 @@ const MAX_SCANNED_AUDIO_BUSES: int32 = 64;
 
 /// The category string VST3 gives an audio processing class.
 const AUDIO_MODULE_CLASS: &str = "Audio Module Class";
+
+/// Why a VST3 scan pass could not describe or inspect a bundle.
+#[derive(Debug)]
+pub enum Vst3ScanError {
+    /// The bundle's module could not be opened.
+    Module(ModuleError),
+    /// The factory lists no audio module class.
+    NoAudioModuleClass,
+    /// The described class could not be instantiated.
+    Instance(Vst3Error),
+}
+
+impl std::fmt::Display for Vst3ScanError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Module(error) => write!(f, "{error}"),
+            Self::NoAudioModuleClass => f.write_str("VST3 bundle declares no audio module class"),
+            Self::Instance(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for Vst3ScanError {}
+
+impl From<ModuleError> for Vst3ScanError {
+    fn from(error: ModuleError) -> Self {
+        Self::Module(error)
+    }
+}
+
+impl From<Vst3Error> for Vst3ScanError {
+    fn from(error: Vst3Error) -> Self {
+        Self::Instance(error)
+    }
+}
 
 /// What a VST3 bundle says about one of its plugin classes.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -103,7 +138,7 @@ pub fn category_from_vst3_sub_categories(sub_categories: &[String]) -> String {
 ///
 /// # Safety
 /// May load and call into a native VST3 module. Bounded scan worker only.
-pub fn extract_vst3_metadata(path: &Path) -> Result<Vst3DescriptorMetadata, String> {
+pub fn extract_vst3_metadata(path: &Path) -> Result<Vst3DescriptorMetadata, Vst3ScanError> {
     if let Some(metadata) = read_metadata_from_module_info(path) {
         return Ok(metadata);
     }
@@ -122,9 +157,59 @@ const MAX_MODULE_INFO_BYTES: u64 = 4 * 1024 * 1024;
 fn read_metadata_from_module_info(bundle: &Path) -> Option<Vst3DescriptorMetadata> {
     crate::vst3_module::module_info_paths(bundle)
         .iter()
+        .filter(|candidate| has_no_symlink_components_under(bundle, candidate))
         .filter_map(|candidate| read_bounded(candidate).ok())
         .filter_map(|source| parse_module_info(&source).ok())
         .find_map(|info| first_audio_module_class(&info))
+}
+
+fn has_no_symlink_components_under(bundle: &Path, candidate: &Path) -> bool {
+    let Ok(relative) = candidate.strip_prefix(bundle) else {
+        return false;
+    };
+    let mut current = bundle.to_path_buf();
+    for component in relative.components() {
+        let std::path::Component::Normal(part) = component else {
+            return false;
+        };
+        current.push(part);
+        match std::fs::symlink_metadata(&current) {
+            Ok(metadata) if metadata.file_type().is_symlink() => return false,
+            Ok(_) => {}
+            Err(_) => return false,
+        }
+    }
+    true
+}
+
+#[cfg(unix)]
+fn open_no_follow(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)
+}
+
+#[cfg(windows)]
+fn open_no_follow(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    if file.metadata()?.file_type().is_symlink() {
+        return Err(std::io::Error::other("refusing symlinked moduleinfo.json"));
+    }
+    Ok(file)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn open_no_follow(path: &Path) -> std::io::Result<std::fs::File> {
+    std::fs::File::open(path)
 }
 
 /// Read at most [`MAX_MODULE_INFO_BYTES`] of a file as UTF-8.
@@ -136,7 +221,7 @@ fn read_bounded(path: &Path) -> std::io::Result<String> {
     use std::io::Read;
 
     let mut source = String::new();
-    std::fs::File::open(path)?
+    open_no_follow(path)?
         .take(MAX_MODULE_INFO_BYTES)
         .read_to_string(&mut source)?;
     Ok(source)
@@ -160,10 +245,9 @@ fn first_audio_module_class(info: &ModuleInfo) -> Option<Vst3DescriptorMetadata>
     })
 }
 
-fn read_metadata_from_module(bundle: &Path) -> Result<Vst3DescriptorMetadata, String> {
+fn read_metadata_from_module(bundle: &Path) -> Result<Vst3DescriptorMetadata, Vst3ScanError> {
     let module = Vst3Module::open(bundle)?;
-    first_audio_module_class_of_factory(module.factory())
-        .ok_or_else(|| "VST3 bundle declares no audio module class".to_string())
+    first_audio_module_class_of_factory(module.factory()).ok_or(Vst3ScanError::NoAudioModuleClass)
 }
 
 /// The first audio module class a factory lists, read through `getClassInfo2`.
@@ -217,7 +301,7 @@ fn first_audio_module_class_of_factory(
 /// # Safety
 /// Calls third-party VST3 entry points and must only run in the bounded scan
 /// worker.
-pub fn extract_vst3_instance_metadata(path: &Path) -> Result<ScannedInstance, String> {
+pub fn extract_vst3_instance_metadata(path: &Path) -> Result<ScannedInstance, Vst3ScanError> {
     let descriptor = extract_vst3_metadata(path)?;
     let instance = Vst3Instance::open(path, &descriptor.class_id)?;
 
@@ -258,11 +342,9 @@ fn vst3_instance_capabilities(
 
 /// A scanned parameter descriptor from a live parameter.
 ///
-/// `is_modulatable` is false and `is_enum` is false because VST3 declares
-/// neither: it has no per-note modulation flag, and `kIsList` marks a stepped
-/// list rather than the enum contract this field names. `stepCount` is what VST3
-/// uses to say a parameter is stepped, and it is not on the seam's parameter
-/// type — so `is_stepped` reports the one thing that *is* knowable from here.
+/// `is_modulatable` is false because VST3 has no per-note modulation flag.
+/// `stepCount` is what VST3 uses to say a parameter is stepped, and `kIsList`
+/// marks a list of named choices, which is this field's enum.
 fn scanned_parameter(parameter: crate::params::PluginParameter) -> ScannedParameterDescriptor {
     ScannedParameterDescriptor {
         id: parameter.id,
@@ -273,8 +355,8 @@ fn scanned_parameter(parameter: crate::params::PluginParameter) -> ScannedParame
         default_value: parameter.default_value,
         is_automatable: parameter.is_automatable,
         is_modulatable: false,
-        is_stepped: false,
-        is_enum: false,
+        is_stepped: parameter.step_count > 0,
+        is_enum: parameter.is_list,
     }
 }
 
@@ -344,6 +426,38 @@ mod tests {
 
     fn categories(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| value.to_string()).collect()
+    }
+
+    fn live_parameter(step_count: u32, is_list: bool) -> crate::params::PluginParameter {
+        crate::params::PluginParameter {
+            id: 7,
+            name: "Type".to_string(),
+            value: 0.0,
+            default_value: 0.0,
+            min_value: 0.0,
+            max_value: 1.0,
+            unit: None,
+            is_automatable: true,
+            display_text: None,
+            step_count,
+            is_list,
+            is_read_only: false,
+        }
+    }
+
+    #[test]
+    fn a_stepped_list_parameter_scans_as_stepped_and_enum() {
+        let list = scanned_parameter(live_parameter(3, true));
+        assert!(list.is_stepped);
+        assert!(list.is_enum);
+
+        let toggle = scanned_parameter(live_parameter(1, false));
+        assert!(toggle.is_stepped);
+        assert!(!toggle.is_enum);
+
+        let continuous = scanned_parameter(live_parameter(0, false));
+        assert!(!continuous.is_stepped);
+        assert!(!continuous.is_enum);
     }
 
     /// The scan publishes the bus totals it read and leaves the editor
@@ -513,6 +627,143 @@ mod tests {
                 .expect("one class is declared")
                 .class_id,
             "ABCDEF0123456789ABCDEF0123456789"
+        );
+    }
+
+    #[test]
+    fn a_module_refusal_keeps_its_cause_and_its_text() {
+        let refusal = Vst3ScanError::from(ModuleError::NoUsableName {
+            bundle: std::path::PathBuf::from("/"),
+        });
+
+        assert!(matches!(
+            refusal,
+            Vst3ScanError::Module(ModuleError::NoUsableName { .. })
+        ));
+        assert_eq!(refusal.to_string(), "VST3 bundle has no usable name: /");
+        assert_eq!(
+            Vst3ScanError::NoAudioModuleClass.to_string(),
+            "VST3 bundle declares no audio module class"
+        );
+    }
+
+    fn canonical_temp_dir(test_name: &str) -> std::path::PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system clock after unix epoch")
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "sourdaw-vst3-{test_name}-{}-{nanos}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&path).expect("temp dir created");
+        std::fs::canonicalize(&path).expect("temp dir canonicalized")
+    }
+
+    fn module_info_json(vendor: &str) -> String {
+        format!(
+            r#"{{
+                "Factory Info": {{ "Vendor": "{vendor}" }},
+                "Classes": [
+                    {{
+                        "CID": "1234567890abcdef1234567890abcdef",
+                        "Category": "Audio Module Class",
+                        "Name": "Fixture Reverb",
+                        "Version": "1.0.0",
+                        "Sub Categories": [ "Fx" ]
+                    }}
+                ]
+            }}"#
+        )
+    }
+
+    #[test]
+    fn read_metadata_from_module_info_reads_non_symlinked_moduleinfo_json() {
+        let temp = canonical_temp_dir("moduleinfo-plain");
+        let bundle = temp.join("Bundle.vst3");
+        let resources = bundle.join("Contents").join("Resources");
+        std::fs::create_dir_all(&resources).expect("resources created");
+        std::fs::write(
+            resources.join("moduleinfo.json"),
+            module_info_json("Real Vendor"),
+        )
+        .expect("moduleinfo written");
+
+        let metadata = read_metadata_from_module_info(&bundle);
+        let _ = std::fs::remove_dir_all(&temp);
+
+        let metadata = metadata.expect("non-symlinked moduleinfo.json must load");
+        assert_eq!(metadata.vendor, "Real Vendor");
+        assert_eq!(metadata.class_id, "1234567890ABCDEF1234567890ABCDEF");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_metadata_from_module_info_refuses_symlinked_moduleinfo_json() {
+        let temp = canonical_temp_dir("moduleinfo-leaf-symlink");
+        let bundle = temp.join("Bundle.vst3");
+        let resources = bundle.join("Contents").join("Resources");
+        let outside = temp.join("outside");
+        std::fs::create_dir_all(&resources).expect("resources created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let outside_info = outside.join("moduleinfo.json");
+        std::fs::write(&outside_info, module_info_json("Outside Vendor"))
+            .expect("outside moduleinfo written");
+        std::os::unix::fs::symlink(&outside_info, resources.join("moduleinfo.json"))
+            .expect("moduleinfo symlinked");
+
+        let metadata = read_metadata_from_module_info(&bundle);
+        let _ = std::fs::remove_dir_all(&temp);
+
+        assert!(metadata.is_none(), "{metadata:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_metadata_from_module_info_refuses_symlinked_intermediate_bundle_directories() {
+        let temp = canonical_temp_dir("moduleinfo-intermediate-symlink");
+        let outside_resources = temp.join("outside_resources").join("Resources");
+        std::fs::create_dir_all(&outside_resources).expect("outside resources created");
+        std::fs::write(
+            outside_resources.join("moduleinfo.json"),
+            module_info_json("Outside Vendor"),
+        )
+        .expect("outside resources moduleinfo written");
+
+        let resources_link_bundle = temp.join("ResourcesLink.vst3");
+        std::fs::create_dir_all(resources_link_bundle.join("Contents"))
+            .expect("resources link bundle contents created");
+        std::os::unix::fs::symlink(
+            &outside_resources,
+            resources_link_bundle.join("Contents").join("Resources"),
+        )
+        .expect("Contents/Resources symlinked");
+
+        let outside_contents = temp.join("outside_contents").join("Contents");
+        std::fs::create_dir_all(outside_contents.join("Resources"))
+            .expect("outside contents resources created");
+        std::fs::write(
+            outside_contents.join("Resources").join("moduleinfo.json"),
+            module_info_json("Outside Vendor"),
+        )
+        .expect("outside contents moduleinfo written");
+
+        let contents_link_bundle = temp.join("ContentsLink.vst3");
+        std::fs::create_dir_all(&contents_link_bundle).expect("contents link bundle created");
+        std::os::unix::fs::symlink(&outside_contents, contents_link_bundle.join("Contents"))
+            .expect("Contents symlinked");
+
+        let resources_link_metadata = read_metadata_from_module_info(&resources_link_bundle);
+        let contents_link_metadata = read_metadata_from_module_info(&contents_link_bundle);
+        let _ = std::fs::remove_dir_all(&temp);
+
+        assert!(
+            resources_link_metadata.is_none(),
+            "{resources_link_metadata:?}"
+        );
+        assert!(
+            contents_link_metadata.is_none(),
+            "{contents_link_metadata:?}"
         );
     }
 }

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 
 import { AppActionCommittedError, AppActionConflictError } from '../../errors/AppActionExecutionError';
@@ -153,6 +154,7 @@ const conflictCapableColorReplay = {
 
 describe('undo/redo replay conflict handling (audit CC-6)', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         vi.clearAllMocks();
         mocks.undoStoreValue.value = { past: [], future: [] };
         mocks.executeAppAction.mockResolvedValue(undefined);

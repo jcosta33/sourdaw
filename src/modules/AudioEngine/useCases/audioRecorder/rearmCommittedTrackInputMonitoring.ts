@@ -17,13 +17,13 @@ export function rearmCommittedTrackInputMonitoring(trackId: string): Promise<voi
 }
 
 function rearmTrack(trackId: string): void {
-    const track = readCommittedInputMonitoringTrack(trackId);
+    const track = readCommittedInputMonitoringTrack(trackId, 'rearmCommittedTrackInputMonitoring');
     if (!track || track.inputMonitoring !== 'on') {
         return;
     }
     reconcileAutoInputMonitoring();
     const readIntent: ReadIntent = () => {
-        const current = readCommittedInputMonitoringTrack(trackId);
+        const current = readCommittedInputMonitoringTrack(trackId, 'rearmCommittedTrackInputMonitoring');
         if (current?.inputMonitoring !== 'on' || !getTrackEligibility(current.kind).acceptsMonitoring) {
             return null;
         }

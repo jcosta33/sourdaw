@@ -1,4 +1,5 @@
 import { logger } from '#/infra/logger/appLogger';
+import { readLastObservationSequence } from '#/infra/ordering/observationSequence';
 import { trackStore, takeLaneStore, activeRecordingRef } from '#/modules/Arrangement/stores';
 import {
     startRecording,
@@ -12,11 +13,10 @@ import {
 import {
     stopAllScheduled,
     startAudioRecording,
-    stopAudioRecording,
     getAudioContext,
     createNativeRecordingCaptureClock,
     getCompensationDelay,
-    audioEngine,
+    readAudioEngine,
     scheduleAdjustmentLayers,
     cacheAudioBuffer,
     refreshSidechainAlignment,
@@ -34,7 +34,10 @@ import { playheadWrapCountRef } from '../../stores/playheadWrapCountRef';
 import { tempoMapStore, type TempoChange } from '../../stores/tempoMapStore';
 import { transportStore } from '../../stores/transportStore';
 import { evaluateFollowActions } from '../evaluateFollowActions';
-import { appliedAutomationBases } from '../scheduling/applyAutomation/appliedAutomationBases';
+import {
+    appliedAutomationBases,
+    appliedAutomationWriteSequences,
+} from '../scheduling/applyAutomation/appliedAutomationBases';
 import { applyAutomation } from '../scheduling/applyAutomation/applyAutomation';
 import { applyVcaGains } from '../scheduling/applyAutomation/applyVcaGains';
 import { deviceReadBeatByTrack } from '../scheduling/applyAutomation/deviceReadBeatByTrack';
@@ -47,12 +50,14 @@ import { scheduleMidiNotes } from '../scheduling/scheduleMidiNotes';
 import { commitRecoveredAudioRecording } from '../transportControls/commitRecoveredAudioRecording';
 import { createAutomaticPunchEnding } from '../transportControls/createAutomaticPunchEnding';
 import { createRecordingCaptureClocks } from '../transportControls/createRecordingCaptureClocks';
-import { finalizeAutomaticRecording } from '../transportControls/finalizeAutomaticRecording';
+import { isTakeTargetTrack } from '../transportControls/isTakeTargetTrack';
 import { panicYeastRuntime } from '../transportControls/panicYeastRuntime';
 import { recordingLifecycle } from '../transportControls/recordingLifecycle';
 
+import { advancePreviewRelocationEpoch } from './advancePreviewRelocationEpoch';
 import { advanceSchedulerDiscontinuityEpoch } from './advanceSchedulerDiscontinuityEpoch';
 import { beatAtSecondsFromAnchor } from './beatAtSecondsFromAnchor';
+import { closeAutomaticPunch } from './closeAutomaticPunch';
 import { createLoopAudioSchedule } from './createLoopAudioSchedule';
 import { createNativeRecordingPassClock } from './createNativeRecordingPassClock';
 import { disposePlayheadScheduler } from './disposePlayheadScheduler';
@@ -408,6 +413,7 @@ export function startPlayheadScheduler(
     // here too: the count must describe the same epoch the store position
     // does, or a backwards capture bounds at the wrong traversal.
     playheadClockRef.generation = schedulerGeneration;
+    schedulerSession.browserPreviewClock = null;
     playheadWrapCountRef.current = 0;
     playheadClockRef.pendingLoopSeam = null;
     schedulerSession.lastScheduledBeat = state.playheadPosition - INITIAL_HIGH_WATER_OFFSET_BEATS;
@@ -479,6 +485,7 @@ export function startPlayheadScheduler(
         if (!initial && initialSchedulingAnchor !== undefined && now < initialSchedulingAnchor) {
             return;
         }
+        schedulerSession.observeTempoPreviewClock?.();
         const nativeCaptureBeat = readNativeEngineCursorBeats();
         const captureRead = readCapture();
         const browserCapture = captureRead.carrier === 'browser';
@@ -827,7 +834,7 @@ export function startPlayheadScheduler(
                 current.tempo
             );
             newPosition = current.loopStart + positiveModulo(wrappedPastSeam - current.loopStart, loopLength);
-            advanceSchedulerDiscontinuityEpoch();
+            advanceSchedulerDiscontinuityEpoch(!reemitAfterEdit);
             rackDiscontinuity = true;
             // Anchor the next window at the seam itself. The gate is inclusive
             // at its lower bound, so `loopStart` exactly — nudging below it
@@ -880,7 +887,7 @@ export function startPlayheadScheduler(
             // pass instead of scheduling across it.
             const wrappedUpTo = projectedSeam.wrappedUpTo;
 
-            advanceSchedulerDiscontinuityEpoch();
+            advanceSchedulerDiscontinuityEpoch(!reemitAfterEdit);
             rackDiscontinuity = true;
             tickStartPosition = current.loopStart;
             // The handover between the two windows happens between their
@@ -1073,6 +1080,8 @@ export function startPlayheadScheduler(
             if (!rackDiscontinuity) {
                 advanceSchedulerDiscontinuityEpoch();
                 rackDiscontinuity = true;
+            } else {
+                advancePreviewRelocationEpoch();
             }
         }
 
@@ -1142,6 +1151,12 @@ export function startPlayheadScheduler(
             }
             playheadClockRef.beat = publishedBeat;
             playheadClockRef.audioTimeSeconds = now;
+            schedulerSession.browserPreviewClock = {
+                relocationEpoch: schedulerSession.previewRelocationEpoch,
+                loop: current.isLooping ? { start: current.loopStart, end: current.loopEnd } : null,
+                tempo: current.tempo,
+                tempoChanges: liveChanges,
+            };
             // A late wrap (or the seam-edit re-anchor) commits its wrapped position
             // this tick, so the published beat above is the first wrapped one and
             // the wrap count moves with it, before a seam the wrapped pass
@@ -1206,7 +1221,7 @@ export function startPlayheadScheduler(
             // the beat and the tempo in force leaves every seconds-domain reader
             // dividing one by the other, which is the flat conversion that drifts
             // across a tempo change.
-            audioEngine.setTransportInfo(
+            readAudioEngine().setTransportInfo(
                 publishedBeat,
                 secondsBetweenBeats(changes, 0, publishedBeat, current.tempo),
                 currentTempo,
@@ -1315,7 +1330,9 @@ export function startPlayheadScheduler(
             updateTransportState({ isRecording: true });
 
             captureClocks.register();
-            const armedTracks = trackStore.value?.tracks.filter((time) => time.armed) ?? [];
+            // Only tracks `startRecording` opened a take on capture: a frozen
+            // armed track is no take target, so it never asks for the input.
+            const armedTracks = trackStore.value?.tracks.filter(isTakeTargetTrack) ?? [];
             for (const track of armedTracks) {
                 if (track.kind === 'midi') {
                     const recClip = clips.find((context) => context.trackId === track.id);
@@ -1571,29 +1588,10 @@ export function startPlayheadScheduler(
 
         const punch = schedulerSession.automaticPunch;
         if (schedulerSession.punchRecordingActive && punch?.ready()) {
-            const bound = punch.read();
-            if (bound.status !== 'bounded') {
-                throw new Error('Ready automatic punch has no owned ending');
-            }
-            // Finalize BEFORE the flush. The flush runs the capture terminal that
-            // commits the take, and the commit captures the live clip and takes;
-            // running it first would capture the pre-finalization anchor — a
-            // zero-length clip and take. `stopRecording` writes its finalization
-            // synchronously and its returned promise is only the MIDI commit, so
-            // this neither blocks the scheduler nor reorders the audio flush.
-            // Same anchoring as punch-in: the region's own end beat, not the
-            // overshooting tick position and not the stale store playhead.
-            finalizeAutomaticRecording(punch.outBeat, bound.ending);
-            await Promise.resolve(stopAudioRecording()).catch((error: unknown) => {
-                logger.error(new Error('Punch-out audio recording failed to stop', { cause: error }));
-            });
+            await closeAutomaticPunch(punch, cancellation.isCurrent);
             if (!cancellation.isCurrent()) {
                 return;
             }
-            schedulerSession.punchRecordingActive = false;
-            punch.dispose();
-            schedulerSession.automaticPunch = null;
-            updateTransportState({ isRecording: false });
         }
 
         const browserCaptureKinds = browserCapture ? 'all' : 'midi';
@@ -1709,8 +1707,7 @@ export function startPlayheadScheduler(
                 sources,
                 current,
                 initial ? initialSchedulingAnchor : undefined,
-                unfrozeMidiMedia,
-                trackId
+                { mediaOwnerTransition: unfrozeMidiMedia, onlyTrackId: trackId }
             );
             retireSupersededMidiMedia([track], ctx, audio, frozen, sources);
         }
@@ -1843,7 +1840,7 @@ export function startPlayheadScheduler(
                     dyingBufferPool?.sources ?? schedulerSession.activeAudioSources,
                     current,
                     initial ? initialSchedulingAnchor : undefined,
-                    mediaOwnerTransition
+                    { mediaOwnerTransition }
                 );
             } else {
                 loopAudioSchedule.recoverMappedWindow(dyingBufferPool, seam.passHighWater, seam.passUpTo, bufferInput);
@@ -1933,7 +1930,7 @@ export function startPlayheadScheduler(
                     incomingBufferPool?.sources ?? schedulerSession.activeAudioSources,
                     current,
                     initial ? initialSchedulingAnchor : undefined,
-                    mediaOwnerTransition
+                    { mediaOwnerTransition }
                 );
             } else {
                 loopAudioSchedule.recoverMappedWindow(
@@ -2007,7 +2004,10 @@ export function startPlayheadScheduler(
                     windowBufferPool?.sources ?? schedulerSession.activeAudioSources,
                     current,
                     initial ? initialSchedulingAnchor : undefined,
-                    mediaOwnerTransition
+                    {
+                        mediaOwnerTransition,
+                        rollingSchedulingAnchor: !initial && !current.isLooping ? eventSchedulingAnchor : undefined,
+                    }
                 );
             } else {
                 loopAudioSchedule.recoverMappedWindow(
@@ -2037,6 +2037,7 @@ export function startPlayheadScheduler(
         // These appliers drive what is audible, so they follow the published
         // clock — the dying pass on a seam tick and while the seam is still
         // pending — not the scheduler's negative-phase integration.
+        const beforeAutomation = readLastObservationSequence();
         const gainAutomatedTrackIds = applyAutomation(publishedBeat);
         applyVcaGains(gainAutomatedTrackIds);
         // FX-5 — same per-tick recompute discipline applyAutomation uses for its
@@ -2051,12 +2052,11 @@ export function startPlayheadScheduler(
         // deviceReadBeatByTrack keeps indexAutomatedBases's clip gate and curve
         // read on the same compensated clock applyAutomation used for its own
         // device-family lanes this tick (#4684).
-        applyModulationToEngine(
-            publishedBeat,
-            schedulerSession.discontinuityEpoch,
-            appliedAutomationBases,
-            deviceReadBeatByTrack
-        );
+        applyModulationToEngine(publishedBeat, schedulerSession.discontinuityEpoch, appliedAutomationBases, {
+            deviceReadBeats: deviceReadBeatByTrack,
+            didWriteAutomation: (deviceId, parameterId) =>
+                (appliedAutomationWriteSequences.get(deviceId)?.get(parameterId) ?? 0) > beforeAutomation,
+        });
         scheduleAdjustmentLayers(publishedBeat);
     }
 

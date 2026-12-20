@@ -1,11 +1,21 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
+import {
+    installNativePreparationWorker,
+    settleNativePreparationWorkers,
+} from '#/helpers/__tests__/nativePreparationWorker';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import {
     installTransactionalIndexedDb,
     type TransactionalIndexedDbInstallation,
 } from '#/infra/testing/installTransactionalIndexedDb';
+import { getWorkspaceHandlers } from '#/modules/WorkspaceShell/useCases';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const mocks = vi.hoisted(() => ({
     downloadBlob: vi.fn<(data: Blob | BlobPart, filename: string, mimeType?: string) => void>(),
@@ -286,6 +296,7 @@ describe('external plugin capture while saved-state restore is pending (issue 36
     }, 20_000);
 
     beforeEach(() => {
+        installNativePreparationWorker();
         vi.clearAllMocks();
         lockManager = createControlledLockManager();
         vi.stubGlobal('navigator', { ...navigator, locks: lockManager.locks });
@@ -302,6 +313,7 @@ describe('external plugin capture while saved-state restore is pending (issue 36
         contracts.registerCrdtStorageRuntime();
         contracts.clearHandlerRegistry();
         contracts.registerHandlerMap(contracts.getArrangementHandlers());
+        contracts.registerHandlerMap({ saveProject: getWorkspaceHandlers().saveProject });
         contracts.clearUndoHistory();
         contracts.resetActionReplayAuthority();
         contracts.setActionHistoryMetadataPort(noActionHistoryMetadataPort);
@@ -321,6 +333,7 @@ describe('external plugin capture while saved-state restore is pending (issue 36
                 latency_samples: 0,
                 latency_ms: 0,
                 tail_samples: 0,
+                tail_sequence: 0,
                 engine_plugin_id: 1000,
             })
         );
@@ -336,8 +349,8 @@ describe('external plugin capture while saved-state restore is pending (issue 36
     });
 
     afterEach(async () => {
+        await settleNativePreparationWorkers();
         await lockManager.locks.request('sourdaw:project-audio-storage', { mode: 'exclusive' }, async () => undefined);
-        contracts.agentProjectInspectionPort.setProvider(null);
         contracts.clearUndoHistory();
         contracts.resetActionReplayAuthority();
         contracts.clearHandlerRegistry();

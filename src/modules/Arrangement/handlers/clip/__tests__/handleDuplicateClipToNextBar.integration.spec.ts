@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
@@ -20,6 +21,10 @@ import {
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const noActionHistoryMetadataPort = {
     record: () => [],
@@ -73,5 +78,22 @@ describe('handleDuplicateClipToNextBar atomic integration', () => {
 
         expect(trackStore.value?.tracks[0]?.clips).toHaveLength(1);
         expect(trackStore.value?.tracks[0]?.clips[0]?.id).toBe('clip-1');
+    });
+
+    it('stays a singleton action and refuses to join a batch that removes its owning track', async () => {
+        const result = await executeAppActionBatch(
+            [
+                { type: 'duplicateClipToNextBar', payload: { clipId: 'clip-1' } },
+                { type: 'removeTrack', payload: { trackId: 'track-1' } },
+            ],
+            { source: 'prompt' }
+        );
+
+        expect(result).toMatchObject({
+            status: 'rejected',
+            reason: expect.stringContaining('Action must execute as a singleton batch: duplicateClipToNextBar'),
+        });
+        expect(trackStore.value?.tracks).toHaveLength(1);
+        expect(trackStore.value?.tracks[0]?.clips).toHaveLength(1);
     });
 });

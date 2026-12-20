@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { captureCommandBatchPreflightState } from '#/app/captureCommandBatchPreflightState';
+import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore, vcaGroupStore, type Track } from '#/modules/Arrangement/stores';
@@ -15,6 +17,7 @@ import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from 
 import {
     clearUndoHistory,
     commandBatchPreflightPort,
+    commandProjectDivergencePort,
     commandProjectRevisionPort,
     configureCommandBatchIdempotency,
     redo,
@@ -23,7 +26,9 @@ import {
     undo,
 } from '#/modules/Command/useCases';
 import {
+    agentProjectInspectionPort,
     captureProjectRevision,
+    inspectAgentProjectDivergence,
     createCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
@@ -43,8 +48,18 @@ import {
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import { sendChatMessage as sendChatMessageUseCase } from '../sendChatMessage';
 
+import { AMBIGUOUS_SAME_OBJECT_DIVERGENCE_REASON } from './aiWorkflowCommandPreflightFixture';
 import { landProjectEdit } from './landProjectEdit';
 import { literalMetricIntakeTurn } from './metricGoalWorkflowFixture';
+
+// The divergence classifier answers an ambiguous divergence when its project inspection fails.
+function failProjectInspection(): never {
+    throw new Error('Project inspection is unavailable.');
+}
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 
@@ -78,7 +93,11 @@ const runtimeMocks = vi.hoisted(() => {
         ensureTrackStrip: vi.fn(),
         fetch: vi.fn<typeof fetch>(),
         generateWebLlmCompletion: vi.fn(),
-        initializeTrackStripFromSnapshot: vi.fn<typeof initializeTrackStripFromSnapshot>(() => ({
+        initializeTrackStripFromSnapshot: vi.fn<
+            (
+                ...args: Parameters<typeof initializeTrackStripFromSnapshot>
+            ) => ReturnType<typeof initializeTrackStripFromSnapshot>
+        >(() => ({
             acceptance: 'accepted',
             application: 'applied',
             correlation: { appRevision: 0, projectRevision: 'workflow-test-revision' },
@@ -450,6 +469,8 @@ function setProviderPlan(plan: readonly ProviderCall[]): void {
 describe('delete muted empty tracks prompt workflow', () => {
     beforeEach(async () => {
         vi.clearAllMocks();
+        // Restoring a removed track rearms its committed input monitoring.
+        initInputMonitoringProjectAccess();
         runtimeMocks.initializeTrackStripFromSnapshot.mockReturnValue({
             acceptance: 'accepted',
             application: 'applied',
@@ -489,6 +510,8 @@ describe('delete muted empty tracks prompt workflow', () => {
         createCrdtDoc('root');
         registerCrdtStorageRuntime();
         commandBatchPreflightPort.setProvider(captureCommandBatchPreflightState);
+        agentProjectInspectionPort.setProvider(failProjectInspection);
+        commandProjectDivergencePort.setProvider(inspectAgentProjectDivergence);
         configureCollaborationAssetOwner({
             captureOwnerId: () => 'project:delete-muted-empty-tracks-workflow',
         });
@@ -534,7 +557,6 @@ describe('delete muted empty tracks prompt workflow', () => {
 
     afterEach(async () => {
         setNotificationEventBus({ emit: () => Promise.resolve(), on: () => () => undefined });
-        commandBatchPreflightPort.setProvider(null);
         configureRuntimeGraphProjectRevisionValidator(null);
         configureRuntimeGraphTopologyValidator(null);
         clearUndoHistory();
@@ -545,7 +567,6 @@ describe('delete muted empty tracks prompt workflow', () => {
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         vcaGroupStore.set({ groups: [] });
         configureAutomergeStoragePort(null);
-        commandProjectRevisionPort.setProvider(null);
         await cloudSession.clear();
         removeCrdtDoc('root');
         localStorage.removeItem('sourdaw:command-batch-idempotency:v1');
@@ -878,7 +899,8 @@ describe('delete muted empty tracks prompt workflow', () => {
 
         await expect(confirmPendingChatActions({ confirmationId: confirmation?.id ?? '' })).resolves.toMatchObject({
             status: 'invalidated',
-            reason: 'The project changed after this proposal was created. Review and submit the command again.',
+            reason: AMBIGUOUS_SAME_OBJECT_DIVERGENCE_REASON,
+            divergence: expect.objectContaining({ kind: 'ambiguous-same-object', mayReapply: false }),
         });
 
         expect(trackStore.value?.tracks).toEqual(beforeConfirm);
@@ -917,7 +939,8 @@ describe('delete muted empty tracks prompt workflow', () => {
 
         await expect(confirmPendingChatActions({ confirmationId: confirmation?.id ?? '' })).resolves.toMatchObject({
             status: 'invalidated',
-            reason: 'The project changed after this proposal was created. Review and submit the command again.',
+            reason: AMBIGUOUS_SAME_OBJECT_DIVERGENCE_REASON,
+            divergence: expect.objectContaining({ kind: 'ambiguous-same-object', mayReapply: false }),
         });
 
         expect(trackStore.value?.tracks).toEqual(beforeConfirm);

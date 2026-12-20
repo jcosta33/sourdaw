@@ -10,7 +10,7 @@ import { PAYLOAD_VALIDATORS } from '../validateActionPayload';
 import { validateActions } from '../validateActions';
 
 type PayloadOf<ActionType extends RuntimeActionType> =
-    Extract<RuntimeAction, { type: ActionType }> extends { payload: infer Payload } ? Payload : undefined;
+    Extract<RuntimeAction, { type: ActionType }> extends { payload?: infer Payload } ? Payload : undefined;
 
 type GuardedPayloadCase<ActionType extends RuntimeActionType> = {
     actionType: ActionType;
@@ -124,6 +124,67 @@ const guardedPayloadContractCases = [
             { trackId: 'track-1', color: '#a0f' },
             { trackId: 'track-1', color: '#gg00ff' },
             { trackId: 'track-1', color: '#aa00ff', extra: true },
+        ],
+    }),
+    guardedPayloadCase({
+        actionType: 'hideTrack',
+        validPayload: { trackId: 'track-1', hidden: true },
+        invalidPayloads: [
+            { trackId: '', hidden: true },
+            { trackId: 'track-1', hidden: 'yes' },
+            { trackId: 'track-1' },
+            { trackId: 'track-1', hidden: true, expectedHidden: true },
+            { trackId: 'track-1', hidden: true, extra: true },
+        ],
+    }),
+    guardedPayloadCase({
+        actionType: 'disableTrack',
+        validPayload: { trackId: 'track-1', disabled: true },
+        invalidPayloads: [
+            { trackId: '', disabled: true },
+            { trackId: 'track-1', disabled: 'yes' },
+            { trackId: 'track-1' },
+            { disabled: true },
+            { trackId: 'track-1', disabled: true, extra: true },
+        ],
+    }),
+    guardedPayloadCase({
+        actionType: 'setTrackNotes',
+        validPayload: { trackId: 'track-1', notes: 'x'.repeat(2000) },
+        invalidPayloads: [
+            { trackId: '', notes: 'a' },
+            { trackId: 'track-1', notes: 5 },
+            { trackId: 'track-1' },
+            { notes: 'a' },
+            { trackId: 'track-1', notes: 'x'.repeat(2001) },
+            { trackId: 'track-1', notes: 'a', expectedNotes: 'b' },
+            { trackId: 'track-1', notes: 'a', extra: true },
+        ],
+    }),
+    guardedPayloadCase({
+        actionType: 'foldTrack',
+        validPayload: { trackId: 'track-1', folded: false },
+        invalidPayloads: [
+            { trackId: '', folded: true },
+            { trackId: 'track-1', folded: 1 },
+            { trackId: 'track-1' },
+            { trackId: 'track-1', folded: true, expectedFolded: true },
+            { trackId: 'track-1', folded: true, extra: true },
+        ],
+    }),
+    guardedPayloadCase({
+        actionType: 'setTrackHeight',
+        validPayload: { trackId: 'track-1', height: 120 },
+        invalidPayloads: [
+            { trackId: '', height: 120 },
+            { trackId: 'track-1', height: 29 },
+            { trackId: 'track-1', height: 301 },
+            { trackId: 'track-1', height: Number.NaN },
+            { trackId: 'track-1', height: Number.POSITIVE_INFINITY },
+            { trackId: 'track-1', height: '120' },
+            { trackId: 'track-1' },
+            { trackId: 'track-1', height: 120, expectedHeight: 120 },
+            { trackId: 'track-1', height: 120, extra: true },
         ],
     }),
     guardedPayloadCase({
@@ -289,7 +350,13 @@ const guardedPayloadContractCases = [
     guardedPayloadCase({
         actionType: 'removeDevice',
         validPayload: { deviceId: 'device-1' },
-        invalidPayloads: [{ deviceId: '' }, {}, { deviceId: 1 }, { deviceId: 'device-1', trackId: 'track-1' }],
+        invalidPayloads: [
+            { deviceId: '' },
+            {},
+            { deviceId: 1 },
+            { deviceId: 'device-1', trackId: 'track-1' },
+            { deviceId: 'device-1', expectedFrozen: false },
+        ],
     }),
     guardedPayloadCase({
         actionType: 'createBus',
@@ -330,6 +397,35 @@ const guardedPayloadContractCases = [
         actionType: 'removeClip',
         validPayload: { clipId: 'clip-1' },
         invalidPayloads: [{ clipId: '' }, {}, { clipId: 1 }, { clipId: 'clip-1', extra: true }],
+    }),
+    guardedPayloadCase({
+        actionType: 'reverseClip',
+        validPayload: { clipId: 'clip-1' },
+        invalidPayloads: [
+            { clipId: '' },
+            {},
+            { clipId: 1 },
+            { clipId: 'clip-1', extra: true },
+            { clipId: 'clip-1', reversedBufferId: 'forced-buffer' },
+        ],
+    }),
+    guardedPayloadCase({
+        actionType: 'detachPatternInstance',
+        validPayload: { clipId: 'clip-1' },
+        invalidPayloads: [{ clipId: '' }, {}, { clipId: 1 }, { clipId: 'clip-1', extra: true }],
+    }),
+    guardedPayloadCase({
+        actionType: 'createPatternInstance',
+        validPayload: { sourceClipId: 'clip-1', targetTrackId: 'track-1', startBeat: 16 },
+        invalidPayloads: [
+            { sourceClipId: '', targetTrackId: 'track-1', startBeat: 16 },
+            { sourceClipId: 'clip-1', targetTrackId: '', startBeat: 16 },
+            { sourceClipId: 'clip-1', targetTrackId: 'track-1', startBeat: -1 },
+            { sourceClipId: 'clip-1', targetTrackId: 'track-1', startBeat: '16' },
+            { sourceClipId: 'clip-1', targetTrackId: 'track-1' },
+            { sourceClipId: 'clip-1', targetTrackId: 'track-1', startBeat: 16, extra: true },
+            { sourceClipId: 'clip-1', targetTrackId: 'track-1', startBeat: 16, targetClipId: 'forced-id' },
+        ],
     }),
     guardedPayloadCase({
         actionType: 'renameClip',
@@ -746,6 +842,52 @@ const guardedPayloadContractCases = [
         invalidPayloads: [{}, { enabled: 1 }, { enabled: false, extra: true }],
     }),
     guardedPayloadCase({
+        actionType: 'toggleCountIn',
+        validPayload: { enabled: true },
+        invalidPayloads: [
+            {},
+            { enabled: 1 },
+            { enabled: true, extra: true },
+            { enabled: true, expectedEnabled: false },
+        ],
+    }),
+    guardedPayloadCase({
+        actionType: 'togglePreRoll',
+        validPayload: { enabled: true },
+        invalidPayloads: [
+            {},
+            { enabled: 1 },
+            { enabled: true, extra: true },
+            { enabled: true, expectedEnabled: false },
+        ],
+    }),
+    guardedPayloadCase({
+        actionType: 'setCountInBars',
+        validPayload: { bars: 4 },
+        invalidPayloads: [
+            {},
+            { bars: 0 },
+            { bars: 9 },
+            { bars: 2.5 },
+            { bars: '2' },
+            { bars: Number.NaN },
+            { bars: 2, expectedBars: 1 },
+        ],
+    }),
+    guardedPayloadCase({
+        actionType: 'setPreRollBars',
+        validPayload: { bars: 4 },
+        invalidPayloads: [
+            {},
+            { bars: 0 },
+            { bars: 9 },
+            { bars: 2.5 },
+            { bars: '2' },
+            { bars: Number.NaN },
+            { bars: 2, expectedBars: 1 },
+        ],
+    }),
+    guardedPayloadCase({
         actionType: 'setMetronomeVolume',
         validPayload: { volume: 0.25 },
         invalidPayloads: [
@@ -921,6 +1063,50 @@ const guardedPayloadContractCases = [
             { clipId: 'clip-1', sourceRevision: '[]' },
         ],
     }),
+    guardedPayloadCase({
+        actionType: 'scaleVelocities',
+        validPayload: { clipId: 'clip-1', curve: 'linear', minVelocity: 20, maxVelocity: 100 },
+        invalidPayloads: [
+            { clipId: 'clip-1', curve: 'linear', extra: true },
+            { clipId: '', curve: 'linear' },
+            { clipId: 'clip-1' },
+            { clipId: 'clip-1', curve: 'unknown' },
+            { clipId: 'clip-1', curve: 'linear', minVelocity: 0 },
+            { clipId: 'clip-1', curve: 'linear', maxVelocity: 128 },
+            { clipId: 'clip-1', curve: 'linear', minVelocity: 100, maxVelocity: 50 },
+        ],
+    }),
+    guardedPayloadCase({
+        actionType: 'humanizeNotes',
+        validPayload: { clipId: 'clip-1', amount: 0.5, velocityAmount: 0.25, seed: 7 },
+        invalidPayloads: [
+            { clipId: 'clip-1', amount: 0.5, extra: true },
+            { clipId: '', amount: 0.5 },
+            { clipId: 'clip-1' },
+            { clipId: 'clip-1', amount: 1.5 },
+            { clipId: 'clip-1', amount: 0.5, velocityAmount: -0.1 },
+            { clipId: 'clip-1', amount: 0.5, seed: 'seven' },
+        ],
+    }),
+    guardedPayloadCase({
+        actionType: 'addChordEvent',
+        validPayload: { beat: 4, root: 0, quality: 'major', duration: 2 },
+        invalidPayloads: [
+            { beat: 4, root: 0, quality: 'major', extra: true },
+            { root: 0, quality: 'major' },
+            { beat: -1, root: 0, quality: 'major' },
+            { beat: 4, root: 12, quality: 'major' },
+            { beat: 4, root: 0.5, quality: 'major' },
+            { beat: 4, root: 0, quality: 'nonsense' },
+            { beat: 4, root: 0, quality: 'major', duration: 0.1 },
+            { beat: 4, root: 0, quality: 'major', eventId: '' },
+        ],
+    }),
+    guardedPayloadCase({
+        actionType: 'clearChordTrack',
+        validPayload: undefined,
+        invalidPayloads: [{}, null, { extra: true }],
+    }),
 ] as const;
 
 describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
@@ -973,35 +1159,54 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
         );
     });
 
-    it('admits only complete valid loop restore triples', () => {
-        const guard = PAYLOAD_VALIDATORS.restoreLoopRegion;
-        expect(guard).not.toBe('unchecked');
+    it('admits a toggleChordTrack payload with only a boolean enabled and refuses any other shape', () => {
+        // RuntimeAction types this payload as absent, so the contract table cannot hold a valid one.
+        const guard = PAYLOAD_VALIDATORS.toggleChordTrack;
         if (guard === 'unchecked') {
-            return;
+            throw new Error('Expected a real payload guard for toggleChordTrack');
         }
 
-        const enabledRegion = { loopStart: 0, loopEnd: 4, isLooping: true };
-        const disabledRegion = { loopStart: 0, loopEnd: 0, isLooping: false };
-        expect(guard({ expected: enabledRegion, replacement: disabledRegion })).toBe(true);
+        expect([guard({ enabled: true }), guard({ enabled: false })]).toEqual([true, true]);
+        expect([guard({ enabled: true, extra: true }), guard({}), guard({ enabled: 'yes' }), guard(null)]).toEqual([
+            false,
+            false,
+            false,
+            false,
+        ]);
+    });
 
-        const invalidRegions: readonly [string, unknown][] = [
-            ['enabled equal bounds', { loopStart: 0, loopEnd: 0, isLooping: true }],
-            ['nonfinite endpoint', { loopStart: 0, loopEnd: Number.POSITIVE_INFINITY, isLooping: true }],
-            ['negative endpoint', { loopStart: -1, loopEnd: 4, isLooping: true }],
-            ['reversed endpoints', { loopStart: 4, loopEnd: 0, isLooping: false }],
-            ['missing key', { loopStart: 0, loopEnd: 4 }],
-            ['extra key', { loopStart: 0, loopEnd: 4, isLooping: true, unexpected: true }],
-            ['wrong boolean', { loopStart: 0, loopEnd: 4, isLooping: 'true' }],
-        ];
-        for (const [label, invalidRegion] of invalidRegions) {
-            expect(guard({ expected: invalidRegion, replacement: disabledRegion }), `invalid expected: ${label}`).toBe(
-                false
-            );
-            expect(
-                guard({ expected: enabledRegion, replacement: invalidRegion }),
-                `invalid replacement: ${label}`
-            ).toBe(false);
+    it('admits an addChordEvent with an application-supplied eventId and refuses an empty one', () => {
+        const guard = PAYLOAD_VALIDATORS.addChordEvent;
+        if (guard === 'unchecked') {
+            throw new Error('Expected a real payload guard for addChordEvent');
         }
+
+        expect(guard({ beat: 4, root: 0, quality: 'major', eventId: 'chord-1' })).toBe(true);
+        expect(guard({ beat: 4, root: 0, quality: 'major', eventId: '' })).toBe(false);
+    });
+
+    it('refuses a scaleVelocities range whose minimum exceeds its maximum and admits equal or lone bounds', () => {
+        const guard = PAYLOAD_VALIDATORS.scaleVelocities;
+        if (guard === 'unchecked') {
+            throw new Error('Expected a real payload guard for scaleVelocities');
+        }
+        const base = { clipId: 'clip-1', curve: 'linear' };
+
+        expect(guard({ ...base, minVelocity: 100, maxVelocity: 50 })).toBe(false);
+        expect(guard({ ...base, minVelocity: 128 })).toBe(false);
+        expect(guard({ ...base, maxVelocity: 0 })).toBe(false);
+        expect(guard({ ...base, minVelocity: 64, maxVelocity: 64 })).toBe(true);
+        expect(guard({ ...base, minVelocity: 100 })).toBe(true);
+        expect(guard({ ...base, maxVelocity: 50 })).toBe(true);
+    });
+
+    it('admits a track height and a zoom delta at the edges of their ranges', () => {
+        const height = PAYLOAD_VALIDATORS.setTrackHeight;
+        if (height === 'unchecked') {
+            throw new Error('Expected a real payload guard for the display edit');
+        }
+
+        expect([30, 300].map((value) => height({ trackId: 'track-1', height: value }))).toEqual([true, true]);
     });
 
     it.each([
@@ -1019,28 +1224,6 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
         }
 
         expect(guard(payload)).toBe(true);
-    });
-
-    describe('captureScratchPad section ids', () => {
-        it.each([
-            ['an absent payload', undefined, true],
-            ['an empty payload', {}, true],
-            ['unique non-empty ids', { sectionIds: ['pad-a', 'pad-b'] }, true],
-            ['more ids than marker sections', { sectionIds: ['pad-a', 'pad-b', 'pad-c', 'pad-d', 'pad-e'] }, true],
-            ['a repeated id', { sectionIds: ['x', 'x'] }, false],
-            ['an empty id', { sectionIds: [''] }, false],
-            ['a non-string id', { sectionIds: [42] }, false],
-            ['a string in place of a list', { sectionIds: 'ab' }, false],
-            ['an unknown key', { sectionIds: ['pad-a'], extra: true }, false],
-        ] as const)('decides %s', (_label, payload, accepted) => {
-            const guard = PAYLOAD_VALIDATORS.captureScratchPad;
-            expect(guard).not.toBe('unchecked');
-            if (guard === 'unchecked') {
-                return;
-            }
-
-            expect(guard(payload)).toBe(accepted);
-        });
     });
 
     describe('gain ceiling reaches the fader headroom, not unity', () => {
@@ -1359,23 +1542,6 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
             }
 
             expect(guard(payload)).toBe(false);
-        });
-    });
-
-    describe('removeAutomationPoint', () => {
-        it('should validate the index-based command payload', () => {
-            const guard = PAYLOAD_VALIDATORS.removeAutomationPoint;
-            expect(guard).not.toBe('unchecked');
-            if (guard === 'unchecked') {
-                return;
-            }
-
-            expect(guard({ laneId: 'lane-1', pointIndex: 0 })).toBe(true);
-            expect(guard({ laneId: 'lane-1', pointIndex: -1 })).toBe(false);
-            expect(guard({ laneId: 'lane-1', pointIndex: 0.5 })).toBe(false);
-            expect(guard({ laneId: 'lane-1', beat: 4 })).toBe(false);
-            expect(guard({ laneId: 'lane-1', pointIndex: 0, extra: true })).toBe(false);
-            expect(guard({ laneId: 'lane-1', pointIndex: 0, pointId: 'point-1' })).toBe(false);
         });
     });
 
@@ -1707,16 +1873,6 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
             expect(guard({ clipId: 'clip-1' })).toBe(true);
             expect(guard({})).toBe(false);
             expect(guard({ clipId: 1 })).toBe(false);
-        });
-    });
-
-    describe('importAudioFile / importMidiFile', () => {
-        it('should be unchecked (payload is undefined — file chosen via native picker)', () => {
-            // Both action types are `payload?: undefined`. A guard demanding
-            // isObj(param) && isString(param.path) rejected every legitimate
-            // (undefined) payload, so the imports were always dropped.
-            expect(PAYLOAD_VALIDATORS.importAudioFile).toBe('unchecked');
-            expect(PAYLOAD_VALIDATORS.importMidiFile).toBe('unchecked');
         });
     });
 

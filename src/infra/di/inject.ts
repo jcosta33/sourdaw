@@ -1,9 +1,15 @@
 import { Container } from './Container';
+import { DependencyToken } from './DependencyToken';
 import { registrations, cache, testOverrides } from './internal/containerState';
 import { type DependencyKey } from './types';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- TFactoryReturn constraint; DI machinery requires universal function compatibility
-type ResolveDependency<TDep> = TDep extends abstract new (...args: any[]) => infer TInstance ? TInstance : TDep;
+type ResolveDependency<TDep> =
+    TDep extends DependencyToken<infer TValue>
+        ? TValue
+        : // eslint-disable-next-line @typescript-eslint/no-explicit-any -- TFactoryReturn constraint; DI machinery requires universal function compatibility
+          TDep extends abstract new (...args: any[]) => infer TInstance
+          ? TInstance
+          : TDep;
 
 type ResolveDependencies<TDeps extends Record<string, unknown>> = {
     [TKey in keyof TDeps]: ResolveDependency<TDeps[TKey]>;
@@ -20,12 +26,16 @@ export type InjectOptions = {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- DI metadata; loose by design
 type InjectableCallable = (...args: any[]) => any;
 
-export type InjectableFunction = InjectableCallable & {
+// The metadata carries no call signature, so `TFactoryReturn & InjectableMetadata` keeps the
+// factory's single signature and `Parameters`/`ReturnType` resolve to it rather than to `any`.
+export type InjectableMetadata = {
     _isInjectable: boolean;
     _deps: Record<string, unknown>;
     _factory: (deps: Record<string, unknown>) => InjectableCallable;
     _options?: InjectOptions;
 };
+
+export type InjectableFunction = InjectableCallable & InjectableMetadata;
 
 const resolutionStack = new Set<InjectableFunction>();
 
@@ -67,6 +77,8 @@ function resolveInjectedDependency(key: string, rawDependency: unknown): unknown
         (rawDependency as InjectableFunction)._isInjectable
     ) {
         resolved = rawDependency;
+    } else if (rawDependency instanceof DependencyToken) {
+        resolved = Container.get(rawDependency);
     } else if (registrations.has(rawDependency as DependencyKey<unknown>)) {
         resolved = Container.get(rawDependency as DependencyKey<unknown>);
     } else {
@@ -83,7 +95,7 @@ export function inject<TDeps extends Record<string, unknown>>(
     TFactoryReturn extends (...args: any[]) => any,
 >(
     factory: (resolvedDeps: ResolveDependencies<TDeps>) => TFactoryReturn
-) => TFactoryReturn & InjectableFunction;
+) => TFactoryReturn & InjectableMetadata;
 export function inject<TDeps extends Record<string, unknown>>(
     deps: TDeps,
     options: InjectOptions
@@ -92,14 +104,14 @@ export function inject<TDeps extends Record<string, unknown>>(
     TFactoryReturn extends (...args: any[]) => any,
 >(
     factory: (resolvedDeps: ResolveDependencies<TDeps>) => TFactoryReturn
-) => TFactoryReturn & InjectableFunction;
+) => TFactoryReturn & InjectableMetadata;
 export function inject<TDeps extends Record<string, unknown>>(deps: TDeps, options?: InjectOptions) {
     return <
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- TFactoryReturn constraint; DI machinery requires universal function compatibility
         TFactoryReturn extends (...args: any[]) => any,
     >(
         factory: (resolvedDeps: ResolveDependencies<TDeps>) => TFactoryReturn
-    ): TFactoryReturn & InjectableFunction => {
+    ): TFactoryReturn & InjectableMetadata => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- DI invoker args are heterogeneous by design
         const invoker = (...args: any[]) => {
             let cachedInvoker: InjectableCallable | undefined = cache.get(invoker) as InjectableCallable | undefined;
@@ -142,6 +154,6 @@ export function inject<TDeps extends Record<string, unknown>>(deps: TDeps, optio
         invoker._options = options;
 
         // eslint-disable-next-line sourdaw/no-type-assertion-escape -- DI invoker function carries extra properties; cast through unknown is required because the intersection type cannot be structurally proven
-        return invoker as unknown as TFactoryReturn & InjectableFunction;
+        return invoker as unknown as TFactoryReturn & InjectableMetadata;
     };
 }

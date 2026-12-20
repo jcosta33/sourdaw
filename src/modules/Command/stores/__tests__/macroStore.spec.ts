@@ -30,6 +30,33 @@ describe('macroStore', () => {
         localStorage.removeItem(STORAGE_KEY);
     });
 
+    it('keeps recording usable when storage refuses reads and writes without writing at boot', async () => {
+        await flushPersist();
+        vi.resetModules();
+        const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+            throw new Error('denied');
+        });
+        const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+            throw new Error('denied');
+        });
+        try {
+            const { macroStore: subject } = await import('../macroStore');
+            expect(subject.value?.macros).toEqual([]);
+            expect(set).not.toHaveBeenCalled();
+            const macros: Macro[] = [{ id: 'live', name: 'Live', createdAt: 1, actions: [{ type: 'stopPlayback' }] }];
+            subject.set({ macros, recording: true, currentRecording: [{ type: 'stopPlayback' }] });
+            await flushPersist();
+            expect(set).not.toHaveBeenCalled();
+            subject.set({ macros, recording: false, currentRecording: [] });
+            await flushPersist();
+            expect(set).toHaveBeenCalledOnce();
+            expect(subject.value?.macros).toEqual(macros);
+        } finally {
+            get.mockRestore();
+            set.mockRestore();
+        }
+    });
+
     it('should drop persisted macros that contain malformed action entries', async () => {
         const state = await loadHydratedMacroState(
             JSON.stringify([
@@ -96,6 +123,38 @@ describe('macroStore', () => {
                     name: 'Restore snapshot',
                     createdAt: 43,
                     actions: [{ type: 'restoreDsoSnapshot', payload: { bundle: {} } }],
+                },
+            ])
+        );
+
+        expect(state).toEqual({
+            macros: [
+                {
+                    id: 'valid',
+                    name: 'Valid',
+                    createdAt: 42,
+                    actions: [{ type: 'togglePlayback' }],
+                },
+            ],
+            recording: false,
+            currentRecording: [],
+        });
+    });
+
+    it('should drop persisted macros containing the retired stem separation action', async () => {
+        const state = await loadHydratedMacroState(
+            JSON.stringify([
+                {
+                    id: 'valid',
+                    name: 'Valid',
+                    createdAt: 42,
+                    actions: [{ type: 'togglePlayback' }],
+                },
+                {
+                    id: 'stem-separate',
+                    name: 'Stem separate',
+                    createdAt: 43,
+                    actions: [{ type: 'togglePlayback' }, { type: 'stemSeparate', payload: { clipId: 'clip-1' } }],
                 },
             ])
         );

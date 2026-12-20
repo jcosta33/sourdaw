@@ -14,17 +14,89 @@ use crate::clap_wrapper::ClapWrapper;
 use crate::parameter_events::PluginParameterEventQueue;
 use crate::params::PluginParameter;
 use crate::traits::{
-    AudioPlugin, EditorWindowResizer, HostMidiEvent, HostParameterUpdate, HostTransport,
-    HostedPluginRuntime, LatencyChangeNotifier, PluginHostRequestNotifier, ProcessingGate,
+    AudioPlugin, AudioPort, AudioPortLayoutUnavailable, ClapAuxOutputBinding, ClapAuxOutputs,
+    ClapDetectorBinding, EditorWindowAsks, EditorWindowResizer, HostMidiEvent, HostParameterUpdate,
+    HostTransport, HostedDetectorBinding, HostedPluginRuntime, LatencyChangeNotifier, PluginError,
+    PluginHostRequestNotifier, ProcessingGate, ServiceChange, SharedEditorWindow,
+    Vst3LiveAudioPortId,
 };
-use crate::vst3_wrapper::Vst3Wrapper;
+use crate::vst3_wrapper::{PreparedVst3Detector, Vst3Wrapper};
 use std::ffi::c_void;
 use std::sync::Arc;
+
+/// Why a command fixture could not be staged on a runtime.
+#[cfg(feature = "engine-owned-command-fixture")]
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommandFixtureError {
+    /// Only the CLAP backend has a command fixture.
+    Vst3HasNoFixture,
+}
+
+#[cfg(feature = "engine-owned-command-fixture")]
+impl std::fmt::Display for CommandFixtureError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Vst3HasNoFixture => f.write_str("the VST3 backend has no command fixture"),
+        }
+    }
+}
+
+#[cfg(feature = "engine-owned-command-fixture")]
+impl std::error::Error for CommandFixtureError {}
 
 /// A loaded plugin of any format Sourdaw hosts.
 pub enum HostedRuntime {
     Clap(ClapWrapper),
     Vst3(Vst3Wrapper),
+}
+
+impl HostedRuntime {
+    /// True when a CLAP runtime has its own state restore callback.
+    pub fn supports_clap_state_restore(&self) -> bool {
+        match self {
+            Self::Clap(plugin) => plugin.supports_state_restore(),
+            Self::Vst3(_) => false,
+        }
+    }
+
+    pub fn resolve_clap_detector_input(&self, port_id: u32) -> Option<ClapDetectorBinding> {
+        match self {
+            Self::Clap(plugin) => plugin.resolve_detector_input(port_id),
+            Self::Vst3(_) => None,
+        }
+    }
+    /// Control-side scratch address for a named stereo CLAP auxiliary output.
+    pub fn resolve_clap_aux_output(&self, port_id: u32) -> Option<ClapAuxOutputBinding> {
+        match self {
+            Self::Clap(plugin) => plugin.resolve_aux_output(port_id),
+            Self::Vst3(_) => None,
+        }
+    }
+
+    pub fn prepare_vst3_detector_input(
+        &mut self,
+        identity: Vst3LiveAudioPortId,
+    ) -> Result<Option<PreparedVst3Detector>, PluginError> {
+        match self {
+            Self::Clap(_) => Ok(None),
+            Self::Vst3(plugin) => Ok(plugin.prepare_detector_input(identity)?),
+        }
+    }
+
+    pub fn discard_vst3_detector_input(
+        &mut self,
+        preparation: PreparedVst3Detector,
+    ) -> Result<(), PluginError> {
+        match self {
+            Self::Clap(_) => Ok(()),
+            Self::Vst3(plugin) => Ok(plugin.discard_detector_input(preparation)?),
+        }
+    }
+
+    pub fn has_vst3_detector_input(&self, identity: Vst3LiveAudioPortId) -> bool {
+        matches!(self, Self::Vst3(plugin) if plugin.has_detector_input(identity))
+    }
 }
 
 impl From<ClapWrapper> for HostedRuntime {
@@ -65,11 +137,15 @@ impl AudioPlugin for HostedRuntime {
         delegate!(self, backend => backend.get_parameters())
     }
 
-    fn get_state(&self) -> Result<Vec<u8>, String> {
+    fn parameter_value_text(&self, param_id: u32, value: f64) -> Option<String> {
+        delegate!(self, backend => backend.parameter_value_text(param_id, value))
+    }
+
+    fn get_state(&self) -> Result<Vec<u8>, PluginError> {
         delegate!(self, backend => backend.get_state())
     }
 
-    fn set_state(&mut self, state: &[u8]) -> Result<(), String> {
+    fn set_state(&mut self, state: &[u8]) -> Result<(), PluginError> {
         delegate!(self, backend => backend.set_state(state))
     }
 
@@ -81,8 +157,8 @@ impl AudioPlugin for HostedRuntime {
         delegate!(self, backend => backend.has_gui())
     }
 
-    fn open_gui(&mut self, handle_ptr: *mut c_void) -> Result<(u32, u32), String> {
-        delegate!(self, backend => backend.open_gui(handle_ptr))
+    fn open_gui(&mut self, handle_ptr: *mut c_void) -> Result<(u32, u32), PluginError> {
+        delegate!(self, backend => AudioPlugin::open_gui(backend, handle_ptr))
     }
 
     fn close_gui(&mut self) {
@@ -101,16 +177,36 @@ impl AudioPlugin for HostedRuntime {
         delegate!(self, backend => backend.editor_can_resize())
     }
 
-    fn request_editor_size(&mut self, width: u32, height: u32) -> Result<(u32, u32), String> {
-        delegate!(self, backend => backend.request_editor_size(width, height))
+    fn request_editor_size(&mut self, width: u32, height: u32) -> Result<(u32, u32), PluginError> {
+        delegate!(self, backend => AudioPlugin::request_editor_size(backend, width, height))
     }
 
-    fn apply_editor_content_scale(&mut self, scale: f64) -> Result<(u32, u32), String> {
-        delegate!(self, backend => backend.apply_editor_content_scale(scale))
+    fn apply_editor_content_scale(&mut self, scale: f64) -> Result<(u32, u32), PluginError> {
+        delegate!(self, backend => AudioPlugin::apply_editor_content_scale(backend, scale))
     }
 
     fn apply_pending_editor_resize(&mut self) -> Option<(u32, u32)> {
         delegate!(self, backend => backend.apply_pending_editor_resize())
+    }
+
+    fn editor_window_with_pending_resize(&self) -> Option<SharedEditorWindow> {
+        delegate!(self, backend => backend.editor_window_with_pending_resize())
+    }
+
+    fn set_editor_window(&mut self, window: SharedEditorWindow) {
+        delegate!(self, backend => backend.set_editor_window(window))
+    }
+
+    fn editor_window_with_pending_asks(&self) -> Option<SharedEditorWindow> {
+        delegate!(self, backend => backend.editor_window_with_pending_asks())
+    }
+
+    fn take_editor_window_asks(&mut self) -> Option<(EditorWindowAsks, SharedEditorWindow)> {
+        delegate!(self, backend => backend.take_editor_window_asks())
+    }
+
+    fn answer_editor_window_asks(&mut self, asks: EditorWindowAsks) {
+        delegate!(self, backend => backend.answer_editor_window_asks(asks))
     }
 
     fn take_state_dirty(&mut self) -> bool {
@@ -140,6 +236,10 @@ impl AudioPlugin for HostedRuntime {
 impl HostedPluginRuntime for HostedRuntime {
     fn is_activated(&self) -> bool {
         delegate!(self, backend => backend.is_activated())
+    }
+
+    fn audio_ports(&self) -> Result<&[AudioPort], AudioPortLayoutUnavailable> {
+        delegate!(self, backend => backend.audio_ports())
     }
 
     fn processing_gate(&self) -> Arc<ProcessingGate> {
@@ -186,12 +286,72 @@ impl HostedPluginRuntime for HostedRuntime {
         ))
     }
 
+    fn process_with_detector(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        num_samples: usize,
+        midi_events: &[HostMidiEvent],
+        parameter_updates: &[HostParameterUpdate],
+        detector: Option<(HostedDetectorBinding, &[f32])>,
+    ) {
+        match self {
+            Self::Clap(plugin) => plugin.process_with_detector(
+                inputs,
+                outputs,
+                num_samples,
+                midi_events,
+                parameter_updates,
+                detector.and_then(|(binding, samples)| match binding {
+                    HostedDetectorBinding::Clap(binding) => Some((binding, samples)),
+                    HostedDetectorBinding::Vst3(_) => None,
+                }),
+            ),
+            Self::Vst3(plugin) => plugin.process_with_detector(
+                inputs,
+                outputs,
+                num_samples,
+                midi_events,
+                parameter_updates,
+                detector,
+            ),
+        }
+    }
+
+    fn process_with_clap_aux_outputs(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        num_samples: usize,
+        midi_events: &[HostMidiEvent],
+        parameter_updates: &[HostParameterUpdate],
+        auxiliary: ClapAuxOutputs<'_>,
+    ) {
+        match self {
+            Self::Clap(plugin) => plugin.process_with_aux_outputs(
+                inputs,
+                outputs,
+                num_samples,
+                midi_events,
+                parameter_updates,
+                auxiliary,
+            ),
+            Self::Vst3(plugin) => plugin.process_with_midi_and_parameters(
+                inputs,
+                outputs,
+                num_samples,
+                midi_events,
+                parameter_updates,
+            ),
+        }
+    }
+
     fn apply_host_parameter_write_to_editor(&mut self, param_id: u32, value: f64) {
         delegate!(self, backend => backend.apply_host_parameter_write_to_editor(param_id, value))
     }
 
-    fn poll_latency_change(&mut self) -> Result<Option<u32>, String> {
-        delegate!(self, backend => backend.poll_latency_change())
+    fn poll_latency_change(&mut self) -> Result<Option<u32>, PluginError> {
+        delegate!(self, backend => HostedPluginRuntime::poll_latency_change(backend))
     }
 
     /// CLAP-only today: VST3 has no `request_callback`, so its backend keeps
@@ -220,6 +380,10 @@ impl HostedPluginRuntime for HostedRuntime {
         delegate!(self, backend => backend.is_tail_active())
     }
 
+    fn apply_component_restart(&mut self) -> Result<bool, PluginError> {
+        delegate!(self, backend => HostedPluginRuntime::apply_component_restart(backend))
+    }
+
     fn report_plugin_observations(&mut self) {
         delegate!(self, backend => backend.report_plugin_observations())
     }
@@ -231,9 +395,20 @@ impl HostedPluginRuntime for HostedRuntime {
     fn has_passed_a_block_unprocessed(&self) -> bool {
         delegate!(self, backend => backend.has_passed_a_block_unprocessed())
     }
+
+    fn take_service_change(&mut self) -> Option<ServiceChange> {
+        delegate!(self, backend => backend.take_service_change())
+    }
 }
 
 impl HostedRuntime {
+    /// Whether the plugin has flagged a latency change not yet polled. Reads
+    /// the host's flag only, so a caller can decide whether the poll — which
+    /// runs on the UI thread — is worth the trip.
+    pub fn has_pending_latency_change(&self) -> bool {
+        delegate!(self, backend => backend.has_pending_latency_change())
+    }
+
     /// Leave the processing state from a thread that is not the audio thread.
     ///
     /// Not on the seam trait: it is the exception the gate documents, and only
@@ -280,13 +455,13 @@ impl HostedRuntime {
     pub fn set_engine_owned_command_fixture_parameters(
         &mut self,
         parameters: Vec<PluginParameter>,
-    ) -> Result<(), String> {
+    ) -> Result<(), CommandFixtureError> {
         match self {
             Self::Clap(backend) => {
                 backend.set_engine_owned_command_fixture_parameters(parameters);
                 Ok(())
             }
-            Self::Vst3(_) => Err("the VST3 backend has no command fixture".to_string()),
+            Self::Vst3(_) => Err(CommandFixtureError::Vst3HasNoFixture),
         }
     }
 
@@ -305,5 +480,18 @@ impl HostedRuntime {
     /// so the two must match before the runtime is ever handed to an engine.
     pub fn activation_sample_rate(&self) -> f64 {
         delegate!(self, backend => backend.sample_rate())
+    }
+}
+
+#[cfg(all(test, feature = "engine-owned-command-fixture"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_command_fixture_refusal_names_the_backend_without_one() {
+        assert_eq!(
+            CommandFixtureError::Vst3HasNoFixture.to_string(),
+            "the VST3 backend has no command fixture"
+        );
     }
 }

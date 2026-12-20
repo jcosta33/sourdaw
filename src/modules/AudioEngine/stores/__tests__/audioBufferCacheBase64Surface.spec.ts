@@ -120,7 +120,7 @@ function buildInvocations(): Record<string, () => unknown> {
         getWaveformPeaks: () => audioBufferCache.getWaveformPeaks('pcm', 4),
         restoreFromIdb: () => audioBufferCache.restoreFromIdb({ context: makeContext() }),
         prepareFromIdb: () => audioBufferCache.prepareFromIdb({ context: makeContext() }),
-        rehydrateEvicted: () => audioBufferCache.rehydrateEvicted(['pcm']),
+        readTransitionRevision: () => audioBufferCache.readTransitionRevision(),
         restoreUnpinned: () => audioBufferCache.restoreUnpinned(['pcm']),
         clear: () => audioBufferCache.clear(),
         cancelPendingImport: () => audioBufferCache.cancelPendingImport(),
@@ -154,7 +154,6 @@ describe('audioBufferCache base64 surface (AC-5)', () => {
     });
 
     afterEach(() => {
-        setDurableAudioBufferOwnershipProvider(null);
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
     });

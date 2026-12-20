@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { type Logger } from '#/infra/logger/types';
 import { type AppAction } from '#/utils/handlerContract';
 
@@ -7,7 +8,9 @@ import { COMMAND_APPLICATION_ID_RULES } from '../../models/CommandApplicationIdR
 import { undoEntryStoresCommandIdByActionType } from '../../models/UndoEntryCommandIdPolicy';
 import { clearHandlerRegistry } from '../../stores/handlerRegistry';
 import { createExecutionCommandEnvelope } from '../createExecutionCommandEnvelope';
+import { isExecutableAppActionType } from '../executableAppActionRegistry';
 import { executeAppActionBatch } from '../executeAppActionBatch';
+import { getAppActionExecutionPolicy } from '../getAppActionExecutionPolicy';
 import { COMMAND_TEMPO_TARGET_ID, getCommandDivergenceTargetIds } from '../getCommandDivergenceTargetIds';
 import { lowerSourceMacroAction } from '../macro/lowerSourceMacroAction';
 import { materializeCommandApplicationIds } from '../materializeCommandApplicationIds';
@@ -28,8 +31,8 @@ vi.mock('#/infra/logger/appLogger', () => ({ logger: mocks.logger }));
 vi.mock('#/modules/CrdtDocument/stores', () => ({
     agentProjectRepairStateStore: { value: null },
     captureProjectIdentity: vi.fn(() => 'lookup-defaults-project'),
-    setSemanticContext: vi.fn(),
-    clearSemanticContext: vi.fn(),
+    captureProjectRootIdentity: vi.fn(() => 'lookup-defaults-project'),
+
     branchStore: mocks.branchStore,
     actionHistoryStore: mocks.actionHistoryStore,
     MAIN_BRANCH_ID: 'main',
@@ -37,7 +40,44 @@ vi.mock('#/modules/CrdtDocument/stores', () => ({
 
 const renameTrack: AppAction = { type: 'renameTrack', payload: { trackId: 'trk', name: 'Lead' } };
 
+beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
+});
+
 describe('per-action lookups, entries an action type holds by default', () => {
+    it('keeps relink internal and preserves its captured source and owner references during macro lowering', () => {
+        const relink: AppAction = {
+            type: 'relinkClipAudioSources',
+            payload: {
+                targets: [
+                    {
+                        trackId: 'track',
+                        trackKind: 'audio',
+                        activeAlternativeId: 'active',
+                        alternativeId: 'inactive',
+                        clipId: 'clip',
+                        before: { audioBufferId: 'missing', audioOffsetSeconds: 1.25 },
+                        after: { audioBufferId: 'replacement', audioOffsetSeconds: 1.25 },
+                    },
+                ],
+            },
+        };
+
+        expect(isExecutableAppActionType(relink.type)).toBe(false);
+        expect(getAppActionExecutionPolicy(relink.type)).toMatchObject({
+            classification: 'default',
+            risk: 'unclassified',
+            requiresConfirmation: true,
+        });
+        expect(materializeCommandApplicationIds(relink)).toEqual({ action: relink, applicationAssignedIds: [] });
+        const lowered = lowerSourceMacroAction(relink, new Map());
+        expect(lowered).toEqual(relink);
+        expect(lowered).not.toBe(relink);
+        expect(getCommandDivergenceTargetIds({ actions: [relink], targetIds: [] })).toEqual(
+            expect.arrayContaining(['track', 'clip', 'inactive'])
+        );
+    });
+
     it('mints no seed for an action that is not stochastic, and keeps the action as given', () => {
         const command = createExecutionCommandEnvelope({
             action: renameTrack,

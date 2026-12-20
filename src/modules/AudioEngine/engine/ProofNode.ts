@@ -18,6 +18,7 @@ import { compileRuntimeDeviceControl } from '../services/compileRuntimeDeviceCon
 import proofProcessorUrl from '../worklets/proofProcessor.ts?worker&url';
 
 import { requireSharedArrayBuffer } from './pluginHostingErrors';
+import { requestLatencyReport } from './requestLatencyReport';
 import { telemetryAllocator, createTelemetryReader, PROOF_IDX } from './telemetryAllocator';
 
 const DEFAULT_WASM_URL = '/wasm/daw-dsp/daw_dsp_bg.wasm';
@@ -60,6 +61,8 @@ export type ProofNodeResult = {
     disconnect: () => void;
     destroy: () => void;
     ready: Promise<Record<string, unknown>>;
+    /** The engine's latency in frames after every parameter already posted. */
+    requestLatencySamples?: () => Promise<number>;
 };
 
 export function isProofDevice(deviceType: string): boolean {
@@ -345,5 +348,6 @@ export async function createProofNode(
             node.port.close();
         },
         ready: readyPromise,
+        requestLatencySamples: () => requestLatencyReport(node.port, 'proof'),
     };
 }

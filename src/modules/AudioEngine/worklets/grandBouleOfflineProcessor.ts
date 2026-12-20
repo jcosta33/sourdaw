@@ -24,7 +24,7 @@
  *
  * ## Clock
  *
- * One clock, no sync plane. `drainNoteQueue(currentFrame + frames)` with the
+ * One clock, no sync plane: the worklet frame clock. `drainNoteQueue(blockStart + frames)` with the
  * exclusive `>=` bound the sibling processors share. Offline this is *more*
  * accurate than live: every note is posted before `startRendering()`, so the
  * queue is fully populated at frame 0 and no anchor has to stand in for a
@@ -34,8 +34,15 @@
  *   `processorOptions.wasmModule: WebAssembly.Module`
  *   { type: 'init' }
  *   → { type: 'ready' }
+ *   { type: 'dispose' } | { type: 'shutdown' }
  *   every member of `GrandBouleDispatchMsg`
  */
+
+import {
+    advanceWorkletFrameClock,
+    createWorkletFrameClock,
+    nextWorkletFrame,
+} from '#/infra/audioWorklet/workletFrameClock';
 
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { type GrandBouleInstance } from '../wasm/daw_dsp.js';
@@ -59,6 +66,17 @@ const RENDER_QUANTUM_FRAMES = 128;
 const MAX_BLOCK_FRAMES = 4096;
 
 type RuntimeHealthCheckMessage = { type: 'runtimeHealthCheck'; requestId: number };
+type TerminalMessage = { type: 'dispose' } | { type: 'shutdown' };
+
+function silenceOutput(outputs: Float32Array[][]): void {
+    const output = outputs[0];
+    if (!output) {
+        return;
+    }
+    for (let channel = 0; channel < output.length; channel++) {
+        output[channel]?.fill(0);
+    }
+}
 type OfflineAutomationSegment = {
     startFrame: number;
     endFrame: number;
@@ -164,10 +182,12 @@ class GrandBouleOfflineProcessor extends AudioWorkletProcessor {
     _memory: WebAssembly.Memory | null = null;
     _ready = false;
     _faulted = false;
+    _disposed = false;
     _faultMessage: string | null = null;
     _pendingMessages: GrandBouleControlMessage[] = [];
     _paramAutomation: ScheduledParam[][] = [[], [], [], [], []];
     _queue = createGrandBouleFrameQueue();
+    _clock = createWorkletFrameClock();
     // Cached WASM linear-memory views, revalidated on a memory.grow() buffer
     // identity change (audit RT-7). In steady state `update` performs four
     // primitive comparisons and allocates nothing.
@@ -177,9 +197,19 @@ class GrandBouleOfflineProcessor extends AudioWorkletProcessor {
         super();
         let wasmModule = resolveProcessorWasmModule(args[0]);
         this.port.onmessage = (
-            event: MessageEvent<{ type: 'init' } | RuntimeHealthCheckMessage | GrandBouleControlMessage>
+            event: MessageEvent<
+                { type: 'init' } | TerminalMessage | RuntimeHealthCheckMessage | GrandBouleControlMessage
+            >
         ) => {
             const msg = event.data;
+            if (this._disposed) {
+                return;
+            }
+            if (msg.type === 'dispose' || msg.type === 'shutdown') {
+                wasmModule = null;
+                this._dispose();
+                return;
+            }
             if (msg.type === 'runtimeHealthCheck') {
                 this.port.postMessage({
                     type: 'runtimeHealth',
@@ -213,6 +243,29 @@ class GrandBouleOfflineProcessor extends AudioWorkletProcessor {
                 this._reportFault(error);
             }
         };
+    }
+
+    _dispose(): void {
+        if (this._disposed) {
+            return;
+        }
+        this._disposed = true;
+        this._ready = false;
+        this._pendingMessages.length = 0;
+        this._queue.clear();
+        for (const schedules of this._paramAutomation) {
+            schedules.length = 0;
+        }
+        const instance = this._instance;
+        this._instance = null;
+        this._memory = null;
+        this.port.onmessage = null;
+        try {
+            instance?.free();
+        } catch (error) {
+            console.error('GrandBouleOfflineProcessor dispose failed:', error);
+        }
+        this.port.close();
     }
 
     _reportFault(error: unknown): void {
@@ -261,11 +314,12 @@ class GrandBouleOfflineProcessor extends AudioWorkletProcessor {
         // Framed messages only queue here; `process` applies the block's
         // parameter automation first and then drains, so frame-zero automation
         // reaches the sleeping engine before the notes it governs.
+        const nextFrame = nextWorkletFrame(this._clock, currentFrame);
         receiveGrandBouleMessage({
             instance,
             queue: this._queue,
             msg,
-            block: { startFrame: currentFrame, endFrame: currentFrame + RENDER_QUANTUM_FRAMES },
+            block: { startFrame: nextFrame, endFrame: nextFrame + RENDER_QUANTUM_FRAMES },
         });
     }
 
@@ -303,6 +357,11 @@ class GrandBouleOfflineProcessor extends AudioWorkletProcessor {
     }
 
     process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+        const blockStart = advanceWorkletFrameClock(this._clock, currentFrame, RENDER_QUANTUM_FRAMES);
+        if (this._disposed) {
+            silenceOutput(outputs);
+            return false;
+        }
         const instance = this._instance;
         if (!this._ready || !instance || this._faulted) {
             return true;
@@ -323,14 +382,14 @@ class GrandBouleOfflineProcessor extends AudioWorkletProcessor {
         // Apply the block's parameter state before waking any note in it. The
         // sleeping engine snaps parameters; reversing this order creates an
         // audible 20 ms glide from defaults at the start of an offline part.
-        this._applyAutomation(instance, currentFrame, currentFrame + frames);
+        this._applyAutomation(instance, blockStart, blockStart + frames);
 
         // Hand the engine everything that belongs in the block about to be
         // produced, each note at its own sample offset inside it. The bound is
         // this block's real `frames`, never an assumed quantum, and it is
-        // exclusive: a note landing exactly on `currentFrame + frames` belongs
+        // exclusive: a note landing exactly on `blockStart + frames` belongs
         // to the next block.
-        this._queue.drain(instance, currentFrame, currentFrame + frames);
+        this._queue.drain(instance, blockStart, blockStart + frames);
 
         try {
             const mem = this._memory?.buffer;

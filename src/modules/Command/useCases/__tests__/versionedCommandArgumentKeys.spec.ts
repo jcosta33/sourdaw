@@ -11,6 +11,40 @@ import { type MidiClipDataActionSnapshot } from '#/modules/MIDI/events';
 import { validateVersionedCommandArguments } from '../versionedCommandArgumentKeys';
 
 describe('versioned linked pattern replay arguments', () => {
+    it('admits exact guarded audio-source aliases and rejects malformed owners or source fields', () => {
+        const target = {
+            trackId: 'track',
+            trackKind: 'audio',
+            activeAlternativeId: 'active',
+            alternativeId: null,
+            clipId: 'clip',
+            before: {},
+            after: { audioBufferId: 'replacement' },
+        };
+        expect(validateVersionedCommandArguments('relinkClipAudioSources', { targets: [target] })).toBe(true);
+        expect(
+            validateVersionedCommandArguments('relinkClipAudioSources', {
+                targets: [
+                    { ...target, alternativeId: 'inactive', before: { audioBufferId: 'missing', audioOffsetBeats: 2 } },
+                ],
+            })
+        ).toBe(true);
+        for (const invalid of [
+            { ...target, clipId: 1 },
+            { ...target, trackKind: 'bogus' },
+            { ...target, before: { audioBufferId: 4 } },
+            { ...target, after: { gain: 0.5 } },
+        ]) {
+            expect(validateVersionedCommandArguments('relinkClipAudioSources', { targets: [invalid] })).toBe(false);
+        }
+    });
+    it('admits captured scratch pad section ids and rejects a non-array capture', () => {
+        expect(validateVersionedCommandArguments('captureScratchPad', { sectionIds: ['pad-one', 'pad-two'] })).toBe(
+            true
+        );
+        expect(validateVersionedCommandArguments('captureScratchPad', { sectionIds: 7 })).toBe(false);
+    });
+
     it('admits the canonical creation identity and rejects a non-string identity', () => {
         const payload = {
             sourceClipId: 'source',
@@ -355,5 +389,31 @@ describe('stored automateParameterRange arguments', () => {
                 range: { ...range, barsBefore: 'four' },
             })
         ).toBe(false);
+    });
+});
+
+describe('versioned Loop Station Record arguments', () => {
+    it('keeps slot-only Record payloads readable and admits optional numeric feedback', () => {
+        const oldPayload = { slotId: 'loop-1' };
+        expect(validateVersionedCommandArguments('toggleLoopRecord', oldPayload)).toBe(true);
+        expect(validateVersionedCommandArguments('toggleLoopRecord', { ...oldPayload, feedback: 50 })).toBe(true);
+        expect(validateVersionedCommandArguments('toggleLoopRecord', { ...oldPayload, feedback: '50' })).toBe(false);
+        expect(validateVersionedCommandArguments('toggleLoopRecord', { feedback: 50 })).toBe(false);
+    });
+
+    it.each(['undo', 'redo'])('admits the %s history direction', (direction) => {
+        expect(validateVersionedCommandArguments('toggleLoopRecord', { slotId: 'loop-1', direction })).toBe(true);
+    });
+
+    it.each([
+        { slotId: 'loop-1', direction: 'undo', feedback: 50 },
+        { slotId: 'loop-1', direction: 'redo', feedback: 0 },
+        { slotId: 'loop-1', direction: 'reset' },
+        { slotId: 'loop-1', direction: 1 },
+        { slotId: 1, direction: 'undo' },
+        { slotId: null, direction: 'redo' },
+        { direction: 'undo' },
+    ])('rejects malformed or mixed history arguments %j', (payload) => {
+        expect(validateVersionedCommandArguments('toggleLoopRecord', payload)).toBe(false);
     });
 });

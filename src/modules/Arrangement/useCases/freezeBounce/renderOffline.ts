@@ -5,7 +5,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { type Track } from '../../models/Track';
 import { getTrackEligibility } from '../../stores/trackEligibility';
 import { trackStore } from '../../stores/trackStore';
-import { selectOfflineRenderSubgraph } from '../selectOfflineRenderSubgraph';
+import { type OfflineRenderSubgraph, selectOfflineRenderSubgraph } from '../selectOfflineRenderSubgraph';
 
 /** Seconds of extra render an auto-tail bounce gets before the silence trim. */
 const AUTO_TAIL_SECONDS = 10;
@@ -57,6 +57,18 @@ export type RenderOfflineOptions = {
      */
     targetMixer?: 'bake' | 'keepLive';
     /**
+     * Whether the buffer is put back on the timeline: it keeps the length the region and tail ask
+     * for, with the delay latency compensation adds cropped from its head and the content that
+     * delay pushed past the end printed. Bounce sets it because it places the buffer at the region
+     * start. Freeze leaves it off because its buffer is replayed with that delay at the head.
+     */
+    cropPrintedLatency?: boolean;
+    /**
+     * Keeps that delay at the head and renders as far past the end, so the content it pushes late
+     * is printed whole; the tally reports the figure. Freeze sets it.
+     */
+    extendByPrintedLatency?: boolean;
+    /**
      * Where a dropped-device warning from the offline chain goes. Defaults to
      * the user-facing notification channel, and that default is the point.
      *
@@ -72,7 +84,29 @@ export type RenderOfflineOptions = {
      * Pass an explicit handler to collect instead of notify.
      */
     onWarning?: (message: string) => void;
+    /**
+     * A render input captured by the caller in one synchronous read (a freeze): the subgraph is
+     * selected from it and the render reads it, never the live stores, so the take is exactly the
+     * input the caller signed.
+     */
+    captured?: {
+        subgraph: OfflineRenderSubgraph;
+        source: NonNullable<Parameters<typeof renderTrackSubgraphOffline>[0]['source']>;
+    };
 };
+
+/** The caller's captured subgraph, else the one the live stores select. */
+function readRenderSubgraph(targetTrack: Track, options: RenderOfflineOptions | undefined): OfflineRenderSubgraph {
+    if (options?.captured) {
+        return options.captured.subgraph;
+    }
+    return selectOfflineRenderSubgraph({
+        targetTrack,
+        allTracks: trackStore.value?.tracks ?? [],
+        sidechainRoutes: sidechainStore.value?.routes ?? [],
+        includeSendReturns: options?.includeSends ?? true,
+    });
+}
 
 /**
  * Render a single track's region offline for freeze and bounce.
@@ -92,7 +126,7 @@ export async function renderTrackOffline(
     targetTrack: Track,
     startBeat: number,
     endBeat: number,
-    options?: RenderOfflineOptions
+    options: RenderOfflineOptions = {}
 ): Promise<AudioBuffer | null> {
     const eligibility = getTrackEligibility(targetTrack.kind);
     if (!eligibility.acceptsClipAdd) {
@@ -105,12 +139,7 @@ export async function renderTrackOffline(
         return null;
     }
 
-    const { renderTracks, printTrackIds } = selectOfflineRenderSubgraph({
-        targetTrack,
-        allTracks: trackStore.value?.tracks ?? [],
-        sidechainRoutes: sidechainStore.value?.routes ?? [],
-        includeSendReturns: options?.includeSends ?? true,
-    });
+    const { renderTracks, printTrackIds } = readRenderSubgraph(targetTrack, options);
 
     const buffer = await renderTrackSubgraphOffline({
         targetTrackId: targetTrack.id,
@@ -118,15 +147,18 @@ export async function renderTrackOffline(
         printTrackIds,
         startBeat,
         endBeat,
-        tailSeconds: options?.autoTail ? AUTO_TAIL_SECONDS : (options?.tailSeconds ?? 0),
-        targetMixer: options?.targetMixer ?? 'bake',
-        includeInserts: options?.includeInserts ?? true,
-        includeAutomation: options?.includeAutomation ?? true,
-        includeSends: options?.includeSends ?? true,
-        onProgress: options?.onProgress,
-        onScheduled: options?.onScheduled,
-        onWarning: options?.onWarning ?? reportDroppedDeviceToUser,
-        abortSignal: options?.abortSignal,
+        tailSeconds: options.autoTail ? AUTO_TAIL_SECONDS : (options.tailSeconds ?? 0),
+        targetMixer: options.targetMixer ?? 'bake',
+        cropPrintedLatency: options.cropPrintedLatency,
+        extendByPrintedLatency: options.extendByPrintedLatency,
+        includeInserts: options.includeInserts ?? true,
+        includeAutomation: options.includeAutomation ?? true,
+        includeSends: options.includeSends ?? true,
+        onProgress: options.onProgress,
+        onScheduled: options.onScheduled,
+        onWarning: options.onWarning ?? reportDroppedDeviceToUser,
+        abortSignal: options.abortSignal,
+        source: options.captured?.source,
     });
 
     if (!buffer) {
@@ -134,11 +166,11 @@ export async function renderTrackOffline(
     }
 
     let finalBuffer = buffer;
-    if (options?.autoTail) {
+    if (options.autoTail) {
         finalBuffer = trimSilence(finalBuffer, -80);
     }
 
-    if (options?.normalization && options.normalization !== 'off') {
+    if (options.normalization && options.normalization !== 'off') {
         finalBuffer = normalizeBuffer(finalBuffer, options.normalization);
     }
 

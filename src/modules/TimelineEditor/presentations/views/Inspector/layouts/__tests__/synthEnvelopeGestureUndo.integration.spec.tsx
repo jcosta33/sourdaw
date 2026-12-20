@@ -1,6 +1,10 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
@@ -13,9 +17,9 @@ import { installTransactionalIndexedDb } from '#/infra/testing/installTransactio
 import { type Device, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getPluginById } from '#/modules/Arrangement/useCases';
 import {
-    audioEngine,
     getAudioContext,
     initEngineDeviceCollaborators,
+    readAudioEngine,
     updateDeviceParam,
 } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
@@ -59,7 +63,24 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { useDeviceParameterGesture } from '../../../../hooks/useDeviceParameterGesture';
 import { type DeviceLayoutProps, resolveDeviceLayout } from '../../deviceLayoutRegistry';
+
 import '../BuiltinSynthLayout';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
+    fillTransportRegisteredPorts();
+});
+
+let recordingContext: AudioContext;
+
+function getRecordingContext(): AudioContext {
+    return recordingContext;
+}
+
+function getNoCompensationDelay(): number {
+    return 0;
+}
 
 function requireRegisteredLayout(type: string, missingMessage: string) {
     const layout = resolveDeviceLayout(type);
@@ -118,7 +139,7 @@ function makeDevice(type: SynthType, absent?: Stage): Device {
     return { id: DEVICE_ID, name: type, type, bypassed: false, parameterValues };
 }
 function installEngineDevice(device: Device, trackId: string): void {
-    const strip = audioEngine.ensureTrackStrip(trackId);
+    const strip = readAudioEngine().ensureTrackStrip(trackId);
     const node = new AudioContext().createGain();
     strip.deviceNodes.push({
         deviceId: device.id,
@@ -147,7 +168,7 @@ function seed(type: SynthType = 'builtin-synth', absent?: Stage): void {
         ghostClips: [],
     });
     for (const track of trackStore.value?.tracks ?? []) {
-        const strip = audioEngine.ensureTrackStrip(track.id);
+        const strip = readAudioEngine().ensureTrackStrip(track.id);
         strip.deviceNodes.length = 0;
         for (const device of track.devices) {
             installEngineDevice(device, track.id);
@@ -443,7 +464,8 @@ describe('actual registered Synth envelope through real project and history', ()
     beforeEach(async () => {
         vi.clearAllMocks();
         engineWrites.length = 0;
-        Object.assign(audioEngine.context, createMockAudioContext());
+        fillAudioEngineToken();
+        Object.assign(readAudioEngine().context, createMockAudioContext());
         initEngineDeviceCollaborators();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('Synth envelope gesture');
@@ -472,7 +494,11 @@ describe('actual registered Synth envelope through real project and history', ()
         transportStore.set({ ...defaultTransportState, isPlaying: false });
         const context = new AudioContext();
         vi.mocked(getAudioContext).mockReturnValue(context);
-        setAutomationRecordingDependencies({ getAudioContext: () => context, getCompensationDelay: () => 0 });
+        recordingContext = context;
+        setAutomationRecordingDependencies({
+            getAudioContext: getRecordingContext,
+            getCompensationDelay: getNoCompensationDelay,
+        });
         reconcileSessionUndoForProject({ projectId: PROJECT_ID, captureWitness: captureDurableDocumentWitness });
         settlePendingProjectWritesAndCaptureRevision();
     });
@@ -488,8 +514,7 @@ describe('actual registered Synth envelope through real project and history', ()
             markReverted: () => ({ status: 'unavailable' as const }),
             clear: () => undefined,
         });
-        sessionUndoWitnessStampPort.setProvider(null);
-        audioEngine.setUseCaseDeviceCollaborators(null);
+        readAudioEngine().setUseCaseDeviceCollaborators(null);
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         automationStore.set({ lanes: [] });
         agentProjectRepairStateStore.set(null);

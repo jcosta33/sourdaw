@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { orderDeviceParametersForReplay } from '../devicePatchPrecedence';
+import { BUILTIN_DEVICE_TYPES } from '../builtinDeviceTypes';
+import { orderDeviceParametersForReplay, PATCH_REPLAY_BY_TYPE } from '../devicePatchPrecedence';
 
 describe('orderDeviceParametersForReplay', () => {
     it('orders crust parameters with style before algorithm', () => {
@@ -84,6 +85,47 @@ describe('orderDeviceParametersForReplay', () => {
         expect(orderDeviceParametersForReplay('bacteria', bacteriaParams)).toEqual(Object.entries(bacteriaParams));
     });
 
+    it('replays the saved Bacteria band override independently of the bare broadcast order', () => {
+        const saved = Object.freeze({ band2_bitDepth: 4, bitDepth: 16, inputGain: 2, band2_inputGain: 10 });
+        const result = Object.fromEntries(orderDeviceParametersForReplay('Bacteria', saved));
+
+        expect(result).toEqual({
+            band0_bitDepth: 16,
+            band1_bitDepth: 16,
+            band2_bitDepth: 4,
+            band3_bitDepth: 16,
+            band4_bitDepth: 16,
+            band5_bitDepth: 16,
+            inputGain: 2,
+            band2_inputGain: 10,
+        });
+        expect(saved.bitDepth).toBe(16);
+    });
+
+    it('protects saved active Bacteria crossovers in an unordered Web replay', () => {
+        const saved = Object.freeze({
+            crossoverFreq2: 4000,
+            crossoverFreq3: 2500,
+            crossoverFreq4: 6000,
+            crossoverFreq1: 500,
+            bandCount: 3,
+        });
+        const replay = orderDeviceParametersForReplay('bacteria', saved);
+
+        expect(replay.filter(([key]) => key.startsWith('crossoverFreq'))).toEqual([
+            ['crossoverFreq1', 500],
+            ['crossoverFreq2', 4000],
+            ['crossoverFreq3', 4000],
+            ['crossoverFreq4', 6000],
+        ]);
+        expect(saved.crossoverFreq3).toBe(2500);
+    });
+
+    it('keeps Bacteria partial crossover writes without an explicit band count', () => {
+        const saved = { crossoverFreq3: 2500 };
+        expect(orderDeviceParametersForReplay('bacteria', saved)).toEqual(Object.entries(saved));
+    });
+
     it('behaves cleanly with partial precedence keys', () => {
         const onlyAlgorithm = orderDeviceParametersForReplay('crust', { algorithm: 6 });
         expect(onlyAlgorithm).toEqual([['algorithm', 6]]);
@@ -109,4 +151,31 @@ describe('orderDeviceParametersForReplay', () => {
             ['pitch', 0],
         ]);
     });
+
+    it('has a replay answer for every built-in type', () => {
+        expect(Object.keys(PATCH_REPLAY_BY_TYPE).toSorted()).toEqual([...BUILTIN_DEVICE_TYPES].toSorted());
+    });
+
+    it.each(['external-plugin', '', 'constructor', '__proto__', 'toString', 'faust-x', 'builtin-eq'])(
+        'replays %j in insertion order',
+        (deviceType) => {
+            const params = { style: 1, topology: 2, activeLayer: 3, neuralEnabled: 4 };
+            expect(orderDeviceParametersForReplay(deviceType, params)).toEqual(Object.entries(params));
+        }
+    );
+
+    it.each(['CRUST', 'Gluten', 'FERMENTER', 'Toaster', 'GRINDER'])(
+        'case-folds %s onto its precedence law',
+        (deviceType) => {
+            const result = orderDeviceParametersForReplay(deviceType, {
+                zzz: 0,
+                pad1_engine_type: 1,
+                activeLayer: 2,
+                neuralEnabled: 3,
+                amount: 4,
+                style: 5,
+            });
+            expect(result[0]?.[0]).not.toBe('zzz');
+        }
+    );
 });

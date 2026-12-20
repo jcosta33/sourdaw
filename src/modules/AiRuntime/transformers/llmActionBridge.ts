@@ -56,6 +56,7 @@ import { bridgeMarkerSectionToolCall } from './llmActionStrategies/markerSection
 import { bridgeMasterVcaToolCall } from './llmActionStrategies/masterVcaStrategy';
 import { bridgeMidiToolCall } from './llmActionStrategies/midiStrategy';
 import { bridgeRoutingToolCall } from './llmActionStrategies/routingStrategy';
+import { bridgeTimelineEditToolCall, type TimelineEditPorts } from './llmActionStrategies/timelineEditStrategy';
 import { bridgeTrackToolCall } from './llmActionStrategies/trackStrategy';
 import { bridgeTransportTimelineToolCall } from './llmActionStrategies/transportTimelineStrategy';
 import { getAutomationPointLaneId } from './llmAutomationPointLaneId';
@@ -79,12 +80,14 @@ export type {
 } from './llmActionBridgeContracts';
 
 type BridgeLlmToolCallsInput = {
+    acceptsSidechainInput: (deviceType: string) => boolean;
     calls: readonly ToolCallResult[];
     context: ProjectContext;
     markerSignatures?: readonly MarkerPlanningSignature[];
     projectPunchRegion: ProjectPunchRegion;
     sectionSignatures?: readonly SectionPlanningSignature[];
     sidechainRouteDeviceAdmissions?: readonly SidechainRouteDeviceAdmission[];
+    timelineEditPorts?: TimelineEditPorts;
 };
 
 type PunchRegion = Pick<ProjectContext, 'punchInBeat' | 'punchOutBeat'>;
@@ -99,6 +102,7 @@ function serializePromptData(value: unknown): string {
 }
 
 function bridgeToolCall({
+    acceptsSidechainInput,
     call,
     context,
     index,
@@ -106,7 +110,9 @@ function bridgeToolCall({
     projectPunchRegion,
     sectionSignatures,
     sidechainRouteDeviceAdmissions,
+    timelineEditPorts,
 }: {
+    acceptsSidechainInput: (deviceType: string) => boolean;
     call: ToolCallResult;
     context: ProjectContext;
     index: number;
@@ -114,6 +120,7 @@ function bridgeToolCall({
     projectPunchRegion: ProjectPunchRegion;
     sectionSignatures: readonly SectionPlanningSignature[];
     sidechainRouteDeviceAdmissions: readonly SidechainRouteDeviceAdmission[];
+    timelineEditPorts: TimelineEditPorts | undefined;
 }): RuntimeAction | LlmActionRejection {
     const transportTimelineResult = bridgeTransportTimelineToolCall({ call, context, index, projectPunchRegion });
     if (transportTimelineResult !== null) {
@@ -140,7 +147,13 @@ function bridgeToolCall({
         return trackResult;
     }
 
-    const routingResult = bridgeRoutingToolCall({ call, context, index, sidechainRouteDeviceAdmissions });
+    const routingResult = bridgeRoutingToolCall({
+        acceptsSidechainInput,
+        call,
+        context,
+        index,
+        sidechainRouteDeviceAdmissions,
+    });
     if (routingResult !== null) {
         return routingResult;
     }
@@ -163,6 +176,11 @@ function bridgeToolCall({
     const automationRangeResult = bridgeAutomationRangeToolCall({ call, context, index, sectionSignatures });
     if (automationRangeResult !== null) {
         return automationRangeResult;
+    }
+
+    const timelineEditResult = bridgeTimelineEditToolCall({ call, context, index, timelineEditPorts });
+    if (timelineEditResult !== null) {
+        return timelineEditResult;
     }
 
     return rejection(index, call.name, 'Tool is not in the executable LLM allowlist');
@@ -203,12 +221,14 @@ function canonicalizeLoopActionOrder(actions: RuntimeAction[]): RuntimeAction[] 
 }
 
 export function bridgeLlmToolCalls({
+    acceptsSidechainInput,
     calls,
     context,
     markerSignatures = [],
     projectPunchRegion,
     sectionSignatures = [],
     sidechainRouteDeviceAdmissions = [],
+    timelineEditPorts,
 }: BridgeLlmToolCallsInput): LlmActionBridgeResult {
     if (calls.length > MAX_LLM_ACTIONS_PER_BATCH) {
         return {
@@ -319,6 +339,7 @@ export function bridgeLlmToolCalls({
 
     for (const [index, call] of calls.entries()) {
         const result = bridgeToolCall({
+            acceptsSidechainInput,
             call,
             context: prospectiveContext,
             index,
@@ -326,6 +347,7 @@ export function bridgeLlmToolCalls({
             projectPunchRegion,
             sectionSignatures,
             sidechainRouteDeviceAdmissions,
+            timelineEditPorts,
         });
         if ('type' in result) {
             const actionClipTargetIds = getClipTargetIds(result);
@@ -553,14 +575,14 @@ export function bridgeLlmToolCalls({
             }
             actions.push(result);
             if (hasSidechainCall) {
-                prospectiveContext = applyAcceptedRoutingAction(prospectiveContext, result);
+                prospectiveContext = applyAcceptedRoutingAction(prospectiveContext, result, acceptsSidechainInput);
             }
         } else {
             rejections.push(result);
         }
     }
 
-    if (hasInvalidatingSidechainLifecycleMutation(actions, context)) {
+    if (hasInvalidatingSidechainLifecycleMutation(actions, context, acceptsSidechainInput)) {
         return {
             actions: [],
             rejections: [

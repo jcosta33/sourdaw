@@ -12,6 +12,8 @@ import { getAddClipPromptEvidence } from './getAddClipPromptEvidence';
 import { getMoveBeatAssertions } from './getMoveBeatAssertions';
 import { getTargetPromptScope } from './getTargetPromptScope';
 import { isDirectGlueClipPairScope } from './isDirectGlueClipPairScope';
+import { kindNounFitsTrack } from './kindNounFitsTrack';
+import { BUS_KIND_SUFFIX, PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { normalizePromptText } from './normalizePromptText';
 import { type ActionPromptScope } from './promptScope';
 
@@ -129,21 +131,39 @@ function isDirectAddClipTarget(targetText: string, trackId: unknown, context: Pr
 /**
  * A referenced level phrase ("set {reference} to") acts on the track its reference slot names. A device,
  * parameter, VCA group or clip in the slot selects no fader, and a call on another track is not that
- * phrase's. A scope that continued the phrase onto further tracks answers for each of them, so there the
- * slot must still name a track.
+ * phrase's, and neither is a track a kind noun before the slot does not fit ("set vca Drums to", "set the
+ * bus Drums to" for an audio track Drums). A scope that continued the phrase onto further tracks answers
+ * for each of them, so there the slot must still name a track.
  */
 function isReferencedSlotTheTrack(actionScope: ActionPromptScope, trackId: unknown, context: ProjectContext): boolean {
     if (actionScope.referencedSlot === undefined) {
         return true;
     }
     const slot = normalizePromptText(actionScope.referencedSlot);
-    const namedTracks = context.tracks.filter((track) =>
-        [track.id, track.name].some((reference) => normalizePromptText(reference) === slot)
+    const kindNoun = actionScope.referencedKindNoun;
+    const namedTracks = context.tracks.filter(
+        (track) =>
+            [track.id, track.name].some((reference) => normalizePromptText(reference) === slot) &&
+            (kindNoun === undefined || kindNounFitsTrack(kindNoun, track))
     );
     if ((actionScope.referenceSlots ?? 1) > 1) {
         return namedTracks.length > 0;
     }
     return namedTracks.some((track) => track.id === trackId);
+}
+
+const BUS_QUALIFIED_REFERENCE = new RegExp(`${PROJECT_REFERENCE_MASK_GLYPH}+${BUS_KIND_SUFFIX}`, 'giu');
+
+/** A kind-qualified reference to a bus cannot be satisfied by an audio track with that spelling. */
+function fitsExplicitBusReference(actionScope: ActionPromptScope, trackId: unknown, context: ProjectContext): boolean {
+    const track = context.tracks.find((candidate) => candidate.id === trackId);
+    if (!track || track.kind === 'bus') {
+        return true;
+    }
+    const names = new Set([normalizePromptText(track.id), normalizePromptText(track.name)]);
+    return !Array.from(actionScope.masked.matchAll(BUS_QUALIFIED_REFERENCE)).some((match) =>
+        names.has(normalizePromptText(actionScope.text.slice(match.index, match.index + match[0].length)))
+    );
 }
 
 export const postTargetEvidenceAdmissionStrategyDefinitions = [
@@ -192,10 +212,15 @@ export const postTargetEvidenceAdmissionStrategyDefinitions = [
     },
     {
         name: 'setTrackGain',
-        transform: ({ actionScope, context, groundedArguments }) =>
-            isReferencedSlotTheTrack(actionScope, groundedArguments.trackId, context)
+        transform: ({ actionScope, context, groundedArguments }) => {
+            const { trackId } = groundedArguments;
+            if (!fitsExplicitBusReference(actionScope, trackId, context)) {
+                return 'Provider track is not the bus named in the level request';
+            }
+            return isReferencedSlotTheTrack(actionScope, trackId, context)
                 ? null
-                : 'Provider track is not the reference the level phrase names',
+                : 'Provider track is not the reference the level phrase names';
+        },
     },
 ] satisfies readonly PostTargetEvidenceAdmissionStrategyDefinition<PostTargetEvidenceActionName>[];
 

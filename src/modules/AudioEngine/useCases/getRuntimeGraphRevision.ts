@@ -1,5 +1,10 @@
-import { audioEngine } from '../repositories/createWebAudioEngine';
+import { inject } from '#/infra/di/inject';
 
-export function getRuntimeGraphRevision(): number {
-    return audioEngine.getRuntimeGraphRevision();
-}
+import { AudioEngineToken } from './engineAccess/audioEngineToken';
+
+export const getRuntimeGraphRevision = inject({ audioEngine: AudioEngineToken })(
+    ({ audioEngine }) =>
+        function getRuntimeGraphRevision(): number {
+            return audioEngine.getRuntimeGraphRevision();
+        }
+);

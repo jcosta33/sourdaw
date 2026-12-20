@@ -1,11 +1,20 @@
+import { findQuotedLabelSpans } from './findQuotedLabelSpans';
+import { isBlankedQuotedLabel } from './isBlankedQuotedLabel';
+
+function maskLabel(label: string): string {
+    if (!isBlankedQuotedLabel(label)) {
+        return label;
+    }
+    const closingQuote = label.at(-1)!;
+    return `${label[0]!}${' '.repeat(label.length - 2)}${closingQuote}`;
+}
+
 export function maskQuotedLabels(text: string): string {
-    return text.replaceAll(/"[^"]*"|'[^']*'|“[^”]*”|‘[^’]*’/gu, (label) => {
-        const innerLabel = label.slice(1, -1).trim();
-        const containsOnlyMaskedProjectReferences = /^(?:□+|clip□*)(?:\s+(?:□+|clip□*))*$/u.test(innerLabel);
-        if (innerLabel.length === 0 || containsOnlyMaskedProjectReferences) {
-            return label;
-        }
-        const closingQuote = label.at(-1)!;
-        return `${label[0]!}${' '.repeat(label.length - 2)}${closingQuote}`;
-    });
+    let masked = '';
+    let copiedUpTo = 0;
+    for (const { start, end } of findQuotedLabelSpans(text)) {
+        masked += text.slice(copiedUpTo, start) + maskLabel(text.slice(start, end));
+        copiedUpTo = end;
+    }
+    return masked + text.slice(copiedUpTo);
 }

@@ -63,6 +63,9 @@ let pendingEventCount = 0;
 const ENGINE_EVENT_CAPACITY = 256;
 
 class FermenterInstanceMock {
+    active_voices(): number {
+        return 0;
+    }
     // ── Immediate setters ────────────────────────────────────────────
     // These take effect at the start of the next render, which is offset 0
     // of the block. Recording them as offset 0 is what they mean, and it is
@@ -130,6 +133,7 @@ class FermenterInstanceMock {
         return pendingEventCount > 0 ? 0 : 3;
     }
     advance_silence(): void {}
+    free(): void {}
 }
 
 vi.mock('../../wasm/daw_dsp.js', () => ({
@@ -342,8 +346,10 @@ describe('FermenterProcessor scheduled-note sample offsets', () => {
         proc.process([], [makeChannels(1, FRAMES)]);
         expect(applied).toEqual([]);
 
+        // The next quantum starts past the note's frame, so the kept note plays late at its start.
+        vi.stubGlobal('currentFrame', 256);
         proc.process([], [makeChannels(2, FRAMES)]);
-        expect(applied).toEqual([{ kind: 'on', note: 60, velocity: 100, channel: 0, offset: 72 }]);
+        expect(applied).toEqual([{ kind: 'on', note: 60, velocity: 100, channel: 0, offset: 0 }]);
     });
 
     it('releases consumed queue storage during sustained look-ahead scheduling', async () => {
@@ -366,9 +372,14 @@ describe('FermenterProcessor scheduled-note sample offsets', () => {
 
     it('faults once instead of growing without bound under sustained producer overload', async () => {
         const proc = await loadProcessor();
+        const savedHandler = proc.port.onmessage;
+        expect(savedHandler).toBeTypeOf('function');
+        if (!savedHandler) {
+            throw new Error('Expected processor port onmessage handler');
+        }
         const queueCapacity = 32_768;
 
-        for (let index = 0; index <= queueCapacity; index++) {
+        for (let index = 0; index < queueCapacity; index++) {
             send(proc, {
                 type: 'noteOn',
                 note: 60,
@@ -376,9 +387,19 @@ describe('FermenterProcessor scheduled-note sample offsets', () => {
                 sampleFrame: index + FRAMES,
             });
         }
-
         expect(proc._queue).toHaveLength(queueCapacity);
+        expect(proc._faulted).toBe(false);
+
+        send(proc, {
+            type: 'noteOn',
+            note: 60,
+            velocity: 100,
+            sampleFrame: queueCapacity + FRAMES,
+        });
+
+        expect(proc._queue).toHaveLength(0);
         expect(proc._faulted).toBe(true);
+        expect(proc.port.onmessage).toBeNull();
         expect(proc.port.postMessage.mock.calls.filter(([message]) => isErrorMessage(message))).toEqual([
             [
                 {
@@ -388,15 +409,18 @@ describe('FermenterProcessor scheduled-note sample offsets', () => {
             ],
         ]);
 
-        send(proc, { type: 'noteOn', note: 61, velocity: 100, sampleFrame: queueCapacity + FRAMES + 1 });
-        send(proc, {
-            type: 'init-sab',
-            sab: new SharedArrayBuffer(160 * Float32Array.BYTES_PER_ELEMENT),
-            byteOffset: 0,
+        savedHandler({ data: { type: 'noteOn', note: 61, velocity: 100, sampleFrame: queueCapacity + FRAMES + 1 } });
+        savedHandler({
+            data: {
+                type: 'init-sab',
+                sab: new SharedArrayBuffer(160 * Float32Array.BYTES_PER_ELEMENT),
+                byteOffset: 0,
+            },
         });
 
-        expect(proc._queue).toHaveLength(queueCapacity);
+        expect(proc._queue).toHaveLength(0);
         expect(proc._telemetryView).toBeNull();
+        expect(proc.process([], [makeChannels(2, FRAMES)])).toBe(false);
         expect(proc.port.postMessage.mock.calls.filter(([message]) => isErrorMessage(message))).toHaveLength(1);
     });
 

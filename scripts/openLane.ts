@@ -3,11 +3,13 @@ import { constants, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync
 import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { registerCustomLane, resolveExplicitLanePath } from './customLanePath.ts';
 import {
     AUTHOR_BOT_COMMIT_EMAIL,
     AUTHOR_BOT_COMMIT_NAME,
     AUTHOR_LOCK_REASON,
     assertTrustedImportClosure,
+    githubAuthorizationGitEnv,
     resolvePrimaryRoot,
     spawnCapture,
     spawnRun,
@@ -27,15 +29,19 @@ import {
     laneBranchName,
     type LaneChangeType,
 } from './prContract.ts';
+import { enableSharedWorktreeConfig, runSharedConfigWrite, sharedConfigWriteEnv } from './sharedGitConfig.ts';
 import { assertStackAcyclic, readLaneStack, writeLaneStack, type LaneStack } from './stackedLanes.ts';
 import { snapshotImportSpecifiers } from './trustedGithubWriteBootstrap.ts';
 
 export const OPEN_LANE_USAGE =
-    'usage: pnpm lane:open [issue-number] [slug] --type <type> --model <model> [--stack-on <absolute-parent-lane>]';
+    'usage: pnpm lane:open [issue-number] [slug] --type <type> --model <model> [--stack-on <absolute-parent-lane>] [--path <absolute-checkout-path>]';
+
+export const FIRST_INSTALL_COMMAND =
+    'node scripts/resourceGuard.ts --profile focused -- pnpm install --offline --frozen-lockfile';
 
 const DEFAULT_LANE_SLUG = 'work';
 
-export const AUTHOR_MODEL_PATTERN = /^[a-z0-9][a-z0-9.+-]{0,39}$/;
+export const AUTHOR_MODEL_PATTERN = /^(?=.*\d|.*-(?:flash|mini|pro|air|codex|thinking)$)[a-z0-9][a-z0-9.+-]{0,39}$/;
 
 /**
  * The token names the model, not the family: capability variants within one family
@@ -74,12 +80,26 @@ export function authorIdentityWorktreeArgs(): string[][] {
     ];
 }
 
+/**
+ * Reads the shared extension raw from the repository's own config, empty when unset. Git honours
+ * `extensions.*` only there, so a value an include or `-c` supplies does not count as enabled.
+ */
+export function authorIdentityExtensionReadArgs(): string[] {
+    return ['config', '--local', '--default=', '--get', 'extensions.worktreeConfig'];
+}
+
 /** Applies the whole stamp to one lane through the caller's runner. */
 export function runAuthorIdentityStamp(
     lanePath: string,
-    run: (command: string, args: string[], options: { cwd: string }) => void
+    run: (command: string, args: string[], options: { cwd: string; env?: NodeJS.ProcessEnv }) => void,
+    capture: (command: string, args: string[], options: { cwd: string }) => string,
+    wait?: (milliseconds: number) => void
 ): void {
-    run('git', authorIdentityExtensionArgs(), { cwd: lanePath });
+    enableSharedWorktreeConfig(
+        () => capture('git', authorIdentityExtensionReadArgs(), { cwd: lanePath }),
+        () => run('git', authorIdentityExtensionArgs(), { cwd: lanePath, env: sharedConfigWriteEnv() }),
+        wait
+    );
     for (const args of authorIdentityWorktreeArgs()) {
         run('git', args, { cwd: lanePath });
     }
@@ -89,6 +109,8 @@ export type OpenLanePort = {
     primaryRoot: () => string;
     pathExists: (path: string) => boolean;
     assertUnusedStackNamespace: (branch: string) => void;
+    explicitLanePath?: (path: string) => string;
+    registerExplicitLane?: (path: string) => void;
     ensureWorktreeParent: (path: string) => void;
     fetchMain: () => void;
     worktreeAdd: (path: string, branch: string, reservedBranch?: boolean) => void;
@@ -119,25 +141,42 @@ function takeTypeOption(args: string[], typeIndex: number): { type: LaneChangeTy
     return { type: assertLaneChangeType(token), rest };
 }
 
+function takeAbsolutePathOption(
+    args: string[],
+    option: '--path' | '--stack-on',
+    description: string
+): { path: string; rest: string[] } | undefined {
+    const index = args.indexOf(option);
+    if (index === -1) {
+        return undefined;
+    }
+    const path = args[index + 1];
+    if (path === undefined || !isAbsolute(path)) {
+        fail(`${option} requires an absolute ${description}`);
+    }
+    const rest = [...args.slice(0, index), ...args.slice(index + 2)];
+    if (rest.includes(option) || rest.includes('--help')) {
+        fail(OPEN_LANE_USAGE);
+    }
+    return { path, rest };
+}
+
 export function parseOpenLaneArgs(args: string[]): {
     issue?: number;
     slug: string;
     help: boolean;
     stackOn?: string;
+    path?: string;
     model?: string;
     type?: LaneChangeType;
 } {
-    const selector = args.indexOf('--stack-on');
-    if (selector !== -1) {
-        const parent = args[selector + 1];
-        if (parent === undefined || !isAbsolute(parent)) {
-            fail('--stack-on requires an absolute parent lane path');
-        }
-        const rest = [...args.slice(0, selector), ...args.slice(selector + 2)];
-        if (rest.includes('--stack-on') || rest.includes('--help')) {
-            fail(OPEN_LANE_USAGE);
-        }
-        return { ...parseOpenLaneArgs(rest), stackOn: parent };
+    const explicit = takeAbsolutePathOption(args, '--path', 'checkout path');
+    if (explicit !== undefined) {
+        return { ...parseOpenLaneArgs(explicit.rest), path: explicit.path };
+    }
+    const parent = takeAbsolutePathOption(args, '--stack-on', 'parent lane path');
+    if (parent !== undefined) {
+        return { ...parseOpenLaneArgs(parent.rest), stackOn: parent.path };
     }
     const modelIndex = args.indexOf('--model');
     if (modelIndex !== -1) {
@@ -210,16 +249,28 @@ function createStackWorktree(stack: LaneStack, lanePath: string, port: OpenLaneP
     }
 }
 
+function resolveLanePath(port: OpenLanePort, defaultDirectory: string, explicitPath?: string): string {
+    if (explicitPath === undefined) {
+        return join(port.primaryRoot(), '.agents', 'worktrees', defaultDirectory);
+    }
+    const lanePath = port.explicitLanePath?.(explicitPath);
+    if (lanePath === undefined || port.registerExplicitLane === undefined) {
+        fail('explicit lane checkout paths are unavailable');
+    }
+    return lanePath;
+}
+
 export function openLane(
     type: LaneChangeType,
     issue: number | undefined,
     slug: string,
     model: string,
     port: OpenLanePort,
-    stackOn?: string
+    stackOn?: string,
+    explicitPath?: string
 ): string {
     const branch = laneBranchName(type, issue, slug);
-    const lanePath = join(port.primaryRoot(), '.agents', 'worktrees', laneDirectoryName(type, issue, slug));
+    const lanePath = resolveLanePath(port, laneDirectoryName(type, issue, slug), explicitPath);
     if (port.pathExists(lanePath)) {
         fail(`lane already exists: ${lanePath}`);
     }
@@ -229,6 +280,9 @@ export function openLane(
     const stack = stackOn === undefined ? undefined : port.stackParent?.(stackOn, branch);
     if (stackOn !== undefined && (stack === undefined || port.saveStack === undefined)) {
         fail('stack creation unavailable');
+    }
+    if (explicitPath !== undefined && port.explicitLanePath?.(lanePath) !== lanePath) {
+        fail('explicit lane path changed during creation');
     }
     if (stack !== undefined) {
         createStackWorktree(stack, lanePath, port);
@@ -257,6 +311,9 @@ export function openLane(
             fail(refusal);
         }
     }
+    if (explicitPath !== undefined) {
+        port.registerExplicitLane?.(lanePath);
+    }
     port.lock(lanePath);
     // The declaring session sees its own attribution; the path stays the final line because
     // consumers parse it from the tail of the output.
@@ -271,6 +328,7 @@ export function openLane(
     if (issue !== undefined) {
         port.log(`claim the issue before starting work: pnpm issue:claim ${issue}`);
     }
+    port.log(`install dependencies before pnpm scripts: ${FIRST_INSTALL_COMMAND}`);
     port.log(lanePath);
     return lanePath;
 }
@@ -349,11 +407,56 @@ function compareGuidance(primaryRoot: string, lanePath: string, capture: typeof 
     }
 }
 
+function inspectStackParent(
+    path: string,
+    childBranch: string,
+    primaryRoot: string,
+    capture: typeof spawnCapture
+): LaneStack {
+    if (!isAbsolute(path)) {
+        fail('--stack-on requires an absolute parent lane path');
+    }
+    const parentPath = realpathSync(path);
+    const worktrees = capture('git', ['worktree', 'list', '--porcelain', '-z'], { cwd: primaryRoot });
+    const record = worktrees.split('\0\0').find((entry) => entry.split('\0').includes(`worktree ${parentPath}`));
+    const fields = record?.split('\0') ?? [];
+    const parentBranch = fields
+        .find((field) => field.startsWith('branch refs/heads/'))
+        ?.slice('branch refs/heads/'.length);
+    if (
+        parentPath === realpathSync(primaryRoot) ||
+        parentBranch === undefined ||
+        !isLaneBranch(parentBranch) ||
+        !fields.includes(`locked ${AUTHOR_LOCK_REASON}`)
+    ) {
+        fail('stack parent must be an exact author-locked lane in this primary repository');
+    }
+    if (capture('git', ['status', '--porcelain=v1', '--untracked-files=all'], { cwd: parentPath }) !== '') {
+        fail('stack parent has uncommitted changes');
+    }
+    const forkHead = capture('git', ['rev-parse', '--verify', 'HEAD^{commit}'], { cwd: parentPath });
+    if (
+        capture('git', ['symbolic-ref', '--quiet', '--short', 'HEAD'], { cwd: parentPath }) !== parentBranch ||
+        capture('git', ['rev-parse', '--verify', `refs/heads/${parentBranch}^{commit}`], {
+            cwd: primaryRoot,
+        }) !== forkHead
+    ) {
+        fail('stack parent branch changed during creation');
+    }
+    const descriptor: LaneStack = { version: 1, childBranch, parentBranch, forkHead, parentHead: forkHead };
+    assertStackAcyclic(descriptor, (branch) => readLaneStack(primaryRoot, branch));
+    return descriptor;
+}
+
 export function shellPort(
-    capture: typeof spawnCapture = spawnCapture,
-    run: typeof spawnRun = spawnRun,
+    rawCapture: typeof spawnCapture = spawnCapture,
+    rawRun: typeof spawnRun = spawnRun,
     cwd: string = process.cwd()
 ): OpenLanePort {
+    const capture: typeof spawnCapture = (command, args, options) =>
+        rawCapture(command, args, { ...options, env: githubAuthorizationGitEnv(options?.env) });
+    const run: typeof spawnRun = (command, args, options) =>
+        rawRun(command, args, { ...options, env: githubAuthorizationGitEnv(options?.env) });
     const primaryRoot = resolvePrimaryRoot(
         (command, args, directory) => capture(command, args, { cwd: directory }),
         cwd
@@ -374,6 +477,14 @@ export function shellPort(
                 fail(refusal);
             }
         },
+        explicitLanePath: (path) => {
+            const registered = capture('git', ['worktree', 'list', '--porcelain', '-z'], { cwd: primaryRoot });
+            const paths = registered
+                .split('\0')
+                .flatMap((field) => (field.startsWith('worktree ') ? [field.slice('worktree '.length)] : []));
+            return resolveExplicitLanePath(path, primaryRoot, paths);
+        },
+        registerExplicitLane: (path) => registerCustomLane(primaryRoot, path),
         ensureWorktreeParent: (path) => {
             mkdirSync(join(path, '..'), { recursive: true });
         },
@@ -384,60 +495,36 @@ export function shellPort(
             if (reservedBranch) {
                 run('git', ['worktree', 'add', path, branch], { cwd: primaryRoot });
             } else {
-                run('git', ['worktree', 'add', '-b', branch, path, 'origin/main'], { cwd: primaryRoot });
+                // Tracking origin/main would write the branch's remote and merge into the shared
+                // config under the lock other lanes contend for (#7606); lane tooling pushes explicit refs.
+                run('git', ['worktree', 'add', '--no-track', '-b', branch, path, 'origin/main'], {
+                    cwd: primaryRoot,
+                });
             }
         },
         stampAuthorIdentity: (path) => {
-            runAuthorIdentityStamp(path, run);
+            runAuthorIdentityStamp(path, run, capture);
         },
         saveAuthorModel: (branch, model) => {
-            run('git', ['config', `branch.${branch}.sourdaw-author-model`, model], { cwd: primaryRoot });
+            runSharedConfigWrite(() =>
+                run('git', ['config', `branch.${branch}.sourdaw-author-model`, model], {
+                    cwd: primaryRoot,
+                    env: sharedConfigWriteEnv(),
+                })
+            );
         },
         reserveStackBranch: (branch, head) => {
             run('git', ['branch', branch, head], { cwd: primaryRoot });
         },
-        stackParent: (path, childBranch) => {
-            if (!isAbsolute(path)) {
-                fail('--stack-on requires an absolute parent lane path');
-            }
-            const parentPath = realpathSync(path);
-            const worktrees = capture('git', ['worktree', 'list', '--porcelain', '-z'], { cwd: primaryRoot });
-            const record = worktrees
-                .split('\0\0')
-                .find((entry) => entry.split('\0').includes(`worktree ${parentPath}`));
-            const fields = record?.split('\0') ?? [];
-            const parentBranch = fields
-                .find((field) => field.startsWith('branch refs/heads/'))
-                ?.slice('branch refs/heads/'.length);
-            if (
-                parentPath === realpathSync(primaryRoot) ||
-                parentBranch === undefined ||
-                !isLaneBranch(parentBranch) ||
-                !fields.includes(`locked ${AUTHOR_LOCK_REASON}`)
-            ) {
-                fail('stack parent must be an exact author-locked lane in this primary repository');
-            }
-            if (capture('git', ['status', '--porcelain=v1', '--untracked-files=all'], { cwd: parentPath }) !== '') {
-                fail('stack parent has uncommitted changes');
-            }
-            const forkHead = capture('git', ['rev-parse', '--verify', 'HEAD^{commit}'], { cwd: parentPath });
-            if (
-                capture('git', ['symbolic-ref', '--quiet', '--short', 'HEAD'], { cwd: parentPath }) !== parentBranch ||
-                capture('git', ['rev-parse', '--verify', `refs/heads/${parentBranch}^{commit}`], {
-                    cwd: primaryRoot,
-                }) !== forkHead
-            ) {
-                fail('stack parent branch changed during creation');
-            }
-            const descriptor: LaneStack = { version: 1, childBranch, parentBranch, forkHead, parentHead: forkHead };
-            assertStackAcyclic(descriptor, (branch) => readLaneStack(primaryRoot, branch));
-            return descriptor;
-        },
+        stackParent: (path, childBranch) => inspectStackParent(path, childBranch, primaryRoot, capture),
         saveStack: (descriptor) => {
             writeLaneStack(primaryRoot, descriptor);
-            run('git', ['config', `branch.${descriptor.childBranch}.sourdaw-stack-fork`, descriptor.forkHead], {
-                cwd: primaryRoot,
-            });
+            runSharedConfigWrite(() =>
+                run('git', ['config', `branch.${descriptor.childBranch}.sourdaw-stack-fork`, descriptor.forkHead], {
+                    cwd: primaryRoot,
+                    env: sharedConfigWriteEnv(),
+                })
+            );
         },
         nodeModulesLinkTarget: (path) => resolveNodeModulesLinkTarget(path),
         lock: (path) => {
@@ -484,7 +571,7 @@ export function runCli(argv: string[], cli: OpenLaneCli = shellCli, cwd: string 
             fail(`lane:open requires --model <model>: ${AUTHOR_MODEL_RULE}`);
         }
         cli.verifyTrustedBlob(cwd);
-        openLane(type, parsed.issue, parsed.slug, parsed.model, cli.createPort(cwd), parsed.stackOn);
+        openLane(type, parsed.issue, parsed.slug, parsed.model, cli.createPort(cwd), parsed.stackOn, parsed.path);
         return 0;
     } catch (error) {
         console.error(error instanceof Error ? error.message : error);

@@ -1,5 +1,7 @@
 import { FADER_MAX_GAIN, type LevelArgument, TRACK_FADER_LAW } from '#/utils/audioLevelLaw';
 import { wouldCreateRoutingCycle } from '#/utils/routingCycle';
+import { MAX_TRACK_HEIGHT, MIN_TRACK_HEIGHT } from '#/utils/trackHeightLimits';
+import { MAX_TRACK_NOTES_LENGTH } from '#/utils/trackNotesLimits';
 
 import { type ProjectContext } from '../../models/ProjectContext';
 import { type RuntimeAction, type RuntimeActionType } from '../../models/RuntimeAction';
@@ -8,6 +10,7 @@ import { type LlmActionRejection } from '../llmActionBridgeContracts';
 import { type ToolCallResult } from '../toolCallParser';
 
 import {
+    describeLevelArgumentRefusal,
     findProviderOutputTarget,
     findTrack,
     hasExactKeys,
@@ -47,6 +50,11 @@ export const trackActionNames = [
     'setTrackPan',
     'setTrackColor',
     'setTrackOutput',
+    'hideTrack',
+    'disableTrack',
+    'setTrackNotes',
+    'foldTrack',
+    'setTrackHeight',
 ] as const satisfies readonly Extract<RuntimeActionType, string>[];
 
 export type TrackCallName = (typeof trackActionNames)[number];
@@ -210,11 +218,13 @@ const trackStrategyDefinitions = [
         transform: ({ call, context, index }) => {
             const args = call.arguments;
             const track = findTrack(context, args.trackId);
-            const level = readResolvedLevelArgument(
-                args,
-                { linear: 'gain', absolute: 'gainDb', relative: 'deltaDb' },
-                { current: track?.gain, law: TRACK_FADER_LAW, linearBounds: { min: 0, max: FADER_MAX_GAIN } }
-            );
+            const keys = { linear: 'gain', absolute: 'gainDb', relative: 'deltaDb' };
+            const control = {
+                current: track?.gain,
+                law: TRACK_FADER_LAW,
+                linearBounds: { min: 0, max: FADER_MAX_GAIN },
+            };
+            const level = readResolvedLevelArgument(args, keys, control);
             if (
                 level === null ||
                 !hasExactKeys(args, ['trackId', level.statedKey]) ||
@@ -223,7 +233,8 @@ const trackStrategyDefinitions = [
                 return rejection(
                     index,
                     call.name,
-                    `Expected an available trackId and finite gain from 0 through ${FADER_MAX_GAIN}`
+                    describeLevelArgumentRefusal(args, keys, control) ??
+                        `Expected an available trackId and finite gain from 0 through ${FADER_MAX_GAIN}`
                 );
             }
             return { type: 'setTrackGain', payload: toTrackGainPayload(args.trackId, level.argument) };
@@ -309,6 +320,94 @@ const trackStrategyDefinitions = [
                 type: 'setTrackOutput',
                 payload: { trackId: source.id, outputId: target.id, expectedOutputId: source.outputId },
             };
+        },
+    },
+    {
+        name: 'hideTrack',
+        transform: ({ call, context, index }) => {
+            const args = call.arguments;
+            if (
+                !hasExactKeys(args, ['trackId', 'hidden']) ||
+                !hasTrack(context, args.trackId) ||
+                typeof args.hidden !== 'boolean'
+            ) {
+                return rejection(index, call.name, 'Expected an available trackId and boolean hidden value');
+            }
+            return { type: 'hideTrack', payload: { trackId: args.trackId, hidden: args.hidden } };
+        },
+    },
+    {
+        name: 'disableTrack',
+        transform: ({ call, context, index }) => {
+            const args = call.arguments;
+            const track = findTrack(context, args.trackId);
+            if (
+                !hasExactKeys(args, ['trackId', 'disabled']) ||
+                !track ||
+                track.kind === 'master' ||
+                typeof args.disabled !== 'boolean'
+            ) {
+                return rejection(
+                    index,
+                    call.name,
+                    'Expected an available non-master trackId and boolean disabled value'
+                );
+            }
+            return { type: 'disableTrack', payload: { trackId: track.id, disabled: args.disabled } };
+        },
+    },
+    {
+        name: 'setTrackNotes',
+        transform: ({ call, context, index }) => {
+            const args = call.arguments;
+            if (
+                !hasExactKeys(args, ['trackId', 'notes']) ||
+                !hasTrack(context, args.trackId) ||
+                typeof args.notes !== 'string' ||
+                args.notes.length > MAX_TRACK_NOTES_LENGTH
+            ) {
+                return rejection(
+                    index,
+                    call.name,
+                    `Expected an available trackId and notes text of at most ${MAX_TRACK_NOTES_LENGTH} characters`
+                );
+            }
+            return { type: 'setTrackNotes', payload: { trackId: args.trackId, notes: args.notes } };
+        },
+    },
+    {
+        name: 'foldTrack',
+        transform: ({ call, context, index }) => {
+            const args = call.arguments;
+            const track = findTrack(context, args.trackId);
+            if (
+                !hasExactKeys(args, ['trackId', 'folded']) ||
+                track?.kind !== 'folder' ||
+                typeof args.folded !== 'boolean'
+            ) {
+                return rejection(index, call.name, 'Expected an available folder trackId and boolean folded value');
+            }
+            return { type: 'foldTrack', payload: { trackId: track.id, folded: args.folded } };
+        },
+    },
+    {
+        name: 'setTrackHeight',
+        transform: ({ call, context, index }) => {
+            const args = call.arguments;
+            if (
+                !hasExactKeys(args, ['trackId', 'height']) ||
+                !hasTrack(context, args.trackId) ||
+                !isFiniteNumber(args.height) ||
+                args.height < MIN_TRACK_HEIGHT ||
+                args.height > MAX_TRACK_HEIGHT
+            ) {
+                return rejection(
+                    index,
+                    call.name,
+                    `Expected an available trackId and a height from ${MIN_TRACK_HEIGHT} through ${MAX_TRACK_HEIGHT}`
+                );
+            }
+            return { type: 'setTrackHeight', payload: { trackId: args.trackId, height: args.height } };
         },
     },
 ] as const satisfies readonly TrackStrategyDefinition<TrackCallName>[];

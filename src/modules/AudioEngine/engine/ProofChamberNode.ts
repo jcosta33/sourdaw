@@ -10,6 +10,8 @@ import { STEREO_CHANNEL_COUNT } from '../models/ChannelLaw';
 import { PROOF_CHAMBER_AUTOMATION_PARAM_IDS } from '../models/ProofChamberAutomationParams';
 import proofChamberProcessorUrl from '../worklets/proofChamberProcessor.ts?worker&url';
 
+import { requestLatencyReport } from './requestLatencyReport';
+
 const DEFAULT_WASM_URL = '/wasm/proof-chamber/proof_chamber_bg.wasm';
 
 /**
@@ -55,6 +57,8 @@ export type ProofChamberNodeResult = {
     disconnect: () => void;
     destroy: () => void;
     ready: Promise<Record<string, unknown>>;
+    /** The engine's latency in frames after every parameter already posted. */
+    requestLatencySamples?: () => Promise<number>;
 };
 
 export function isProofChamberDevice(deviceType: string): boolean {
@@ -167,5 +171,6 @@ export async function createProofChamberNode(
         disconnect,
         destroy,
         ready: readyPromise,
+        requestLatencySamples: () => requestLatencyReport(node.port, 'dutch-oven'),
     };
 }

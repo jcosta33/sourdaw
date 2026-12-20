@@ -8,6 +8,9 @@ const liveInput = vi.hoisted(() => {
     return input;
 });
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
     configureAutomergeStoragePort,
@@ -29,7 +32,7 @@ import {
     recordingMidiSourceBeatAt,
     isRecordingMidiInputExcluded,
 } from '#/modules/Arrangement/useCases';
-import { audioEngine, builtinSynthVoice } from '#/modules/AudioEngine/useCases';
+import { builtinSynthVoice, readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -42,6 +45,7 @@ import {
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import {
     DOC_PREFIX_ROOT,
+    captureProjectRevision,
     createCrdtDoc,
     getCrdtDoc,
     registerCrdtStorageRuntime,
@@ -64,14 +68,28 @@ import {
 import * as synthVoices from '#/modules/Synth/useCases';
 import { playheadClockRef, playheadWrapCountRef, transportStore } from '#/modules/Transport/stores';
 
+import { fillTransportRegisteredPorts } from '../../../__tests__/fillRegisteredPorts';
 import { countSettledTakes } from '../countSettledTakes';
 import { finalizeAutomaticRecording } from '../finalizeAutomaticRecording';
 import { isTransportIdle } from '../isTransportIdle';
+import { notePanicParticipants } from '../notePanicParticipants';
 import { recordingLifecycle } from '../recordingLifecycle';
 import { stopActiveRecording } from '../stopActiveRecording';
+import { stopPlayback } from '../stopPlayback';
 import { toggleRecording } from '../toggleRecording';
 
+beforeEach(() => {
+    fillCrdtDocumentRegisteredPorts();
+    fillTransportRegisteredPorts();
+});
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
 registerSupportingServicePorts();
+const settleGeneratedNotes = vi.fn(() => Promise.resolve());
+notePanicParticipants.configure({ settleGeneratedNotes, voiceReleases: [] });
 // The voices this spec's live notes sound through, as the composition root registers them.
 builtinSynthVoice.configure(synthVoices);
 
@@ -155,7 +173,6 @@ const commitGate = vi.hoisted(() => ({
 }));
 
 let disposeMidiProcessor = (): void => {};
-let disposeRecordingAdmission = (): void => {};
 
 const liveMidiGate = vi.hoisted(() => ({ pending: null as Promise<void> | null, started: 0, completed: 0 }));
 vi.mock('#/modules/Command/useCases', async (importOriginal) => {
@@ -259,6 +276,9 @@ function findClip(clipId: string): Clip | undefined {
     return trackStore.value?.tracks.flatMap((track) => track.clips).find((clip) => clip.id === clipId);
 }
 
+fillAudioEngineToken();
+const audioEngine = readAudioEngine();
+
 function attachPendingWorker(): void {
     Object.defineProperty(audioEngine.context, 'createStereoPanner', {
         configurable: true,
@@ -320,6 +340,7 @@ async function startAudioRecordingGesture(): Promise<void> {
  */
 describe('stopActiveRecording commit ordering (issue #4439)', () => {
     beforeEach(async () => {
+        fillAudioEngineToken();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('stop active recording commit ordering');
         removeCrdtDoc('root');
@@ -335,7 +356,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         trackStore.set({ tracks: [recordingTrack('midi')], selectedTrackId: TRACK_ID, ghostClips: [] });
         takeLaneStore.set({ lanes: [] });
         midiStore.set(structuredClone(defaultMidiStoreState));
-        disposeRecordingAdmission = setRecordingMidiAdmissionPort({
+        setRecordingMidiAdmissionPort({
             admitRecordingMidiNoteOn,
             admitRecordingMidiNoteOff,
             admitRecordingMidiExpression,
@@ -385,12 +406,33 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         takeLaneStore.set({ lanes: [] });
         midiStore.set(structuredClone(defaultMidiStoreState));
         disposeMidiProcessor();
-        disposeRecordingAdmission();
         destroyWebMidi();
         setMidiInputTrack(null);
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
+    });
+
+    it('stops an already parked transport without changing the project revision', async () => {
+        transportStore.set({
+            ...transportStore.value!,
+            isPlaying: false,
+            isRecording: false,
+            playheadPosition: 0,
+            loopStart: 0,
+            loopEnd: 0,
+        });
+        flushAutomergeStorageWrites();
+        const before = captureProjectRevision();
+        mocks.stopAudioRecording.mockClear();
+        settleGeneratedNotes.mockClear();
+
+        await stopPlayback();
+        flushAutomergeStorageWrites();
+
+        expect(mocks.stopAudioRecording).toHaveBeenCalled();
+        expect(settleGeneratedNotes).toHaveBeenCalled();
+        expect(captureProjectRevision()).toBe(before);
     });
 
     it('counts no settled take when the root moves while the commit is parked', async () => {

@@ -2,17 +2,18 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { FREEZE_BAKE_VERSION } from '#/utils/frozenBufferTail';
 
+import { type Track } from '../../../models/Track';
 import { updateTrack } from '../../../repositories/track/updateTrack';
-import { computeTrackHash } from '../../../services/computeTrackHash';
 import { trackStore } from '../../../stores/trackStore';
+import { digestFreezePrintInput } from '../digestFreezePrintInput';
 import { initStalenessDetection } from '../initStalenessDetection';
 
 vi.mock('../../../repositories/track/updateTrack', () => ({
     updateTrack: vi.fn(),
 }));
 
-vi.mock('../../../services/computeTrackHash', () => ({
-    computeTrackHash: vi.fn().mockResolvedValue('mock-hash'),
+vi.mock('../digestFreezePrintInput', () => ({
+    digestFreezePrintInput: vi.fn().mockReturnValue('mock-hash'),
 }));
 
 /**
@@ -45,7 +46,7 @@ describe('initStalenessDetection', () => {
     it('does nothing if no tracks are frozen', async () => {
         const unsub = initStalenessDetection();
         trackStore.set({
-            tracks: [{ id: 't1', freezeState: { status: 'unfrozen' }, clips: [] } as any],
+            tracks: [{ id: 't1', sends: [], midiFx: [], freezeState: { status: 'unfrozen' }, clips: [] } as any],
             selectedTrackId: null,
         });
 
@@ -64,6 +65,8 @@ describe('initStalenessDetection', () => {
         // later fix, only by rendering again.
         const legacyFrozenTrack = {
             id: 't1',
+            sends: [],
+            midiFx: [],
             freezeState: {
                 status: 'frozen',
                 sourceContentHash: 'mock-hash',
@@ -78,7 +81,7 @@ describe('initStalenessDetection', () => {
         trackStore.set({ tracks: [{ ...legacyFrozenTrack } as any], selectedTrackId: null });
         await new Promise((resolve) => setTimeout(resolve, 0));
 
-        expect(computeTrackHash).not.toHaveBeenCalled();
+        expect(digestFreezePrintInput).not.toHaveBeenCalled();
         const call = vi.mocked(updateTrack).mock.calls[0];
         if (!call) {
             throw new Error('expected the legacy buffer to be marked stale');
@@ -88,9 +91,40 @@ describe('initStalenessDetection', () => {
         unsub();
     });
 
+    it('marks a buffer baked before its compensation window was printed stale (#7387)', async () => {
+        // Version 2 froze up to the region end only, so content the track's latency
+        // compensation pushed into the last window was never printed.
+        const shortFrozenTrack = {
+            id: 't1',
+            sends: [],
+            midiFx: [],
+            freezeState: {
+                status: 'frozen',
+                sourceContentHash: 'mock-hash',
+                renderSettings: { ...CURRENT_RENDER_SETTINGS, bakeVersion: 2 },
+            },
+            clips: [],
+            devices: [],
+        };
+        trackStore.set({ tracks: [shortFrozenTrack as any], selectedTrackId: null });
+
+        const unsub = initStalenessDetection();
+        trackStore.set({ tracks: [{ ...shortFrozenTrack, clips: [] } as any], selectedTrackId: null });
+
+        await vi.waitFor(() => expect(updateTrack).toHaveBeenCalledWith('t1', expect.any(Function)));
+        const call = vi.mocked(updateTrack).mock.calls[0];
+        if (!call) {
+            throw new Error('expected the version 2 buffer to be marked stale');
+        }
+        expect(call[1](shortFrozenTrack as any).freezeState.status).toBe('stale');
+        unsub();
+    });
+
     it('leaves a buffer baked under the current freeze rules alone', async () => {
         const currentFrozenTrack = {
             id: 't1',
+            sends: [],
+            midiFx: [],
             freezeState: {
                 status: 'frozen',
                 sourceContentHash: 'mock-hash',
@@ -120,6 +154,8 @@ describe('initStalenessDetection', () => {
 
         const legacyFrozenTrack = {
             id: 't1',
+            sends: [],
+            midiFx: [],
             freezeState: {
                 status: 'frozen',
                 sourceContentHash: 'mock-hash',
@@ -140,12 +176,43 @@ describe('initStalenessDetection', () => {
         unsub();
     });
 
+    it('marks a take frozen before the MIDI FX chain printed stale on the first pass', async () => {
+        // Version 2 played the notes without the chain. The track's content hash
+        // is unchanged, so only the bake version can mark the take stale.
+        const unsub = initStalenessDetection();
+
+        const preMidiFxTrack = {
+            id: 't1',
+            sends: [],
+            midiFx: [],
+            freezeState: {
+                status: 'frozen',
+                sourceContentHash: 'mock-hash',
+                renderSettings: { ...CURRENT_RENDER_SETTINGS, bakeVersion: 2 },
+            },
+            clips: [],
+            devices: [],
+        };
+        trackStore.set({ tracks: [preMidiFxTrack as any], selectedTrackId: null });
+        await vi.waitFor(() => expect(updateTrack).toHaveBeenCalledTimes(1));
+
+        const call = vi.mocked(updateTrack).mock.calls[0];
+        if (!call) {
+            throw new Error('expected the version 2 take to be marked stale');
+        }
+        expect(call[0]).toBe('t1');
+        expect(call[1](preMidiFxTrack as any).freezeState.status).toBe('stale');
+        unsub();
+    });
+
     it('sets status to stale if frozen track content hash changes', async () => {
         // Initial state with a frozen track
         trackStore.set({
             tracks: [
                 {
                     id: 't1',
+                    sends: [],
+                    midiFx: [],
                     freezeState: {
                         status: 'frozen',
                         sourceContentHash: 'old-hash',
@@ -160,13 +227,15 @@ describe('initStalenessDetection', () => {
 
         const unsub = initStalenessDetection();
 
-        vi.mocked(computeTrackHash).mockResolvedValue('new-hash');
+        vi.mocked(digestFreezePrintInput).mockReturnValue('new-hash');
 
         // Mutate the clips array reference to trigger detection
         trackStore.set({
             tracks: [
                 {
                     id: 't1',
+                    sends: [],
+                    midiFx: [],
                     freezeState: {
                         status: 'frozen',
                         sourceContentHash: 'old-hash',
@@ -181,7 +250,7 @@ describe('initStalenessDetection', () => {
 
         await new Promise((resolve) => setTimeout(resolve, 0));
 
-        expect(computeTrackHash).toHaveBeenCalled();
+        expect(digestFreezePrintInput).toHaveBeenCalled();
         expect(updateTrack).toHaveBeenCalledWith('t1', expect.any(Function));
 
         const call = vi.mocked(updateTrack).mock.calls[0];
@@ -204,6 +273,8 @@ describe('initStalenessDetection', () => {
             tracks: [
                 {
                     id: 't1',
+                    sends: [],
+                    midiFx: [],
                     freezeState: {
                         status: 'frozen',
                         sourceContentHash: 'same-hash',
@@ -218,13 +289,15 @@ describe('initStalenessDetection', () => {
 
         const unsub = initStalenessDetection();
 
-        vi.mocked(computeTrackHash).mockResolvedValue('same-hash');
+        vi.mocked(digestFreezePrintInput).mockReturnValue('same-hash');
 
         // Mutate the clips array reference
         trackStore.set({
             tracks: [
                 {
                     id: 't1',
+                    sends: [],
+                    midiFx: [],
                     freezeState: {
                         status: 'frozen',
                         sourceContentHash: 'same-hash',
@@ -239,7 +312,7 @@ describe('initStalenessDetection', () => {
 
         await new Promise((resolve) => setTimeout(resolve, 0));
 
-        expect(computeTrackHash).toHaveBeenCalled();
+        expect(digestFreezePrintInput).toHaveBeenCalled();
         expect(updateTrack).not.toHaveBeenCalled();
         unsub();
     });
@@ -253,6 +326,8 @@ describe('initStalenessDetection', () => {
             tracks: [
                 {
                     id: 't1',
+                    sends: [],
+                    midiFx: [],
                     freezeState: {
                         status: 'frozen',
                         sourceContentHash: 'old-hash',
@@ -267,7 +342,7 @@ describe('initStalenessDetection', () => {
 
         await new Promise((resolve) => setTimeout(resolve, 0));
 
-        expect(computeTrackHash).not.toHaveBeenCalled();
+        expect(digestFreezePrintInput).not.toHaveBeenCalled();
         expect(updateTrack).not.toHaveBeenCalled();
         unsub();
     });
@@ -277,6 +352,8 @@ describe('initStalenessDetection', () => {
             tracks: [
                 {
                     id: 't1',
+                    sends: [],
+                    midiFx: [],
                     freezeState: {
                         status: 'frozen',
                         sourceContentHash: 'old-hash',
@@ -290,13 +367,15 @@ describe('initStalenessDetection', () => {
         });
 
         const unsub = initStalenessDetection();
-        vi.mocked(computeTrackHash).mockResolvedValue('new-hash');
+        vi.mocked(digestFreezePrintInput).mockReturnValue('new-hash');
 
         // Same clips reference, but a new devices array reference.
         trackStore.set({
             tracks: [
                 {
                     id: 't1',
+                    sends: [],
+                    midiFx: [],
                     freezeState: {
                         status: 'frozen',
                         sourceContentHash: 'old-hash',
@@ -311,7 +390,7 @@ describe('initStalenessDetection', () => {
 
         await new Promise((resolve) => setTimeout(resolve, 0));
 
-        expect(computeTrackHash).toHaveBeenCalled();
+        expect(digestFreezePrintInput).toHaveBeenCalled();
         expect(updateTrack).toHaveBeenCalledWith('t1', expect.any(Function));
         unsub();
     });
@@ -321,6 +400,8 @@ describe('initStalenessDetection', () => {
             tracks: [
                 {
                     id: 't1',
+                    sends: [],
+                    midiFx: [],
                     freezeState: {
                         status: 'frozen',
                         sourceContentHash: 'old-hash',
@@ -339,7 +420,7 @@ describe('initStalenessDetection', () => {
 
         await new Promise((resolve) => setTimeout(resolve, 0));
 
-        expect(computeTrackHash).not.toHaveBeenCalled();
+        expect(digestFreezePrintInput).not.toHaveBeenCalled();
         expect(updateTrack).not.toHaveBeenCalled();
         unsub();
     });
@@ -354,6 +435,8 @@ describe('initStalenessDetection', () => {
             tracks: [
                 {
                     id: 't1',
+                    sends: [],
+                    midiFx: [],
                     freezeState: {
                         status: 'frozen',
                         sourceContentHash: 'old-hash',
@@ -368,7 +451,7 @@ describe('initStalenessDetection', () => {
 
         await new Promise((resolve) => setTimeout(resolve, 0));
 
-        expect(computeTrackHash).not.toHaveBeenCalled();
+        expect(digestFreezePrintInput).not.toHaveBeenCalled();
         expect(updateTrack).not.toHaveBeenCalled();
         unsub();
     });
@@ -378,6 +461,8 @@ describe('initStalenessDetection', () => {
         // frozen-status guard short-circuits before any hashing.
         const unfrozenTrack = {
             id: 't1',
+            sends: [],
+            midiFx: [],
             freezeState: { status: 'unfrozen' },
             clips: [{}] as never[],
             devices: [] as never[],
@@ -393,23 +478,28 @@ describe('initStalenessDetection', () => {
 
         await new Promise((resolve) => setTimeout(resolve, 0));
 
-        expect(computeTrackHash).not.toHaveBeenCalled();
+        expect(digestFreezePrintInput).not.toHaveBeenCalled();
         expect(updateTrack).not.toHaveBeenCalled();
         unsub();
     });
 
-    it('does not recompute the hash when a frozen track clips and devices refs are unchanged', async () => {
+    it('does not digest a frozen track rebuilt around the same field values', async () => {
+        // A write to another track rebuilds this one's object, but keeps each field's reference.
         const sharedClips = [] as never[];
         const sharedDevices = [] as never[];
+        const sharedFreezeState = {
+            status: 'frozen',
+            sourceContentHash: 'old-hash',
+            renderSettings: CURRENT_RENDER_SETTINGS,
+        };
+        const sharedSends: Track['sends'] = [];
         trackStore.set({
             tracks: [
                 {
                     id: 't1',
-                    freezeState: {
-                        status: 'frozen',
-                        sourceContentHash: 'old-hash',
-                        renderSettings: CURRENT_RENDER_SETTINGS,
-                    },
+                    sends: sharedSends,
+                    midiFx: [],
+                    freezeState: sharedFreezeState,
                     clips: sharedClips,
                     devices: sharedDevices,
                 } as any,
@@ -418,16 +508,14 @@ describe('initStalenessDetection', () => {
         });
         const unsub = initStalenessDetection();
 
-        // Re-set carrying the SAME array references → no ref change → no hash.
+        // Re-set carrying the SAME field references → no ref change → no digest.
         trackStore.set({
             tracks: [
                 {
                     id: 't1',
-                    freezeState: {
-                        status: 'frozen',
-                        sourceContentHash: 'old-hash',
-                        renderSettings: CURRENT_RENDER_SETTINGS,
-                    },
+                    sends: sharedSends,
+                    midiFx: [],
+                    freezeState: sharedFreezeState,
                     clips: sharedClips,
                     devices: sharedDevices,
                 } as any,
@@ -437,7 +525,7 @@ describe('initStalenessDetection', () => {
 
         await new Promise((resolve) => setTimeout(resolve, 0));
 
-        expect(computeTrackHash).not.toHaveBeenCalled();
+        expect(digestFreezePrintInput).not.toHaveBeenCalled();
         expect(updateTrack).not.toHaveBeenCalled();
         unsub();
     });

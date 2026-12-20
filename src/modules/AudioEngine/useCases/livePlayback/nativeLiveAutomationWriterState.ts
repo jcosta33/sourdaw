@@ -44,6 +44,7 @@
 import { type Track } from '#/modules/Arrangement/stores';
 
 import {
+    type AudioGraphAddSendCommand,
     type AudioGraphBackend,
     type AudioGraphParameterTarget,
     type AudioGraphParameterWrite,
@@ -148,13 +149,20 @@ export type LiveAutomationWriterTarget = {
  * arm, because the seam arrives on an animation frame and re-reading the stores
  * there would put a projection on the tick that has to send writes.
  */
-type AutomationSpan = Readonly<{ startSeconds: number; endSeconds: number; clipsAtEnd: boolean }>;
+type AutomationSpan = Readonly<{
+    startSeconds: number;
+    endSeconds: number;
+    clipsAtEnd: boolean;
+    wrapsOverhang: boolean;
+}>;
 type StripValues = Readonly<{ multiplier: number; gain: number; muted: boolean; soloGated: boolean }>;
+type SendLevels = ReadonlyMap<AudioGraphAddSendCommand, number>;
 type InputProjection = Readonly<{
     revision: number;
     reference: LiveAutomationWriterTarget[];
     loop: LiveAutomationWriterTarget[] | null;
     strips: ReadonlyMap<string, StripValues>;
+    sendLevels: SendLevels;
 }>;
 
 export type LiveAutomationWriterPass = {
@@ -178,6 +186,8 @@ export type LiveAutomationWriterPass = {
         strips: ReadonlyMap<string, StripValues>;
         readTargets: (span: AutomationSpan) => LiveAutomationWriterTarget[];
         readStrips: () => ReadonlyMap<string, StripValues>;
+        sendLevels: SendLevels;
+        readSendLevels: () => SendLevels;
         pending: InputProjection | null;
         inheritedHolds: readonly AudioGraphParameterTarget[];
         /** Submitted controls may land after re-arm, even when their values have reverted. */
@@ -198,6 +208,8 @@ export type LiveAutomationWriterPass = {
      * one of them answers.
      */
     stripTracks: readonly Track[];
+    /** The startup batch's send addresses and taps, retained across re-arms. */
+    installedSends?: readonly AudioGraphAddSendCommand[];
     sampleRate: number;
     /** Where the session's programme ends, on the engine clock. */
     programmeEndSeconds: number;

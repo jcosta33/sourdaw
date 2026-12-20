@@ -1,5 +1,7 @@
 import { type AgentRunReceipt } from '../models/AgentRun';
+import { type ApplicationToolReceipt } from '../models/ApplicationOwnedTool';
 import { type ChatActionConfirmationStatus, type ChatMessage } from '../models/Chat';
+import { readPublicCreativeInterpretation } from '../models/CreativeInterpretation';
 import { type MeasuredPreview } from '../models/MeasuredPreview';
 import {
     THREAD_CONTEXT_MAX_TURNS,
@@ -8,6 +10,8 @@ import {
     type ThreadContext,
     type ThreadMeasuredDelta,
 } from '../models/ThreadContext';
+
+import { isMidiNoteEditProposal } from './isMidiNoteEditProposal';
 
 type ThreadConfirmation = {
     id: string;
@@ -21,6 +25,7 @@ type ThreadConfirmation = {
      * group id, which a re-proposed subset keeps from the proposal it replaced.
      */
     batchId: string | null;
+    creativeAuthorityIds?: readonly string[];
     /** What each executed action changed: project state, or only the runtime (transport and the like). */
     executedActions: ReadonlyArray<{ executionKind: 'project' | 'runtime' }>;
     approvalSnapshot: {
@@ -32,7 +37,12 @@ type ThreadConfirmation = {
     };
 };
 
-type ThreadRun = { runId: string; receipts: readonly AgentRunReceipt[] };
+type ThreadRun = {
+    runId: string;
+    receipts: readonly AgentRunReceipt[];
+    creativeAuthorityIds?: readonly string[];
+    plan?: { applicationToolReceipts?: readonly ApplicationToolReceipt[] } | null;
+};
 
 type ThreadActionGroup = {
     groupId: string;
@@ -58,7 +68,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** The thread's messages from the oldest of its last `THREAD_CONTEXT_MAX_TURNS` requests onward. */
-function readThreadWindow(messages: readonly ChatMessage[]): readonly ChatMessage[] {
+export function readThreadWindow(messages: readonly ChatMessage[]): readonly ChatMessage[] {
     const requestIndexes = messages.flatMap((message, index) => (message.role === 'user' ? [index] : []));
     if (requestIndexes.length <= THREAD_CONTEXT_MAX_TURNS) {
         return messages;
@@ -70,11 +80,62 @@ function isOpenProjectConfirmation(confirmation: ThreadConfirmation, sources: Th
     return confirmation.approvalSnapshot.commandBatch?.authority.projectId === sources.projectId;
 }
 
+function publicMidiNoteEditArguments(payload: Record<string, unknown>): Record<string, unknown> | undefined {
+    if (!Array.isArray(payload.operations)) {
+        return undefined;
+    }
+    const operations = payload.operations.map((operation: unknown) => {
+        if (!isRecord(operation) || operation.type !== 'insert' || !isRecord(operation.note)) {
+            return operation;
+        }
+        const { id: _assigned, ...note } = operation.note;
+        return { type: 'insert', note };
+    });
+    const visible = { clipId: payload.clipId, operations };
+    return isMidiNoteEditProposal(visible) ? visible : undefined;
+}
+
+function publicDeviceParameterArguments(payload: Record<string, unknown>): Record<string, unknown> | undefined {
+    const { deviceId, paramId, value } = payload;
+    if (typeof deviceId !== 'string' || typeof paramId !== 'string' || typeof value !== 'number') {
+        return undefined;
+    }
+    return { deviceId, paramId, value };
+}
+
+function publicCommandArguments(type: string, payload: Record<string, unknown>): Record<string, unknown> | undefined {
+    switch (type) {
+        case 'editMidiNotes':
+            return publicMidiNoteEditArguments(payload);
+        case 'setDeviceParameter':
+            return publicDeviceParameterArguments(payload);
+        default:
+            return payload;
+    }
+}
+
+function interpretationForRun(
+    run: ThreadRun | undefined,
+    authorityIds: readonly string[] | undefined
+): { creativeInterpretation?: string } {
+    const interpretation = readPublicCreativeInterpretation(
+        run?.plan?.applicationToolReceipts ?? [],
+        authorityIds ?? []
+    );
+    return interpretation === null ? {} : { creativeInterpretation: interpretation };
+}
+
 function commandsOfSnapshot(snapshot: ThreadConfirmation['approvalSnapshot']): ThreadCommand[] {
     return snapshot.actions.map((action, index) => {
         const command: ThreadCommand = { name: action.type, label: snapshot.actionLabels[index] ?? action.type };
         if (isRecord(action.payload)) {
-            command.arguments = action.payload;
+            const args = publicCommandArguments(action.type, action.payload);
+            if (args !== undefined) {
+                command.arguments = args;
+            }
+            if (action.type === 'setDeviceParameter' && typeof action.payload.expectedTrackId === 'string') {
+                command.targetTrackId = action.payload.expectedTrackId;
+            }
         }
         return command;
     });
@@ -100,7 +161,10 @@ function deltasOfPreview(preview: MeasuredPreview | undefined): ThreadMeasuredDe
  * group in neither (a later edit emptied `future`, the size cap or a cleared history dropped
  * `past`), and a batch with no revert group, whose entries the history never holds by group.
  */
-function readStanding(receipt: AgentRunReceipt, sources: ThreadContextSources): ThreadCommitStanding {
+export function readThreadCommitStanding(
+    receipt: AgentRunReceipt,
+    sources: Pick<ThreadContextSources, 'pastGroupIds' | 'futureGroupIds'>
+): ThreadCommitStanding {
     const groupId = receipt.revertGroupId;
     if (groupId === null) {
         return 'unknown';
@@ -152,8 +216,11 @@ function readConfirmedCommit(
     }
     return {
         runId: confirmation.runId,
+        batchId: confirmation.batchId,
+        confirmationId: confirmation.id,
+        ...interpretationForRun(run, confirmation.creativeAuthorityIds),
         receiptIds: [receipt.receiptIdentity],
-        standing: readStanding(receipt, sources),
+        standing: readThreadCommitStanding(receipt, sources),
         commands: commandsOfSnapshot(confirmation.approvalSnapshot),
         measuredDeltas: deltasOfPreview(confirmation.approvalSnapshot.measuredPreview),
     };
@@ -179,8 +246,10 @@ function readDirectCommit(message: ChatMessage, sources: ThreadContextSources): 
     const group = sources.actionGroups.find((candidate) => candidate.groupId === receipt.revertGroupId);
     return {
         runId,
+        batchId,
+        ...interpretationForRun(run, run?.creativeAuthorityIds),
         receiptIds: [receipt.receiptIdentity],
-        standing: readStanding(receipt, sources),
+        standing: readThreadCommitStanding(receipt, sources),
         commands: (group?.actions ?? []).map((action) => ({ name: action.actionType, label: action.label })),
         measuredDeltas: [],
     };
@@ -223,7 +292,43 @@ function readPendingProposal(
                 runId: pending.runId,
                 confirmationId: pending.id,
                 batchPosition: pending.approvalSnapshot.batchPosition ?? null,
+                ...interpretationForRun(
+                    sources.runs.find((run) => run.runId === pending.runId),
+                    pending.creativeAuthorityIds
+                ),
                 commands: commandsOfSnapshot(pending.approvalSnapshot),
+            };
+        }
+    }
+    return null;
+}
+
+function readLastCancelled(
+    window: readonly ChatMessage[],
+    sources: ThreadContextSources
+): ThreadContext['lastCancelled'] {
+    for (const message of [...window].reverse()) {
+        const cancelled = sources.confirmations.find(
+            (candidate) =>
+                candidate.assistantMessageId === message.id &&
+                candidate.status === 'cancelled' &&
+                candidate.supersededBy === null &&
+                candidate.batchId !== null &&
+                !sources.runs
+                    .find((run) => run.runId === candidate.runId)
+                    ?.receipts.some((receipt) => receipt.workId === candidate.batchId) &&
+                isOpenProjectConfirmation(candidate, sources)
+        );
+        if (cancelled !== undefined && cancelled.batchId !== null) {
+            return {
+                runId: cancelled.runId,
+                confirmationId: cancelled.id,
+                batchId: cancelled.batchId,
+                ...interpretationForRun(
+                    sources.runs.find((run) => run.runId === cancelled.runId),
+                    cancelled.creativeAuthorityIds
+                ),
+                commands: commandsOfSnapshot(cancelled.approvalSnapshot),
             };
         }
     }
@@ -251,12 +356,17 @@ export function buildThreadContext(sources: ThreadContextSources): ThreadContext
     const window = readThreadWindow(sources.messages);
     const pendingProposal = readPendingProposal(window, sources);
     const lastCommit = readLastCommit(window, sources);
-    if (pendingProposal === null && lastCommit === null) {
+    const lastCancelled = readLastCancelled(window, sources);
+    if (pendingProposal === null && lastCommit === null && lastCancelled === null) {
         return null;
     }
-    return {
+    const thread: ThreadContext = {
         requests: window.filter((message) => message.role === 'user').map((message) => message.content),
         pendingProposal,
         lastCommit,
     };
+    if (lastCancelled !== null) {
+        thread.lastCancelled = lastCancelled;
+    }
+    return thread;
 }

@@ -1,8 +1,11 @@
 import { change, clone } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -16,7 +19,7 @@ import {
     setAutomationMode,
 } from '#/modules/Arrangement/useCases';
 import * as AudioEngine from '#/modules/AudioEngine/useCases';
-import { audioEngine, isDeviceCarriedByNativeSession } from '#/modules/AudioEngine/useCases';
+import { configureAudioDeviceRuntimeSink, isDeviceCarriedByNativeSession } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import {
     createAutomationLane,
@@ -50,6 +53,7 @@ import { setFermenterDependencies } from '#/modules/Fermenter/useCases';
 import { externalPluginParameterStore } from '#/modules/PluginHost/stores';
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 
+import { fillTransportRegisteredPorts } from '../../../../__tests__/fillRegisteredPorts';
 import { tempoMapStore } from '../../../../stores/tempoMapStore';
 import { defaultTransportState, transportStore } from '../../../../stores/transportStore';
 import { disposePlayheadScheduler } from '../../../playheadScheduler/disposePlayheadScheduler';
@@ -60,8 +64,18 @@ import { pausePlayback } from '../../../transportControls/pausePlayback';
 import { stopPlayback } from '../../../transportControls/stopPlayback';
 import { applyAutomation } from '../applyAutomation';
 
+beforeEach(() => {
+    fillTransportRegisteredPorts();
+});
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
+});
+
 registerDeviceEnginePorts();
 registerProjectSlotProjections();
+const audioEngine = AudioEngine.readAudioEngine();
 
 // Engine clocks, carrier admission and terminal engine I/O are controlled.
 // Runtime parameter routing, scheduler teardown, Command, macro capture,
@@ -238,6 +252,7 @@ async function seedManualMix() {
 
 describe('device automation preserves real manual history', () => {
     beforeEach(async () => {
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
         const transition = runProjectLoadTransaction();
         expect(await transition.prepare()).toBe(true);
@@ -265,7 +280,6 @@ describe('device automation preserves real manual history', () => {
         externalPluginParameterStore.set({ byInstanceId: {} });
         setFermenterDependencies({
             clampDeviceParameterValue,
-            persistDeviceParam,
             updateDeviceParam: (...args) => AudioEngine.updateDeviceParam(...args),
             resolveEligibleDeviceWriteTarget,
             getAllTracks: () => trackStore.value?.tracks ?? [],
@@ -991,6 +1005,10 @@ describe('device automation preserves real manual history', () => {
                             maxValue: 1,
                             unit: '',
                             isAutomatable: true,
+                            displayText: null,
+                            stepCount: 0,
+                            isList: false,
+                            isReadOnly: false,
                         },
                     ],
                 },

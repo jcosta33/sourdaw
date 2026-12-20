@@ -1,6 +1,8 @@
 import { clone as cloneAutomergeDoc, toJS } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import * as automergeStorage from '#/infra/store/storage/createAutomergeStorage';
@@ -38,10 +40,20 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 
+import { fillTransportRegisteredPorts } from '../../../__tests__/fillRegisteredPorts';
 import { disposePlayheadScheduler } from '../../playheadScheduler/disposePlayheadScheduler';
 import { schedulerSession } from '../../playheadScheduler/schedulerSession';
 import { startPlayheadScheduler } from '../../playheadScheduler/startPlayheadScheduler';
 import { recordingLifecycle } from '../recordingLifecycle';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
+});
+
+beforeEach(() => {
+    fillTransportRegisteredPorts();
+});
 
 const TRACK_ID = 'track-recording';
 const SESSION_KEY = 'sourdaw-undo-session';
@@ -82,7 +94,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     startAudioRecording: mocks.startAudioRecording,
     stopAudioRecording: mocks.stopAudioRecording,
     readNativeEnginePlayheadSeconds: () => null,
-    audioEngine: { context: mocks.audioClock, setTransportInfo: vi.fn() },
+    AudioEngineToken: { context: mocks.audioClock, setTransportInfo: vi.fn() },
+    readAudioEngine: () => ({ context: mocks.audioClock, setTransportInfo: vi.fn() }),
     refreshSidechainAlignment: vi.fn(),
     scheduleAdjustmentLayers: vi.fn(),
     stopAllScheduled: vi.fn(),

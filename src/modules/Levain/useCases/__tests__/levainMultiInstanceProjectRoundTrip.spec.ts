@@ -31,9 +31,12 @@ vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
 }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { initLevainDeviceStateProjectAccess } from '#/app/initLevainDeviceStateProjectAccess';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { Container } from '#/infra/di/Container';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
@@ -41,7 +44,11 @@ import { createControlledLockManager } from '#/infra/testing/createControlledLoc
 import { installTransactionalIndexedDb } from '#/infra/testing/installTransactionalIndexedDb';
 import { persistDeviceParam, resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
-import { audioEngine, initEngineDeviceCollaborators } from '#/modules/AudioEngine/useCases';
+import {
+    configureAudioDeviceRuntimeSink,
+    initEngineDeviceCollaborators,
+    readAudioEngine,
+} from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, resetActionReplayAuthority } from '#/modules/Command/useCases';
 import { registerCrdtStorageRuntime, removeCrdtDoc, resetCrdtProjectAuthority } from '#/modules/CrdtDocument/useCases';
@@ -53,15 +60,15 @@ import {
 } from '#/modules/Project/useCases';
 
 import { defaultLevainState, levainStore, setLoadedMicPositions, updateMicPosition } from '../../stores/levainStore';
-import { configureLevainDeviceStateProjectAccess } from '../configureLevainDeviceStateProjectAccess';
+import { getLevainHandlers } from '../getLevainHandlers';
 import { hydrateLevainStateFromProject } from '../hydrateLevainStateFromProject';
-import { initLevainDeviceStatePersistence } from '../initLevainDeviceStatePersistence';
 import { levainBridge } from '../levainParamBridge/levainBridge';
 import { registerLevainDevice } from '../levainParamBridge/registerLevainDevice';
 import { sendMicParamToEngine } from '../levainParamBridge/sendMicParamToEngine';
 import { setLevainParamWithAudio } from '../levainParamBridge/setLevainParamWithAudio';
 import { unregisterLevainDevice } from '../levainParamBridge/unregisterLevainDevice';
 import { loadInstrument } from '../loadPreset';
+import { selectLevainArticulation } from '../selectLevainArticulation';
 
 const devices = [
     { trackId: 'track-cello', deviceId: 'levain-cello', instrumentId: 'cello', gain: 0.43, mic: 0.31 },
@@ -74,11 +81,12 @@ function savedDevice(deviceId: string) {
 
 describe('two Levain patches across a named-project reopen', () => {
     let indexedDb: ReturnType<typeof installTransactionalIndexedDb>;
-    let stopPersistence: () => void;
     let frameCallbacks: FrameRequestCallback[];
 
     beforeEach(async () => {
-        audioEngine.resetGraph();
+        fillActionDispatchRegisteredPorts();
+        fillAudioEngineToken();
+        readAudioEngine().resetGraph();
         initEngineDeviceCollaborators();
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         frameCallbacks = [];
@@ -88,6 +96,7 @@ describe('two Levain patches across a named-project reopen', () => {
         });
         vi.stubGlobal('cancelAnimationFrame', vi.fn());
         Container.clear();
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         localStorage.clear();
         indexedDb = installTransactionalIndexedDb();
         configureAutomergeStoragePort(null);
@@ -97,6 +106,7 @@ describe('two Levain patches across a named-project reopen', () => {
         registerSupportingServicePorts();
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());
+        registerHandlerMap(getLevainHandlers());
         clearUndoHistory();
         resetActionReplayAuthority();
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
@@ -108,17 +118,15 @@ describe('two Levain patches across a named-project reopen', () => {
             writeNativeBuiltinParameters: vi.fn(),
             sendNativeLiveMidiControl: vi.fn(() => Promise.resolve(true)),
         });
+        fillAudioEngineToken();
         setArrangementEventBus({ emit: () => Promise.resolve() });
         expect(await newProject('Two Levain instruments')).toBe(true);
         initLevainDeviceStateProjectAccess();
-        stopPersistence = initLevainDeviceStatePersistence();
     });
 
     afterEach(async () => {
-        audioEngine.resetGraph();
-        audioEngine.setUseCaseDeviceCollaborators(null);
-        stopPersistence?.();
-        configureLevainDeviceStateProjectAccess(null);
+        readAudioEngine().resetGraph();
+        readAudioEngine().setUseCaseDeviceCollaborators(null);
         clearUndoHistory();
         resetActionReplayAuthority();
         clearHandlerRegistry();
@@ -148,12 +156,8 @@ describe('two Levain patches across a named-project reopen', () => {
         }
 
         for (const { deviceId, instrumentId, gain, mic } of devices) {
-            loadInstrument(deviceId, instrumentId);
-            setLevainParamWithAudio(
-                deviceId,
-                'currentArticulation',
-                deviceId === 'levain-cello' ? 'tremolo' : 'staccato'
-            );
+            await loadInstrument(deviceId, instrumentId);
+            await selectLevainArticulation(deviceId, deviceId === 'levain-cello' ? 'tremolo' : 'staccato');
             setLevainParamWithAudio(deviceId, 'masterGain', gain);
             updateMicPosition(deviceId, 0, { volume: mic });
             sendMicParamToEngine(deviceId, 0, 'volume', mic);

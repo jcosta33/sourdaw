@@ -1,7 +1,11 @@
 import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { captureAgentProjectInspectionState } from '#/app/captureCommandBatchPreflightState';
+import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -17,7 +21,12 @@ import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import { projectOfflineAudioClipPlaybacks } from '#/modules/AudioEngine/useCases';
 import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
 import { automationStore, type AutomationLane } from '#/modules/Automation/stores';
-import { getAutomationHandlers } from '#/modules/Automation/useCases';
+import {
+    getAutomationHandlers,
+    isValidAutomationTimeStateRestorePlan,
+    prepareAutomationTimeOperation,
+    prepareAutomationTimeStateRestore,
+} from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, macroStore, undoHistoryStore, undoStore } from '#/modules/Command/stores';
 import {
     commitUndoEntry,
@@ -60,35 +69,46 @@ import {
     setupProjectionBridge,
     subscribeToCrdtChanges,
 } from '#/modules/CrdtDocument/useCases';
-import { grooveTemplateStore, midiStore } from '#/modules/MIDI/stores';
+import { chordTrackStore, grooveTemplateStore, midiStore } from '#/modules/MIDI/stores';
 import {
     assignGrooveTemplate,
     createGrooveTemplate,
     decodeMidiClipDataSnapshots,
     deleteGrooveTemplate,
+    getChordTrackHandlers,
     getMidiGrooveHandlers,
     getGrooveExtractionActionErrorCode,
     getMidiNoteTransformHandlers,
+    isValidMidiTimeStateRestorePlan,
+    prepareMidiGlobalTimeTransaction,
+    prepareMidiTimeStateRestore,
     setNotesForClip,
 } from '#/modules/MIDI/useCases';
 import { getProjectHandlers, productionBriefActionBatchAdmission } from '#/modules/Project/useCases';
-import { readSecondsAtBeat, readTempoAtBeat, tempoMapStore } from '#/modules/Transport/stores';
-import { getTransportHandlers } from '#/modules/Transport/useCases';
+import { readSecondsAtBeat, readTempoAtBeat, tempoMapStore, timeSignatureMapStore } from '#/modules/Transport/stores';
+import {
+    getTransportHandlers,
+    isValidTimelineMapStateRestorePlan,
+    prepareTimelineMapStateRestore,
+    prepareTimelineMapTimeOperation,
+} from '#/modules/Transport/useCases';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
 import { projectAudioLoopPassSegments, resolveAudioTakeSource } from '#/utils/audioSourceTime';
 import { isBeatInClipLoopWindow } from '#/utils/clipLoopOrigin';
 import { type AppAction, type ActionHandler } from '#/utils/handlerContract';
 import {
     type ConfirmPayload,
+    NotificationEventBus,
     type NotifyPayload,
     type PromptPayload,
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
 import { isRecord } from '#/utils/structuralEquality';
 
+import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { createTake, createTakeLane, placeTakeOnClipMedia } from '../../../models/TakeLane';
-import { createTrack, type Clip } from '../../../models/Track';
+import { createTrack, type Clip, type Track } from '../../../models/Track';
 import { gainEnvelopeStore, setEnvelope } from '../../../stores/gainEnvelopeStore';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { defaultTimelineEditingState, timelineEditingStore } from '../../../stores/timelineEditingStore';
@@ -96,12 +116,20 @@ import { timelineViewStore } from '../../../stores/timelineViewStore';
 import { trackStore } from '../../../stores/trackStore';
 import { setWarpState, warpStateStore } from '../../../stores/warpStates';
 import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
+import { captureTrackRemovalSnapshot } from '../../../useCases/captureTrackRemovalSnapshot';
 import { projectClipReplayPrefix } from '../../../useCases/clipEditing/projectClipReplayPrefix';
 import { takeLaneSelection } from '../../../useCases/comping/takeLaneSelection';
+import { setDeviceStateCopiers } from '../../../useCases/device/deviceStateCopiers';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
+import { readUndoHistoryAudioBufferIds } from '../../../useCases/readUndoHistoryAudioBufferIds';
 import { resolveTakeMedia } from '../../../useCases/resolveTakeMedia';
 import { hitTestClipEdge } from '../../../useCases/timelineInteractions/hitTestClipEdge';
+import { setTimeOperationDependencies } from '../../../useCases/timeOperations/timeOperationDependencies';
 import { selectTrack } from '../../../useCases/toggleTrackState/selectTrack';
+import { getPlannedTrackState } from '../../getPlannedTrackState';
+import { handleRemoveTrack } from '../../track/handleRemoveTrack';
+import { handleSetTrackColor } from '../../track/handleSetTrackColor';
+import { handleHideTrack } from '../../track/hideTrack';
 import { handleDiscardDrawnClip } from '../handleDiscardDrawnClip';
 import { handleDiscardDuplicatedClip } from '../handleDiscardDuplicatedClip';
 import { handleDrawClip } from '../handleDrawClip';
@@ -116,6 +144,22 @@ import { handleTrimClipStart } from '../handleTrimClipStart';
 import { isRestoreClipSessionPayload, isRestoreClipSplitSessionPayload } from '../validateClipEditSessionEntries';
 
 import legacyAudioSplitUndo5812 from './fixtures/legacyAudioSplitUndo5812.json';
+
+// The suite has no Web Audio context; disabling a track reconciles live solo/mute/gate/PFL gain
+// state when trackStore is active, so those strip writes are stubbed while every other AudioEngine
+// export stays real.
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    setTrackGain: vi.fn(),
+    setTrackMute: vi.fn(),
+    setTrackSoloGate: vi.fn(),
+}));
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
+    setDeviceStateCopiers({});
+});
 
 const UNDO_SESSION_KEY = 'sourdaw-undo-session';
 
@@ -251,6 +295,7 @@ function hydrateProductionContracts(deferSessionRestore = false): void {
             getAudioRenderingHandlers(),
             getAutomationHandlers(),
             getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
+            getChordTrackHandlers(),
             getMidiNoteTransformHandlers(),
             getMidiGrooveHandlers(),
             getProjectHandlers(),
@@ -1103,6 +1148,9 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
 
     beforeEach(() => {
         Container.clear();
+        fillAudioEngineToken();
+        // Restoring a removed track rearms its committed input monitoring.
+        initInputMonitoringProjectAccess();
         setNotificationEventBus(createEventBus<NotificationEvents>());
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('slice-three session mirror round trips');
@@ -1136,7 +1184,6 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         });
         stopProjectionBridge();
         stopProjectionBridge = () => undefined;
-        agentProjectInspectionPort.setProvider(null);
         productionBriefAdmissionPort.setGuard(() => ({ allowsCurrent: () => true }));
         clearHandlerRegistry();
         takeLaneStore.set({ lanes: [] });
@@ -1148,6 +1195,63 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
         Container.clear();
+    });
+
+    it('keeps a duplicated audio track active snapshot valid after a cross-track move and reload', async () => {
+        const clip = { ...createClipFixture('clip-a', 0, 4), type: 'audio' as const, audioBufferId: 'source-buffer' };
+        trackStore.set({
+            tracks: [TrackDummy.create({ id: TRACK_ID, kind: 'audio', clips: [clip] })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        flushAutomergeStorageWrites();
+        stopProjectionBridge = setupProjectionBridge();
+        projectCrdtToStores();
+        await executeAppAction(
+            { type: 'duplicateTrack', payload: { trackId: TRACK_ID, targetTrackId: 'track-copy' } },
+            { source: 'manual' }
+        );
+        expect(
+            captureAgentProjectInspectionState({ projectDocument: getCrdtDoc('root')!, targetIds: [] })
+                .projectInvariantsValid
+        ).toBe(true);
+        const copy = trackStore.value!.tracks.find((track) => track.id === 'track-copy')!;
+        const copyClip = copy.clips[0]!;
+        expect(copy.alternatives.find((alt) => alt.id === copy.activeAlternativeId)?.clips[0]?.id).toBe(copyClip.id);
+        await executeAppAction(
+            { type: 'moveClip', payload: { clipId: copyClip.id, trackId: TRACK_ID, startBeat: 12 } },
+            { source: 'manual' }
+        );
+        const raw = getCrdtDoc<PeerProject>('root')!;
+        const source = raw.tracks.tracks.find((track) => track.id === 'track-copy')!;
+        expect(source.clips).toEqual([]);
+        expect(source.alternatives.find((alt) => alt.id === source.activeAlternativeId)?.clips[0]).toMatchObject({
+            id: copyClip.id,
+            trackId: 'track-copy',
+            startBeat: 0,
+            endBeat: 4,
+        });
+        expect(raw.tracks.tracks.find((track) => track.id === TRACK_ID)?.clips).toContainEqual(
+            expect.objectContaining({ id: copyClip.id, trackId: TRACK_ID, startBeat: 12 })
+        );
+        expect(captureAgentProjectInspectionState({ projectDocument: raw, targetIds: [] }).projectInvariantsValid).toBe(
+            true
+        );
+        reloadSavedProject();
+        expect(agentProjectRepairStateStore.value).toBeNull();
+        expect(clipOnTrack(TRACK_ID, copyClip.id)).toMatchObject({ startBeat: 12 });
+        expect(trackStore.value!.tracks.find((track) => track.id === 'track-copy')?.clips).toEqual([]);
+        expect(
+            trackStore
+                .value!.tracks.find((track) => track.id === 'track-copy')
+                ?.alternatives.find((alt) => alt.id === copy.activeAlternativeId)?.clips[0]
+        ).toMatchObject({ id: copyClip.id, trackId: 'track-copy', startBeat: 0 });
+        expect((await undo()).headConsumed).toBe(true);
+        expect(clipOnTrack('track-copy', copyClip.id)).toBeDefined();
+        await redo();
+        reloadSavedProject();
+        expect(agentProjectRepairStateStore.value).toBeNull();
+        expect(clipOnTrack(TRACK_ID, copyClip.id)).toMatchObject({ startBeat: 12 });
     });
 
     describe('saved audio split source authority', () => {
@@ -1906,7 +2010,10 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             createGrooveTemplate({ ...template, name: 'Collaborator groove' });
             flushAutomergeStorageWrites();
 
-            const refusal = await executeAppAction({ type: 'extractGroove', payload: { clipId: 'clip-a' } }).then(
+            const refusal = await executeAppAction({
+                type: 'extractGroove',
+                payload: { clipId: 'clip-a', templateId: template.id },
+            }).then(
                 () => null,
                 (error: unknown) => error
             );
@@ -2227,6 +2334,1515 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             expect(grooveTemplateStore.value?.assignments.some((entry) => entry.templateId === 'project-groove')).toBe(
                 false
             );
+        });
+    });
+
+    describe('velocity, humanize and chord-track replay', () => {
+        const SEEDED_NOTES = [
+            { id: 'n-soft', pitch: 60, startBeat: 1, duration: 1, velocity: 20 },
+            { id: 'n-loud', pitch: 64, startBeat: 2, duration: 1, velocity: 100 },
+        ];
+        const SEEDED_CHORDS = {
+            enabled: true,
+            events: [
+                { id: 'chord-a', beat: 0, root: 0, quality: 'major' as const, duration: 4 },
+                { id: 'chord-b', beat: 4, root: 7, quality: '7' as const, duration: 2.5 },
+            ],
+        };
+
+        function seedClipNotes(): void {
+            midiStore.set({
+                probabilitySeed: 1,
+                notesByClipId: { 'clip-a': structuredClone(SEEDED_NOTES) },
+                ccByClipId: {},
+                pitchBendByClipId: {},
+            });
+            flushAutomergeStorageWrites();
+        }
+
+        function clipNotes() {
+            return structuredClone(midiStore.value?.notesByClipId['clip-a'] ?? []);
+        }
+
+        /** One compensated batch, the route an agent's batch takes once its arguments are materialised. */
+        function runAsBatch(actions: AppAction[]) {
+            return executeAppActionBatch(actions, { groupId: 'agent-velocity', requireCompensation: true });
+        }
+
+        it('scales velocities by a curve, then undoes to the exact prior notes and redoes across reloads', async () => {
+            seedClipNotes();
+            const result = await runAsBatch([
+                {
+                    type: 'scaleVelocities',
+                    payload: { clipId: 'clip-a', curve: 'compress', minVelocity: 10, maxVelocity: 110 },
+                },
+            ]);
+
+            expect(result).toMatchObject({ status: 'committed' });
+            const scaled = clipNotes();
+            expect(scaled.map((note) => note.velocity)).toEqual([40, 80]);
+
+            await vi.waitFor(() =>
+                expect(
+                    parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past,
+                    String(sessionStorage.getItem(UNDO_SESSION_KEY)).slice(0, 600)
+                ).toHaveLength(1)
+            );
+
+            reloadSavedProject();
+            expect((await undo()).headConsumed).toBe(true);
+            expect(clipNotes()).toEqual(SEEDED_NOTES);
+
+            reloadSavedProject();
+            await redo();
+            expect(clipNotes()).toEqual(scaled);
+        });
+
+        it('refuses to undo a velocity curve over notes edited since, keeping the later edit', async () => {
+            seedClipNotes();
+            expect(
+                await runAsBatch([{ type: 'scaleVelocities', payload: { clipId: 'clip-a', curve: 'expand' } }])
+            ).toMatchObject({ status: 'committed' });
+            const edited = clipNotes().map((note) => ({ ...note, velocity: 77 }));
+            setNotesForClip('clip-a', edited);
+            flushAutomergeStorageWrites();
+
+            expect((await undo()).headConsumed).toBe(false);
+            expect(clipNotes()).toEqual(edited);
+        });
+
+        it('humanizes with the seed fixed when the batch first describes it, so redo lands every note where it first landed', async () => {
+            seedClipNotes();
+            const action: Extract<AppAction, { type: 'humanizeNotes' }> = {
+                type: 'humanizeNotes',
+                payload: { clipId: 'clip-a', amount: 0.5 },
+            };
+
+            expect(await runAsBatch([action])).toMatchObject({ status: 'committed' });
+            const humanized = clipNotes();
+            expect(humanized).not.toEqual(SEEDED_NOTES);
+            expect(typeof action.payload.seed).toBe('number');
+
+            await vi.waitFor(() =>
+                expect(
+                    parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past,
+                    String(sessionStorage.getItem(UNDO_SESSION_KEY)).slice(0, 600)
+                ).toHaveLength(1)
+            );
+
+            reloadSavedProject();
+            expect((await undo()).headConsumed).toBe(true);
+            expect(clipNotes()).toEqual(SEEDED_NOTES);
+
+            reloadSavedProject();
+            await redo();
+            expect(clipNotes()).toEqual(humanized);
+        });
+
+        it('refuses a velocity curve on a locked clip, writing nothing', async () => {
+            seedClipNotes();
+            trackStore.set({
+                ...trackStore.value!,
+                tracks: trackStore.value!.tracks.map((track) => ({
+                    ...track,
+                    clips: track.clips.map((clip) => (clip.id === 'clip-a' ? { ...clip, locked: true } : clip)),
+                })),
+            });
+            flushAutomergeStorageWrites();
+
+            const result = await runAsBatch([
+                { type: 'scaleVelocities', payload: { clipId: 'clip-a', curve: 'compress' } },
+            ]);
+
+            expect(result.status).not.toBe('committed');
+            expect(clipNotes()).toEqual(SEEDED_NOTES);
+            expect(undoStore.value?.past ?? []).toEqual([]);
+        });
+
+        it('clears the chord track, then undoes to every removed chord exactly and redoes across reloads', async () => {
+            chordTrackStore.set(structuredClone(SEEDED_CHORDS));
+            flushAutomergeStorageWrites();
+
+            const cleared = await runAsBatch([{ type: 'clearChordTrack' }]);
+            expect(cleared.status, JSON.stringify(cleared)).toBe('committed');
+            expect(chordTrackStore.value?.events).toEqual([]);
+
+            await vi.waitFor(() =>
+                expect(
+                    parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past,
+                    String(sessionStorage.getItem(UNDO_SESSION_KEY)).slice(0, 600)
+                ).toHaveLength(1)
+            );
+
+            reloadSavedProject();
+            expect((await undo()).headConsumed).toBe(true);
+            expect(chordTrackStore.value).toEqual(SEEDED_CHORDS);
+
+            reloadSavedProject();
+            await redo();
+            expect(chordTrackStore.value).toEqual({ enabled: true, events: [] });
+        });
+
+        it('adds a chord under the application-minted id, and a toggle after it undoes as one batch', async () => {
+            chordTrackStore.set(structuredClone(SEEDED_CHORDS));
+            flushAutomergeStorageWrites();
+            const add: AppAction = {
+                type: 'addChordEvent',
+                payload: { beat: 8, root: 5, quality: 'minor' },
+            };
+
+            expect(await runAsBatch([add, { type: 'toggleChordTrack', payload: { enabled: false } }])).toMatchObject({
+                status: 'committed',
+            });
+            const eventId = chordTrackStore.value?.events.find((event) => event.beat === 8)?.id;
+            expect(eventId).toMatch(/^chord-command-/);
+            expect(chordTrackStore.value?.enabled).toBe(false);
+            expect(chordTrackStore.value?.events.map((event) => event.id)).toEqual(['chord-a', 'chord-b', eventId]);
+
+            await vi.waitFor(() =>
+                expect(
+                    parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past,
+                    String(sessionStorage.getItem(UNDO_SESSION_KEY)).slice(0, 600)
+                ).toHaveLength(2)
+            );
+
+            reloadSavedProject();
+            expect((await undo()).headConsumed).toBe(true);
+            expect(chordTrackStore.value).toEqual(SEEDED_CHORDS);
+
+            reloadSavedProject();
+            await redo();
+            expect(chordTrackStore.value?.events.map((event) => event.id)).toEqual(['chord-a', 'chord-b', eventId]);
+            expect(chordTrackStore.value?.enabled).toBe(false);
+        });
+    });
+
+    describe('clip structure and reverse edit replay', () => {
+        const MIDI_TRACK = 'track-pattern';
+        const AUDIO_TRACK = 'track-audio';
+        const FRAMES = 4_800;
+
+        function fakeBuffer(): AudioBuffer {
+            const channel = Float32Array.from({ length: FRAMES }, (_, index) => index);
+            // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the reverse reads only these members
+            return {
+                length: FRAMES,
+                sampleRate: 48_000,
+                numberOfChannels: 1,
+                duration: FRAMES / 48_000,
+                getChannelData: () => channel,
+            } as unknown as AudioBuffer;
+        }
+
+        function clipNamed(id: string) {
+            return trackStore.value?.tracks.flatMap((track) => track.clips).find((clip) => clip.id === id);
+        }
+
+        function seedStructureProject(): void {
+            trackStore.set({
+                tracks: [
+                    TrackDummy.create({
+                        id: MIDI_TRACK,
+                        kind: 'midi',
+                        clips: [
+                            ClipDummy.create({
+                                id: 'pattern',
+                                trackId: MIDI_TRACK,
+                                type: 'midi',
+                                audioBufferId: undefined,
+                            }),
+                            ClipDummy.create({
+                                id: 'instance',
+                                trackId: MIDI_TRACK,
+                                type: 'midi',
+                                audioBufferId: undefined,
+                                startBeat: 8,
+                                endBeat: 12,
+                                parentClipId: 'pattern',
+                                overrides: { notes: true },
+                            }),
+                        ],
+                    }),
+                    TrackDummy.create({
+                        id: AUDIO_TRACK,
+                        kind: 'audio',
+                        clips: [
+                            ClipDummy.create({
+                                id: 'verse',
+                                trackId: AUDIO_TRACK,
+                                name: 'Verse',
+                                audioBufferId: 'verse-source',
+                                fadeInBeats: 1,
+                                fadeOutBeats: 0.25,
+                            }),
+                        ],
+                    }),
+                ],
+                selectedTrackId: MIDI_TRACK,
+                ghostClips: [],
+            });
+            flushAutomergeStorageWrites();
+        }
+
+        function runAsAgent(actions: AppAction[]) {
+            return executeAppActionBatch(actions, { groupId: 'agent-structure', requireCompensation: true });
+        }
+
+        beforeEach(() => {
+            setArrangementEventBus({ emit: () => Promise.resolve() });
+            vi.stubGlobal('AudioBuffer', function () {
+                return fakeBuffer();
+            });
+            audioBufferCache.set('verse-source', fakeBuffer());
+            seedStructureProject();
+        });
+
+        afterEach(() => {
+            vi.unstubAllGlobals();
+        });
+
+        it('detachPatternInstance is one undo step whose undo and redo survive a page reload', async () => {
+            expect(
+                await runAsAgent([{ type: 'detachPatternInstance', payload: { clipId: 'instance' } }])
+            ).toMatchObject({ status: 'committed' });
+            expect(clipNamed('instance')?.parentClipId).toBeUndefined();
+            await vi.waitFor(() =>
+                expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past).toHaveLength(1)
+            );
+
+            reloadSavedProject();
+            expect(undoStore.value?.past).toHaveLength(1);
+            expect((await undo()).headConsumed).toBe(true);
+            expect(clipNamed('instance')).toMatchObject({ parentClipId: 'pattern', overrides: { notes: true } });
+
+            reloadSavedProject();
+            await redo();
+            expect(clipNamed('instance')?.parentClipId).toBeUndefined();
+            expect(clipNamed('instance')?.overrides).toBeUndefined();
+        });
+
+        it('createPatternInstance is one undo step that removes and recreates the same instance across reloads', async () => {
+            setNotesForClip('pattern', [
+                { id: 'n1', pitch: 60, startBeat: 0, duration: 1, velocity: 100 },
+            ] as Parameters<typeof setNotesForClip>[1]);
+            flushAutomergeStorageWrites();
+            const action: AppAction = {
+                type: 'createPatternInstance',
+                payload: { sourceClipId: 'pattern', targetTrackId: MIDI_TRACK, startBeat: 16 },
+            };
+
+            expect(await runAsAgent([action])).toMatchObject({ status: 'committed' });
+            const createdId = trackStore.value?.tracks
+                .flatMap((track) => track.clips)
+                .find((clip) => clip.parentClipId === 'pattern' && clip.startBeat === 16)?.id;
+            expect(createdId).toMatch(/^clip-inst-/);
+            expect(clipNamed(createdId ?? '')).toMatchObject({ parentClipId: 'pattern', startBeat: 16 });
+            await vi.waitFor(() =>
+                expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past).toHaveLength(1)
+            );
+
+            reloadSavedProject();
+            expect((await undo()).headConsumed).toBe(true);
+            expect(clipNamed(createdId ?? '')).toBeUndefined();
+
+            reloadSavedProject();
+            await redo();
+            expect(clipNamed(createdId ?? '')).toMatchObject({ parentClipId: 'pattern', startBeat: 16 });
+        });
+
+        it('reverseClip is one undo step whose undo and redo restore the exact buffer, name and fades across reloads', async () => {
+            expect(await runAsAgent([{ type: 'reverseClip', payload: { clipId: 'verse' } }])).toMatchObject({
+                status: 'committed',
+            });
+            const reversed = clipNamed('verse');
+            expect(reversed).toMatchObject({ name: 'Verse (reversed)', fadeInBeats: 0.25, fadeOutBeats: 1 });
+            const reversedBufferId = reversed?.audioBufferId;
+            expect(reversedBufferId).toMatch(/^reversed-command-/);
+            await vi.waitFor(() =>
+                expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past).toHaveLength(1)
+            );
+
+            reloadSavedProject();
+            // The restored history still owns both buffers, so the cache keeps the PCM an undo or redo needs.
+            expect(readUndoHistoryAudioBufferIds()).toEqual(new Set(['verse-source', reversedBufferId]));
+            expect((await undo()).headConsumed).toBe(true);
+            expect(clipNamed('verse')).toMatchObject({
+                name: 'Verse',
+                audioBufferId: 'verse-source',
+                fadeInBeats: 1,
+                fadeOutBeats: 0.25,
+            });
+
+            reloadSavedProject();
+            await redo();
+            expect(clipNamed('verse')).toMatchObject({
+                name: 'Verse (reversed)',
+                audioBufferId: reversedBufferId,
+                fadeInBeats: 0.25,
+                fadeOutBeats: 1,
+            });
+        });
+
+        it('refuses to undo a reverse onto a clip a later edit moved to another buffer', async () => {
+            expect(await runAsAgent([{ type: 'reverseClip', payload: { clipId: 'verse' } }])).toMatchObject({
+                status: 'committed',
+            });
+            const current = trackStore.value;
+            if (!current) {
+                throw new Error('Expected a project');
+            }
+            trackStore.set({
+                ...current,
+                tracks: current.tracks.map((track) => ({
+                    ...track,
+                    clips: track.clips.map((clip) =>
+                        clip.id === 'verse' ? { ...clip, audioBufferId: 'later-edit' } : clip
+                    ),
+                })),
+            });
+            flushAutomergeStorageWrites();
+
+            reloadSavedProject();
+            expect((await undo()).headConsumed).toBe(false);
+            expect(clipNamed('verse')?.audioBufferId).toBe('later-edit');
+        });
+    });
+
+    describe('global time edit replay', () => {
+        function clipSpans(): string {
+            const spans = (trackStore.value?.tracks ?? [])
+                .flatMap((track) => track.clips)
+                .map((clip) => [clip.startBeat, clip.endBeat])
+                .toSorted((left, right) => (left[0] ?? 0) - (right[0] ?? 0) || (left[1] ?? 0) - (right[1] ?? 0));
+            return JSON.stringify(spans);
+        }
+
+        function meterChanges(): string {
+            return JSON.stringify(timeSignatureMapStore.value?.changes ?? []);
+        }
+
+        beforeEach(() => {
+            setArrangementEventBus({ emit: () => Promise.resolve() });
+            setTimeOperationDependencies({
+                savedRestorePlanValidators: {
+                    automation: isValidAutomationTimeStateRestorePlan,
+                    midi: isValidMidiTimeStateRestorePlan,
+                    timelineMap: isValidTimelineMapStateRestorePlan,
+                },
+                prepareAutomationTimeOperation,
+                prepareAutomationTimeStateRestore,
+                prepareMidiGlobalTimeTransaction,
+                prepareMidiTimeStateRestore,
+                prepareTimelineMapTimeOperation,
+                prepareTimelineMapStateRestore,
+            });
+            timeSignatureMapStore.set({ changes: [] });
+            trackStore.set({
+                tracks: [
+                    TrackDummy.create({
+                        id: TRACK_ID,
+                        kind: 'midi',
+                        clips: [{ ...createClipFixture('clip-time', 0, 32), type: 'midi' as const }],
+                    }),
+                ],
+                selectedTrackId: TRACK_ID,
+                ghostClips: [],
+            });
+            flushAutomergeStorageWrites();
+        });
+
+        it.each([
+            ['deleteTime', { type: 'deleteTime', payload: { startBeat: 8, endBeat: 16 } }, 'spans'],
+            ['insertTime', { type: 'insertTime', payload: { atBeat: 8, durationBeats: 4 } }, 'spans'],
+            ['duplicateTimeRange', { type: 'duplicateTimeRange', payload: { startBeat: 8, endBeat: 16 } }, 'spans'],
+            [
+                'addTimeSignatureChange',
+                { type: 'addTimeSignatureChange', payload: { beat: 16, numerator: 3, denominator: 4 } },
+                'meter',
+            ],
+        ] as const)(
+            '%s is one undo step whose undo and redo survive a page reload',
+            async (_name, action, readerKey) => {
+                const read = readerKey === 'spans' ? clipSpans : meterChanges;
+                const original = read();
+
+                expect(
+                    await executeAppActionBatch([structuredClone(action)], {
+                        groupId: 'agent-time-edit',
+                        requireCompensation: true,
+                    })
+                ).toMatchObject({ status: 'committed' });
+                const written = read();
+                expect(written).not.toBe(original);
+                await vi.waitFor(() =>
+                    expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past).toHaveLength(1)
+                );
+
+                reloadSavedProject();
+                expect(undoStore.value?.past).toHaveLength(1);
+                expect((await undo()).headConsumed).toBe(true);
+                expect(read()).toBe(original);
+
+                reloadSavedProject();
+                await redo();
+                expect(read()).toBe(written);
+            }
+        );
+
+        it('undoes the removal of a meter change after a reload, restoring the change as it was', async () => {
+            timeSignatureMapStore.set({ changes: [{ id: 'ts-16', beat: 16, numerator: 3, denominator: 4 }] });
+            flushAutomergeStorageWrites();
+            const original = meterChanges();
+
+            expect(
+                await executeAppActionBatch([{ type: 'removeTimeSignatureChange', payload: { beat: 16 } }], {
+                    groupId: 'agent-meter-remove',
+                    requireCompensation: true,
+                })
+            ).toMatchObject({ status: 'committed' });
+            expect(meterChanges()).toBe('[]');
+            await vi.waitFor(() =>
+                expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past).toHaveLength(1)
+            );
+
+            reloadSavedProject();
+            expect((await undo()).headConsumed).toBe(true);
+            expect(meterChanges()).toBe(original);
+        });
+
+        it('undoes two meter changes of one batch in one step', async () => {
+            expect(
+                await executeAppActionBatch(
+                    [
+                        { type: 'addTimeSignatureChange', payload: { beat: 16, numerator: 3, denominator: 4 } },
+                        { type: 'addTimeSignatureChange', payload: { beat: 34, numerator: 6, denominator: 8 } },
+                    ],
+                    { groupId: 'agent-meter-two', requireCompensation: true }
+                )
+            ).toMatchObject({ status: 'committed' });
+            expect(JSON.parse(meterChanges())).toHaveLength(2);
+
+            expect((await undo()).headConsumed).toBe(true);
+            expect(meterChanges()).toBe('[]');
+        });
+    });
+
+    describe('track display edit replay', () => {
+        const FOLDER_ID = 'track-folder';
+        const SHORT_ID = 'track-short';
+
+        function trackNamed(id: string) {
+            const track = trackStore.value?.tracks.find((candidate) => candidate.id === id);
+            if (track === undefined) {
+                throw new Error(`Expected track ${id}`);
+            }
+            return track;
+        }
+
+        function heights(): Record<string, number> {
+            return Object.fromEntries((trackStore.value?.tracks ?? []).map((track) => [track.id, track.height]));
+        }
+
+        function seedDisplayTracks(): void {
+            trackStore.set({
+                tracks: [
+                    TrackDummy.create({ id: TRACK_ID, kind: 'midi', height: 80 }),
+                    TrackDummy.create({ id: FOLDER_ID, kind: 'folder', height: 290 }),
+                    TrackDummy.create({ id: SHORT_ID, kind: 'audio', height: 31, frozen: true }),
+                ],
+                selectedTrackId: TRACK_ID,
+                ghostClips: [],
+            });
+            flushAutomergeStorageWrites();
+        }
+
+        /** One compensated batch, as an agent batch runs. */
+        function runAsAgent(actions: AppAction[], requireCompensation = true) {
+            return executeAppActionBatch(actions, { groupId: 'agent-display', requireCompensation });
+        }
+
+        beforeEach(() => {
+            setArrangementEventBus({ emit: () => Promise.resolve() });
+            seedDisplayTracks();
+        });
+
+        it.each([
+            [
+                'hideTrack',
+                { type: 'hideTrack', payload: { trackId: TRACK_ID, hidden: true } },
+                () => trackNamed(TRACK_ID).hidden,
+                true,
+            ],
+            [
+                'disableTrack',
+                { type: 'disableTrack', payload: { trackId: TRACK_ID, disabled: true } },
+                () => trackNamed(TRACK_ID).disabled,
+                true,
+            ],
+            [
+                'setTrackNotes',
+                { type: 'setTrackNotes', payload: { trackId: TRACK_ID, notes: 'Re-record the bridge' } },
+                () => trackNamed(TRACK_ID).notes,
+                'Re-record the bridge',
+            ],
+            [
+                'foldTrack',
+                { type: 'foldTrack', payload: { trackId: FOLDER_ID, folded: true } },
+                () => trackNamed(FOLDER_ID).collapsed,
+                true,
+            ],
+            [
+                'setTrackHeight',
+                { type: 'setTrackHeight', payload: { trackId: TRACK_ID, height: 120 } },
+                () => trackNamed(TRACK_ID).height,
+                120,
+            ],
+        ] as const)(
+            '%s is one undo step whose undo and redo survive a page reload',
+            async (_name, action, read, written) => {
+                const original = read();
+
+                expect(await runAsAgent([structuredClone(action)])).toMatchObject({ status: 'committed' });
+                expect(read()).toBe(written);
+                await vi.waitFor(() =>
+                    expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past).toHaveLength(1)
+                );
+
+                reloadSavedProject();
+                expect(undoStore.value?.past).toHaveLength(1);
+                expect((await undo()).headConsumed).toBe(true);
+                expect(read()).toBe(original);
+
+                reloadSavedProject();
+                await redo();
+                expect(read()).toBe(written);
+            }
+        );
+
+        describe('unfreezeTrack', () => {
+            const FROZEN_ID = 'track-frozen';
+            const take = {
+                status: 'frozen',
+                freezeId: 'freeze-1',
+                frozenBufferId: 'freeze-1',
+                sourceContentHash: 'source-hash',
+                compensationSeconds: 0.002,
+                renderSettings: { sampleRate: 48_000, bitDepth: 32, channelCount: 2, tailLengthSeconds: 1.5 },
+                renderedAt: 1_700_000_000_000,
+            } as const;
+
+            beforeEach(() => {
+                trackStore.set({
+                    tracks: [
+                        TrackDummy.create({ id: TRACK_ID, kind: 'audio' }),
+                        TrackDummy.create({
+                            id: FROZEN_ID,
+                            kind: 'audio',
+                            frozen: true,
+                            frozenBufferId: 'freeze-1',
+                            freezeState: take,
+                        }),
+                    ],
+                    selectedTrackId: TRACK_ID,
+                    ghostClips: [],
+                });
+                flushAutomergeStorageWrites();
+            });
+
+            it('is one undo step whose undo and redo survive a page reload, restoring the exact take', async () => {
+                expect(await runAsAgent([{ type: 'unfreezeTrack', payload: { trackId: FROZEN_ID } }])).toMatchObject({
+                    status: 'committed',
+                });
+                expect(trackNamed(FROZEN_ID)).toMatchObject({ frozen: false, freezeState: { status: 'unfrozen' } });
+                await vi.waitFor(() =>
+                    expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past).toHaveLength(1)
+                );
+
+                reloadSavedProject();
+                expect(undoStore.value?.past).toHaveLength(1);
+                expect((await undo()).headConsumed).toBe(true);
+                expect(trackNamed(FROZEN_ID)).toMatchObject({
+                    frozen: true,
+                    frozenBufferId: 'freeze-1',
+                    freezeState: take,
+                });
+
+                reloadSavedProject();
+                await redo();
+                expect(trackNamed(FROZEN_ID)).toMatchObject({ frozen: false, freezeState: { status: 'unfrozen' } });
+            });
+
+            it('refuses a track that is not frozen, writing nothing', async () => {
+                const result = await runAsAgent([{ type: 'unfreezeTrack', payload: { trackId: TRACK_ID } }]);
+
+                expect(result).toMatchObject({ status: 'conflicted' });
+                expect(JSON.stringify(result)).toContain('is not frozen');
+                expect(trackNamed(FROZEN_ID)).toMatchObject({ frozen: true, freezeState: take });
+            });
+
+            it('undoes an unfreeze and the removal of the same track as one group', async () => {
+                const result = await runAsAgent([
+                    { type: 'unfreezeTrack', payload: { trackId: FROZEN_ID } },
+                    { type: 'removeTrack', payload: { trackId: FROZEN_ID } },
+                ]);
+
+                expect(result).toMatchObject({ status: 'committed' });
+                expect(trackStore.value?.tracks.some((track) => track.id === FROZEN_ID)).toBe(false);
+
+                expect((await undo()).headConsumed).toBe(true);
+                expect(trackNamed(FROZEN_ID)).toMatchObject({ frozen: true, freezeState: take });
+            });
+        });
+
+        it('undoes a height edit to the clamped height a stored out-of-range height was shown with', async () => {
+            trackStore.set({
+                tracks: [TrackDummy.create({ id: TRACK_ID, kind: 'midi', height: 500 })],
+                selectedTrackId: TRACK_ID,
+                ghostClips: [],
+            });
+            reloadSavedProject();
+            expect(trackNamed(TRACK_ID).height).toBe(300);
+
+            expect(
+                await runAsAgent([{ type: 'setTrackHeight', payload: { trackId: TRACK_ID, height: 120 } }])
+            ).toMatchObject({ status: 'committed' });
+            expect(trackNamed(TRACK_ID).height).toBe(120);
+
+            expect((await undo()).headConsumed).toBe(true);
+            expect(trackNamed(TRACK_ID).height).toBe(300);
+
+            await redo();
+            expect(trackNamed(TRACK_ID).height).toBe(120);
+        });
+
+        it('restores the exact prior heights of a zoom that clamped some tracks, across reloads', async () => {
+            expect(await runAsAgent([{ type: 'zoomTracksVertical', payload: { delta: 20 } }])).toMatchObject({
+                status: 'committed',
+            });
+            expect(heights()).toEqual({ [TRACK_ID]: 100, [FOLDER_ID]: 300, [SHORT_ID]: 51 });
+            await vi.waitFor(() =>
+                expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past).toHaveLength(1)
+            );
+
+            reloadSavedProject();
+            expect(undoStore.value?.past).toHaveLength(1);
+            expect((await undo()).headConsumed).toBe(true);
+            // The folder row sat 10 px under the bound, so an opposite zoom would leave it at 280.
+            expect(heights()).toEqual({ [TRACK_ID]: 80, [FOLDER_ID]: 290, [SHORT_ID]: 31 });
+
+            reloadSavedProject();
+            await redo();
+            expect(heights()).toEqual({ [TRACK_ID]: 100, [FOLDER_ID]: 300, [SHORT_ID]: 51 });
+        });
+
+        it.each([
+            [
+                'its undo restores heights the zoom never left',
+                (entry: Record<string, unknown>) => {
+                    const inverse = entry.inverseAction;
+                    if (!isRecord(inverse) || !isRecord(inverse.payload) || !Array.isArray(inverse.payload.expected)) {
+                        throw new Error('Expected a saved height restore');
+                    }
+                    const first = inverse.payload.expected[0];
+                    if (!isRecord(first) || typeof first.height !== 'number') {
+                        throw new Error('Expected a saved height');
+                    }
+                    first.height += 1;
+                },
+            ],
+            [
+                'its arguments carry a key the zoom does not take',
+                (entry: Record<string, unknown>) => {
+                    if (!isRecord(entry.action) || !isRecord(entry.action.payload)) {
+                        throw new Error('Expected saved zoom arguments');
+                    }
+                    entry.action.payload.extra = true;
+                },
+            ],
+        ])('drops a saved zoom after a reload when %s, leaving the heights as saved', async (_name, tamper) => {
+            expect(await runAsAgent([{ type: 'zoomTracksVertical', payload: { delta: 20 } }])).toMatchObject({
+                status: 'committed',
+            });
+            await vi.waitFor(() =>
+                expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past).toHaveLength(1)
+            );
+            const zoomed = heights();
+            const saved = parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY));
+            const [entry] = Array.isArray(saved.past) ? saved.past : [];
+            if (!isRecord(entry)) {
+                throw new Error('Expected a saved zoom entry');
+            }
+            tamper(entry);
+            sessionStorage.setItem(UNDO_SESSION_KEY, JSON.stringify(saved));
+
+            reloadSavedProject();
+
+            expect(undoStore.value?.past ?? []).toEqual([]);
+            expect(heights()).toEqual(zoomed);
+        });
+
+        it('refuses to undo a zoom whose rows a later edit resized, keeping that edit', async () => {
+            expect(await runAsAgent([{ type: 'zoomTracksVertical', payload: { delta: -20 } }])).toMatchObject({
+                status: 'committed',
+            });
+            // A collaborator resizes a row; that edit is not on this session's undo stack.
+            trackStore.set({
+                ...trackStore.value!,
+                tracks: trackStore.value!.tracks.map((track) =>
+                    track.id === TRACK_ID ? { ...track, height: 200 } : track
+                ),
+            });
+            flushAutomergeStorageWrites();
+
+            reloadSavedProject();
+            expect((await undo()).headConsumed).toBe(false);
+            expect(trackNamed(TRACK_ID).height).toBe(200);
+            expect(undoStore.value?.past).toHaveLength(1);
+        });
+
+        it('refuses to undo a disableTrack whose disabled flag a later edit reverted, keeping that edit', async () => {
+            expect(
+                await runAsAgent([{ type: 'disableTrack', payload: { trackId: TRACK_ID, disabled: true } }])
+            ).toMatchObject({ status: 'committed' });
+            // A collaborator re-enables the track; that edit is not on this session's undo stack.
+            trackStore.set({
+                ...trackStore.value!,
+                tracks: trackStore.value!.tracks.map((track) =>
+                    track.id === TRACK_ID ? { ...track, disabled: false } : track
+                ),
+            });
+            flushAutomergeStorageWrites();
+
+            const notices: NotifyPayload[] = [];
+            const bus = createEventBus<NotificationEvents>();
+            bus.on('ui.notify', (payload) => {
+                notices.push(payload);
+            });
+            const previousBus = Container.get(NotificationEventBus);
+            setNotificationEventBus(bus);
+
+            try {
+                expect((await undo()).headConsumed).toBe(false);
+                expect(notices).toEqual([
+                    expect.objectContaining({
+                        level: 'warning',
+                        message: expect.stringContaining('project state has changed'),
+                    }),
+                ]);
+                expect(trackNamed(TRACK_ID).disabled).toBe(false);
+                expect(undoStore.value?.past).toHaveLength(1);
+            } finally {
+                setNotificationEventBus(previousBus);
+            }
+        });
+
+        it('refuses to undo a disable-then-enable toggle batch when a later edit disabled the track, preserving disabled: true', async () => {
+            expect(
+                await runAsAgent([
+                    { type: 'disableTrack', payload: { trackId: TRACK_ID, disabled: true } },
+                    { type: 'disableTrack', payload: { trackId: TRACK_ID, disabled: false } },
+                ])
+            ).toMatchObject({ status: 'committed' });
+            expect(trackNamed(TRACK_ID).disabled).toBe(false);
+
+            // A collaborator disables the track after the toggle batch; that edit is not on this session's undo stack.
+            trackStore.set({
+                ...trackStore.value!,
+                tracks: trackStore.value!.tracks.map((track) =>
+                    track.id === TRACK_ID ? { ...track, disabled: true } : track
+                ),
+            });
+            flushAutomergeStorageWrites();
+
+            const notices: NotifyPayload[] = [];
+            const bus = createEventBus<NotificationEvents>();
+            bus.on('ui.notify', (payload) => {
+                notices.push(payload);
+            });
+            const previousBus = Container.get(NotificationEventBus);
+            setNotificationEventBus(bus);
+
+            try {
+                expect((await undo()).headConsumed).toBe(false);
+                expect(notices).toEqual([
+                    expect.objectContaining({
+                        level: 'warning',
+                        message: expect.stringContaining('project state has changed'),
+                    }),
+                ]);
+                expect(trackNamed(TRACK_ID).disabled).toBe(true);
+                expect(undoStore.value?.past).toHaveLength(2);
+            } finally {
+                setNotificationEventBus(previousBus);
+            }
+        });
+
+        it('refuses to undo a setTrackNotes whose notes a later edit reverted, keeping that edit', async () => {
+            expect(
+                await runAsAgent([{ type: 'setTrackNotes', payload: { trackId: TRACK_ID, notes: 'New' } }])
+            ).toMatchObject({ status: 'committed' });
+            trackStore.set({
+                ...trackStore.value!,
+                tracks: trackStore.value!.tracks.map((track) =>
+                    track.id === TRACK_ID ? { ...track, notes: '' } : track
+                ),
+            });
+            flushAutomergeStorageWrites();
+
+            const notices: NotifyPayload[] = [];
+            const bus = createEventBus<NotificationEvents>();
+            bus.on('ui.notify', (payload) => {
+                notices.push(payload);
+            });
+            const previousBus = Container.get(NotificationEventBus);
+            setNotificationEventBus(bus);
+
+            try {
+                expect((await undo()).headConsumed).toBe(false);
+                expect(notices).toEqual([
+                    expect.objectContaining({
+                        level: 'warning',
+                        message: expect.stringContaining('project state has changed'),
+                    }),
+                ]);
+                expect(trackNamed(TRACK_ID).notes).toBe('');
+                expect(undoStore.value?.past).toHaveLength(1);
+            } finally {
+                setNotificationEventBus(previousBus);
+            }
+        });
+
+        it('refuses grouped undo of a setTrackNotes batch after peer track removal as a clean conflict', async () => {
+            expect(
+                await runAsAgent([
+                    { type: 'setTrackNotes', payload: { trackId: TRACK_ID, notes: 'first' } },
+                    { type: 'setTrackNotes', payload: { trackId: TRACK_ID, notes: 'second' } },
+                ])
+            ).toMatchObject({ status: 'committed' });
+
+            // A collaborator removes the track while the batch sits on past.
+            trackStore.set({
+                ...trackStore.value!,
+                tracks: trackStore.value!.tracks.filter((track) => track.id !== TRACK_ID),
+            });
+            flushAutomergeStorageWrites();
+
+            const notices: NotifyPayload[] = [];
+            const bus = createEventBus<NotificationEvents>();
+            bus.on('ui.notify', (payload) => {
+                notices.push(payload);
+            });
+            const previousBus = Container.get(NotificationEventBus);
+            setNotificationEventBus(bus);
+
+            try {
+                expect((await undo()).headConsumed).toBe(false);
+                expect(notices).toEqual([
+                    expect.objectContaining({
+                        level: 'warning',
+                        message: expect.stringContaining('project state has changed'),
+                    }),
+                ]);
+                expect(undoStore.value?.past).toHaveLength(2);
+            } finally {
+                setNotificationEventBus(previousBus);
+            }
+        });
+
+        it('refuses grouped redo of a setTrackNotes batch after peer track removal as a clean conflict', async () => {
+            expect(
+                await runAsAgent([
+                    { type: 'setTrackNotes', payload: { trackId: TRACK_ID, notes: 'first' } },
+                    { type: 'setTrackNotes', payload: { trackId: TRACK_ID, notes: 'second' } },
+                ])
+            ).toMatchObject({ status: 'committed' });
+            expect((await undo()).headConsumed).toBe(true);
+            expect(undoStore.value?.future).toHaveLength(2);
+
+            // A collaborator removes the track while the batch sits on future.
+            trackStore.set({
+                ...trackStore.value!,
+                tracks: trackStore.value!.tracks.filter((track) => track.id !== TRACK_ID),
+            });
+            flushAutomergeStorageWrites();
+
+            const notices: NotifyPayload[] = [];
+            const bus = createEventBus<NotificationEvents>();
+            bus.on('ui.notify', (payload) => {
+                notices.push(payload);
+            });
+            const previousBus = Container.get(NotificationEventBus);
+            setNotificationEventBus(bus);
+
+            try {
+                await redo();
+                expect(notices).toEqual([
+                    expect.objectContaining({
+                        level: 'warning',
+                        message: expect.stringContaining('project state has changed'),
+                    }),
+                ]);
+                expect(undoStore.value?.future).toHaveLength(2);
+            } finally {
+                setNotificationEventBus(previousBus);
+            }
+        });
+
+        it.each([
+            [
+                'two heights for one track',
+                [
+                    { type: 'setTrackHeight', payload: { trackId: TRACK_ID, height: 120 } },
+                    { type: 'setTrackHeight', payload: { trackId: TRACK_ID, height: 200 } },
+                ] as const,
+                () => trackNamed(TRACK_ID).height,
+                200,
+            ],
+            [
+                'a hide then a show of one track',
+                [
+                    { type: 'hideTrack', payload: { trackId: TRACK_ID, hidden: true } },
+                    { type: 'hideTrack', payload: { trackId: TRACK_ID, hidden: false } },
+                ] as const,
+                () => trackNamed(TRACK_ID).hidden,
+                false,
+            ],
+            [
+                'a disable then an enable of one track',
+                [
+                    { type: 'disableTrack', payload: { trackId: TRACK_ID, disabled: true } },
+                    { type: 'disableTrack', payload: { trackId: TRACK_ID, disabled: false } },
+                ] as const,
+                () => trackNamed(TRACK_ID).disabled,
+                false,
+            ],
+            [
+                'two notes for one track',
+                [
+                    { type: 'setTrackNotes', payload: { trackId: TRACK_ID, notes: 'first' } },
+                    { type: 'setTrackNotes', payload: { trackId: TRACK_ID, notes: 'second' } },
+                ] as const,
+                () => trackNamed(TRACK_ID).notes,
+                'second',
+            ],
+            [
+                'a fold then an unfold of one folder',
+                [
+                    { type: 'foldTrack', payload: { trackId: FOLDER_ID, folded: true } },
+                    { type: 'foldTrack', payload: { trackId: FOLDER_ID, folded: false } },
+                ] as const,
+                () => trackNamed(FOLDER_ID).collapsed,
+                false,
+            ],
+            [
+                'a zoom then a height for a zoomed track',
+                [
+                    { type: 'zoomTracksVertical', payload: { delta: 20 } },
+                    { type: 'setTrackHeight', payload: { trackId: TRACK_ID, height: 150 } },
+                ] as const,
+                () => heights(),
+                { [TRACK_ID]: 150, [FOLDER_ID]: 300, [SHORT_ID]: 51 },
+            ],
+            [
+                'a height then a zoom of the resized track',
+                [
+                    { type: 'setTrackHeight', payload: { trackId: TRACK_ID, height: 150 } },
+                    { type: 'zoomTracksVertical', payload: { delta: 20 } },
+                ] as const,
+                () => heights(),
+                { [TRACK_ID]: 170, [FOLDER_ID]: 300, [SHORT_ID]: 51 },
+            ],
+            [
+                'two zooms',
+                [
+                    { type: 'zoomTracksVertical', payload: { delta: 20 } },
+                    { type: 'zoomTracksVertical', payload: { delta: -50 } },
+                ] as const,
+                () => heights(),
+                { [TRACK_ID]: 50, [FOLDER_ID]: 250, [SHORT_ID]: 30 },
+            ],
+        ])('undoes %s as one group back to the pre-batch state', async (_name, actions, read, written) => {
+            const original = structuredClone(read());
+
+            expect(await runAsAgent(actions.map((action) => structuredClone(action)))).toMatchObject({
+                status: 'committed',
+            });
+            expect(read()).toEqual(written);
+
+            expect((await undo()).headConsumed).toBe(true);
+            expect(read()).toEqual(original);
+            expect(undoStore.value?.past ?? []).toEqual([]);
+
+            await redo();
+            expect(read()).toEqual(written);
+        });
+
+        it.each([
+            [
+                'a fold of a track that does not exist',
+                { type: 'foldTrack', payload: { trackId: 'ghost-track', folded: true } },
+                'Track "ghost-track" does not exist',
+            ],
+            [
+                'a hide of a track that does not exist',
+                { type: 'hideTrack', payload: { trackId: 'ghost-track', hidden: true } },
+                'Track "ghost-track" does not exist',
+            ],
+            [
+                'a disable of a track that does not exist',
+                { type: 'disableTrack', payload: { trackId: 'ghost-track', disabled: true } },
+                'Track "ghost-track" does not exist',
+            ],
+            [
+                'notes for a track that does not exist',
+                { type: 'setTrackNotes', payload: { trackId: 'ghost-track', notes: 'x' } },
+                'Track "ghost-track" does not exist',
+            ],
+            [
+                'notes past the length limit',
+                { type: 'setTrackNotes', payload: { trackId: TRACK_ID, notes: 'x'.repeat(2001) } },
+                'Track notes are limited to 2000 characters',
+            ],
+            [
+                'a fold of a track that is not a folder',
+                { type: 'foldTrack', payload: { trackId: TRACK_ID, folded: true } },
+                `Track "${TRACK_ID}" is not a folder, so it has nothing to fold`,
+            ],
+            [
+                'a height above the range',
+                { type: 'setTrackHeight', payload: { trackId: TRACK_ID, height: 500 } },
+                'Track height 500 is outside 30 to 300',
+            ],
+            [
+                'a height below the range',
+                { type: 'setTrackHeight', payload: { trackId: TRACK_ID, height: 10 } },
+                'Track height 10 is outside 30 to 300',
+            ],
+            [
+                'a height for a track that does not exist',
+                { type: 'setTrackHeight', payload: { trackId: 'ghost-track', height: 100 } },
+                'Track "ghost-track" does not exist',
+            ],
+            [
+                'a zoom by zero',
+                { type: 'zoomTracksVertical', payload: { delta: 0 } },
+                'A vertical zoom of 0 pixels moves no track',
+            ],
+        ] as const)('refuses %s with its reason and writes nothing', async (_name, action, reason) => {
+            const before = ownerProjections();
+
+            const result = await runAsAgent([structuredClone(action)]);
+
+            expect(result).toMatchObject({
+                status: reason.includes('does not exist') ? 'rejected' : 'conflicted',
+                reason: expect.stringContaining(reason),
+            });
+            expect(ownerProjections()).toEqual(before);
+            expect(undoStore.value?.past ?? []).toEqual([]);
+        });
+
+        it('edits the display state of a frozen track, as a color edit does', async () => {
+            expect(trackNamed(SHORT_ID).frozen).toBe(true);
+
+            const result = await runAsAgent([{ type: 'setTrackHeight', payload: { trackId: SHORT_ID, height: 100 } }]);
+
+            expect(result).toMatchObject({ status: 'committed' });
+            expect(trackNamed(SHORT_ID)).toMatchObject({ height: 100, frozen: true });
+        });
+
+        it('hides and shows a frozen track, since hiding is a view property that leaves the freeze alone', async () => {
+            expect(trackNamed(SHORT_ID).frozen).toBe(true);
+
+            const result = await runAsAgent([{ type: 'hideTrack', payload: { trackId: SHORT_ID, hidden: true } }]);
+
+            expect(result).toMatchObject({ status: 'committed' });
+            expect(trackNamed(SHORT_ID)).toMatchObject({ hidden: true, frozen: true });
+
+            expect((await undo()).headConsumed).toBe(true);
+            expect(trackNamed(SHORT_ID)).toMatchObject({ hidden: false, frozen: true });
+        });
+
+        it('disables a frozen track and sets its notes, since neither touches the freeze, and undoes both', async () => {
+            expect(trackNamed(SHORT_ID).frozen).toBe(true);
+
+            const result = await runAsAgent([
+                { type: 'disableTrack', payload: { trackId: SHORT_ID, disabled: true } },
+                { type: 'setTrackNotes', payload: { trackId: SHORT_ID, notes: 'frozen take' } },
+            ]);
+
+            expect(result).toMatchObject({ status: 'committed' });
+            expect(trackNamed(SHORT_ID)).toMatchObject({ disabled: true, notes: 'frozen take', frozen: true });
+
+            expect((await undo()).headConsumed).toBe(true);
+            expect(trackNamed(SHORT_ID)).toMatchObject({ disabled: false, notes: '', frozen: true });
+        });
+
+        it('undoes a zoom and the removal of a zoomed track as one group, restoring the track and every height', async () => {
+            const result = await runAsAgent([
+                { type: 'zoomTracksVertical', payload: { delta: 40 } },
+                { type: 'removeTrack', payload: { trackId: SHORT_ID } },
+            ]);
+
+            expect(result).toMatchObject({ status: 'committed' });
+            expect(heights()).toEqual({ [TRACK_ID]: 120, [FOLDER_ID]: 300 });
+
+            expect((await undo()).headConsumed).toBe(true);
+            expect(heights()).toEqual({ [TRACK_ID]: 80, [FOLDER_ID]: 290, [SHORT_ID]: 31 });
+
+            await redo();
+            expect(heights()).toEqual({ [TRACK_ID]: 120, [FOLDER_ID]: 300 });
+        });
+
+        it.each([
+            [
+                'hideTrack',
+                TRACK_ID,
+                { type: 'hideTrack', payload: { trackId: TRACK_ID, hidden: true } },
+                () => trackNamed(TRACK_ID).hidden,
+                false,
+            ],
+            [
+                'disableTrack',
+                TRACK_ID,
+                { type: 'disableTrack', payload: { trackId: TRACK_ID, disabled: true } },
+                () => trackNamed(TRACK_ID).disabled,
+                false,
+            ],
+            [
+                'setTrackNotes',
+                TRACK_ID,
+                { type: 'setTrackNotes', payload: { trackId: TRACK_ID, notes: 'gone with the track' } },
+                () => trackNamed(TRACK_ID).notes,
+                '',
+            ],
+            [
+                'foldTrack',
+                FOLDER_ID,
+                { type: 'foldTrack', payload: { trackId: FOLDER_ID, folded: true } },
+                () => trackNamed(FOLDER_ID).collapsed,
+                false,
+            ],
+            [
+                'setTrackHeight',
+                FOLDER_ID,
+                { type: 'setTrackHeight', payload: { trackId: FOLDER_ID, height: 120 } },
+                () => trackNamed(FOLDER_ID).height,
+                290,
+            ],
+        ] as const)(
+            'undoes %s and the removal of the same track as one group',
+            async (_name, trackId, edit, read, original) => {
+                const result = await runAsAgent([structuredClone(edit), { type: 'removeTrack', payload: { trackId } }]);
+
+                expect(result).toMatchObject({ status: 'committed' });
+                expect(trackStore.value?.tracks.some((track) => track.id === trackId)).toBe(false);
+
+                // The removal restores the track as the earlier edit left it, so that edit's guarded
+                // inverse finds the state it expects. A restore at the pre-batch state would conflict,
+                // which the group undo reports as a warning while the final value still reads as original.
+                const notices: NotifyPayload[] = [];
+                const bus = createEventBus<NotificationEvents>();
+                bus.on('ui.notify', (payload) => {
+                    notices.push(payload);
+                });
+                const previousBus = Container.get(NotificationEventBus);
+                setNotificationEventBus(bus);
+
+                try {
+                    expect((await undo()).headConsumed).toBe(true);
+                    expect(notices).toEqual([]);
+                    expect(read()).toBe(original);
+                } finally {
+                    setNotificationEventBus(previousBus);
+                }
+            }
+        );
+
+        // The group undo would fail as a conflict if the restore snapshot still held the pre-batch
+        // state, because the disable's guarded inverse expects the state the batch left. The snapshot
+        // itself is also read where it is written so both disabled and notes are asserted directly.
+        it.each([
+            [
+                'disableTrack',
+                { type: 'disableTrack', payload: { trackId: TRACK_ID, disabled: true } },
+                { disabled: true, notes: '' },
+            ],
+            [
+                'setTrackNotes',
+                { type: 'setTrackNotes', payload: { trackId: TRACK_ID, notes: 'left by the batch' } },
+                { disabled: false, notes: 'left by the batch' },
+            ],
+        ] as const)(
+            'describes the removal of a track after %s as restoring the state that batch left',
+            (_name, edit, left) => {
+                const remove = { type: 'removeTrack', payload: { trackId: TRACK_ID } } as const;
+
+                const described = handleRemoveTrack.describe(remove, { actions: [edit, remove], actionIndex: 1 });
+
+                expect(described.inverseAction).toMatchObject({
+                    type: 'restoreTrack',
+                    payload: { trackSnapshot: left },
+                });
+            }
+        );
+
+        it('redoes a batch that creates a track and zooms it, leaving the track at the forward height', async () => {
+            const result = await runAsAgent([
+                { type: 'addTrack', payload: { id: 'track-created', kind: 'audio', name: 'Created' } },
+                { type: 'zoomTracksVertical', payload: { delta: 40 } },
+            ]);
+
+            expect(result).toMatchObject({ status: 'committed' });
+            const forward = heights();
+            expect(forward['track-created']).toBe(120);
+
+            expect((await undo()).headConsumed).toBe(true);
+            expect(heights()['track-created']).toBeUndefined();
+
+            await redo();
+            expect(heights()).toEqual(forward);
+        });
+
+        it('undoes and redoes a batch whose zoom before a created track never touched it, with no conflict', async () => {
+            const result = await runAsAgent([
+                { type: 'zoomTracksVertical', payload: { delta: 20 } },
+                { type: 'addTrack', payload: { id: 'track-created', kind: 'audio', name: 'Created' } },
+                { type: 'zoomTracksVertical', payload: { delta: 20 } },
+            ]);
+
+            expect(result).toMatchObject({ status: 'committed' });
+            expect(heights()['track-created']).toBe(100);
+
+            expect((await undo()).headConsumed).toBe(true);
+            expect(heights()['track-created']).toBeUndefined();
+            expect(undoStore.value?.past ?? []).toEqual([]);
+
+            await redo();
+            expect(heights()['track-created']).toBe(100);
+            expect(undoStore.value?.future ?? []).toEqual([]);
+        });
+
+        /** The ids execution mints for a duplicate: the plan derives its own, so they are not compared. */
+        function withoutMintedIds(track: Track) {
+            return {
+                ...track,
+                devices: track.devices.map((device) => ({ ...device, id: '', externalInstanceId: undefined })),
+                alternatives: track.alternatives.map((alt) => ({
+                    ...alt,
+                    id: '',
+                    clips: alt.clips.map((clip) => ({ ...clip, id: '' })),
+                })),
+                activeAlternativeId: track.alternatives.findIndex((alt) => alt.id === track.activeAlternativeId),
+                clips: track.clips.map((clip) => ({ ...clip, id: '' })),
+            };
+        }
+
+        function planCreated(creator: AppAction, trackId: string): Track {
+            const planned = getPlannedTrackState(
+                { actions: [creator, { type: 'selectTrack', payload: { trackId } }], actionIndex: 1 },
+                trackId
+            );
+            if (planned === null) {
+                throw new Error(`Expected a planned track ${trackId}`);
+            }
+            return planned;
+        }
+
+        it.each([
+            [{ type: 'addTrack', payload: { id: 'created', kind: 'audio', name: 'Created' } }],
+            [{ type: 'addTrack', payload: { id: 'created', kind: 'midi', name: 'Created' } }],
+            [{ type: 'addTrack', payload: { id: 'created', kind: 'audio', name: 'Created', color: '#123456' } }],
+            [{ type: 'createBus', payload: { busId: 'created', name: 'Created', initialGain: 0.5 } }],
+            [{ type: 'createFolder', payload: { folderTrackId: 'created', name: 'Created' } }],
+        ] as const)('plans the track %j creates exactly as it executes it', async (creator) => {
+            const action = structuredClone(creator);
+            const planned = planCreated(action, 'created');
+
+            expect(await runAsAgent([action], creator.type !== 'createFolder')).toMatchObject({ status: 'committed' });
+
+            expect(planned).toEqual(trackNamed('created'));
+        });
+
+        it('plans the track a restoreTrack restores exactly as it executes it', async () => {
+            const snapshot = captureTrackRemovalSnapshot(SHORT_ID);
+            if (snapshot === null) {
+                throw new Error('Expected a removal snapshot');
+            }
+            expect(await runAsAgent([{ type: 'removeTrack', payload: { trackId: SHORT_ID } }])).toMatchObject({
+                status: 'committed',
+            });
+            const restore = { type: 'restoreTrack', payload: snapshot } as const;
+            const planned = planCreated(restore, SHORT_ID);
+
+            expect(await runAsAgent([structuredClone(restore)], false)).toMatchObject({ status: 'committed' });
+
+            expect(planned).toEqual(trackNamed(SHORT_ID));
+        });
+
+        it('plans the palette color a created track executes, so a color edit guarded by it validates in its batch', async () => {
+            const add = { type: 'addTrack', payload: { id: 'created', kind: 'audio', name: 'Created' } } as const;
+            const executedAdd = structuredClone(add);
+            planCreated(executedAdd, 'created');
+            expect(await runAsAgent([executedAdd])).toMatchObject({ status: 'committed' });
+            const palette = trackNamed('created').color;
+            const guarded = {
+                type: 'setTrackColor',
+                payload: { trackId: 'created', color: '#00ff00', expectedColor: palette },
+            } as const;
+
+            expect(handleSetTrackColor.validate?.(guarded, { actions: [executedAdd, guarded], actionIndex: 1 })).toBe(
+                true
+            );
+            expect(
+                handleSetTrackColor.validate?.(
+                    { ...guarded, payload: { ...guarded.payload, expectedColor: '#000000' } },
+                    { actions: [executedAdd, guarded], actionIndex: 1 }
+                )
+            ).toBe(false);
+        });
+
+        function withSourceDisplayState(track: Track): Track {
+            if (track.id !== TRACK_ID) {
+                return track;
+            }
+            return {
+                ...track,
+                hidden: true,
+                height: 200,
+                muted: true,
+                devices: [
+                    {
+                        id: 'source-device',
+                        name: 'Synth',
+                        type: 'builtin-synth',
+                        bypassed: false,
+                        parameterValues: {},
+                    },
+                ],
+                clips: [ClipDummy.create({ id: 'source-clip', trackId: TRACK_ID })],
+            };
+        }
+
+        describe('a duplicate of a track with display state', () => {
+            beforeEach(() => {
+                trackStore.set({
+                    ...trackStore.value!,
+                    tracks: trackStore.value!.tracks.map(withSourceDisplayState),
+                });
+                flushAutomergeStorageWrites();
+            });
+
+            it('plans the copy the duplicate executes, field by field', async () => {
+                const duplicate = {
+                    type: 'duplicateTrack',
+                    payload: { trackId: TRACK_ID, targetTrackId: 'track-copy' },
+                } as const;
+                const planned = getPlannedTrackState(
+                    {
+                        actions: [duplicate, { type: 'selectTrack', payload: { trackId: 'track-copy' } }],
+                        actionIndex: 1,
+                    },
+                    'track-copy'
+                );
+
+                expect(await runAsAgent([structuredClone(duplicate)])).toMatchObject({ status: 'committed' });
+
+                const executed = trackNamed('track-copy');
+                expect(executed).toMatchObject({ hidden: false, height: 80, muted: false });
+                expect(withoutMintedIds(planned!)).toEqual(withoutMintedIds(executed));
+                expect(planned!.clips.map((clip) => clip.trackId)).toEqual(['track-copy']);
+                const plannedIds = [
+                    ...planned!.devices.map((device) => device.id),
+                    ...planned!.alternatives.map((alt) => alt.id),
+                    ...planned!.clips.map((clip) => clip.id),
+                ];
+                const sourceIds = [
+                    ...trackNamed(TRACK_ID).devices.map((device) => device.id),
+                    ...trackNamed(TRACK_ID).alternatives.map((alt) => alt.id),
+                    ...trackNamed(TRACK_ID).clips.map((clip) => clip.id),
+                ];
+                expect(plannedIds.filter((id) => sourceIds.includes(id))).toEqual([]);
+            });
+
+            // createHandler marks a handler with no `validate` as a singleton batch action, and duplicateTrack declares
+            // none (src/utils/createHandler.ts), so the batch is described, as a replay reads it, not executed.
+            it('describes a show of the duplicate as the shown copy the duplicate executes, so its redo has no false conflict', () => {
+                const show = { type: 'hideTrack', payload: { trackId: 'track-copy', hidden: false } } as const;
+                const actions: AppAction[] = [
+                    { type: 'duplicateTrack', payload: { trackId: TRACK_ID, targetTrackId: 'track-copy' } },
+                    show,
+                ];
+
+                const described = handleHideTrack.describe(show, { actions, actionIndex: 1 });
+
+                expect(described).toMatchObject({
+                    inverseAction: {
+                        type: 'hideTrack',
+                        payload: { trackId: 'track-copy', hidden: false, expectedHidden: false },
+                    },
+                    redoAction: {
+                        type: 'hideTrack',
+                        payload: { trackId: 'track-copy', hidden: false, expectedHidden: false },
+                    },
+                });
+            });
+        });
+
+        it.each([
+            [{ type: 'setTrackHeight', payload: { trackId: TRACK_ID, height: 120 } }, TRACK_ID, 'setTrackHeight'],
+            [{ type: 'foldTrack', payload: { trackId: FOLDER_ID, folded: true } }, FOLDER_ID, 'foldTrack'],
+            [{ type: 'hideTrack', payload: { trackId: TRACK_ID, hidden: true } }, TRACK_ID, 'hideTrack'],
+            [{ type: 'disableTrack', payload: { trackId: TRACK_ID, disabled: true } }, TRACK_ID, 'disableTrack'],
+            [{ type: 'setTrackNotes', payload: { trackId: TRACK_ID, notes: 'x' } }, TRACK_ID, 'setTrackNotes'],
+        ] as const)(
+            'refuses a %s on a track an earlier action of the batch removes, writing nothing',
+            async (edit, trackId, name) => {
+                const before = ownerProjections();
+
+                const result = await runAsAgent([{ type: 'removeTrack', payload: { trackId } }, structuredClone(edit)]);
+
+                expect(result).toMatchObject({
+                    status: 'rejected',
+                    reason: expect.stringContaining(`Could not preflight ${name}: Track "${trackId}" does not exist`),
+                });
+                expect(ownerProjections()).toEqual(before);
+                expect(undoStore.value?.past ?? []).toEqual([]);
+            }
+        );
+
+        it.each([
+            [{ type: 'duplicateTrack', payload: { trackId: TRACK_ID, targetTrackId: 'track-copy' } }, 'duplicateTrack'],
+            [{ type: 'createFolder', payload: { name: 'Folder', folderTrackId: 'folder-created' } }, 'createFolder'],
+        ] as const)('runs %j only as a batch of its own, which commits', async (create, name) => {
+            const zoomed = await executeAppActionBatch(
+                [structuredClone(create), { type: 'zoomTracksVertical', payload: { delta: 40 } }],
+                { groupId: 'agent-display' }
+            );
+            const alone = await executeAppActionBatch([structuredClone(create)], { groupId: 'agent-display' });
+
+            expect(zoomed).toMatchObject({
+                status: 'rejected',
+                reason: `Action must execute as a singleton batch: ${name}`,
+            });
+            expect(alone).toMatchObject({ status: 'committed' });
+        });
+
+        it('refuses a zoom after an action that creates a track the planner cannot know, naming it', async () => {
+            const before = ownerProjections();
+
+            const result = await executeAppActionBatch(
+                [
+                    { type: 'loadTrackTemplate', payload: { templateId: 'any-template' } },
+                    { type: 'zoomTracksVertical', payload: { delta: 40 } },
+                ],
+                { groupId: 'agent-display' }
+            );
+
+            expect(result).toMatchObject({
+                status: 'rejected',
+                reason: expect.stringContaining('loadTrackTemplate creates a track whose id is not known'),
+            });
+            expect(ownerProjections()).toEqual(before);
         });
     });
 
@@ -10647,7 +12263,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             } else if (facet === 'cc') {
                 project.midi.ccByClipId['clip-a']![0]!.value = 42;
             } else if (facet === 'bends') {
-                project.midi.pitchBendByClipId['clip-a']![0]!.value = 0.5;
+                project.midi.pitchBendByClipId['clip-a']![0]!.value = 1;
             } else {
                 project.midi.notesByClipId['unrelated-midi']![0]!.velocity = 42;
             }

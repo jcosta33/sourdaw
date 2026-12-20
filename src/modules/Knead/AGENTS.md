@@ -14,10 +14,11 @@ Public surface: `useCases/index.ts`, `stores/index.ts`.
 
 ## Invariants & Traps
 
-- `commitPitchEdit` modifies track clip audio references atomically via injected pitch handlers (`getPitchHandlers`) to maintain DDD boundaries without cyclic imports.
-- Note blob pitch shifts and formant preservation calculations must clamp within valid frequency and sample index bounds.
-- Analyzed pitch contours are cached per clip audio asset to prevent redundant pitch analysis passes.
-- `getPitchHandlers` exposes `commitPitchEdit` and `restoreClipFileId` across aggregate boundaries without direct circular dependencies (ADR 0011).
+- `commitPitchEdit` renders through AudioEngine and asks Arrangement to swap the source pointers inside the captured transaction. The active root and original source must still match; a stale success or failure returns a conflict without compensation or history. Its inverse restores both pointers, including the absence of a buffer id, only for an eligible audio clip.
+- Analysis callbacks belong to the active project and captured source. Reset invalidates older runs; stale same-project runs settle their progress without publishing results.
+- Pitch render assets use a deterministic identity scoped to the settled project, full source references, and effective render inputs. Keep output paths app-relative and preserve earlier renders for undo branches.
+- Pitch contours and note blobs are stored per clip id in `kneadStore`. A commit clears both for the clip, because they describe audio that the render has replaced.
+- `getPitchHandlers` is the Knead-owned handler map for `commitPitchEdit` and its `restoreClipFileId` inverse; the composition root registers both together, and Command never imports them (ADR 0011).
 
 ## Verification
 

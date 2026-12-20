@@ -1,6 +1,7 @@
 import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import {
     configureAutomergeStoragePort,
@@ -26,7 +27,7 @@ import {
     replaceCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
+import { getChordTrackHandlers, getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { getProjectHandlers } from '#/modules/Project/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
@@ -38,6 +39,7 @@ import { clearHandlerRegistry, getHandlerByType, registerHandlerMap } from '../.
 import { undoStore } from '../../stores/undoStore';
 import { clearUndoHistory } from '../clearUndoHistory';
 import { compileCommandArgumentMetadata } from '../commandArgumentMetadata';
+import { commandProjectRevisionPort } from '../commandProjectRevisionPort';
 import { createVersionedCommandEnvelope } from '../createVersionedCommandEnvelope';
 import { executeAppAction } from '../executeAppAction';
 import { executeAppActionBatch } from '../executeAppActionBatch';
@@ -151,6 +153,12 @@ function store(action: AppAction): string {
     );
 }
 
+beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
+    // Overrides the shared fill's neutral revision, so the stored envelopes match the project they replay into.
+    commandProjectRevisionPort.setProvider(() => 'stored-revision');
+});
+
 describe('a stored command naming a retired range tool', () => {
     beforeEach(() => {
         clearHandlerRegistry();
@@ -232,13 +240,12 @@ describe('the range write a retired tool now asks for', () => {
     beforeEach(() => {
         clearHandlerRegistry();
         registerHandlerMap(getAutomationHandlers());
-        setAutomationParameterRangeResolver(getAutomationParameterRange);
+        setAutomationParameterRangeResolver(getAutomationParameterRange, () => null);
         clearUndoHistory();
         primeProject();
     });
 
     afterEach(() => {
-        setAutomationParameterRangeResolver(null);
         clearHandlerRegistry();
         clearUndoHistory();
     });
@@ -301,6 +308,7 @@ function registerProduction(deferSessionRestore = false): void {
             getAutomationHandlers(),
             getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
             getMidiNoteTransformHandlers(),
+            getChordTrackHandlers(),
             getMidiGrooveHandlers(),
             getProjectHandlers(),
             getTransportHandlers(),
@@ -402,14 +410,13 @@ describe('a range write in the undo history a project reload restores', () => {
         sessionStorage.removeItem(UNDO_SESSION_KEY);
         clearUndoHistory();
         registerProduction();
-        setAutomationParameterRangeResolver(getAutomationParameterRange);
+        setAutomationParameterRangeResolver(getAutomationParameterRange, () => null);
         primeProject();
         flushAutomergeStorageWrites();
         reconcile();
     });
 
     afterEach(() => {
-        setAutomationParameterRangeResolver(null);
         clearHandlerRegistry();
         clearUndoHistory();
         sessionStorage.removeItem(UNDO_SESSION_KEY);

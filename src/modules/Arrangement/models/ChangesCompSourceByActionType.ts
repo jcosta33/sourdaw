@@ -1,13 +1,16 @@
 import { type AppActionType } from '#/utils/handlerContract';
 
+/** `true` names a clip or track source change whose payload says which owners it touches. `'track-lifecycle'` marks the track removal and restoration actions, which a replay projection applies to its track list directly. */
+export type CompSourceChange = boolean | 'track-lifecycle';
+
 /** Whether an action can change the audio source of a comp take or the clips that carry it. Every action type answers, so a new action does not compile until it does. */
-export const changesCompSourceByActionType: { readonly [Type in AppActionType]: boolean } = {
+export const changesCompSourceByActionType: { readonly [Type in AppActionType]: CompSourceChange } = {
     importStemSet: false,
     discardImportedStemSet: false,
     addTrack: false,
-    removeTrack: true,
+    removeTrack: 'track-lifecycle',
     discardCreatedTrack: false,
-    restoreTrack: true,
+    restoreTrack: 'track-lifecycle',
     restoreClip: true,
     discardDuplicatedClip: true,
     removeAllTracks: false,
@@ -50,6 +53,7 @@ export const changesCompSourceByActionType: { readonly [Type in AppActionType]: 
     setLoopEnabled: false,
     setMetronomeEnabled: false,
     restoreLoopRegion: false,
+    restoreTimeSignatureChanges: false,
     addClip: true,
     moveClip: true,
     restoreClipPlacement: true,
@@ -80,7 +84,15 @@ export const changesCompSourceByActionType: { readonly [Type in AppActionType]: 
     setExternalPluginState: false,
     setDeviceState: false,
     setFermenterPatch: false,
+    setLevainIdentity: false,
     setGrandBouleDeviceState: false,
+    setToasterFactoryKit: false,
+    setToasterMasterGain: false,
+    setBacteriaFactoryPatch: false,
+    setCrustFactoryPreset: false,
+    setGlutenFactoryPreset: false,
+    setGrinderFactoryPreset: false,
+    setProofPatchSelection: false,
     createBus: false,
     createFolder: false,
     setSend: false,
@@ -133,7 +145,9 @@ export const changesCompSourceByActionType: { readonly [Type in AppActionType]: 
     removeAutomationLane: false,
     setAutomationLaneEnabled: false,
     addAutomationPoint: false,
+    insertAutomationLanePoints: false,
     quantizeNotes: false,
+    editMidiNotes: false,
     removeShortMidiOverlaps: false,
     createDrumPreviewBranches: false,
     deleteDrumPreviewBranches: false,
@@ -158,6 +172,7 @@ export const changesCompSourceByActionType: { readonly [Type in AppActionType]: 
     normalizeClip: false,
     reverseClip: true,
     restoreReversedClip: true,
+    relinkClipAudioSources: true,
     glueClips: true,
     restoreClipGlueState: true,
     setCompRegion: false,
@@ -292,7 +307,6 @@ export const changesCompSourceByActionType: { readonly [Type in AppActionType]: 
     variationMidi: false,
     generateBassline: false,
     replayGeneratedMidi: false,
-    stemSeparate: false,
     autoOrganizeProject: false,
     addChordEvent: false,
     moveChordEvent: false,
@@ -334,6 +348,7 @@ export const changesCompSourceByActionType: { readonly [Type in AppActionType]: 
     compareToReference: false,
     toggleControlRoomMono: false,
     toggleControlRoomDim: false,
+    setAuditionOutput: false,
     switchMonitor: false,
     getMentorTips: false,
     searchSamples: false,
@@ -365,6 +380,7 @@ export const changesCompSourceByActionType: { readonly [Type in AppActionType]: 
     elasticToggleMarkerLock: false,
     elasticSetTool: false,
     toggleNodeView: false,
+    setClapAuxReturn: false,
     setControlSurface: false,
     addCvOutput: false,
     removeCvOutput: false,
@@ -375,6 +391,7 @@ export const changesCompSourceByActionType: { readonly [Type in AppActionType]: 
     loadRaveModel: false,
     setRaveBlend: false,
     enableWarping: false,
+    setClipWarpState: false,
     setWarpAlgorithm: false,
     setWarpPitchShift: false,
     setYeastProcessorParam: false,
@@ -394,6 +411,6 @@ function isActionType(type: string): type is AppActionType {
     return Object.hasOwn(changesCompSourceByActionType, type);
 }
 
-export function changesCompSource(type: string): boolean {
+export function compSourceChange(type: string): CompSourceChange {
     return isActionType(type) && changesCompSourceByActionType[type];
 }

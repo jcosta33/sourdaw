@@ -21,8 +21,14 @@ describe('internalReplayOwnerValidationByActionType', () => {
             'discardDuplicatedClip',
             'discardRecording',
             'restoreClipMoves',
+            'restoreDevice',
             'restoreDrawnClip',
+            'restoreFreezeState',
             'restoreGrooveAssignment',
+            'restorePatternInstanceLink',
+            'restoreReversedClip',
+            'restoreTrackDisabled',
+            'restoreTrackHeights',
         ]);
     });
 

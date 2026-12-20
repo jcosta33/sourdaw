@@ -2,12 +2,15 @@ import { clone, getObjectId } from '@automerge/automerge';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import { createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { executeAppAction } from '#/modules/Command/useCases';
 import {
@@ -24,6 +27,7 @@ import {
     setupProjectionBridge,
 } from '#/modules/CrdtDocument/useCases';
 import { CrumbsPanel } from '#/modules/Crumbs/presentations/views';
+import { setCrumbsEventBus } from '#/modules/Crumbs/stores';
 import { initCrumbsDeviceStatePersistence, syncCrumbsNativeInstances } from '#/modules/Crumbs/useCases';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 
@@ -152,6 +156,9 @@ function expectSecondWaveform(): void {
 }
 
 beforeEach(async () => {
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+    fillActionDispatchRegisteredPorts();
+    setCrumbsEventBus({ emit: () => Promise.resolve() });
     desktopBridgeDescriptor = Object.getOwnPropertyDescriptor(window, 'sourdaw');
     Object.defineProperty(window, 'sourdaw', {
         configurable: true,

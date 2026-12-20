@@ -123,6 +123,43 @@ describe('AdjustmentBusNode', () => {
         expect(deviceGain.connect).toHaveBeenCalled();
     });
 
+    // A stored width layer holds no Steep Mono Bass setting, so it must sound as it did before the
+    // switch existed (ADR 0067): only the legacy single high-pass at the default 1 dB Q reaches the
+    // side path. The real-render spec createStereoWidenerMonoBass.spec.ts measures that path at 1.122
+    // at the crossover, the response main rendered.
+    it('builds a stored width layer on the legacy mono-bass path, before and after a width change', () => {
+        const built: OfflineDeviceNode[] = [];
+        const bus = new AdjustmentBusNode({
+            context: asBaseAudioContext(ctx),
+            effectType: 'stereo-width',
+            parameters: { Width: 120, Center: 0 },
+            builtinDevices: {
+                ...engineDeviceCollaborators,
+                createBuiltinDeviceNode: (input) => {
+                    const node = engineDeviceCollaborators.createBuiltinDeviceNode(input);
+                    if (node) {
+                        built.push(node);
+                    }
+                    return node;
+                },
+            },
+        });
+        type SwitchGain = { gain: { value: number; linearRampToValueAtTime: ReturnType<typeof vi.fn> } };
+        const switchGain = (key: string) => built[0]?.namedNodes?.[key] as unknown as SwitchGain;
+        const selection = () => ({
+            steep: switchGain('monoBassSteepGain').gain.value,
+            legacy: switchGain('monoBassLegacyGain').gain.value,
+        });
+
+        expect(built).toHaveLength(1);
+        expect(selection()).toEqual({ steep: 0, legacy: 1 });
+
+        bus.setParams({ Width: 150, Center: 2 });
+
+        expect(selection()).toEqual({ steep: 0, legacy: 1 });
+        expect(switchGain('monoBassLegacyGain').gain.linearRampToValueAtTime).not.toHaveBeenCalled();
+    });
+
     it('disconnects nodes on dispose', () => {
         const bus = new AdjustmentBusNode({
             context: asBaseAudioContext(ctx),

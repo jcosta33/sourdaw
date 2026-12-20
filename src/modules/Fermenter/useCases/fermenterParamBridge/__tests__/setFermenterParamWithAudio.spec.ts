@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+
 import { createPatchWriteHarness } from '../../../__tests__/patchWriteHarness';
 import { getFermenterState } from '../../../stores/fermenterStore';
 import { cancelPendingFermenterParam } from '../cancelPendingFermenterParam';
@@ -7,7 +9,10 @@ import { setFermenterParamWithAudio } from '../setFermenterParamWithAudio';
 
 const harness = createPatchWriteHarness();
 describe('setFermenterParamWithAudio', () => {
-    beforeEach(() => harness.setup());
+    beforeEach(async () => {
+        fillActionDispatchRegisteredPorts();
+        await harness.setup();
+    });
     afterEach(() => harness.teardown());
 
     it('updates the panel with the TS key and commits its DSP translation through the patch action', async () => {

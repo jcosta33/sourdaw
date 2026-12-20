@@ -121,6 +121,9 @@ describe('audio admission at an off-grid transport loop end', () => {
         );
         runtime = await importRuntime();
         runtime.devices.registerDeviceEnginePorts();
+        // Imported here, after the AudioContext stub, so the fill's barrels do not construct the singleton earlier.
+        const { fillActionDispatchRegisteredPorts } = await import('#/app/__tests__/fillActionDispatchRegisteredPorts');
+        fillActionDispatchRegisteredPorts();
         setupComplete = true;
     }, 30_000);
 
@@ -133,7 +136,7 @@ describe('audio admission at an off-grid transport loop end', () => {
         runtime.crdt.removeCrdtDoc('root');
         runtime.crdt.createCrdtDoc('root');
         runtime.crdt.registerCrdtStorageRuntime();
-        expect(runtime.audio.audioEngine.context).toBe(context);
+        expect(runtime.audio.readAudioEngine().context).toBe(context);
         vi.stubGlobal(
             'Worker',
             class extends SchedulerWorker {
@@ -161,7 +164,7 @@ describe('audio admission at an off-grid transport loop end', () => {
         await runtime.stop.stopPlayback();
         runtime.disposal.disposePlayheadScheduler();
         runtime.audio.removeTrackStrip('seam-audio');
-        runtime.audio.audioEngine.setUseCaseDeviceCollaborators(null);
+        runtime.audio.readAudioEngine().setUseCaseDeviceCollaborators(null);
         runtime.audio.configureRuntimeGraphProjectRevisionValidator(null);
         runtime.audio.configureRuntimeGraphTopologyValidator(null);
         runtime.arrangementStores.trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
@@ -174,7 +177,7 @@ describe('audio admission at an off-grid transport loop end', () => {
     afterAll(async () => {
         try {
             if (setupComplete) {
-                await runtime.audio.audioEngine.dispose();
+                await runtime.audio.readAudioEngine().dispose();
             }
         } finally {
             vi.unstubAllGlobals();

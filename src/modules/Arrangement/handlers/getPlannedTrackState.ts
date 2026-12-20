@@ -1,37 +1,15 @@
 import { type AppAction, type AppActionType, type HandlerValidationContext } from '#/utils/handlerContract';
 
-import { createTrack, type Track } from '../models/Track';
+import { type Track } from '../models/Track';
+import { decodeTrackSnapshot } from '../stores/trackStore';
 import { getTrackStoreState } from '../useCases/getTrackStoreState';
 
 import { planDefaultTrackName } from './planDefaultTrackName';
+import { createPlannedDuplicate, createPlannedTrack } from './plannedTrackConstruction';
 import { projectTrackThroughPriorBatchActions } from './projectTrackThroughPriorBatchActions';
+import { ensureStableCreationInputs, pinCreationIdentity } from './track/pinTrackCreationInputs';
 
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
-
-function createPlannedTrack(input: {
-    id: string;
-    name: string;
-    kind: 'audio' | 'midi' | 'bus' | 'folder';
-    gain: number;
-    initialDeviceId?: string;
-    parentId?: string;
-    outputId?: string;
-    withoutDefaultDevice?: boolean;
-}): Track {
-    const alternativeId = `planned-alternative-${input.id}`;
-    return createTrack({
-        id: input.id,
-        name: input.name,
-        kind: input.kind,
-        gain: input.gain,
-        color: '#000000',
-        initialAlternativeId: alternativeId,
-        initialDeviceId: input.initialDeviceId,
-        parentId: input.parentId,
-        outputId: input.outputId,
-        withoutDefaultDevice: input.withoutDefaultDevice,
-    });
-}
 
 function noPlannedTrack(): null {
     return null;
@@ -46,6 +24,8 @@ function planAddedTrack(
     if (action.payload.id !== trackId || action.payload.kind === 'master') {
         return null;
     }
+    ensureStableCreationInputs(action);
+    const identity = pinCreationIdentity(action.payload);
     return projectTrackThroughPriorBatchActions(
         createPlannedTrack({
             id: trackId,
@@ -54,33 +34,91 @@ function planAddedTrack(
                 planDefaultTrackName(action.payload.kind, { actions: context.actions, actionIndex }),
             kind: action.payload.kind,
             gain: 0.8,
+            ...identity,
             initialDeviceId: action.payload.initialDeviceId,
             parentId: action.payload.parentId,
             outputId: action.payload.outputId,
             withoutDefaultDevice: action.payload.withoutDefaultDevice,
         }),
-        context
+        context,
+        actionIndex + 1
     );
 }
 
 function planCreatedBus(
     action: ActionOf<'createBus'>,
     context: HandlerValidationContext,
-    _actionIndex: number,
+    actionIndex: number,
     trackId: string
 ): Track | null {
     if (action.payload.busId !== trackId) {
         return null;
     }
+    const identity = pinCreationIdentity(action.payload);
     return projectTrackThroughPriorBatchActions(
         createPlannedTrack({
             id: trackId,
             name: action.payload.name,
             kind: 'bus',
             gain: action.payload.initialGain ?? 0.8,
+            ...identity,
         }),
-        context
+        context,
+        actionIndex + 1
     );
+}
+
+function planCreatedFolder(
+    action: ActionOf<'createFolder'>,
+    context: HandlerValidationContext,
+    actionIndex: number,
+    trackId: string
+): Track | null {
+    if (action.payload.folderTrackId !== trackId) {
+        return null;
+    }
+    return projectTrackThroughPriorBatchActions(
+        createPlannedTrack({
+            id: trackId,
+            name: action.payload.name,
+            kind: 'folder',
+            gain: 0.8,
+            ...pinCreationIdentity(action.payload),
+        }),
+        context,
+        actionIndex + 1
+    );
+}
+
+function planDuplicatedTrack(
+    action: ActionOf<'duplicateTrack'>,
+    context: HandlerValidationContext,
+    actionIndex: number,
+    trackId: string
+): Track | null {
+    if (action.payload.targetTrackId !== trackId) {
+        return null;
+    }
+    // The copy starts as the source stands when the duplicate runs, so the source is read through the actions before it.
+    const source = getPlannedTrackState({ ...context, actionIndex }, action.payload.trackId);
+    if (source === null) {
+        return null;
+    }
+    const copy = createPlannedDuplicate(source, trackId);
+    return copy === null ? null : projectTrackThroughPriorBatchActions(copy, context, actionIndex + 1);
+}
+
+function planRestoredTrack(
+    action: ActionOf<'restoreTrack'>,
+    context: HandlerValidationContext,
+    actionIndex: number,
+    trackId: string
+): Track | null {
+    if (action.payload.trackId !== trackId) {
+        return null;
+    }
+    const restored = decodeTrackSnapshot(action.payload.trackSnapshot);
+    return restored === null ? null : projectTrackThroughPriorBatchActions(restored, context, actionIndex + 1);
 }
 
 // Every action type states whether it creates the planned track: a new action does not compile until it does.
@@ -97,7 +135,7 @@ export const plannedTrackByActionType: {
     addTrack: planAddedTrack,
     removeTrack: noPlannedTrack,
     discardCreatedTrack: noPlannedTrack,
-    restoreTrack: noPlannedTrack,
+    restoreTrack: planRestoredTrack,
     restoreClip: noPlannedTrack,
     discardDuplicatedClip: noPlannedTrack,
     removeAllTracks: noPlannedTrack,
@@ -140,12 +178,13 @@ export const plannedTrackByActionType: {
     setLoopEnabled: noPlannedTrack,
     setMetronomeEnabled: noPlannedTrack,
     restoreLoopRegion: noPlannedTrack,
+    restoreTimeSignatureChanges: noPlannedTrack,
     addClip: noPlannedTrack,
     moveClip: noPlannedTrack,
     restoreClipPlacement: noPlannedTrack,
     duplicateClip: noPlannedTrack,
     duplicateClipToNextBar: noPlannedTrack,
-    duplicateTrack: noPlannedTrack,
+    duplicateTrack: planDuplicatedTrack,
     removeClip: noPlannedTrack,
     renameClip: noPlannedTrack,
     splitClip: noPlannedTrack,
@@ -170,9 +209,17 @@ export const plannedTrackByActionType: {
     setExternalPluginState: noPlannedTrack,
     setDeviceState: noPlannedTrack,
     setFermenterPatch: noPlannedTrack,
+    setLevainIdentity: noPlannedTrack,
     setGrandBouleDeviceState: noPlannedTrack,
+    setToasterFactoryKit: noPlannedTrack,
+    setToasterMasterGain: noPlannedTrack,
+    setBacteriaFactoryPatch: noPlannedTrack,
+    setCrustFactoryPreset: noPlannedTrack,
+    setGlutenFactoryPreset: noPlannedTrack,
+    setGrinderFactoryPreset: noPlannedTrack,
+    setProofPatchSelection: noPlannedTrack,
     createBus: planCreatedBus,
-    createFolder: noPlannedTrack,
+    createFolder: planCreatedFolder,
     setSend: noPlannedTrack,
     setWorkspaceMode: noPlannedTrack,
     openPreferencesDialog: noPlannedTrack,
@@ -223,7 +270,9 @@ export const plannedTrackByActionType: {
     removeAutomationLane: noPlannedTrack,
     setAutomationLaneEnabled: noPlannedTrack,
     addAutomationPoint: noPlannedTrack,
+    insertAutomationLanePoints: noPlannedTrack,
     quantizeNotes: noPlannedTrack,
+    editMidiNotes: noPlannedTrack,
     removeShortMidiOverlaps: noPlannedTrack,
     createDrumPreviewBranches: noPlannedTrack,
     deleteDrumPreviewBranches: noPlannedTrack,
@@ -246,6 +295,7 @@ export const plannedTrackByActionType: {
     setClipFade: noPlannedTrack,
     importMidiFile: noPlannedTrack,
     normalizeClip: noPlannedTrack,
+    relinkClipAudioSources: noPlannedTrack,
     reverseClip: noPlannedTrack,
     restoreReversedClip: noPlannedTrack,
     glueClips: noPlannedTrack,
@@ -382,7 +432,6 @@ export const plannedTrackByActionType: {
     variationMidi: noPlannedTrack,
     generateBassline: noPlannedTrack,
     replayGeneratedMidi: noPlannedTrack,
-    stemSeparate: noPlannedTrack,
     autoOrganizeProject: noPlannedTrack,
     addChordEvent: noPlannedTrack,
     moveChordEvent: noPlannedTrack,
@@ -424,6 +473,7 @@ export const plannedTrackByActionType: {
     compareToReference: noPlannedTrack,
     toggleControlRoomMono: noPlannedTrack,
     toggleControlRoomDim: noPlannedTrack,
+    setAuditionOutput: noPlannedTrack,
     switchMonitor: noPlannedTrack,
     getMentorTips: noPlannedTrack,
     searchSamples: noPlannedTrack,
@@ -455,6 +505,7 @@ export const plannedTrackByActionType: {
     elasticToggleMarkerLock: noPlannedTrack,
     elasticSetTool: noPlannedTrack,
     toggleNodeView: noPlannedTrack,
+    setClapAuxReturn: noPlannedTrack,
     setControlSurface: noPlannedTrack,
     addCvOutput: noPlannedTrack,
     removeCvOutput: noPlannedTrack,
@@ -465,6 +516,7 @@ export const plannedTrackByActionType: {
     loadRaveModel: noPlannedTrack,
     setRaveBlend: noPlannedTrack,
     enableWarping: noPlannedTrack,
+    setClipWarpState: noPlannedTrack,
     setWarpAlgorithm: noPlannedTrack,
     setWarpPitchShift: noPlannedTrack,
     setYeastProcessorParam: noPlannedTrack,
@@ -492,16 +544,28 @@ function lookup<Type extends AppActionType>(
     return plannedTrackByActionType[action.type](action, context, actionIndex, trackId);
 }
 
+/**
+ * The track as the earlier actions of the batch leave it. The earlier actions are read in order: a
+ * removal makes the track no track, and a later creator or restore plans it again.
+ */
 export function getPlannedTrackState(context: HandlerValidationContext, trackId: string): Track | null {
-    const current = getTrackStoreState()?.tracks.find((track) => track.id === trackId);
-    if (current) {
-        return projectTrackThroughPriorBatchActions(current, context);
-    }
+    let present = getTrackStoreState()?.tracks.some((track) => track.id === trackId) ?? false;
+    let planned: Track | null = null;
     for (const [actionIndex, action] of context.actions.slice(0, context.actionIndex).entries()) {
-        const planned = lookup(action, context, actionIndex, trackId);
-        if (planned) {
-            return planned;
+        if (action.type === 'removeTrack' && action.payload.trackId === trackId) {
+            present = false;
+            planned = null;
+            continue;
+        }
+        const created = lookup(action, context, actionIndex, trackId);
+        if (created) {
+            present = true;
+            planned = created;
         }
     }
-    return null;
+    if (planned) {
+        return planned;
+    }
+    const current = present ? getTrackStoreState()?.tracks.find((track) => track.id === trackId) : undefined;
+    return current ? projectTrackThroughPriorBatchActions(current, context) : null;
 }

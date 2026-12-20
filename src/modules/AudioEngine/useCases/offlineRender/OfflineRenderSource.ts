@@ -1,14 +1,15 @@
 import {
+    type AdjustmentLayer,
     type TrackStoreState,
     type TakeLaneStoreState,
     type GainEnvelopeStoreState,
     type SoloMode,
     type VcaGroupState,
 } from '#/modules/Arrangement/stores';
-import { type AutomationStoreState } from '#/modules/Automation/stores';
+import { type AutomationStoreState, type ModulationStoreState } from '#/modules/Automation/stores';
 import { type MidiStoreState, type GrooveTemplateState, type ChordTrackState } from '#/modules/MIDI/stores';
 import { type externalPluginParameterStore } from '#/modules/PluginHost/stores';
-import { type sidechainStore } from '#/modules/Routing/stores';
+import { type readPersistedClapAuxReturn, type sidechainStore } from '#/modules/Routing/stores';
 import {
     type TransportState,
     type TempoMapStoreState,
@@ -59,6 +60,7 @@ export type OfflineRenderProjectSource = {
     takeLanes: TakeLaneStoreState | null;
     gainEnvelopes: GainEnvelopeStoreState['envelopes'];
     sidechainRoutes: NonNullable<typeof sidechainStore.value>['routes'];
+    clapAuxReturn?: ReturnType<typeof readPersistedClapAuxReturn> | null;
     vcaGroups: VcaGroupState['groups'];
     grooveTemplates: GrooveTemplateState | null;
     chordTrack: ChordTrackState | null;
@@ -73,4 +75,14 @@ export type OfflineRenderRuntimeSource = {
     externalPluginParameters: typeof externalPluginParameterStore.value;
     calibrationByDevice: ReadonlyMap<string, Readonly<Record<string, number>> | null>;
     soloMode: SoloMode;
+};
+
+/**
+ * What a render of the live session reads besides its document: the adjustment-layer stack and the
+ * modulator rack. Supplied with a project source, the render reads these from it instead of the
+ * live stores, so it reads nothing live once it yields.
+ */
+export type OfflineRenderSessionSource = {
+    adjustmentLayers: AdjustmentLayer[];
+    modulators: ModulationStoreState['modulators'];
 };

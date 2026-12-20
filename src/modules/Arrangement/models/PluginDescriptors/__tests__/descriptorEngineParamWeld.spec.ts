@@ -229,8 +229,18 @@ const PARAM_NAME_TRANSLATIONS: Record<NativeDspDeviceType, NameTranslation> = {
         source: 'src/modules/AudioEngine/models/CrustDspParamNames.ts',
         constName: 'CRUST_DSP_PARAM_NAMES',
     },
-    bacteria: { kind: 'table', source: `${WORKLETS}/bacteriaProcessor.ts`, constName: 'PARAM_MAP' },
-    grinder: { kind: 'table', source: `${WORKLETS}/grinderProcessor.ts`, constName: 'PARAM_MAP' },
+    // The worklet and the offline latency capture share these two tables, so
+    // the model files are where they live.
+    bacteria: {
+        kind: 'table',
+        source: 'src/modules/AudioEngine/models/BacteriaDspParamNames.ts',
+        constName: 'BACTERIA_DSP_PARAM_NAMES',
+    },
+    grinder: {
+        kind: 'table',
+        source: 'src/modules/AudioEngine/models/GrinderDspParamNames.ts',
+        constName: 'GRINDER_DSP_PARAM_NAMES',
+    },
     proof: { kind: 'identity' },
     'dutch-oven': { kind: 'identity' },
     'native-scoring': { kind: 'identity' },

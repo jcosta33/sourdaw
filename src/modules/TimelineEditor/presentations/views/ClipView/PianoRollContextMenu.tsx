@@ -21,8 +21,12 @@ import {
     strumNotes,
     restoreStrumOriginals,
     snapClipToScale,
+    getGrooveSourceClipName,
     getGrooveTemplate,
+    getGrooveExtractionActionErrorCode,
     getStraightGrooveTemplateId,
+    resolveGrooveExtractionTemplateId,
+    type projectPianoRollTakeNotes,
 } from '#/modules/MIDI/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { generateSeed } from '#/utils/SeededRandom/SeededRandom';
@@ -38,7 +42,9 @@ import {
     transformPianoRollTakeNotes,
 } from '../../helpers/applyPianoRollTakeMenuAction';
 import { type PianoRollMenu } from '../../helpers/pianoRollConstants';
-import { type PianoRollTakeNotes } from '../../helpers/projectPianoRollTakeNotes';
+import { refuseNoteEditOnFrozenTrack } from '../../helpers/refuseNoteEditOnFrozenTrack';
+
+type PianoRollTakeNotes = ReturnType<typeof projectPianoRollTakeNotes>;
 
 const pillBtnClass = 'rounded bg-accent/50 px-1.5 py-0.5 text-[9px] hover:bg-accent';
 
@@ -76,12 +82,23 @@ export const PianoRollContextMenu = ({
     useContextMenuDismiss(ref, onClose);
     const [grooveTemplateId, setGrooveTemplateId] = useState<string | null>(null);
 
-    const act = (fn: () => void) => () => {
+    const actReadOnly = (fn: () => void) => () => {
         fn();
         onClose();
     };
 
+    // Every other menu item edits notes, so a frozen track refuses it here.
+    const act = (fn: () => void) =>
+        actReadOnly(() => {
+            if (!refuseNoteEditOnFrozenTrack([clipId])) {
+                fn();
+            }
+        });
+
     const handleAIGenerate = async (): Promise<void> => {
+        if (refuseNoteEditOnFrozenTrack([clipId])) {
+            return;
+        }
         try {
             await executeUserAppAction(
                 { type: 'completeMidi', payload: { clipId, direction: 'forward', bars: 4 } },
@@ -93,14 +110,24 @@ export const PianoRollContextMenu = ({
     };
 
     const handleExtractGroove = async (): Promise<void> => {
-        const templateId = `groove-${clipId}-v1`;
-        await executeUserAppAction({ type: 'extractGroove', payload: { clipId, templateId } });
-        const extractedTemplateId = getGrooveTemplate(templateId)?.id ?? getStraightGrooveTemplateId();
-        setGrooveTemplateId(extractedTemplateId);
+        const sourceName = getGrooveSourceClipName(clipId) ?? clipId;
+        try {
+            await executeUserAppAction({ type: 'extractGroove', payload: { clipId, sourceName } });
+        } catch (error) {
+            if (getGrooveExtractionActionErrorCode(error) !== 'empty-source') {
+                throw error;
+            }
+            notifyUser('This clip has no notes to extract a groove from.', 'warning');
+            return;
+        }
+        const resolved = resolveGrooveExtractionTemplateId({ clipId, sourceName, subdivision: '1/16' });
+        const extractedTemplate = resolved.status === 'extracted' ? getGrooveTemplate(resolved.templateId) : undefined;
+        setGrooveTemplateId(extractedTemplate?.id ?? getStraightGrooveTemplateId());
     };
 
     const handleApplyGroove = async (): Promise<void> => {
-        if (!grooveTemplateId) {
+        // A groove assignment is part of the clip's content, locked with its notes.
+        if (!grooveTemplateId || refuseNoteEditOnFrozenTrack([clipId])) {
             return;
         }
         await executeUserAppAction({
@@ -144,7 +171,7 @@ export const PianoRollContextMenu = ({
     return (
         <DawContextMenuSurface onClose={onClose} ref={ref} x={menu.x} y={menu.y} className="min-w-[170px]" role="menu">
             {/* Select/Clipboard */}
-            <DawMenuButton role="menuitem" shortcut="⌘A" onClick={act(onSelectAll)}>
+            <DawMenuButton role="menuitem" shortcut="⌘A" onClick={actReadOnly(onSelectAll)}>
                 Select All
             </DawMenuButton>
             <DawMenuSeparator className="border-border/50" />
@@ -152,7 +179,7 @@ export const PianoRollContextMenu = ({
                 role="menuitem"
                 shortcut="⌘C"
                 disabled={selectedNoteIds.size === 0}
-                onClick={act(() => {
+                onClick={actReadOnly(() => {
                     if (usesFrozenRows && takeProjection) {
                         copyPianoRollTakeNotes(takeProjection, selectedNoteIds);
                     } else {

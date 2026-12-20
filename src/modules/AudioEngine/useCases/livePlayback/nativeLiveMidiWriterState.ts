@@ -44,9 +44,11 @@ import { type Track } from '#/modules/Arrangement/stores';
 import {
     type AudioGraphCommand,
     type AudioGraphDeviceTarget,
-    type AudioGraphMidiNoteEvent,
+    type AudioGraphScheduledMidiEvent,
 } from '../../models/AudioGraphBackend';
 import { type EngineLoopRegion } from '../../models/EngineTransportPosition';
+
+import { type LoopPassScope } from './delayedLoopPassPlacement';
 
 /** How far ahead of the engine's own clock one pass keeps its notes. */
 export const MIDI_WINDOW_SECONDS = 4;
@@ -71,13 +73,15 @@ export type LiveMidiWriterTarget = {
     deviceName: string;
     trackName: string;
     /** This target's events for its span, ascending by time. */
-    events: readonly AudioGraphMidiNoteEvent[];
+    events: readonly AudioGraphScheduledMidiEvent[];
     /** Prepared once on every arm; owned and invalidated with this programme. */
     loopFrameGroups?: readonly LiveMidiFrameGroup[];
     /** Real on/off partners after the programme's same-key normalization. */
     loopNotePartners?: readonly (number | undefined)[];
     /** Replacement offs spanning an opening position; no note chase is implied. */
     loopOpeningNoteOffIndices?: readonly number[];
+    /** The passes each event sounds on, index for index; absent means every pass. */
+    loopPassScopes?: readonly LoopPassScope[];
     /** Cumulative event count accepted by the host for this pass. */
     cursor: number;
     /** Entries this side believes the engine's store still holds: sent minus cleared. */
@@ -124,6 +128,12 @@ export type LiveMidiWriterPass = {
     loopRegion: EngineLoopRegion | null;
     /** Last applied circular window reading; absent on non-looping passes. */
     lastLoopWraps?: number | null;
+    /**
+     * The engine's wrap count on this pass's first reading. A count past it
+     * means the entry pass is over: its lead-in is spent and the material the
+     * compensation wrapped to the loop start is due.
+     */
+    entryLoopWraps?: number | null;
     /**
      * Where the last trail clear reached, on the engine clock. A pass opens by
      * clearing every entry its targets hold, so it opens at the head.

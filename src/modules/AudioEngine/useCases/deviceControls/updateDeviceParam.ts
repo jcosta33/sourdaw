@@ -1,13 +1,11 @@
-import { clampDeviceParamWrite } from '#/modules/Arrangement/stores';
-
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { pendingNativeDeviceInserts } from '../livePlayback/pendingNativeDeviceInserts';
 
 import { nativeBuiltinWriteTarget } from './nativeBuiltinWriteTarget';
-import { withDeviceParameterRuntimeWriteOwner } from './withDeviceParameterRuntimeWriteOwner';
 import { writeNativeBuiltinParameters } from './writeNativeBuiltinParameters';
+import { writeWebDeviceParam } from './writeWebDeviceParam';
 
 /**
- * The single door every device-parameter write reaches the DSP through.
+ * Apply one project device parameter to the DSP.
  *
  * The declared range binds here rather than at each caller. Twenty call sites
  * reach the engine this way — the synth param bridges, preset load, the
@@ -25,11 +23,13 @@ import { writeNativeBuiltinParameters } from './writeNativeBuiltinParameters';
  * carrier, silent only for as long as the session holds the gate closed on it,
  * and it has to already hold the current value for the moment that gate
  * reopens at Stop. The native send in {@link nativeBuiltinWriteTarget} is
- * additive on top of that, in the engine's own name for the parameter, for
- * whichever built-in the native session is carrying right now. It leaves
+ * additive on top of that, in the engine's own name for the parameter. A
+ * rolling insert uses the same session queue and must report the new body
+ * before the write can reach it. The acknowledged path leaves
  * through {@link writeNativeBuiltinParameters}, so this door and the
  * engine-named door of a built-in whose controls are not `parameterValues`
- * entries share one send path.
+ * entries share one send path. Scalar Gain also reaches a realized hosted
+ * rack when its plugin joined after the carrier sets were projected.
  */
 export function updateDeviceParam(
     trackId: string,
@@ -38,12 +38,14 @@ export function updateDeviceParam(
     value: number,
     runtimeOwner?: symbol
 ): void {
-    const clamped = clampDeviceParamWrite({ deviceId, paramId, value });
-    withDeviceParameterRuntimeWriteOwner(trackId, deviceId, paramId, runtimeOwner, () => {
-        audioEngine.updateDeviceParam(trackId, deviceId, paramId, clamped);
-    });
+    const clamped = writeWebDeviceParam({ trackId, deviceId, paramId, value }, runtimeOwner);
+    if (pendingNativeDeviceInserts.writeParameter(trackId, deviceId, paramId, clamped)) {
+        return;
+    }
     const body = nativeBuiltinWriteTarget(trackId, deviceId);
     if (body) {
         writeNativeBuiltinParameters(trackId, deviceId, { [body.parameterName(paramId)]: clamped });
+        return;
     }
+    pendingNativeDeviceInserts.writeAcknowledgedLateHostedGain(trackId, deviceId, paramId, clamped);
 }

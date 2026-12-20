@@ -5,24 +5,36 @@
 
 use crate::audio_thread::MAX_CALLBACK_FRAMES;
 use crate::meter::PeakHold;
+use crate::midi::channel_message_shedding::{
+    queue_keeping_held_events, queue_sparing_pedal_presses,
+};
 #[cfg(test)]
 use crate::midi::diagnostics::active_midi_rt_diagnostics_channel;
 use crate::midi::diagnostics::{ActiveMidiRtDiagnostics, ActiveMidiRtDiagnosticsSnapshot};
+use crate::midi::live_controllers::LiveControllers;
 use crate::midi::note_store::{MidiNoteStore, NoteAddressSet, TimedMidiNote};
+use crate::midi::stored_pedals::{centred_bend, LiveHolds, StoredPedals, WheelRelease};
 use crate::midi_fx::{
     Arpeggiator, MidiEventBuffer, MidiFx, MidiFxChain, MidiFxParam, ProbabilityEvaluator,
     VelocityScaler,
 };
 use crate::pdc::{CompensationDelay, MAX_COMPENSATION_FRAMES};
 use crate::plugin_slot::{
-    CaptureInputBlock, MidiControlEvent, MidiNoteEvent, NativePlugin, TransportState,
+    CaptureInputBlock, ClapAuxOutputs, DetectorInput, MidiChannelMessage, MidiControlEvent,
+    MidiNoteEvent, NativePlugin, PluginAudioPorts, TransportState,
 };
+pub use crate::stock_bitcrusher::StockBitcrusherBody;
+pub use crate::stock_delay::StockDelayBody;
+pub use crate::stock_eq::StockEqBody;
+pub use crate::stock_filter::StockFilterBody;
+pub use crate::stock_modulation::{StockModulationBody, StockModulationKind};
 #[cfg(test)]
 use crate::timeline::timeline_rt_diagnostics_channel;
 use crate::timeline::{
-    AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry, ClipPlacement, ClipPlayback,
-    CompensationDevices, DeviceChain, DeviceParam, DeviceParamEvent, DeviceParamQueue,
-    DeviceParamTarget, RetiredTimelineObject, RouteTarget, SendTap, TimelineBus, TimelineClip,
+    AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry, ClapAuxReturnReadiness,
+    ClapAuxReturnRoutes, ClipPlacement, ClipPlayback, CompensationDevices, DetectorRoute,
+    DeviceChain, DeviceParam, DeviceParamEvent, DeviceParamQueue, DeviceParamTarget, GeneratorMix,
+    LoopPass, MonitorInput, RetiredTimelineObject, RouteTarget, SendTap, TimelineBus, TimelineClip,
     TimelineGraph, TimelineRtDiagnosticsSnapshot, TimelineTrack, MAX_BUS_DEVICES,
     MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_DEVICES,
 };
@@ -36,13 +48,14 @@ use daw_dsp::grinder::engine::GrinderEngine;
 use daw_dsp::grinder::nam::native_admission::{NativeGrinderModelRequest, NativePreparedNam};
 use daw_dsp::knead::engine::KneadEngine;
 use daw_dsp::levain::{LevainInstance, LEVAIN_BLOCK_FRAMES};
-use daw_dsp::primitives::sanitize::sanitize_block;
+use daw_dsp::primitives::{db_to_linear, sanitize::sanitize_block};
 use daw_dsp::proof::chain::ProofChain;
 use daw_dsp::proof::parameter_registry::{self as proof_parameters, NativeAdmission};
 use daw_dsp::toaster::transient::TransientShaperError;
 use daw_dsp::toaster::ToasterInstance;
 use proof_chamber::{ProofChamberInstance, PROOF_CHAMBER_BLOCK_FRAMES};
 use rtrb::{Consumer, Producer, PushError};
+use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::sync::Arc;
 use triple_buffer::{Input, Output};
@@ -142,6 +155,7 @@ pub struct TransportPositionSnapshot {
     /// publish is the only thing that makes the pairing true, whatever order a
     /// reader takes its reads in.
     pub batches_applied: u64,
+    pub clap_aux_return_readiness: [Option<(usize, ClapAuxReturnReadiness)>; 2],
     /// The tempo in force at the playhead — the tempo map's answer while a map
     /// is installed, the flat scalar otherwise.
     pub tempo: f64,
@@ -313,6 +327,12 @@ pub enum BuiltinEffectType {
     Levain,
     Scoring,
     TransientShaper,
+    StockEq,
+    StockFilter,
+    StockGain,
+    StockDelay,
+    StockBitcrusher,
+    StockModulation(StockModulationKind),
 }
 
 impl BuiltinEffectType {
@@ -334,6 +354,13 @@ impl BuiltinEffectType {
             Self::Levain => "levain",
             Self::Scoring => "native-scoring",
             Self::TransientShaper => "transient-shaper",
+            Self::StockEq => "builtin-eq",
+            Self::StockFilter => "builtin-filter",
+            Self::StockGain => "builtin-gain",
+            Self::StockDelay => "builtin-delay",
+            Self::StockBitcrusher => "builtin-bitcrusher",
+            Self::StockModulation(StockModulationKind::Tremolo) => "builtin-tremolo",
+            Self::StockModulation(StockModulationKind::AutoPan) => "builtin-autopan",
         }
     }
 
@@ -355,6 +382,13 @@ impl BuiltinEffectType {
             "levain" => Some(Self::Levain),
             "native-scoring" => Some(Self::Scoring),
             "transient-shaper" => Some(Self::TransientShaper),
+            "builtin-eq" => Some(Self::StockEq),
+            "builtin-filter" => Some(Self::StockFilter),
+            "builtin-gain" => Some(Self::StockGain),
+            "builtin-delay" => Some(Self::StockDelay),
+            "builtin-bitcrusher" => Some(Self::StockBitcrusher),
+            "builtin-tremolo" => Some(Self::StockModulation(StockModulationKind::Tremolo)),
+            "builtin-autopan" => Some(Self::StockModulation(StockModulationKind::AutoPan)),
             _ => None,
         }
     }
@@ -394,6 +428,11 @@ impl BuiltinEffectType {
             // pitch it heard into a reading, so it sounds nothing of its own.
             Self::Scoring => false,
             Self::TransientShaper => false,
+            Self::StockEq => false,
+            Self::StockFilter => false,
+            Self::StockGain => false,
+            Self::StockDelay | Self::StockBitcrusher => false,
+            Self::StockModulation(_) => false,
         }
     }
 
@@ -420,9 +459,41 @@ impl BuiltinEffectType {
             Self::DutchOven => DUTCH_OVEN_PATCH_PRECEDENCE,
             Self::Toaster => TOASTER_PATCH_PRECEDENCE,
             Self::Levain => LEVAIN_PATCH_PRECEDENCE,
-            Self::Knead | Self::GrandBoule | Self::Scoring | Self::TransientShaper => &[],
+            Self::Knead
+            | Self::GrandBoule
+            | Self::Scoring
+            | Self::TransientShaper
+            | Self::StockEq
+            | Self::StockFilter
+            | Self::StockGain
+            | Self::StockDelay
+            | Self::StockBitcrusher
+            | Self::StockModulation(_) => &[],
         }
     }
+}
+
+/// An instance-local piano preview strike or its matching release.
+#[derive(Clone, Copy, Debug)]
+pub enum GrandBoulePreviewEvent {
+    Attack {
+        strike_id: NonZeroU32,
+        note: u8,
+        /// Velocity as a fraction of full scale.
+        velocity: f32,
+    },
+    Release {
+        strike_id: NonZeroU32,
+    },
+}
+
+/// The prepared network and ordered parameter writes share one callback admission.
+pub struct GrinderModelUpdate {
+    pub admission: NativeGrinderModelRequest,
+    /// Resolved, ordered and bounded by the control-side graph mapper.
+    pub parameters: Box<[(DeviceParam, f32)]>,
+    /// Constructor defaults that have no equivalent numeric write.
+    pub reset_parameter_ids: Box<[BuiltinParamName]>,
 }
 
 /// Commands sent from the UI/main thread to the audio thread (lock-free via rtrb).
@@ -461,11 +532,12 @@ pub enum GraphCommand {
     /// [`GraphCommand::AddEffect`]'s.
     AddDetachedEffect(usize, PluginCore, Option<Box<MidiNoteStore>>),
     SetParam(usize, DeviceParam, f32),
-    /// Control-prepared network and a reusable return box. Even a rejected
-    /// incoming request leaves through the off-callback reclaimer.
+    /// Apply the prepared model and parameters together if the request still
+    /// owns this Grinder. The update leaves through off-callback reclamation
+    /// whether or not it applies.
     SetGrinderModel {
         effect_id: usize,
-        request: Box<NativeGrinderModelRequest>,
+        update: Box<GrinderModelUpdate>,
     },
     SetBypass(usize, bool),
     /// Drop a Bacteria body's whole modulation-assignment table.
@@ -572,11 +644,70 @@ pub enum GraphCommand {
     /// which is the law `ActiveEffect::enqueue_midi` states: such a note-on
     /// reaches the base member channel, and only a note-off naming that
     /// channel lifts it.
+    ///
+    /// A channel message sent this way is the player's own controller, bend or
+    /// pressure. A pedal it presses is the player's foot: noted apart from the
+    /// stored pedals, once the instrument has been handed it, so no stop,
+    /// locate or wrap lifts it; the player's lift, Reset All Controllers and
+    /// All Notes Off end the claim ([`StoredPedals::queue_live`]). A press a
+    /// bypass discarded or a full buffer shed claims nothing. A lift or Reset
+    /// All Controllers the device refuses still ends the claim, and each pedal
+    /// it covered that the instrument has down from a live press is lifted at
+    /// the head of the first block the device is next handed. A refused bend
+    /// is owed the same way as the channel's latest refused position, and a
+    /// refused Reset All Controllers owes a centred one
+    /// ([`StoredPedals::refuse_live`]). A queue a bypass or a removal discards
+    /// before the device reads it owes the same.
+    ///
+    /// A controller or channel pressure the device refuses, a discard takes
+    /// or a full buffer sheds is owed as its latest value
+    /// ([`LiveControllers`]), except the pedals, the channel mode messages and
+    /// the parameter family (6, 38, 96 to 101), which are messages to a state
+    /// machine and are never replayed as a latest value. Input that stops
+    /// reaching the device lifts nothing on its own: [`Self::ReleaseLiveHolds`]
+    /// lets the player's holds go.
     SendMidiNote(usize, MidiNoteEvent),
+    /// Let go the pedals and the wheel the player holds live on every hosted
+    /// instrument, for the MIDI channels whose bit is set in `channels` (bit
+    /// `n` is channel `n`) and the holds `holds` names.
+    ///
+    /// For each channel and pedal selected, the player's hold is their claim
+    /// on it: a standing one, or a live press still queued. It is let go as
+    /// if the player had sent that pedal's lift (CC value 0) through
+    /// [`Self::SendMidiNote`]: owed releases are paid first, then the lift is
+    /// queued, or refused and owed when the device receives no block, and
+    /// paid at the first block it is handed again. Where the player holds
+    /// nothing, nothing is sent: a stored press the player does not hold is
+    /// the store's, and a stop lifts it. Where stored playback holds the pedal
+    /// too, only the claim ends and no lift is sent, so the arrangement's own
+    /// press stays down until its lift, or the next edge, raises it.
+    ///
+    /// The wheel is let go the same way, as a centred bend, where the
+    /// latest position known (queued, owed, or the player's claim) is off
+    /// centre; an owed bend is replaced by the centred one.
+    ///
+    /// It is processed at its place in the drain, so a live press or bend sent
+    /// after it lands after it and supersedes it.
+    ///
+    /// There is no device address, deliberately. Live input reaches exactly one
+    /// target at a time, and the only channel message that sets a live claim
+    /// is the native `send-midi-channel` mapping, which has one producer in the
+    /// app, that single input target. Releasing every device's live claims
+    /// therefore releases exactly that input's holds, and a device address
+    /// could be stale after a sink move or a teardown.
+    ReleaseLiveHolds {
+        channels: u16,
+        holds: LiveHolds,
+    },
+    /// Address a Grand Boule preview to the exact registered effect ID.
+    /// Preview events land in graph command order at the head of the body's
+    /// next rendered block, before the ordinary MIDI appended at render time.
+    SendGrandBoulePreview(usize, GrandBoulePreviewEvent),
     /// Apply one live controller message to this plugin.
     ///
-    /// The live path for a pedal, and the only one: a MIDI clip carries no
-    /// controller lanes, so nothing addresses a controller to the timeline.
+    /// The live path for a pedal on a built-in body. A hosted instrument takes
+    /// its live controllers as raw channel messages over
+    /// [`Self::SendMidiNote`] instead.
     ///
     /// Nothing is queued. A controller is a state write on the instance rather
     /// than a sounded event, so it applies at the head of the block that drains
@@ -736,6 +867,11 @@ pub enum GraphCommand {
     /// placed again or removed, rather than falling back onto the master mix.
     RemoveTrack(usize),
     SetTrackOutput(usize, RouteTarget),
+    SetDetectorRoute(Option<DetectorRoute>),
+    SetClapAuxReturns(ClapAuxReturnRoutes),
+    /// Include the native capture feed at this track's input.
+    SetTrackInputMonitoring(usize, bool),
+    ReleaseTrackInputCarrier(usize),
     /// Close or open the post-fader mute gate.
     SetTrackMute(usize, bool),
     /// Close or open the pre-fader solo gate — the gate that silences the
@@ -1002,6 +1138,8 @@ impl GraphCommand {
             | Self::AddModAssignment { .. }
             | Self::SetEffectLatency { .. }
             | Self::SendMidiNote(..)
+            | Self::ReleaseLiveHolds { .. }
+            | Self::SendGrandBoulePreview(..)
             | Self::SendMidiControl(..)
             | Self::ScheduleMidiNotes { .. }
             | Self::ClearMidiNotes { .. }
@@ -1018,6 +1156,10 @@ impl GraphCommand {
             | Self::AddTrack(..)
             | Self::RemoveTrack(..)
             | Self::SetTrackOutput(..)
+            | Self::SetDetectorRoute(..)
+            | Self::SetClapAuxReturns(..)
+            | Self::SetTrackInputMonitoring(..)
+            | Self::ReleaseTrackInputCarrier(..)
             | Self::SetTrackMute(..)
             | Self::SetTrackSoloGate(..)
             | Self::InsertTrackDevice { .. }
@@ -1087,7 +1229,8 @@ impl GraphCommand {
             | Self::RemoveBusSend { .. }
             | Self::AddBus(..)
             | Self::RemoveBus(..)
-            | Self::SetBusOutput(..) => true,
+            | Self::SetBusOutput(..)
+            | Self::SetClapAuxReturns(..) => true,
             // An effect leaving the table stops contributing its latency to
             // whatever chain still lists it, so its departure moves arrivals
             // exactly as taking it out of the chain would.
@@ -1105,6 +1248,8 @@ impl GraphCommand {
             | Self::ClearModAssignments(..)
             | Self::AddModAssignment { .. }
             | Self::SendMidiNote(..)
+            | Self::ReleaseLiveHolds { .. }
+            | Self::SendGrandBoulePreview(..)
             | Self::SendMidiControl(..)
             | Self::ScheduleMidiNotes { .. }
             | Self::ClearMidiNotes { .. }
@@ -1118,6 +1263,9 @@ impl GraphCommand {
             | Self::SetMonitorShadow(..)
             | Self::BeginBatch { .. }
             | Self::SwapCommandChannel { .. }
+            | Self::SetDetectorRoute(..)
+            | Self::SetTrackInputMonitoring(..)
+            | Self::ReleaseTrackInputCarrier(..)
             | Self::SetTrackMute(..)
             | Self::SetTrackSoloGate(..)
             | Self::SetBusMute(..)
@@ -1162,6 +1310,12 @@ pub enum PluginCore {
     Levain(Box<LevainBody>),
     Scoring(Box<ScoringBody>),
     TransientShaper(Box<TransientShaperBody>),
+    StockEq(Box<StockEqBody>),
+    StockFilter(Box<StockFilterBody>),
+    StockGain(StockGainBody),
+    StockDelay(Box<StockDelayBody>),
+    StockBitcrusher(StockBitcrusherBody),
+    StockModulation(StockModulationBody),
     Native(Box<dyn NativePlugin>),
 }
 
@@ -1207,6 +1361,14 @@ impl PluginCore {
             BuiltinEffectType::Scoring => Self::scoring_with_patch(sample_rate, &[]),
             BuiltinEffectType::TransientShaper => {
                 Self::transient_shaper_with_patch(sample_rate, &[])?
+            }
+            BuiltinEffectType::StockEq => Self::stock_eq_with_patch(sample_rate, &[]),
+            BuiltinEffectType::StockFilter => Self::stock_filter_with_patch(sample_rate, &[]),
+            BuiltinEffectType::StockGain => Self::stock_gain_with_patch(&[]),
+            BuiltinEffectType::StockDelay => Self::stock_delay_with_patch(sample_rate, &[]),
+            BuiltinEffectType::StockBitcrusher => Self::stock_bitcrusher_with_patch(&[]),
+            BuiltinEffectType::StockModulation(kind) => {
+                Self::stock_modulation_with_patch(kind, sample_rate, &[])
             }
         })
     }
@@ -1439,6 +1601,70 @@ impl PluginCore {
         Ok(Self::TransientShaper(Box::new(body)))
     }
 
+    pub fn stock_eq_with_patch(sample_rate: f32, patch: &[(BuiltinParamName, f32)]) -> Self {
+        let mut body = StockEqBody::new(sample_rate);
+        for (name, value) in patch {
+            if let Some(name) = name.as_str() {
+                body.set_param(name, *value);
+            }
+        }
+        Self::StockEq(Box::new(body))
+    }
+
+    pub fn stock_filter_with_patch(sample_rate: f32, patch: &[(BuiltinParamName, f32)]) -> Self {
+        let mut body = StockFilterBody::new(sample_rate);
+        for (name, value) in patch {
+            if let Some(name) = name.as_str() {
+                body.set_param(name, *value);
+            }
+        }
+        Self::StockFilter(Box::new(body))
+    }
+
+    pub fn stock_gain_with_patch(patch: &[(BuiltinParamName, f32)]) -> Self {
+        let mut body = StockGainBody { amplitude: 1.0 };
+        for (name, value) in patch {
+            if let Some(name) = name.as_str() {
+                body.set_param(name, *value);
+            }
+        }
+        Self::StockGain(body)
+    }
+
+    pub fn stock_delay_with_patch(sample_rate: f32, patch: &[(BuiltinParamName, f32)]) -> Self {
+        let mut body = StockDelayBody::new(sample_rate);
+        for (name, value) in patch {
+            if let Some(name) = name.as_str() {
+                body.set_param(name, *value);
+            }
+        }
+        Self::StockDelay(Box::new(body))
+    }
+
+    pub fn stock_bitcrusher_with_patch(patch: &[(BuiltinParamName, f32)]) -> Self {
+        let mut body = StockBitcrusherBody::new();
+        for (name, value) in patch {
+            if let Some(name) = name.as_str() {
+                body.set_param(name, *value);
+            }
+        }
+        Self::StockBitcrusher(body)
+    }
+
+    pub fn stock_modulation_with_patch(
+        kind: StockModulationKind,
+        sample_rate: f32,
+        patch: &[(BuiltinParamName, f32)],
+    ) -> Self {
+        let mut body = StockModulationBody::new(kind, sample_rate);
+        for (name, value) in patch {
+            if let Some(name) = name.as_str() {
+                body.set_param(name, *value);
+            }
+        }
+        Self::StockModulation(body)
+    }
+
     /// The detection channel of the Tuner this core is, or `None` for every
     /// other core.
     ///
@@ -1453,6 +1679,12 @@ impl PluginCore {
             Self::Scoring(body) => Some(body.telemetry()),
             Self::Knead(_)
             | Self::TransientShaper(_)
+            | Self::StockEq(_)
+            | Self::StockFilter(_)
+            | Self::StockGain(_)
+            | Self::StockDelay(_)
+            | Self::StockBitcrusher(_)
+            | Self::StockModulation(_)
             | Self::Fermenter(_)
             | Self::GrandBoule(_)
             | Self::Gluten(_)
@@ -1485,6 +1717,12 @@ impl PluginCore {
             Self::Levain(_) => Some(BuiltinEffectType::Levain),
             Self::Scoring(_) => Some(BuiltinEffectType::Scoring),
             Self::TransientShaper(_) => Some(BuiltinEffectType::TransientShaper),
+            Self::StockEq(_) => Some(BuiltinEffectType::StockEq),
+            Self::StockFilter(_) => Some(BuiltinEffectType::StockFilter),
+            Self::StockGain(_) => Some(BuiltinEffectType::StockGain),
+            Self::StockDelay(_) => Some(BuiltinEffectType::StockDelay),
+            Self::StockBitcrusher(_) => Some(BuiltinEffectType::StockBitcrusher),
+            Self::StockModulation(body) => Some(BuiltinEffectType::StockModulation(body.kind)),
             Self::Native(_) => None,
         }
     }
@@ -1516,6 +1754,12 @@ impl PluginCore {
             // notes alone.
             Self::Knead(_)
             | Self::TransientShaper(_)
+            | Self::StockEq(_)
+            | Self::StockFilter(_)
+            | Self::StockGain(_)
+            | Self::StockDelay(_)
+            | Self::StockBitcrusher(_)
+            | Self::StockModulation(_)
             | Self::Fermenter(_)
             | Self::Gluten(_)
             | Self::Crust(_)
@@ -1554,6 +1798,12 @@ impl PluginCore {
             // hold nothing a note-off cannot release.
             Self::Knead(_)
             | Self::TransientShaper(_)
+            | Self::StockEq(_)
+            | Self::StockFilter(_)
+            | Self::StockGain(_)
+            | Self::StockDelay(_)
+            | Self::StockBitcrusher(_)
+            | Self::StockModulation(_)
             | Self::Fermenter(_)
             | Self::Gluten(_)
             | Self::Crust(_)
@@ -1580,6 +1830,12 @@ impl PluginCore {
             Self::Native(plugin) => plugin.runs_while_detached(),
             Self::Knead(_)
             | Self::TransientShaper(_)
+            | Self::StockEq(_)
+            | Self::StockFilter(_)
+            | Self::StockGain(_)
+            | Self::StockDelay(_)
+            | Self::StockBitcrusher(_)
+            | Self::StockModulation(_)
             | Self::Fermenter(_)
             | Self::GrandBoule(_)
             | Self::Gluten(_)
@@ -1633,6 +1889,12 @@ impl PluginCore {
             Self::DutchOven(body) => Some(body.latency_samples() as usize),
             Self::Knead(_)
             | Self::TransientShaper(_)
+            | Self::StockEq(_)
+            | Self::StockFilter(_)
+            | Self::StockGain(_)
+            | Self::StockDelay(_)
+            | Self::StockBitcrusher(_)
+            | Self::StockModulation(_)
             | Self::Fermenter(_)
             | Self::GrandBoule(_)
             | Self::Toaster(_)
@@ -1796,6 +2058,10 @@ impl FermenterBody {
         offset: u32,
         diagnostics: &mut ActiveMidiRtDiagnostics,
     ) {
+        // Fermenter takes notes alone.
+        if !event.is_note() {
+            return;
+        }
         let channel = member_channel(event.channel);
         let queued = match (event.is_note_on, channel) {
             // An unaddressable channel still sounds: the key went down, and
@@ -1951,6 +2217,11 @@ const _: () = assert!(GRAND_BOULE_RUN_FRAMES <= GRAND_BOULE_BLOCK_FRAMES);
 /// sounding different under load.
 const GRAND_BOULE_MAX_VOICES: u32 = 64;
 
+/// Share the DSP's 256-event run queue with the entire ordinary MIDI buffer.
+/// The DSP owns its queue size (`GRAND_BOULE_MAX_BLOCK_EVENTS`); the pressure
+/// test exercises both budgets at capacity against the real instance.
+const GRAND_BOULE_PREVIEW_EVENT_CAPACITY: usize = 256 - crate::midi_fx::MIDI_EVENT_BUFFER_CAPACITY;
+
 /// The full-scale 7-bit MIDI velocity, which is the divisor that turns the
 /// figure a producer wrote into the `0..1` fraction the instrument takes.
 ///
@@ -2011,6 +2282,13 @@ const GRAND_BOULE_DAMPER_ENGAGED_POSITION: f32 = 0.5;
 /// meant to hold.
 pub struct GrandBouleBody {
     instance: GrandBouleInstance,
+    /// Held strikes each reserve one release slot in the DSP queue. An
+    /// attack spends two slots (its own event and its eventual release), a
+    /// release converts a reservation to an event, and a render empties the
+    /// queued events while keeping the held reservations.
+    held_preview_strikes: [NonZeroU32; GRAND_BOULE_PREVIEW_EVENT_CAPACITY],
+    held_preview_count: usize,
+    pending_preview_count: usize,
     /// The damper position this body last took, as the instrument holds it.
     ///
     /// Kept here because the instrument exposes no reading of it, and
@@ -2031,8 +2309,74 @@ impl GrandBouleBody {
     fn new(sample_rate: f32) -> Self {
         Self {
             instance: GrandBouleInstance::new(sample_rate, GRAND_BOULE_MAX_VOICES),
+            held_preview_strikes: [NonZeroU32::MIN; GRAND_BOULE_PREVIEW_EVENT_CAPACITY],
+            held_preview_count: 0,
+            pending_preview_count: 0,
             damper_position: 0.0,
             sostenuto_engaged: false,
+        }
+    }
+
+    fn enqueue_preview(
+        &mut self,
+        event: GrandBoulePreviewEvent,
+        diagnostics: &mut ActiveMidiRtDiagnostics,
+    ) {
+        match event {
+            GrandBoulePreviewEvent::Attack {
+                strike_id,
+                note,
+                velocity,
+            } => {
+                if self.held_preview_strikes[..self.held_preview_count].contains(&strike_id) {
+                    return;
+                }
+                if self.held_preview_count + self.pending_preview_count + 2
+                    > GRAND_BOULE_PREVIEW_EVENT_CAPACITY
+                    || !self
+                        .instance
+                        .push_preview_note_on(strike_id.get(), note, velocity, 0)
+                {
+                    diagnostics.record_scheduler_event_buffer_overflow(1);
+                    return;
+                }
+                self.held_preview_strikes[self.held_preview_count] = strike_id;
+                self.held_preview_count += 1;
+                self.pending_preview_count += 1;
+            }
+            GrandBoulePreviewEvent::Release { strike_id } => {
+                let Some(index) = self.held_preview_strikes[..self.held_preview_count]
+                    .iter()
+                    .position(|held| *held == strike_id)
+                else {
+                    return;
+                };
+                self.enqueue_preview_release(index, diagnostics);
+            }
+        }
+    }
+
+    fn enqueue_preview_release(
+        &mut self,
+        index: usize,
+        diagnostics: &mut ActiveMidiRtDiagnostics,
+    ) -> bool {
+        let strike_id = self.held_preview_strikes[index];
+        if !self.instance.push_preview_note_off(strike_id.get(), 0) {
+            diagnostics.record_scheduler_event_buffer_overflow(1);
+            return false;
+        }
+        self.held_preview_count -= 1;
+        self.held_preview_strikes[index] = self.held_preview_strikes[self.held_preview_count];
+        self.pending_preview_count += 1;
+        true
+    }
+
+    fn release_held_previews(&mut self, diagnostics: &mut ActiveMidiRtDiagnostics) {
+        for index in (0..self.held_preview_count).rev() {
+            if !self.enqueue_preview_release(index, diagnostics) {
+                break;
+            }
         }
     }
 
@@ -2105,6 +2449,11 @@ impl GrandBouleBody {
         offset: u32,
         diagnostics: &mut ActiveMidiRtDiagnostics,
     ) {
+        // A Grand Boule's pedals arrive as controller state writes
+        // ([`Self::control_change`]); no producer stores one for it.
+        if !event.is_note() {
+            return;
+        }
         let channel = member_channel(event.channel);
         let queued = match (event.is_note_on, channel) {
             // An unaddressable channel still sounds: the key went down, and
@@ -2121,11 +2470,8 @@ impl GrandBouleBody {
                 .push_note_off_on_channel(event.note, channel, offset),
             (false, None) => self.instance.push_note_off(event.note, offset),
         };
-        // Unreachable as the two capacities stand: a block carries at most
-        // `MIDI_EVENT_BUFFER_CAPACITY` events and the instrument's own list
-        // takes twice that per run, emptying on every `process`. The count is
-        // kept as a guard against either capacity moving, not because a
-        // refusal can happen today.
+        // Preview admission reserves the whole ordinary MIDI buffer in the
+        // instrument's run queue. Count a refusal if those capacities drift.
         if !queued {
             diagnostics.record_scheduler_event_buffer_overflow(1);
         }
@@ -2165,10 +2511,16 @@ impl GrandBouleBody {
             CC_UNA_CORDA_PEDAL => self
                 .instance
                 .set_una_corda(event.value >= MIDI_SWITCH_THRESHOLD),
-            CC_ALL_SOUND_OFF | CC_ALL_NOTES_OFF => self.instance.all_notes_off(),
+            CC_ALL_SOUND_OFF | CC_ALL_NOTES_OFF => self.all_notes_off(),
             CC_RESET_ALL_CONTROLLERS => self.reset_controllers(),
             _ => {}
         }
+    }
+
+    fn all_notes_off(&mut self) {
+        self.instance.all_notes_off();
+        self.held_preview_count = 0;
+        self.pending_preview_count = 0;
     }
 
     /// Lift all three pedals.
@@ -2236,7 +2588,7 @@ impl GrandBouleBody {
         if !self.holds_released_keys() {
             return false;
         }
-        self.instance.all_notes_off();
+        self.all_notes_off();
         true
     }
 
@@ -2249,6 +2601,7 @@ impl GrandBouleBody {
         // an earlier shared borrow of that buffer. Derived afterwards, both
         // pointers stay valid until the next mutation of the instance.
         let rendered_left = self.instance.process(frames as u32);
+        self.pending_preview_count = 0;
         let rendered_right = self.instance.get_right_ptr();
         // SAFETY: both pointers were derived after the render and name the
         // instrument's own channel buffers, which `GrandBouleInstance::new`
@@ -2624,11 +2977,8 @@ const GRINDER_PATCH_PRECEDENCE: &[&str] = &["neuralEnabled"];
 ///
 /// ## Why this body declares no latency
 ///
-/// Grinder's engine reports zero latency on both hosts today
-/// (`GrinderEngine::latency_samples` forwards `NeuralCapture::latency_samples`,
-/// which is 0), but even a future non-zero figure would follow Crust's own
-/// reasoning: a native-carried strip's Web Audio chain is built and gated
-/// shut rather than torn down (`startNativeLiveGraphSession.ts`), so its
+/// Grinder's DSP reports delay from its circuit stages. A native-carried
+/// strip's Web Audio chain is built and gated shut rather than torn down (`startNativeLiveGraphSession.ts`), so its
 /// `GrinderNode` goes on receiving `latency-changed` from the worklet and
 /// reporting the figure into `externalLatencyRegistry`
 /// (`wasmDeviceRegistry.ts` calls `reportLatency` on ready and on every
@@ -3843,6 +4193,10 @@ impl ToasterBody {
     /// channel of its own, so a note-off releases the pad its note names
     /// whichever channel the part was written on.
     fn deliver(&mut self, event: &MidiNoteEvent) {
+        // A pad is struck by a key and nothing else.
+        if !event.is_note() {
+            return;
+        }
         let Some(pad) = toaster_pad_for_note(event.note) else {
             return;
         };
@@ -4021,8 +4375,8 @@ const _: () = assert!(LEVAIN_RUN_FRAMES <= LEVAIN_BLOCK_FRAMES);
 /// recomposed from both halves rather than from the half just written
 /// (`effective_envelope_scaling`), so neither undoes the other;
 /// `expression_dynamic_crossfade_time` rebuilds the dynamic crossfader but
-/// carries its layer count and curve across, and no other name writes either
-/// of those; and a `mic_<n>_<name>` address reaches one field of one mic
+/// carries its CC1 curve across, and no other name writes that curve; and a
+/// `mic_<n>_<name>` address reaches one field of one mic
 /// position.
 ///
 /// One pair does read across rather than write across: `vibrato_depth` derives
@@ -4165,6 +4519,11 @@ impl LevainBody {
     /// release addresses a key rather than selecting a sound, so it has no
     /// articulated form to take.
     fn deliver(&mut self, event: &MidiNoteEvent) {
+        // Levain's controllers arrive as controller state writes
+        // ([`Self::control_change`]); no producer stores one for it.
+        if !event.is_note() {
+            return;
+        }
         let channel = member_channel(event.channel);
         if event.is_note_on {
             // An unaddressable channel still sounds: the key went down, and the
@@ -4590,6 +4949,36 @@ impl TransientShaperBody {
     }
 }
 
+/// The native stock Gain insert caches the amplitude for its `gain-level` dB control.
+pub struct StockGainBody {
+    amplitude: f32,
+}
+
+impl StockGainBody {
+    pub fn addresses_parameter(name: &str) -> bool {
+        name == "gain_db"
+    }
+
+    /// Clamp to the descriptor range before the mapper narrows a wire value.
+    pub fn clamp_parameter(name: &str, value: f64) -> Option<f64> {
+        (Self::addresses_parameter(name) && value.is_finite()).then(|| value.clamp(-60.0, 24.0))
+    }
+
+    fn set_param(&mut self, name: &str, value: f32) -> bool {
+        let Some(db) = Self::clamp_parameter(name, f64::from(value)) else {
+            return false;
+        };
+        self.amplitude = db_to_linear(db as f32);
+        true
+    }
+
+    fn process(&self, left: &mut [f32], right: &mut [f32], frames: usize) {
+        for sample in left[..frames].iter_mut().chain(&mut right[..frames]) {
+            *sample *= self.amplitude;
+        }
+    }
+}
+
 /// Apply an addressed device parameter to the built-in body it names,
 /// answering whether the address and the body agreed.
 ///
@@ -4685,6 +5074,12 @@ fn apply_builtin_named_param(instance: &mut PluginCore, name: &str, value: f32) 
         }
         PluginCore::Proof(body) => body.set_param(name, value),
         PluginCore::TransientShaper(body) => body.set_param(name, value),
+        PluginCore::StockEq(body) => body.set_param(name, value),
+        PluginCore::StockFilter(body) => body.set_param(name, value),
+        PluginCore::StockGain(body) => body.set_param(name, value),
+        PluginCore::StockDelay(body) => body.set_param(name, value),
+        PluginCore::StockBitcrusher(body) => body.set_param(name, value),
+        PluginCore::StockModulation(body) => body.set_param(name, value),
         PluginCore::Scoring(body) => {
             body.set_param(name, value);
             true
@@ -4785,6 +5180,13 @@ struct ActiveEffect {
     midi_fx: MidiFxChain,
     /// Pending MIDI events for this block (drained each process_block call).
     pending_midi: MidiEventBuffer,
+    /// How many events `pending_midi` held when the drain ended: the live
+    /// messages, owed payments and edge lifts queued ahead of the render. A
+    /// transport edge decided the player's claim from them, so the render's
+    /// stored pushes never shed a pedal press among them
+    /// ([`push_sparing_pedal_presses`]). Zero once the queue is delivered or
+    /// discarded.
+    spared_midi_prefix: usize,
     /// The timeline-addressed notes this instrument plays from, or `None` for
     /// a device that is not one.
     ///
@@ -4861,6 +5263,12 @@ struct ActiveEffect {
     /// whole record. A partial payment keeps it, because the keys the full
     /// buffer refused are still owed for that same edge.
     owed_by_transport_edge: bool,
+    /// The pedals this device's store has pressed, and the lifts a stop or a
+    /// locate owes them ([`StoredPedals`]).
+    stored_pedals: StoredPedals,
+    /// The latest live controller and pressure values this device's
+    /// instrument is owed ([`LiveControllers`]).
+    live_controllers: LiveControllers,
     /// Frames of latency this device declares, as its host last read them.
     ///
     /// The figure the graph's compensation is computed from, kept exactly as
@@ -5325,7 +5733,7 @@ impl MasterWorkList {
 /// `Producer` of these across the public command vocabulary; the fields and
 /// constructors stay crate-private.
 pub struct RetiredGraphObjects {
-    grinder_request: Option<Box<NativeGrinderModelRequest>>,
+    grinder_update: Option<Box<GrinderModelUpdate>>,
     grinder_model: Option<NativePreparedNam>,
     effect: Option<ActiveEffect>,
     midi_fx: Option<Box<dyn MidiFx>>,
@@ -5348,7 +5756,7 @@ pub struct RetiredGraphObjects {
 impl RetiredGraphObjects {
     fn removed(effect: Option<ActiveEffect>, midi_fx: Option<Box<dyn MidiFx>>) -> Self {
         Self {
-            grinder_request: None,
+            grinder_update: None,
             grinder_model: None,
             effect,
             midi_fx,
@@ -5407,7 +5815,7 @@ impl RetiredGraphObjects {
         let mut pending = pending.unwrap_or_else(|| Self::removed(None, None));
 
         Self {
-            grinder_request: pending.grinder_request.take(),
+            grinder_update: pending.grinder_update.take(),
             grinder_model: pending.grinder_model.take(),
             effect: pending.effect.take(),
             midi_fx: pending.midi_fx.take(),
@@ -5508,12 +5916,15 @@ impl ActiveEffect {
             probability_evaluator: ProbabilityEvaluator,
             midi_fx: MidiFxChain::new(),
             pending_midi: MidiEventBuffer::new(),
+            spared_midi_prefix: 0,
             midi_notes: None,
             sounding: NoteAddressSet::default(),
             live_sounding: NoteAddressSet::default(),
             stripped: NoteAddressSet::default(),
             owed_releases: None,
             owed_by_transport_edge: false,
+            stored_pedals: StoredPedals::default(),
+            live_controllers: LiveControllers::default(),
             placement,
             home,
             pending_params: DeviceParamQueue::new(),
@@ -5700,6 +6111,106 @@ impl ActiveEffect {
         self.bypassed || self.runs_nowhere()
     }
 
+    /// Discard the queued MIDI unread. The instrument never received the live
+    /// pedal moves and bends the queue carried, so the lifts and the latest
+    /// bend it swallowed are owed as refused ones are
+    /// ([`StoredPedals::forget_queued_live`]).
+    #[inline]
+    fn discard_pending_midi(&mut self) {
+        self.pending_midi.clear();
+        self.spared_midi_prefix = 0;
+        self.stored_pedals.forget_queued_live();
+        self.live_controllers.forget_queued_live();
+    }
+
+    /// Queue the pedal lifts and bends refused live messages left owed
+    /// ([`StoredPedals::refuse_live`]), at the head of the block, once this
+    /// device is handed one again. Each stays owed until the instrument
+    /// receives it, so one the buffer refuses or sheds, or a bypass discards,
+    /// is queued again at the next payment. Answers whether any was queued.
+    #[inline]
+    fn pay_owed_live_releases(&mut self, diagnostics: &mut ActiveMidiRtDiagnostics) -> bool {
+        let owes = self.stored_pedals.owes_live_releases() || self.live_controllers.owes_unpaid();
+        if !owes || self.receives_no_block() {
+            return false;
+        }
+        let ActiveEffect {
+            stored_pedals,
+            live_controllers,
+            pending_midi,
+            ..
+        } = self;
+        let mut push = |release| queue_keeping_held_events(pending_midi, release, diagnostics);
+        let pedals_queued = stored_pedals.pay_owed_live_releases(&mut push);
+        let controllers_queued = live_controllers.pay_owed(&mut push);
+        pedals_queued || controllers_queued
+    }
+
+    /// Queue one live message the player sent, or a release sends in their
+    /// name, answering whether the device took it. What reached the queue is
+    /// noted as the player's delivery pending, and what the device refused is
+    /// owed ([`StoredPedals::queue_live`], [`StoredPedals::refuse_live`]); a
+    /// debt already owed is paid ahead of it. Answers whether anything reached
+    /// the queue, the payment included.
+    #[inline]
+    fn send_live_message(
+        &mut self,
+        event: MidiNoteEvent,
+        diagnostics: &mut ActiveMidiRtDiagnostics,
+    ) -> bool {
+        let paid = self.pay_owed_live_releases(diagnostics);
+        if self.enqueue_midi(event, diagnostics) {
+            self.stored_pedals.queue_live(&event);
+            self.live_controllers.queue_live(&event);
+            return true;
+        }
+        self.stored_pedals.refuse_live(&event);
+        self.live_controllers.refuse_live(&event);
+        paid
+    }
+
+    /// Let go the live holds of `holds` on the channels of `channels` (bit `n`
+    /// for channel `n`), at their place in the command drain: each is sent as
+    /// the player's own lift or centred bend
+    /// ([`StoredPedals::release_pedal`], [`StoredPedals::release_wheel`]), so
+    /// a live message sent after supersedes it. Answers whether anything was
+    /// queued.
+    fn release_live_holds(
+        &mut self,
+        channels: u16,
+        holds: LiveHolds,
+        diagnostics: &mut ActiveMidiRtDiagnostics,
+    ) -> bool {
+        let mut queued = false;
+        for channel in 0..16i16 {
+            if channels & (1u16 << channel) == 0 {
+                continue;
+            }
+            for pedal in 0..3 {
+                if !holds.pedal(pedal) {
+                    continue;
+                }
+                if let Some(lift) = self.stored_pedals.release_pedal(channel, pedal) {
+                    queued |= self.send_live_message(lift, diagnostics);
+                }
+            }
+            if !holds.wheel {
+                continue;
+            }
+            if self.stored_pedals.release_wheel(channel) == WheelRelease::Recentre {
+                queued |= self.send_live_message(centred_bend(channel), diagnostics);
+            }
+        }
+        queued
+    }
+
+    /// Where a span's first frame sits in the block this device is handed,
+    /// which every event stamp for the span is measured from.
+    #[inline]
+    fn stamp_base(&self, span_offset: usize) -> u32 {
+        stamp_base_for(self.placement, span_offset)
+    }
+
     /// Queue one live note at the head of whatever this device renders next.
     ///
     /// The note is tracked in this device's live set, apart from the stored
@@ -5719,21 +6230,32 @@ impl ActiveEffect {
     /// [`Self::release_sounding_notes`] states the same contract the other
     /// way: a release is only ever spent on a device that will be handed the
     /// buffer it is pushed into.
+    ///
+    /// Answers whether the event was queued, so a caller tracks only what
+    /// reached the buffer.
     #[inline]
-    fn enqueue_midi(&mut self, event: MidiNoteEvent, diagnostics: &mut ActiveMidiRtDiagnostics) {
+    fn enqueue_midi(
+        &mut self,
+        event: MidiNoteEvent,
+        diagnostics: &mut ActiveMidiRtDiagnostics,
+    ) -> bool {
         if self.receives_no_block() {
-            return;
+            return false;
         }
-        // Drop the newest event when the fixed block-local buffer is full.
-        if !self.pending_midi.try_push(event) {
-            diagnostics.record_scheduler_event_buffer_overflow(1);
-            return;
+        // A full block-local buffer sheds channel messages before any key or
+        // pedal lift, and refuses the event only when nothing is sheddable.
+        if !queue_keeping_held_events(&mut self.pending_midi, event, diagnostics) {
+            return false;
+        }
+        if !event.is_note() {
+            return true;
         }
         if event.is_note_on {
             self.live_sounding.hold(event.channel, event.note);
         } else {
             self.live_sounding.release(event.channel, event.note);
         }
+        true
     }
 
     /// Queue every stored note the span `block_start..block_start + frames`
@@ -5777,7 +6299,9 @@ impl ActiveEffect {
         let Self {
             midi_notes,
             pending_midi,
+            spared_midi_prefix,
             sounding,
+            stored_pedals,
             placement,
             ..
         } = self;
@@ -5785,10 +6309,7 @@ impl ActiveEffect {
             return false;
         };
 
-        let stamp_base = match *placement {
-            EffectPlacement::MasterChain => span_offset as u32,
-            _ => 0,
-        };
+        let stamp_base = stamp_base_for(*placement, span_offset);
         let span_end = block_start.saturating_add(frames as u64);
         let entries = store.entries();
         // The store is frame-ordered, so the span's own run is a slice of it:
@@ -5815,13 +6336,17 @@ impl ActiveEffect {
             if !event.is_note_on {
                 event.probability_cutoff = crate::midi_fx::PROBABILITY_CUTOFF_RANGE;
             }
-            if !pending_midi.try_push(event) {
-                diagnostics.record_scheduler_event_buffer_overflow(1);
+            if !queue_sparing_pedal_presses(pending_midi, event, *spared_midi_prefix, diagnostics) {
                 continue;
             }
             // Only what reached the buffer is tracked: a note-on the overflow
             // dropped never sounds, so a release owed for it would be a
-            // note-off the instrument never asked for.
+            // note-off the instrument never asked for. A channel message is no
+            // key; a pedal it presses is what a stop owes a lift.
+            if !event.is_note() {
+                stored_pedals.track(&event);
+                continue;
+            }
             if event.is_note_on {
                 sounding.hold(event.channel, event.note);
             } else {
@@ -5874,12 +6399,17 @@ impl ActiveEffect {
             sounding,
             live_sounding,
             pending_midi,
+            spared_midi_prefix,
             ..
         } = self;
         let mut released = false;
         let mut queue_release = |channel: i16, note: u8| {
-            if !pending_midi.try_push(release_note(channel, note, frame_offset)) {
-                diagnostics.record_scheduler_event_buffer_overflow(1);
+            if !queue_sparing_pedal_presses(
+                pending_midi,
+                release_note(channel, note, frame_offset),
+                *spared_midi_prefix,
+                diagnostics,
+            ) {
                 return false;
             }
             released = true;
@@ -5981,6 +6511,7 @@ impl ActiveEffect {
             sounding,
             live_sounding,
             pending_midi,
+            spared_midi_prefix,
             ..
         } = self;
         let mut delivered = false;
@@ -5992,8 +6523,12 @@ impl ActiveEffect {
                 // released a second time.
                 return true;
             }
-            if !pending_midi.try_push(release_note(channel, note, 0)) {
-                diagnostics.record_scheduler_event_buffer_overflow(1);
+            if !queue_sparing_pedal_presses(
+                pending_midi,
+                release_note(channel, note, 0),
+                *spared_midi_prefix,
+                diagnostics,
+            ) {
                 refused = true;
                 return false;
             }
@@ -6044,7 +6579,8 @@ impl ActiveEffect {
         let mut recorded = false;
         store.clear_window(from_frame, to_frame, |entry| {
             let event = &entry.event;
-            if event.is_note_on || !sounding.is_held(event.channel, event.note) {
+            if !event.is_note() || event.is_note_on || !sounding.is_held(event.channel, event.note)
+            {
                 return;
             }
             stripped.hold(event.channel, event.note);
@@ -6093,6 +6629,7 @@ impl ActiveEffect {
         let Self {
             midi_notes,
             pending_midi,
+            spared_midi_prefix,
             sounding,
             stripped,
             ..
@@ -6107,8 +6644,12 @@ impl ActiveEffect {
             if rewritten.is_held(channel, note) || !sounding.is_held(channel, note) {
                 return true;
             }
-            if !pending_midi.try_push(release_note(channel, note, 0)) {
-                diagnostics.record_scheduler_event_buffer_overflow(1);
+            if !queue_sparing_pedal_presses(
+                pending_midi,
+                release_note(channel, note, 0),
+                *spared_midi_prefix,
+                diagnostics,
+            ) {
                 return false;
             }
             sounding.release(channel, note);
@@ -6141,7 +6682,7 @@ fn scheduled_note_offs_from(store: &MidiNoteStore, from_frame: u64) -> NoteAddre
     let mut covered = NoteAddressSet::default();
     for entry in &entries[first..] {
         let event = &entry.event;
-        if decided.is_held(event.channel, event.note) {
+        if !event.is_note() || decided.is_held(event.channel, event.note) {
             continue;
         }
         decided.hold(event.channel, event.note);
@@ -6150,6 +6691,19 @@ fn scheduled_note_offs_from(store: &MidiNoteStore, from_frame: u64) -> NoteAddre
         }
     }
     covered
+}
+
+/// The offset a span's first frame takes in the block a device at `placement`
+/// is handed. A chain device is handed each span on its own, so its stamps run
+/// from the span's head; a master insert drains once per callback over the
+/// whole buffer, so its stamps run from the callback's, where the span begins
+/// at `span_offset`. Stamping a master insert from the span would put every
+/// delivery after a loop seam a seam's worth early.
+fn stamp_base_for(placement: EffectPlacement, span_offset: usize) -> u32 {
+    match placement {
+        EffectPlacement::MasterChain => span_offset as u32,
+        _ => 0,
+    }
 }
 
 /// The note-off that ends a note a store sounded, supplied by the engine
@@ -6174,6 +6728,7 @@ fn release_note(channel: i16, note: u8, frame_offset: u32) -> MidiNoteEvent {
         absolute_occurrence_index: 0,
         // A release addresses a key; nothing about it selects a sound.
         articulation_id: None,
+        message: MidiChannelMessage::Note,
     }
 }
 
@@ -6260,6 +6815,12 @@ pub struct AudioScheduler {
     /// The frame the walk had reached when the seam numbered `loop_wraps`
     /// closed, for [`GraphProgressSnapshot::last_wrap_frame`].
     last_wrap_frame: u64,
+    /// Whether a seam of the installed loop region has closed since play
+    /// start, the last locate or the last change of region, which decides the
+    /// clips a pass-scoped placement lets sound. Kept apart from `loop_wraps`,
+    /// which counts every seam for the life of the engine. The events that
+    /// reset it are tabled above the `loop_pass_scope` tests.
+    loop_pass: LoopPass,
     midi_rt_diagnostics: ActiveMidiRtDiagnostics,
     midi_rt_diagnostics_tx: Input<ActiveMidiRtDiagnosticsSnapshot>,
     timeline_rt_diagnostics_tx: Input<TimelineRtDiagnosticsSnapshot>,
@@ -6367,6 +6928,7 @@ impl AudioScheduler {
             monitor_shadowed: false,
             loop_wraps: 0,
             last_wrap_frame: 0,
+            loop_pass: LoopPass::Entry,
             midi_rt_diagnostics: ActiveMidiRtDiagnostics::new(),
             midi_rt_diagnostics_tx,
             timeline_rt_diagnostics_tx,
@@ -6394,6 +6956,14 @@ impl AudioScheduler {
     pub(crate) fn publish_timeline_rt_diagnostics(&mut self) {
         self.timeline_rt_diagnostics_tx
             .write(self.timeline.diagnostics());
+    }
+
+    /// The MIDI refusal counters, read directly by same-thread drivers: the
+    /// offline renderer has no callback to publish them through
+    /// [`Self::publish_midi_rt_diagnostics`], and this thread is the render
+    /// thread.
+    pub const fn midi_rt_diagnostics(&self) -> ActiveMidiRtDiagnosticsSnapshot {
+        self.midi_rt_diagnostics.snapshot()
     }
 
     /// The progress echo, read directly by same-thread drivers (the offline
@@ -6431,6 +7001,7 @@ impl AudioScheduler {
             playhead_frame: self.playhead_frames,
             loop_wraps: self.loop_wraps,
             batches_applied: self.batches_applied,
+            clap_aux_return_readiness: self.timeline.clap_aux_return_readiness(),
             tempo: self.transport.tempo,
             time_sig_num: self.transport.time_sig_num,
             time_sig_denom: self.transport.time_sig_denom,
@@ -6530,6 +7101,7 @@ impl AudioScheduler {
     ///   never inside one.
     #[inline]
     pub fn update_graph(&mut self) {
+        self.forget_spared_pedal_presses();
         self.drain_commands();
         // After the drain rather than inside it, and before anything renders:
         // a clear and the batch that rewrites what it took out arrive
@@ -6543,7 +7115,12 @@ impl AudioScheduler {
         // later command in the same drain — a bypass, a teardown — whose arm
         // discards `pending_midi` unread with the sounding bits already
         // spent. See [`Self::pay_owed_releases`].
+        self.pay_owed_live_releases();
         self.pay_owed_releases();
+        self.pay_owed_pedal_lifts();
+        // The drain-end edges decided the player's claim from what is queued
+        // now, so what the render pushes must not shed a press among it.
+        self.spare_queued_pedal_presses();
         // After the drain rather than inside it: a batch that adds a bus, its
         // devices and every send into it passes through states no mix should
         // ever be aligned against, and re-aiming per command would also make a
@@ -6630,6 +7207,53 @@ impl AudioScheduler {
         }
     }
 
+    fn apply_grinder_model_update(
+        &mut self,
+        effect_id: usize,
+        update: &mut GrinderModelUpdate,
+    ) -> Option<NativePreparedNam> {
+        let admission = &mut update.admission;
+        if admission.authority.load(Ordering::Acquire) != admission.request
+            || admission
+                .model
+                .as_ref()
+                .is_some_and(|model| !model.lease.is_current())
+        {
+            return None;
+        }
+
+        let slot = self.effect_index.lookup(effect_id)?;
+        let effect = &mut self.effects[slot];
+        let PluginCore::Grinder(body) = &mut effect.instance else {
+            return None;
+        };
+        for name in update
+            .reset_parameter_ids
+            .iter()
+            .filter_map(BuiltinParamName::as_str)
+        {
+            body.engine.restore_parameter_default(name);
+        }
+
+        let mut cleared_model = None;
+        for &(param, value) in update.parameters.iter() {
+            if let Some(model) = take_cleared_grinder_model(&mut effect.instance, param, value) {
+                cleared_model = Some(model);
+            }
+            if !apply_builtin_param(&mut effect.instance, param, value) {
+                self.midi_rt_diagnostics.record_unmapped_set_param_call(1);
+            }
+        }
+
+        if let PluginCore::Grinder(body) = &mut effect.instance {
+            admission.model = body.swap_native_model(admission.model.take());
+            body.activate_native_model();
+        }
+        self.pdc_dirty |= effect.refresh_declared_latency();
+        admission.applied.store(true, Ordering::Release);
+        cleared_model
+    }
+
     /// Apply one drained command to the graph, returning anything the command
     /// gave up for reclamation off the callback thread.
     fn apply_command(&mut self, cmd: GraphCommand) -> Option<RetiredGraphObjects> {
@@ -6646,31 +7270,20 @@ impl AudioScheduler {
                     self.add_builtin_effect(id, instance, notes, EffectPlacement::Detached)
                 }
                 GraphCommand::RemovePlugin(id) => {
+                    self.timeline.clear_detector_for_effect(id);
+                    self.timeline.clear_clap_aux_return_for_effect(id);
                     self.remove_effect(id).map(RetiredGraphObjects::effect)
                 }
                 GraphCommand::SetGrinderModel {
                     effect_id,
-                    mut request,
+                    mut update,
                 } => {
-                    if request.authority.load(Ordering::Acquire) == request.request
-                        && request
-                            .model
-                            .as_ref()
-                            .is_none_or(|model| model.lease.is_current())
-                    {
-                        if let Some(slot) = self.effect_index.lookup(effect_id) {
-                            if let PluginCore::Grinder(body) = &mut self.effects[slot].instance {
-                                request.model = body.swap_native_model(request.model.take());
-                                body.activate_native_model();
-                                request.applied.store(true, Ordering::Release);
-                            }
-                        }
-                    }
-                    if let Some(model) = &request.model {
+                    let mut retired = RetiredGraphObjects::removed(None, None);
+                    retired.grinder_model = self.apply_grinder_model_update(effect_id, &mut update);
+                    if let Some(model) = &update.admission.model {
                         model.lease.retire();
                     }
-                    let mut retired = RetiredGraphObjects::removed(None, None);
-                    retired.grinder_request = Some(request);
+                    retired.grinder_update = Some(update);
                     Some(retired)
                 }
                 GraphCommand::SetParam(id, param, value) => {
@@ -6879,9 +7492,37 @@ impl AudioScheduler {
                 GraphCommand::SendMidiNote(id, event) => {
                     if let Some(slot) = self.effect_index.lookup(id) {
                         if let Some(effect) = self.effects.get_mut(slot) {
-                            effect.enqueue_midi(event, &mut self.midi_rt_diagnostics);
+                            // A lift or bend a refused message left owed goes
+                            // ahead of whatever the player sends next.
+                            effect.send_live_message(event, &mut self.midi_rt_diagnostics);
                             self.pending_midi_work.insert(slot);
                         }
+                    }
+                    None
+                }
+                GraphCommand::ReleaseLiveHolds { channels, holds } => {
+                    for slot in 0..self.effects.len() {
+                        let effect = &mut self.effects[slot];
+                        if effect.release_live_holds(channels, holds, &mut self.midi_rt_diagnostics)
+                        {
+                            self.pending_midi_work.insert(slot);
+                        }
+                    }
+                    None
+                }
+                GraphCommand::SendGrandBoulePreview(id, event) => {
+                    let slot = self.effect_index.lookup(id)?;
+                    let effect = &mut self.effects[slot];
+                    if matches!(event, GrandBoulePreviewEvent::Attack { .. })
+                        && effect.receives_no_block()
+                    {
+                        return None;
+                    }
+                    // An admitted strike is owned by this body. Its release
+                    // waits in the body's queue if bypass or detachment
+                    // prevents the next render.
+                    if let PluginCore::GrandBoule(body) = &mut effect.instance {
+                        body.enqueue_preview(event, &mut self.midi_rt_diagnostics);
                     }
                     None
                 }
@@ -6930,22 +7571,10 @@ impl AudioScheduler {
                     None
                 }
                 GraphCommand::SetTransport(state) => {
-                    // Stopping holds every mixer parameter where it stands and
-                    // drops what it had queued. A ramp is stamped in timeline
-                    // frames, and a stopped timeline never reaches the frame it
-                    // was aimed at, so without this the mix keeps gliding after
-                    // playback ends.
-                    if self.transport.is_playing && !state.is_playing {
-                        self.timeline.hold_automation(self.playhead_frames);
-                        // A stopped playhead never reaches the frame a
-                        // sounding note's note-off was written for, so the
-                        // note is released here or it is held for good. A live
-                        // key goes with it: a stop is where a player expects
-                        // the instrument to fall silent. The release is
-                        // recorded here and paid at the end of the drain —
-                        // see `Self::owe_all_releases`.
-                        self.owe_all_releases();
+                    if !state.is_playing {
+                        self.stop_playback();
                     }
+                    self.begin_entry_pass_on_start(state.is_playing);
                     self.transport = state;
                     None
                 }
@@ -6961,10 +7590,10 @@ impl AudioScheduler {
                     // the 120 BPM engine default. Beats re-derive from the
                     // retained tempo so plugins keep a consistent
                     // (seconds, beats) pair.
-                    if self.transport.is_playing && !is_playing {
-                        self.timeline.hold_automation(self.playhead_frames);
-                        self.owe_all_releases();
+                    if !is_playing {
+                        self.stop_playback();
                     }
+                    self.begin_entry_pass_on_start(is_playing);
                     self.transport.is_playing = is_playing;
                     self.transport.song_pos_seconds = song_pos_seconds;
                     self.transport.song_pos_beats = song_pos_seconds * self.transport.tempo / 60.0;
@@ -6990,6 +7619,16 @@ impl AudioScheduler {
                     .map(RetiredGraphObjects::transport_maps)
                 }
                 GraphCommand::SetLoopRegion(region) => {
+                    // A wrap of the region that went away says nothing about
+                    // the one arriving: the producer re-cuts its clips for the
+                    // new seam and its automation writer re-arms an entry span
+                    // from the playhead, so the engine begins an entry pass
+                    // with them. A region restated unchanged (a maps install
+                    // re-sends it) keeps the pass it is in.
+                    if region != self.loop_region {
+                        self.loop_pass = LoopPass::Entry;
+                        self.timeline.advance_window_playback_epoch();
+                    }
                     self.loop_region = region;
                     None
                 }
@@ -7021,8 +7660,24 @@ impl AudioScheduler {
                         })
                     })
                 }
+                GraphCommand::SetClapAuxReturns(routes) => {
+                    self.timeline.set_clap_aux_returns(routes);
+                    None
+                }
+                GraphCommand::SetDetectorRoute(route) => {
+                    self.timeline.set_detector_route(route);
+                    None
+                }
                 GraphCommand::SetTrackOutput(id, target) => {
                     self.timeline.set_track_output(id, target);
+                    None
+                }
+                GraphCommand::SetTrackInputMonitoring(id, enabled) => {
+                    self.timeline.set_track_input_monitoring(id, enabled);
+                    None
+                }
+                GraphCommand::ReleaseTrackInputCarrier(id) => {
+                    self.timeline.release_track_input_carrier(id);
                     None
                 }
                 GraphCommand::SetTrackMute(id, muted) => {
@@ -7064,6 +7719,7 @@ impl AudioScheduler {
                     effect_id,
                 } => {
                     if self.timeline.remove_track_device(track_id, effect_id) {
+                        self.timeline.clear_clap_aux_return_for_effect(effect_id);
                         // Return it to its home only when its placement is
                         // the one this track owns, for the reason given on
                         // `RemoveTrack`.
@@ -7079,6 +7735,7 @@ impl AudioScheduler {
                     // refused removal could final-drop an effect another chain
                     // is running.
                     if self.timeline.remove_track_device(track_id, effect_id) {
+                        self.timeline.clear_clap_aux_return_for_effect(effect_id);
                         self.remove_effect(effect_id)
                             .map(RetiredGraphObjects::effect)
                     } else {
@@ -7233,8 +7890,10 @@ impl AudioScheduler {
                         // its block.
                         self.owe_all_releases();
                     }
+                    self.timeline.advance_window_playback_epoch();
                     self.timeline.seek(frame);
                     self.playhead_frames = frame;
+                    self.loop_pass = LoopPass::Entry;
                     None
                 }
                 GraphCommand::AutomateParam { target, write } => {
@@ -7937,7 +8596,7 @@ impl AudioScheduler {
     /// device is handed the span itself, so its release sits at the span's
     /// own head.
     ///
-    /// No trigger lifts a pedal. A stop takes the player's hands off the keys;
+    /// No trigger lifts the player's pedal. A stop takes the player's hands off the keys;
     /// it does not take their foot off the pedal, and no DAW moves a pedal a
     /// musician is standing on. Nothing in the engine may re-press one either:
     /// an upward damper crossing fires the Grand Boule's pedal-down thump, so a
@@ -7962,6 +8621,38 @@ impl AudioScheduler {
                 &mut self.midi_rt_diagnostics,
             ) {
                 self.pending_midi_work.insert(slot);
+            }
+        }
+    }
+
+    /// A transport that starts rolling begins an entry pass: no seam has
+    /// closed in a play that has not rendered yet. A play restated while
+    /// already rolling is not a start and keeps its pass.
+    fn begin_entry_pass_on_start(&mut self, is_playing: bool) {
+        if is_playing && !self.transport.is_playing {
+            self.loop_pass = LoopPass::Entry;
+            self.timeline.advance_window_playback_epoch();
+        }
+    }
+
+    fn stop_playback(&mut self) {
+        if self.transport.is_playing {
+            self.timeline.advance_window_playback_epoch();
+            // A stopped playhead never reaches a ramp's target or a
+            // scheduled release. Hold the automation and settle the ordinary
+            // notes after the drain, when placement and bypass are final.
+            self.timeline.hold_automation(self.playhead_frames);
+            self.owe_all_releases();
+        }
+        // Whatever plays next starts a pass of its own: no wrap precedes it.
+        self.loop_pass = LoopPass::Entry;
+
+        // A graph transport park can retire its frontend handle without
+        // retiring the DSP, even if playback was already stopped. Settle
+        // the admitted preview strikes in command order at this boundary.
+        for effect in &mut self.effects {
+            if let PluginCore::GrandBoule(body) = &mut effect.instance {
+                body.release_held_previews(&mut self.midi_rt_diagnostics);
             }
         }
     }
@@ -8003,15 +8694,105 @@ impl AudioScheduler {
     /// key, into the silence the stop just made. Only a body the kill passes
     /// over takes the soft release its note-offs give it.
     ///
-    /// No trigger lifts the pedal itself, here or anywhere: a stop takes the
+    /// No trigger lifts the player's pedal, here or anywhere: a stop takes the
     /// player's hands off the keys, not their foot off the pedal, and an
     /// upward damper crossing would fire the Grand Boule's pedal-down thump on
     /// the next press. The foot is the renderer's to remember and to replay
     /// onto a body the engine builds again (`liveMidiControlLatch.ts`).
+    ///
+    /// That foot is the player's. A pedal the note store pressed is
+    /// arrangement material, and the edge owes it a lift exactly as it owes a
+    /// stored note its note-off ([`StoredPedals`]); it is paid after the
+    /// note-offs by [`Self::pay_owed_pedal_lifts`].
     fn owe_all_releases(&mut self) {
         for slot in 0..self.effects.len() {
             self.effects[slot].owed_by_transport_edge = true;
             self.effects[slot].owe_releases();
+        }
+        self.owe_stored_pedal_lifts();
+    }
+
+    /// Owe every device a lift of each pedal the store holds down: a stop, a
+    /// locate and a loop wrap all leave behind the frame that pedal's written
+    /// lift was for. The player's own pedals are never owed one.
+    fn owe_stored_pedal_lifts(&mut self) {
+        for effect in &mut self.effects {
+            effect.stored_pedals.owe_lifts();
+        }
+    }
+
+    /// Pay the stored-pedal lifts a stop or a locate owed, at the head of
+    /// this block, for every device the drain left receiving one — the same
+    /// reachability law [`Self::pay_owed_releases`] pays note-offs under, and
+    /// after them, so the notes the edge released are let go before the pedal
+    /// that would sustain them lifts.
+    fn pay_owed_pedal_lifts(&mut self) {
+        self.pay_owed_pedal_lifts_at(0);
+    }
+
+    /// Drop what the last drain's end spared: this drain's pushes follow the
+    /// ordinary shedding rule, so a press it sheds is no longer spared.
+    fn forget_spared_pedal_presses(&mut self) {
+        for effect in &mut self.effects {
+            effect.spared_midi_prefix = 0;
+            effect.stored_pedals.forget_spared_presses();
+        }
+    }
+
+    /// Mark everything each device has queued at the end of the drain as the
+    /// prefix the render's stored pushes spare pedal presses in
+    /// ([`ActiveEffect::spared_midi_prefix`]).
+    fn spare_queued_pedal_presses(&mut self) {
+        for effect in &mut self.effects {
+            effect.spared_midi_prefix = effect.pending_midi.len();
+            effect
+                .stored_pedals
+                .spare_queued_presses(effect.pending_midi.as_slice());
+        }
+    }
+
+    /// Pay the lifts and bends refused live messages left owed, for every
+    /// device the drain left receiving a block (an un-bypass, a placement back
+    /// on a chain), ahead of the releases and stored lifts this block owes.
+    fn pay_owed_live_releases(&mut self) {
+        for slot in 0..self.effects.len() {
+            if self.effects[slot].pay_owed_live_releases(&mut self.midi_rt_diagnostics) {
+                self.pending_midi_work.insert(slot);
+            }
+        }
+    }
+
+    /// Pay owed stored-pedal lifts where `seam_offset` sits in the callback:
+    /// a master insert's stamps are measured from the callback, a chain
+    /// device's from the span it is handed, exactly as the note-offs before
+    /// them ([`Self::release_sounding_notes`]). A lift the event buffer
+    /// refuses, or one owed to a device nothing hands a block, stays owed for
+    /// the next payment.
+    fn pay_owed_pedal_lifts_at(&mut self, seam_offset: usize) {
+        for slot in 0..self.effects.len() {
+            let effect = &mut self.effects[slot];
+            if !effect.stored_pedals.owes_lifts() || effect.receives_no_block() {
+                continue;
+            }
+            let frame_offset = match effect.placement {
+                EffectPlacement::MasterChain => seam_offset as u32,
+                _ => 0,
+            };
+            let ActiveEffect {
+                stored_pedals,
+                pending_midi,
+                spared_midi_prefix,
+                ..
+            } = effect;
+            let spared_prefix = *spared_midi_prefix;
+            let diagnostics = &mut self.midi_rt_diagnostics;
+            let queued = stored_pedals.pay_owed(pending_midi, |pending, mut lift| {
+                lift.frame_offset = frame_offset;
+                queue_sparing_pedal_presses(pending, lift, spared_prefix, diagnostics)
+            });
+            if queued {
+                self.pending_midi_work.insert(slot);
+            }
         }
     }
 
@@ -8087,11 +8868,22 @@ impl AudioScheduler {
         }
     }
 
-    /// Land every time-stamped device-parameter change the block has reached.
+    /// Land every time-stamped device-parameter change the span
+    /// `block_start..block_start + frames` has reached.
     ///
-    /// A device owns its own parameter smoothing, so these apply once at the
-    /// block boundary rather than at a sample offset inside it.
-    fn apply_due_device_params(&mut self, block_start: u64, frames: usize) {
+    /// A hosted plugin is handed each change at the sample that renders its
+    /// frame, through the same frame of reference
+    /// [`ActiveEffect::enqueue_due_midi_notes`] stamps notes in: a chain
+    /// device's offsets run from the span's first frame, a master insert's
+    /// from the callback's, `span_offset` being where the span begins inside
+    /// the callback. A stamp the playhead has already passed lands at the
+    /// head of its span: offset 0 for a chain device, the span's own offset in
+    /// the callback for a master insert. Several stamps for one parameter in one span are each delivered,
+    /// in stamp order, because the queue pops them that way.
+    ///
+    /// A built-in owns its own parameter smoothing and holds no per-sample
+    /// event list, so its changes apply once at the span boundary.
+    fn apply_due_device_params(&mut self, block_start: u64, frames: usize, span_offset: usize) {
         if frames == 0 {
             return;
         }
@@ -8124,6 +8916,7 @@ impl AudioScheduler {
             let mut retired_model = None;
             let effect = &mut self.effects[slot];
             let receives_no_block = effect.receives_no_block();
+            let stamp_base = effect.stamp_base(span_offset);
             let mut wrote_builtin = false;
             while let Some(event) = effect.pending_params.pop_due(last_frame) {
                 match (&mut effect.instance, event.param) {
@@ -8158,7 +8951,9 @@ impl AudioScheduler {
                     (PluginCore::Native(_), DeviceParamTarget::Hosted { .. })
                         if receives_no_block => {}
                     (PluginCore::Native(plugin), DeviceParamTarget::Hosted { id }) => {
-                        if !plugin.apply_parameter_on_audio_thread(id, event.value) {
+                        let sample_offset =
+                            stamp_base + event.at_frame.saturating_sub(block_start) as u32;
+                        if !plugin.apply_parameter_on_audio_thread(id, event.value, sample_offset) {
                             self.midi_rt_diagnostics.record_unmapped_set_param_call(1);
                         }
                     }
@@ -8222,6 +9017,7 @@ impl AudioScheduler {
         frames: usize,
         left: &mut [f32],
         right: &mut [f32],
+        monitor: Option<MonitorInput<'_>>,
     ) {
         if frames == 0 || self.timeline.is_empty() {
             return;
@@ -8234,6 +9030,7 @@ impl AudioScheduler {
             midi_rt_diagnostics,
             transport,
             sample_rate,
+            loop_pass,
             ..
         } = self;
         let mut devices = TrackDeviceChain {
@@ -8244,10 +9041,11 @@ impl AudioScheduler {
             sample_rate: *sample_rate,
         };
 
-        timeline.render(
+        timeline.render_on_pass(
             block_start,
             frames,
-            transport.is_playing,
+            transport.is_playing.then_some(*loop_pass),
+            monitor,
             &mut devices,
             &mut left[..frames],
             &mut right[..frames],
@@ -8328,6 +9126,8 @@ impl AudioScheduler {
                 self.playhead_frames = self.loop_region.start_frame;
                 self.loop_wraps = self.loop_wraps.wrapping_add(1);
                 self.last_wrap_frame = next;
+                self.loop_pass = LoopPass::AfterWrap;
+                self.timeline.advance_window_playback_epoch();
                 // The wrap takes the playhead back over the loop, so a
                 // stored note whose note-off lies past the seam never gets
                 // one. Releasing on the seam is where a musician hears the
@@ -8335,6 +9135,11 @@ impl AudioScheduler {
                 // DAW takes a player's hands off the keyboard at a loop
                 // boundary, so the live set is left alone.
                 self.release_sounding_notes(seam_offset, ReleaseScope::Stored);
+                // A pedal the store pressed with its lift past the seam would
+                // stay down through a pass where the arrangement has it up, so
+                // the seam lifts it too, after those note-offs.
+                self.owe_stored_pedal_lifts();
+                self.pay_owed_pedal_lifts_at(seam_offset);
             }
             _ => self.playhead_frames = next,
         }
@@ -8356,6 +9161,7 @@ impl AudioScheduler {
         frames: usize,
         left: &mut [f32],
         right: &mut [f32],
+        monitor: Option<MonitorInput<'_>>,
     ) -> ([TimelineSpan; MAX_TIMELINE_SPANS_PER_BLOCK], usize) {
         let mut spans = [TimelineSpan::default(); MAX_TIMELINE_SPANS_PER_BLOCK];
         let mut count = 0;
@@ -8371,13 +9177,18 @@ impl AudioScheduler {
             };
 
             self.refresh_transport_at(block_start);
-            self.apply_due_device_params(block_start, span_frames);
+            self.apply_due_device_params(block_start, span_frames, offset);
             self.apply_due_midi_notes(block_start, span_frames, offset);
+            let end = offset + span_frames;
             self.render_timeline(
                 block_start,
                 span_frames,
-                &mut left[offset..offset + span_frames],
-                &mut right[offset..offset + span_frames],
+                &mut left[offset..end],
+                &mut right[offset..end],
+                monitor.as_ref().map(|input| MonitorInput {
+                    left: &input.left[offset..end],
+                    right: &input.right[offset..end],
+                }),
             );
 
             spans[count] = TimelineSpan {
@@ -8393,7 +9204,14 @@ impl AudioScheduler {
             // so it lands on the buffer's final sample instead — the nearest
             // frame that exists, and the only one a plugin may be handed.
             let seam_offset = offset.min(frames - 1);
+            let wraps = self.loop_wraps;
             self.advance_playhead(block_start, span_frames, seam_offset);
+            if offset == frames && self.loop_wraps != wraps {
+                let next_span =
+                    self.frames_until_loop_end(self.playhead_frames, MAX_CALLBACK_FRAMES);
+                self.timeline
+                    .prime_windowed_clips(self.playhead_frames, next_span, self.loop_pass);
+            }
         }
 
         (spans, count)
@@ -8417,6 +9235,16 @@ impl AudioScheduler {
     /// unchanged across a stopped transport.
     #[inline]
     pub fn process_block(&mut self, left: &mut [f32], right: &mut [f32], num_samples: usize) {
+        self.process_block_with_monitor(left, right, num_samples, None);
+    }
+
+    pub(crate) fn process_block_with_monitor(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        num_samples: usize,
+        monitor: Option<MonitorInput<'_>>,
+    ) {
         // The caller's ask is a request; the pair it handed is the truth. Every
         // stage below indexes that pair by the count it is given, so the
         // clamped figure is what all of them are handed — an unclamped ask
@@ -8426,7 +9254,7 @@ impl AudioScheduler {
             .min(right.len())
             .min(MAX_CALLBACK_FRAMES);
 
-        let (spans, span_count) = self.render_timeline_spans(frames, left, right);
+        let (spans, span_count) = self.render_timeline_spans(frames, left, right, monitor);
 
         // The master list carries insertion order explicitly. It is independent
         // of the effect table's swap-remove slots, so a teardown cannot change
@@ -8457,7 +9285,7 @@ impl AudioScheduler {
                 // Unless the discard pass below is going to hand it this very
                 // block, in which case its queue is that pass's to drain.
                 if !effect.runs_discarded() {
-                    effect.pending_midi.clear();
+                    effect.discard_pending_midi();
                 }
                 continue;
             }
@@ -8469,9 +9297,13 @@ impl AudioScheduler {
                 &self.transport,
                 self.sample_rate,
                 &mut self.midi_rt_diagnostics,
-                left,
-                right,
-                frames,
+                DeviceAudioSpan {
+                    left,
+                    right,
+                    frames,
+                    detector: None,
+                    auxiliary: [None, None],
+                },
             );
         }
 
@@ -8516,9 +9348,13 @@ impl AudioScheduler {
                 &self.transport,
                 self.sample_rate,
                 &mut self.midi_rt_diagnostics,
-                discard_left,
-                discard_right,
-                frames,
+                DeviceAudioSpan {
+                    left: discard_left,
+                    right: discard_right,
+                    frames,
+                    detector: None,
+                    auxiliary: [None, None],
+                },
             );
         }
 
@@ -8536,7 +9372,7 @@ impl AudioScheduler {
             }
             let effect = &mut self.effects[slot];
             if effect.runs_nowhere() {
-                effect.pending_midi.clear();
+                effect.discard_pending_midi();
                 self.pending_midi_work.remove(slot);
             } else {
                 pending_index += 1;
@@ -8657,6 +9493,14 @@ struct TrackDeviceChain<'a> {
     sample_rate: f32,
 }
 
+struct DeviceAudioSpan<'a> {
+    left: &'a mut [f32],
+    right: &'a mut [f32],
+    frames: usize,
+    detector: Option<DetectorInput<'a>>,
+    auxiliary: ClapAuxOutputs<'a>,
+}
+
 /// Run a device's own pass: the MIDI it is holding, then its audio.
 ///
 /// The dry line is not touched here. What a device's line holds is decided by
@@ -8669,9 +9513,13 @@ fn process_device(
     transport: &TransportState,
     sample_rate: f32,
     midi_rt_diagnostics: &mut ActiveMidiRtDiagnostics,
-    left: &mut [f32],
-    right: &mut [f32],
-    frames: usize,
+    DeviceAudioSpan {
+        left,
+        right,
+        frames,
+        detector,
+        auxiliary,
+    }: DeviceAudioSpan<'_>,
 ) {
     effect.probability_evaluator.process_midi_with_diagnostics(
         &mut effect.pending_midi,
@@ -8689,9 +9537,34 @@ fn process_device(
             midi_rt_diagnostics,
         );
     }
+    effect
+        .stored_pedals
+        .confirm_queued_live(effect.pending_midi.as_slice());
+    effect
+        .live_controllers
+        .confirm_queued_live(effect.pending_midi.as_slice());
+    effect.spared_midi_prefix = 0;
 
     match &mut effect.instance {
         PluginCore::TransientShaper(body) => {
+            body.process(left, right, frames);
+        }
+        PluginCore::StockEq(body) => {
+            body.process(left, right, frames);
+        }
+        PluginCore::StockFilter(body) => {
+            body.process(left, right, frames);
+        }
+        PluginCore::StockGain(body) => {
+            body.process(left, right, frames);
+        }
+        PluginCore::StockDelay(body) => {
+            body.process(left, right, frames);
+        }
+        PluginCore::StockBitcrusher(body) => {
+            body.process(left, right, frames);
+        }
+        PluginCore::StockModulation(body) => {
             body.process(left, right, frames);
         }
         PluginCore::Knead(engine) => {
@@ -8766,12 +9639,16 @@ fn process_device(
             // playhead moves. The event slice is the block's honest set —
             // empty most blocks for an effect — so transport delivery never
             // rides a dummy note.
-            plugin.process_with_events(
+            plugin.process_with_ports(
                 left,
                 right,
                 frames,
                 effect.pending_midi.as_slice(),
                 transport,
+                PluginAudioPorts {
+                    detector,
+                    auxiliary,
+                },
             );
             effect.pending_midi.clear();
         }
@@ -8795,7 +9672,14 @@ fn resolve_effect<'a>(
 }
 
 impl DeviceChain for TrackDeviceChain<'_> {
-    fn run_device(&mut self, effect_id: usize, left: &mut [f32], right: &mut [f32], frames: usize) {
+    fn run_device(
+        &mut self,
+        effect_id: usize,
+        left: &mut [f32],
+        right: &mut [f32],
+        frames: usize,
+        detector: Option<DetectorInput<'_>>,
+    ) {
         let Some(effect) = resolve_effect(self.effects, self.effect_index, effect_id) else {
             return;
         };
@@ -8810,7 +9694,7 @@ impl DeviceChain for TrackDeviceChain<'_> {
             // queue is read there rather than dropped here.
             run_dry_delay(effect, left, right, frames);
             if !effect.runs_discarded() {
-                effect.pending_midi.clear();
+                effect.discard_pending_midi();
             }
             return;
         }
@@ -8825,20 +9709,27 @@ impl DeviceChain for TrackDeviceChain<'_> {
             &self.transport,
             self.sample_rate,
             self.midi_rt_diagnostics,
-            left,
-            right,
-            frames,
+            DeviceAudioSpan {
+                left,
+                right,
+                frames,
+                detector,
+                auxiliary: [None, None],
+            },
         );
     }
 
     fn run_generator(
         &mut self,
         effect_id: usize,
-        scratch_left: &mut [f32],
-        scratch_right: &mut [f32],
-        left: &mut [f32],
-        right: &mut [f32],
+        GeneratorMix {
+            scratch_left,
+            scratch_right,
+            left,
+            right,
+        }: GeneratorMix<'_>,
         frames: usize,
+        auxiliary: ClapAuxOutputs<'_>,
     ) {
         let Some(effect) = resolve_effect(self.effects, self.effect_index, effect_id) else {
             return;
@@ -8861,7 +9752,7 @@ impl DeviceChain for TrackDeviceChain<'_> {
             // body the callback's discard pass runs, whose queue that pass
             // reads on the block it is handed.
             if !effect.runs_discarded() {
-                effect.pending_midi.clear();
+                effect.discard_pending_midi();
             }
         } else {
             process_device(
@@ -8869,9 +9760,13 @@ impl DeviceChain for TrackDeviceChain<'_> {
                 &self.transport,
                 self.sample_rate,
                 self.midi_rt_diagnostics,
-                scratch_left,
-                scratch_right,
-                frames,
+                DeviceAudioSpan {
+                    left: scratch_left,
+                    right: scratch_right,
+                    frames,
+                    detector: None,
+                    auxiliary,
+                },
             );
         }
 
@@ -8926,6 +9821,7 @@ impl Drop for AudioScheduler {
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
     use crate::midi_fx::{MIDI_EVENT_BUFFER_CAPACITY, MIDI_FX_CHAIN_CAPACITY};
     use crate::timeline::DeviceKind;
@@ -9314,6 +10210,7 @@ mod tests {
                     absolute_occurrence_index: 0,
                     frame_offset: 0,
                     articulation_id: None,
+                    message: MidiChannelMessage::Note,
                 },
             ))
             .unwrap();
@@ -9713,6 +10610,7 @@ mod tests {
                     absolute_occurrence_index: 0,
                     frame_offset: 0,
                     articulation_id: None,
+                    message: MidiChannelMessage::Note,
                 },
             ))
             .unwrap();
@@ -9818,6 +10716,13 @@ mod tests {
             BuiltinEffectType::Levain,
             BuiltinEffectType::Scoring,
             BuiltinEffectType::TransientShaper,
+            BuiltinEffectType::StockEq,
+            BuiltinEffectType::StockFilter,
+            BuiltinEffectType::StockGain,
+            BuiltinEffectType::StockDelay,
+            BuiltinEffectType::StockBitcrusher,
+            BuiltinEffectType::StockModulation(StockModulationKind::Tremolo),
+            BuiltinEffectType::StockModulation(StockModulationKind::AutoPan),
         ] {
             // No wildcard: a variant added to the registry and forgotten in
             // the list above fails to compile here rather than going unpinned.
@@ -9834,7 +10739,14 @@ mod tests {
                 | BuiltinEffectType::Toaster
                 | BuiltinEffectType::Levain
                 | BuiltinEffectType::Scoring
-                | BuiltinEffectType::TransientShaper => {}
+                | BuiltinEffectType::TransientShaper
+                | BuiltinEffectType::StockEq
+                | BuiltinEffectType::StockFilter
+                | BuiltinEffectType::StockGain
+                | BuiltinEffectType::StockDelay
+                | BuiltinEffectType::StockBitcrusher
+                | BuiltinEffectType::StockModulation(StockModulationKind::Tremolo)
+                | BuiltinEffectType::StockModulation(StockModulationKind::AutoPan) => {}
             }
             assert_eq!(
                 BuiltinEffectType::from_name(builtin.name()),
@@ -10405,6 +11317,7 @@ mod tests {
                     absolute_occurrence_index: 0,
                     frame_offset: 0,
                     articulation_id: None,
+                    message: MidiChannelMessage::Note,
                 },
             ))
             .unwrap();
@@ -10472,6 +11385,7 @@ mod tests {
                         absolute_occurrence_index: 0,
                         frame_offset: 0,
                         articulation_id: None,
+                        message: MidiChannelMessage::Note,
                     },
                 ))
                 .unwrap();
@@ -11111,6 +12025,122 @@ mod tests {
             assert_eq!(right, [0.0; 8]);
         }
 
+        /// A live channel message is queued at the block head and the pedal it
+        /// presses is noted as the player's, all on the callback: the buffer
+        /// and the pedal bits are inline, so neither the drain arm nor the
+        /// block that delivers them may take the heap. The counts say the
+        /// guarded pass really carried both messages to the body and noted the
+        /// pedal: the guarded stop that follows lifts nothing under it.
+        #[test]
+        fn a_live_channel_message_reaches_a_chained_body_without_allocating() {
+            let (mut command_tx, mut scheduler, _retired_rx) = create_scheduler();
+            let calls = Arc::new(AtomicUsize::new(0));
+            let midi_events = Arc::new(AtomicUsize::new(0));
+            command_tx
+                .push(GraphCommand::AddHostedPlugin(
+                    7,
+                    Box::new(DetachedDrainProbe {
+                        calls: Arc::clone(&calls),
+                        midi_events: Arc::clone(&midi_events),
+                    }),
+                    MidiNoteStore::new(),
+                ))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::AddTrack(TimelineTrack::new(1)))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::InsertTrackDevice {
+                    track_id: 1,
+                    entry: ChainEntry {
+                        effect_id: 7,
+                        kind: DeviceKind::Effect,
+                    },
+                    index: 0,
+                    hold: None,
+                })
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetTransport(TransportState {
+                    is_playing: true,
+                    ..TransportState::default()
+                }))
+                .unwrap();
+            // A stored sustain press for the stop below to owe a lift.
+            command_tx
+                .push(GraphCommand::ScheduleMidiNotes {
+                    plugin_id: 7,
+                    notes: vec![TimedMidiNote {
+                        at_frame: 2,
+                        event: MidiNoteEvent::channel_message(
+                            0,
+                            MidiChannelMessage::ControlChange {
+                                controller: 64,
+                                value: 127,
+                            },
+                        ),
+                    }]
+                    .into(),
+                })
+                .unwrap();
+            scheduler.update_graph();
+            let mut left = [0.0; 8];
+            let mut right = [0.0; 8];
+            scheduler.process_block(&mut left, &mut right, 8);
+            let delivered_before = midi_events.load(Ordering::Relaxed);
+            assert_eq!(delivered_before, 1, "the stored press reached the body");
+
+            command_tx
+                .push(GraphCommand::SendMidiNote(
+                    7,
+                    MidiNoteEvent::channel_message(
+                        0,
+                        MidiChannelMessage::ControlChange {
+                            controller: 64,
+                            value: 127,
+                        },
+                    ),
+                ))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SendMidiNote(
+                    7,
+                    MidiNoteEvent::channel_message(
+                        1,
+                        MidiChannelMessage::PitchBend { value: 9_000 },
+                    ),
+                ))
+                .unwrap();
+            assert_no_alloc(|| {
+                scheduler.update_graph();
+                scheduler.process_block(&mut left, &mut right, 8);
+            });
+
+            assert_eq!(
+                midi_events.load(Ordering::Relaxed) - delivered_before,
+                2,
+                "the guarded pass handed the body both messages"
+            );
+
+            // The pedal the guarded pass delivered is the player's, so a stop
+            // spares the stored press under it: the guarded stop block hands
+            // the body nothing.
+            let delivered_before_stop = midi_events.load(Ordering::Relaxed);
+            command_tx
+                .push(GraphCommand::SetTransport(TransportState::default()))
+                .unwrap();
+            assert_no_alloc(|| {
+                scheduler.update_graph();
+                scheduler.process_block(&mut left, &mut right, 8);
+            });
+
+            assert_eq!(
+                midi_events.load(Ordering::Relaxed),
+                delivered_before_stop,
+                "no lift reaches a pedal the player holds"
+            );
+        }
+
         #[test]
         fn swap_removed_tail_relocates_both_work_sets_before_they_process_without_allocating() {
             let (mut command_tx, mut scheduler, _retired_rx) = create_scheduler();
@@ -11153,6 +12183,7 @@ mod tests {
                         absolute_occurrence_index: 0,
                         frame_offset: 0,
                         articulation_id: None,
+                        message: MidiChannelMessage::Note,
                     },
                 ))
                 .unwrap();
@@ -11771,6 +12802,7 @@ mod tests {
                 absolute_occurrence_index: 0,
                 frame_offset: 0,
                 articulation_id: None,
+                message: MidiChannelMessage::Note,
             };
             let release = MidiNoteEvent {
                 is_note_on: false,
@@ -11909,6 +12941,7 @@ mod tests {
                 absolute_occurrence_index: 0,
                 frame_offset: 0,
                 articulation_id: None,
+                message: MidiChannelMessage::Note,
             };
             let release = MidiNoteEvent {
                 is_note_on: false,
@@ -13118,6 +14151,8 @@ mod tests {
 /// need the whole block pipeline live here deliberately.
 #[cfg(test)]
 mod timeline_tests {
+    mod channel_messages;
+
     use super::*;
     use crate::offline::OfflineRenderer;
     use crate::timeline::{AutomationEvent, DeviceKind, RampShape, MAX_TIMELINE_TRACKS};
@@ -13131,18 +14166,28 @@ mod timeline_tests {
     /// the audio thread hands it, and answers the way the test needs — a plugin
     /// that took the write, or one that refused it.
     struct ParameterRecordingPlugin {
-        queued: Arc<Mutex<Vec<(u32, f64)>>>,
+        queued: QueuedParameters,
+        offsets: QueuedOffsets,
         accepts: bool,
     }
 
     impl NativePlugin for ParameterRecordingPlugin {
         fn process_audio(&mut self, _left: &mut [f32], _right: &mut [f32], _num_samples: usize) {}
 
-        fn apply_parameter_on_audio_thread(&mut self, id: u32, value: f64) -> bool {
+        fn apply_parameter_on_audio_thread(
+            &mut self,
+            id: u32,
+            value: f64,
+            sample_offset: u32,
+        ) -> bool {
             self.queued
                 .lock()
                 .expect("the parameter log")
                 .push((id, value));
+            self.offsets
+                .lock()
+                .expect("the offset log")
+                .push((id, value, sample_offset));
             self.accepts
         }
 
@@ -13160,13 +14205,25 @@ mod timeline_tests {
     }
 
     fn parameter_recording_plugin(accepts: bool) -> (Box<dyn NativePlugin>, QueuedParameters) {
+        let (plugin, queued, _offsets) = offset_recording_plugin(accepts);
+        (plugin, queued)
+    }
+
+    /// The same recording plugin, also handing back the log of the sample
+    /// offset each write was queued at.
+    fn offset_recording_plugin(
+        accepts: bool,
+    ) -> (Box<dyn NativePlugin>, QueuedParameters, QueuedOffsets) {
         let queued = Arc::new(Mutex::new(Vec::new()));
+        let offsets = Arc::new(Mutex::new(Vec::new()));
         (
             Box::new(ParameterRecordingPlugin {
                 queued: Arc::clone(&queued),
+                offsets: Arc::clone(&offsets),
                 accepts,
             }),
             queued,
+            offsets,
         )
     }
 
@@ -13261,6 +14318,10 @@ mod timeline_tests {
 
     /// The `(parameter id, value)` writes a recording plugin has accepted.
     type QueuedParameters = Arc<Mutex<Vec<(u32, f64)>>>;
+
+    /// The `(parameter id, value, sample offset)` writes a recording plugin
+    /// was handed, in the order the scheduler handed them.
+    type QueuedOffsets = Arc<Mutex<Vec<(u32, f64, u32)>>>;
 
     /// One note as an instrument received it: the absolute frame it landed
     /// on, which note it named, and whether it pressed or released.
@@ -13759,6 +14820,7 @@ mod timeline_tests {
             absolute_occurrence_index: 0,
             frame_offset: 0,
             articulation_id: None,
+            message: MidiChannelMessage::Note,
         }
     }
 
@@ -15055,6 +16117,180 @@ mod timeline_tests {
                 .unmapped_set_param_calls,
             0,
             "a stamp the engine discards is not a call the plugin refused"
+        );
+    }
+
+    fn automate_hosted(
+        harness: &mut Harness,
+        effect_id: usize,
+        id: u32,
+        value: f64,
+        at_frame: u64,
+    ) {
+        harness.send(GraphCommand::AutomateDeviceParam {
+            effect_id,
+            param: DeviceParamTarget::Hosted { id },
+            value,
+            at_frame,
+        });
+    }
+
+    /// A hosted plugin on a track chain, whose writes the returned log records
+    /// with their sample offsets.
+    fn hosted_on_a_track(harness: &mut Harness, effect_id: usize) -> QueuedOffsets {
+        let (plugin, _queued, offsets) = offset_recording_plugin(true);
+        harness.send(GraphCommand::AddTrack(TimelineTrack::new(1)));
+        harness.send(GraphCommand::AddPlugin(effect_id, plugin, None));
+        harness.send(insert_track_device(1, effect(effect_id), 0));
+        offsets
+    }
+
+    /// A hosted stamp reaches the plugin at the sample that renders its frame,
+    /// measured from the head of the block it lands in. Several points for one
+    /// parameter inside one block all arrive, in stamp order, interleaved with
+    /// the other parameter's point by frame. Landing them all at the block head
+    /// — the block-granular contract this replaces — moves a point up to a
+    /// buffer early and collapses a ramp onto its last value.
+    #[test]
+    fn a_hosted_stamp_reaches_the_plugin_at_the_offset_of_its_frame() {
+        let mut harness = Harness::new(32);
+        harness.playing();
+        let offsets = hosted_on_a_track(&mut harness, 3);
+        automate_hosted(&mut harness, 3, 4, 0.2, 10);
+        automate_hosted(&mut harness, 3, 7, 0.5, 100);
+        automate_hosted(&mut harness, 3, 4, 0.8, 200);
+        automate_hosted(&mut harness, 3, 4, 0.6, 256 + 30);
+
+        harness.render(256);
+        assert_eq!(
+            *offsets.lock().expect("the offset log"),
+            vec![(4, 0.2, 10), (7, 0.5, 100), (4, 0.8, 200)],
+            "every point of the block reaches the plugin at its own frame, in frame order"
+        );
+
+        harness.render(256);
+        assert_eq!(
+            offsets.lock().expect("the offset log")[3..],
+            [(4, 0.6, 30)],
+            "the offset is measured from the head of the block that renders the \
+             frame, not from the start of the timeline"
+        );
+    }
+
+    /// Across a loop seam a stamp belongs to the span that renders its frame.
+    /// A callback that straddles the seam lands a stamp just ahead of the seam
+    /// inside its first span, and once the playhead has wrapped, a stamp the
+    /// producer re-arms for the next pass is measured from the wrapped
+    /// playhead — not from the absolute frames the transport has walked.
+    #[test]
+    fn a_hosted_stamp_is_measured_from_the_span_that_renders_it_across_a_loop_seam() {
+        const LOOP_END: u64 = 1_024;
+        const CALLBACK: usize = 384;
+
+        let mut harness = Harness::new(32);
+        harness.send(GraphCommand::SetLoopRegion(LoopRegion {
+            enabled: true,
+            start_frame: 0,
+            end_frame: LOOP_END,
+        }));
+        harness.playing();
+        let offsets = hosted_on_a_track(&mut harness, 3);
+        harness.render(CALLBACK);
+        harness.render(CALLBACK);
+
+        // The third callback renders 768..1024 and wraps onto 0..128.
+        automate_hosted(&mut harness, 3, 4, 0.3, 1_000);
+        harness.render(CALLBACK);
+        assert_eq!(
+            *offsets.lock().expect("the offset log"),
+            vec![(4, 0.3, 1_000 - 768)],
+            "the stamp ahead of the seam lands inside the span before it"
+        );
+
+        // The playhead now stands at 128 of the next pass.
+        automate_hosted(&mut harness, 3, 4, 0.9, 200);
+        harness.render(CALLBACK);
+        assert_eq!(
+            offsets.lock().expect("the offset log")[1..],
+            [(4, 0.9, 200 - 128)],
+            "a stamp on the next pass is measured from the wrapped playhead"
+        );
+    }
+
+    /// A stamp due while the device is bypassed is discarded, and the block
+    /// after the bypass ends lands its own stamp at that block's offset: the
+    /// discarded write is not delivered late at the head of the next block,
+    /// and the next write is not moved to the head either.
+    #[test]
+    fn a_hosted_stamp_after_a_bypassed_block_lands_at_its_own_offset() {
+        let mut harness = Harness::new(32);
+        harness.playing();
+        let offsets = hosted_on_a_track(&mut harness, 3);
+        harness.send(GraphCommand::SetBypass(3, true));
+        automate_hosted(&mut harness, 3, 4, 0.1, 100);
+        automate_hosted(&mut harness, 3, 4, 0.7, 256 + 40);
+
+        harness.render(256);
+        harness.send(GraphCommand::SetBypass(3, false));
+        harness.render(256);
+
+        assert_eq!(
+            *offsets.lock().expect("the offset log"),
+            vec![(4, 0.7, 40)],
+            "only the stamp the un-bypassed block renders arrives, at its own frame"
+        );
+    }
+
+    /// A hosted stamp is measured from where the block its device is handed
+    /// begins. A span after a loop seam begins `SPAN_OFFSET` frames into the
+    /// callback; a master insert, handed the whole callback in one block,
+    /// takes that offset into its stamp and a track device does not.
+    ///
+    /// Driven through `apply_due_device_params` because no callback can place
+    /// a due stamp in a span after the seam: a stamp the playhead has passed
+    /// is already popped by the span before it, at that span's own head.
+    const SPAN_OFFSET: usize = 256;
+
+    #[test]
+    fn a_hosted_stamp_on_a_master_insert_is_measured_from_the_callback() {
+        let mut harness = Harness::new(32);
+        harness.playing();
+        let (plugin, _queued, offsets) = offset_recording_plugin(true);
+        harness.send(GraphCommand::AddPlugin(
+            3,
+            plugin,
+            Some(MidiNoteStore::new()),
+        ));
+        automate_hosted(&mut harness, 3, 4, 0.6, 40);
+
+        harness
+            .scheduler
+            .apply_due_device_params(0, 128, SPAN_OFFSET);
+
+        assert_eq!(
+            *offsets.lock().expect("the offset log"),
+            vec![(4, 0.6, SPAN_OFFSET as u32 + 40)],
+            "the master insert's block began at the callback, so the span's \
+             offset is part of the stamp"
+        );
+    }
+
+    #[test]
+    fn a_hosted_stamp_on_a_track_device_is_measured_from_its_span() {
+        let mut harness = Harness::new(32);
+        harness.playing();
+        let offsets = hosted_on_a_track(&mut harness, 3);
+        automate_hosted(&mut harness, 3, 4, 0.6, 40);
+
+        harness
+            .scheduler
+            .apply_due_device_params(0, 128, SPAN_OFFSET);
+
+        assert_eq!(
+            *offsets.lock().expect("the offset log"),
+            vec![(4, 0.6, 40)],
+            "a track device is handed each span on its own, so the span's \
+             offset in the callback is not part of the stamp"
         );
     }
 
@@ -16526,6 +17762,354 @@ mod timeline_tests {
         let position = harness.scheduler.transport_position();
         assert_eq!(position.playhead_frame, LOOP_START + 512);
         assert_eq!(position.loop_wraps, 1);
+    }
+
+    mod loop_pass_scope {
+        use super::*;
+        use crate::timeline::{ClipPassScope, LoopPass};
+
+        const LOOP_START: u64 = 512;
+        const LOOP_END: u64 = 1_536;
+        const LOOP_FRAMES: usize = (LOOP_END - LOOP_START) as usize;
+        const CLIP_FRAMES: u64 = 64;
+        /// Each scope plays its own level, so a frame names the clip it came
+        /// from: a wrong pass shows as the wrong level, not just as noise.
+        const EVERY_LEVEL: f32 = 1.0;
+        const ENTRY_LEVEL: f32 = 10.0;
+        const AFTER_WRAP_LEVEL: f32 = 100.0;
+        const EVERY_AT: u64 = 600;
+        const ENTRY_AT: u64 = 700;
+        /// The wrapped onset lands on the loop start itself, the frame a
+        /// pass after a wrap begins on and the entry pass also walks.
+        const AFTER_WRAP_AT: u64 = LOOP_START;
+
+        fn level_clip(
+            clip_id: usize,
+            start: u64,
+            level: f32,
+            scope: ClipPassScope,
+        ) -> Box<TimelineClip> {
+            let material: Arc<[f32]> = vec![level; CLIP_FRAMES as usize].into();
+            TimelineClip::new(
+                clip_id,
+                material,
+                [].into(),
+                placement(start, 0, CLIP_FRAMES),
+                ClipPlayback::at_gain(1.0),
+            )
+            .with_pass_scope(scope)
+        }
+
+        fn scoped_loop() -> Harness {
+            let mut harness = Harness::new(32);
+            harness.send(GraphCommand::AddTrack(TimelineTrack::new(1)));
+            for clip in [
+                level_clip(1, EVERY_AT, EVERY_LEVEL, ClipPassScope::EveryPass),
+                level_clip(2, ENTRY_AT, ENTRY_LEVEL, ClipPassScope::EntryPass),
+                level_clip(3, AFTER_WRAP_AT, AFTER_WRAP_LEVEL, ClipPassScope::AfterWrap),
+            ] {
+                harness.send(GraphCommand::AddClip(1, clip));
+            }
+            harness.send(GraphCommand::SetLoopRegion(LoopRegion {
+                enabled: true,
+                start_frame: LOOP_START,
+                end_frame: LOOP_END,
+            }));
+            harness
+        }
+
+        /// The level each loop frame carries on one pass, from the pass's
+        /// first frame (the loop start) to its last.
+        fn pass_levels(every: bool, entry: bool, after_wrap: bool) -> Vec<f32> {
+            let mut levels = vec![0.0; LOOP_FRAMES];
+            let mut lay = |at: u64, level: f32| {
+                let from = (at - LOOP_START) as usize;
+                levels[from..from + CLIP_FRAMES as usize].fill(level);
+            };
+            if every {
+                lay(EVERY_AT, EVERY_LEVEL);
+            }
+            if entry {
+                lay(ENTRY_AT, ENTRY_LEVEL);
+            }
+            if after_wrap {
+                lay(AFTER_WRAP_AT, AFTER_WRAP_LEVEL);
+            }
+            levels
+        }
+
+        /// Entered from the loop start, the first pass plays the every-pass
+        /// and entry-only clips and leaves the wrapped onset silent; every pass
+        /// after a wrap plays the wrapped onset at the loop start and never the
+        /// entry-only clip. An engine without scopes plays all three on every
+        /// pass; one that counted the entry as a wrap plays the wrapped onset
+        /// on the first pass.
+        #[test]
+        fn each_scope_sounds_on_the_passes_it_names() {
+            let mut harness = scoped_loop();
+            harness.playing();
+            harness.send(GraphCommand::SeekFrames(LOOP_START));
+
+            let (entry_pass, _) = harness.render(LOOP_FRAMES);
+            assert_eq!(entry_pass, pass_levels(true, true, false));
+            assert_eq!(harness.scheduler.transport_position().loop_wraps, 1);
+
+            for wrap in 2..=3 {
+                let (later_pass, _) = harness.render(LOOP_FRAMES);
+                assert_eq!(later_pass, pass_levels(true, false, true), "pass {wrap}");
+            }
+        }
+
+        /// A seam inside one callback splits it, and the part after the seam
+        /// is already a later pass: the wrapped onset sounds right at the seam
+        /// and the entry-only clip does not, with no block boundary between.
+        #[test]
+        fn the_pass_changes_on_the_seam_sample_inside_one_callback() {
+            let mut harness = scoped_loop();
+            harness.playing();
+            harness.send(GraphCommand::SeekFrames(LOOP_START));
+
+            let (left, _) = harness.render(LOOP_FRAMES * 2);
+            let mut expected = pass_levels(true, true, false);
+            expected.extend(pass_levels(true, false, true));
+            assert_eq!(left, expected);
+        }
+
+        /// A locate starts a new entry pass even after many wraps, and so does
+        /// play start after a stop: the wrapped onset falls silent again and
+        /// the entry-only clip sounds again.
+        #[test]
+        fn a_locate_or_a_restart_begins_a_new_entry_pass() {
+            let mut harness = scoped_loop();
+            harness.playing();
+            harness.send(GraphCommand::SeekFrames(LOOP_START));
+            harness.render(LOOP_FRAMES);
+            let (wrapped, _) = harness.render(LOOP_FRAMES);
+            assert_eq!(wrapped, pass_levels(true, false, true));
+
+            harness.send(GraphCommand::SeekFrames(LOOP_START));
+            let (located, _) = harness.render(LOOP_FRAMES);
+            assert_eq!(located, pass_levels(true, true, false), "after a locate");
+            let (wrapped_again, _) = harness.render(LOOP_FRAMES);
+            assert_eq!(wrapped_again, pass_levels(true, false, true));
+
+            // Stopped right on the seam's far side, then started in place.
+            harness.send(GraphCommand::SetTransport(TransportState::default()));
+            harness.playing();
+            let (restarted, _) = harness.render(LOOP_FRAMES);
+            assert_eq!(restarted, pass_levels(true, true, false), "after a restart");
+        }
+
+        /// A session with no active loop never wraps, so every block is its
+        /// entry pass: an entry-only clip plays and a wrapped onset does not.
+        #[test]
+        fn without_a_loop_every_block_is_the_entry_pass() {
+            let mut harness = scoped_loop();
+            harness.send(GraphCommand::SetLoopRegion(LoopRegion::default()));
+            harness.playing();
+            harness.send(GraphCommand::SeekFrames(LOOP_START));
+            assert_next_pass(&mut harness, Heard::Entry);
+        }
+
+        // Every transport event that can invalidate the pass, and what
+        // `loop_pass` becomes. The engine's pass must agree with the two
+        // producers that cut material by pass: the clip programme
+        // (`splitPlaybackAtLoopSeam`, re-sent for a new region by
+        // `replaceNativeLiveClipProgramme`) and the automation writer, which
+        // re-arms an entry span from the playhead on a locate, a start and a
+        // region change. Pass-scoped clips hold no state of their own; the
+        // pass is the only state, and a re-cut programme is read against it.
+        //
+        // | Event                                   | `loop_pass` becomes  | Why                                                                                   |
+        // |-----------------------------------------|----------------------|---------------------------------------------------------------------------------------|
+        // | Loop seam closes (`advance_playhead`)   | after-wrap           | the playhead returned to the loop start; the delayed tail is owed from here on       |
+        // | Play start (stopped -> rolling)         | entry                | no seam has closed in a play that has not rendered; the writer arms an entry span     |
+        // | Play restated while rolling             | unchanged            | not a start; the playhead did not move                                                |
+        // | Stop                                    | entry                | whatever plays next starts a pass of its own                                          |
+        // | Locate (`SeekFrames`)                   | entry                | the playhead left the pass it was in; the writer re-arms from the new position        |
+        // | Loop region moved                       | entry                | a wrap of the old region says nothing about the new one; clips are re-cut for it      |
+        // | Loop toggled off                        | entry                | nothing wraps; straight play hears the entry material (delayed pre-loop audio)       |
+        // | Loop toggled on                         | entry                | no seam of the region just enabled has closed yet                                     |
+        // | Loop length changed, playhead inside it | entry                | a new region; the writer and the clip re-send both restart from the playhead         |
+        // | Tempo or meter moves the seam's frames  | entry                | it arrives as a changed region (maps and region install together)                     |
+        // | Tempo or meter map alone, region same   | unchanged            | the seam did not move; the pass the playhead is in still holds                        |
+        // | Region restated unchanged               | unchanged            | a maps install re-sends it; resetting would silence the wrapped tail mid-pass        |
+        // | New engine (rate change, rebuild,       | entry                | a scheduler starts with no seam closed; a session restart also starts the transport  |
+        // |   session restart)                      |                      |                                                                                       |
+        // | Clip re-send (`clear-clips` + clips)    | unchanged            | the parts are cut for the installed region and read against the pass already in force|
+
+        #[derive(Debug, PartialEq)]
+        enum Heard {
+            Entry,
+            AfterWrap,
+            Other,
+        }
+
+        /// Render the next loop's worth of frames and name the pass it
+        /// sounded as; an exact frame match, reported in one word on failure.
+        fn assert_next_pass(harness: &mut Harness, expected: Heard) {
+            let (left, _) = harness.render(LOOP_FRAMES);
+            let heard = if left == pass_levels(true, true, false) {
+                Heard::Entry
+            } else if left == pass_levels(true, false, true) {
+                Heard::AfterWrap
+            } else {
+                Heard::Other
+            };
+            assert_eq!(heard, expected);
+        }
+
+        fn wrapped_once() -> Harness {
+            let mut harness = scoped_loop();
+            harness.playing();
+            harness.send(GraphCommand::SeekFrames(LOOP_START));
+            harness.render(LOOP_FRAMES);
+            assert_eq!(harness.scheduler.loop_pass, LoopPass::AfterWrap);
+            harness
+        }
+
+        fn region(enabled: bool, start_frame: u64, end_frame: u64) -> GraphCommand {
+            GraphCommand::SetLoopRegion(LoopRegion {
+                enabled,
+                start_frame,
+                end_frame,
+            })
+        }
+
+        #[test]
+        fn a_play_start_begins_an_entry_pass() {
+            let mut harness = scoped_loop();
+            harness.send(GraphCommand::SeekFrames(LOOP_START));
+            // A pass left standing by a path that never stopped the transport.
+            harness.scheduler.loop_pass = LoopPass::AfterWrap;
+            harness.playing();
+            assert_next_pass(&mut harness, Heard::Entry);
+        }
+
+        #[test]
+        fn a_play_restated_while_rolling_keeps_its_pass() {
+            let mut harness = wrapped_once();
+            harness.playing();
+            assert_next_pass(&mut harness, Heard::AfterWrap);
+        }
+
+        #[test]
+        fn a_stop_ends_the_pass() {
+            let mut harness = wrapped_once();
+            harness.send(GraphCommand::SetTransport(TransportState::default()));
+            assert_eq!(harness.scheduler.loop_pass, LoopPass::Entry);
+        }
+
+        #[test]
+        fn a_locate_begins_an_entry_pass() {
+            let mut harness = wrapped_once();
+            harness.send(GraphCommand::SeekFrames(LOOP_START));
+            assert_next_pass(&mut harness, Heard::Entry);
+        }
+
+        /// The reviewed case: after one wrap the loop moves ahead of the
+        /// playhead, so the clips at the old region play straight through on
+        /// their first approach — entry material, never the wrapped tail.
+        #[test]
+        fn moving_the_loop_ahead_of_the_playhead_begins_an_entry_pass() {
+            let mut harness = wrapped_once();
+            harness.send(region(true, LOOP_END, LOOP_END + LOOP_FRAMES as u64));
+            assert_next_pass(&mut harness, Heard::Entry);
+        }
+
+        #[test]
+        fn turning_the_loop_off_begins_an_entry_pass() {
+            let mut harness = wrapped_once();
+            harness.send(region(false, LOOP_START, LOOP_END));
+            assert_next_pass(&mut harness, Heard::Entry);
+        }
+
+        #[test]
+        fn turning_the_loop_on_begins_an_entry_pass() {
+            let mut harness = scoped_loop();
+            harness.send(region(false, LOOP_START, LOOP_END));
+            harness.playing();
+            harness.send(GraphCommand::SeekFrames(LOOP_START));
+            // A pass left standing from before the loop was turned off.
+            harness.scheduler.loop_pass = LoopPass::AfterWrap;
+            harness.send(region(true, LOOP_START, LOOP_END));
+            assert_next_pass(&mut harness, Heard::Entry);
+        }
+
+        #[test]
+        fn changing_the_loop_length_under_the_playhead_begins_an_entry_pass() {
+            let mut harness = wrapped_once();
+            assert_eq!(
+                harness.scheduler.transport_position().playhead_frame,
+                LOOP_START
+            );
+            harness.send(region(true, LOOP_START, LOOP_END + 64));
+            assert_next_pass(&mut harness, Heard::Entry);
+        }
+
+        fn maps_at(beats_per_minute: f64) -> GraphCommand {
+            GraphCommand::SetTransportMaps(Box::new(crate::transport_map::TransportMaps {
+                tempo: crate::transport_map::TempoMap::new(
+                    &[crate::transport_map::TempoSegment {
+                        start_frame: 0,
+                        beats_per_minute,
+                    }],
+                    48_000.0,
+                )
+                .expect("a flat map is well formed"),
+                time_signature: crate::transport_map::TimeSignatureMap::flat(4, 4)
+                    .expect("4/4 is well formed"),
+                sample_rate: 48_000.0,
+            }))
+        }
+
+        /// A tempo edit installs the maps and the region together; at the new
+        /// tempo the same loop in beats spans other frames.
+        #[test]
+        fn a_tempo_change_that_moves_the_seam_begins_an_entry_pass() {
+            let mut harness = wrapped_once();
+            harness.send_in_one_drain([maps_at(60.0), region(true, LOOP_START, LOOP_END * 2)]);
+            assert_next_pass(&mut harness, Heard::Entry);
+        }
+
+        #[test]
+        fn a_maps_install_that_restates_the_region_keeps_the_pass() {
+            let mut harness = wrapped_once();
+            harness.send_in_one_drain([maps_at(120.0), region(true, LOOP_START, LOOP_END)]);
+            assert_next_pass(&mut harness, Heard::AfterWrap);
+        }
+
+        #[test]
+        fn a_new_engine_begins_an_entry_pass() {
+            let harness = Harness::new(32);
+            assert_eq!(harness.scheduler.loop_pass, LoopPass::Entry);
+        }
+
+        /// The producer's re-send replaces the clips, never the pass: parts
+        /// cut for the installed region are read against the pass in force.
+        #[test]
+        fn a_clip_re_send_keeps_the_pass() {
+            let mut harness = wrapped_once();
+            harness.send_in_one_drain(
+                [1, 2, 3]
+                    .map(|clip_id| GraphCommand::RemoveClip(1, clip_id))
+                    .into_iter()
+                    .chain(
+                        [
+                            level_clip(4, EVERY_AT, EVERY_LEVEL, ClipPassScope::EveryPass),
+                            level_clip(5, ENTRY_AT, ENTRY_LEVEL, ClipPassScope::EntryPass),
+                            level_clip(
+                                6,
+                                AFTER_WRAP_AT,
+                                AFTER_WRAP_LEVEL,
+                                ClipPassScope::AfterWrap,
+                            ),
+                        ]
+                        .map(|clip| GraphCommand::AddClip(1, clip)),
+                    ),
+            );
+            assert_next_pass(&mut harness, Heard::AfterWrap);
+        }
     }
 
     /// A loop region the engine refuses to honour changes nothing: playback
@@ -21389,15 +22973,19 @@ mod timeline_tests {
     fn track_with_grand_boule(harness: &mut Harness, track_id: usize, effect_id: usize) {
         for command in [
             GraphCommand::AddTrack(TimelineTrack::new(track_id)),
-            GraphCommand::AddDetachedEffect(
-                effect_id,
-                PluginCore::grand_boule_with_patch(GRAND_BOULE_RATE, &[]),
-                Some(MidiNoteStore::new()),
-            ),
+            register_grand_boule(effect_id),
             insert_track_device(track_id, generator(effect_id), 0),
         ] {
             harness.send(command);
         }
+    }
+
+    fn register_grand_boule(effect_id: usize) -> GraphCommand {
+        GraphCommand::AddDetachedEffect(
+            effect_id,
+            PluginCore::grand_boule_with_patch(GRAND_BOULE_RATE, &[]),
+            Some(MidiNoteStore::new()),
+        )
     }
 
     /// Render `runs` runs of a reference instance, calling `deliver` with the
@@ -21453,6 +23041,383 @@ mod timeline_tests {
             right.extend(block_right);
         }
         (left, right)
+    }
+
+    fn grand_boule_preview_attack(id: usize, strike: u32, note: u8) -> GraphCommand {
+        GraphCommand::SendGrandBoulePreview(
+            id,
+            GrandBoulePreviewEvent::Attack {
+                strike_id: NonZeroU32::new(strike).unwrap(),
+                note,
+                velocity: 0.6,
+            },
+        )
+    }
+
+    fn grand_boule_preview_release(id: usize, strike: u32) -> GraphCommand {
+        GraphCommand::SendGrandBoulePreview(
+            id,
+            GrandBoulePreviewEvent::Release {
+                strike_id: NonZeroU32::new(strike).unwrap(),
+            },
+        )
+    }
+
+    #[test]
+    fn grand_boule_preview_and_midi_c4_release_independently_in_both_orders() {
+        const ID: usize = 7;
+        const STRIKE: u32 = 1;
+        const C4: u8 = 60;
+        const F5: u8 = 77;
+        const RUN: usize = GRAND_BOULE_RUN_FRAMES;
+        const BLOCKS: usize = 24;
+
+        for preview_first in [true, false] {
+            let mut harness = Harness::new(32);
+            track_with_grand_boule(&mut harness, 1, ID);
+            let midi_release = if preview_first { 12 } else { 4 };
+            let preview_release = if preview_first { 4 } else { 12 };
+            let actual =
+                render_master_at_callback_heads(&mut harness, RUN, BLOCKS, |block, graph| {
+                    match block {
+                        0 => {
+                            graph.send_in_one_drain([
+                                GraphCommand::SendMidiNote(ID, note_on(C4)),
+                                GraphCommand::SendMidiNote(ID, note_on(F5)),
+                            ]);
+                        }
+                        2 => {
+                            graph.send(grand_boule_preview_attack(ID, STRIKE, C4));
+                        }
+                        block if block == preview_release => {
+                            graph.send(grand_boule_preview_release(ID, STRIKE));
+                        }
+                        block if block == midi_release => {
+                            graph.send(GraphCommand::SendMidiNote(ID, grand_boule_release(C4)));
+                        }
+                        _ => {}
+                    }
+                });
+            let expected = render_grand_boule_reference(BLOCKS, |block, piano| match block {
+                0 => {
+                    assert!(piano.push_note_on(C4, grand_boule_velocity(), 0, 0));
+                    assert!(piano.push_note_on(F5, grand_boule_velocity(), 0, 0));
+                }
+                2 => assert!(piano.push_preview_note_on(STRIKE, C4, 0.6, 0)),
+                block if block == preview_release => {
+                    assert!(piano.push_preview_note_off(STRIKE, 0));
+                }
+                block if block == midi_release => {
+                    assert!(piano.push_note_off_on_channel(C4, 0, 0));
+                }
+                _ => {}
+            });
+
+            assert!(expected.0[12 * RUN..].iter().any(|sample| *sample != 0.0));
+            assert_eq!(actual, expected, "preview releases first: {preview_first}");
+        }
+    }
+
+    #[test]
+    fn grand_boule_preview_retired_target_and_strike_cannot_touch_its_replacement() {
+        const RETIRED_ID: usize = 7;
+        const CURRENT_ID: usize = 8;
+        const RETIRED_STRIKE: u32 = 1;
+        const CURRENT_STRIKE: u32 = 2;
+        const RUN: usize = GRAND_BOULE_RUN_FRAMES;
+
+        let mut harness = Harness::new(32);
+        track_with_grand_boule(&mut harness, 1, RETIRED_ID);
+        harness.send(grand_boule_preview_attack(RETIRED_ID, RETIRED_STRIKE, 60));
+        assert!(harness.render(RUN).0.iter().any(|sample| *sample != 0.0));
+        harness.send_in_one_drain([
+            GraphCommand::RemoveTrackDeviceRetired {
+                track_id: 1,
+                effect_id: RETIRED_ID,
+            },
+            register_grand_boule(CURRENT_ID),
+            insert_track_device(1, generator(CURRENT_ID), 0),
+        ]);
+
+        let actual =
+            render_master_at_callback_heads(&mut harness, RUN, 8, |block, graph| match block {
+                0 => {
+                    graph.send(grand_boule_preview_attack(CURRENT_ID, CURRENT_STRIKE, 60));
+                }
+                2 => {
+                    graph.send_in_one_drain([
+                        grand_boule_preview_attack(RETIRED_ID, 3, 77),
+                        grand_boule_preview_release(RETIRED_ID, CURRENT_STRIKE),
+                        grand_boule_preview_release(CURRENT_ID, RETIRED_STRIKE),
+                    ]);
+                }
+                4 => {
+                    graph.send(grand_boule_preview_release(CURRENT_ID, CURRENT_STRIKE));
+                }
+                _ => {}
+            });
+        let expected = render_grand_boule_reference(8, |block, piano| match block {
+            0 => assert!(piano.push_preview_note_on(CURRENT_STRIKE, 60, 0.6, 0)),
+            4 => assert!(piano.push_preview_note_off(CURRENT_STRIKE, 0)),
+            _ => {}
+        });
+
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn grand_boule_preview_rejects_unplaced_and_bypassed_attacks_but_keeps_an_admitted_release() {
+        const ID: usize = 7;
+        const RUN: usize = GRAND_BOULE_RUN_FRAMES;
+
+        for render_before_bypass in [true, false] {
+            let mut harness = Harness::new(32);
+            harness.send_in_one_drain([
+                GraphCommand::AddTrack(TimelineTrack::new(1)),
+                register_grand_boule(ID),
+                grand_boule_preview_attack(ID, 1, 77),
+                insert_track_device(1, generator(ID), 0),
+            ]);
+            let rendered_before_bypass = usize::from(render_before_bypass);
+            let (mut left, mut right) = if render_before_bypass {
+                harness.send(grand_boule_preview_attack(ID, 2, 60));
+                let audible = harness.render(RUN);
+                assert!(audible.0.iter().any(|sample| *sample != 0.0));
+                audible
+            } else {
+                harness.send_in_one_drain([
+                    grand_boule_preview_attack(ID, 2, 60),
+                    GraphCommand::SetBypass(ID, true),
+                ]);
+                (Vec::new(), Vec::new())
+            };
+            harness.send_in_one_drain([
+                GraphCommand::SetBypass(ID, true),
+                grand_boule_preview_attack(ID, 3, 77),
+                grand_boule_preview_release(ID, 2),
+            ]);
+            let muted = harness.render(RUN);
+            assert!(muted.0.iter().chain(&muted.1).all(|sample| *sample == 0.0));
+            harness.send(GraphCommand::SetBypass(ID, false));
+
+            let resumed = render_master(&mut harness, RUN, 8);
+            left.extend(resumed.0);
+            right.extend(resumed.1);
+            let expected =
+                render_grand_boule_reference(8 + rendered_before_bypass, |block, piano| {
+                    if block == 0 {
+                        assert!(piano.push_preview_note_on(2, 60, 0.6, 0));
+                    }
+                    if block == rendered_before_bypass {
+                        assert!(piano.push_preview_note_off(2, 0));
+                    }
+                });
+
+            assert_eq!(
+                (left, right),
+                expected,
+                "render before bypass: {render_before_bypass}"
+            );
+        }
+    }
+
+    #[test]
+    fn grand_boule_preview_park_releases_prior_strikes_and_preserves_midi_stop_law() {
+        const ID: usize = 7;
+        const RUN: usize = GRAND_BOULE_RUN_FRAMES;
+        const F5: u8 = 77;
+
+        for rolling in [true, false] {
+            let mut harness = Harness::new(32);
+            track_with_grand_boule(&mut harness, 1, ID);
+            if rolling {
+                harness.playing();
+            }
+            let actual =
+                render_master_at_callback_heads(
+                    &mut harness,
+                    RUN,
+                    12,
+                    |block, graph| match block {
+                        0 => {
+                            graph.send_in_one_drain([
+                                GraphCommand::SendMidiNote(ID, note_on(F5)),
+                                grand_boule_preview_attack(ID, 1, 60),
+                            ]);
+                        }
+                        2 => {
+                            graph.send_in_one_drain([
+                                GraphCommand::SetTransportPlayback {
+                                    is_playing: false,
+                                    song_pos_seconds: 0.0,
+                                },
+                                grand_boule_preview_attack(ID, 2, 64),
+                            ]);
+                        }
+                        4 => {
+                            graph.send(grand_boule_preview_release(ID, 1));
+                        }
+                        6 => {
+                            graph.send(grand_boule_preview_release(ID, 2));
+                        }
+                        _ => {}
+                    },
+                );
+            let expected = render_grand_boule_reference(12, |block, piano| match block {
+                0 => {
+                    assert!(piano.push_preview_note_on(1, 60, 0.6, 0));
+                    assert!(piano.push_note_on(F5, grand_boule_velocity(), 0, 0));
+                }
+                2 => {
+                    assert!(piano.push_preview_note_off(1, 0));
+                    assert!(piano.push_preview_note_on(2, 64, 0.6, 0));
+                    if rolling {
+                        assert!(piano.push_note_off_on_channel(F5, 0, 0));
+                    }
+                }
+                6 => assert!(piano.push_preview_note_off(2, 0)),
+                _ => {}
+            });
+
+            assert_eq!(actual, expected, "rolling before park: {rolling}");
+        }
+    }
+
+    #[test]
+    fn grand_boule_preview_reserves_admitted_releases_and_keeps_all_128_midi_slots() {
+        const ID: usize = 7;
+        const RUN: usize = GRAND_BOULE_RUN_FRAMES;
+        const PRESSURE_STRIKES: std::ops::Range<u32> = 10..73;
+        const A0: u8 = 21;
+        const F5: u8 = 77;
+        // Outside the piano's pitches, so only the final MIDI event makes sound.
+        const EMPTY_NOTE: u8 = 0;
+
+        let mut harness = Harness::new(512);
+        track_with_grand_boule(&mut harness, 1, ID);
+        let actual = render_master_at_callback_heads(&mut harness, RUN, 12, |block, graph| {
+            match block {
+                0 => {
+                    graph.send_in_one_drain([
+                        grand_boule_preview_attack(ID, 1, 60),
+                        grand_boule_preview_attack(ID, 2, 64),
+                    ]);
+                }
+                1 => {
+                    // 126 queued events and two held strikes exhaust the preview
+                    // budget. The refused attack cannot spend either release's slot.
+                    let preview_burst = PRESSURE_STRIKES.flat_map(|strike| {
+                        [
+                            grand_boule_preview_attack(ID, strike, A0),
+                            grand_boule_preview_release(ID, strike),
+                        ]
+                    });
+                    graph.send_in_one_drain(
+                        preview_burst
+                            .chain([
+                                grand_boule_preview_attack(ID, 100, 84),
+                                grand_boule_preview_release(ID, 1),
+                                grand_boule_preview_release(ID, 2),
+                            ])
+                            .chain(
+                                (0..127)
+                                    .map(|_| GraphCommand::SendMidiNote(ID, note_on(EMPTY_NOTE))),
+                            )
+                            .chain([GraphCommand::SendMidiNote(ID, note_on(F5))]),
+                    );
+                }
+                _ => {}
+            }
+        });
+        let expected = render_grand_boule_reference(12, |block, piano| match block {
+            0 => {
+                assert!(piano.push_preview_note_on(1, 60, 0.6, 0));
+                assert!(piano.push_preview_note_on(2, 64, 0.6, 0));
+            }
+            1 => {
+                for strike in PRESSURE_STRIKES {
+                    assert!(piano.push_preview_note_on(strike, A0, 0.6, 0));
+                    assert!(piano.push_preview_note_off(strike, 0));
+                }
+                assert!(piano.push_preview_note_off(1, 0));
+                assert!(piano.push_preview_note_off(2, 0));
+                assert!(piano.push_note_on(F5, grand_boule_velocity(), 0, 0));
+            }
+            _ => {}
+        });
+
+        assert_eq!(
+            midi_diagnostics(&harness).scheduler_event_buffer_overflows,
+            1
+        );
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn grand_boule_preview_panic_clears_queued_attacks_and_release_reservations() {
+        const ID: usize = 7;
+        const RUN: usize = GRAND_BOULE_RUN_FRAMES;
+        let mut harness = Harness::new(256);
+        track_with_grand_boule(&mut harness, 1, ID);
+
+        harness.send_in_one_drain(
+            (1..=64)
+                .map(|strike| grand_boule_preview_attack(ID, strike, 60))
+                .chain([GraphCommand::SendMidiControl(
+                    ID,
+                    MidiControlEvent {
+                        controller: 120, // All Sound Off
+                        value: 0,
+                        channel: 0,
+                    },
+                )])
+                // Spend the full budget again. The last pair must sound
+                // even though no block rendered between the bursts.
+                .chain((65..128).flat_map(|strike| {
+                    [
+                        grand_boule_preview_attack(ID, strike, 0),
+                        grand_boule_preview_release(ID, strike),
+                    ]
+                }))
+                .chain([grand_boule_preview_attack(ID, 128, 77)]),
+        );
+        let actual = render_master(&mut harness, RUN, 4);
+        let expected = render_grand_boule_reference(4, |block, piano| {
+            if block == 0 {
+                piano.all_notes_off();
+                assert!(piano.push_preview_note_on(128, 77, 0.6, 0));
+            }
+        });
+
+        assert_eq!(
+            midi_diagnostics(&harness).scheduler_event_buffer_overflows,
+            0
+        );
+        assert_eq!(actual, expected);
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn grand_boule_preview_callback_drains_and_renders_without_allocating() {
+        const ID: usize = 7;
+        const RUN: usize = GRAND_BOULE_RUN_FRAMES;
+        let mut harness = Harness::new(32);
+        track_with_grand_boule(&mut harness, 1, ID);
+        let (mut left, mut right) = ([0.0; RUN], [0.0; RUN]);
+
+        for command in [
+            grand_boule_preview_attack(ID, 1, 60),
+            grand_boule_preview_release(ID, 1),
+        ] {
+            harness.command_tx.push(command).unwrap();
+            left.fill(0.0);
+            right.fill(0.0);
+            assert_no_alloc::assert_no_alloc(|| {
+                harness.scheduler.update_graph();
+                harness.scheduler.process_block(&mut left, &mut right, RUN);
+            });
+            assert!(left.iter().any(|sample| *sample != 0.0));
+        }
     }
 
     /// The instance buffers exactly the frames the host's slices are bounded
@@ -24390,24 +26355,64 @@ mod timeline_tests {
         let mut harness = Harness::new(64);
         let material = grinder_burst_material(4096);
         track_with_grinder(&mut harness, material.clone(), &grinder_patch());
+        harness.playing();
+        harness.send(GraphCommand::AutomateDeviceParam {
+            effect_id: 7,
+            param: DeviceParamTarget::Builtin(DeviceParam::BuiltinNamed(grinder_name(
+                "outputGain",
+            ))),
+            value: -3.0,
+            at_frame: 4096,
+        });
+        let slot = harness.scheduler.effect_index.lookup(7).unwrap();
+        assert!(
+            matches!(&harness.scheduler.effects[slot].instance, PluginCore::Grinder(body)
+                if body.engine.latency_samples() == 7)
+        );
+        let values = [
+            ("neuralEnabled", 0.0),
+            ("engineMode", 1.0),
+            ("neuralPlacement", 1.0),
+            ("outputGain", -6.0),
+        ];
+        let applied = Arc::new(AtomicBool::new(false));
         let command = GraphCommand::SetGrinderModel {
             effect_id: 7,
-            request: Box::new(NativeGrinderModelRequest {
-                model: Some(model),
-                authority,
-                request: 1,
-                applied: Arc::new(AtomicBool::new(false)),
+            update: Box::new(GrinderModelUpdate {
+                admission: NativeGrinderModelRequest {
+                    model: Some(model),
+                    authority,
+                    request: 1,
+                    applied: Arc::clone(&applied),
+                },
+                reset_parameter_ids: Box::default(),
+                parameters: values
+                    .map(|(name, value)| (DeviceParam::BuiltinNamed(grinder_name(name)), value))
+                    .into(),
             }),
         };
         assert!(harness.command_tx.push(command).is_ok());
-        #[cfg(debug_assertions)]
-        assert_no_alloc::assert_no_alloc(|| harness.scheduler.update_graph());
-        #[cfg(not(debug_assertions))]
-        harness.scheduler.update_graph();
-        harness.playing();
-        let (actual, _) = render_master(&mut harness, 512, 8);
+        let mut actual = vec![0.0; 4096];
+        let mut right = vec![0.0; actual.len()];
+        assert_no_alloc::assert_no_alloc(|| {
+            harness.scheduler.update_graph();
+            for (left, right) in actual.chunks_mut(512).zip(right.chunks_mut(512)) {
+                harness.scheduler.process_block(left, right, 512);
+            }
+        });
+        assert!(applied.load(Ordering::Acquire));
+        assert!(witness.upgrade().unwrap().is_live());
+        assert!(
+            matches!(&harness.scheduler.effects[slot].instance, PluginCore::Grinder(body)
+                if body.engine.latency_samples() == 0)
+        );
+        assert_eq!(harness.diagnostics().pdc_max_arrival_frames, 0);
+        assert_eq!(harness.scheduler.effects[slot].pending_params.len(), 1);
         let mut reference = GrinderEngine::new(GRINDER_RATE);
         for (name, value) in GRINDER_PATCH {
+            reference.set_param(name, value);
+        }
+        for (name, value) in values {
             reference.set_param(name, value);
         }
         reference.load_neural_model(text).unwrap();
@@ -24448,6 +26453,113 @@ mod timeline_tests {
     }
 
     #[test]
+    fn native_grinder_model_rejected_updates_preserve_latency_and_pcm() {
+        let _serial = NATIVE_GRINDER_TEST.lock().unwrap();
+        use daw_dsp::grinder::engine::GrinderEngine;
+        use std::sync::atomic::AtomicU64;
+
+        let text = r#"{"architecture":"Linear","config":{"receptive_field":1,"bias":false},"weights":[-0.25]}"#;
+        let material = grinder_burst_material(4096);
+        let mut harness = Harness::new(64);
+        track_with_grinder(&mut harness, material.clone(), &grinder_patch());
+        harness.playing();
+
+        for (effect_id, stale_request, stale_lease) in
+            [(7, true, false), (7, false, true), (999, false, false)]
+        {
+            let authority = Arc::new(AtomicU64::new(1));
+            let lease_authority = Arc::new(AtomicU64::new(1));
+            let model = native_grinder_prepared(text, Arc::clone(&lease_authority), 1);
+            let witness = Arc::downgrade(&model.lease);
+            if stale_request {
+                authority.store(0, Ordering::Release);
+            }
+            if stale_lease {
+                lease_authority.store(0, Ordering::Release);
+            }
+            let applied = Arc::new(AtomicBool::new(false));
+            let command = GraphCommand::SetGrinderModel {
+                effect_id,
+                update: Box::new(GrinderModelUpdate {
+                    admission: NativeGrinderModelRequest {
+                        model: Some(model),
+                        authority,
+                        request: 1,
+                        applied: Arc::clone(&applied),
+                    },
+                    reset_parameter_ids: Box::default(),
+                    parameters: [("neuralPlacement", 1.0), ("outputGain", -18.0)]
+                        .map(|(name, value)| (DeviceParam::BuiltinNamed(grinder_name(name)), value))
+                        .into(),
+                }),
+            };
+            assert!(harness.command_tx.push(command).is_ok());
+            assert_no_alloc::assert_no_alloc(|| harness.scheduler.update_graph());
+            assert!(!applied.load(Ordering::Acquire));
+            assert!(witness.strong_count() > 0, "model must leave by retirement");
+            drop(harness.retired_rx.pop().unwrap());
+            assert_eq!(witness.strong_count(), 0);
+        }
+
+        let slot = harness.scheduler.effect_index.lookup(7).unwrap();
+        assert!(
+            matches!(&harness.scheduler.effects[slot].instance, PluginCore::Grinder(body)
+                if !body.has_native_model() && body.engine.latency_samples() == 7)
+        );
+        let (actual, _) = render_master(&mut harness, 512, 8);
+        let mut reference = GrinderEngine::new(GRINDER_RATE);
+        for (name, value) in GRINDER_PATCH {
+            reference.set_param(name, value);
+        }
+        let mut expected = material.clone();
+        let mut right = material;
+        for (left, right) in expected.chunks_mut(128).zip(right.chunks_mut(128)) {
+            reference.process_block(left, right);
+        }
+        assert!(actual.iter().any(|sample| sample.abs() > 1e-5));
+        assert!(max_abs_difference(&actual, &expected) < 1e-6);
+    }
+
+    #[test]
+    fn native_grinder_model_resets_constructor_defaults_on_the_same_amp() {
+        use std::sync::atomic::AtomicU64;
+
+        let material = grinder_burst_material(4096);
+        let mut patch = grinder_patch();
+        patch.push((grinder_name("transformerDrive"), 0.95));
+        let mut harness = Harness::new(64);
+        track_with_grinder(&mut harness, material.clone(), &patch);
+        harness.playing();
+        let applied = Arc::new(AtomicBool::new(false));
+        assert!(harness
+            .command_tx
+            .push(GraphCommand::SetGrinderModel {
+                effect_id: 7,
+                update: Box::new(GrinderModelUpdate {
+                    admission: NativeGrinderModelRequest {
+                        model: None,
+                        authority: Arc::new(AtomicU64::new(1)),
+                        request: 1,
+                        applied: Arc::clone(&applied),
+                    },
+                    parameters: Box::default(),
+                    reset_parameter_ids: [grinder_name("transformerDrive")].into(),
+                }),
+            })
+            .is_ok());
+        assert_no_alloc::assert_no_alloc(|| harness.scheduler.update_graph());
+        assert!(applied.load(Ordering::Acquire));
+        let (actual, _) = render_master(&mut harness, 512, 8);
+
+        let mut fresh = Harness::new(64);
+        track_with_grinder(&mut fresh, material, &grinder_patch());
+        fresh.playing();
+        let (expected, _) = render_master(&mut fresh, 512, 8);
+        assert!(expected.iter().any(|sample| sample.abs() > 1e-5));
+        assert!(max_abs_difference(&actual, &expected) < 1e-6);
+    }
+
+    #[test]
     fn native_grinder_model_retired_queue_retains_budget_and_stale_incoming_ownership() {
         let _serial = NATIVE_GRINDER_TEST.lock().unwrap();
         use daw_dsp::grinder::nam::native_admission::*;
@@ -24461,11 +26573,15 @@ mod timeline_tests {
             let model = native_grinder_prepared(text, Arc::clone(&authority), request);
             harness.send(GraphCommand::SetGrinderModel {
                 effect_id: 7,
-                request: Box::new(NativeGrinderModelRequest {
-                    model: Some(model),
-                    authority: Arc::clone(&authority),
-                    request,
-                    applied: Arc::new(AtomicBool::new(false)),
+                update: Box::new(GrinderModelUpdate {
+                    admission: NativeGrinderModelRequest {
+                        model: Some(model),
+                        authority: Arc::clone(&authority),
+                        request,
+                        applied: Arc::new(AtomicBool::new(false)),
+                    },
+                    reset_parameter_ids: Box::default(),
+                    parameters: Box::default(),
                 }),
             });
         }
@@ -24492,11 +26608,15 @@ mod timeline_tests {
         authority.store(34, Ordering::Release);
         harness.send(GraphCommand::SetGrinderModel {
             effect_id: 999,
-            request: Box::new(NativeGrinderModelRequest {
-                model: Some(stale),
-                authority,
-                request: 33,
-                applied: Arc::new(AtomicBool::new(false)),
+            update: Box::new(GrinderModelUpdate {
+                admission: NativeGrinderModelRequest {
+                    model: Some(stale),
+                    authority,
+                    request: 33,
+                    applied: Arc::new(AtomicBool::new(false)),
+                },
+                reset_parameter_ids: Box::default(),
+                parameters: Box::default(),
             }),
         });
         assert!(
@@ -24525,11 +26645,15 @@ mod timeline_tests {
             witness = Some(Arc::downgrade(&model.lease));
             let command = GraphCommand::SetGrinderModel {
                 effect_id: 7,
-                request: Box::new(NativeGrinderModelRequest {
-                    model: Some(model),
-                    authority: Arc::clone(&authority),
-                    request,
-                    applied: Arc::new(AtomicBool::new(false)),
+                update: Box::new(GrinderModelUpdate {
+                    admission: NativeGrinderModelRequest {
+                        model: Some(model),
+                        authority: Arc::clone(&authority),
+                        request,
+                        applied: Arc::new(AtomicBool::new(false)),
+                    },
+                    reset_parameter_ids: Box::default(),
+                    parameters: Box::default(),
                 }),
             };
             assert!(harness.command_tx.push(command).is_ok());
@@ -24544,7 +26668,7 @@ mod timeline_tests {
             value: 0.0,
             at_frame: 0,
         });
-        assert_no_alloc::assert_no_alloc(|| harness.scheduler.apply_due_device_params(0, 64));
+        assert_no_alloc::assert_no_alloc(|| harness.scheduler.apply_due_device_params(0, 64, 0));
         let slot = harness.scheduler.effect_index.lookup(7).unwrap();
         assert!(
             !harness.scheduler.effects[slot].pending_params.is_empty(),
@@ -24554,7 +26678,7 @@ mod timeline_tests {
             matches!(&harness.scheduler.effects[slot].instance, PluginCore::Grinder(body) if body.has_native_model())
         );
         drop(harness.retired_rx.pop().unwrap());
-        assert_no_alloc::assert_no_alloc(|| harness.scheduler.apply_due_device_params(0, 64));
+        assert_no_alloc::assert_no_alloc(|| harness.scheduler.apply_due_device_params(0, 64, 0));
         assert!(harness.scheduler.effects[slot].pending_params.is_empty());
         assert!(
             matches!(&harness.scheduler.effects[slot].instance, PluginCore::Grinder(body) if !body.has_native_model())
@@ -24570,11 +26694,15 @@ mod timeline_tests {
         let removed = Arc::downgrade(&model.lease);
         harness.send(GraphCommand::SetGrinderModel {
             effect_id: 7,
-            request: Box::new(NativeGrinderModelRequest {
-                model: Some(model),
-                authority: Arc::clone(&authority),
-                request: 4,
-                applied: Arc::new(AtomicBool::new(false)),
+            update: Box::new(GrinderModelUpdate {
+                admission: NativeGrinderModelRequest {
+                    model: Some(model),
+                    authority: Arc::clone(&authority),
+                    request: 4,
+                    applied: Arc::new(AtomicBool::new(false)),
+                },
+                reset_parameter_ids: Box::default(),
+                parameters: Box::default(),
             }),
         });
         assert!(harness
@@ -24595,11 +26723,15 @@ mod timeline_tests {
             .command_tx
             .push(GraphCommand::SetGrinderModel {
                 effect_id: 7,
-                request: Box::new(NativeGrinderModelRequest {
-                    model: Some(model),
-                    authority,
-                    request: 5,
-                    applied: Arc::new(AtomicBool::new(false))
+                update: Box::new(GrinderModelUpdate {
+                    admission: NativeGrinderModelRequest {
+                        model: Some(model),
+                        authority,
+                        request: 5,
+                        applied: Arc::new(AtomicBool::new(false))
+                    },
+                    reset_parameter_ids: Box::default(),
+                    parameters: Box::default(),
                 })
             })
             .is_ok());
@@ -26621,8 +28753,12 @@ mod timeline_tests {
     /// A kit patch that reaches all three doors the body has: the machine's own
     /// `master_gain`, one pad's `tune`, and one pad panned hard enough off
     /// centre that the two channels of the render differ.
-    const TOASTER_KIT: &[(&str, f32)] =
-        &[("master_gain", 0.9), ("pad0_tune", 3.0), ("pad5_pan", -0.8)];
+    const TOASTER_KIT: &[(&str, f32)] = &[
+        ("master_gain", 0.9),
+        ("pad0_tune", 3.0),
+        ("pad5_pan", -0.8),
+        ("voice_calibration", 1.0),
+    ];
 
     /// The frames the two parity specs below render. 3000 lands off the run
     /// boundary, so the body must split it into twenty-three whole runs and a
@@ -26647,6 +28783,7 @@ mod timeline_tests {
             instance.set_param("master_gain", 0.9);
             instance.set_pad_param(0, "tune", 3.0);
             instance.set_pad_param(5, "pan", -0.8);
+            instance.set_param("voice_calibration", 1.0);
             instance.note_on(0, 100.0, TOASTER_REFERENCE_MIDI_NOTE);
         }
         if run == TOASTER_PARITY_RIM_RUN {
@@ -26728,6 +28865,64 @@ mod timeline_tests {
         );
     }
 
+    #[test]
+    fn a_toaster_percussion_shaping_patch_reaches_the_native_render_and_resets_in_place() {
+        let events = [toaster_hit(TOASTER_PARITY_RIM_NOTE, 0)];
+        let legacy_patch = [("pad5_engine_type", 25.0), ("pad5_tone", 0.9)];
+        let legacy = toaster_render(
+            &mut toaster_body(&legacy_patch),
+            TOASTER_PARITY_FRAMES,
+            &events,
+        );
+        assert!(legacy.0.iter().any(|sample| *sample != 0.0));
+
+        let mut body = toaster_body(&legacy_patch);
+        body.load_patch(&toaster_patch(&[("percussion_shaping", 1.0)]));
+        let shaped = toaster_render(&mut body, TOASTER_PARITY_FRAMES, &events);
+        assert!(shaped.0.iter().any(|sample| *sample != 0.0));
+        assert_ne!(shaped, legacy);
+
+        toaster_render(&mut body, TOASTER_RATE as usize, &[]);
+        body.load_patch(&toaster_patch(&[("percussion_shaping", 0.0)]));
+        assert_eq!(
+            toaster_render(&mut body, TOASTER_PARITY_FRAMES, &events),
+            legacy
+        );
+    }
+
+    #[test]
+    fn a_toaster_circuit_crunch_patch_reaches_the_native_render() {
+        let events = [toaster_hit(TOASTER_PARITY_KICK_NOTE, 0)];
+        let dry_patch = [("pad0_engine_type", 13.0), ("pad0_drive", 0.0)];
+        let legacy_patch = [("pad0_engine_type", 13.0), ("pad0_drive", 8.0)];
+        let patch = [
+            ("pad0_engine_type", 13.0),
+            ("pad0_drive", 8.0),
+            ("circuit_crunch", 1.0),
+        ];
+        let dry = toaster_render(
+            &mut toaster_body(&dry_patch),
+            TOASTER_PARITY_FRAMES,
+            &events,
+        );
+        let legacy = toaster_render(
+            &mut toaster_body(&legacy_patch),
+            TOASTER_PARITY_FRAMES,
+            &events,
+        );
+        let enabled = toaster_render(&mut toaster_body(&patch), TOASTER_PARITY_FRAMES, &events);
+
+        assert!(dry.0.iter().any(|sample| *sample != 0.0));
+        assert!(
+            legacy == dry,
+            "a legacy native patch must keep its original render"
+        );
+        assert!(
+            enabled != dry,
+            "the opt-in must reach the native patch's PCM"
+        );
+    }
+
     /// The body joins what it renders to whatever already stands in the pair.
     ///
     /// An instrument is a generator, and the buffers it is handed carry the
@@ -26800,6 +28995,33 @@ mod timeline_tests {
     /// kept one.
     const TOASTER_KICK_BASE_FREQ: f32 = 120.0;
 
+    #[test]
+    fn a_toaster_patch_voices_an_authored_808_and_resets_to_legacy_in_place() {
+        let events = [toaster_hit(36, 0)];
+        let mut body = toaster_body(&[
+            ("pad0_resonator_tuning", 1.0),
+            ("pad0_tune", 12.0),
+            ("pad0_decay", 0.0),
+            ("pad0_engine_type", 22.0),
+        ]);
+        let authored = toaster_render(&mut body, 8192, &events);
+        let mut neutral_body = toaster_body(&[("pad0_engine_type", 22.0), ("pad0_decay", 0.0)]);
+        let neutral = toaster_render(&mut neutral_body, 8192, &events);
+        assert!(neutral.0.iter().any(|sample| sample.abs() > 0.1));
+        assert_ne!(authored.0, neutral.0);
+
+        // The short prior hit must end before reusing the engine for an older
+        // kit. Its Tune is still serialized, but absent tuning mode projects 0.
+        toaster_render(&mut body, TOASTER_RATE as usize, &[]);
+        body.load_patch(&toaster_patch(&[
+            ("pad0_resonator_tuning", 0.0),
+            ("pad0_tune", 12.0),
+            ("pad0_decay", 0.0),
+            ("pad0_engine_type", 22.0),
+        ]));
+        assert_eq!(toaster_render(&mut body, 8192, &events), neutral);
+    }
+
     /// A patch's `pad<N>_engine_type` lands before that pad's engine parameters,
     /// whichever order the record is drawn in.
     ///
@@ -26860,6 +29082,96 @@ mod timeline_tests {
             authored_left, selection_only_left,
             "the base frequency never reached the pad, so this patch would render the same \
              whatever order it carried its two keys in"
+        );
+    }
+
+    #[test]
+    fn a_toaster_patch_routes_fm_kick_at_neutral_pitch_in_both_midi_banks() {
+        let patch = &[
+            ("pad0_engine_type", 36.0),
+            ("pad0_tune", 12.0),
+            ("pad0_decay", 0.36),
+            ("pad0_tone", 0.6),
+        ];
+        let reference = render_toaster_reference(TOASTER_PARITY_FRAMES, |run, instance| {
+            if run == 0 {
+                instance.set_pad_param(0, "engine_type", 36.0);
+                instance.set_pad_param(0, "tune", 12.0);
+                instance.set_pad_param(0, "decay", 0.36);
+                instance.set_pad_param(0, "tone", 0.6);
+                instance.note_on(0, f32::from(TOASTER_VELOCITY), 60);
+            }
+        });
+        assert!(reference.0.iter().any(|sample| sample.abs() > 0.15));
+        for note in [36, 60] {
+            let mut body = toaster_body(patch);
+            let actual = toaster_render(&mut body, TOASTER_PARITY_FRAMES, &[toaster_hit(note, 0)]);
+            assert!(
+                actual == reference,
+                "MIDI pad address {note} must preserve the authored FM kick pitch"
+            );
+        }
+    }
+
+    #[test]
+    fn a_toaster_patch_renders_the_selected_modal_model() {
+        let mut renders = Vec::new();
+        for engine_id in [7.0, 29.0, 30.0, 31.0] {
+            let events = [toaster_hit(40, 0)];
+            let actual = toaster_render(
+                &mut toaster_body(&[("pad4_engine_type", engine_id)]),
+                TOASTER_PARITY_FRAMES,
+                &events,
+            );
+            let expected = render_toaster_reference(TOASTER_PARITY_FRAMES, |run, instance| {
+                if run == 0 {
+                    instance.set_pad_param(4, "engine_type", engine_id);
+                    instance.note_on(4, f32::from(TOASTER_VELOCITY), TOASTER_REFERENCE_MIDI_NOTE);
+                }
+            });
+            assert_eq!(actual, expected);
+            let (left, right) = &actual;
+            assert!(left.iter().chain(right).all(|sample| sample.is_finite()));
+            assert!(left.iter().chain(right).any(|sample| *sample != 0.0));
+            assert!(
+                !renders.contains(&actual),
+                "engine {engine_id} must sound distinct"
+            );
+            renders.push(actual);
+        }
+    }
+
+    #[test]
+    fn a_toaster_patch_calibrates_a_named_modal_pad_and_clears_in_place() {
+        const WOODBLOCK: f32 = 30.0;
+        let events = [toaster_hit(40, 0)];
+        let named_only = [("pad4_engine_type", WOODBLOCK), ("pad4_decay", 0.0)];
+        let mut body = toaster_body(&[
+            ("voice_calibration", 1.0),
+            ("pad4_engine_type", WOODBLOCK),
+            ("pad4_decay", 0.0),
+        ]);
+        let balanced = toaster_render(&mut body, TOASTER_PARITY_FRAMES, &events);
+        let unscaled = toaster_render(
+            &mut toaster_body(&named_only),
+            TOASTER_PARITY_FRAMES,
+            &events,
+        );
+        assert!(unscaled.0.iter().any(|sample| sample.abs() > 1e-5));
+        for (scaled, original) in balanced
+            .0
+            .iter()
+            .chain(&balanced.1)
+            .zip(unscaled.0.iter().chain(&unscaled.1))
+        {
+            assert!((scaled - original * 40.0).abs() < 1e-6);
+        }
+
+        toaster_render(&mut body, TOASTER_RATE as usize, &[]);
+        body.load_patch(&toaster_patch(&[("voice_calibration", 0.0)]));
+        assert_eq!(
+            toaster_render(&mut body, TOASTER_PARITY_FRAMES, &events),
+            unscaled
         );
     }
 
@@ -28887,6 +31199,125 @@ mod timeline_tests {
         harness
     }
 
+    #[cfg(debug_assertions)]
+    #[test]
+    fn stock_eq_live_named_writes_and_processing_do_not_allocate() {
+        let mut harness = Harness::new(16);
+        harness.send(GraphCommand::AddTrack(TimelineTrack::new(1)));
+        harness.send(GraphCommand::AddClip(
+            1,
+            TimelineClip::new(
+                9,
+                [0.5, 0.0, 0.0, 0.0].repeat(3).into(),
+                [].into(),
+                placement(0, 0, 12),
+                ClipPlayback::at_gain(1.0),
+            ),
+        ));
+        let eq = PluginCore::builtin(BuiltinEffectType::StockEq, 48_000.0).unwrap();
+        assert_eq!(eq.declared_latency_frames(), None);
+        harness.send(GraphCommand::AddDetachedEffect(7, eq, None));
+        harness.send(insert_track_device(1, effect(7), 0));
+        harness.playing();
+
+        let mut left = [0.0; 4];
+        let mut right = [0.0; 4];
+        assert_no_alloc::assert_no_alloc(|| {
+            harness.scheduler.process_block(&mut left, &mut right, 4);
+        });
+        assert_eq!(left, [0.5, 0.0, 0.0, 0.0], "default gain is unity");
+        assert_eq!(right, left);
+
+        let high_gain = DeviceParam::BuiltinNamed(BuiltinParamName::parse("high_gain").unwrap());
+        assert!(harness
+            .command_tx
+            .push(GraphCommand::SetParam(7, high_gain, 12.0))
+            .is_ok());
+        left.fill(0.0);
+        right.fill(0.0);
+        assert_no_alloc::assert_no_alloc(|| {
+            harness.scheduler.update_graph();
+            harness.scheduler.process_block(&mut left, &mut right, 4);
+        });
+        assert!((left[0] - 0.765_794).abs() < 1e-6);
+        assert_eq!(right, left);
+
+        assert!(harness
+            .command_tx
+            .push(GraphCommand::AutomateDeviceParam {
+                effect_id: 7,
+                param: DeviceParamTarget::Builtin(high_gain),
+                value: -12.0,
+                at_frame: 8,
+            })
+            .is_ok());
+        left.fill(0.0);
+        right.fill(0.0);
+        assert_no_alloc::assert_no_alloc(|| {
+            harness.scheduler.update_graph();
+            harness.scheduler.process_block(&mut left, &mut right, 4);
+        });
+        // The -12 dB coefficients work with the +12 dB band's actual history.
+        assert!((left[0] - 0.156_415_92).abs() < 1e-6);
+        assert_eq!(right, left);
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn stock_gain_live_named_writes_and_processing_do_not_allocate() {
+        let mut harness = Harness::new(16);
+        track_with_constant_clip(&mut harness, 1, 9, 0.5, 8);
+        let kind = BuiltinEffectType::from_name("builtin-gain").expect("stock Gain is registered");
+        let gain = PluginCore::builtin(kind, 48_000.0).unwrap();
+        assert_eq!(gain.declared_latency_frames(), None);
+        harness.send(GraphCommand::AddDetachedEffect(7, gain, None));
+        harness.send(insert_track_device(1, effect(7), 0));
+        harness.playing();
+
+        let param = DeviceParam::BuiltinNamed(BuiltinParamName::parse("gain_db").unwrap());
+        let stages = [
+            (GraphCommand::SetParam(7, param, 20.0), 5.0),
+            (
+                GraphCommand::AutomateDeviceParam {
+                    effect_id: 7,
+                    param: DeviceParamTarget::Builtin(param),
+                    value: 0.0,
+                    at_frame: 4,
+                },
+                0.5,
+            ),
+        ];
+        for (command, expected) in stages {
+            assert!(harness.command_tx.push(command).is_ok());
+            let mut left = [0.0; 4];
+            let mut right = [0.0; 4];
+            assert_no_alloc::assert_no_alloc(|| {
+                harness.scheduler.update_graph();
+                harness.scheduler.process_block(&mut left, &mut right, 4);
+            });
+            assert_eq!(left, [expected; 4]);
+            assert_eq!(right, left);
+        }
+    }
+
+    #[test]
+    fn stock_gain_applies_to_the_master_insert_mix() {
+        let mut harness = Harness::new(16);
+        track_with_constant_clip(&mut harness, 1, 9, 0.03125, 4);
+        track_with_constant_clip(&mut harness, 2, 10, 0.015625, 4);
+        let param = BuiltinParamName::parse("gain_db").unwrap();
+        harness.send(GraphCommand::AddEffect(
+            7,
+            PluginCore::stock_gain_with_patch(&[(param, 20.0)]),
+            None,
+        ));
+        harness.playing();
+
+        let (left, right) = harness.render(4);
+        assert_eq!(left, [0.46875; 4]);
+        assert_eq!(right, left);
+    }
+
     #[test]
     fn transient_shaper_warm_unity_and_bypass_reset_first_audio_frame() {
         let mut harness = transient_shaper_harness(96_000);
@@ -29063,5 +31494,61 @@ mod timeline_tests {
                 assert_eq!(left, right);
             }
         }
+    }
+}
+
+#[cfg(all(test, debug_assertions))]
+mod ordered_clip_fenced_tests {
+    use super::*;
+
+    #[test]
+    fn fenced_clip_mutation_and_ordered_overlap_render_without_allocations() {
+        let (mut tx, rx) = rtrb::RingBuffer::new(16);
+        let (retired_tx, mut retired_rx) = rtrb::RingBuffer::new(17);
+        let mut scheduler = AudioScheduler::new(rx, retired_tx, 48_000.0);
+        let make_clip = |id, sample| {
+            TimelineClip::new(
+                id,
+                vec![sample; 4].into(),
+                [].into(),
+                ClipPlacement {
+                    start_frame: 0,
+                    source_offset_frames: 0,
+                    length_frames: 4,
+                },
+                ClipPlayback::at_gain(1.0),
+            )
+        };
+        let clips = [
+            make_clip(9, 1.0e20),
+            make_clip(2, -1.0e20),
+            make_clip(7, 1.0),
+        ];
+        tx.push(GraphCommand::BeginBatch { commands: 5 }).unwrap();
+        tx.push(GraphCommand::AddTrack(TimelineTrack::new(1)))
+            .unwrap();
+        for clip in clips {
+            tx.push(GraphCommand::AddClip(1, clip)).unwrap();
+        }
+        tx.push(GraphCommand::SetTransport(TransportState {
+            is_playing: true,
+            ..TransportState::default()
+        }))
+        .unwrap();
+        assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+        let mut left = [0.0; 4];
+        let mut right = [0.0; 4];
+        assert_no_alloc::assert_no_alloc(|| scheduler.process_block(&mut left, &mut right, 4));
+        assert_eq!(left, [1.0; 4]);
+        assert_eq!(right, [1.0; 4]);
+        tx.push(GraphCommand::BeginBatch { commands: 3 }).unwrap();
+        for id in [9, 7, 2] {
+            tx.push(GraphCommand::RemoveClip(1, id)).unwrap();
+        }
+        assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+        for _ in 0..3 {
+            assert!(retired_rx.pop().is_ok());
+        }
+        assert!(retired_rx.pop().is_err());
     }
 }

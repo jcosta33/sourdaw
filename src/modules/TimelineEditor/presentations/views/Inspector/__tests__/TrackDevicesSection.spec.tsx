@@ -97,6 +97,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     syncActionReplayMetadata: vi.fn(),
     resetActionReplayAuthority: vi.fn(),
     REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
+    UNDO_CONFLICT: Symbol('UNDO_CONFLICT'),
     isAppActionCommittedError: vi.fn(() => false),
 }));
 
@@ -321,6 +322,16 @@ describe('TrackDevicesSection', () => {
         }
         fireEvent.click(firstCard);
         expect(mockOnSelectDevice).toHaveBeenCalledWith('device-1');
+    });
+
+    it('opens a custom device editor without pointer metadata for a detail-less activation', () => {
+        mockGetPluginById.mockReturnValue({ hasCustomUI: true });
+        render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
+
+        fireEvent.click(screen.getByText('Compressor'), { detail: 0 });
+
+        expect(mockShowDevicePanelForType).toHaveBeenCalledExactlyOnceWith('builtin-compressor', 'device-1');
+        expect(mockOnSelectDevice).not.toHaveBeenCalled();
     });
 
     it('should render bypass button for each device', () => {
@@ -569,6 +580,53 @@ describe('TrackDevicesSection', () => {
         // Still not 'unavailable': it loaded, and the retry path is for failures.
         expect(screen.queryByText('Unavailable')).not.toBeInTheDocument();
         expect(screen.getByLabelText('Open editor for Dormant CLAP')).toBeInTheDocument();
+    });
+
+    it('shows the reason an out-of-service plugin is degraded on its slot, beside a failed editor open, and keeps the editor control', () => {
+        const reason = 'Out of service: it refused to start processing.';
+        mockGetPlatformCapabilities.mockReturnValue({ hasNativePlugins: true });
+        mockScanState.mockReturnValue({
+            scannedPlugins: [{ id: 'path-hash', name: 'Out CLAP', format: 'clap', has_custom_ui: true }],
+        });
+        mockGuiState.mockReturnValue({
+            byInstanceId: { 'out-instance': { isOpen: false, error: 'Plugin GUI is already open' } },
+        });
+        mockActivationState.mockReturnValue({
+            byInstanceId: { 'out-instance': { status: 'active', message: reason } },
+        });
+
+        render(
+            <TrackDevicesSection
+                track={externalPluginTrack('path-hash', 'out-instance', 'Out CLAP')}
+                onSelectDevice={mockOnSelectDevice}
+            />
+        );
+
+        expect(screen.getByTestId('device-degraded-external-slot')).toHaveTextContent(reason);
+        expect(screen.getByTestId('device-degraded-external-slot')).toHaveClass('text-[length:var(--text-nano)]');
+        // The editor failure keeps the hover title; the reason is not hidden by it.
+        expect(screen.getByTestId('choice-card')).toHaveAttribute('title', 'Plugin GUI is already open');
+        expect(screen.queryByText('Unavailable')).not.toBeInTheDocument();
+        expect(screen.getByLabelText('Open editor for Out CLAP')).toBeEnabled();
+    });
+
+    it('shows no degraded line on a healthy or failed slot', () => {
+        mockGetPlatformCapabilities.mockReturnValue({ hasNativePlugins: true });
+        mockScanState.mockReturnValue({
+            scannedPlugins: [{ id: 'path-hash', name: 'Plain CLAP', format: 'clap' }],
+        });
+        mockActivationState.mockReturnValue({
+            byInstanceId: { 'plain-instance': { status: 'active' } },
+        });
+
+        render(
+            <TrackDevicesSection
+                track={externalPluginTrack('path-hash', 'plain-instance', 'Plain CLAP')}
+                onSelectDevice={mockOnSelectDevice}
+            />
+        );
+
+        expect(screen.queryByTestId('device-degraded-external-slot')).not.toBeInTheDocument();
     });
 
     it('leaves a healthy device without a degradation tooltip', () => {

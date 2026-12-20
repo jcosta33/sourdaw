@@ -1,8 +1,10 @@
 import {
     isExecutableAppActionType,
     type ExecutableAppActionDirectionalIntent,
+    type ExecutableAppActionFigureBinding,
     type ExecutableAppActionMutationIdentityRule,
     type ExecutableAppActionTargetRule,
+    type ExecutableAppActionTimePhraseBinding,
     type ExecutableAppActionValueRule,
 } from './executableAppActionRegistry';
 import { getExecutableCommandRegistration } from './getExecutableCommandRegistration';
@@ -16,6 +18,10 @@ type ExecutableAppActionGroundingRules = {
     mutationIdempotent: boolean;
     mutationIdentityRules: readonly ExecutableAppActionMutationIdentityRule[];
     valueRules: readonly ExecutableAppActionValueRule[];
+    /** Set only for an action that declares the time phrases it consumes and the argument each fills. */
+    timePhrases?: readonly ExecutableAppActionTimePhraseBinding[];
+    /** Set only for an action that declares the figures it consumes that state no time. */
+    figures?: readonly ExecutableAppActionFigureBinding[];
 };
 
 export function getExecutableAppActionGroundingRules(actionType: string): ExecutableAppActionGroundingRules | null {
@@ -36,6 +42,12 @@ export function getExecutableAppActionGroundingRules(actionType: string): Execut
     }
     if (registration.directionalIntent) {
         groundingRules.directionalIntent = registration.directionalIntent;
+    }
+    if (registration.timePhrases) {
+        groundingRules.timePhrases = registration.timePhrases;
+    }
+    if (registration.figures) {
+        groundingRules.figures = registration.figures;
     }
     return structuredClone(groundingRules);
 }

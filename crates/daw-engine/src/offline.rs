@@ -13,8 +13,11 @@
 //! and nothing here reads a clock or a device. The same commands over the same
 //! frame count produce bit-identical output.
 
+use crate::audio_thread::MAX_CALLBACK_FRAMES;
 use crate::float_mode::FlushDenormals;
-use crate::midi::diagnostics::active_midi_rt_diagnostics_channel;
+use crate::midi::diagnostics::{
+    active_midi_rt_diagnostics_channel, ActiveMidiRtDiagnosticsSnapshot,
+};
 use crate::scheduler::{
     graph_progress_channel, meter_channel, transport_position_channel, AudioScheduler,
     GraphCommand, GraphProgressSnapshot, RetiredGraphObjects, TransportPositionSnapshot,
@@ -90,6 +93,31 @@ impl core::fmt::Display for OfflineCommandError {
 }
 
 impl std::error::Error for OfflineCommandError {}
+
+/// Why [`OfflineRenderer::render_in_blocks`] refused a block size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OfflineBlockError {
+    /// A block of no frames would never advance the render.
+    ZeroBlock,
+    /// The block is larger than any callback the live engine can be handed
+    /// ([`MAX_CALLBACK_FRAMES`]); the scheduler would clamp it silently.
+    BlockAboveCallbackCeiling { requested: usize },
+}
+
+impl core::fmt::Display for OfflineBlockError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::ZeroBlock => f.write_str("zero-block: an offline render block needs a frame"),
+            Self::BlockAboveCallbackCeiling { requested } => write!(
+                f,
+                "block-above-callback-ceiling: a block of {requested} frames exceeds the \
+                 {MAX_CALLBACK_FRAMES}-frame callback the live engine can be handed"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for OfflineBlockError {}
 
 /// The scheduler, a command ring, and a render loop — and no audio stream.
 ///
@@ -196,6 +224,14 @@ impl OfflineRenderer {
         self.scheduler.timeline().diagnostics()
     }
 
+    /// The MIDI refusal counters: a scheduled-note batch the store refused and
+    /// a note the block's event buffer could not hold are counted here and
+    /// nowhere else, so a caller that prints without reading them prints the
+    /// dropped notes as rests.
+    pub fn midi_diagnostics(&self) -> ActiveMidiRtDiagnosticsSnapshot {
+        self.scheduler.midi_rt_diagnostics()
+    }
+
     /// The progress echo the live engine publishes per callback, read
     /// directly here because this thread *is* the render thread — the offline
     /// stand-in for [`crate::EngineHandle::graph_progress_snapshot`], with no
@@ -204,6 +240,23 @@ impl OfflineRenderer {
     /// them.
     pub fn graph_progress(&self) -> GraphProgressSnapshot {
         self.scheduler.graph_progress()
+    }
+
+    /// Apply every queued command now, before any block renders, so the
+    /// compensation pass has aimed the whole batch and
+    /// [`Self::master_summing_depth`] answers for it. The first block's own
+    /// drain then finds the ring empty, so the render is the one an unsettled
+    /// renderer would produce.
+    pub fn settle_graph(&mut self) {
+        self.scheduler.update_graph();
+        while self.retired_rx.pop().is_ok() {}
+    }
+
+    /// How many frames late the master prints timeline frame zero, as the
+    /// latest compensation pass aimed it. Read after [`Self::settle_graph`]
+    /// for the depth of everything pushed so far.
+    pub fn master_summing_depth(&self) -> usize {
+        self.scheduler.timeline().master_summing_depth()
     }
 
     /// Where the transport stands, read directly for the same reason
@@ -222,8 +275,36 @@ impl OfflineRenderer {
     pub fn render(&mut self, frames: usize) -> (Vec<f32>, Vec<f32>) {
         let mut left = vec![0.0f32; frames];
         let mut right = vec![0.0f32; frames];
-        self.render_blocks(&mut left, &mut right, None);
+        self.render_blocks(&mut left, &mut right, OFFLINE_BLOCK_FRAMES, None);
         (left, right)
+    }
+
+    /// [`Self::render`] in steps of `block_frames`: the oracle for the other
+    /// periods a device may hand the live callback.
+    ///
+    /// The live engine serves whatever period the device negotiates, up to
+    /// [`MAX_CALLBACK_FRAMES`], so a graph's output must not depend on the
+    /// block grain. This is the same loop `render` runs, with the grain chosen
+    /// by the caller; a block the live callback could never be handed is
+    /// refused rather than clamped by the scheduler into a silently different
+    /// render.
+    pub fn render_in_blocks(
+        &mut self,
+        frames: usize,
+        block_frames: usize,
+    ) -> Result<(Vec<f32>, Vec<f32>), OfflineBlockError> {
+        if block_frames == 0 {
+            return Err(OfflineBlockError::ZeroBlock);
+        }
+        if block_frames > MAX_CALLBACK_FRAMES {
+            return Err(OfflineBlockError::BlockAboveCallbackCeiling {
+                requested: block_frames,
+            });
+        }
+        let mut left = vec![0.0f32; frames];
+        let mut right = vec![0.0f32; frames];
+        self.render_blocks(&mut left, &mut right, block_frames, None);
+        Ok((left, right))
     }
 
     /// [`Self::render`], stopping between blocks once `control` is cancelled.
@@ -239,7 +320,7 @@ impl OfflineRenderer {
     ) -> Result<(Vec<f32>, Vec<f32>), OfflineRenderCancelled> {
         let mut left = vec![0.0f32; frames];
         let mut right = vec![0.0f32; frames];
-        match self.render_blocks(&mut left, &mut right, Some(control)) {
+        match self.render_blocks(&mut left, &mut right, OFFLINE_BLOCK_FRAMES, Some(control)) {
             Some(cancelled) => Err(cancelled),
             None => Ok((left, right)),
         }
@@ -251,6 +332,7 @@ impl OfflineRenderer {
         &mut self,
         left: &mut [f32],
         right: &mut [f32],
+        block_frames: usize,
         control: Option<&OfflineRenderControl>,
     ) -> Option<OfflineRenderCancelled> {
         // The same float mode the live callback renders under, so a subnormal
@@ -265,7 +347,7 @@ impl OfflineRenderer {
                     rendered_frames: rendered,
                 });
             }
-            let block = (frames - rendered).min(OFFLINE_BLOCK_FRAMES);
+            let block = (frames - rendered).min(block_frames);
             self.scheduler.update_graph();
             self.scheduler.process_block(
                 &mut left[rendered..rendered + block],
@@ -345,6 +427,44 @@ mod tests {
         assert_eq!(left[0], 0.25);
         assert_eq!(right[100], 0.25);
         assert_eq!(left[1023], 0.25);
+    }
+
+    fn renderer_with_clip_and_gain() -> OfflineRenderer {
+        let mut renderer = OfflineRenderer::new(48_000.0, 16);
+        for command in clip_and_gain_commands() {
+            renderer.push(command).expect("the batch should fit");
+        }
+        renderer
+    }
+
+    #[test]
+    fn rendering_in_the_offline_block_size_equals_render() {
+        let expected = renderer_with_clip_and_gain().render(2000);
+        let actual = renderer_with_clip_and_gain()
+            .render_in_blocks(2000, OFFLINE_BLOCK_FRAMES)
+            .expect("the offline block size is valid");
+
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn a_zero_block_is_refused() {
+        let result = renderer_with_clip_and_gain().render_in_blocks(512, 0);
+
+        assert_eq!(result, Err(OfflineBlockError::ZeroBlock));
+    }
+
+    #[test]
+    fn a_block_above_the_callback_ceiling_is_refused() {
+        let mut renderer = renderer_with_clip_and_gain();
+
+        assert_eq!(
+            renderer.render_in_blocks(512, MAX_CALLBACK_FRAMES + 1),
+            Err(OfflineBlockError::BlockAboveCallbackCeiling {
+                requested: MAX_CALLBACK_FRAMES + 1
+            })
+        );
+        assert!(renderer.render_in_blocks(512, MAX_CALLBACK_FRAMES).is_ok());
     }
 
     #[test]
@@ -603,6 +723,59 @@ mod tests {
         fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
             self
         }
+    }
+
+    /// Records the `num_samples` of every block the engine hands it.
+    struct BlockProbe {
+        blocks: std::sync::Arc<std::sync::Mutex<Vec<usize>>>,
+    }
+
+    impl crate::plugin_slot::NativePlugin for BlockProbe {
+        fn process_audio(&mut self, _left: &mut [f32], _right: &mut [f32], num_samples: usize) {
+            self.blocks
+                .lock()
+                .expect("only the render thread writes")
+                .push(num_samples);
+        }
+
+        fn name(&self) -> &str {
+            "block-probe"
+        }
+
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+    }
+
+    /// Mutation: pass `OFFLINE_BLOCK_FRAMES` instead of `block_frames` to
+    /// `render_blocks` in `render_in_blocks` — the plugin sees one 100-frame
+    /// block.
+    #[test]
+    fn render_in_blocks_hands_the_graph_blocks_of_the_requested_size() {
+        let blocks = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut renderer = OfflineRenderer::new(48_000.0, 4);
+        renderer
+            .push(GraphCommand::AddPlugin(
+                3,
+                Box::new(BlockProbe {
+                    blocks: blocks.clone(),
+                }),
+                None,
+            ))
+            .expect("the batch should fit");
+        renderer
+            .push(GraphCommand::SetTransport(playing_transport()))
+            .expect("the batch should fit");
+
+        renderer
+            .render_in_blocks(100, 37)
+            .expect("37 is a legal block size");
+
+        assert_eq!(*blocks.lock().expect("the render returned"), [37, 37, 26]);
     }
 
     /// Mutation: drop the admission in `push` — the registration past the

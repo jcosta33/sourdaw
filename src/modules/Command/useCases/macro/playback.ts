@@ -1,6 +1,7 @@
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
+import { AppActionConflictError } from '../../errors/AppActionExecutionError';
 import { macroGeneratedIdByActionType, noGeneratedId } from '../../models/MacroGeneratedId';
 import {
     type MacroReplayCreate,
@@ -11,6 +12,7 @@ import {
 import { type MacroReplayIdMappings } from '../../models/MacroReplayIdMappings';
 import { keepRecordedPayload, macroReplayPayloadResetByActionType } from '../../models/MacroReplayPayloadReset';
 import { leaveReferencesUnmapped, macroReplayRemapByActionType } from '../../models/MacroReplayRemap';
+import { type MacroReplayRoute, macroReplayRouteByActionType } from '../../models/MacroReplayRoute';
 import { getHandlerByType } from '../../stores/handlerRegistry';
 import { macroStore } from '../../stores/macroStore';
 import { executeAppAction } from '../executeAppAction';
@@ -23,6 +25,10 @@ import { macroCoreReads } from './macroCoreReads';
 import { replayTempoMapMacroAction } from './tempoMapMacroReplay';
 
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
+
+// An exact MIDI row capture is undone one entry at a time, so these replays stay out of the macro's Undo group
+// even though their handlers accept batch compensation.
+const UNGROUPED_REPLAY_TYPES: ReadonlySet<AppActionType> = new Set(['slipClipContent', 'trimClipStart']);
 
 /**
  * The lane id a replayed addAutomationLane actually produced. When the track
@@ -69,7 +75,7 @@ async function executeGeneratedCreate(
     options: { groupId: string; groupLabel: string }
 ): Promise<GeneratedIds> {
     const materialized = materializeReplayedCreate(replayAction);
-    await executeAppAction(materialized, options);
+    await executeAppAction(materialized, { ...options, replaysRecordedAction: true });
     return lookupGeneratedId(materialized);
 }
 
@@ -114,12 +120,32 @@ function lookupPayloadReset<Type extends AppActionType>(action: ActionOf<Type>):
 
 const macroReplayReads: MacroReplayReads = { resolveMaterializedLaneId };
 
+const recordedReplayRoute: MacroReplayRoute = { kind: 'replay' };
+
+function lookupReplayRoute(action: AppAction): MacroReplayRoute {
+    if (!Object.hasOwn(macroReplayRouteByActionType, action.type)) {
+        return recordedReplayRoute;
+    }
+    return macroReplayRouteByActionType[action.type];
+}
+
+function findRefusalReason(actions: readonly AppAction[]): string | null {
+    let refusal: { reason: string; precedence: number } | null = null;
+    for (const action of actions) {
+        const route = lookupReplayRoute(action);
+        if (route.kind === 'refuse' && (refusal === null || route.precedence < refusal.precedence)) {
+            refusal = route;
+        }
+    }
+    return refusal?.reason ?? null;
+}
+
 async function executeMacroAction(
     action: AppAction,
     mappings: MacroReplayIdMappings,
     options: { groupId: string; groupLabel: string }
 ): Promise<void> {
-    if (action.type === 'editTempoMap' || action.type === 'restoreTempoMapEdit') {
+    if (lookupReplayRoute(action).kind === 'tempo-map') {
         await replayTempoMapMacroAction(action, mappings.tempoRowIds, options);
         return;
     }
@@ -137,7 +163,8 @@ async function executeMacroAction(
         return;
     }
     lookupRemap(replayAction, mappings);
-    await executeAppAction(replayAction, options);
+    const replayOptions = UNGROUPED_REPLAY_TYPES.has(replayAction.type) ? {} : options;
+    await executeAppAction(replayAction, { ...replayOptions, replaysRecordedAction: true });
 }
 
 /**
@@ -154,6 +181,10 @@ export async function playMacro(macroId: string): Promise<void> {
     const macro = state.macros.find((message) => message.id === macroId);
     if (!macro) {
         return;
+    }
+    const refusalReason = findRefusalReason(macro.actions);
+    if (refusalReason !== null) {
+        throw new AppActionConflictError('playMacro', refusalReason);
     }
 
     // Singleton-marked actions (domain-singleton handlers such as drawClip and

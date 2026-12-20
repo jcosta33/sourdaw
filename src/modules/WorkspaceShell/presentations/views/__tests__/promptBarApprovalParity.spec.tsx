@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { act, fireEvent, render, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import {
     configureAutomergeStoragePort,
@@ -23,7 +24,6 @@ import {
     commandProjectRevisionPort,
     configureCommandBatchIdempotency,
     resetActionReplayAuthority,
-    resetCommandBatchIdempotency,
 } from '#/modules/Command/useCases';
 import {
     captureProjectIdentity,
@@ -53,7 +53,7 @@ function Surface({ showPrompt = true }: { showPrompt?: boolean }) {
 }
 
 function submit(route: 'text' | 'preset') {
-    const input = screen.getByRole('textbox', { name: 'Prompt command input' });
+    const input = screen.getByRole('combobox', { name: 'Prompt command input' });
     if (route === 'preset') {
         fireEvent.focus(input);
         fireEvent.change(input, { target: { value: 'Delete Track' } });
@@ -67,6 +67,7 @@ function submit(route: 'text' | 'preset') {
 describe('Prompt Bar canonical approval parity', () => {
     beforeEach(async () => {
         vi.clearAllMocks();
+        fillCommandRegisteredPorts();
         vi.stubGlobal('navigator', {
             ...navigator,
             locks: { request: (_name: string, _options: LockOptions, task: () => unknown) => Promise.resolve(task()) },
@@ -104,9 +105,6 @@ describe('Prompt Bar canonical approval parity', () => {
         cleanup();
         vi.restoreAllMocks();
         clearHandlerRegistry();
-        commandBatchPreflightPort.setProvider(null);
-        commandProjectRevisionPort.setProvider(null);
-        resetCommandBatchIdempotency();
         vi.unstubAllGlobals();
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);

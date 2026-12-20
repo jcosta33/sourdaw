@@ -246,6 +246,41 @@ describe('createWebAudioOfflineBackend', () => {
         expect(strip?.panNode.pan.value).toBe(-1);
     });
 
+    it.each([
+        {
+            kind: 'connect-clap-aux-return',
+            sourceTrackId: 'keys',
+            busId: 'return',
+            source: { deviceId: 'instrument', instanceId: 'live', layoutWitness: '57', portId: 12 },
+        },
+        { kind: 'disconnect-clap-aux-return' },
+    ] satisfies AudioGraphCommand[])('refuses $kind before applying an earlier strip', async (control) => {
+        const { backend } = backendUnderTest();
+        const result = await backend.apply({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'create-track-strip',
+                    trackId: 'keys',
+                    name: 'Keys',
+                    state: REST,
+                    devices: [],
+                    honorMuted: true,
+                    contributesAudio: true,
+                },
+                control,
+            ],
+        });
+
+        expect(result).toMatchObject({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: expect.stringContaining('CLAP auxiliary returns require native desktop playback'),
+        });
+        expect(backend.getTrackStrip('keys')).toBeUndefined();
+        expect(buildDeviceChain).not.toHaveBeenCalled();
+    });
+
     it('refuses the whole batch when one command names something an offline render cannot do', async () => {
         const { backend } = backendUnderTest();
 
@@ -382,6 +417,67 @@ describe('createWebAudioOfflineBackend', () => {
                     controller: 64,
                     value: 127,
                     channel: 0,
+                },
+            ],
+        });
+
+        expect(result).toMatchObject({
+            acceptance: 'accepted',
+            application: 'applied',
+            reports: [{ kind: 'track', id: 't1', deviceIds: ['d'] }],
+        });
+    });
+
+    it('accepts a live-hold release without applying it and without failing the batch', async () => {
+        const { backend } = backendUnderTest();
+
+        const result = await backend.apply({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'create-track-strip',
+                    trackId: 't1',
+                    name: 'Fixture',
+                    state: REST,
+                    devices: [{ id: 'd', name: 'd', type: 'builtin-gain', bypassed: false, parameterValues: {} }],
+                    honorMuted: true,
+                    contributesAudio: true,
+                },
+                { kind: 'release-live-holds', channel: 0, holds: ['sustain'] },
+            ],
+        });
+
+        expect(result).toMatchObject({
+            acceptance: 'accepted',
+            application: 'applied',
+            reports: [{ kind: 'track', id: 't1', deviceIds: ['d'] }],
+        });
+    });
+
+    /**
+     * Accepted and ignored, on the live controller's terms: a channel message
+     * the player sent has no timeline position, and a render has no player.
+     */
+    it('accepts a live channel message without applying it and without failing the batch', async () => {
+        const { backend } = backendUnderTest();
+
+        const result = await backend.apply({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'create-track-strip',
+                    trackId: 't1',
+                    name: 'Fixture',
+                    state: REST,
+                    devices: [{ id: 'd', name: 'd', type: 'builtin-gain', bypassed: false, parameterValues: {} }],
+                    honorMuted: true,
+                    contributesAudio: true,
+                },
+                {
+                    kind: 'send-midi-channel',
+                    target: { trackId: 't1', deviceId: 'd' },
+                    channel: 0,
+                    message: { kind: 'pitch-bend', value: 9000 },
                 },
             ],
         });
@@ -541,6 +637,44 @@ describe('createWebAudioOfflineBackend', () => {
 
         expect(result).toMatchObject({ acceptance: 'rejected', application: 'not-applied' });
         expect(result.acceptance === 'rejected' && result.reason).toContain('take-4');
+        expect(backend.getTrackStrip('t1')).toBeUndefined();
+    });
+
+    it('refuses a windowed clip by name rather than playing the whole playback', async () => {
+        const { backend } = backendUnderTest();
+        const buffer = { duration: 2, sampleRate: 48_000 } as AudioBuffer;
+
+        const result = await backend.apply({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'create-track-strip',
+                    trackId: 't1',
+                    name: 'Fixture',
+                    state: REST,
+                    devices: [],
+                    honorMuted: true,
+                    contributesAudio: true,
+                },
+                {
+                    kind: 'schedule-clip',
+                    playback: {
+                        trackId: 't1',
+                        source: { sourceId: 'take-4', buffer },
+                        startTime: 0,
+                        sourceOffsetSeconds: 0,
+                        durationSeconds: 1,
+                        playbackRate: 1,
+                        gain: 1,
+                        fade: { microFadeSeconds: 0.005 },
+                        window: { fromFrame: 0, toFrame: 24_000, atFrame: 96_000, sampleRate: 48_000 },
+                    },
+                },
+            ],
+        });
+
+        expect(result).toMatchObject({ acceptance: 'rejected', application: 'not-applied' });
+        expect(result.acceptance === 'rejected' && result.reason).toContain('clip window');
         expect(backend.getTrackStrip('t1')).toBeUndefined();
     });
 

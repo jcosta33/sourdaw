@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { captureCommandBatchPreflightState } from '#/app/captureCommandBatchPreflightState';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import {
@@ -63,6 +64,10 @@ import {
     searchCalls,
 } from './highLevelIntentWorkflowFixture';
 import { configuredLiteralMetricState, literalMetricIntakeTurn } from './metricGoalWorkflowFixture';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 
@@ -200,7 +205,7 @@ describe('an approved range write from a planned request', () => {
             (expectedProjectRevision) => captureProjectRevision() === expectedProjectRevision
         );
         configureRuntimeGraphTopologyValidator(runtimeGraphTopology.matchesCurrentProject);
-        setAutomationParameterRangeResolver(getAutomationParameterRange);
+        setAutomationParameterRangeResolver(getAutomationParameterRange, () => null);
         clearHandlerRegistry();
         registerHandlerMap(getAutomationHandlers());
         clearUndoHistory();
@@ -220,10 +225,8 @@ describe('an approved range write from a planned request', () => {
 
     afterEach(() => {
         resetAiWorkflowCommandCheckpointRuntime();
-        commandBatchPreflightPort.setProvider(null);
         configureRuntimeGraphProjectRevisionValidator(null);
         configureRuntimeGraphTopologyValidator(null);
-        setAutomationParameterRangeResolver(null);
         clearUndoHistory();
         resetActionReplayAuthority();
         clearHandlerRegistry();

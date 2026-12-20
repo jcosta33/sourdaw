@@ -35,29 +35,22 @@ use napi::threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode};
 use napi_derive::napi;
 
 use crate::host::plugin_window::{
-    apply_editor_size_on_ui_thread, native_handle_from_bytes, PluginEditorWindow, PluginWindowHost,
+    apply_editor_size_on_ui_thread, native_handle_from_bytes, PluginEditorWindow,
+    PluginWindowError, PluginWindowHost,
 };
-use crate::host::ui_thread::{PostedUiThread, UiThread, UiThreadTask};
+use crate::host::ui_thread::{
+    call_on_ui_thread, call_on_ui_thread_within, PostedUiThread, UiThread, UiThreadError,
+    UiThreadTask, EDITOR_UI_THREAD_DEADLINE,
+};
 
 /// How long one JS round trip may take before the operation fails.
 ///
 /// Generous because the main thread may be mid-layout; bounded because a shell
-/// that never answers must fail the open, not park a worker forever.
+/// that never answers must fail the open, not park a worker forever. Much longer
+/// than [`EDITOR_UI_THREAD_DEADLINE`], and the difference is the point: these
+/// wait for a JS answer the main thread will get to, while an editor hop is
+/// waited on holding a plugin's control gate the main thread may be blocked on.
 const WINDOW_HOST_DEADLINE: Duration = Duration::from_secs(10);
-
-/// How long a worker waits for the main thread to run one editor call.
-///
-/// Much shorter than the round trips above, and the difference is the point.
-/// Those wait for a JS answer the main thread will get to; this one is waited on
-/// while holding a plugin's control gate, and the main thread may be blocked on
-/// that very gate — the one cycle the ordering rules in
-/// [`crate::host::ui_thread`] cannot rule out. What ends it is this side giving
-/// up, so the bound is chosen against what is waiting behind it: two seconds is
-/// the control timeout every editor command already spends, so a hop can never
-/// outlast the claim it runs inside, and the assertion below keeps it clear of
-/// the deadline at which the shell stops waiting for a graceful exit and kills
-/// every plugin mid-flight.
-const EDITOR_UI_THREAD_DEADLINE: Duration = Duration::from_secs(2);
 
 const _: () = assert!(
     EDITOR_UI_THREAD_DEADLINE.as_millis() * 2
@@ -223,21 +216,39 @@ impl UiThread for JsUiThread {
         std::thread::current().id() == self.thread_id
     }
 
-    fn run_on_ui_thread(&self, task: &Arc<UiThreadTask>) -> std::result::Result<(), String> {
+    fn run_on_ui_thread(&self, task: &Arc<UiThreadTask>) -> std::result::Result<(), UiThreadError> {
+        self.run_on_ui_thread_within(task, EDITOR_UI_THREAD_DEADLINE)
+    }
+
+    fn run_on_ui_thread_within(
+        &self,
+        task: &Arc<UiThreadTask>,
+        deadline: Duration,
+    ) -> std::result::Result<(), UiThreadError> {
         if self.is_ui_thread() {
             // Unreachable through `call_on_ui_thread`, which runs the work in
             // place instead. Refused rather than queued because the pump cannot
             // run until this call returns, so the wait would never end.
-            return Err("The shell's main thread cannot wait for its own turn".to_string());
+            return Err(UiThreadError::Shell(
+                "The shell's main thread cannot wait for its own turn".to_string(),
+            ));
         }
 
-        self.posted.post_and_wait(task, || {
+        self.posted.post_and_wait_within(task, deadline, || {
             let status = self.pump.call((), ThreadsafeFunctionCallMode::NonBlocking);
             if status != Status::Ok {
-                return Err(format!("Shell main thread is unreachable: {status}"));
+                return Err(UiThreadError::Shell(format!(
+                    "Shell main thread is unreachable: {status}"
+                )));
             }
             Ok(())
         })
+    }
+
+    fn run_posted_releases(&self) {
+        if self.is_ui_thread() {
+            self.posted.drain_releases();
+        }
     }
 }
 
@@ -277,8 +288,20 @@ impl UiThread for JsWindowHost {
         self.ui.is_ui_thread()
     }
 
-    fn run_on_ui_thread(&self, task: &Arc<UiThreadTask>) -> std::result::Result<(), String> {
+    fn run_on_ui_thread(&self, task: &Arc<UiThreadTask>) -> std::result::Result<(), UiThreadError> {
         self.ui.run_on_ui_thread(task)
+    }
+
+    fn run_on_ui_thread_within(
+        &self,
+        task: &Arc<UiThreadTask>,
+        deadline: Duration,
+    ) -> std::result::Result<(), UiThreadError> {
+        self.ui.run_on_ui_thread_within(task, deadline)
+    }
+
+    fn run_posted_releases(&self) {
+        self.ui.run_posted_releases();
     }
 }
 
@@ -288,25 +311,80 @@ fn fire(target: &EditorWindowLabelFn, label: &str) {
     let _ = target.call(label.to_string(), ThreadsafeFunctionCallMode::NonBlocking);
 }
 
+/// Why a round trip to the JS window host failed.
+#[derive(Debug)]
+enum JsWindowHostError {
+    /// The callback could not be queued on the JS thread.
+    Unreachable(Status),
+    ExistenceProbeTimedOut,
+    CreateTimedOut,
+    NoHandleNorError,
+    /// The handle bytes the shell returned are not a native handle.
+    Handle(PluginWindowError),
+    /// The shell's own reason, text this crate does not generate.
+    Refused(String),
+    ResizeRefused(Error),
+}
+
+impl std::fmt::Display for JsWindowHostError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unreachable(status) => write!(f, "Window host is unreachable: {status}"),
+            Self::ExistenceProbeTimedOut => {
+                f.write_str("Window host did not answer the existence probe in time")
+            }
+            Self::CreateTimedOut => {
+                f.write_str("Window host did not create the editor window in time")
+            }
+            Self::NoHandleNorError => {
+                f.write_str("Window host returned neither a handle nor an error")
+            }
+            Self::Handle(error) => error.fmt(f),
+            Self::Refused(reason) => f.write_str(reason),
+            Self::ResizeRefused(error) => write!(f, "Window host refused the resize: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for JsWindowHostError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Handle(error) => Some(error),
+            Self::ResizeRefused(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<JsWindowHostError> for PluginWindowError {
+    fn from(error: JsWindowHostError) -> Self {
+        match error {
+            JsWindowHostError::Handle(error) => error,
+            other => Self::Shell(other.to_string()),
+        }
+    }
+}
+
 fn window_exists_over_js(
     callbacks: &JsWindowCallbacks,
     label: &str,
-) -> std::result::Result<bool, String> {
+) -> std::result::Result<bool, JsWindowHostError> {
     let (sender, receiver) = mpsc::channel();
     let status = callbacks.exists.call_with_return_value(
         label.to_string(),
         ThreadsafeFunctionCallMode::NonBlocking,
         move |answer, _env| {
-            let _ = sender.send(answer.map_err(|error| error.reason.clone()));
+            let _ = sender
+                .send(answer.map_err(|error| JsWindowHostError::Refused(error.reason.clone())));
             Ok(())
         },
     );
     if status != Status::Ok {
-        return Err(format!("Window host is unreachable: {status}"));
+        return Err(JsWindowHostError::Unreachable(status));
     }
     receiver
         .recv_timeout(WINDOW_HOST_DEADLINE)
-        .map_err(|_| "Window host did not answer the existence probe in time".to_string())?
+        .map_err(|_| JsWindowHostError::ExistenceProbeTimedOut)?
 }
 
 /// What a created editor window is: where to draw, and at what scale.
@@ -318,7 +396,7 @@ struct CreatedWindow {
 fn create_over_js(
     callbacks: &JsWindowCallbacks,
     request: CreateEditorWindowRequest,
-) -> std::result::Result<CreatedWindow, String> {
+) -> std::result::Result<CreatedWindow, JsWindowHostError> {
     let label = request.label.clone();
     let (sender, receiver) = mpsc::channel();
     let status = callbacks.create.call_with_return_value(
@@ -329,25 +407,23 @@ fn create_over_js(
             // `Buffer` references JS-owned memory and must not cross threads.
             let answer = match response {
                 Ok(response) => match (response.error, response.handle) {
-                    (Some(error), _) => Err(error),
-                    (None, Some(handle)) => {
-                        native_handle_from_bytes(&handle).map(|handle| CreatedWindow {
+                    (Some(error), _) => Err(JsWindowHostError::Refused(error)),
+                    (None, Some(handle)) => native_handle_from_bytes(&handle)
+                        .map(|handle| CreatedWindow {
                             handle,
                             scale_factor: response.scale_factor,
                         })
-                    }
-                    (None, None) => {
-                        Err("Window host returned neither a handle nor an error".to_string())
-                    }
+                        .map_err(JsWindowHostError::Handle),
+                    (None, None) => Err(JsWindowHostError::NoHandleNorError),
                 },
-                Err(error) => Err(error.reason.clone()),
+                Err(error) => Err(JsWindowHostError::Refused(error.reason.clone())),
             };
             let _ = sender.send(answer);
             Ok(())
         },
     );
     if status != Status::Ok {
-        return Err(format!("Window host is unreachable: {status}"));
+        return Err(JsWindowHostError::Unreachable(status));
     }
     receiver.recv_timeout(WINDOW_HOST_DEADLINE).map_err(|_| {
         // The create call may still be queued behind whatever has the main
@@ -357,7 +433,7 @@ fn create_over_js(
         // surviving hidden, unclosable, with the label occupied until the app
         // restarts.
         fire(&callbacks.destroy, &label);
-        "Window host did not create the editor window in time".to_string()
+        JsWindowHostError::CreateTimedOut
     })?
 }
 
@@ -374,7 +450,7 @@ impl PluginWindowHost for JsWindowHost {
         label: &str,
         title: &str,
         instance_id: &str,
-    ) -> std::result::Result<Box<dyn PluginEditorWindow>, String> {
+    ) -> std::result::Result<Box<dyn PluginEditorWindow>, PluginWindowError> {
         let created = create_over_js(
             &self.callbacks,
             CreateEditorWindowRequest {
@@ -428,14 +504,14 @@ fn apply_editor_window_size(
     ui: &JsUiThread,
     set_size: &EditorWindowSizeCallback,
     request: EditorWindowSizeRequest,
-) -> std::result::Result<(), String> {
+) -> std::result::Result<(), JsWindowHostError> {
     let env = ui.env();
     env.run_in_scope(|| set_size.borrow_back(&env)?.call(request))
-        .map_err(|error| format!("Window host refused the resize: {error}"))
+        .map_err(JsWindowHostError::ResizeRefused)
 }
 
 impl PluginEditorWindow for JsEditorWindow {
-    fn native_handle_ptr(&self) -> std::result::Result<*mut std::ffi::c_void, String> {
+    fn native_handle_ptr(&self) -> std::result::Result<*mut std::ffi::c_void, PluginWindowError> {
         Ok(self.handle as *mut std::ffi::c_void)
     }
 
@@ -486,5 +562,26 @@ impl PluginEditorWindow for JsEditorWindow {
 
     fn destroy(&self) {
         fire(&self.callbacks.destroy, &self.label);
+    }
+
+    fn show(&self) {
+        fire(&self.callbacks.show, &self.label);
+    }
+
+    fn hide(&self) {
+        fire(&self.callbacks.hide, &self.label);
+    }
+
+    fn run_on_ui_thread(&self, work: Box<dyn FnOnce() + Send>) -> std::result::Result<(), String> {
+        call_on_ui_thread(self.ui.as_ref(), work).map_err(|error| error.to_string())
+    }
+
+    fn run_on_ui_thread_within(
+        &self,
+        work: Box<dyn FnOnce() + Send>,
+        deadline: Duration,
+    ) -> std::result::Result<(), String> {
+        call_on_ui_thread_within(self.ui.as_ref(), deadline, work)
+            .map_err(|error| error.to_string())
     }
 }

@@ -6,6 +6,7 @@ export const drumsMixRecipes: readonly MixRecipe[] = [
         id: 'drums-warm',
         descriptor: 'warm',
         roles: ['drums'],
+        drumParts: ['kick', 'snare', 'tom', 'drums'],
         title: 'Shell weight lifted, cymbal shelf eased',
         steps: [
             {
@@ -36,13 +37,14 @@ export const drumsMixRecipes: readonly MixRecipe[] = [
         id: 'drums-bright',
         descriptor: 'bright',
         roles: ['drums'],
+        drumParts: ['kick', 'snare', 'hi-hat', 'tom', 'cymbal', 'percussion', 'overhead', 'room', 'drums'],
         title: 'Stick attack and cymbal shelf raised together',
         steps: [
             {
                 kind: 'insert',
                 deviceType: 'builtin-eq',
                 parameters: [
-                    { paramId: 'eq-mid-freq', minimum: 3000, maximum: 5000 },
+                    { paramId: 'eq-mid-freq', minimum: 4500, maximum: 5500 },
                     { paramId: 'eq-mid-gain', minimum: 1, maximum: 3 },
                     { paramId: 'eq-mid-q', minimum: 0.7, maximum: 1.5 },
                     { paramId: 'eq-high-freq', minimum: 8000, maximum: 12000 },
@@ -59,18 +61,20 @@ export const drumsMixRecipes: readonly MixRecipe[] = [
             { metric: 'spectralCentroid', direction: 'increase' },
             { metric: 'frequencyBandEnergy', band: 'presence', direction: 'increase' },
         ],
-        source: 'Stick and beater attack lives near 4 kHz while cymbal shimmer sits above 8 kHz, and a kit reads bright only when both move. The mid bell stays wide so it lifts the attack region rather than ringing on one drum.',
+        source: 'Stick and beater attack reaches from 4 kHz up into the presence region while cymbal shimmer sits above 8 kHz, and a kit reads bright only when both move. The mid bell sits between 4.5 kHz and 5.5 kHz and stays wide so it lifts the upper attack region rather than ringing on one drum.',
     },
     {
         id: 'drums-tight',
         descriptor: 'tight',
         roles: ['drums'],
+        drumParts: ['kick', 'snare', 'tom', 'percussion', 'drums'],
         title: 'Short-release compression over a trimmed low shoulder',
         steps: [
             {
                 kind: 'insert',
                 deviceType: 'builtin-compressor',
                 parameters: [
+                    { paramId: 'comp-auto-makeup', minimum: 1, maximum: 1 },
                     { paramId: 'comp-threshold', minimum: -22, maximum: -14 },
                     { paramId: 'comp-ratio', minimum: 4, maximum: 6 },
                     { paramId: 'comp-attack', minimum: 5, maximum: 15 },
@@ -91,22 +95,21 @@ export const drumsMixRecipes: readonly MixRecipe[] = [
             'Skip at very fast tempi where a 50 ms release cannot recover between sixteenth notes.',
             'Skip when the kit already sounds gated or truncated.',
         ],
-        metrics: [
-            { metric: 'crestFactor', direction: 'decrease' },
-            { metric: 'dynamicRangeEstimate', direction: 'decrease' },
-        ],
+        metrics: [{ metric: 'frequencyBandEnergy', band: 'bass', direction: 'decrease' }],
         source: 'A release shorter than the gap between hits shortens the audible decay of each drum, which is the mechanism behind a tight kit rather than any single frequency move. The small low shelf trim removes the sustained shoulder under the kick that the compressor would otherwise lengthen.',
     },
     {
         id: 'drums-punchy',
         descriptor: 'punchy',
         roles: ['drums'],
+        drumParts: ['kick', 'snare', 'tom', 'percussion', 'drums'],
         title: 'Transient passes, body compresses',
         steps: [
             {
                 kind: 'insert',
                 deviceType: 'builtin-compressor',
                 parameters: [
+                    { paramId: 'comp-auto-makeup', minimum: 1, maximum: 1 },
                     { paramId: 'comp-threshold', minimum: -20, maximum: -12 },
                     { paramId: 'comp-ratio', minimum: 3, maximum: 5 },
                     { paramId: 'comp-attack', minimum: 20, maximum: 30 },
@@ -120,22 +123,21 @@ export const drumsMixRecipes: readonly MixRecipe[] = [
             'Skip when a fast peak limiter already sits ahead of this point.',
             'Skip on brushed or very soft playing, where the body is all there is.',
         ],
-        metrics: [
-            { metric: 'crestFactor', direction: 'increase' },
-            { metric: 'transientDensity', direction: 'hold' },
-        ],
-        source: 'An attack of 20 ms or longer lets the initial strike through untouched and clamps only the decay behind it, so makeup gain raises the strike relative to the body. Peak-to-average therefore widens even though the average level rises.',
+        metrics: [{ metric: 'transientDensity', direction: 'hold' }],
+        source: 'An attack of 20 ms or longer lets the initial strike through before the compressor reacts and clamps only the decay behind it.',
     },
     {
         id: 'drums-wide',
         descriptor: 'wide',
         roles: ['drums'],
+        drumParts: ['hi-hat', 'cymbal', 'percussion', 'overhead', 'room', 'drums'],
         title: 'Overhead spread with the kick held centre',
         steps: [
             {
                 kind: 'insert',
                 deviceType: 'builtin-stereo-widener',
                 parameters: [
+                    { paramId: 'width-mono-bass-steep', minimum: 1, maximum: 1 },
                     { paramId: 'width-amount', minimum: 1.2, maximum: 1.5 },
                     { paramId: 'width-mono-bass', minimum: 120, maximum: 180 },
                     { paramId: 'width-side', minimum: 1, maximum: 3 },
@@ -147,16 +149,14 @@ export const drumsMixRecipes: readonly MixRecipe[] = [
             'Skip on a mono kit render, where widening only produces phase artefacts.',
             'Skip when the mix is checked primarily on mono playback systems.',
         ],
-        metrics: [
-            { metric: 'sideEnergyFraction', direction: 'increase' },
-            { metric: 'lowFrequencyStereoContent', direction: 'hold' },
-        ],
-        source: 'Width on a kit belongs to the overheads and room, not the kick, so the mono crossover sits above the kick fundamental and keeps the low end summed. Stopping at 1.5 keeps the snare from pulling away from the centre image.',
+        metrics: [{ metric: 'sideEnergyFraction', direction: 'increase' }],
+        source: 'Width on a kit belongs to the overheads and room, not the kick, so the mono crossover sits above the kick fundamental and passes only the side signal above it. Stopping at 1.5 keeps the snare from pulling away from the centre image.',
     },
     {
         id: 'drums-intimate',
         descriptor: 'intimate',
         roles: ['drums'],
+        drumParts: ['kick', 'snare', 'hi-hat', 'tom', 'cymbal', 'percussion', 'overhead', 'room', 'drums'],
         title: 'Small-room ambience with the top rolled off',
         steps: [
             {
@@ -186,6 +186,7 @@ export const drumsMixRecipes: readonly MixRecipe[] = [
         id: 'drums-dark',
         descriptor: 'dark',
         roles: ['drums'],
+        drumParts: ['kick', 'snare', 'hi-hat', 'tom', 'cymbal', 'percussion', 'overhead', 'room', 'drums'],
         title: 'Cymbal shelf and attack region pulled down',
         steps: [
             {
@@ -215,6 +216,7 @@ export const drumsMixRecipes: readonly MixRecipe[] = [
         id: 'drums-airy',
         descriptor: 'airy',
         roles: ['drums'],
+        drumParts: ['kick', 'snare', 'hi-hat', 'tom', 'cymbal', 'percussion', 'overhead', 'room', 'drums'],
         title: 'Air shelf above the cymbal body',
         steps: [
             {
@@ -245,6 +247,7 @@ export const drumsMixRecipes: readonly MixRecipe[] = [
         id: 'drums-muddy',
         descriptor: 'muddy',
         roles: ['drums'],
+        drumParts: ['kick', 'snare', 'tom', 'overhead', 'room', 'drums'],
         title: 'Clear the boxy region between the shells',
         steps: [
             {
@@ -269,6 +272,7 @@ export const drumsMixRecipes: readonly MixRecipe[] = [
         id: 'drums-thin',
         descriptor: 'thin',
         roles: ['drums'],
+        drumParts: ['kick', 'snare', 'tom', 'drums'],
         title: 'Rebuild kick weight and snare body',
         steps: [
             {
@@ -298,12 +302,14 @@ export const drumsMixRecipes: readonly MixRecipe[] = [
         id: 'drums-glued',
         descriptor: 'glued',
         roles: ['drums'],
+        drumParts: ['overhead', 'room', 'drums'],
         title: 'Soft-knee bus compression across the kit',
         steps: [
             {
                 kind: 'insert',
                 deviceType: 'builtin-compressor',
                 parameters: [
+                    { paramId: 'comp-auto-makeup', minimum: 1, maximum: 1 },
                     { paramId: 'comp-threshold', minimum: -18, maximum: -10 },
                     { paramId: 'comp-ratio', minimum: 2, maximum: 4 },
                     { paramId: 'comp-attack', minimum: 20, maximum: 30 },
@@ -319,16 +325,14 @@ export const drumsMixRecipes: readonly MixRecipe[] = [
             'Skip when the kit is a single stereo loop with no internal balance to bind.',
             'Skip when downstream bus compression already reduces this material.',
         ],
-        metrics: [
-            { metric: 'dynamicRangeEstimate', direction: 'decrease' },
-            { metric: 'crestFactor', direction: 'decrease' },
-        ],
+        metrics: [{ metric: 'dynamicRangeEstimate', direction: 'decrease' }],
         source: 'Glue comes from a shared gain envelope across the whole kit, which needs a soft knee and a release long enough to span several hits rather than to track each one. A few decibels of reduction is enough; more turns cohesion into pumping.',
     },
     {
         id: 'drums-lo-fi',
         descriptor: 'lo-fi',
         roles: ['drums'],
+        drumParts: ['kick', 'snare', 'hi-hat', 'tom', 'cymbal', 'percussion', 'overhead', 'room', 'drums'],
         title: 'Sample-rate reduction into a band limit',
         steps: [
             {
@@ -365,6 +369,7 @@ export const drumsMixRecipes: readonly MixRecipe[] = [
         id: 'drums-vintage',
         descriptor: 'vintage',
         roles: ['drums'],
+        drumParts: ['kick', 'snare', 'hi-hat', 'tom', 'cymbal', 'percussion', 'overhead', 'room', 'drums'],
         title: 'Saturated body with reduced bandwidth',
         steps: [
             {
@@ -403,6 +408,7 @@ export const drumsMixRecipes: readonly MixRecipe[] = [
         id: 'drums-controlled-gate',
         descriptor: 'controlled',
         roles: ['drums'],
+        drumParts: ['kick', 'snare', 'tom', 'percussion', 'drums'],
         title: 'Reduce close-drum bleed between distinct strikes',
         steps: [
             {
@@ -431,6 +437,7 @@ export const drumsMixRecipes: readonly MixRecipe[] = [
         id: 'drums-tight-transient',
         descriptor: 'tight',
         roles: ['drums'],
+        drumParts: ['kick', 'snare', 'tom', 'percussion', 'drums'],
         title: 'Shorter drum tails with the strike unchanged',
         steps: [
             {
@@ -453,6 +460,7 @@ export const drumsMixRecipes: readonly MixRecipe[] = [
         id: 'drums-punchy-transient',
         descriptor: 'punchy',
         roles: ['drums'],
+        drumParts: ['kick', 'snare', 'tom', 'percussion', 'drums'],
         title: 'Stronger drum strikes with the tail unchanged',
         steps: [
             {

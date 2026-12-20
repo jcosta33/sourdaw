@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, it, expect, beforeEach } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { clearUndoHistory, pushUndoEntry, undo } from '#/modules/Command/useCases';
 
 import { useUndoAvailability, useUndoState } from '../useUndoState';
@@ -13,6 +14,10 @@ function pushEntry(label: string, groupId?: string): void {
         groupId ? { groupId } : undefined
     );
 }
+
+beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
+});
 
 describe('useUndoState', () => {
     beforeEach(() => {

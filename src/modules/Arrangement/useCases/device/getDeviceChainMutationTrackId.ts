@@ -12,6 +12,18 @@ function payloadTrackId(action: { readonly payload: { readonly trackId?: string 
     return action.payload.trackId;
 }
 
+function levainParameterShapeTrackId(action: ActionOf<'setLevainIdentity'>): string | undefined {
+    const { before, after, trackId } = action.payload;
+    const changesKeyPresence = Object.entries(before.parameterValues).some(([key, previous]) => {
+        if (!Object.hasOwn(after.parameterValues, key)) {
+            return false;
+        }
+        const next = after.parameterValues[key];
+        return (previous === null && Number.isFinite(next)) || (next === null && Number.isFinite(previous));
+    });
+    return changesKeyPresence ? trackId : undefined;
+}
+
 function removedDeviceTrackId(action: ActionOf<'removeDevice'>, currentStep: Track): string | undefined {
     return (
         action.payload.expectedTrackId ??
@@ -71,6 +83,7 @@ export const deviceChainMutationTrackIdByActionType: {
     setLoopEnabled: noMutatedTrack,
     setMetronomeEnabled: noMutatedTrack,
     restoreLoopRegion: noMutatedTrack,
+    restoreTimeSignatureChanges: noMutatedTrack,
     addClip: noMutatedTrack,
     moveClip: noMutatedTrack,
     restoreClipPlacement: noMutatedTrack,
@@ -101,7 +114,15 @@ export const deviceChainMutationTrackIdByActionType: {
     setExternalPluginState: noMutatedTrack,
     setDeviceState: noMutatedTrack,
     setFermenterPatch: noMutatedTrack,
+    setLevainIdentity: levainParameterShapeTrackId,
     setGrandBouleDeviceState: noMutatedTrack,
+    setToasterFactoryKit: noMutatedTrack,
+    setToasterMasterGain: noMutatedTrack,
+    setBacteriaFactoryPatch: noMutatedTrack,
+    setCrustFactoryPreset: noMutatedTrack,
+    setGlutenFactoryPreset: noMutatedTrack,
+    setGrinderFactoryPreset: noMutatedTrack,
+    setProofPatchSelection: noMutatedTrack,
     createBus: noMutatedTrack,
     createFolder: noMutatedTrack,
     setSend: noMutatedTrack,
@@ -154,7 +175,9 @@ export const deviceChainMutationTrackIdByActionType: {
     removeAutomationLane: noMutatedTrack,
     setAutomationLaneEnabled: noMutatedTrack,
     addAutomationPoint: noMutatedTrack,
+    insertAutomationLanePoints: noMutatedTrack,
     quantizeNotes: noMutatedTrack,
+    editMidiNotes: noMutatedTrack,
     removeShortMidiOverlaps: noMutatedTrack,
     createDrumPreviewBranches: noMutatedTrack,
     deleteDrumPreviewBranches: noMutatedTrack,
@@ -177,6 +200,7 @@ export const deviceChainMutationTrackIdByActionType: {
     setClipFade: noMutatedTrack,
     importMidiFile: noMutatedTrack,
     normalizeClip: noMutatedTrack,
+    relinkClipAudioSources: noMutatedTrack,
     reverseClip: noMutatedTrack,
     restoreReversedClip: noMutatedTrack,
     glueClips: noMutatedTrack,
@@ -313,7 +337,6 @@ export const deviceChainMutationTrackIdByActionType: {
     variationMidi: noMutatedTrack,
     generateBassline: noMutatedTrack,
     replayGeneratedMidi: noMutatedTrack,
-    stemSeparate: noMutatedTrack,
     autoOrganizeProject: noMutatedTrack,
     addChordEvent: noMutatedTrack,
     moveChordEvent: noMutatedTrack,
@@ -355,6 +378,7 @@ export const deviceChainMutationTrackIdByActionType: {
     compareToReference: noMutatedTrack,
     toggleControlRoomMono: noMutatedTrack,
     toggleControlRoomDim: noMutatedTrack,
+    setAuditionOutput: noMutatedTrack,
     switchMonitor: noMutatedTrack,
     getMentorTips: noMutatedTrack,
     searchSamples: noMutatedTrack,
@@ -386,6 +410,7 @@ export const deviceChainMutationTrackIdByActionType: {
     elasticToggleMarkerLock: noMutatedTrack,
     elasticSetTool: noMutatedTrack,
     toggleNodeView: noMutatedTrack,
+    setClapAuxReturn: noMutatedTrack,
     setControlSurface: noMutatedTrack,
     addCvOutput: noMutatedTrack,
     removeCvOutput: noMutatedTrack,
@@ -396,6 +421,7 @@ export const deviceChainMutationTrackIdByActionType: {
     loadRaveModel: noMutatedTrack,
     setRaveBlend: noMutatedTrack,
     enableWarping: noMutatedTrack,
+    setClipWarpState: noMutatedTrack,
     setWarpAlgorithm: noMutatedTrack,
     setWarpPitchShift: noMutatedTrack,
     setYeastProcessorParam: noMutatedTrack,

@@ -14,6 +14,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::Instant;
 
+use daw_plugin_host::pinned_directory::PinnedDirectory;
 use daw_plugin_host::scanner::{
     category_from_clap_features, extract_clap_metadata, scan_directory_bounded, PluginFormat,
 };
@@ -141,7 +142,7 @@ fn the_scanner_walk_lists_the_flat_clap_as_a_candidate() {
         Instant::now() + std::time::Duration::from_secs(5),
     );
     scan_directory_bounded(
-        &plugin.root,
+        &PinnedDirectory::open(&plugin.root).expect("the canonical temp root should open"),
         &mut candidates,
         &mut errors,
         &mut notices,
@@ -243,6 +244,7 @@ fn level_scales_the_tone() {
     let updates = [HostParameterUpdate {
         param_id: 0,
         value: 0.5,
+        sample_offset: 0,
     }];
     let (mut left, mut right) = silent_stereo_block();
     {

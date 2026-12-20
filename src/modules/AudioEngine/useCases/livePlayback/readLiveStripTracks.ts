@@ -10,8 +10,12 @@
 
 import { shouldCreateLiveTrackStrip, trackStore } from '#/modules/Arrangement/stores';
 
+import { hostsPadOutputs } from '../deviceCapabilities/hostsPadOutputs';
+
 import { type LiveGraphProgrammeInput } from './projectLiveGraphProgramme';
 
 export function readLiveStripTracks(): LiveGraphProgrammeInput['stripTracks'] {
-    return (trackStore.value?.tracks ?? []).filter((track) => !track.disabled && shouldCreateLiveTrackStrip(track));
+    return (trackStore.value?.tracks ?? []).filter(
+        (track) => !track.disabled && shouldCreateLiveTrackStrip(track, hostsPadOutputs)
+    );
 }

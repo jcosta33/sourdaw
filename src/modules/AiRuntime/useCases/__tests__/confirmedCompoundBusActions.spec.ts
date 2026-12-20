@@ -10,13 +10,14 @@ const { MockAudioWorkletNode } = await vi.hoisted(async () => {
     return { MockAudioWorkletNode };
 });
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { captureCommandBatchPreflightState } from '#/app/captureCommandBatchPreflightState';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, runtimeGraphTopology, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import {
-    audioEngine,
+    readAudioEngine,
     configureRuntimeGraphProjectRevisionValidator,
     configureRuntimeGraphTopologyValidator,
 } from '#/modules/AudioEngine/useCases';
@@ -25,6 +26,7 @@ import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from 
 import {
     clearUndoHistory,
     commandBatchPreflightPort,
+    commandProjectDivergencePort,
     compileVersionedCommandBatchEnvelope,
     migrateLegacyAppActionToVersionedCommandEnvelope,
     resetActionReplayAuthority,
@@ -34,8 +36,10 @@ import {
     redo,
 } from '#/modules/Command/useCases';
 import {
+    agentProjectInspectionPort,
     captureProjectIdentity,
     captureProjectRevision,
+    inspectAgentProjectDivergence,
     createCrdtDoc,
     mutateCrdtDoc,
     registerCrdtStorageRuntime,
@@ -63,6 +67,15 @@ import {
     resetAiWorkflowCommandCheckpointRuntime,
 } from './aiWorkflowCommandCheckpointRuntime';
 import { configuredLiteralMetricState } from './metricGoalWorkflowFixture';
+
+// The divergence classifier answers an ambiguous divergence when its project inspection fails.
+function failProjectInspection(): never {
+    throw new Error('Project inspection is unavailable.');
+}
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 
@@ -479,13 +492,15 @@ describe('confirmed compound bus actions', () => {
         configureAiWorkflowCommandCheckpointRuntime();
         vi.clearAllMocks();
         vi.stubGlobal('AudioWorkletNode', MockAudioWorkletNode);
-        audioEngine.resetGraph();
+        readAudioEngine().resetGraph();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('confirmed compound bus test');
         removeCrdtDoc('root');
         createCrdtDoc('root');
         registerCrdtStorageRuntime();
         commandBatchPreflightPort.setProvider(captureCommandBatchPreflightState);
+        agentProjectInspectionPort.setProvider(failProjectInspection);
+        commandProjectDivergencePort.setProvider(inspectAgentProjectDivergence);
         configureCollaborationAssetOwner({
             captureOwnerId: () => 'project:confirmed-compound-bus',
         });
@@ -515,9 +530,8 @@ describe('confirmed compound bus actions', () => {
 
     afterEach(() => {
         vi.restoreAllMocks();
-        audioEngine.resetGraph();
+        readAudioEngine().resetGraph();
         resetAiWorkflowCommandCheckpointRuntime();
-        commandBatchPreflightPort.setProvider(null);
         configureRuntimeGraphProjectRevisionValidator(null);
         configureRuntimeGraphTopologyValidator(null);
         clearUndoHistory();
@@ -532,7 +546,7 @@ describe('confirmed compound bus actions', () => {
     });
 
     it('executes the confirmed materialized identity and undoes the whole group', async () => {
-        const initialize = vi.spyOn(audioEngine, 'initializeTrackStripFromSnapshot');
+        const initialize = vi.spyOn(readAudioEngine(), 'initializeTrackStripFromSnapshot');
         const actions = createCompoundActions();
         propose(actions, 'confirmation-success');
 
@@ -561,9 +575,11 @@ describe('confirmed compound bus actions', () => {
                 ],
             })
         );
-        expect(audioEngine.getTrackStrip(BUS_ID)?.deviceNodes.map((device) => device.deviceId)).toEqual([
-            committedBus?.devices[0]?.id,
-        ]);
+        expect(
+            readAudioEngine()
+                .getTrackStrip(BUS_ID)
+                ?.deviceNodes.map((device) => device.deviceId)
+        ).toEqual([committedBus?.devices[0]?.id]);
         expect(runtimeMocks.engineSetSend).toHaveBeenCalledWith('track-vocals', BUS_ID, 0.25, false);
         const undoEntries = undoStore.value?.past ?? [];
         expect(undoEntries).toHaveLength(3);
@@ -574,7 +590,7 @@ describe('confirmed compound bus actions', () => {
         expect(trackStore.value?.tracks.find((track) => track.id === 'track-vocals')?.sends).toEqual([]);
         expect(runtimeMocks.removeDeviceFromStrip).not.toHaveBeenCalled();
         expect(runtimeMocks.removeTrackStrip).toHaveBeenCalledWith(BUS_ID);
-        expect(audioEngine.getTrackStrip(BUS_ID)).toBeUndefined();
+        expect(readAudioEngine().getTrackStrip(BUS_ID)).toBeUndefined();
         expect(runtimeMocks.engineRemoveSend).toHaveBeenCalledWith('track-vocals', BUS_ID);
     });
 

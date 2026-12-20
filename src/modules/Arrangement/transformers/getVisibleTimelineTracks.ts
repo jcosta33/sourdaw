@@ -1,23 +1,39 @@
 import { type Track } from '../models/Track';
 
-const FOLDER_TRACK_HEIGHT = 26;
+import { filterTracksShownInViews } from './filterTracksShownInViews';
 
-export function getVisibleTimelineTracks(tracks: readonly Track[]): Track[] {
-    const collapsedFolders = new Set(
-        tracks.filter((track) => track.kind === 'folder' && track.collapsed).map((track) => track.id)
-    );
+type VisibleTimelineTrack = Pick<Track, 'id' | 'kind' | 'parentId' | 'hidden' | 'collapsed'>;
 
-    return tracks.filter((track) => {
+function hasCollapsedAncestor(
+    track: VisibleTimelineTrack,
+    tracksById: ReadonlyMap<string, VisibleTimelineTrack>
+): boolean {
+    const visited = new Set<string>([track.id]);
+    let parentId = track.parentId;
+    while (parentId !== null && !visited.has(parentId)) {
+        const parent = tracksById.get(parentId);
+        if (!parent) {
+            return false;
+        }
+        if (parent.kind === 'folder' && parent.collapsed) {
+            return true;
+        }
+        visited.add(parentId);
+        parentId = parent.parentId;
+    }
+    return false;
+}
+
+export function getVisibleTimelineTracks<TTrack extends VisibleTimelineTrack>(
+    tracks: readonly TTrack[],
+    showHiddenTracks = false
+): TTrack[] {
+    const tracksById = new Map<string, VisibleTimelineTrack>(tracks.map((track) => [track.id, track]));
+
+    return filterTracksShownInViews(tracks, showHiddenTracks).filter((track) => {
         if (track.kind === 'master') {
             return false;
         }
-        if (!track.parentId) {
-            return true;
-        }
-        return !collapsedFolders.has(track.parentId);
+        return !hasCollapsedAncestor(track, tracksById);
     });
-}
-
-export function getTimelineTrackHeight(track: Track): number {
-    return track.kind === 'folder' ? FOLDER_TRACK_HEIGHT : track.height;
 }

@@ -5,11 +5,12 @@ import { nudgeClip } from '../nudgeClip';
 import type { Clip } from '#/modules/Arrangement/models/Track';
 import type { updateClip as originalUpdateClip } from '#/modules/Arrangement/repositories/track/updateClip';
 
-const { shiftClipAutomation } = vi.hoisted(() => ({
+const { shiftClipAutomation, restoreClipAutomationMoveState } = vi.hoisted(() => ({
     shiftClipAutomation: vi.fn<(clipId: string, delta: number) => void>(),
+    restoreClipAutomationMoveState: vi.fn<(clipId: string, lanes: readonly unknown[]) => boolean>(),
 }));
 
-vi.mock('#/modules/Automation/useCases', () => ({ shiftClipAutomation }));
+vi.mock('#/modules/Automation/useCases', () => ({ shiftClipAutomation, restoreClipAutomationMoveState }));
 
 const mocks = vi.hoisted(() => ({
     updateClip: vi.fn<typeof originalUpdateClip>(),
@@ -124,5 +125,30 @@ describe('nudgeClip', () => {
 
         expect(nudgeClip('c1', 0)).toBe(true);
         expect(shiftClipAutomation).not.toHaveBeenCalled();
+    });
+
+    it('writes the recorded lanes verbatim instead of shifting them by the applied delta', () => {
+        mocks.updateClip.mockReturnValue(true);
+        restoreClipAutomationMoveState.mockReturnValue(true);
+        const lanes = [{ id: 'lane-1', trackId: 'track-1', points: [] }];
+
+        expect(nudgeClip('c1', -10, { startBeat: 0, endBeat: 4 }, lanes)).toBe(true);
+
+        expect(restoreClipAutomationMoveState).toHaveBeenCalledExactlyOnceWith('c1', lanes);
+        expect(shiftClipAutomation).not.toHaveBeenCalled();
+    });
+
+    it('reports no write when the recorded lanes cannot be restored', () => {
+        mocks.updateClip.mockReturnValue(true);
+        restoreClipAutomationMoveState.mockReturnValue(false);
+
+        expect(nudgeClip('c1', 1, { startBeat: 0, endBeat: 4 }, [])).toBe(false);
+    });
+
+    it('writes no lanes when the clip was not written', () => {
+        mocks.updateClip.mockReturnValue(false);
+
+        expect(nudgeClip('c1', 1, { startBeat: 0, endBeat: 4 }, [])).toBe(false);
+        expect(restoreClipAutomationMoveState).not.toHaveBeenCalled();
     });
 });

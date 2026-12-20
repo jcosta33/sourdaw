@@ -1,9 +1,9 @@
 /**
  * Guard: the size/nesting-ceiling burn-down baseline stays honest.
  *
- * eslint.config.mjs downgrades `max-lines`, `max-lines-per-function`,
+ * The native plugin config downgrades `max-lines`, `max-lines-per-function`,
  * `max-depth`, and `complexity` from `error` to `warn` for exactly the paths
- * listed in eslint.size-baseline.mjs (docs/07-conventions.md — Lint-aligned
+ * listed in .oxlint-plugins.json (docs/07-conventions.md — Lint-aligned
  * conventions). That override only burns down if the list can only shrink:
  * a path that no longer exists (moved or deleted) must be removed by hand, and
  * a duplicate or an out-of-order entry would let a merge quietly re-add a path
@@ -25,6 +25,7 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
+    chmodSync,
     copyFileSync,
     existsSync,
     mkdirSync,
@@ -40,7 +41,6 @@ import { pathToFileURL } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { sizeBaselineFiles } from '../../eslint.size-baseline.mjs';
 import {
     checkQualityBudgetShrinks,
     checkSizeBaselineShrinks as checkSizeBaselineShrinksWith,
@@ -57,26 +57,69 @@ import {
     listUnreadableCeilingLines,
     listWrittenCeilingKeys,
     parseSizeBaselineFilesText,
+    parseNativeSizeBaseline,
+    readNativeSizeBaseline,
     readSizeCeilings,
     SIZE_CEILINGS_PATH,
     type SizeCeilingViolation,
 } from '../lintSizeCeilings';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
+const sizeBaselineFiles = readNativeSizeBaseline(repoRoot);
+// Measured 0.7 to 1.2 s per node subprocess case idle and 5.2 s under load; the child limit sits below the case's.
+const CASE_TIMEOUT_MS = 30_000;
+const CHILD_TIMEOUT_MS = 20_000;
 
-describe('eslint size-ceiling baseline', () => {
-    it('should not be empty, so the checks below cannot pass vacuously', () => {
-        expect(sizeBaselineFiles.length).toBeGreaterThan(0);
+// A synchronous spawn blocks the worker, so Vitest cannot interrupt it: bound the child below the case
+// timeout so a hung command fails the case instead of blocking the run.
+function runBoundedNode(
+    args: string[],
+    cwd: string,
+    timeoutMs: number
+): { status: number | null; stdout: string; stderr: string } {
+    const result = spawnSync(process.execPath, args, { cwd, encoding: 'utf8', timeout: timeoutMs });
+    const command = `node ${args.join(' ').slice(0, 80)}`;
+    if (result.error) {
+        throw new Error(`${command} did not finish within ${timeoutMs} ms: ${result.error.message}`);
+    }
+    if (result.signal) {
+        throw new Error(`${command} was killed by ${result.signal}`);
+    }
+    return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+describe('bounded node child', () => {
+    it('should fail with the timeout message when the child outlives its limit', () => {
+        expect(() => runBoundedNode(['-e', 'setInterval(() => {}, 1000)'], repoRoot, 300)).toThrow(
+            'did not finish within 300 ms'
+        );
     });
+});
 
+function missingBaselinePaths(root: string, files: readonly string[]): string[] {
+    return files.filter((path) => !existsSync(resolve(root, path)));
+}
+
+describe('native size-ceiling baseline', () => {
     it('should list every path relative to the repo root, sorted and free of duplicates', () => {
         const sorted = [...sizeBaselineFiles].sort();
         expect(sizeBaselineFiles).toEqual(sorted);
         expect(new Set(sizeBaselineFiles).size).toBe(sizeBaselineFiles.length);
     });
 
-    it('should name only files that still exist on disk', () => {
-        const missing = sizeBaselineFiles.filter((relativePath) => !existsSync(resolve(repoRoot, relativePath)));
+    it('reports a missing listed path', () => {
+        const root = mkdtempSync(join(tmpdir(), 'size-missing-'));
+        try {
+            writeFileSync(join(root, 'present.ts'), '');
+            expect(missingBaselinePaths(root, ['missing.ts', 'present.ts'])).toEqual(['missing.ts']);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    // Stats every baselined file; measured 7.1 s under host load (timed out at 5 s), tens of ms when idle.
+    it('should name only files that still exist on disk', { timeout: 30_000 }, () => {
+        const missing = missingBaselinePaths(repoRoot, sizeBaselineFiles);
         expect(missing).toEqual([]);
     });
 });
@@ -380,7 +423,8 @@ describe('recorded lint size ceilings', () => {
         expect(written).toEqual([...written].sort());
     });
 
-    it('should hold every baselined file within its recorded ceiling', () => {
+    // Reads every baselined file synchronously; measured 0.23 s on an idle host, timed out at 5 s under host load.
+    it('should hold every baselined file within its recorded ceiling', { timeout: 30_000 }, () => {
         const violations = findSizeCeilingViolations({
             baselineFiles: sizeBaselineFiles,
             ceilings: readSizeCeilings(repoRoot),
@@ -502,7 +546,7 @@ describe('size baseline growth', () => {
                 raisedCeilings: [{ path: 'a.ts', from: 700, to: 750 }],
             })
         ).toEqual([
-            'z.ts: added to eslint.size-baseline.mjs; no file is ever added. Split the file below the size rules instead.',
+            'z.ts: added to the native size warning list; no file is ever added. Split the file below the size rules instead.',
             'z.ts: new ceiling in scripts/lintSizeCeilings.json; ceilings exist only for files already baselined.',
             'y.ts: ceiling removed from scripts/lintSizeCeilings.json while the file is still baselined; it would then grow unchecked.',
             'a.ts: ceiling raised from 700 to 750 in scripts/lintSizeCeilings.json; ceilings are never raised.',
@@ -545,25 +589,10 @@ describe('size baseline list text', () => {
         const text = "export const sizeBaselineFiles = [\n    'x//', 'src/real.ts',\n];\n";
         expect(parseSizeBaselineFilesText(text)).toEqual(['x//', 'src/real.ts']);
     });
-
-    it('should read the real baseline module text', () => {
-        const text = readFileSync(resolve(__dirname, '../../eslint.size-baseline.mjs'), 'utf8');
-        expect(parseSizeBaselineFilesText(text)).toEqual(sizeBaselineFiles);
-    });
 });
 
-// The test runner's module resolver cannot import a file outside its root, so each temporary repository's
-// baseline is evaluated by a Node process importing it, which is what the command and ESLint do.
-function evaluateInNode(absolutePath: string): Promise<unknown> {
-    const script = 'import(process.argv[1]).then((m) => process.stdout.write(JSON.stringify(m)))';
-    const output = execFileSync('node', ['--input-type=module', '-e', script, pathToFileURL(absolutePath).href], {
-        encoding: 'utf8',
-    });
-    return Promise.resolve(JSON.parse(output));
-}
-
-function checkSizeBaselineShrinks(root: string): Promise<string[]> {
-    return checkSizeBaselineShrinksWith(root, evaluateInNode);
+function checkSizeBaselineShrinks(root: string): string[] {
+    return checkSizeBaselineShrinksWith(root);
 }
 
 describe('entry module detection', () => {
@@ -600,16 +629,34 @@ describe('entry module detection', () => {
     });
 });
 
-describe('size baseline check against the merge base', () => {
+// Every case here runs git and node children against a temporary repository; the 5 s default cannot bound them under host load.
+describe('size baseline check against the merge base', { timeout: CASE_TIMEOUT_MS }, () => {
     let dir = '';
 
     function git(...args: string[]): string {
-        return execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
+        return execFileSync('git', args, { cwd: dir, encoding: 'utf8', timeout: CHILD_TIMEOUT_MS });
     }
 
     function writeBaseline(files: string[], ceilings: Record<string, number>): void {
         const list = files.map((path) => `    '${path}',\n`).join('');
         writeFileSync(join(dir, 'eslint.size-baseline.mjs'), `export const sizeBaselineFiles = [\n${list}];\n`);
+        writeFileSync(
+            join(dir, '.oxlint-plugins.json'),
+            JSON.stringify({
+                rules: {},
+                overrides: [
+                    {
+                        files,
+                        rules: {
+                            'max-lines': 'warn',
+                            'max-lines-per-function': 'warn',
+                            'max-depth': 'warn',
+                            complexity: 'warn',
+                        },
+                    },
+                ],
+            })
+        );
         mkdirSync(join(dir, 'scripts'), { recursive: true });
         writeFileSync(join(dir, SIZE_CEILINGS_PATH), `${JSON.stringify(ceilings, null, 4)}\n`);
     }
@@ -623,6 +670,7 @@ describe('size baseline check against the merge base', () => {
         dir = mkdtempSync(join(tmpdir(), 'lint-size-shrinks-'));
         git('init', '-q');
         writeBaseline(['a.ts', 'b.ts'], { 'a.ts': 700, 'b.ts': 800 });
+        writeFileSync(join(dir, 'z.ts'), 'export const z = 1;\n');
         commit('base');
     });
 
@@ -630,28 +678,30 @@ describe('size baseline check against the merge base', () => {
         rmSync(dir, { recursive: true, force: true });
     });
 
-    it('should name a path the head added to the baseline', async () => {
+    it('should name a path the head added to the baseline', () => {
         git('update-ref', 'refs/remotes/origin/main', 'HEAD');
         writeBaseline(['a.ts', 'b.ts', 'z.ts'], { 'a.ts': 700, 'b.ts': 800, 'z.ts': 950 });
         commit('head');
-        const findings = await checkSizeBaselineShrinks(dir);
-        expect(findings.some((finding) => finding.startsWith('z.ts: added to eslint.size-baseline.mjs'))).toBe(true);
+        const findings = checkSizeBaselineShrinks(dir);
+        expect(findings.some((finding) => finding.startsWith('z.ts: added to the native size warning list'))).toBe(
+            true
+        );
     });
 
-    it('seeds quality budget only for files already in the base', () => {
+    it('seeds quality budget only for files already in the base', async () => {
         const budgetPath = join(dir, 'oxlint-quality-baseline.json');
         const text = (file: string) => JSON.stringify({ [file]: { 'vitest/no-conditional-expect': { count: 1 } } });
         git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-        expect(() => checkQualityBudgetShrinks(dir)).toThrow('oxlint-quality-baseline.json');
+        await expect(checkQualityBudgetShrinks(dir)).rejects.toThrow('oxlint-quality-baseline.json');
         writeFileSync(budgetPath, text('untracked.ts'));
-        expect(checkQualityBudgetShrinks(dir)).toEqual([
+        expect(await checkQualityBudgetShrinks(dir)).toEqual([
             'untracked.ts: cannot seed a lint quality budget for a path absent at the merge base.',
         ]);
         writeFileSync(budgetPath, text('eslint.size-baseline.mjs'));
-        expect(checkQualityBudgetShrinks(dir)).toEqual([]);
+        expect(await checkQualityBudgetShrinks(dir)).toEqual([]);
     });
 
-    it('binds quality budget growth to the recorded merge base', () => {
+    it('binds quality budget growth to the recorded merge base', async () => {
         const budgetPath = join(dir, 'oxlint-quality-baseline.json');
         const count = (value: number) =>
             JSON.stringify({ 'a.ts': { 'vitest/no-conditional-expect': { count: value } } });
@@ -659,14 +709,14 @@ describe('size baseline check against the merge base', () => {
         commit('seed quality counts');
         git('update-ref', 'refs/remotes/origin/main', 'HEAD');
         writeFileSync(budgetPath, count(1));
-        expect(checkQualityBudgetShrinks(dir)).toEqual([]);
+        expect(await checkQualityBudgetShrinks(dir)).toEqual([]);
         writeFileSync(budgetPath, count(3));
-        expect(checkQualityBudgetShrinks(dir)).toEqual([
+        expect(await checkQualityBudgetShrinks(dir)).toEqual([
             'a.ts: vitest/no-conditional-expect budget increased from 2 to 3 in oxlint-quality-baseline.json.',
         ]);
     });
 
-    it('seeds a newly configured rule only for unchanged tracked files', () => {
+    it('seeds a newly configured rule only for unchanged tracked files', async () => {
         const config = join(dir, '.oxlint-quality.json');
         const budget = join(dir, 'oxlint-quality-baseline.json');
         const newRule = 'vitest/no-conditional-expect';
@@ -684,7 +734,7 @@ describe('size baseline check against the merge base', () => {
             overrides: [{ files: ['*.ts'], rules: { [newRule]: 'error' } }],
         });
         write(budget, { 'unchanged.ts': { [oldRule]: { count: 1 }, [newRule]: { count: 2 } } });
-        expect(checkQualityBudgetShrinks(dir)).toEqual([]);
+        expect(await checkQualityBudgetShrinks(dir)).toEqual([]);
 
         writeFileSync(join(dir, 'edited.ts'), 'export const count = 2;\n');
         writeFileSync(join(dir, 'new.ts'), 'export const count = 1;\n');
@@ -694,7 +744,7 @@ describe('size baseline check against the merge base', () => {
             'new.ts': { [newRule]: { count: 1 } },
             'eslint.size-baseline.mjs': { [oldRule]: { count: 1 } },
         });
-        expect(checkQualityBudgetShrinks(dir)).toEqual([
+        expect(await checkQualityBudgetShrinks(dir)).toEqual([
             `edited.ts: ${newRule} budget increased from 0 to 1 in oxlint-quality-baseline.json.`,
             `new.ts: ${newRule} budget increased from 0 to 1 in oxlint-quality-baseline.json.`,
             `eslint.size-baseline.mjs: ${oldRule} budget increased from 0 to 1 in oxlint-quality-baseline.json.`,
@@ -702,146 +752,86 @@ describe('size baseline check against the merge base', () => {
 
         write(config, { rules: { [oldRule]: 'error', [newRule]: 'off' } });
         write(budget, { 'unchanged.ts': { [newRule]: { count: 1 } } });
-        expect(checkQualityBudgetShrinks(dir)).toEqual([
+        expect(await checkQualityBudgetShrinks(dir)).toEqual([
             `unchanged.ts: ${newRule} budget increased from 0 to 1 in oxlint-quality-baseline.json.`,
         ]);
     });
 
-    it('should accept a head that only removes a path and lowers a ceiling', async () => {
+    it('should accept a head that only removes a path and lowers a ceiling', () => {
         git('update-ref', 'refs/remotes/origin/main', 'HEAD');
         writeBaseline(['a.ts'], { 'a.ts': 650 });
         commit('head');
-        expect(await checkSizeBaselineShrinks(dir)).toEqual([]);
+        expect(checkSizeBaselineShrinks(dir)).toEqual([]);
     });
 
-    it('should accept an empty base and an empty head', async () => {
+    it('should accept an empty base and an empty head', () => {
         writeBaseline([], {});
         commit('empty base');
         git('update-ref', 'refs/remotes/origin/main', 'HEAD');
         writeFileSync(join(dir, 'unrelated.txt'), 'x\n');
         commit('head');
-        expect(await checkSizeBaselineShrinks(dir)).toEqual([]);
+        expect(checkSizeBaselineShrinks(dir)).toEqual([]);
     });
 
-    it('should report a path added to an empty base', async () => {
+    it('should report a path added to an empty base', () => {
         writeBaseline([], {});
         commit('empty base');
         git('update-ref', 'refs/remotes/origin/main', 'HEAD');
         writeBaseline(['z.ts'], { 'z.ts': 950 });
         commit('head');
-        const findings = await checkSizeBaselineShrinks(dir);
+        const findings = checkSizeBaselineShrinks(dir);
         expect(findings).toHaveLength(2);
-        expect(findings.some((finding) => finding.startsWith('z.ts: added to eslint.size-baseline.mjs'))).toBe(true);
+        expect(findings.some((finding) => finding.startsWith('z.ts: added to the native size warning list'))).toBe(
+            true
+        );
     });
 
-    it('should report a ceiling key deleted while its path stays baselined', async () => {
+    it('should report a ceiling key deleted while its path stays baselined', () => {
         git('update-ref', 'refs/remotes/origin/main', 'HEAD');
         writeBaseline(['a.ts', 'b.ts'], { 'a.ts': 700 });
         commit('head');
-        expect(await checkSizeBaselineShrinks(dir)).toEqual([
+        expect(checkSizeBaselineShrinks(dir)).toEqual([
             `b.ts: ceiling removed from ${SIZE_CEILINGS_PATH} while the file is still baselined; it would then grow unchecked.`,
         ]);
     });
 
-    it('should accept a head that removes the ceiling of a real generated exemption still baselined', async () => {
-        const exemptPath = GENERATED_SIZE_EXEMPTIONS[0]?.path;
-        if (exemptPath === undefined) {
-            throw new Error('GENERATED_SIZE_EXEMPTIONS is empty; this case needs a real exemption.');
-        }
-        writeBaseline(['a.ts', exemptPath], { 'a.ts': 700, [exemptPath]: 800 });
-        commit('base with generated exemption');
-        git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-        writeBaseline(['a.ts', exemptPath], { 'a.ts': 700 });
-        commit('head');
-        expect(await checkSizeBaselineShrinks(dir)).toEqual([]);
+    it('allows removing a generated ceiling while retaining the exemption, but not another ceiling', () => {
+        const base = { baselineFiles: ['a.ts', 'generated.ts'], ceilings: { 'a.ts': 700, 'generated.ts': 800 } };
+        const head = { baselineFiles: base.baselineFiles, ceilings: { 'a.ts': 700 } };
+        expect(findSizeBaselineGrowth(base, head, ['generated.ts']).removedCeilingKeys).toEqual([]);
+        expect(
+            findSizeBaselineGrowth(base, { ...head, ceilings: { 'generated.ts': 800 } }, ['generated.ts'])
+                .removedCeilingKeys
+        ).toEqual(['a.ts']);
     });
 
-    it('should still report a ceiling removed for a path that is not a generated exemption', async () => {
-        const exemptPath = GENERATED_SIZE_EXEMPTIONS[0]?.path;
-        if (exemptPath === undefined) {
-            throw new Error('GENERATED_SIZE_EXEMPTIONS is empty; this case needs a real exemption.');
-        }
-        writeBaseline(['a.ts', exemptPath], { 'a.ts': 700, [exemptPath]: 800 });
-        commit('base with generated exemption');
-        git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-        writeBaseline(['a.ts', exemptPath], { [exemptPath]: 800 });
-        commit('head');
-        expect(await checkSizeBaselineShrinks(dir)).toEqual([
-            `a.ts: ceiling removed from ${SIZE_CEILINGS_PATH} while the file is still baselined; it would then grow unchecked.`,
-        ]);
-    });
-
-    it('should report every ceiling when the head deletes the ceilings file', async () => {
+    it('should report every ceiling when the head deletes the ceilings file', () => {
         git('update-ref', 'refs/remotes/origin/main', 'HEAD');
         git('rm', '-q', SIZE_CEILINGS_PATH);
         commit('head');
-        expect(await checkSizeBaselineShrinks(dir)).toHaveLength(2);
+        expect(checkSizeBaselineShrinks(dir)).toHaveLength(2);
     });
 
-    it('should fail closed when origin/main is missing', async () => {
-        await expect(checkSizeBaselineShrinks(dir)).rejects.toThrow('refs/remotes/origin/main is missing');
+    it('should fail closed when origin/main is missing', () => {
+        expect(() => checkSizeBaselineShrinks(dir)).toThrow('refs/remotes/origin/main is missing');
     });
 
-    describe('head list forms the text reader cannot see', () => {
-        const added = ['src/Big.ts: added to eslint.size-baseline.mjs'];
+    it('reports a raised ceiling', () => {
+        git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+        writeBaseline(['a.ts', 'b.ts'], { 'a.ts': 750, 'b.ts': 800 });
+        expect(checkSizeBaselineShrinks(dir)).toEqual([
+            `a.ts: ceiling raised from 700 to 750 in ${SIZE_CEILINGS_PATH}; ceilings are never raised.`,
+        ]);
+    });
 
-        function commitHeadModule(source: string): void {
-            git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-            writeFileSync(join(dir, 'eslint.size-baseline.mjs'), source);
-            commit('head');
-        }
-
-        async function headFindings(source: string): Promise<string[]> {
-            commitHeadModule(source);
-            const findings = await checkSizeBaselineShrinks(dir);
-            return findings.map((finding) => finding.slice(0, finding.indexOf(';')));
-        }
-
-        beforeEach(() => {
-            writeBaseline(['a.ts'], { 'a.ts': 700 });
-            commit('base with one path');
-        });
-
-        it('should report a path appended through concat', async () => {
-            expect(await headFindings("export const sizeBaselineFiles = ['a.ts'].concat(['src/Big.ts']);\n")).toEqual(
-                added
-            );
-        });
-
-        it('should report a path pushed after the literal', async () => {
-            expect(
-                await headFindings(
-                    "export const sizeBaselineFiles = ['a.ts'];\nsizeBaselineFiles.push('src/Big.ts');\n"
-                )
-            ).toEqual(added);
-        });
-
-        it('should report a path listed after a decoy assignment in a comment', async () => {
-            expect(
-                await headFindings(
-                    "// sizeBaselineFiles = ['a.ts']\nexport const sizeBaselineFiles = ['a.ts', 'src/Big.ts'];\n"
-                )
-            ).toEqual(added);
-        });
-
-        it('should accept a head that empties the list and changes nothing else', async () => {
-            commitHeadModule('export const sizeBaselineFiles = [];\n');
-            expect(await checkSizeBaselineShrinks(dir)).toEqual([]);
-        });
-
-        it('should refuse a head whose export is not an array of strings', async () => {
-            commitHeadModule('export const sizeBaselineFiles = [1];\n');
-            await expect(checkSizeBaselineShrinks(dir)).rejects.toThrow('must export sizeBaselineFiles');
-        });
-
-        it('should report a ceiling the head raises', async () => {
-            git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-            writeBaseline(['a.ts'], { 'a.ts': 750 });
-            commit('head');
-            expect(await checkSizeBaselineShrinks(dir)).toEqual([
-                `a.ts: ceiling raised from 700 to 750 in ${SIZE_CEILINGS_PATH}; ceilings are never raised.`,
-            ]);
-        });
+    it('compares native snapshots after legacy retirement', () => {
+        rmSync(join(dir, 'eslint.size-baseline.mjs'));
+        commit('native base');
+        git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+        writeBaseline(['a.ts', 'b.ts', 'z.ts'], { 'a.ts': 700, 'b.ts': 800 });
+        expect(checkSizeBaselineShrinks(dir)).toContain(
+            'z.ts: added to the native size warning list; no file is ever added. Split the file below the size rules instead.'
+        );
     });
 
     function removeCeilingsFile(): void {
@@ -849,26 +839,26 @@ describe('size baseline check against the merge base', () => {
         commit('base without ceilings');
     }
 
-    it('should accept a head that adds nothing when the merge base has no ceilings file', async () => {
+    it('should accept a head that adds nothing when the merge base has no ceilings file', () => {
         removeCeilingsFile();
         git('update-ref', 'refs/remotes/origin/main', 'HEAD');
         writeFileSync(join(dir, 'unrelated.txt'), 'x\n');
         commit('head');
         rmSync(join(dir, SIZE_CEILINGS_PATH), { force: true });
-        expect(await checkSizeBaselineShrinks(dir)).toEqual([]);
+        expect(checkSizeBaselineShrinks(dir)).toEqual([]);
     });
 
-    it('should report a ceiling key the head adds when the merge base has no ceilings file', async () => {
+    it('should report a ceiling key the head adds when the merge base has no ceilings file', () => {
         removeCeilingsFile();
         git('update-ref', 'refs/remotes/origin/main', 'HEAD');
         writeBaseline(['a.ts', 'b.ts'], { 'a.ts': 700 });
         commit('head');
-        expect(await checkSizeBaselineShrinks(dir)).toEqual([
+        expect(checkSizeBaselineShrinks(dir)).toEqual([
             `a.ts: new ceiling in ${SIZE_CEILINGS_PATH}; ceilings exist only for files already baselined.`,
         ]);
     });
 
-    it('should compare against the merge base, not an origin/main that moved on with its own shrink', async () => {
+    it('should compare against the merge base, not an origin/main that moved on with its own shrink', () => {
         const base = git('rev-parse', 'HEAD').trim();
         writeBaseline(['a.ts'], { 'a.ts': 700 });
         commit('main shrinks');
@@ -876,72 +866,242 @@ describe('size baseline check against the merge base', () => {
         git('checkout', '-q', '-b', 'feature', base);
         writeFileSync(join(dir, 'unrelated.txt'), 'x\n');
         commit('head');
-        expect(await checkSizeBaselineShrinks(dir)).toEqual([]);
+        expect(checkSizeBaselineShrinks(dir)).toEqual([]);
     });
 
     describe('as a command', () => {
+        function runNode(args: string[]): { status: number | null; stdout: string; stderr: string } {
+            return runBoundedNode(args, dir, CHILD_TIMEOUT_MS);
+        }
+
         function runCli(): { status: number; stdout: string; stderr: string } {
             mkdirSync(join(dir, 'scripts'), { recursive: true });
             for (const name of ['checkSizeBaselineShrinks.ts', 'lintSizeCeilings.ts', 'lintQualityBudget.ts']) {
                 copyFileSync(resolve(__dirname, '..', name), join(dir, 'scripts', name));
             }
             writeFileSync(join(dir, 'oxlint-quality-baseline.json'), '{}\n');
-            const result = spawnSync('node', ['scripts/checkSizeBaselineShrinks.ts'], { cwd: dir, encoding: 'utf8' });
+            const result = runNode(['scripts/checkSizeBaselineShrinks.ts']);
             return { status: result.status ?? -1, stdout: result.stdout, stderr: result.stderr };
         }
 
-        it('should exit 1 and print the finding for an added path', () => {
-            git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-            writeBaseline(['a.ts', 'b.ts', 'z.ts'], { 'a.ts': 700, 'b.ts': 800, 'z.ts': 950 });
-            const { status, stderr } = runCli();
-            expect({ status, mentionsPath: stderr.includes('z.ts: added to eslint.size-baseline.mjs') }).toEqual({
-                status: 1,
-                mentionsPath: true,
-            });
-        });
+        // Each case boots a node subprocess (the real module loader, which Vitest's in-process import cannot
+        // stand in for) that spawns the native complexity scorer; measured 0.8 to 1.2 s idle, 5.2 s under load.
+        describe('existing native complexity findings', { timeout: CASE_TIMEOUT_MS }, () => {
+            function runFixtureCli(): { status: number | null; stdout: string; stderr: string } {
+                const entry = pathToFileURL(join(repoRoot, 'scripts/checkSizeBaselineShrinks.ts')).href;
+                return runNode([
+                    '--input-type=module',
+                    '--eval',
+                    `import { runSizeBaselineCheck } from ${JSON.stringify(entry)};
+                        process.exitCode = await runSizeBaselineCheck(process.cwd());`,
+                ]);
+            }
 
-        it('should exit 1 for a path the head appends through concat, which the text reader cannot see', () => {
-            writeBaseline(['a.ts'], { 'a.ts': 700 });
-            commit('base with one path');
-            git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-            writeFileSync(
-                join(dir, 'eslint.size-baseline.mjs'),
-                "export const sizeBaselineFiles = ['a.ts'].concat(['src/Big.ts']);\n"
-            );
-            const { status, stderr } = runCli();
-            expect({ status, mentionsPath: stderr.includes('src/Big.ts: added to eslint.size-baseline.mjs') }).toEqual({
-                status: 1,
-                mentionsPath: true,
-            });
-        });
+            function body(score: number): string {
+                const branches = Array.from({ length: score - 1 }, (_, index) => `if (value === ${index}) return 0;`);
+                return `{ ${branches.join(' ')} return value; }`;
+            }
 
-        it('should still check when started through a symlink to the checkout', () => {
-            git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-            writeBaseline(['a.ts', 'b.ts', 'z.ts'], { 'a.ts': 700, 'b.ts': 800, 'z.ts': 950 });
-            runCli();
-            const link = `${dir}-link`;
-            symlinkSync(dir, link);
-            try {
-                const result = spawnSync('node', [join(link, 'scripts/checkSizeBaselineShrinks.ts')], {
-                    cwd: dir,
-                    encoding: 'utf8',
+            function declaration(name: string, score: number): string {
+                return `export function ${name}(value: number) ${body(score)}`;
+            }
+
+            function writeCode(file: string, ...parts: string[]): void {
+                writeFileSync(join(dir, file), `${parts.join('\n')}\n`);
+            }
+
+            function setBase(count: number, file = 'a.ts'): void {
+                writeFileSync(
+                    join(dir, 'oxlint-quality-baseline.json'),
+                    JSON.stringify({
+                        [file]: { 'eslint/complexity': { count } },
+                    })
+                );
+                writeFileSync(
+                    join(dir, '.oxlint-quality.json'),
+                    JSON.stringify({
+                        overrides: [{ files: ['**/*.{ts,tsx}'], rules: { complexity: ['error', 15] } }],
+                    })
+                );
+                commit('base with native complexity findings');
+                git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+            }
+
+            it('rejects higher complexity with the same count in the committed merge-base comparison', () => {
+                writeCode('a.ts', declaration('apply', 16));
+                setBase(1);
+                const base = git('rev-parse', 'HEAD').trim();
+                writeCode('a.ts', declaration('apply', 19));
+                commit('main moves on');
+                git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+                git('checkout', '-q', '-b', 'feature', base);
+                writeCode('a.ts', '// 🎚', declaration('apply', 17));
+                commit('head with same count and higher complexity');
+                writeCode('a.ts', declaration('apply', 16));
+                expect(runFixtureCli()).toMatchObject({
+                    status: 1,
+                    stderr: 'a.ts: function apply complexity increased from 16 to 17 (maximum 15).\n',
                 });
-                expect({ status: result.status, mentionsPath: result.stderr.includes('z.ts: added') }).toEqual({
+            });
+
+            it('accepts reductions, reordering, comments and renamed or nested functions', () => {
+                const nested = (score: number) =>
+                    `function outer(value: number) { function stable(value: number) ${body(score)} return stable(value); }`;
+                writeCode(
+                    'a.ts',
+                    declaration('stable', 16),
+                    declaration('reduce', 17),
+                    declaration('rename', 16),
+                    nested(16)
+                );
+                setBase(4);
+                writeCode(
+                    'a.ts',
+                    '// 🎚',
+                    nested(19),
+                    declaration('renamed', 18),
+                    declaration('reduce', 16),
+                    declaration('stable', 16)
+                );
+                commit('reorder, reduce and rename');
+                expect(runFixtureCli()).toMatchObject({ status: 0, stderr: '' });
+            });
+
+            it('tracks a unique overload implementation and a direct const arrow by identifier and kind', () => {
+                const arrow = (name: string, score: number) =>
+                    `export const ${name} = (value: number) => ${body(score)};`;
+                const overload = 'export function apply(value: number): number;';
+                writeCode('a.ts', overload, declaration('apply', 16), arrow('convert', 16), arrow('shape', 16));
+                setBase(3);
+                writeCode('a.ts', overload, declaration('apply', 17), arrow('convert', 18), declaration('shape', 19));
+                commit('grow the same implementation and arrow');
+                expect(runFixtureCli()).toMatchObject({
+                    status: 1,
+                    stderr: 'a.ts: function apply complexity increased from 16 to 17 (maximum 15).\na.ts: const convert arrow complexity increased from 16 to 18 (maximum 15).\n',
+                });
+            });
+
+            it('distinguishes a nested concise arrow from its const binding when they share an end', () => {
+                const nested = (score: number) => `const outer = () => (value: number) => ${body(score)};`;
+                const bound = (score: number) => `export const view = function (value: number) ${body(score)};`;
+                writeCode('a.tsx', nested(16), bound(17), 'export const label = <span>🎚</span>;');
+                setBase(2, 'a.tsx');
+                writeCode('a.tsx', 'export const label = <span>🎚</span>;', bound(18), nested(19));
+                commit('grow the inner arrow and the direct function expression');
+                expect(runFixtureCli()).toMatchObject({
+                    status: 1,
+                    stderr: 'a.tsx: const view function complexity increased from 17 to 18 (maximum 15).\n',
+                });
+            });
+
+            it('fails when native scoring reports a parser diagnostic', () => {
+                writeCode('a.ts', declaration('apply', 16));
+                setBase(1);
+                writeCode('a.ts', 'export function broken( {');
+                commit('unparseable head content');
+                const result = runFixtureCli();
+                expect(result.status).toBe(1);
+                expect(result.stderr).toContain('Unexpected Oxlint complexity diagnostic in a.ts');
+            });
+
+            it('accepts a decrease that eliminates the last native finding', () => {
+                writeCode('a.ts', declaration('apply', 16));
+                setBase(1);
+                writeCode('a.ts', declaration('apply', 15));
+                writeFileSync(join(dir, 'oxlint-quality-baseline.json'), '{}\n');
+                commit('eliminate the last finding');
+                expect(runFixtureCli()).toMatchObject({ status: 0, stderr: '' });
+            });
+
+            it('skips unchanged, moved, and previously unbudgeted files', () => {
+                writeCode('a.ts', declaration('apply', 16));
+                writeCode('src.ts', declaration('apply', 17));
+                setBase(1);
+                writeCode('src.ts', declaration('apply', 18));
+                chmodSync(join(dir, 'a.ts'), 0o755);
+                rmSync(join(dir, '.oxlint-quality.json'));
+                commit('only an unbudgeted source file changes');
+                writeCode('a.ts', declaration('apply', 17));
+                expect(runFixtureCli()).toMatchObject({ status: 0, stderr: '' });
+                git('mv', 'a.ts', 'moved.ts');
+                commit('move the budgeted file');
+                expect(runFixtureCli()).toMatchObject({ status: 0, stderr: '' });
+            });
+        });
+
+        // The four cases below each boot node on the real script (runCli, or the symlinked entry), which
+        // Vitest's 5 s default cannot bound under host load: an added path, a concat-appended path, the
+        // symlinked entry and a clean head.
+        describe('node subprocess cases', { timeout: CASE_TIMEOUT_MS }, () => {
+            it('should exit 1 and print the finding for an added path', () => {
+                git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+                writeBaseline(['a.ts', 'b.ts', 'z.ts'], { 'a.ts': 700, 'b.ts': 800, 'z.ts': 950 });
+                const { status, stderr } = runCli();
+                expect({
+                    status,
+                    mentionsPath: stderr.includes('z.ts: added to the native size warning list'),
+                }).toEqual({
                     status: 1,
                     mentionsPath: true,
                 });
-            } finally {
-                rmSync(link, { force: true });
-            }
-        });
+            });
 
-        it('should exit 0 and print the success line for a clean head', () => {
-            git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-            const { status, stdout } = runCli();
-            expect({ status, stdout }).toEqual({
-                status: 0,
-                stdout: 'Size and lint quality baselines only shrink against the merge base.\n',
+            it('should still check when started through a symlink to the checkout', () => {
+                git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+                writeBaseline(['a.ts', 'b.ts', 'z.ts'], { 'a.ts': 700, 'b.ts': 800, 'z.ts': 950 });
+                runCli();
+                const link = `${dir}-link`;
+                symlinkSync(dir, link);
+                try {
+                    const result = runNode([join(link, 'scripts/checkSizeBaselineShrinks.ts')]);
+                    expect({ status: result.status, mentionsPath: result.stderr.includes('z.ts: added') }).toEqual({
+                        status: 1,
+                        mentionsPath: true,
+                    });
+                } finally {
+                    rmSync(link, { force: true });
+                }
+            });
+
+            it('should exit 0 and print the success line for a clean head', () => {
+                git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+                const { status, stdout } = runCli();
+                expect({ status, stdout }).toEqual({
+                    status: 0,
+                    stdout: 'Size and lint quality baselines only shrink against the merge base.\n',
+                });
             });
         });
+    });
+});
+
+describe('native size warning reader', () => {
+    const warning = { 'max-lines': 'warn', 'max-lines-per-function': 'warn', 'max-depth': 'warn', complexity: 'warn' };
+    const config = (overrides: unknown[], rules = {}) => JSON.stringify({ rules, overrides });
+    it('accepts a retired override and an empty exact list', () => {
+        expect(parseNativeSizeBaseline(config([]))).toEqual([]);
+        expect(listUnreadableCeilingLines('{}\n')).toEqual([]);
+        expect(parseNativeSizeBaseline(config([{ files: [], rules: warning }]))).toEqual([]);
+        expect(
+            findSizeCeilingViolations({ baselineFiles: [], ceilings: {}, exemptFiles: [], lineCount: () => 0 })
+        ).toEqual([]);
+    });
+    it.each([
+        config([], { complexity: 'warn' }),
+        config([], { 'eslint/complexity': 'warn' }),
+        config([{ files: ['a.ts'], rules: { 'eslint/complexity': 'warn' } }]),
+        config([{ files: ['**/*.ts'], rules: warning }]),
+        config([{ files: ['src/[ab].ts'], rules: warning }]),
+        config([{ files: ['src/\\file.ts'], rules: warning }]),
+        config([{ files: ['a.ts'], rules: { complexity: 'warn' } }]),
+        config([{ files: ['a.ts'], excludeFiles: ['a.ts'], rules: warning }]),
+        config([
+            { files: ['a.ts'], rules: warning },
+            { files: ['b.ts'], rules: warning },
+        ]),
+        '{}',
+        JSON.stringify({ rules: {}, overrides: [], extends: './other.json' }),
+    ])('rejects unsupported or ambiguous warning scope', (text) => {
+        expect(() => parseNativeSizeBaseline(text)).toThrow();
     });
 });

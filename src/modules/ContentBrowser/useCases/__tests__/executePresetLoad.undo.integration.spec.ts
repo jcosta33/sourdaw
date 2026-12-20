@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -39,6 +41,10 @@ import {
 
 import { executePresetLoad } from '../executePresetLoad';
 
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
 registerDeviceEnginePorts();
 
 // The Web Audio graph is the boundary: these specs observe project truth and
@@ -52,6 +58,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
         correlation: { appRevision: 1, projectRevision: 'project' },
         runtimeRevision: 1,
     }),
+    setTrackMute: () => undefined,
+    setTrackSoloGate: () => undefined,
     updateDeviceParam: () => undefined,
 }));
 
@@ -103,6 +111,7 @@ describe('executePresetLoad undo on an empty project', () => {
 
     beforeEach(() => {
         Container.clear();
+        fillAudioEngineToken();
         const notificationEventBus = createEventBus<NotificationEvents>();
         notifications = [];
         unsubscribeFromNotifications = notificationEventBus.on('ui.notify', (notification) => {

@@ -1,24 +1,141 @@
+import { type Track } from '#/modules/Arrangement/stores';
 import { deriveVcaMultiplier } from '#/modules/Arrangement/stores';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
-import { clampRenderFrameCount } from '../../repositories/clampRenderFrameCount';
+import { clampRenderFrameCount, MAX_OFFLINE_FRAMES } from '../../repositories/clampRenderFrameCount';
 
 import { type captureOfflineRenderInput } from './captureOfflineRenderInput';
+import { collectDisabledOutputSinks } from './collectDisabledOutputSinks';
 import { collectWiredSidechainDetectorRoutes } from './collectWiredSidechainDetectorRoutes';
+import { expandRoutingStripIds } from './expandRoutingStripIds';
 import { resolveOfflineMixAudibility } from './resolveOfflineMixAudibility';
 import { resolveOutputTarget } from './resolveOutputTarget';
 import { resolvePrintReachability } from './resolvePrintReachability';
 import { type OfflineRenderOptions } from './types';
+import { webCompensationHeadFrames } from './webCompensationHeadFrames';
+
+type OfflineMixPlanOptions = {
+    /**
+     * Render the latency compensation the master arrives late by ahead of the
+     * requested window, so the caller trims it from the head instead of losing
+     * the window's end. A musician's export prints this way; an agent
+     * measurement keeps its base span.
+     */
+    printsCompensationHead?: boolean;
+};
+
+function resolveBaseSpan(
+    captured: ReturnType<typeof captureOfflineRenderInput>,
+    onWarning?: OfflineRenderOptions['onWarning']
+) {
+    const { sampleRate } = captured;
+    const { durationSeconds } = captured.renderContext;
+    // Clamp frame count to browser-safe maximum to avoid context creation error.
+    const frameCount = clampRenderFrameCount({ durationSeconds, sampleRate, onWarning });
+    return { frameCount, durationSeconds, compensationHeadFrameCount: 0 };
+}
+
+/**
+ * The frames a render holds, the seconds its schedulers fill, and the frames
+ * the Web Audio render holds ahead of the requested window for the
+ * compensation it prints. A printed head is counted exactly, history and head
+ * and window, so the crop that drops the head can never overrun the render.
+ *
+ * The renderer's cap limits the head alone: one that does not fit is cut to
+ * the room history and window leave, and the cut is reported, because the
+ * export then lands that much late and loses as much from its end. A window
+ * that does not fit even without a head keeps the base span and its clamp.
+ */
+function resolveRenderSpan(
+    captured: ReturnType<typeof captureOfflineRenderInput>,
+    printsCompensationHead: boolean,
+    onWarning?: OfflineRenderOptions['onWarning']
+) {
+    if (!printsCompensationHead) {
+        return resolveBaseSpan(captured, onWarning);
+    }
+    const { sampleRate, historyFrameCount, outputFrameCount } = captured;
+    const wantedHeadFrames = webCompensationHeadFrames(captured.scheduling.latency, sampleRate);
+    const roomFrames = MAX_OFFLINE_FRAMES - historyFrameCount - outputFrameCount;
+    if (wantedHeadFrames === 0 || roomFrames < 0) {
+        return resolveBaseSpan(captured, onWarning);
+    }
+    const compensationHeadFrameCount = Math.min(wantedHeadFrames, roomFrames);
+    if (compensationHeadFrameCount < wantedHeadFrames) {
+        const cutSeconds = ((wantedHeadFrames - compensationHeadFrameCount) / sampleRate).toFixed(3);
+        onWarning?.(
+            `This export is at the renderer's ${MAX_OFFLINE_FRAMES}-frame cap, so ${cutSeconds} s of the ` +
+                'latency compensation its master arrives late by is not printed ahead of it: the export lands ' +
+                `that much late and its last ${cutSeconds} s is not printed.`
+        );
+    }
+    const frameCount = historyFrameCount + compensationHeadFrameCount + outputFrameCount;
+    return { frameCount, durationSeconds: frameCount / sampleRate, compensationHeadFrameCount };
+}
+
+function resolveMixContributingTrackIds({
+    input,
+    allRenderableTracks,
+    soloGatedByTrackId,
+    busTrackIds,
+    trackTrackIds,
+}: {
+    input: ReturnType<typeof captureOfflineRenderInput>;
+    allRenderableTracks: readonly Track[];
+    soloGatedByTrackId: ReadonlyMap<string, boolean>;
+    busTrackIds: ReadonlySet<string>;
+    trackTrackIds: ReadonlySet<string>;
+}): ReadonlySet<string> {
+    const disabledSinks = collectDisabledOutputSinks(allRenderableTracks, input.renderContext.tracks?.tracks ?? []);
+    const disabledSinkIds = new Set(disabledSinks.map((sink) => sink.id));
+    const { routingBusIds, routingTrackIds } = expandRoutingStripIds(busTrackIds, trackTrackIds, disabledSinks);
+    const wiredDetectorRoutes = collectWiredSidechainDetectorRoutes({
+        tracks: allRenderableTracks,
+        routes: input.scheduling.latency.routes,
+    });
+    // Which strips this render's print can actually carry (#4376), resolved
+    // before the strips are built because each strip has to be told: an
+    // unrenderable device on a strip whose output cannot reach the print
+    // degrades, while one that can fails the whole export. The mixdown
+    // honours every strip's mute, so a route cut downstream — a track
+    // routed into a muted bus — leaves an upstream contributor silent even
+    // though that contributor is unmuted and scheduled.
+    return resolvePrintReachability({
+        tracks: [...allRenderableTracks, ...disabledSinks],
+        honorMuted: () => true,
+        sendsRendered: (trackId) => !disabledSinkIds.has(trackId),
+        detectorRoutes: wiredDetectorRoutes,
+        isSoloGated: (trackId) => (soloGatedByTrackId.get(trackId) ?? false) || disabledSinkIds.has(trackId),
+        resolveOutputRoute: (track) => {
+            if (disabledSinkIds.has(track.id)) {
+                return { kind: 'prints' };
+            }
+            const outputTarget = resolveOutputTarget({
+                outputId: track.outputId,
+                busStripIds: routingBusIds,
+                trackStripIds: routingTrackIds,
+            });
+            if (outputTarget.kind === 'bus') {
+                return { kind: 'strip', trackId: outputTarget.busId };
+            }
+            if (outputTarget.kind === 'track') {
+                return { kind: 'strip', trackId: outputTarget.trackId };
+            }
+            return { kind: 'prints' };
+        },
+    });
+}
 
 /** Decide the full-mix topology once, before choosing either renderer. */
 export function resolveOfflineMixPlan(
     input: ReturnType<typeof captureOfflineRenderInput>,
-    onWarning?: OfflineRenderOptions['onWarning']
+    onWarning?: OfflineRenderOptions['onWarning'],
+    { printsCompensationHead = false }: OfflineMixPlanOptions = {}
 ) {
-    const { sampleRate, renderContext } = input;
+    const { durationSeconds, ...span } = resolveRenderSpan(input, printsCompensationHead, onWarning);
+    const renderContext = { ...input.renderContext, durationSeconds };
     const {
         transport,
-        durationSeconds,
         projectMidiEvents,
         selectMidiEventProbability,
         projectPpqEndpoints,
@@ -35,8 +152,6 @@ export function resolveOfflineMixPlan(
         throw new Error('Offline musical projection is not configured');
     }
 
-    // Clamp frame count to browser-safe maximum to avoid context creation error.
-    const frameCount = clampRenderFrameCount({ durationSeconds, sampleRate, onWarning });
     // Use the project's master gain level (stored as 0-100) rather than a hardcoded value.
     // The ceiling is the fader's own headroom (`FADER_MAX_GAIN`), not unity —
     // matching what `createWebAudioEngine.setMasterGain` clamps live playback to.
@@ -44,42 +159,15 @@ export function resolveOfflineMixPlan(
 
     const { allRenderableTracks, sourceTracks, scheduledTracks, soloGatedByTrackId, busTrackIds, trackTrackIds } =
         resolveOfflineMixAudibility(input);
-    const sidechainRoutes = input.scheduling.latency.routes;
     // Snapshot once: every strip and every gain lane in this render must see
     // the same group levels, however long the render takes.
     const vcaGroups = input.vcaGroups;
-    const wiredDetectorRoutes = collectWiredSidechainDetectorRoutes({
-        tracks: allRenderableTracks,
-        routes: sidechainRoutes,
-    });
-    const routableSidechainTargets = new Set<object>(wiredDetectorRoutes.map((route) => route.targetDevice));
-    // Which strips this render's print can actually carry (#4376), resolved
-    // before the strips are built because each strip has to be told: an
-    // unrenderable device on a strip whose output cannot reach the print
-    // degrades, while one that can fails the whole export. The mixdown
-    // honours every strip's mute, so a route cut downstream — a track
-    // routed into a muted bus — leaves an upstream contributor silent even
-    // though that contributor is unmuted and scheduled.
-    const contributingTrackIds = resolvePrintReachability({
-        tracks: allRenderableTracks,
-        honorMuted: () => true,
-        sendsRendered: () => true,
-        detectorRoutes: wiredDetectorRoutes,
-        isSoloGated: (trackId) => soloGatedByTrackId.get(trackId) ?? false,
-        resolveOutputRoute: (track) => {
-            const outputTarget = resolveOutputTarget({
-                outputId: track.outputId,
-                busStripIds: busTrackIds,
-                trackStripIds: trackTrackIds,
-            });
-            if (outputTarget.kind === 'bus') {
-                return { kind: 'strip', trackId: outputTarget.busId };
-            }
-            if (outputTarget.kind === 'track') {
-                return { kind: 'strip', trackId: outputTarget.trackId };
-            }
-            return { kind: 'prints' };
-        },
+    const contributingTrackIds = resolveMixContributingTrackIds({
+        input,
+        allRenderableTracks,
+        soloGatedByTrackId,
+        busTrackIds,
+        trackTrackIds,
     });
 
     // A VCA-member track plays through its group master, so the bounce has
@@ -95,12 +183,12 @@ export function resolveOfflineMixPlan(
     );
 
     return {
-        frameCount,
+        ...span,
+        printsCompensationHead,
         masterGainValue,
         allRenderableTracks,
         sourceTracks,
         scheduledTracks,
-        routableSidechainTargets,
         contributingTrackIds,
         soloGatedByTrackId,
         vcaMultiplierByTrackId,

@@ -1,7 +1,12 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import { getPianoRollRowTop } from '../../helpers/pianoRollConstants';
+import { resolveToken } from '#/utils/UI/resolveToken';
+
+import { ROW_HEIGHT, getPianoRollRowTop } from '../../helpers/pianoRollConstants';
 import { usePianoRollRenderer } from '../usePianoRollRenderer';
 
 const mocks = vi.hoisted(() => {
@@ -48,6 +53,63 @@ vi.mock('#/utils/UI/resolveToken', () => ({
 }));
 
 type RendererDeps = Parameters<typeof usePianoRollRenderer>[0];
+
+type PianoRollTestTokenName =
+    | '--color-bg-overlay'
+    | '--color-bg-panel'
+    | '--color-piano-roll-grid-subdivision'
+    | '--color-piano-roll-grid-black-key'
+    | '--color-piano-roll-grid-beat'
+    | '--color-piano-roll-grid-row'
+    | '--color-piano-roll-grid-c-row'
+    | '--color-piano-roll-grid-bar';
+
+const tokenSource = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
+const uncommentedTokenSource = tokenSource.replaceAll(/\/\*[\s\S]*?\*\//gu, '');
+
+const readTokenDeclarations = (blockPattern: RegExp): Record<string, string> => {
+    const block = blockPattern.exec(uncommentedTokenSource)?.[1] ?? '';
+    const declarations: Record<string, string> = {};
+    for (const match of block.matchAll(/^\s*(--[\w-]+)\s*:\s*([^;]+);/gm)) {
+        const name = match[1];
+        const value = match[2];
+        if (name === undefined || value === undefined) {
+            throw new Error('Expected a complete design token declaration');
+        }
+        declarations[name] = value.trim();
+    }
+    return declarations;
+};
+
+const darkTokenDeclarations = readTokenDeclarations(/^@theme\s*\{([^}]*)\}/mu);
+const lightTokenDeclarations = readTokenDeclarations(/^:root\.light\s*\{([^}]*)\}/mu);
+
+const resolveDeclaredToken = (declarations: Record<string, string>, name: string): string => {
+    let value = declarations[name] ?? darkTokenDeclarations[name];
+    while (value !== undefined) {
+        const alias = /^var\(\s*(--[\w-]+)\s*\)$/.exec(value.trim())?.[1];
+        if (alias === undefined) {
+            return value.trim();
+        }
+        value = declarations[alias] ?? darkTokenDeclarations[alias];
+    }
+    throw new Error(`Token ${name} is not declared in src/styles/tokens.css`);
+};
+
+const readPianoRollTestTokens = (declarations: Record<string, string>): Record<PianoRollTestTokenName, string> => ({
+    '--color-bg-overlay': resolveDeclaredToken(declarations, '--color-bg-overlay'),
+    '--color-bg-panel': resolveDeclaredToken(declarations, '--color-bg-panel'),
+    '--color-piano-roll-grid-subdivision': resolveDeclaredToken(declarations, '--color-piano-roll-grid-subdivision'),
+    '--color-piano-roll-grid-black-key': resolveDeclaredToken(declarations, '--color-piano-roll-grid-black-key'),
+    '--color-piano-roll-grid-beat': resolveDeclaredToken(declarations, '--color-piano-roll-grid-beat'),
+    '--color-piano-roll-grid-row': resolveDeclaredToken(declarations, '--color-piano-roll-grid-row'),
+    '--color-piano-roll-grid-c-row': resolveDeclaredToken(declarations, '--color-piano-roll-grid-c-row'),
+    '--color-piano-roll-grid-bar': resolveDeclaredToken(declarations, '--color-piano-roll-grid-bar'),
+});
+
+const lightPianoRollTestTokens = readPianoRollTestTokens(lightTokenDeclarations);
+const darkPianoRollTestTokens = readPianoRollTestTokens(darkTokenDeclarations);
+const isPianoRollTestToken = (token: string): token is PianoRollTestTokenName => token in lightPianoRollTestTokens;
 
 // ── Geometry ─────────────────────────────────────────────────────────────
 // chromatic + unfolded → 128 rows, pitches 127..0 top-to-bottom.
@@ -111,6 +173,7 @@ const buildDeps = (overrides: Partial<RendererDeps> = {}): RendererDeps => ({
     clipId: 'clip-1',
     trackId: 'track-1',
     beatWidth: BEAT_W,
+    rowHeight: ROW_HEIGHT,
     gridSnap: 1,
     scaleType: 'chromatic',
     scaleRoot: 0,
@@ -122,6 +185,7 @@ const buildDeps = (overrides: Partial<RendererDeps> = {}): RendererDeps => ({
     showGhostNotes: false,
     drawPreviewRef: { current: null },
     rubberBandRef: { current: null },
+    lassoPathRef: { current: null },
     dragPreviewRef: { current: null },
     ...overrides,
 });
@@ -144,6 +208,7 @@ describe('usePianoRollRenderer', () => {
     });
 
     afterEach(() => {
+        vi.mocked(resolveToken).mockImplementation((_token, fallback) => fallback);
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
     });
@@ -158,7 +223,198 @@ describe('usePianoRollRenderer', () => {
         expect(canvas.width).toBe(VIEWPORT_W);
         expect(canvas.height).toBe(2070);
         expect(canvas.style.width).toBe(`${VIEWPORT_W}px`);
-        expect(canvas.style.height).toBe('2070px');
+        expect(canvas.style.height).toBe('');
+    });
+
+    const captureDrawnGrid = () => {
+        type Stroke = { style: string; from: [number, number]; to: [number, number] };
+        const strokes: Stroke[] = [];
+        let path: Array<[number, number]> = [];
+        vi.spyOn(ctx, 'beginPath').mockImplementation(() => {
+            path = [];
+        });
+        vi.spyOn(ctx, 'moveTo').mockImplementation((x, y) => {
+            path = [[x, y]];
+        });
+        vi.spyOn(ctx, 'lineTo').mockImplementation((x, y) => {
+            path.push([x, y]);
+        });
+        vi.spyOn(ctx, 'stroke').mockImplementation(() => {
+            const from = path[0];
+            const to = path[1];
+            const style = ctx.strokeStyle;
+            if (from !== undefined && to !== undefined && typeof style === 'string') {
+                strokes.push({ style, from, to });
+            }
+        });
+        const rowFills: Array<{ y: number; style: string }> = [];
+        vi.spyOn(ctx, 'fillRect').mockImplementation((_x, y, width, height) => {
+            const style = ctx.fillStyle;
+            if (width === VIEWPORT_W * 2 && height === ROW_HEIGHT && typeof style === 'string') {
+                rowFills.push({ y, style });
+            }
+        });
+
+        const deps = buildDeps({ beatWidth: 40, gridSnap: 0.25 });
+        renderHook(() => usePianoRollRenderer(deps));
+        runTick();
+
+        const noteAreaHeight = 128 * ROW_HEIGHT;
+        const verticalGrid = strokes.filter(
+            (stroke) => stroke.from[0] === stroke.to[0] && stroke.from[1] === 0 && stroke.to[1] === noteAreaHeight
+        );
+        const horizontalGrid = strokes.filter(
+            (stroke) => stroke.from[1] === stroke.to[1] && stroke.from[0] === 0 && stroke.to[0] === VIEWPORT_W * 2
+        );
+        return {
+            lineAtX: (x: number): string | undefined => verticalGrid.find((stroke) => stroke.from[0] === x)?.style,
+            stylesAtY: (y: number): string[] =>
+                horizontalGrid.filter((stroke) => stroke.from[1] === y).map((stroke) => stroke.style),
+            rowFills,
+        };
+    };
+
+    it('gives light piano-roll grid ink enough token-composite contrast to distinguish subdivisions, beats and pitch rows', () => {
+        vi.mocked(resolveToken).mockImplementation((token, fallback) =>
+            isPianoRollTestToken(token) ? lightPianoRollTestTokens[token] : fallback
+        );
+        const drawn = captureDrawnGrid();
+
+        const subdivisionStyle = drawn.lineAtX(10);
+        const beatStyle = drawn.lineAtX(40);
+        const barStyle = drawn.lineAtX(160);
+        const rowStyle = drawn.stylesAtY(16)[0];
+        const cRowStyle = drawn.stylesAtY(128).at(-1);
+
+        const parseColor = (value: string | undefined): { rgb: [number, number, number]; alpha: number } => {
+            const hex = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(value ?? '');
+            if (hex !== null) {
+                return {
+                    rgb: [Number.parseInt(hex[1]!, 16), Number.parseInt(hex[2]!, 16), Number.parseInt(hex[3]!, 16)],
+                    alpha: 1,
+                };
+            }
+            const match = /^rgba?\(\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\s*\)$/.exec(value ?? '');
+            if (match === null) {
+                throw new Error(`Expected a hex/rgb/rgba grid colour, got ${String(value)}`);
+            }
+            return {
+                rgb: [Number(match[1]), Number(match[2]), Number(match[3])],
+                alpha: match[4] === undefined ? 1 : Number(match[4]),
+            };
+        };
+        const luminance = (rgb: [number, number, number]): number => {
+            const channel = (value: number): number => {
+                const normalized = value / 255;
+                return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+            };
+            return 0.2126 * channel(rgb[0]) + 0.7152 * channel(rgb[1]) + 0.0722 * channel(rgb[2]);
+        };
+        const background = parseColor(lightPianoRollTestTokens['--color-bg-overlay']).rgb;
+        // WCAG contrast after compositing a drawn token's alpha onto the light overlay
+        // token. This is a token-composite oracle; the real-browser probe measures the
+        // anti-aliased pixels that Chromium actually paints.
+        const tokenCompositeContrast = (style: string | undefined): number => {
+            const { rgb, alpha } = parseColor(style);
+            const composited = rgb.map((value, index) =>
+                Math.round(alpha * value + (1 - alpha) * background[index]!)
+            ) as [number, number, number];
+            const lighter = Math.max(luminance(composited), luminance(background));
+            const darker = Math.min(luminance(composited), luminance(background));
+            return (lighter + 0.05) / (darker + 0.05);
+        };
+
+        const subdivisionContrast = tokenCompositeContrast(subdivisionStyle);
+        const rowContrast = tokenCompositeContrast(rowStyle);
+        const beatContrast = tokenCompositeContrast(beatStyle);
+        const cRowContrast = tokenCompositeContrast(cRowStyle);
+        const barContrast = tokenCompositeContrast(barStyle);
+        expect(subdivisionContrast).toBeGreaterThanOrEqual(1.8);
+        expect(rowContrast).toBeGreaterThanOrEqual(2);
+        expect(beatContrast).toBeGreaterThanOrEqual(2.5);
+        expect(cRowContrast).toBeGreaterThanOrEqual(3);
+        expect(barContrast).toBeGreaterThanOrEqual(3.5);
+        expect(rowContrast).toBeGreaterThan(subdivisionContrast);
+        expect(beatContrast).toBeGreaterThan(rowContrast);
+        expect(cRowContrast).toBeGreaterThan(beatContrast);
+        expect(barContrast).toBeGreaterThan(cRowContrast);
+        // Pitch 126 (F#) is the first black-key row (row 1 -> y 16); pitch 125 (F)
+        // is a white-key row (row 2 -> y 32) and must have no row fill.
+        const blackKeyRowFill = drawn.rowFills.find((fill) => fill.y === 16)?.style;
+        expect(blackKeyRowFill).toBe(lightPianoRollTestTokens['--color-piano-roll-grid-black-key']);
+        expect(tokenCompositeContrast(blackKeyRowFill)).toBeGreaterThan(1.08);
+        expect(drawn.rowFills.find((fill) => fill.y === 32)).toBeUndefined();
+    });
+
+    it('keeps the prior dark piano-roll grid alphas as rendered ink when resolveToken uses its fallback', () => {
+        // Supplying the fallback path is the point: the rendered grid ink must equal
+        // the pre-existing dark alphas from tokens.css, not light-theme ink.
+        vi.mocked(resolveToken).mockImplementation((_token, fallback) => fallback);
+        const drawn = captureDrawnGrid();
+
+        // The production fallback literals are written without spaces, while tokens.css
+        // writes the same rgba colour with spaces; compare the normalized colour strings.
+        const withoutWhitespace = (value: string | undefined): string | undefined => value?.replaceAll(/\s+/gu, '');
+        const expectDarkInk = (actual: string | undefined, token: PianoRollTestTokenName): void => {
+            expect(withoutWhitespace(actual)).toBe(withoutWhitespace(darkPianoRollTestTokens[token]));
+        };
+        expectDarkInk(drawn.lineAtX(10), '--color-piano-roll-grid-subdivision');
+        expectDarkInk(drawn.lineAtX(40), '--color-piano-roll-grid-beat');
+        expectDarkInk(drawn.lineAtX(160), '--color-piano-roll-grid-bar');
+        expectDarkInk(drawn.stylesAtY(16)[0], '--color-piano-roll-grid-row');
+        expectDarkInk(drawn.stylesAtY(128).at(-1), '--color-piano-roll-grid-c-row');
+        expectDarkInk(drawn.rowFills.find((fill) => fill.y === 16)?.style, '--color-piano-roll-grid-black-key');
+        expect(drawn.rowFills.find((fill) => fill.y === 32)).toBeUndefined();
+    });
+
+    it('paints the live lasso in the scrolled note frame until the path is cleared', () => {
+        const path = [{ x: 100, y: 30 }];
+        const deps = buildDeps({ lassoPathRef: { current: path } });
+        const drawImage = vi.spyOn(ctx, 'drawImage');
+        const lineTo = vi.spyOn(ctx, 'lineTo');
+        const setTransform = vi.spyOn(ctx, 'setTransform');
+        const setLineDash = vi.spyOn(ctx, 'setLineDash');
+        renderHook(() => usePianoRollRenderer(deps));
+        runTick();
+        vi.clearAllMocks();
+
+        path.push({ x: 190, y: 30 });
+        runTick();
+        expect(drawImage).toHaveBeenCalledOnce();
+        expect(lineTo).toHaveBeenCalledWith(190, 30);
+        expect(setLineDash).toHaveBeenCalledWith([4, 3]);
+        vi.clearAllMocks();
+
+        runTick();
+        expect(drawImage).not.toHaveBeenCalled();
+
+        deps.scrollRef.current!.scrollLeft = 48;
+        runTick();
+        expect(setTransform).toHaveBeenLastCalledWith(1, 0, 0, 1, -48, 0);
+        expect(lineTo).toHaveBeenCalledWith(190, 30);
+        vi.clearAllMocks();
+
+        path.push({ x: 188, y: 81 });
+        runTick();
+        expect(drawImage).toHaveBeenCalledOnce();
+        expect(lineTo).toHaveBeenCalledWith(188, 81);
+        vi.clearAllMocks();
+
+        deps.lassoPathRef.current = [
+            { x: 110, y: 30 },
+            { x: 176, y: 28 },
+            { x: 182, y: 77 },
+        ];
+        runTick();
+        expect(drawImage).toHaveBeenCalledOnce();
+        expect(lineTo).toHaveBeenCalledWith(182, 77);
+        expect(lineTo).not.toHaveBeenCalledWith(188, 81);
+        vi.clearAllMocks();
+
+        deps.lassoPathRef.current = null;
+        runTick();
+        expect(drawImage).toHaveBeenCalledOnce();
+        expect(setLineDash).not.toHaveBeenCalledWith([4, 3]);
     });
 
     // Issue #2299. A backing store sized to the whole arrangement made the
@@ -215,12 +471,12 @@ describe('usePianoRollRenderer', () => {
         const setTransform = vi.spyOn(ctx, 'setTransform');
         const drawImage = vi.spyOn(ctx, 'drawImage');
         const roundRect = vi.spyOn(ctx, 'roundRect');
-        mocks.midiState = {
+        const fixture = {
             notesByClipId: {
                 'clip-1': [{ id: 'n1', pitch: 60, startBeat: 35, duration: 2, velocity: 127 }],
             },
         };
-        const deps = buildDeps({ scrollRef: scrollContainer(300) });
+        const deps = buildDeps({ notes: fixture.notesByClipId['clip-1'], scrollRef: scrollContainer(300) });
         renderHook(() => usePianoRollRenderer(deps));
 
         runTick();
@@ -260,7 +516,7 @@ describe('usePianoRollRenderer', () => {
     // work unless the slice is culled.
     it('skips notes outside the drawn slice', () => {
         const roundRect = vi.spyOn(ctx, 'roundRect');
-        mocks.midiState = {
+        const fixture = {
             notesByClipId: {
                 'clip-1': [
                     { id: 'near', pitch: 60, startBeat: 35, duration: 2, velocity: 127 },
@@ -268,13 +524,39 @@ describe('usePianoRollRenderer', () => {
                 ],
             },
         };
-        const deps = buildDeps({ scrollRef: scrollContainer(300) });
+        const deps = buildDeps({ notes: fixture.notesByClipId['clip-1'], scrollRef: scrollContainer(300) });
         renderHook(() => usePianoRollRenderer(deps));
 
         runTick();
 
         expect(roundRect).toHaveBeenCalledWith(351, rowY(60) + 1, 18, 14, 2);
         expect(roundRect).not.toHaveBeenCalledWith(30_001, rowY(60) + 1, 18, 14, 2);
+    });
+
+    it('paints the visible overhang of short primary and opened notes while culling offscreen notes', () => {
+        const roundRect = vi.spyOn(ctx, 'roundRect');
+        const primary = [
+            { id: 'primary', pitch: 60, startBeat: 30, duration: 0.125, velocity: 100 },
+            { id: 'offscreen', pitch: 61, startBeat: 29, duration: 0.125, velocity: 100 },
+        ];
+        const secondary = [{ id: 'secondary', pitch: 65, startBeat: 30, duration: 0.125, velocity: 100 }];
+        mocks.trackState = {
+            tracks: [
+                { id: 'track-1', kind: 'midi', color: 'blue', clips: [{ id: 'clip-2', type: 'midi', color: 'red' }] },
+            ],
+        };
+        const deps = buildDeps({
+            notes: primary,
+            openedClipIds: ['clip-2'],
+            openedClipNotes: { 'clip-2': secondary },
+            scrollRef: scrollContainer(303),
+        });
+        renderHook(() => usePianoRollRenderer(deps));
+        runTick();
+
+        expect(roundRect).toHaveBeenCalledWith(301, rowY(60) + 1, 4, 14, 2);
+        expect(roundRect).toHaveBeenCalledWith(301, rowY(65) + 1, 4, 14, 2);
+        expect(roundRect).not.toHaveBeenCalledWith(291, rowY(61) + 1, 4, 14, 2);
     });
 
     // A viewport-relative canvas that does not treat the scroll offset as a
@@ -372,14 +654,110 @@ describe('usePianoRollRenderer', () => {
         expect(drawImage).toHaveBeenCalledTimes(2);
     });
 
+    it('paints and invalidates each projected editable layer independently of raw MIDI', () => {
+        const roundRect = vi.spyOn(ctx, 'roundRect');
+        const drawImage = vi.spyOn(ctx, 'drawImage');
+        const strokes: Array<{ rect: unknown[]; width: number }> = [];
+        vi.spyOn(ctx, 'stroke').mockImplementation(() => {
+            strokes.push({ rect: roundRect.mock.lastCall ?? [], width: ctx.lineWidth });
+        });
+        const primary = [{ id: 'primary', pitch: 60, startBeat: 2, duration: 2, velocity: 127 }];
+        const secondary = [
+            { id: 'secondary', pitch: 65, startBeat: 4, duration: 2, velocity: 100 },
+            { id: 'unselected', pitch: 67, startBeat: 12, duration: 2, velocity: 100 },
+        ];
+        mocks.midiState = {
+            notesByClipId: {
+                'clip-1': [{ id: 'raw-primary', pitch: 50, startBeat: 9, duration: 1, velocity: 100 }],
+                'clip-2': [{ id: 'raw-secondary', pitch: 51, startBeat: 10, duration: 1, velocity: 100 }],
+            },
+        };
+        mocks.trackState = {
+            tracks: [
+                {
+                    id: 'track-1',
+                    kind: 'midi',
+                    color: 'blue',
+                    clips: [
+                        { id: 'clip-1', type: 'midi', color: 'blue' },
+                        { id: 'clip-2', type: 'midi', color: 'red' },
+                    ],
+                },
+            ],
+        };
+        let deps = {
+            ...buildDeps({
+                notes: primary,
+                openedClipIds: ['clip-1', 'clip-2'],
+                selectedNoteIds: new Set(['primary', 'secondary']),
+            }),
+            openedClipNotes: { 'clip-2': secondary },
+        };
+        const { rerender } = renderHook(() => usePianoRollRenderer(deps));
+        const rect = (beat: number, pitch: number): number[] => [beat * 10 + 1, rowY(pitch) + 1, 18, 14, 2];
+        runTick();
+        expect(roundRect).toHaveBeenCalledWith(...rect(2, 60));
+        expect(roundRect).toHaveBeenCalledWith(...rect(4, 65));
+        expect(strokes).toContainEqual({ rect: rect(2, 60), width: 1 });
+        expect(strokes).toContainEqual({ rect: rect(4, 65), width: 1 });
+        expect(strokes).toContainEqual({ rect: rect(12, 67), width: 0.5 });
+        expect(roundRect).not.toHaveBeenCalledWith(91, rowY(50) + 1, 8, 14, 2);
+        expect(roundRect).not.toHaveBeenCalledWith(101, rowY(51) + 1, 8, 14, 2);
+        runTick();
+        expect(drawImage).toHaveBeenCalledTimes(1);
+
+        roundRect.mockClear();
+        deps = { ...deps, notes: [{ ...primary[0]!, startBeat: 6, pitch: 61 }] };
+        rerender();
+        runTick();
+        expect(drawImage).toHaveBeenCalledTimes(2);
+        expect(roundRect).toHaveBeenCalledWith(...rect(6, 61));
+        expect(roundRect).not.toHaveBeenCalledWith(...rect(2, 60));
+        roundRect.mockClear();
+        deps = {
+            ...deps,
+            openedClipNotes: { 'clip-2': [{ ...secondary[0]!, startBeat: 8, pitch: 66 }, secondary[1]!] },
+        };
+        rerender();
+        runTick();
+        expect(drawImage).toHaveBeenCalledTimes(3);
+        expect(roundRect).toHaveBeenCalledWith(...rect(8, 66));
+        expect(roundRect).not.toHaveBeenCalledWith(...rect(4, 65));
+        roundRect.mockClear();
+        deps = { ...deps, openedClipNotes: { 'clip-2': [] } };
+        rerender();
+        runTick();
+        expect(drawImage).toHaveBeenCalledTimes(4);
+        expect(roundRect).not.toHaveBeenCalledWith(...rect(8, 66));
+        runTick();
+        expect(drawImage).toHaveBeenCalledTimes(4);
+        deps = { ...deps, openedClipIds: ['clip-1'], openedClipNotes: { 'clip-2': [] } };
+        rerender();
+        runTick();
+        expect(drawImage).toHaveBeenCalledTimes(5);
+        expect(roundRect).not.toHaveBeenCalledWith(...rect(8, 66));
+    });
+
+    it.each([8, 32])('draws notes and resizes the backing store at row height %i', (height) => {
+        const roundRect = vi.spyOn(ctx, 'roundRect');
+        const deps = buildDeps({
+            rowHeight: height,
+            notes: [{ id: 'n1', pitch: 60, startBeat: 2, duration: 2, velocity: 127 }],
+        });
+        renderHook(() => usePianoRollRenderer(deps));
+        runTick();
+        expect(deps.canvasRef.current!.height).toBe(22 + 128 * height);
+        expect(roundRect).toHaveBeenCalledWith(21, 67 * height + 1, 18, height - 2, 2);
+    });
+
     it('draws each active note of the clip at its beat/pitch cell', () => {
         const roundRect = vi.spyOn(ctx, 'roundRect');
-        mocks.midiState = {
+        const fixture = {
             notesByClipId: {
                 'clip-1': [{ id: 'n1', pitch: 60, startBeat: 2, duration: 2, velocity: 127 }],
             },
         };
-        const deps = buildDeps();
+        const deps = buildDeps({ notes: fixture.notesByClipId['clip-1'] });
         renderHook(() => usePianoRollRenderer(deps));
 
         runTick();
@@ -390,12 +768,13 @@ describe('usePianoRollRenderer', () => {
 
     it('renders the drag preview offset instead of the committed position during a move', () => {
         const roundRect = vi.spyOn(ctx, 'roundRect');
-        mocks.midiState = {
+        const fixture = {
             notesByClipId: {
                 'clip-1': [{ id: 'n1', pitch: 60, startBeat: 2, duration: 2, velocity: 127 }],
             },
         };
         const deps = buildDeps({
+            notes: fixture.notesByClipId['clip-1'],
             dragPreviewRef: { current: { noteIds: new Set(['n1']), beatDelta: 1, pitchDelta: 2 } },
         });
         renderHook(() => usePianoRollRenderer(deps));
@@ -409,12 +788,13 @@ describe('usePianoRollRenderer', () => {
 
     it('applies a duration override during a right-edge resize preview', () => {
         const roundRect = vi.spyOn(ctx, 'roundRect');
-        mocks.midiState = {
+        const fixture = {
             notesByClipId: {
                 'clip-1': [{ id: 'n1', pitch: 60, startBeat: 2, duration: 2, velocity: 127 }],
             },
         };
         const deps = buildDeps({
+            notes: fixture.notesByClipId['clip-1'],
             dragPreviewRef: {
                 current: {
                     noteIds: new Set(['n1']),
@@ -515,7 +895,7 @@ describe('usePianoRollRenderer', () => {
         it('paints under the notes of other open clips, which play by their own span', () => {
             const fillRect = vi.spyOn(ctx, 'fillRect');
             const roundRect = vi.spyOn(ctx, 'roundRect');
-            mocks.midiState = {
+            const fixture = {
                 notesByClipId: {
                     'clip-2': [{ id: 'o1', pitch: 65, startBeat: 20, duration: 1, velocity: 100 }],
                 },
@@ -533,7 +913,11 @@ describe('usePianoRollRenderer', () => {
                     },
                 ],
             };
-            renderHook(() => usePianoRollRenderer(buildDeps({ openedClipIds: ['clip-1', 'clip-2'] })));
+            renderHook(() =>
+                usePianoRollRenderer(
+                    buildDeps({ openedClipIds: ['clip-1', 'clip-2'], openedClipNotes: fixture.notesByClipId })
+                )
+            );
 
             runTick();
 
@@ -631,7 +1015,7 @@ describe('usePianoRollRenderer', () => {
 
     it('draws notes of other simultaneously opened clips', () => {
         const roundRect = vi.spyOn(ctx, 'roundRect');
-        mocks.midiState = {
+        const fixture = {
             notesByClipId: {
                 'clip-2': [{ id: 'o1', pitch: 65, startBeat: 4, duration: 2, velocity: 100 }],
             },
@@ -646,7 +1030,7 @@ describe('usePianoRollRenderer', () => {
                 },
             ],
         };
-        const deps = buildDeps({ openedClipIds: ['clip-2'] });
+        const deps = buildDeps({ openedClipIds: ['clip-2'], openedClipNotes: fixture.notesByClipId });
         renderHook(() => usePianoRollRenderer(deps));
 
         runTick();
@@ -656,7 +1040,7 @@ describe('usePianoRollRenderer', () => {
 
     it('applies drag preview offsets to secondary opened clip notes during drag', () => {
         const roundRect = vi.spyOn(ctx, 'roundRect');
-        mocks.midiState = {
+        const fixture = {
             notesByClipId: {
                 'clip-2': [{ id: 'o1', pitch: 65, startBeat: 4, duration: 2, velocity: 100 }],
             },
@@ -673,6 +1057,7 @@ describe('usePianoRollRenderer', () => {
         };
         const deps = buildDeps({
             openedClipIds: ['clip-2'],
+            openedClipNotes: fixture.notesByClipId,
             dragPreviewRef: {
                 current: {
                     noteIds: new Set(['o1']),

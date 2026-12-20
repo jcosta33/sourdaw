@@ -11,11 +11,60 @@
 //! and a second format's backend has to speak them without depending on the
 //! CLAP backend module.
 
+use crate::clap_wrapper::ClapError;
 use crate::parameter_events::PluginParameterEventQueue;
 use crate::params::PluginParameter;
+use crate::vst3_wrapper::Vst3Error;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
+
+/// Why a loaded plugin refused a seam operation: its state, its editor, or a
+/// latency re-query.
+///
+/// The seam's own refusal is [`PluginError::GuiUnsupported`], the answer of a
+/// backend with no editor. Every other variant carries the backend's own
+/// error, so a caller can tell which format refused and why without reading
+/// text. Every variant is built on the control path.
+#[derive(Debug)]
+pub enum PluginError {
+    /// The backend has no editor to open, resize or re-scale.
+    GuiUnsupported,
+    /// The CLAP backend refused.
+    Clap(ClapError),
+    /// The VST3 backend refused.
+    Vst3(Vst3Error),
+    /// The host withdrew the construction before the plugin was opened.
+    ConstructionWithdrawn,
+}
+
+impl std::fmt::Display for PluginError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::GuiUnsupported => f.write_str("Plugin does not support GUI"),
+            Self::Clap(error) => write!(f, "{error}"),
+            Self::Vst3(error) => write!(f, "{error}"),
+            Self::ConstructionWithdrawn => {
+                f.write_str("the host withdrew the construction before the plugin was opened")
+            }
+        }
+    }
+}
+
+impl std::error::Error for PluginError {}
+
+impl From<ClapError> for PluginError {
+    fn from(error: ClapError) -> Self {
+        Self::Clap(error)
+    }
+}
+
+impl From<Vst3Error> for PluginError {
+    fn from(error: Vst3Error) -> Self {
+        Self::Vst3(error)
+    }
+}
 
 /// Host-supplied wake invoked whenever a plugin flags a latency change.
 ///
@@ -52,6 +101,12 @@ pub enum PluginHostRequest {
     /// plugin that no longer exists. Re-enumerating means calling the plugin
     /// back, which the callback's own thread may not do.
     ParametersRescan,
+    /// The plugin changed what its component is — its buses, or the whole
+    /// component — and asked to be deactivated and activated again so the host
+    /// re-reads it. The cycle calls the plugin's own lifecycle, which both its
+    /// format and this host bind to the host's UI thread, so the follow-up is
+    /// carried there under the runtime owner's exclusive claim.
+    ComponentRestart,
 }
 
 /// Host-supplied wake fired when a plugin raises a [`PluginHostRequest`].
@@ -75,6 +130,80 @@ pub type PluginHostRequestNotifier = Box<dyn Fn(PluginHostRequest) + Send + Sync
 /// the backend hands a clone to whichever host object the format routes the
 /// request through. Called on the control path only.
 pub type EditorWindowResizer = Arc<dyn Fn(u32, u32) + Send + Sync>;
+
+/// The host window an open editor is drawn into, as the control path
+/// addresses it when it answers what the plugin asked of that window.
+///
+/// The asks arrive from inside the plugin — CLAP's `gui.request_show`,
+/// `request_hide`, `closed` and `resize_hints_changed` are all
+/// `[thread-safe]` — so the backend only records them, and the host carries
+/// them out later. Answering takes both halves of this seam: plugin calls
+/// that belong to the thread owning the window, and window operations.
+pub trait EditorWindowHost: Send + Sync {
+    /// Make the window visible without taking focus from the DAW.
+    fn show(&self);
+
+    /// Hide the window, leaving the editor parented into it.
+    fn hide(&self);
+
+    /// Whether the user may drag this window's edges.
+    fn set_resizable(&self, resizable: bool);
+
+    /// End the window. Only after the editor has left it.
+    fn destroy(&self);
+
+    /// Run `work` on the thread that owns this window, and return once it has
+    /// run. `Err` means it did not run and never will.
+    fn run_on_window_thread(&self, work: Box<dyn FnOnce() + Send>) -> Result<(), String>;
+
+    /// [`Self::run_on_window_thread`], giving up with `Err` once `deadline` has
+    /// passed with `work` not yet started. Work already started is waited out.
+    /// For a caller on a timer, whose next tick retries work withdrawn unrun.
+    /// The default waits as long as [`Self::run_on_window_thread`] does.
+    fn run_on_window_thread_within(
+        &self,
+        work: Box<dyn FnOnce() + Send>,
+        _deadline: Duration,
+    ) -> Result<(), String> {
+        self.run_on_window_thread(work)
+    }
+}
+
+/// Shared because the backend keeps it for the editor's life and hands a clone
+/// to whoever answers the plugin's asks.
+pub type SharedEditorWindow = Arc<dyn EditorWindowHost>;
+
+/// What the plugin asked of its editor's window since the host last looked.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EditorWindowAsks {
+    /// The newest show or hide request; an older one it overrides is moot.
+    pub visibility: Option<EditorVisibility>,
+    /// The plugin reported that its editor is gone.
+    pub closed: Option<EditorClosed>,
+    /// The plugin's resize constraints changed and must be read again.
+    pub resize_hints_changed: bool,
+}
+
+impl EditorWindowAsks {
+    pub fn is_empty(&self) -> bool {
+        self.visibility.is_none() && self.closed.is_none() && !self.resize_hints_changed
+    }
+}
+
+/// Which way a plugin asked its editor window to go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditorVisibility {
+    Show,
+    Hide,
+}
+
+/// A plugin's report that its editor ended on its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EditorClosed {
+    /// Whether the plugin already released its editor resources. When it has,
+    /// the host acknowledges with `destroy` and must not call into the view.
+    pub was_destroyed: bool,
+}
 
 /// The display scale a backend assumes until the host states one.
 ///
@@ -108,10 +237,19 @@ pub enum ProcessMode {
 }
 
 /// One host-side parameter write waiting to reach a plugin.
+///
+/// `sample_offset` is the sample inside the block the write applies at, as
+/// [`HostMidiEvent::frame_offset`] is for a note: automation played from the
+/// timeline carries the offset of the frame it was written for, and a write
+/// with no timeline position — an edit from the UI or a control call — lands
+/// at the head of the block, offset 0. A slice of updates handed to one
+/// process call is non-decreasing in `sample_offset`, and several updates for
+/// one parameter in that slice are points of one ramp, delivered in order.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct HostParameterUpdate {
     pub param_id: u32,
     pub value: f64,
+    pub sample_offset: u32,
 }
 
 /// One MIDI note event handed to a plugin with a block.
@@ -128,6 +266,28 @@ pub struct HostMidiEvent {
     pub channel: i16,
     pub is_note_on: bool,
     pub frame_offset: u32,
+    /// A key, or a channel message. For anything but [`HostMidiMessage::Note`]
+    /// the key fields are zero and unread.
+    pub message: HostMidiMessage,
+}
+
+/// The MIDI 1.0 channel voice messages a [`HostMidiEvent`] carries to a
+/// plugin, each translated into the format's own vocabulary by its backend:
+/// VST3 maps every one but a key through the plugin's `IMidiMapping` onto a
+/// parameter change at the event's sample offset; CLAP takes them as
+/// `CLAP_EVENT_MIDI`. Fixed-size and `Copy`, because the audio thread stages
+/// them without allocating.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HostMidiMessage {
+    /// A note-on or note-off, as the event's key fields say.
+    #[default]
+    Note,
+    /// A control change: controller `0..=127`, value `0..=127`.
+    ControlChange { controller: u8, value: u8 },
+    /// The channel's pitch wheel, 14-bit `0..=16383`, centre 8192.
+    PitchBend { value: u16 },
+    /// Channel pressure (aftertouch), `0..=127`.
+    ChannelPressure { value: u8 },
 }
 
 /// Host timeline handed to a plugin each block.
@@ -174,13 +334,24 @@ pub struct ProcessingGate {
     active: AtomicBool,
     /// Stops performed off the audio thread because no further block was coming.
     off_audio_thread_stops: AtomicU32,
+    /// How many times the intent has turned from stop to start. Wraps.
+    starts_requested: AtomicU32,
 }
 
 impl ProcessingGate {
     /// Intent set by the loader once activation succeeds: the plugin should be
     /// processing as soon as the audio thread next runs it.
     pub fn request_start(&self) {
-        self.requested.store(true, Ordering::Release);
+        if !self.requested.swap(true, Ordering::AcqRel) {
+            self.starts_requested.fetch_add(1, Ordering::Release);
+        }
+    }
+
+    /// Which start request the current intent belongs to. A changed value is a
+    /// new start after a stop, even when no block ran between the two, so the
+    /// audio thread reads it to tell one refusal episode from the next.
+    pub fn start_request(&self) -> u32 {
+        self.starts_requested.load(Ordering::Acquire)
     }
 
     /// Intent set before deactivate/destroy. Callable from any thread; performs
@@ -264,18 +435,32 @@ pub trait AudioPlugin: Send + Sync {
     /// Set a parameter value (typically 0.0 to 1.0 normalized)
     fn set_parameter(&mut self, param_id: u32, value: f64);
 
-    /// Get all parameters exposed by the plugin
+    /// Get all parameters exposed by the plugin.
+    ///
+    /// Values only: `display_text` is always `None`, because the plugin's text
+    /// is one callback per parameter and the caller holds the instance's
+    /// control gate for the whole enumeration. Ask [`Self::parameter_value_text`]
+    /// for text, one parameter at a time.
     fn get_parameters(&self) -> Vec<PluginParameter>;
+
+    /// The plugin's own text for `value` of one parameter, in the unit
+    /// `get_parameters` reports values in.
+    ///
+    /// `None` when the plugin offers no text for it: no text call, a refusal,
+    /// or an empty answer. Control path only, never the audio callback.
+    fn parameter_value_text(&self, _param_id: u32, _value: f64) -> Option<String> {
+        None
+    }
 
     /// The opaque binary state of the plugin, or why the plugin would not give
     /// it.
     ///
     /// Fallible because a refusal and an empty state are different answers, and
     /// only the first one must never be written over a project's last good save.
-    fn get_state(&self) -> Result<Vec<u8>, String>;
+    fn get_state(&self) -> Result<Vec<u8>, PluginError>;
 
     /// Set the opaque binary state of the plugin.
-    fn set_state(&mut self, state: &[u8]) -> Result<(), String>;
+    fn set_state(&mut self, state: &[u8]) -> Result<(), PluginError>;
 
     /// The plugin's display name.
     ///
@@ -294,8 +479,8 @@ pub trait AudioPlugin: Send + Sync {
     }
 
     /// Open the plugin's editor, parenting it into the given native handle.
-    fn open_gui(&mut self, _handle_ptr: *mut c_void) -> Result<(u32, u32), String> {
-        Err("Plugin does not support GUI".to_string())
+    fn open_gui(&mut self, _handle_ptr: *mut c_void) -> Result<(u32, u32), PluginError> {
+        Err(PluginError::GuiUnsupported)
     }
 
     /// Close the plugin's editor. A plugin with no editor has nothing to close.
@@ -354,8 +539,12 @@ pub trait AudioPlugin: Send + Sync {
     ///
     /// The default refuses, because a backend with no editor has no size to
     /// negotiate.
-    fn request_editor_size(&mut self, _width: u32, _height: u32) -> Result<(u32, u32), String> {
-        Err("Plugin does not support GUI".to_string())
+    fn request_editor_size(
+        &mut self,
+        _width: u32,
+        _height: u32,
+    ) -> Result<(u32, u32), PluginError> {
+        Err(PluginError::GuiUnsupported)
     }
 
     /// Restate the display scale for an editor that is already open, reporting
@@ -370,8 +559,8 @@ pub trait AudioPlugin: Send + Sync {
     /// sized for another.
     ///
     /// The default refuses, for the same reason the resize does.
-    fn apply_editor_content_scale(&mut self, _scale: f64) -> Result<(u32, u32), String> {
-        Err("Plugin does not support GUI".to_string())
+    fn apply_editor_content_scale(&mut self, _scale: f64) -> Result<(u32, u32), PluginError> {
+        Err(PluginError::GuiUnsupported)
     }
 
     /// Carry out an editor resize the plugin asked for, reporting the size that
@@ -389,6 +578,45 @@ pub trait AudioPlugin: Send + Sync {
     fn apply_pending_editor_resize(&mut self) -> Option<(u32, u32)> {
         None
     }
+
+    /// The window a pending editor resize is applied in, without taking it.
+    /// **Control path only**; it makes no plugin call.
+    ///
+    /// `None` when nothing is pending or no window is installed. Lets a caller
+    /// carry the apply to that window's thread rather than wait for the window
+    /// server's answer where it stands.
+    fn editor_window_with_pending_resize(&self) -> Option<SharedEditorWindow> {
+        None
+    }
+
+    /// Install the window the editor is about to open into, so the asks the
+    /// plugin makes of it later have somewhere to go. Released when the editor
+    /// closes. The default ignores it: a format whose plugin cannot ask
+    /// anything of its window has nothing to route.
+    fn set_editor_window(&mut self, _window: SharedEditorWindow) {}
+
+    /// The window to answer the plugin's pending editor-window asks through,
+    /// without taking them. **Control path only**; it makes no plugin call.
+    ///
+    /// `None` when nothing is pending or no window is installed. Lets a caller
+    /// learn where the asks go before it commits to the hop that takes them, so
+    /// a hop that fails leaves them recorded.
+    fn editor_window_with_pending_asks(&self) -> Option<SharedEditorWindow> {
+        None
+    }
+
+    /// Take what the plugin asked of its editor window, with the window to
+    /// answer it through. **Control path only**; it makes no plugin call.
+    ///
+    /// `None` when nothing is pending or no window is installed.
+    fn take_editor_window_asks(&mut self) -> Option<(EditorWindowAsks, SharedEditorWindow)> {
+        None
+    }
+
+    /// Carry out asks taken by [`Self::take_editor_window_asks`]. **On the
+    /// thread that owns the editor's window**, because answering them calls
+    /// into the editor.
+    fn answer_editor_window_asks(&mut self, _asks: EditorWindowAsks) {}
 
     /// Read and clear the "plugin state changed" signal the plugin raised.
     /// **Control path only.**
@@ -451,6 +679,201 @@ pub trait AudioPlugin: Send + Sync {
     }
 }
 
+/// The direction of an audio port, relative to the plugin instance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AudioPortDirection {
+    Input,
+    Output,
+}
+
+/// The role the plugin reported for an audio port.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AudioPortRole {
+    Main,
+    Auxiliary,
+}
+
+/// An identity that can only be compared within the live VST3 layout that
+/// issued it. VST3 provides no persistent bus identifier.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct Vst3LiveAudioPortId(u64);
+
+impl Vst3LiveAudioPortId {
+    pub(crate) fn new() -> Self {
+        static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+        Self(NEXT_ID.fetch_add(1, Ordering::Relaxed))
+    }
+
+    /// The opaque token carried through the engine callback.
+    pub fn token(self) -> u64 {
+        self.0
+    }
+}
+
+/// Identity within one plugin instance and direction, independent of its API
+/// array position. Retain the direction along with the identity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AudioPortIdentity {
+    /// The CLAP descriptor's port ID, scoped to the input or output direction.
+    Clap(u32),
+    /// An opaque live identifier. Every successful VST3 bus renegotiation
+    /// issues new identifiers, even when the names and positions look the same.
+    Vst3Live(Vst3LiveAudioPortId),
+}
+
+/// How the host has connected a port in the activated configuration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AudioPortConnection {
+    /// The port carries the engine slot's main stereo pair (with mono adaptation).
+    Programme,
+    /// The existing programme path still carries audio without a verified endpoint.
+    LegacyProgramme,
+    /// The host activated this auxiliary input and reserved a detector buffer.
+    /// The graph may feed the buffer from a scheduled strip or leave it silent.
+    Detector,
+    /// The host gives this input no signal or takes no signal from this output.
+    Disconnected,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AudioPortUnavailable {
+    /// The plugin did not supply readable port metadata or channel geometry.
+    UnreadableMetadata,
+    /// The port falls outside the host's supported mono and stereo audio layouts.
+    UnsupportedLayout,
+    /// The format's identity is invalid or shared by another port in this direction.
+    AmbiguousIdentity,
+}
+
+/// The descriptor and current host connection of an instantiated audio port.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AudioPort {
+    pub direction: AudioPortDirection,
+    pub name: Option<String>,
+    pub role: Option<AudioPortRole>,
+    /// Channel count confirmed for this activation.
+    pub channels: Option<usize>,
+    /// An unavailable descriptor cannot identify an endpoint for routing.
+    pub availability: Result<AudioPortIdentity, AudioPortUnavailable>,
+    pub connection: AudioPortConnection,
+}
+
+/// Legacy programme geometry retained when port descriptions cannot be used.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LegacyProgramme {
+    /// Zero means no programme audio is fed in this direction.
+    pub input_channels: usize,
+    /// Zero means no programme audio is taken in this direction.
+    pub output_channels: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AudioPortLayoutUnavailable {
+    /// The plugin has no active processing configuration.
+    Inactive,
+    /// This runtime did not implement the port query.
+    NotReported,
+    /// The plugin did not report a usable count of audio ports.
+    UnreadableMetadata { legacy_programme: LegacyProgramme },
+    /// Port descriptions no longer match the configuration the host negotiated.
+    ChangedDuringNegotiation { legacy_programme: LegacyProgramme },
+}
+
+/// A physical programme row in one direction, frozen before activation.
+#[derive(Clone, Copy)]
+pub(crate) struct ProgrammeBinding {
+    pub row: usize,
+    pub channels: usize,
+}
+
+impl ProgrammeBinding {
+    pub fn legacy((row, channels): (usize, usize)) -> Self {
+        Self { row, channels }
+    }
+
+    /// Admit the already-negotiated row through its endpoint identity. Only
+    /// legacy layouts without a verified main descriptor retain positional
+    /// routing; losing resolution after admission leaves the row disconnected.
+    pub fn bind(
+        (row, channels): (usize, usize),
+        direction: AudioPortDirection,
+        ports: &mut [AudioPort],
+    ) -> Option<Self> {
+        let candidate = ports
+            .iter()
+            .enumerate()
+            .find(|(index, port)| {
+                *index == row
+                    && port.direction == direction
+                    && port.role == Some(AudioPortRole::Main)
+                    && port.channels == Some(channels)
+            })
+            .and_then(|(_, port)| port.availability.as_ref().ok());
+        let Some(identity) = candidate else {
+            if let Some(port) = ports.get_mut(row) {
+                port.connection = AudioPortConnection::LegacyProgramme;
+            }
+            return Some(Self::legacy((row, channels)));
+        };
+
+        let resolved = Self::resolve(direction, ports, identity)?;
+        if resolved.row != row || resolved.channels != channels {
+            return None;
+        }
+        ports[resolved.row].connection = AudioPortConnection::Programme;
+        Some(resolved)
+    }
+
+    pub(crate) fn resolve(
+        direction: AudioPortDirection,
+        ports: &[AudioPort],
+        identity: &AudioPortIdentity,
+    ) -> Option<Self> {
+        let mut matches = ports.iter().enumerate().filter(|(_, port)| {
+            port.direction == direction && port.availability.as_ref() == Ok(identity)
+        });
+        let (row, port) = matches.next()?;
+        if matches.next().is_some() {
+            return None;
+        }
+        Some(Self {
+            row,
+            channels: port.channels?,
+        })
+    }
+}
+
+/// Scratch address valid only for the layout that issued it.
+#[derive(Clone, Copy)]
+pub struct ClapDetectorBinding {
+    pub layout: u64,
+    pub channel: usize,
+}
+
+/// A scratch address in the activated CLAP output layout.
+#[derive(Clone, Copy)]
+pub struct ClapAuxOutputBinding {
+    pub layout: u64,
+    pub channels: [usize; 2],
+}
+
+/// One receiving Bus input, with any earlier ordinary contributions intact.
+pub struct ClapAuxOutput<'a> {
+    pub binding: ClapAuxOutputBinding,
+    pub mix_enabled: bool,
+    pub activation_invalidated: &'a mut bool,
+    pub left: &'a mut [f32],
+    pub right: &'a mut [f32],
+}
+
+pub type ClapAuxOutputs<'a> = [Option<ClapAuxOutput<'a>>; 2];
+
+#[derive(Clone, Copy)]
+pub enum HostedDetectorBinding {
+    Clap(ClapDetectorBinding),
+    Vst3(u64),
+}
+
 /// What the shared runtime owner requires of a hosted plugin backend.
 ///
 /// Split from [`AudioPlugin`] because these are the operations the RT/control
@@ -465,6 +888,17 @@ pub trait AudioPlugin: Send + Sync {
 pub trait HostedPluginRuntime: AudioPlugin {
     /// Whether activation succeeded. An unactivated runtime is never processed.
     fn is_activated(&self) -> bool;
+
+    /// Read the current instance's audio ports under the control claim. An
+    /// empty slice means the instance reported no audio ports. The descriptors
+    /// come from the same activation that built the processing buffers.
+    fn audio_ports(&self) -> Result<&[AudioPort], AudioPortLayoutUnavailable> {
+        if self.is_activated() {
+            Err(AudioPortLayoutUnavailable::NotReported)
+        } else {
+            Err(AudioPortLayoutUnavailable::Inactive)
+        }
+    }
 
     /// The processing-state gate shared with the runtime owner.
     fn processing_gate(&self) -> Arc<ProcessingGate>;
@@ -497,6 +931,44 @@ pub trait HostedPluginRuntime: AudioPlugin {
         parameter_updates: &[HostParameterUpdate],
     );
 
+    /// Process a block with an optional, control-resolved detector.
+    fn process_with_detector(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        num_samples: usize,
+        midi_events: &[HostMidiEvent],
+        parameter_updates: &[HostParameterUpdate],
+        _detector: Option<(HostedDetectorBinding, &[f32])>,
+    ) {
+        self.process_with_midi_and_parameters(
+            inputs,
+            outputs,
+            num_samples,
+            midi_events,
+            parameter_updates,
+        );
+    }
+
+    /// Process programme once and add the selected CLAP outputs to their Buses.
+    fn process_with_clap_aux_outputs(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        num_samples: usize,
+        midi_events: &[HostMidiEvent],
+        parameter_updates: &[HostParameterUpdate],
+        _auxiliary: ClapAuxOutputs<'_>,
+    ) {
+        self.process_with_midi_and_parameters(
+            inputs,
+            outputs,
+            num_samples,
+            midi_events,
+            parameter_updates,
+        );
+    }
+
     /// Tell the plugin's editor about a parameter the host wrote. Control path
     /// only, and never the audio thread.
     ///
@@ -510,7 +982,21 @@ pub trait HostedPluginRuntime: AudioPlugin {
 
     /// Apply a latency change the plugin flagged, returning the new latency in
     /// frames, or `None` when nothing was pending. Control path only.
-    fn poll_latency_change(&mut self) -> Result<Option<u32>, String>;
+    fn poll_latency_change(&mut self) -> Result<Option<u32>, PluginError>;
+
+    /// Run the deactivate/re-read/reactivate cycle the plugin asked for when it
+    /// changed its buses or its whole component, and report whether one ran.
+    /// **Control path, on the host's UI thread**, under the runtime owner's
+    /// exclusive claim: the cycle is the plugin's own lifecycle, which its
+    /// format binds to the UI thread.
+    ///
+    /// A layout the host cannot route is an `Err`, and the instance is left
+    /// out of service on its slot rather than processed with the geometry it
+    /// had before. The default answers that nothing was asked for, for a
+    /// format whose restart requests arrive some other way.
+    fn apply_component_restart(&mut self) -> Result<bool, PluginError> {
+        Ok(false)
+    }
 
     /// Answer the plugin's request that the host call `on_main_thread` on it,
     /// making that call if one is pending. Control path only.
@@ -593,6 +1079,46 @@ pub trait HostedPluginRuntime: AudioPlugin {
     fn has_passed_a_block_unprocessed(&self) -> bool {
         false
     }
+
+    /// Take the change in whether the host has taken this instance out of
+    /// service, answering it once per change: the reason it is out now, or that
+    /// it is back. `None` while the answer is the one last given. Control path
+    /// only.
+    ///
+    /// The audio thread latches the states behind this and raises
+    /// [`signal_pending_service_change`]; this is the answer a control-path
+    /// visit reads afterwards. The default is `None`, for a backend that never
+    /// takes an instance out of service.
+    fn take_service_change(&mut self) -> Option<ServiceChange> {
+        None
+    }
+}
+
+/// A change in whether the host serves a hosted instance, published once per
+/// change by [`HostedPluginRuntime::take_service_change`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ServiceChange {
+    /// The host stopped serving the instance, for `reason`. Its blocks are
+    /// passed through or silenced while this stands.
+    OutOfService { reason: String },
+    /// The instance is served again after an earlier `OutOfService`.
+    BackInService,
+}
+
+impl ServiceChange {
+    /// The change that takes an instance from the reason last published to the
+    /// one it has now, or `None` when they are the same.
+    pub fn between(published: &Option<String>, current: &Option<String>) -> Option<Self> {
+        if published == current {
+            return None;
+        }
+        Some(match current {
+            Some(reason) => Self::OutOfService {
+                reason: reason.clone(),
+            },
+            None => Self::BackInService,
+        })
+    }
 }
 
 /// Process-wide hint that some plugin latched a process failure.
@@ -616,6 +1142,24 @@ pub fn take_pending_process_refusal_signal() -> bool {
     PROCESS_REFUSAL_PENDING.swap(false, Ordering::AcqRel)
 }
 
+/// Process-wide hint that some plugin was taken out of service or put back.
+///
+/// A hint, never the record: each wrapper's own latched state is. It names no
+/// instance because the audio thread that latches it cannot carry one.
+static SERVICE_CHANGE_PENDING: AtomicBool = AtomicBool::new(false);
+
+/// Raise the service-change hint. **Called from the audio thread** for the
+/// processing refusals, so it is one release store and nothing else: it must
+/// stay allocation-, lock- and log-free.
+pub fn signal_pending_service_change() {
+    SERVICE_CHANGE_PENDING.store(true, Ordering::Release);
+}
+
+/// Read and clear the service-change hint.
+pub fn take_pending_service_change_signal() -> bool {
+    SERVICE_CHANGE_PENDING.swap(false, Ordering::AcqRel)
+}
+
 /// Serialises every test that reads or clears the failure hint.
 ///
 /// The hint is one process-wide flag shared by both backends, so two such tests
@@ -623,3 +1167,53 @@ pub fn take_pending_process_refusal_signal() -> bool {
 /// signal.
 #[cfg(test)]
 pub(crate) static PROCESS_REFUSAL_HINT_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct EditorlessPlugin;
+
+    impl AudioPlugin for EditorlessPlugin {
+        fn process(&mut self, _: &[&[f32]], _: &mut [&mut [f32]], _: usize) {}
+        fn set_parameter(&mut self, _: u32, _: f64) {}
+        fn get_parameters(&self) -> Vec<PluginParameter> {
+            Vec::new()
+        }
+        fn get_state(&self) -> Result<Vec<u8>, PluginError> {
+            Ok(Vec::new())
+        }
+        fn set_state(&mut self, _: &[u8]) -> Result<(), PluginError> {
+            Ok(())
+        }
+    }
+
+    /// A backend with no editor refuses every editor call with the seam's own
+    /// variant, and the renderer receives the text it always has.
+    #[test]
+    fn a_backend_with_no_editor_refuses_with_the_seams_own_variant() {
+        let mut plugin = EditorlessPlugin;
+
+        for refusal in [
+            plugin.open_gui(std::ptr::null_mut()),
+            plugin.request_editor_size(640, 480),
+            plugin.apply_editor_content_scale(2.0),
+        ] {
+            let refusal = refusal.expect_err("no editor to address");
+            assert!(matches!(refusal, PluginError::GuiUnsupported));
+            assert_eq!(refusal.to_string(), "Plugin does not support GUI");
+        }
+    }
+
+    /// A backend's refusal keeps its format and its own text through the seam.
+    #[test]
+    fn a_backend_refusal_keeps_its_format_and_its_text() {
+        let clap = PluginError::from(ClapError::GuiAlreadyOpen);
+        let vst3 = PluginError::from(Vst3Error::StateForeign);
+
+        assert!(matches!(clap, PluginError::Clap(ClapError::GuiAlreadyOpen)));
+        assert_eq!(clap.to_string(), "GUI is already open");
+        assert!(matches!(vst3, PluginError::Vst3(Vst3Error::StateForeign)));
+        assert_eq!(vst3.to_string(), "VST3 state was not written by this host");
+    }
+}

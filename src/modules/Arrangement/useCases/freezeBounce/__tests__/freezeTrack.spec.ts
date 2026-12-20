@@ -1,7 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { logger } from '#/infra/logger/appLogger';
-import { cacheAudioBuffer, getCompensationDelay } from '#/modules/AudioEngine/useCases';
+import {
+    cacheAudioBuffer,
+    clearReportedLatency,
+    getCompensationDelay,
+    reportLatency,
+} from '#/modules/AudioEngine/useCases';
 import { executeAppAction } from '#/modules/Command/useCases';
 import { projectStore } from '#/modules/Project/stores';
 import { FREEZE_BAKE_VERSION } from '#/utils/frozenBufferTail';
@@ -24,8 +29,8 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     executeAppAction: vi.fn(async () => undefined),
 }));
 
-vi.mock('../../../services/computeTrackHash', () => ({
-    computeTrackHash: vi.fn().mockResolvedValue('mock-hash'),
+vi.mock('../digestFreezePrintInput', () => ({
+    digestFreezePrintInput: vi.fn().mockReturnValue('mock-hash'),
 }));
 
 vi.mock('../renderOffline', () => ({
@@ -90,7 +95,7 @@ describe('freezeTrack', () => {
 
     it('does nothing if track is already frozen', async () => {
         trackStore.set({
-            tracks: [{ id: 't1', freezeState: { status: 'frozen' } } as any],
+            tracks: [{ id: 't1', sends: [], midiFx: [], freezeState: { status: 'frozen' } } as any],
             selectedTrackId: null,
         });
         const didWrite = await freezeTrack('t1');
@@ -103,6 +108,8 @@ describe('freezeTrack', () => {
             tracks: [
                 {
                     id: 't1',
+                    sends: [],
+                    midiFx: [],
                     kind: 'audio',
                     clips: [{ startBeat: 2, endBeat: 6 }],
                     devices: [],
@@ -188,6 +195,70 @@ describe('freezeTrack', () => {
         expect(didWrite).toBe(true);
     });
 
+    it("has the render reach as far past the clips as its print's delay, and records the render's figure as the buffer's tail", async () => {
+        // The live strip reports 250 ms, a figure that can be stale (a latent device reports while it
+        // loads). The render resolves the delay its print carries from the devices' own parameters
+        // and reports 100 ms; the take's tail is that figure, never the live one.
+        reportLatency('deep-device', 250);
+        trackStore.set({
+            tracks: [
+                {
+                    id: 't1',
+                    sends: [],
+                    kind: 'audio',
+                    outputId: 'master',
+                    clips: [{ startBeat: 2, endBeat: 6 }],
+                    devices: [],
+                    midiFx: [],
+                    freezeState: { status: 'unfrozen' },
+                } as any,
+                {
+                    id: 'deep',
+                    sends: [],
+                    kind: 'audio',
+                    outputId: 'master',
+                    clips: [],
+                    devices: [{ id: 'deep-device', type: 'knead', bypassed: false }],
+                    midiFx: [],
+                    freezeState: { status: 'unfrozen' },
+                } as any,
+            ],
+            selectedTrackId: null,
+        });
+        vi.mocked(renderTrackOffline).mockImplementation(async (_track, _start, _end, options) => {
+            options?.onScheduled?.({
+                scheduledNotes: 0,
+                scheduledBuffers: [],
+                withheldDeviceTypes: [],
+                printedLatencySeconds: 0.1,
+            });
+            return {
+                copyFromChannel: vi.fn(),
+                copyToChannel: vi.fn(),
+                duration: 1,
+                getChannelData: vi.fn(() => new Float32Array(44100)),
+                sampleRate: 44100,
+                length: 44100,
+                numberOfChannels: 2,
+            };
+        });
+
+        try {
+            await freezeTrack('t1');
+
+            const options = vi.mocked(renderTrackOffline).mock.calls.at(-1)?.[3];
+            expect(options?.tailSeconds).toBe(0);
+            expect(options?.extendByPrintedLatency).toBe(true);
+            // The delay stays at the buffer's head, which replay and the pin depend on.
+            expect(options?.cropPrintedLatency).toBeFalsy();
+            const frozen = vi.mocked(updateTrack).mock.calls.at(-1)![1](trackStore.value!.tracks[0]!).freezeState;
+            expect(frozen.renderSettings?.tailLengthSeconds).toBe(0.1);
+            expect(frozen.compensationSeconds).toBe(0);
+        } finally {
+            clearReportedLatency('deep-device');
+        }
+    });
+
     it('does not publish a completed render after another project becomes active', async () => {
         const projectA = projectStore.value;
         if (!projectA) {
@@ -198,6 +269,8 @@ describe('freezeTrack', () => {
             tracks: [
                 {
                     id: 'shared-track',
+                    sends: [],
+                    midiFx: [],
                     kind: 'audio',
                     clips: [{ startBeat: 0, endBeat: 4 }],
                     devices: [],
@@ -244,6 +317,8 @@ describe('freezeTrack', () => {
             tracks: [
                 {
                     id: 't1',
+                    sends: [],
+                    midiFx: [],
                     kind: 'audio',
                     clips: [{ startBeat: 0, endBeat: 4 }],
                     devices: [],
@@ -286,6 +361,8 @@ describe('freezeTrack', () => {
             tracks: [
                 {
                     id: 't1',
+                    sends: [],
+                    midiFx: [],
                     kind: 'audio',
                     clips: [{ startBeat: 0, endBeat: 4 }],
                     devices: [
@@ -342,6 +419,8 @@ describe('freezeTrack', () => {
             tracks: [
                 {
                     id: 't1',
+                    sends: [],
+                    midiFx: [],
                     kind: 'audio',
                     clips: [{ startBeat: 0, endBeat: 4 }],
                     devices: [
@@ -389,6 +468,8 @@ describe('freezeTrack', () => {
             tracks: [
                 {
                     id: 't1',
+                    sends: [],
+                    midiFx: [],
                     kind: 'audio',
                     clips: [{ startBeat: 0, endBeat: 4 }],
                     devices: [
@@ -433,6 +514,8 @@ describe('freezeTrack', () => {
             tracks: [
                 {
                     id: 't1',
+                    sends: [],
+                    midiFx: [],
                     kind: 'audio',
                     clips: [],
                     devices: [],
@@ -526,6 +609,8 @@ describe('freezeTrack', () => {
             tracks: [
                 {
                     id: 't1',
+                    sends: [],
+                    midiFx: [],
                     kind: 'audio',
                     clips: [],
                     devices: [],
@@ -568,6 +653,8 @@ describe('freezeTrack', () => {
             tracks: [
                 {
                     id: 't1',
+                    sends: [],
+                    midiFx: [],
                     kind: 'audio',
                     // first clip spans 2..6, second clip 3..5 (fully inside →
                     // neither min nor max updates on the second iteration)
@@ -598,6 +685,8 @@ describe('freezeTrack', () => {
             tracks: [
                 {
                     id: 't1',
+                    sends: [],
+                    midiFx: [],
                     kind: 'audio',
                     clips: [{ startBeat: 0, endBeat: 4 }],
                     devices: [{ type: 'Reverb', parameterValues: {}, bypassed: false }],
@@ -631,6 +720,8 @@ describe('freezeTrack', () => {
             tracks: [
                 {
                     id: 't1',
+                    sends: [],
+                    midiFx: [],
                     kind: 'audio',
                     clips: [{ startBeat: 0, endBeat: 4 }],
                     devices: [],
@@ -663,6 +754,8 @@ describe('freezeTrack', () => {
             tracks: [
                 {
                     id: 't1',
+                    sends: [],
+                    midiFx: [],
                     kind: 'audio',
                     clips: [{ startBeat: 0, endBeat: 4 }],
                     devices: [],
@@ -710,6 +803,8 @@ describe('freezeTrack', () => {
             tracks: [
                 {
                     id: 't1',
+                    sends: [],
+                    midiFx: [],
                     kind: 'audio',
                     clips: [{ startBeat: 0, endBeat: 4 }],
                     devices: [],
@@ -739,6 +834,8 @@ describe('freezeTrack', () => {
             tracks: [
                 {
                     id: 't1',
+                    sends: [],
+                    midiFx: [],
                     kind: 'audio',
                     clips: [{ startBeat: 0, endBeat: 4 }],
                     devices: [],
@@ -773,6 +870,8 @@ describe('freezeTrack', () => {
             tracks: [
                 {
                     id: 't1',
+                    sends: [],
+                    midiFx: [],
                     kind: 'audio',
                     clips: [{ startBeat: 0, endBeat: 4 }],
                     devices: [],
@@ -801,6 +900,8 @@ describe('freezeTrack', () => {
             tracks: [
                 {
                     id: 't1',
+                    sends: [],
+                    midiFx: [],
                     kind: 'audio',
                     clips: [{ startBeat: 0, endBeat: 4 }],
                     devices: [],
@@ -836,6 +937,8 @@ describe('freezeTrack', () => {
             tracks: [
                 {
                     id: 't1',
+                    sends: [],
+                    midiFx: [],
                     kind: 'audio',
                     clips: [{ startBeat: 0, endBeat: 4 }],
                     devices: [],

@@ -51,6 +51,7 @@ export async function createEdmTemplate(): Promise<void> {
                 type: 'builtin-compressor',
                 name: 'NY Comp',
                 params: {
+                    'comp-auto-makeup': 1,
                     'comp-threshold': -30,
                     'comp-ratio': 10,
                     'comp-attack': 1,
@@ -135,6 +136,7 @@ export async function createEdmTemplate(): Promise<void> {
                 type: 'builtin-compressor',
                 name: 'Compressor',
                 params: {
+                    'comp-auto-makeup': 1,
                     'comp-threshold': -18,
                     'comp-ratio': 4,
                     'comp-attack': 10,
@@ -300,7 +302,13 @@ export async function createEdmTemplate(): Promise<void> {
         {
             type: 'builtin-stereo-widener',
             name: 'Widener',
-            params: { 'width-amount': 1.4, 'width-mid': 0, 'width-side': 2, 'width-mono-bass': 200 },
+            params: {
+                'width-mono-bass-steep': 1,
+                'width-amount': 1.4,
+                'width-mid': 0,
+                'width-side': 2,
+                'width-mono-bass': 200,
+            },
         },
     ]);
     const atmos = createInstrumentTrack({

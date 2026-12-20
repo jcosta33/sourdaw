@@ -14,13 +14,9 @@ vi.mock('../../../repositories/webMidi/getTargetTrackId', () => ({
     getTargetTrackId: () => targetTrackId.value,
 }));
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({
-    builtinSynthVoice: { read: vi.fn() },
-    writeNativeBuiltinParameters: vi.fn(),
-    applyNoteExpression: vi.fn(),
-    startFaustNote: vi.fn(),
-    soundsNativeNotes: vi.fn(() => false),
-    audioEngine: {
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    const engine_double = {
         context: {
             currentTime: 2,
             sampleRate: 48000,
@@ -29,14 +25,36 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
         },
         ensureTrackStrip,
         getTrackStrip,
-    },
-    getCompensationDelay: () => 0,
-    getDefaultBendRangeSemitones: () => 48,
-    getFactoryDrumKitByIndex: () => null,
-    isDeviceCarriedByNativeSession: () => false,
-    sendNativeLiveMidiControl: async () => true,
-    sendNativeLiveMidiNote: async () => true,
-}));
+    };
+    return {
+        resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
+        findPadOutputHost: actual.findPadOutputHost,
+        hasPadOutputHost: actual.hasPadOutputHost,
+        findMidiTransformDevice: actual.findMidiTransformDevice,
+        isMidiTransformDevice: actual.isMidiTransformDevice,
+        isBypassedNoteReceiver: actual.isBypassedNoteReceiver,
+        resolveDrumKitBy: actual.resolveDrumKitBy,
+        resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveLiveNoteControls: actual.resolveLiveNoteControls,
+        resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
+        builtinSynthVoice: { read: vi.fn() },
+        writeNativeBuiltinParameters: vi.fn(),
+        applyNoteExpression: vi.fn(),
+        startFaustNote: vi.fn(),
+        takesCarriedNativeNotes: vi.fn(() => false),
+        AudioEngineToken: engine_double,
+        readAudioEngine: () => engine_double,
+        getCompensationDelay: () => 0,
+        getDefaultBendRangeSemitones: () => 48,
+        getFactoryDrumKitByIndex: () => null,
+        isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: async () => true,
+        releaseNativeLiveHolds: async () => undefined,
+        discardNativeLiveHoldReleases: async () => undefined,
+        sendNativeLiveMidiControl: async () => true,
+        sendNativeLiveMidiNote: async () => true,
+    };
+});
 
 const { handleWebMidiNoteOn } = await import('../handleWebMidiNoteOn');
 const { handleWebMidiNoteOff } = await import('../handleWebMidiNoteOff');

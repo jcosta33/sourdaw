@@ -3,7 +3,7 @@ import {
     type InputMonitoringProjectAccess,
 } from '../stores/inputMonitoringProjectAccess';
 
-/** Register committed-project readers before monitoring starts; null detaches the dependency. */
-export function configureInputMonitoringProjectAccess(next: InputMonitoringProjectAccess | null): void {
+/** Register committed-project readers before monitoring starts; a later call replaces them. */
+export function configureInputMonitoringProjectAccess(next: InputMonitoringProjectAccess): void {
     setInputMonitoringProjectAccess(next);
 }

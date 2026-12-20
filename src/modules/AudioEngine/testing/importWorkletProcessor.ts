@@ -6,9 +6,16 @@
  * spec outside `worklets/` names the processor and never imports its file.
  */
 const PROCESSOR_MODULE_LOADERS = {
+    'bacteria-processor': () => import('../worklets/bacteriaProcessor'),
     'bitcrusher-rate-processor': () => import('../worklets/bitcrusherRateProcessor'),
+    'crust-processor': () => import('../worklets/crustProcessor'),
+    'gluten-processor': () => import('../worklets/glutenProcessor'),
+    'grinder-processor': () => import('../worklets/grinderProcessor'),
+    'knead-processor': () => import('../worklets/kneadProcessor'),
     'levain-processor': () => import('../worklets/levainProcessor'),
     'metering-processor': () => import('../worklets/meteringProcessor'),
+    'proof-chamber-processor': () => import('../worklets/proofChamberProcessor'),
+    'proof-processor': () => import('../worklets/proofProcessor'),
     'recording-processor': () => import('../worklets/recordingProcessor'),
 } as const;
 

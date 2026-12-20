@@ -9,17 +9,11 @@ export type ProjectScopedBriefLock = NonNullable<ReturnType<typeof getProjectSco
 export type ProjectMutationRefusal =
     | {
           audioGraphValid: boolean;
-          conflictCount: number;
           inspectionAvailable: boolean;
           invariantsValid: boolean;
           kind: 'repair-required';
       }
     | { kind: 'production-brief-lock'; statement: string };
-
-function countUnresolvedConflicts(repairState: AgentProjectRepairState): number {
-    return repairState.repairCandidates.filter((candidate) => candidate.kind === 'choose-automerge-conflict-value')
-        .length;
-}
 
 /**
  * Why `executeAppAction` is currently refusing every project mutation, or `null`.
@@ -34,7 +28,6 @@ export function deriveProjectMutationRefusal(
     if (repairState) {
         return {
             audioGraphValid: repairState.audioGraphValid,
-            conflictCount: countUnresolvedConflicts(repairState),
             inspectionAvailable: repairState.inspectionAvailable,
             invariantsValid: repairState.projectInvariantsValid,
             kind: 'repair-required',

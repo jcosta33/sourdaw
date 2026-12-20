@@ -1,6 +1,7 @@
 import { parse as parsePersistedValue } from 'superjson';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { Container } from '#/infra/di/Container';
 import {
@@ -30,6 +31,7 @@ import { midiStore } from '#/modules/MIDI/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
+import { readPersistedAgentRunText } from '../../__tests__/readPersistedAgentRunText';
 import { type AgentRunBatchSchedule } from '../../models/AgentRun';
 import { MAX_LLM_ACTIONS_PER_BATCH } from '../../models/LlmActionLimits';
 import { type ProjectContext, type ProjectContextTrack } from '../../models/ProjectContext';
@@ -77,6 +79,10 @@ import {
     searchCalls,
 } from './highLevelIntentWorkflowFixture';
 import { literalMetricIntakeTurn } from './metricGoalWorkflowFixture';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 
@@ -1838,7 +1844,6 @@ describe('a bulk request confirmed one batch at a time', () => {
         resetAiWorkflowCommandPreflightFixture();
         resetActionReplayAuthority();
         clearHandlerRegistry();
-        commandTrackDefaultsPort.setTrackColorProvider(null);
         clearAiHistory();
         clearPendingActionConfirmations();
         agentRunLifecycle.clear();
@@ -2032,7 +2037,7 @@ describe('a bulk request confirmed one batch at a time', () => {
             facts: { protectedUnchanged: [{ id: vocalsId, name: 'Vocals' }], protectedControls: [] },
         });
         expect(schedule?.requestProtections?.resolvedTrackClauses.length).toBeGreaterThan(0);
-        const persistedText = window.localStorage.getItem('sourdaw-agent-runs');
+        const persistedText = readPersistedAgentRunText();
         if (persistedText === null) {
             throw new Error('Expected the scheduled run to be persisted.');
         }
@@ -2198,6 +2203,7 @@ describe('a bulk request confirmed one batch at a time', () => {
             expect(agentRunLifecycle.get(first.runId)?.receipts).toHaveLength(2);
             expect(readChatThreadContext()?.lastCommit).toEqual({
                 runId: first.runId,
+                batchId: secondReceipt.workId,
                 receiptIds: [secondReceipt.receiptIdentity],
                 standing: 'standing',
                 commands: [{ name: 'muteTrack', label: 'Mute track' }],
@@ -2305,6 +2311,7 @@ describe('a bulk request confirmed one batch at a time', () => {
             expect(agentRunLifecycle.get(middle.runId)?.receipts).toHaveLength(3);
             expect(readChatThreadContext()?.lastCommit).toEqual({
                 runId: middle.runId,
+                batchId: lastReceipt.workId,
                 receiptIds: [lastReceipt.receiptIdentity],
                 standing: 'standing',
                 commands: [{ name: 'setTrackPan', label: expect.any(String) }],

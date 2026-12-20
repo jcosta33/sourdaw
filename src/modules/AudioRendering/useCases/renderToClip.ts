@@ -3,10 +3,14 @@ import {
     addClip,
     addTrack,
     captureRetiredTakeLanes,
+    getTrackStoreState,
+    projectTrackToLiveStrip,
     removeClip,
     removeTrack,
     resolveBouncedClipEndBeat,
     restoreTakesForClip,
+    restoreTrackAtIndex,
+    setTrackStoreState,
 } from '#/modules/Arrangement/useCases';
 import { cacheAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { pushUndoEntry, REDO_NOT_APPLIED } from '#/modules/Command/useCases';
@@ -55,6 +59,38 @@ function resolveClipEndBeat(input: RenderToClipInput): number {
     });
 }
 
+type CreatedTrackCapture = {
+    trackJson: string;
+    trackIndex: number;
+    wasSelected: boolean;
+};
+
+// The track as the undo found it, devices added since the render included: the redo puts this row back
+// rather than a bare one. The clip is already out of the row, because the redo re-creates it by id.
+function captureCreatedTrack(trackId: string): CreatedTrackCapture | null {
+    const state = getTrackStoreState();
+    const trackIndex = state?.tracks.findIndex((track) => track.id === trackId) ?? -1;
+    const track = state?.tracks[trackIndex];
+    if (!state || !track) {
+        return null;
+    }
+    return { trackJson: JSON.stringify(track), trackIndex, wasSelected: state.selectedTrackId === trackId };
+}
+
+// Puts the row back without touching the engine: the plugins activate only once the whole redo has applied.
+// False when there is nothing to put back: the track was already gone when the undo ran, or its id or
+// slot has been taken since.
+function restoreCreatedTrack(trackId: string, capture: CreatedTrackCapture | null): boolean {
+    if (!capture || !restoreTrackAtIndex({ trackJson: capture.trackJson, trackIndex: capture.trackIndex })) {
+        return false;
+    }
+    const state = getTrackStoreState();
+    if (state && capture.wasSelected && state.selectedTrackId === null) {
+        setTrackStoreState({ ...state, selectedTrackId: trackId });
+    }
+    return true;
+}
+
 export function renderToClip(input: RenderToClipInput): RenderToClipOutput | null {
     const audioBufferId = `rendered-${crypto.randomUUID()}`;
     cacheAudioBuffer({ buffer: input.buffer, bufferId: audioBufferId });
@@ -93,6 +129,7 @@ export function renderToClip(input: RenderToClipInput): RenderToClipOutput | nul
     // undo retires come back under the same clip identity. Only the undo knows what
     // the clip is carrying by the time it leaves, so it takes the capture.
     let retiredTakeLanes: readonly RetiredTakeLaneSnapshot[] = [];
+    let createdTrackCapture: CreatedTrackCapture | null = null;
 
     pushUndoEntry(
         'Render to clip',
@@ -100,12 +137,13 @@ export function renderToClip(input: RenderToClipInput): RenderToClipOutput | nul
             retiredTakeLanes = captureRetiredTakeLanes([clip.id]);
             removeClip(clip.id);
             if (createdNewTrack) {
+                createdTrackCapture = captureCreatedTrack(trackId);
                 removeTrack(trackId);
             }
         },
         () => {
-            if (createdNewTrack) {
-                addTrack({ id: trackId, name: input.name, kind: 'audio' });
+            if (createdNewTrack && !restoreCreatedTrack(trackId, createdTrackCapture)) {
+                return REDO_NOT_APPLIED;
             }
             const recreated = addClip({
                 id: clip.id,
@@ -119,10 +157,17 @@ export function renderToClip(input: RenderToClipInput): RenderToClipOutput | nul
             if (!recreated) {
                 // The target track is gone, or the id is taken: nothing came back, so
                 // putting the capture back would insert a lane for a track and a clip
-                // that exist nowhere. The redo reports that it did not apply instead.
+                // that exist nowhere. The redo reports that it did not apply instead, and a
+                // track it just put back goes again, so no half of the render stays behind.
+                if (createdNewTrack) {
+                    removeTrack(trackId);
+                }
                 return REDO_NOT_APPLIED;
             }
             restoreTakesForClip(retiredTakeLanes);
+            if (createdNewTrack) {
+                projectTrackToLiveStrip({ trackId, activateDormantExternalPlugins: true });
+            }
             return undefined;
         },
         // The redo closure re-creates the rendered clip with this buffer id.

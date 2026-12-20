@@ -14,11 +14,6 @@ const SOLO_MODES: { value: SoloMode; label: string; description: string }[] = [
         description: 'Solo In Place — mutes non-soloed tracks',
     },
     {
-        value: 'afl',
-        label: 'AFL',
-        description: 'After Fader Listen — solo with fader applied',
-    },
-    {
         value: 'pfl',
         label: 'PFL',
         description: 'Pre Fader Listen — solo at unity gain',

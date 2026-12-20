@@ -7,10 +7,16 @@ import { type QuarantinedPlugin, type ScannedPlugin } from '../../models/Scanned
 export type PluginParameter = {
     id: number;
     name: string;
-    value: number;
-    default_value: number;
-    min_value: number;
-    max_value: number;
+    /**
+     * The four numbers are `f64` host-side and `serde_json` sends a NaN or an
+     * infinity as `null`, so they are typed as the wire answers. The absence is
+     * resolved once, at the boundary that owns the DTO
+     * (`toExternalPluginParameters`), to a non-finite number.
+     */
+    value: number | null;
+    default_value: number | null;
+    min_value: number | null;
+    max_value: number | null;
     /**
      * The host declares this `Option<String>`, and a format that reports no unit
      * for a parameter sends `null`. Typed as the wire actually answers, so the
@@ -20,9 +26,18 @@ export type PluginParameter = {
      */
     unit: string | null;
     is_automatable: boolean;
+    /** The plugin's own text for `value`, or `null` when it offers none. */
+    display_text: string | null;
+    /** 0 is continuous, 1 a toggle, more a stepped control. */
+    step_count: number;
+    /** The plugin marks the parameter as a list of named choices. */
+    is_list: boolean;
+    /** The plugin reports the parameter and nobody edits it, such as a meter. */
+    is_read_only: boolean;
 };
 
 export type PluginInstance = {
+    disposition?: 'loaded' | 'adopted';
     instance_id: string;
     plugin_id: string;
     name: string;
@@ -49,6 +64,13 @@ export type PluginInstance = {
      * reports the new one over `plugin-tail-changed`.
      */
     tail_samples: number;
+    /**
+     * Where that load-time tail read falls in the one order the native host
+     * takes every tail it reports in; see `PluginTailChange.sequence`. A figure
+     * numbered at or below it was read before this load, so it belongs to an
+     * earlier instance that held the same id.
+     */
+    tail_sequence: number;
     /**
      * The id this instance was given inside the native audio engine, or `null`
      * when the load succeeded but no engine was running to attach it to.
@@ -83,7 +105,48 @@ export type PluginTailChange = {
     instance_id: string;
     /** Frames at the activation rate; see `PluginInstance.tail_samples`. */
     tail_samples: number;
+    /**
+     * Where this figure falls in the one order the native host takes every tail
+     * it reports in, events and read answers alike: a larger sequence was read
+     * later. Below 2^53, so a JSON number carries it exactly.
+     */
+    sequence: number;
 };
+
+/**
+ * Payload of the `plugin-service-changed` event: the native host took a hosted
+ * instance out of service or put it back. Mirrors the Rust struct
+ * `PluginServiceChanged` in `host/service_watcher.rs`.
+ */
+export type PluginServiceChange = {
+    instance_id: string;
+    /** Why the host stopped serving the instance; `null` means back in service. */
+    out_of_service_reason: string | null;
+};
+
+/**
+ * One instance's tail as `read_plugin_tails` answers it: the figure the plugin
+ * reports now, asked for rather than pushed. An instance the host could not
+ * reach is absent from the answer, never present with a guessed tail.
+ */
+export type PluginTailReading = {
+    instance_id: string;
+    /** Frames at the activation rate; see `PluginInstance.tail_samples`. */
+    tail_samples: number;
+    /**
+     * Where this figure falls in the one order the native host takes every tail
+     * it reports in, events and read answers alike: a larger sequence was read
+     * later. Below 2^53, so a JSON number carries it exactly.
+     */
+    sequence: number;
+};
+
+/**
+ * What `readPluginTails` came back with. A host that did not answer in time is
+ * its own outcome, not an empty answer: an empty answer means the host reached
+ * no instance, which is worth asking again, and a silent host is not.
+ */
+export type PluginTailReadResult = { kind: 'answered'; readings: PluginTailReading[] } | { kind: 'timed-out' };
 
 /**
  * Payload of `plugin-gui-closed`, pushed when the OS ended a plugin editor

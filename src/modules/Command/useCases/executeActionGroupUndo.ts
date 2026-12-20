@@ -1,4 +1,4 @@
-import { AppActionCommittedError } from '../errors/AppActionExecutionError';
+import { AppActionBlockedError, AppActionCommittedError } from '../errors/AppActionExecutionError';
 import { isActionEntry, type UndoEntry } from '../models/UndoEntry';
 
 import { executeAppActionBatch } from './executeAppActionBatch';
@@ -20,7 +20,7 @@ export type UndoOutcome =
     /** No `inverseAction`: undoing is a no-op, so the entry is dropped. */
     | { readonly status: 'inert' }
     /** The transaction aborted; nothing was written and the entry stands. */
-    | { readonly status: 'conflict'; readonly reason?: string }
+    | { readonly status: 'conflict'; readonly reason?: string; readonly blocked?: true }
     /** The write landed but its bookkeeping failed; the stack must advance. */
     | { readonly status: 'committed'; readonly error: AppActionCommittedError };
 
@@ -52,11 +52,26 @@ type ActionGroupUndoOptions = Pick<
  * the group committed still fails the guards, the batch preflights `conflicted`
  * before any write, and the whole group stays on `past` retryable.
  */
-export function executeActionGroupUndo(
+export async function executeActionGroupUndo(
     entries: readonly UndoEntry[],
     options?: ActionGroupUndoOptions
 ): Promise<UndoOutcome> {
-    return runPreparedUndoReplay({ entries }, () => replayActionGroupUndo(entries, options));
+    try {
+        return await runPreparedUndoReplay({ entries }, () => replayActionGroupUndo(entries, options));
+    } catch (error) {
+        // The batch settles its own refusals, so only a refused preparation reaches here.
+        if (error instanceof AppActionBlockedError) {
+            return conflictOutcome(error.reason ?? error.message, true);
+        }
+        throw error;
+    }
+}
+
+function conflictOutcome(reason: string, blocked: true | undefined): UndoOutcome {
+    if (blocked === true) {
+        return { status: 'conflict', reason, blocked: true };
+    }
+    return { status: 'conflict', reason };
 }
 
 async function replayActionGroupUndo(
@@ -86,7 +101,7 @@ async function replayActionGroupUndo(
     }
     const result = await executeAppActionBatch(actions, batchOptions);
     if (result.status === 'conflicted' || result.status === 'cancelled') {
-        return { status: 'conflict', reason: result.reason };
+        return conflictOutcome(result.reason, result.blocked);
     }
     if (result.status === 'rejected' || result.status === 'failed') {
         throw new Error(`Grouped undo failed: ${result.reason}`);

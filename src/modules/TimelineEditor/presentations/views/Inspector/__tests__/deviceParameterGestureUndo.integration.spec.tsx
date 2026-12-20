@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import {
@@ -11,10 +12,10 @@ import { useStore } from '#/infra/store/useStore';
 import { type Device, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, getPluginById, setDeviceParameter } from '#/modules/Arrangement/useCases';
 import {
-    audioEngine,
     getAudioContext,
     initEngineDeviceCollaborators,
     isDeviceCarriedByNativeSession,
+    readAudioEngine,
     updateDeviceParam,
 } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
@@ -46,12 +47,25 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { DeviceParameterControl } from '../DeviceParameterControl';
 
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
 registerDeviceEnginePorts();
 
 // Command, Arrangement, Automerge and history stay real. This is the engine's
 // shared Web Audio/native parameter boundary; the actual RotaryKnob and Radix Slider stay real.
 const engineWrites: { trackId: string; deviceId: string; paramId: string; value: number }[] = [];
 let afterEngineWrite: (() => void) | null = null;
+let recordingContext: AudioContext;
+
+function getRecordingContext(): AudioContext {
+    return recordingContext;
+}
+
+function getNoCompensationDelay(): number {
+    return 0;
+}
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
@@ -61,7 +75,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     rearmCommittedTrackInputMonitoring: vi.fn(),
 
     startFaustNote: vi.fn(),
-    soundsNativeNotes: vi.fn(() => false),
+    takesCarriedNativeNotes: vi.fn(() => false),
     writeNativeBuiltinParameters: vi.fn(),
     mirrorDeviceChainDelta: vi.fn(() => Promise.resolve({ outcome: 'skipped', reason: 'no session' })),
     projectsToDifferentNativeBank: vi.fn(() => false),
@@ -119,7 +133,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
 }));
 
 function installEngineDevice(device: Device, trackId = 'track-1'): void {
-    const strip = audioEngine.ensureTrackStrip(trackId);
+    const strip = readAudioEngine().ensureTrackStrip(trackId);
     const node = new AudioContext().createGain();
     strip.deviceNodes.push({
         deviceId: device.id,
@@ -300,9 +314,9 @@ describe('Inspector continuous parameter gestures through real history', () => {
         afterEngineWrite = null;
         vi.clearAllMocks();
         vi.mocked(isDeviceCarriedByNativeSession).mockReturnValue(false);
-        Object.assign(audioEngine.context, createMockAudioContext());
-        vi.spyOn(audioEngine, 'updateDeviceParam');
-        audioEngine.ensureTrackStrip('track-1').deviceNodes.length = 0;
+        Object.assign(readAudioEngine().context, createMockAudioContext());
+        vi.spyOn(readAudioEngine(), 'updateDeviceParam');
+        readAudioEngine().ensureTrackStrip('track-1').deviceNodes.length = 0;
         installEngineDevice(synth);
         installEngineDevice(compressor);
         configureAutomergeStoragePort(null);
@@ -331,7 +345,11 @@ describe('Inspector continuous parameter gestures through real history', () => {
         transportStore.set({ ...defaultTransportState, isPlaying: false });
         const context = new AudioContext();
         vi.mocked(getAudioContext).mockReturnValue(context);
-        setAutomationRecordingDependencies({ getAudioContext: () => context, getCompensationDelay: () => 0 });
+        recordingContext = context;
+        setAutomationRecordingDependencies({
+            getAudioContext: getRecordingContext,
+            getCompensationDelay: getNoCompensationDelay,
+        });
         settlePendingProjectWritesAndCaptureRevision();
     });
     afterEach(() => {
@@ -714,7 +732,7 @@ describe('Inspector continuous parameter gestures through real history', () => {
             const view = render(<Control />);
             beginKnob();
             moveKnob(85);
-            vi.mocked(audioEngine.updateDeviceParam).mockImplementationOnce(() => {
+            vi.mocked(readAudioEngine().updateDeviceParam).mockImplementationOnce(() => {
                 if (refusal === 'throwing-controller') {
                     throw new Error('controller refused write');
                 }
@@ -980,10 +998,15 @@ describe('Inspector continuous parameter gestures through real history', () => {
                     tracks: change === 'duplicate-owner' ? [track, { ...track, id: 'other-track' }] : [track],
                 });
             });
+            // The seeded tracks are a store write that lands in the document on
+            // the next animation frame and is then re-projected with defaults.
+            // Settle it now so `before` is the projected truth, not a frame-timing artefact.
+            settlePendingProjectWritesAndCaptureRevision();
             const before = structuredClone(trackStore.value?.tracks);
             moveKnob(70, control);
             endKnob(control);
             await waitFor(() => expect(notifyUser).toHaveBeenCalledWith(expect.any(String), 'warning'));
+            settlePendingProjectWritesAndCaptureRevision();
             expect(trackStore.value?.tracks).toEqual(before);
             expect(depth()).toBe(0);
             if (change === 'changed-value') {

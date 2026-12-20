@@ -65,7 +65,10 @@ export type AudioDeviceRuntimeSink = {
      */
     unregisterLevainDevice: (deviceId: string, port: MessagePort) => void;
     setLevainEngineReady: (input: { deviceId: string; isReady: boolean }) => void;
-    setFermenterTelemetry: (deviceId: string, telemetry: FermenterTelemetry) => void;
+    acquireFermenterTelemetry: (deviceId: string) => {
+        publish: (telemetry: FermenterTelemetry) => void;
+        release: () => void;
+    };
     updateGlutenMeters: (deviceId: string, meters: GlutenMeterData) => void;
     deleteGlutenMeters: (deviceId: string) => void;
     updateCrustMeters: (deviceId: string, meters: CrustMeterData) => void;
@@ -229,45 +232,33 @@ export type AudioDeviceRuntimeSink = {
         deviceId: string;
         port: MessagePort;
         signal?: AbortSignal;
+        sampleOnly?: boolean;
     }) => Promise<DeviceContentLoadOutcome>;
 };
 
-const defaultSink: AudioDeviceRuntimeSink = {
-    captureOfflineInstrument: () => async () => {},
-    emitDeviceLoaded: () => {},
-    emitDeviceRemoved: () => {},
-    registerLevainDevice: () => Promise.resolve('failed'),
-    unregisterLevainDevice: () => {},
-    setLevainEngineReady: () => {},
-    setFermenterTelemetry: () => {},
-    updateGlutenMeters: () => {},
-    deleteGlutenMeters: () => {},
-    updateCrustMeters: () => {},
-    deleteCrustMeters: () => {},
-    updateBacteriaMeters: () => {},
-    updateGrinderTelemetry: () => {},
-    registerProofDevice: () => {},
-    unregisterProofDevice: () => {},
-    syncProofPatch: () => {},
-    updateProofMeters: () => {},
-    clearProofMeters: () => {},
-    updateTunerTelemetry: () => {},
-    updateNativeTunerTelemetry: () => {},
-    prepareOfflineInstrument: async () => {},
-    projectNativeDeviceState: () => null,
-    nativeModAssignments: () => null,
-    nativeSampleBankKey: () => null,
-    nativeBuiltinParameterName: () => null,
-    acquireNativeSampleBank: () => Promise.resolve(null),
-    prepareCrumbsDevice: () => Promise.resolve('failed'),
-};
+let runtimeSink: AudioDeviceRuntimeSink | null = null;
 
-let runtimeSink = defaultSink;
-
-export function setAudioDeviceRuntimeSink(sink: Partial<AudioDeviceRuntimeSink>): void {
-    runtimeSink = { ...defaultSink, ...sink };
+/**
+ * AudioEngine may not import the modules that own these behaviours, so the
+ * composition root fills the port once at boot through
+ * `configureAudioDeviceRuntimeSink`. The sink must be complete: a member left
+ * to a silent default would let a live device lose its meters, readiness or
+ * lifecycle events with nothing to show for it.
+ */
+export function setAudioDeviceRuntimeSink(sink: AudioDeviceRuntimeSink): void {
+    runtimeSink = sink;
 }
 
+/**
+ * The registered sink. Reading before registration throws rather than
+ * answering no-ops, which would drop every device event and meter the engine
+ * emits.
+ */
 export function getAudioDeviceRuntimeSink(): AudioDeviceRuntimeSink {
+    if (runtimeSink === null) {
+        throw new Error(
+            'getAudioDeviceRuntimeSink: the audio device runtime sink is not registered; call configureAudioDeviceRuntimeSink() from configureDeviceRuntimeSink in src/app/configureDeviceRuntimeSink.ts (bootstrapApplication does this)'
+        );
+    }
     return runtimeSink;
 }

@@ -13,183 +13,57 @@ import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 import { getMarkerColorNames } from '#/utils/markerColorPalette';
 import { ADD_NOTES_MAX_NOTES_PER_COMMAND, MIDI_NOTE_MIN_DURATION_BEATS } from '#/utils/midiNoteBatchLimits';
 
-export type ExecutableAppActionRisk =
-    'bounded-reversible' | 'broad-reversible' | 'destructive-reversible' | 'authority-sensitive' | 'external-effect';
+import { editMidiNotesCommand } from '../models/EditMidiNotesCommand';
 
-export type ExecutableAppActionTargetCapability =
-    | 'track'
-    | 'armable-track'
-    | 'duplicable-track'
-    | 'removable-track'
-    | 'routable-source'
-    | 'bus'
-    | 'output'
-    | 'device-host-track'
-    | 'device'
-    | 'sidechain-capable-device'
-    | 'device-parameter'
-    | 'adjustment-layer'
-    | 'vca-group'
-    | 'vca-member-track'
-    | 'automation-lane'
-    | 'clip'
-    | 'editable-clip'
-    | 'editable-audio-clip'
-    | 'editable-midi-clip'
-    | 'writable-midi-clip';
+import {
+    type ExecutableAppActionDescriptor,
+    type ExecutableAppActionMutationIdentityRule,
+    type ExecutableAppActionParentTrackTargetCapability,
+    type ExecutableAppActionTargetRule,
+    existingTrackTargetRules,
+    SINGLETON_MUTATION_IDENTITY,
+    TRACK_MUTATION_IDENTITY,
+    trackTargetRules,
+} from './executableDescriptors/sharedDescriptorParts';
+import {
+    timelineEditDescriptors,
+    timelineEditMutationIdempotenceByType,
+    timelineEditMutationIdentityRulesByType,
+} from './executableDescriptors/timelineEditDescriptors';
+import {
+    trackDisplayDescriptors,
+    trackDisplayMutationIdempotenceByType,
+    trackDisplayMutationIdentityRulesByType,
+} from './executableDescriptors/trackDisplayDescriptors';
+import {
+    trackStateDescriptors,
+    trackStateMutationIdempotenceByType,
+    trackStateMutationIdentityRulesByType,
+} from './executableDescriptors/trackStateDescriptors';
+import {
+    yeastProcessorDescriptors,
+    yeastProcessorMutationIdempotenceByType,
+    yeastProcessorMutationIdentityRulesByType,
+} from './executableDescriptors/yeastProcessorDescriptors';
 
-export type ExecutableAppActionTargetRule = {
-    argument: string;
-    capability: ExecutableAppActionTargetCapability;
-    allowBatchLocal?: boolean;
-    cardinality?: 'many';
-    dependsOn?: string;
-    distinctFrom?: string;
-    promptRole?: 'source' | 'destination' | 'container' | 'members';
-    optional?: boolean;
-};
-
-export type ExecutableAppActionParentTrackTargetCapability =
-    | 'track'
-    | 'routable-source'
-    | 'bus'
-    | 'device'
-    | 'sidechain-capable-device'
-    | 'automation-lane'
-    | 'clip'
-    | 'editable-clip'
-    | 'editable-audio-clip'
-    | 'editable-midi-clip'
-    | 'writable-midi-clip';
-
-export type ExecutableAppActionDerivedMutationIdentityArgument = 'parentTrackIds';
-
-export type ExecutableAppActionMutationIdentityArgument =
-    | {
-          argument: string;
-          cardinality?: 'many';
-          source?: 'provider';
-      }
-    | {
-          argument: ExecutableAppActionDerivedMutationIdentityArgument;
-          cardinality?: 'many';
-          source: 'app-derived';
-          targetCapabilities: readonly ExecutableAppActionParentTrackTargetCapability[];
-      };
-
-export type ExecutableAppActionMutationIdentityRule = {
-    arguments: readonly ExecutableAppActionMutationIdentityArgument[];
-    destructive?: false;
-    fallbackArguments?: readonly ExecutableAppActionMutationIdentityArgument[];
-    resourceFamily?: string;
-    resourceReferenceOnly?: true;
-};
-
-export type ExecutableAppActionValueRule =
-    | {
-          argument: string;
-          kind: 'boolean-intent';
-          truePhrases: readonly string[];
-          falsePhrases: readonly string[];
-      }
-    | { argument: string; kind: 'text-after-connector'; connector: 'to' }
-    | {
-          argument: string;
-          kind: 'number-if-present';
-          defaultWhenUnmentioned?: number;
-          requiredInPrompt?: boolean;
-          mayOmitWhenUnmentioned?: boolean;
-          match?: 'exact';
-          connector?: 'from' | 'to' | 'beat';
-          keywords?: readonly string[];
-          scale?: 'unit-interval' | 'percentage-only' | 'automation-lane-range';
-          levelForm?: 'linear' | 'absolute-decibel' | 'relative-decibel';
-          direction?: 'pan';
-          qualitativeDirection?: 'track-gain' | 'track-pan' | 'device-parameter';
-          unit?: 'beat-duration' | 'stretch-ratio';
-          descriptorUnitSource?: {
-              deviceIdArgument: string;
-              paramIdArgument: string;
-          };
-      }
-    | { argument: string; kind: 'string-literal' }
-    | { argument: string; kind: 'marker-name' }
-    | { argument: string; kind: 'marker-reference' }
-    | { argument: string; kind: 'marker-beat' }
-    | { argument: string; kind: 'marker-color'; values: readonly string[] }
-    | { argument: string; kind: 'section-start-beat' }
-    | { argument: string; kind: 'section-end-beat' }
-    | { argument: string; kind: 'section-name' }
-    | { argument: string; kind: 'section-reference' }
-    | { argument: string; kind: 'section-new-name' }
-    | {
-          argument: string;
-          kind: 'enum-if-present';
-          values: readonly string[];
-          aliases?: Readonly<Record<string, readonly string[]>>;
-          requiredInPrompt?: boolean;
-          defaultWhenUnmentioned?: string;
-          mayOmitWhenUnmentioned?: boolean;
-      }
-    | {
-          argument: string;
-          kind: 'text-after-keyword-if-present';
-          keywords: readonly string[];
-          requiredInPrompt?: boolean;
-          terminators?: readonly string[];
-      }
-    | { argument: string; denominatorArgument: string; kind: 'time-signature' };
+export type {
+    ExecutableAppActionDerivedMutationIdentityArgument,
+    ExecutableAppActionDirectionalIntent,
+    ExecutableAppActionDiscoverability,
+    ExecutableAppActionFigureBinding,
+    ExecutableAppActionFigureForm,
+    ExecutableAppActionMutationIdentityArgument,
+    ExecutableAppActionMutationIdentityRule,
+    ExecutableAppActionParentTrackTargetCapability,
+    ExecutableAppActionRisk,
+    ExecutableAppActionTargetCapability,
+    ExecutableAppActionTargetRule,
+    ExecutableAppActionTimePhraseBinding,
+    ExecutableAppActionTimeQualifier,
+    ExecutableAppActionValueRule,
+} from './executableDescriptors/sharedDescriptorParts';
 
 const MARKER_COLOR_NAMES = getMarkerColorNames();
-
-export type ExecutableAppActionDirectionalIntent = {
-    carrierPhrases: readonly string[];
-    truePhrases: readonly string[];
-    falsePhrases: readonly string[];
-};
-
-export type ExecutableAppActionDiscoverability = 'hidden' | 'visible';
-
-type ExecutableAppActionDescriptor = {
-    actionType: AppActionType;
-    operationVersion?: number;
-    risk: ExecutableAppActionRisk;
-    description: string;
-    discoverability?: ExecutableAppActionDiscoverability;
-    intentPhrases: readonly string[];
-    /**
-     * Phrases that name this action only in a clause stating a decibel figure in a form one of its
-     * level value rules declares. A bare verb such as "put" says nothing about level on its own;
-     * "put the Kick at -6 dB" does.
-     */
-    levelIntentPhrases?: readonly string[];
-    /**
-     * Level phrases that name the project object they act on with the `{reference}` placeholder:
-     * "set {reference} to" names this action in "set Drums to -6 dB", and "{reference} up" in
-     * "Drums up 2 dB". Like {@link levelIntentPhrases} they count only in a clause stating a decibel
-     * figure in a form one of its level value rules declares, and the placeholder stands for exactly
-     * one project reference, so "set Drums Reverb to -6 dB" and "set to -6 dB" name nothing. A phrase
-     * opening with the placeholder names the action only at the start of the clause.
-     */
-    referencedLevelIntentPhrases?: readonly string[];
-    selectionPhrases?: readonly string[];
-    directionalIntent?: ExecutableAppActionDirectionalIntent;
-    targetRules: readonly ExecutableAppActionTargetRule[];
-    valueRules?: readonly ExecutableAppActionValueRule[];
-    materializedArgumentsValidation?: 'owner-required';
-    parameters: {
-        properties: Record<string, unknown>;
-        required: readonly string[];
-    };
-};
-
-const trackTargetRules = [
-    { argument: 'trackId', capability: 'track' },
-] as const satisfies readonly ExecutableAppActionTargetRule[];
-
-const existingTrackTargetRules = [
-    { argument: 'trackId', capability: 'track', allowBatchLocal: false },
-] as const satisfies readonly ExecutableAppActionTargetRule[];
 
 const clipTargetRules = [
     { argument: 'clipId', capability: 'clip' },
@@ -1194,6 +1068,7 @@ export const executableAppActionDescriptors = [
             required: ['clipId', 'notes'],
         },
     },
+    editMidiNotesCommand,
     {
         actionType: 'quantizeNotes',
         risk: 'destructive-reversible',
@@ -1349,7 +1224,7 @@ export const executableAppActionDescriptors = [
                 grooveId: {
                     type: 'string',
                     description:
-                        "Groove template ID read from project.discover domain 'groove', or the ID an earlier extractGroove in this batch creates (groove-<clipId>-v1)",
+                        "Groove template ID read from project.discover domain 'groove', or the ID an earlier extractGroove in this batch creates (a clip's first extraction is groove-<clipId>-v1; a re-extraction takes the next free groove-<clipId>-vN)",
                 },
                 amount: {
                     type: 'number',
@@ -1651,7 +1526,19 @@ export const executableAppActionDescriptors = [
         risk: 'bounded-reversible',
         description: `Set track volume in decibels. Exactly one of gainDb, deltaDb, or gain. ${describeLevelLawDb(TRACK_FADER_LAW)}.`,
         intentPhrases: ['gain', 'volume', 'louder', 'quieter', 'raise', 'lower', 'turn up', 'turn down'],
-        levelIntentPhrases: ['put', 'bring up', 'bring down'],
+        levelIntentPhrases: [
+            'put',
+            'bring up',
+            'bring down',
+            'bump up',
+            'bump down',
+            'take up',
+            'take down',
+            'pull up',
+            'pull down',
+            'nudge up',
+            'nudge down',
+        ],
         referencedLevelIntentPhrases: ['set {reference} to', '{reference} up', '{reference} down'],
         targetRules: trackTargetRules,
         valueRules: [
@@ -1959,7 +1846,8 @@ export const executableAppActionDescriptors = [
     {
         actionType: 'setLoopEnabled',
         risk: 'bounded-reversible',
-        description: 'Enable or disable the project loop.',
+        description:
+            "Enable or disable the project loop; enabling with no valid loop region sets the region to the arrangement's clips, or one bar.",
         intentPhrases: [
             'enable loop',
             'enable the loop',
@@ -3020,152 +2908,10 @@ export const executableAppActionDescriptors = [
             required: ['laneId', 'gridSize'],
         },
     },
-    {
-        actionType: 'setYeastProcessorParam',
-        risk: 'bounded-reversible',
-        description: 'Set one parameter of one Yeast MIDI effect processor.',
-        intentPhrases: ['set yeast parameter', 'turn yeast knob', 'set midi effect parameter'],
-        targetRules: [],
-        parameters: {
-            properties: {
-                processorId: { type: 'string', description: 'Existing Yeast processor ID' },
-                paramId: { type: 'string', description: 'Parameter name on that processor' },
-                value: { type: 'number', description: 'New parameter value' },
-            },
-            required: ['processorId', 'paramId', 'value'],
-        },
-    },
-    {
-        actionType: 'setYeastArpPattern',
-        risk: 'bounded-reversible',
-        description: "Replace one Yeast arpeggiator's custom step pattern.",
-        intentPhrases: ['set arp pattern', 'program arpeggiator steps', 'set arpeggiator pattern'],
-        targetRules: [],
-        parameters: {
-            properties: {
-                processorId: { type: 'string', description: 'Existing Yeast arpeggiator processor ID' },
-                steps: {
-                    type: 'array',
-                    items: {
-                        type: 'object',
-                        properties: {
-                            active: { type: 'boolean' },
-                            stepType: { type: 'string', enum: ['note', 'rest', 'tie', 'chord', 'random'] },
-                            noteSelector: {
-                                type: 'object',
-                                properties: {
-                                    type: {
-                                        type: 'string',
-                                        enum: ['next', 'previous', 'index', 'random', 'lowest', 'highest'],
-                                    },
-                                    index: { type: 'number' },
-                                },
-                                required: ['type'],
-                            },
-                            velocity: { type: 'number' },
-                            velocityOverride: { type: 'boolean' },
-                            gateMul: { type: 'number' },
-                            octaveOffset: { type: 'number' },
-                            semitoneOffset: { type: 'number' },
-                            probability: { type: 'number' },
-                            ratchet: { type: 'number' },
-                        },
-                        required: [
-                            'active',
-                            'stepType',
-                            'noteSelector',
-                            'velocity',
-                            'velocityOverride',
-                            'gateMul',
-                            'octaveOffset',
-                            'semitoneOffset',
-                            'probability',
-                            'ratchet',
-                        ],
-                    },
-                    minItems: 1,
-                    description: 'Full step list, one object per step',
-                },
-            },
-            required: ['processorId', 'steps'],
-        },
-    },
-    {
-        actionType: 'setYeastProcessorBypass',
-        risk: 'bounded-reversible',
-        description: 'Bypass or re-enable one Yeast MIDI effect processor.',
-        intentPhrases: ['bypass yeast processor', 'enable yeast processor', 'turn off midi effect'],
-        targetRules: [],
-        parameters: {
-            properties: {
-                processorId: { type: 'string', description: 'Existing Yeast processor ID' },
-                bypassed: { type: 'boolean', description: 'true=bypass, false=enable' },
-            },
-            required: ['processorId', 'bypassed'],
-        },
-    },
-    {
-        actionType: 'addYeastProcessor',
-        risk: 'broad-reversible',
-        description: 'Add one Yeast MIDI effect processor to the rack.',
-        intentPhrases: ['add yeast processor', 'add arpeggiator', 'add midi effect'],
-        targetRules: [],
-        parameters: {
-            properties: {
-                processorId: { type: 'string', description: 'New processor ID' },
-                type: {
-                    type: 'string',
-                    enum: [
-                        'arpeggiator',
-                        'chord',
-                        'chordMemory',
-                        'scale',
-                        'harmonizer',
-                        'repeater',
-                        'velocity',
-                        'humanizer',
-                        'filter',
-                        'transposer',
-                        'groove',
-                        'ccGenerator',
-                        'euclidean',
-                        'markov',
-                        'mutation',
-                    ],
-                    description: 'Processor kind from the Yeast catalog',
-                },
-                name: { type: 'string', description: 'Display name for the new processor' },
-            },
-            required: ['processorId', 'type', 'name'],
-        },
-    },
-    {
-        actionType: 'removeYeastProcessor',
-        risk: 'destructive-reversible',
-        description: 'Remove one Yeast MIDI effect processor from the rack.',
-        intentPhrases: ['remove yeast processor', 'delete midi effect'],
-        targetRules: [],
-        parameters: {
-            properties: {
-                processorId: { type: 'string', description: 'Existing Yeast processor ID' },
-            },
-            required: ['processorId'],
-        },
-    },
-    {
-        actionType: 'reorderYeastProcessor',
-        risk: 'bounded-reversible',
-        description: 'Move one Yeast MIDI effect processor to a new chain position.',
-        intentPhrases: ['reorder yeast processor', 'move midi effect'],
-        targetRules: [],
-        parameters: {
-            properties: {
-                processorId: { type: 'string', description: 'Existing Yeast processor ID' },
-                toIndex: { type: 'integer', description: 'Zero-based chain position to move it to' },
-            },
-            required: ['processorId', 'toIndex'],
-        },
-    },
+    ...yeastProcessorDescriptors,
+    ...trackDisplayDescriptors,
+    ...trackStateDescriptors,
+    ...timelineEditDescriptors,
 ] as const satisfies readonly ExecutableAppActionDescriptor[];
 
 type Simplify<Value> = { [Key in keyof Value]: Value[Key] };
@@ -3186,19 +2932,21 @@ type InferJsonSchemaObject<Schema extends { properties: Record<string, unknown> 
     }
 >;
 
-type InferJsonSchema<Schema> = Schema extends { enum: readonly (infer Value)[] }
-    ? Value
-    : Schema extends { type: 'string' }
-      ? string
-      : Schema extends { type: 'number' | 'integer' }
-        ? number
-        : Schema extends { type: 'boolean' }
-          ? boolean
-          : Schema extends { type: 'array'; items: infer Item }
-            ? InferJsonSchema<Item>[]
-            : Schema extends { type: 'object'; properties: infer Properties extends Record<string, unknown> }
-              ? InferJsonSchemaObject<Schema & { properties: Properties }>
-              : never;
+type InferJsonSchema<Schema> = Schema extends { anyOf: readonly (infer Alternative)[] }
+    ? InferJsonSchema<Alternative>
+    : Schema extends { enum: readonly (infer Value)[] }
+      ? Value
+      : Schema extends { type: 'string' }
+        ? string
+        : Schema extends { type: 'number' | 'integer' }
+          ? number
+          : Schema extends { type: 'boolean' }
+            ? boolean
+            : Schema extends { type: 'array'; items: infer Item }
+              ? InferJsonSchema<Item>[]
+              : Schema extends { type: 'object'; properties: infer Properties extends Record<string, unknown> }
+                ? InferJsonSchemaObject<Schema & { properties: Properties }>
+                : never;
 
 type DescriptorAction<Descriptor> = Descriptor extends {
     actionType: infer ActionType extends AppActionType;
@@ -3212,8 +2960,6 @@ export type ExecutableProviderAction = DescriptorAction<(typeof executableAppAct
 export type ExecutableAppAction = Extract<AppAction, { type: ExecutableAppActionType }>;
 
 const NO_MUTATION_IDENTITY = [] as const;
-const SINGLETON_MUTATION_IDENTITY = [{ arguments: [] }] as const;
-const TRACK_MUTATION_IDENTITY = [{ arguments: [{ argument: 'trackId' }], resourceFamily: 'track' }] as const;
 const TRACK_RESOURCE_REFERENCE_IDENTITY = [
     { arguments: [{ argument: 'trackId' }], resourceFamily: 'track', resourceReferenceOnly: true },
 ] as const;
@@ -3409,6 +3155,7 @@ export const executableAppActionMutationIdentityRulesByType = {
     setClipStretchRatio: CLIP_MUTATION_IDENTITY,
     fitClipToBeats: CLIP_MUTATION_IDENTITY,
     addNotes: ADD_NOTES_MUTATION_IDENTITY,
+    editMidiNotes: ADD_NOTES_MUTATION_IDENTITY,
     quantizeNotes: CLIP_MUTATION_IDENTITY,
     removeShortMidiOverlaps: CLIP_MUTATION_IDENTITY,
     arpeggiate: CLIP_MUTATION_IDENTITY,
@@ -3486,14 +3233,10 @@ export const executableAppActionMutationIdentityRulesByType = {
     reverseAutomation: AUTOMATION_LANE_MUTATION_IDENTITY,
     thinAutomation: AUTOMATION_LANE_MUTATION_IDENTITY,
     quantizeAutomation: AUTOMATION_LANE_MUTATION_IDENTITY,
-    setYeastProcessorParam: [
-        { arguments: [{ argument: 'processorId' }, { argument: 'paramId' }], resourceFamily: 'yeast-processor' },
-    ],
-    setYeastArpPattern: [{ arguments: [{ argument: 'processorId' }], resourceFamily: 'yeast-processor' }],
-    setYeastProcessorBypass: [{ arguments: [{ argument: 'processorId' }], resourceFamily: 'yeast-processor' }],
-    addYeastProcessor: NO_MUTATION_IDENTITY,
-    removeYeastProcessor: [{ arguments: [{ argument: 'processorId' }], resourceFamily: 'yeast-processor' }],
-    reorderYeastProcessor: [{ arguments: [{ argument: 'processorId' }], resourceFamily: 'yeast-processor' }],
+    ...yeastProcessorMutationIdentityRulesByType,
+    ...trackDisplayMutationIdentityRulesByType,
+    ...trackStateMutationIdentityRulesByType,
+    ...timelineEditMutationIdentityRulesByType,
 } as const satisfies Record<ExecutableAppActionType, readonly ExecutableAppActionMutationIdentityRule[]>;
 
 export const executableAppActionMutationIdempotenceByType = {
@@ -3531,6 +3274,7 @@ export const executableAppActionMutationIdempotenceByType = {
     setClipStretchRatio: true,
     fitClipToBeats: false,
     addNotes: false,
+    editMidiNotes: false,
     quantizeNotes: false,
     removeShortMidiOverlaps: false,
     arpeggiate: false,
@@ -3608,12 +3352,10 @@ export const executableAppActionMutationIdempotenceByType = {
     reverseAutomation: false,
     thinAutomation: false,
     quantizeAutomation: false,
-    setYeastProcessorParam: true,
-    setYeastArpPattern: true,
-    setYeastProcessorBypass: true,
-    addYeastProcessor: false,
-    removeYeastProcessor: false,
-    reorderYeastProcessor: false,
+    ...yeastProcessorMutationIdempotenceByType,
+    ...trackDisplayMutationIdempotenceByType,
+    ...trackStateMutationIdempotenceByType,
+    ...timelineEditMutationIdempotenceByType,
 } as const satisfies Record<ExecutableAppActionType, boolean>;
 
 export const executableAppActionDescriptorByType: ReadonlyMap<string, (typeof executableAppActionDescriptors)[number]> =

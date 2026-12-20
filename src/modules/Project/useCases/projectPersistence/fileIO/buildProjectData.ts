@@ -9,7 +9,7 @@ import {
     warpStateStore,
     type TrackStoreState,
 } from '#/modules/Arrangement/stores';
-import { exportCachedAudioBuffers } from '#/modules/AudioEngine/useCases';
+import { exportCachedAudioBuffers, isMidiTransformDevice } from '#/modules/AudioEngine/useCases';
 import { automationStore, modulationStore } from '#/modules/Automation/stores';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import { captureProjectRevision } from '#/modules/CrdtDocument/useCases';
@@ -20,11 +20,13 @@ import {
     grooveTemplateStore,
     midiStore,
 } from '#/modules/MIDI/stores';
+import { readPersistedClapAuxReturn } from '#/modules/Routing/stores';
 import { getAllSidechainRoutes } from '#/modules/Routing/useCases';
 import { tempoMapStore, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 
 import {
-    CURRENT_PROJECT_VERSION,
+    CANONICAL_PROJECT_ID_VERSION,
+    PAIRED_CLAP_RETURNS_PROJECT_VERSION,
     isCanonicalProjectId,
     type ProjectData,
     type ProjectExportedAudioBuffer,
@@ -52,7 +54,7 @@ function collectYeastDeviceIds(
     const ids = new Set<string>();
     for (const track of trackList) {
         for (const device of track.devices ?? []) {
-            if (device.type === 'yeast') {
+            if (isMidiTransformDevice(device.type)) {
                 ids.add(device.id);
             }
         }
@@ -131,7 +133,41 @@ type BuildProjectDataInput = {
      * `audioBuffers` simply stays unset.
      */
     includeAudioBuffers?: boolean;
+    /** Save supplies the committed arrangement and timestamp revision. */
+    preparedRevision?: string;
 };
+
+function captureBuildRevision(preparedRevision: string | undefined): string | null {
+    if (agentProjectRepairStateStore.value !== null) {
+        return null;
+    }
+    if (preparedRevision === undefined) {
+        syncCurrentArrangementToStore();
+    }
+    flushAutomergeStorageWrites();
+    const revision = captureProjectRevision();
+    if (preparedRevision !== undefined && revision !== preparedRevision) {
+        return null;
+    }
+    return revision;
+}
+
+function snapshotUpdatedAt(preparedRevision: string | undefined, updatedAt: number): number {
+    if (preparedRevision === undefined) {
+        return Date.now();
+    }
+    return updatedAt;
+}
+
+function serializeProjectRouting(): Pick<ProjectData, 'version' | 'sidechainRoutes' | 'clapAuxReturn'> {
+    const sidechainRoutes = getAllSidechainRoutes();
+    const clapAuxReturn = readPersistedClapAuxReturn();
+    return {
+        version: Array.isArray(clapAuxReturn) ? PAIRED_CLAP_RETURNS_PROJECT_VERSION : CANONICAL_PROJECT_ID_VERSION,
+        sidechainRoutes,
+        clapAuxReturn,
+    };
+}
 
 /**
  * Serialize the live module stores into the canonical {@link ProjectData}
@@ -145,14 +181,12 @@ type BuildProjectDataInput = {
  */
 export async function buildProjectData({
     includeAudioBuffers = false,
+    preparedRevision,
 }: BuildProjectDataInput = {}): Promise<BuiltProjectData | null> {
-    if (agentProjectRepairStateStore.value !== null) {
+    const snapshotRevision = captureBuildRevision(preparedRevision);
+    if (snapshotRevision === null) {
         return null;
     }
-
-    syncCurrentArrangementToStore();
-    flushAutomergeStorageWrites();
-    const snapshotRevision = captureProjectRevision();
 
     const tracks = trackStore.value;
     const transport = transportStore.value;
@@ -258,13 +292,14 @@ export async function buildProjectData({
           }
         : undefined;
 
+    const { version, ...routing } = serializeProjectRouting();
     const data: ProjectData = {
-        version: CURRENT_PROJECT_VERSION,
+        version,
         meta: {
             projectId: project.projectId,
             name: project.name,
             createdAt: project.createdAt,
-            updatedAt: Date.now(),
+            updatedAt: snapshotUpdatedAt(preparedRevision, project.updatedAt),
             keyRoot: project.keyRoot,
             scaleName: project.scaleName,
             tuning: project.tuning,
@@ -332,7 +367,7 @@ export async function buildProjectData({
         })),
         midiLearn,
         takeLanes: takeLaneStore.value ?? undefined,
-        sidechainRoutes: getAllSidechainRoutes(),
+        ...routing,
         arrangements: arrState.arrangements.map((snapshot) => {
             const snapshotMidi: Parameters<typeof serializeProjectMidi>[0] = {
                 notesByClipId: snapshot.midi.notesByClipId,

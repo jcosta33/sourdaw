@@ -80,6 +80,7 @@ fn note_on(note: u8, channel: i16) -> MidiNoteEvent {
         absolute_occurrence_index: 0,
         frame_offset: 0,
         articulation_id: None,
+        message: crate::plugin_slot::MidiChannelMessage::Note,
     }
 }
 

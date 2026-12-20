@@ -456,8 +456,11 @@ describe('projectStripAutomationWrites — a hosted device lane (#3568)', () => 
             throw new Error('unreachable: asserted above');
         }
         const entry = result.entries.find((candidate) => candidate.target.kind === 'device-parameter');
+        // The opening value holds the delay's gap and is stated again where the delay
+        // ends, which a live loop pass that drops the hold still hears (#7610).
         expect(entry?.writes).toEqual([
             { shape: 'step', value: 0.6, time: 0 },
+            { shape: 'step', value: 0.6, time: 0.01 },
             { shape: 'step', value: 1, time: 2.01 },
         ]);
     });

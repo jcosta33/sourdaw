@@ -12,14 +12,10 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
-import { audioEngine, initEngineDeviceCollaborators } from '#/modules/AudioEngine/useCases';
+import { initEngineDeviceCollaborators, readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { collaborationStore } from '#/modules/Collaboration/stores';
 import { clearHandlerRegistry, getHandlerMap, registerHandlerMap } from '#/modules/Command/stores';
-import {
-    commandBatchPreflightPort,
-    executeVersionedCommandBatchEnvelope,
-    parseVersionedCommandBatchEnvelope,
-} from '#/modules/Command/useCases';
+import { executeVersionedCommandBatchEnvelope, parseVersionedCommandBatchEnvelope } from '#/modules/Command/useCases';
 import {
     captureProjectRevision,
     getCrdtDoc,
@@ -154,15 +150,14 @@ describe('metric goal admission at the final Command boundary', () => {
         trackStore.set(structuredClone(initialTracks));
         clearPendingActionConfirmations();
         clearChatMessages();
-        commandBatchPreflightPort.setProvider(null);
         collaborationStore.set(structuredClone(initialCollaboration));
-        audioEngine.setUseCaseDeviceCollaborators(null);
+        readAudioEngine().setUseCaseDeviceCollaborators(null);
     });
 
     it('executes a selected Play preset once through real submission and Command admission', async () => {
         const provider = vi
             .spyOn(inference, 'generateToolPlanningOutcome')
-            .mockResolvedValue({ status: 'complete', toolCalls: [] });
+            .mockResolvedValue({ status: 'complete', toolCalls: [], proposal: null });
         const measure = vi.spyOn(analysisMeasure, 'executeAnalysisMeasure');
         const compile = vi.spyOn(actionCompiler, 'compileAgentActionExecution');
         const claim = vi.spyOn(agentRunWorkLease, 'claim');

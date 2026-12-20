@@ -1,4 +1,5 @@
 import { digest } from '#/utils/canonicalDigest';
+import { deepFreeze } from '#/utils/deepFreeze';
 
 import { MAX_LLM_ACTIONS_PER_BATCH } from '../models/LlmActionLimits';
 import { SEMANTIC_COMMAND_LIST_ROLE_FAMILIES } from '../models/SemanticCommandList';
@@ -10,11 +11,14 @@ import {
     type VibeRunSilentRange,
     type VibeRunSilentTarget,
     type VibeRunVerificationRange,
+    type MeasuredScheduledVibeRunPlan,
     type ScheduledVibeRunPlan,
     type VibeRunBatchTarget,
     type VibeRunExpectedDelta,
+    type VibeRunValueChoiceTier,
 } from '../models/VibeRunPlan';
 
+import { digestScheduledVibeRunPlan } from './digestScheduledVibeRunPlan';
 import { recordedSilenceHolds } from './isSilentVibeRunCell';
 import { readVibeRunInitialReceipt } from './readVibeRunInitialReceipt';
 
@@ -528,16 +532,6 @@ function sameRange(left: VibeRunVerificationRange | null, right: VibeRunVerifica
     );
 }
 
-function deepFreeze<Value>(value: Value): Value {
-    if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
-        for (const child of Object.values(value)) {
-            deepFreeze(child);
-        }
-        Object.freeze(value);
-    }
-    return value;
-}
-
 /**
  * The last plan text read and what it read as. The run store re-reads its stored plan on every run
  * update, and validating a whole run's initial evidence digests every receipt it holds, so one run
@@ -556,6 +550,51 @@ export function readScheduledVibeRunPlan(serialized: string): ScheduledVibeRunPl
         lastRead = { serialized, plan: deepFreeze(parseScheduledVibeRunPlan(serialized)) };
     }
     return lastRead.plan;
+}
+
+/** The measured plan's evidence, tier and digests, each checked as the planner sealed them. */
+function readMeasuredPlan(
+    value: Record<string, unknown>,
+    briefRevision: number,
+    batches: readonly ScheduledVibeRunBatch[]
+): MeasuredScheduledVibeRunPlan | null {
+    const tier = readValueChoiceTier(value.valueChoiceTier);
+    if (tier === 'invalid') {
+        return null;
+    }
+    if (
+        !initialEvidence(value.initial, batches) ||
+        value.initialDigest !== digest(value.initial) ||
+        value.planDigest !==
+            digestScheduledVibeRunPlan({
+                briefRevision,
+                batches,
+                initialDigest: value.initialDigest,
+                valueChoiceTier: tier,
+            })
+    ) {
+        return null;
+    }
+    const plan: MeasuredScheduledVibeRunPlan = {
+        schemaVersion: 2,
+        briefRevision,
+        batches,
+        initial: value.initial,
+        initialDigest: value.initialDigest,
+        planDigest: value.planDigest,
+    };
+    if (tier === undefined) {
+        return plan;
+    }
+    return { ...plan, valueChoiceTier: tier };
+}
+
+/** An absent tier is a plan stored before it was recorded; any other unrecognised value is invalid. */
+function readValueChoiceTier(value: unknown): VibeRunValueChoiceTier | undefined | 'invalid' {
+    if (value === undefined || value === 'hosted' || value === 'local') {
+        return value;
+    }
+    return 'invalid';
 }
 
 function parseScheduledVibeRunPlan(serialized: string): ScheduledVibeRunPlan | null {
@@ -584,19 +623,5 @@ function parseScheduledVibeRunPlan(serialized: string): ScheduledVibeRunPlan | n
     if (value.schemaVersion === 1) {
         return { schemaVersion: 1, briefRevision: value.briefRevision, batches };
     }
-    if (
-        !initialEvidence(value.initial, batches) ||
-        value.initialDigest !== digest(value.initial) ||
-        value.planDigest !== digest({ briefRevision: value.briefRevision, batches, initialDigest: value.initialDigest })
-    ) {
-        return null;
-    }
-    return {
-        schemaVersion: 2,
-        briefRevision: value.briefRevision,
-        batches,
-        initial: value.initial,
-        initialDigest: value.initialDigest,
-        planDigest: value.planDigest,
-    };
+    return readMeasuredPlan(value, value.briefRevision, batches);
 }

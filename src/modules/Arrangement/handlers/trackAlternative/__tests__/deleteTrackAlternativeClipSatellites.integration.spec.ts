@@ -9,86 +9,123 @@ vi.mock('#/utils/Notification/notifyUser', () => ({
 // jsdom's stubbed AudioContext cannot build one. The subject here is what
 // project truth holds through remove, undo and redo, so the engine seam is
 // stubbed rather than exercised.
-vi.mock('#/modules/AudioEngine/useCases', () => ({
-    openCachedAudioBufferHold: vi.fn(() => {
-        throw new Error('Unexpected audio buffer residency hold in this fixture');
-    }),
-    captureOfflineRenderProjectSource: vi.fn(() => {
-        throw new Error('Unexpected selection render capture in this fixture');
-    }),
-    captureOfflineRenderRuntimeInput: vi.fn(() => {
-        throw new Error('Unexpected selection render capture in this fixture');
-    }),
-    builtinSynthVoice: { read: vi.fn() },
-    rearmCommittedTrackInputMonitoring: vi.fn(async () => undefined),
-    reconcileAutoInputMonitoring: vi.fn(),
-    stopTrackInputMonitoring: vi.fn(),
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    return {
+        isNativeProgrammeOutputOwned: () => false,
+        requestNativeLiveClipMove: vi.fn(),
+        clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+        resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
+        engineSampleRateOf: vi.fn((): number | null => null),
+        acceptsSidechainInput: actual.acceptsSidechainInput,
+        getSidechainTargetCapability: actual.getSidechainTargetCapability,
+        findPadOutputHost: actual.findPadOutputHost,
+        hasPadOutputHost: actual.hasPadOutputHost,
+        hostsPadOutputs: actual.hostsPadOutputs,
+        findMidiTransformDevice: actual.findMidiTransformDevice,
+        isMidiTransformDevice: actual.isMidiTransformDevice,
+        commitPitchEdit: vi.fn(),
+        captureOfflineRenderSessionSource: vi.fn(() => {
+            throw new Error('Unexpected selection render capture in this fixture');
+        }),
+        describeSubgraphPrintInput: vi.fn(),
+        readLiveOfflineRenderProjectModels: vi.fn(),
+        readLiveOfflineRenderSessionModels: vi.fn(),
+        selectSubgraphPrintInput: vi.fn(),
+        subgraphPrintInputsMatch: vi.fn(() => true),
+        subscribeSubgraphPrintInputStores: vi.fn(() => () => undefined),
+        openCachedAudioBufferHold: vi.fn(() => {
+            throw new Error('Unexpected audio buffer residency hold in this fixture');
+        }),
+        captureOfflineRenderProjectSource: vi.fn(() => {
+            throw new Error('Unexpected selection render capture in this fixture');
+        }),
+        captureOfflineRenderRuntimeInput: vi.fn(() => {
+            throw new Error('Unexpected selection render capture in this fixture');
+        }),
+        builtinSynthVoice: { read: vi.fn() },
+        rearmCommittedTrackInputMonitoring: vi.fn(async () => undefined),
+        reconcileAutoInputMonitoring: vi.fn(),
+        stopTrackInputMonitoring: vi.fn(),
 
-    startFaustNote: vi.fn(),
-    soundsNativeNotes: vi.fn(() => false),
-    writeNativeBuiltinParameters: vi.fn(),
-    mirrorDeviceChainDelta: vi.fn(() => Promise.resolve({ outcome: 'skipped', reason: 'no session' })),
-    projectsToDifferentNativeBank: vi.fn(() => false),
-    nativeLiveGraphSessionSplice: vi.fn(() => Promise.resolve({ outcome: 'skipped', reason: 'no session' })),
-    addMidiFxToStrip: vi.fn(),
-    analyzePitchForClip: vi.fn(),
-    applyNoteExpression: vi.fn(),
-    applyRuntimeGraphDelta: vi.fn(),
-    audioEngine: {},
-    cacheAudioBuffer: vi.fn(),
-    clearReportedLatency: vi.fn(),
-    createRuntimeGraphTopologyFingerprint: vi.fn(),
-    decodeAudioFile: vi.fn(),
-    discardDecodedAudioFile: vi.fn(),
-    ensureBusStrip: vi.fn(),
-    garbageCollectCachedAudioBuffersByAge: vi.fn(),
-    garbageCollectCachedAudioBuffersBySize: vi.fn(),
-    garbageCollectFreezeAudioBuffers: vi.fn(),
-    getAudioContext: vi.fn(() => ({ currentTime: 0, sampleRate: 48000 })),
-    getAudioDevices: vi.fn(() => Promise.resolve([])),
-    getCachedAudioBuffer: vi.fn(),
-    restoreUnpinnedAudioBuffersFromIdb: vi.fn(),
-    holdAudioBufferForSession: vi.fn(),
-    getCompensationDelay: vi.fn(),
-    getDefaultBendRangeSemitones: vi.fn(),
-    getDeviceChainTailSeconds: vi.fn(),
-    getEngineState: vi.fn(),
-    getFactoryDrumKitByIndex: vi.fn(),
-    getMasterAnalyser: vi.fn(() => null),
-    getRuntimeGraphRevision: vi.fn(),
-    getTrackAnalyser: vi.fn(() => null),
-    getTrackStrip: vi.fn(),
-    initializeTrackStripFromSnapshot: vi.fn(() => ({ acceptance: 'accepted', application: 'applied' })),
-    matchesRuntimeDeviceChainTopology: vi.fn(),
-    removeBusStrip: vi.fn(),
-    removeMidiFxFromStrip: vi.fn(),
-    removeSend: vi.fn(),
-    removeTrackStrip: vi.fn(),
-    deactivateTrackStrip: vi.fn(),
-    renderTrackSubgraphOffline: vi.fn(),
-    reportLatency: vi.fn(),
-    resolveToasterPadBinding: vi.fn(),
-    setBusGain: vi.fn(),
-    setSend: vi.fn(),
-    setTrackGain: vi.fn(),
-    setTrackMute: vi.fn(),
-    setTrackOutput: vi.fn(),
-    setTrackPan: vi.fn(),
-    setTrackSolo: vi.fn(),
-    setTrackSoloGate: vi.fn(),
-    startInputMonitoring: vi.fn(),
-    stopInputMonitoring: vi.fn(),
-    unwireSidechainRoute: vi.fn(),
-    updateDeviceBypass: vi.fn(),
-    updateDeviceParam: vi.fn(),
-    updateMidiFxBypass: vi.fn(),
-    updateMidiFxParam: vi.fn(),
-    wireSidechainRoute: vi.fn(),
-    isDeviceCarriedByNativeSession: () => false,
-    sendNativeLiveMidiControl: () => Promise.resolve(true),
-    sendNativeLiveMidiNote: () => Promise.resolve(true),
-}));
+        startFaustNote: vi.fn(),
+        takesCarriedNativeNotes: vi.fn(() => false),
+        writeNativeBuiltinParameters: vi.fn(),
+        mirrorDeviceChainDelta: vi.fn(() => Promise.resolve({ outcome: 'skipped', reason: 'no session' })),
+        projectsToDifferentNativeBank: vi.fn(() => false),
+        nativeLiveGraphSessionSplice: vi.fn(() => Promise.resolve({ outcome: 'skipped', reason: 'no session' })),
+        addMidiFxToStrip: vi.fn(),
+        analyzePitchForClip: vi.fn(),
+        applyNoteExpression: vi.fn(),
+        applyRuntimeGraphDelta: vi.fn(),
+        AudioEngineToken: {},
+        readAudioEngine: vi.fn(),
+        cacheAudioBuffer: vi.fn(),
+        clearReportedLatency: vi.fn(),
+        createRuntimeGraphTopologyFingerprint: vi.fn(),
+        decodeAudioFile: vi.fn(),
+        discardDecodedAudioFile: vi.fn(),
+        ensureBusStrip: vi.fn(),
+        garbageCollectCachedAudioBuffersByAge: vi.fn(),
+        garbageCollectCachedAudioBuffersBySize: vi.fn(),
+        garbageCollectFreezeAudioBuffers: vi.fn(),
+        getAudioContext: vi.fn(() => ({ currentTime: 0, sampleRate: 48000 })),
+        getAudioDevices: vi.fn(() => Promise.resolve([])),
+        getCachedAudioBuffer: vi.fn(),
+        restoreUnpinnedAudioBuffersFromIdb: vi.fn(),
+        holdAudioBufferForSession: vi.fn(),
+        getCompensationDelay: vi.fn(),
+        getDefaultBendRangeSemitones: vi.fn(),
+        getDeviceChainTailSeconds: vi.fn(),
+        getEngineState: vi.fn(),
+        getFactoryDrumKitByIndex: vi.fn(),
+        getMasterAnalyser: vi.fn(() => null),
+        getRuntimeGraphRevision: vi.fn(),
+        getTrackAnalyser: vi.fn(() => null),
+        getTrackStrip: vi.fn(),
+        initializeTrackStripFromSnapshot: vi.fn(() => ({ acceptance: 'accepted', application: 'applied' })),
+        matchesRuntimeDeviceChainTopology: vi.fn(),
+        removeBusStrip: vi.fn(),
+        removeMidiFxFromStrip: vi.fn(),
+        removeSend: vi.fn(),
+        removeTrackStrip: vi.fn(),
+        deactivateTrackStrip: vi.fn(),
+        renderTrackSubgraphOffline: vi.fn(),
+        reportLatency: vi.fn(),
+        resolveToasterPadBinding: vi.fn(),
+        setBusGain: vi.fn(),
+        setSend: vi.fn(),
+        setTrackGain: vi.fn(),
+        setTrackMute: vi.fn(),
+        setTrackOutput: vi.fn(),
+        setTrackPan: vi.fn(),
+        setTrackSolo: vi.fn(),
+        setTrackSoloGate: vi.fn(),
+        startInputMonitoring: vi.fn(),
+        stopInputMonitoring: vi.fn(),
+        unwireSidechainRoute: vi.fn(),
+        updateDeviceBypass: vi.fn(),
+        updateDeviceParam: vi.fn(),
+        updateMidiFxBypass: vi.fn(),
+        updateMidiFxParam: vi.fn(),
+        wireSidechainRoute: vi.fn(),
+        isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
+        releaseNativeLiveHolds: () => Promise.resolve(),
+        discardNativeLiveHoldReleases: () => Promise.resolve(),
+        sendNativeLiveMidiControl: () => Promise.resolve(true),
+        sendNativeLiveMidiNote: () => Promise.resolve(true),
+        isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
+        isBypassedNoteReceiver: actual.isBypassedNoteReceiver,
+        isDrumDevice: actual.isDrumDevice,
+        resolveDrumKitBy: actual.resolveDrumKitBy,
+        resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveLiveNoteControls: actual.resolveLiveNoteControls,
+        resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
+    };
+});
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
@@ -116,6 +153,11 @@ import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { __resetGainEnvelopesForTest, getEnvelope, setEnvelope } from '../../../stores/gainEnvelopeStore';
 import { warpStateStore } from '../../../stores/warpStates';
 import { ArrangementEventBus, setArrangementEventBus } from '../../../useCases/arrangementEventBus';
+import { toggleInlineEditing } from '../../../useCases/clipEditing/toggleInlineEditing';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 class NoopArrangementEventBus extends ArrangementEventBus {
     async emit(): Promise<void> {}
@@ -375,6 +417,230 @@ describe('deleteTrackAlternative retires the clips the alternative held (#6633)'
         await undo();
         expectSeededState();
         expect(notifyUserMock).not.toHaveBeenCalled();
+    });
+
+    it('preserves peer clips added to active collection after inactive alternative deletion on undo/redo (#7018)', async () => {
+        await executeAppAction(
+            { type: 'deleteTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-2' } },
+            { source: 'manual' }
+        );
+        await executeAppAction(
+            {
+                type: 'addClip',
+                payload: {
+                    id: 'peer-new',
+                    trackId: 'a',
+                    startBeat: 8,
+                    endBeat: 12,
+                    name: 'New Peer Clip',
+                    type: 'midi',
+                },
+            },
+            { source: 'manual', skipUndo: true }
+        );
+        const trackA = trackStore.value!.tracks.find((track) => track.id === 'a')!;
+        expect(trackA.clips.map((clip) => clip.id)).toEqual(['live', 'peer-new']);
+        expect(JSON.stringify(getCrdtDoc('root'))).toContain('peer-new');
+
+        const undone = await undo();
+        expect(undone.headConsumed).toBe(true);
+        expect(trackStore.value!.tracks.find((track) => track.id === 'a')!.clips.map((c) => c.id)).toEqual([
+            'live',
+            'peer-new',
+        ]);
+        expect(trackAAlternativeIds()).toEqual(['alt-1', 'alt-2']);
+        expectClipDataPresent('c');
+        expect(JSON.stringify(getCrdtDoc('root'))).toContain('peer-new');
+
+        await redo();
+        expect(trackStore.value!.tracks.find((track) => track.id === 'a')!.clips.map((c) => c.id)).toEqual([
+            'live',
+            'peer-new',
+        ]);
+        expect(trackAAlternativeIds()).toEqual(['alt-1']);
+        expectClipDataRetired('c');
+
+        await undo();
+        expect(trackStore.value!.tracks.find((track) => track.id === 'a')!.clips.map((c) => c.id)).toEqual([
+            'live',
+            'peer-new',
+        ]);
+        expect(trackAAlternativeIds()).toEqual(['alt-1', 'alt-2']);
+    });
+
+    it('refuses undo of active alternative deletion when a peer added a clip to the promoted collection (#7018)', async () => {
+        await executeAppAction(
+            { type: 'deleteTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-1' } },
+            { source: 'manual' }
+        );
+        await executeAppAction(
+            {
+                type: 'addClip',
+                payload: {
+                    id: 'peer-new',
+                    trackId: 'a',
+                    startBeat: 8,
+                    endBeat: 12,
+                    name: 'New Peer Clip',
+                    type: 'midi',
+                },
+            },
+            { source: 'manual', skipUndo: true }
+        );
+        const before = snapshotRetirementState();
+
+        const refused = await undo();
+        expect(refused.headConsumed).toBe(false);
+        expect(snapshotRetirementState()).toEqual(before);
+    });
+
+    it('refuses redo of inactive alternative deletion when the deleted alternative was edited before redo (#7018)', async () => {
+        await executeAppAction(
+            { type: 'deleteTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-2' } },
+            { source: 'manual' }
+        );
+        await undo();
+        await executeAppAction(
+            { type: 'switchTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-2' } },
+            { source: 'manual', skipUndo: true }
+        );
+        await executeAppAction(
+            {
+                type: 'addClip',
+                payload: {
+                    id: 'peer-alt2',
+                    trackId: 'a',
+                    startBeat: 8,
+                    endBeat: 12,
+                    name: 'Peer Alt2 Clip',
+                    type: 'midi',
+                },
+            },
+            { source: 'manual', skipUndo: true }
+        );
+        await executeAppAction(
+            { type: 'switchTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-1' } },
+            { source: 'manual', skipUndo: true }
+        );
+        const before = snapshotRetirementState();
+
+        await redo();
+        expect(snapshotRetirementState()).toEqual(before);
+        const trackAfterRedo = trackStore.value!.tracks.find((track) => track.id === 'a')!;
+        expect(trackAfterRedo.alternatives.find((alt) => alt.id === 'alt-2')!.clips.map((clip) => clip.id)).toContain(
+            'peer-alt2'
+        );
+    });
+
+    it.each([
+        [
+            'gain',
+            { type: 'setClipGain' as const, payload: { clipId: 'c', gain: 0.25 } },
+            (clip: { gain: number }) => clip.gain === 0.25,
+        ],
+        [
+            'startBeat',
+            { type: 'moveClip' as const, payload: { clipId: 'c', trackId: 'a', startBeat: 12 } },
+            (clip: { startBeat: number }) => clip.startBeat === 12,
+        ],
+    ])(
+        'refuses undo of active alternative deletion when promoted clip %s was edited in place (#7018)',
+        async (_field, editAction, hasEditedField) => {
+            await executeAppAction(
+                { type: 'deleteTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-1' } },
+                { source: 'manual' }
+            );
+            await executeAppAction(editAction, { source: 'manual', skipUndo: true });
+            const trackBeforeUndo = trackStore.value!.tracks.find((track) => track.id === 'a')!;
+            expect(trackBeforeUndo.clips.map((clip) => clip.id)).toEqual(['c']);
+            expect(hasEditedField(trackBeforeUndo.clips[0]!)).toBe(true);
+            const before = snapshotRetirementState();
+
+            const refused = await undo();
+            expect(refused.headConsumed).toBe(false);
+            expect(snapshotRetirementState()).toEqual(before);
+        }
+    );
+
+    it.each([
+        [
+            'gain',
+            { type: 'setClipGain' as const, payload: { clipId: 'c', gain: 0.25 } },
+            (clip: { gain: number }) => clip.gain === 0.25,
+        ],
+        [
+            'startBeat',
+            { type: 'moveClip' as const, payload: { clipId: 'c', trackId: 'a', startBeat: 12 } },
+            (clip: { startBeat: number }) => clip.startBeat === 12,
+        ],
+    ])(
+        'refuses redo of inactive alternative deletion when removed alternative clip %s was edited in place (#7018)',
+        async (_field, editAction, hasEditedField) => {
+            automationStore.set({ lanes: automationStore.value!.lanes.filter((lane) => lane.id !== 'lane-c') });
+            await executeAppAction(
+                { type: 'deleteTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-2' } },
+                { source: 'manual' }
+            );
+            await undo();
+            await executeAppAction(
+                { type: 'switchTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-2' } },
+                { source: 'manual', skipUndo: true }
+            );
+            await executeAppAction(editAction, { source: 'manual', skipUndo: true });
+            await executeAppAction(
+                { type: 'switchTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-1' } },
+                { source: 'manual', skipUndo: true }
+            );
+            const before = snapshotRetirementState();
+
+            await redo();
+            expect(snapshotRetirementState()).toEqual(before);
+            const trackAfterRedo = trackStore.value!.tracks.find((track) => track.id === 'a')!;
+            const alt2Clip = trackAfterRedo.alternatives.find((alt) => alt.id === 'alt-2')!.clips[0]!;
+            expect(alt2Clip.id).toBe('c');
+            expect(hasEditedField(alt2Clip)).toBe(true);
+        }
+    );
+
+    it('allows undo and redo of active alternative deletion after toggling inline editing on a promoted clip (#7018)', async () => {
+        await executeAppAction(
+            { type: 'deleteTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-1' } },
+            { source: 'manual' }
+        );
+        toggleInlineEditing('c', true);
+        expect(trackStore.value!.tracks.find((track) => track.id === 'a')!.clips[0]?.isInlineEditing).toBe(true);
+
+        expect((await undo()).headConsumed).toBe(true);
+        expect(trackAAlternativeIds()).toEqual(['alt-1', 'alt-2']);
+        expectClipDataPresent('live');
+        expectClipDataPresent('c');
+        expect(
+            trackStore.value!.tracks.find((track) => track.id === 'a')!.alternatives.find((alt) => alt.id === 'alt-2')!
+                .clips[0]?.isInlineEditing
+        ).toBe(true);
+
+        await redo();
+        expectClipDataRetired('live');
+        expect(trackStore.value!.tracks.find((track) => track.id === 'a')!.clips[0]?.isInlineEditing).toBe(true);
+    });
+
+    it('preserves surviving alternative rename on undo of inactive alternative deletion (#7018)', async () => {
+        await executeAppAction(
+            { type: 'deleteTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-2' } },
+            { source: 'manual' }
+        );
+        await executeAppAction(
+            {
+                type: 'renameTrackAlternative',
+                payload: { trackId: 'a', alternativeId: 'alt-1', name: 'Renamed Alt 1' },
+            },
+            { source: 'manual', skipUndo: true }
+        );
+
+        expect((await undo()).headConsumed).toBe(true);
+        const trackAfterUndo = trackStore.value!.tracks.find((track) => track.id === 'a')!;
+        expect(trackAAlternativeIds()).toEqual(['alt-1', 'alt-2']);
+        expect(trackAfterUndo.alternatives.find((alt) => alt.id === 'alt-1')!.name).toBe('Renamed Alt 1');
     });
 
     it("retires only the active alternative's live clips, never a clip its stale copy names on another track", async () => {

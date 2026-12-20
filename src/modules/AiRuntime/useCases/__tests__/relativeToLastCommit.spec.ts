@@ -1,15 +1,22 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
-import { getArrangementHandlers, getMixRecipeCatalog, setArrangementEventBus } from '#/modules/Arrangement/useCases';
+import {
+    getArrangementHandlers,
+    getAutomationParameterRange,
+    getAutomationParameterUnavailableReason,
+    getMixRecipeCatalog,
+    setArrangementEventBus,
+} from '#/modules/Arrangement/useCases';
 import { removeTrackStrip } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
-import { getAutomationHandlers } from '#/modules/Automation/useCases';
+import { getAutomationHandlers, setAutomationParameterRangeResolver } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -64,6 +71,11 @@ import {
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
 import { literalMetricIntakeTurn } from './metricGoalWorkflowFixture';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    setAutomationParameterRangeResolver(getAutomationParameterRange, getAutomationParameterUnavailableReason);
+});
 
 registerDeviceEnginePorts();
 
@@ -1617,7 +1629,9 @@ describe('relative to the last commit', () => {
             await sendChatMessage('do the same to the BGV');
 
             expect(proposedCard()?.actions.filter((action) => action.type === 'addDevice')).toHaveLength(2);
-            expect(proposedWrites()).toEqual(written);
+            // The recipe's compressor step states Auto Makeup on, against an added compressor's off, so the
+            // commit wrote the switch and the repeat carries that write too.
+            expect(proposedWrites()).toEqual({ ...written, 'comp-auto-makeup': 1 });
         });
 
         it('refuses to repeat a recipe whose committed write left its window, naming it', async () => {

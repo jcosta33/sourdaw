@@ -13,8 +13,8 @@
  * only instances the engine is rendering, and a created instance that no batch
  * has attached yet is dormant — it parks writes and `attach_dormant_crumbs`
  * takes it over later. Absent from the mirror therefore means "not yet", not
- * "not there". This store carries the fact the mirror leaves out: whether the
- * create itself succeeded.
+ * "not there". This store carries the fact the mirror leaves out: whether
+ * creation and restore have completed.
  *
  * Only the sync writes it, because only the sync creates and destroys
  * instances. An entry is removed with the instance, so a device that is gone
@@ -24,13 +24,14 @@
 import { createStore } from '#/infra/store/createStore';
 
 /**
- * - `creating`: the create round trip is in flight; nothing is decided.
+ * - `creating`: creation or playback-state restore is in flight.
  * - `bound`: the engine holds an instance for this device — attached, dormant,
  *   or already bound by another creator that refused this one as a duplicate.
  * - `failed`: the create failed and its instance state was rolled back, so
  *   there is no sampler behind this device at all.
+ * - `restore-failed`: a sampler exists, but its playback state could not be restored.
  */
-export type CrumbsNativeLifecycle = 'creating' | 'bound' | 'failed';
+export type CrumbsNativeLifecycle = 'creating' | 'bound' | 'failed' | 'restore-failed';
 
 export const crumbsNativeLifecycleStore = createStore<Record<string, CrumbsNativeLifecycle>>({
     initialData: {},
@@ -59,6 +60,10 @@ export function markCrumbsInstanceBound(deviceId: string): void {
 
 export function markCrumbsInstanceFailed(deviceId: string): void {
     setLifecycle(deviceId, 'failed');
+}
+
+export function markCrumbsInstanceRestoreFailed(deviceId: string): void {
+    setLifecycle(deviceId, 'restore-failed');
 }
 
 export function forgetCrumbsInstanceLifecycle(deviceId: string): void {

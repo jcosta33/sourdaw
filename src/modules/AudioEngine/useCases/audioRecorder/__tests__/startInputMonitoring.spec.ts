@@ -23,7 +23,14 @@ describe('startInputMonitoring', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         transportStore.set(defaultTransportState);
-        setInputMonitoringProjectAccess(null);
+        // A committed project that does not hold the track; cases that need a
+        // committed row fill their own access.
+        setInputMonitoringProjectAccess({
+            captureRootIdentity: () => 'root-identity',
+            hasTrack: () => false,
+            readTrack: () => null,
+            subscribe: () => () => undefined,
+        });
         inputMonitoringAdmissions.clear();
         vi.mocked(startInputMonitoringRepo).mockResolvedValue(true);
         vi.mocked(getSelectedInputId).mockReturnValue('selected-input');
@@ -67,7 +74,6 @@ describe('startInputMonitoring', () => {
         expect(startInputMonitoringRepo).toHaveBeenCalledWith('track-1', 'selected-input', expect.any(Function));
     });
     afterEach(() => {
-        setInputMonitoringProjectAccess(null);
         inputMonitoringAdmissions.clear();
     });
 

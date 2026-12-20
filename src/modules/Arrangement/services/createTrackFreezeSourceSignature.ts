@@ -1,7 +1,8 @@
 import { canonicalJson } from '#/utils/canonicalDigest';
 import { resolveLoopAnchoredStartBeat } from '#/utils/clipLoopOrigin';
-import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 
+import { deviceStateSignatureKind } from '../models/DeviceStateSignatureByDeviceType';
+import { encodeStoredDeviceParameterValues } from '../models/StoredDeviceParameterMigration';
 import { type Clip, type DeviceStateChunk } from '../models/Track';
 
 /**
@@ -45,7 +46,7 @@ type TrackFreezeSource = {
     devices: readonly {
         id: string;
         type: string;
-        parameterValues: Readonly<Record<string, number>>;
+        parameterValues: Record<string, number>;
         bypassed: boolean;
         /** The device's own persisted state chunk; render state the offline
          *  render hydrates the device from. */
@@ -225,8 +226,8 @@ function decodedGrandBouleProjection(deviceState: DeviceStateChunk): string | nu
  * pre-chunk tracks do not churn stale on this change.
  *
  * The Grand Boule family is discriminated by the device entry's type — the
- * same `DEVICE_TYPE_IDS.grandBoule` comparison the offline hydration
- * (`prepareOfflineDeviceSetup`) dispatches on — because `DeviceStateChunk` is
+ * exact `grand-boule` id the offline hydration (`prepareOfflineDeviceSetup`)
+ * dispatches on, read through `deviceStateSignatureKind` — because `DeviceStateChunk` is
  * a generic `{version, data}` envelope other native devices write with their
  * own schemas. Inside the family every chunk is decoded to the canonical
  * projection above (an undecodable chunk hydrates as wholesale defaults, so
@@ -239,7 +240,7 @@ function deviceStateSignature(deviceType: string, deviceState: DeviceStateChunk 
     if (deviceState === undefined) {
         return '';
     }
-    if (deviceType === DEVICE_TYPE_IDS.grandBoule) {
+    if (deviceStateSignatureKind(deviceType) === 'grand-boule-projection') {
         const leaves = decodedGrandBouleProjection(deviceState);
         return `:${leaves ?? GRAND_BOULE_DEFAULT_PROJECTION}`;
     }
@@ -272,7 +273,9 @@ export function createTrackFreezeSourceSignature(source: TrackFreezeSource): str
         .sort((alpha, buffer) => alpha.startBeat - buffer.startBeat || alpha.id.localeCompare(buffer.id))
         .map(clipSignatureEntry);
     const deviceSignatures = source.devices.map((device) => {
-        const parameters = Object.entries(device.parameterValues)
+        // The stored form, so a value the projection filled to its legacy reading signs
+        // as the absence a track frozen before that parameter existed was hashed from.
+        const parameters = Object.entries(encodeStoredDeviceParameterValues(device.type, device.parameterValues))
             .sort(([alpha], [buffer]) => alpha.localeCompare(buffer))
             .map(([name, value]) => `${name}=${value}`)
             .join(',');

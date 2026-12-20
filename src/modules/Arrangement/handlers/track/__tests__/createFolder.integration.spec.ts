@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
 import {
@@ -21,6 +23,10 @@ import { trackStore } from '../../../stores/trackStore';
 import { ArrangementEventBus, setArrangementEventBus } from '../../../useCases/arrangementEventBus';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
 const notifyUserMock = vi.hoisted(() => vi.fn());
 // A refused undo reports through the notification seam, which needs the UI event bus.
 vi.mock('#/utils/Notification/notifyUser', () => ({
@@ -39,6 +45,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     getAudioContext: vi.fn(() => ({ currentTime: 0, sampleRate: 48000 })),
     getAudioDevices: vi.fn(() => Promise.resolve([])),
     getTrackAnalyser: vi.fn(() => null),
+    getTrackStrip: vi.fn(),
     getMasterAnalyser: vi.fn(() => null),
     initializeTrackStripFromSnapshot: vi.fn(() => ({ acceptance: 'accepted', application: 'applied' })),
 }));
@@ -72,6 +79,7 @@ describe('createFolder undo/redo integration (issue #6817)', () => {
         removeCrdtDoc('root');
         createCrdtDoc('root');
         registerCrdtStorageRuntime();
+        initInputMonitoringProjectAccess();
         setArrangementEventBus(new NoopArrangementEventBus());
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());

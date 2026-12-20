@@ -1,5 +1,5 @@
 import { createStore } from '#/infra/store/createStore';
-import { createLocalStorage } from '#/infra/store/storage/createLocalStorage';
+import { deepFreeze } from '#/utils/deepFreeze';
 
 import { AGENT_CONTEXT_SCHEMA_VERSION, type AgentContextEvidence } from '../models/AgentContext';
 import { AGENT_DATA_CATEGORIES, type AgentDataCategory } from '../models/AgentDataPolicy';
@@ -39,7 +39,16 @@ import {
     type AgentRunVibeRunBatchSchedule,
     type AgentRunWorkLease,
 } from '../models/AgentRun';
-import { APPLICATION_TOOL_RECEIPT_MAX_BYTES, type ApplicationToolReceipt } from '../models/ApplicationOwnedTool';
+import {
+    MAX_COLLECTION_LENGTH,
+    MAX_PLAN_APPLICATION_TOOL_RECEIPTS,
+    MAX_PLAN_CAPABILITIES,
+} from '../models/AgentRunPlanBounds';
+import {
+    APPLICATION_TOOL_RECEIPT_MAX_BYTES,
+    measureApplicationToolReceiptBytes,
+    type ApplicationToolReceipt,
+} from '../models/ApplicationOwnedTool';
 import { getPendingEffectRecoveryPolicy } from '../models/GetPendingEffectRecoveryPolicy';
 import { MAX_METRIC_GOAL_STATE_BYTES } from '../models/MetricGoalAdmission';
 import { type BoundRequestProtections, type ProposalProtectionFacts } from '../models/ProposalGroundingBasis';
@@ -53,24 +62,10 @@ import { readAgentRunAudibleImpact } from '../validators/readAgentRunAudibleImpa
 import { readPerceptualConstraintReading } from '../validators/readPerceptualConstraintReading';
 import { readScheduledVibeRunPlan } from '../validators/readScheduledVibeRunPlan';
 
+import { createAgentRunLocalStorage } from './agentRunLocalStorage';
+
 const MAX_PENDING_EFFECT_RECOVERIES = 256;
 const MAX_PREPARED_STEM_IMPORT_RECOVERIES = 256;
-const MAX_COLLECTION_LENGTH = 256;
-/**
- * Every batch preview of a run appends its verification receipts to the plan, so the list grows
- * with the run rather than with one turn. A vibe run knows that count before it is scheduled — one
- * receipt per measurement request — and its whole-run fit refuses a run that would pass this bound,
- * so a scheduled run never meets it. The verification receipts' byte allowances are derived from
- * it (`readApplicationVerificationReceiptLimits`). An ordinary song's complete vibe run (24 tracks,
- * eight sections, eleven batches) persists 487, about half of it.
- */
-export const MAX_PLAN_APPLICATION_TOOL_RECEIPTS = 1024;
-/**
- * `planAgentRun` derives one capability per application-tool receipt beside the action-catalog,
- * budget, asset and data-policy entries, so a plan's capabilities are bounded by its receipts plus
- * the allowance every other collection keeps.
- */
-export const MAX_PLAN_CAPABILITIES = MAX_PLAN_APPLICATION_TOOL_RECEIPTS + MAX_COLLECTION_LENGTH;
 const MAX_TEXT_LENGTH = AGENT_RUN_MAX_TEXT_LENGTH;
 const MAX_SERIALIZED_BATCH_LENGTH = 1024 * 1024;
 
@@ -935,7 +930,15 @@ function readCollection<TItem>(
     return result;
 }
 
+/** A stored receipt reads back only within the per-call bound it was created under. */
 function readApplicationToolReceipt(value: unknown): ApplicationToolReceipt | null {
+    const receipt = readApplicationToolReceiptFields(value);
+    return receipt !== null && measureApplicationToolReceiptBytes(receipt) <= APPLICATION_TOOL_RECEIPT_MAX_BYTES
+        ? receipt
+        : null;
+}
+
+function readApplicationToolReceiptFields(value: unknown): ApplicationToolReceipt | null {
     if (
         !isRecord(value) ||
         value.schema !== 'sourdaw.application-tool-receipt' ||
@@ -2072,6 +2075,35 @@ function readAgentRun(value: unknown): AgentRun | null {
     };
 }
 
+/**
+ * Runs this store has admitted: each one the sanitizer's own reading of a candidate, cloned so it
+ * shares nothing with the caller's object and frozen so no reader can change it. Readers share
+ * these objects, so a run the store already holds is read again only when a writer replaces it.
+ */
+const admittedAgentRuns = new WeakSet<object>();
+
+function isAdmittedAgentRun(value: unknown): value is AgentRun {
+    return isRecord(value) && admittedAgentRuns.has(value);
+}
+
+/** The run as the next launch reads it back from storage; `null` when the reader drops it whole. */
+export function readRestoredAgentRun(run: AgentRun): AgentRun | null {
+    return readAgentRun(run);
+}
+
+function readAdmittedAgentRun(candidate: unknown): AgentRun | null {
+    if (isAdmittedAgentRun(candidate)) {
+        return candidate;
+    }
+    const run = readAgentRun(candidate);
+    if (run === null) {
+        return null;
+    }
+    const admitted = deepFreeze(structuredClone(run));
+    admittedAgentRuns.add(admitted);
+    return admitted;
+}
+
 export function sanitizeAgentRunState(value: unknown): AgentRunState {
     if (!isRecord(value) || value.schemaVersion !== AGENT_RUN_SCHEMA_VERSION || !Array.isArray(value.runs)) {
         return createEmptyAgentRunState();
@@ -2079,7 +2111,7 @@ export function sanitizeAgentRunState(value: unknown): AgentRunState {
     const runs: AgentRun[] = [];
     const seenRunIds = new Set<string>();
     for (const candidate of value.runs.slice(-AGENT_RUN_RETENTION_POLICY.maxCount)) {
-        const run = readAgentRun(candidate);
+        const run = readAdmittedAgentRun(candidate);
         if (run === null || seenRunIds.has(run.runId)) {
             continue;
         }
@@ -2186,15 +2218,18 @@ export function sanitizeAgentRunState(value: unknown): AgentRunState {
 
 export const agentRunStore = createStore<AgentRunState>({
     initialData: createEmptyAgentRunState(),
-    storage: createLocalStorage<AgentRunState>('sourdaw-agent-runs', {
-        preserveSanitizedSourceWhen: (value) =>
-            isRecord(value) && 'schemaVersion' in value && value.schemaVersion !== AGENT_RUN_SCHEMA_VERSION,
-    }),
+    storage: createAgentRunLocalStorage(),
     sanitize: sanitizeAgentRunState,
 });
 
+/**
+ * The current state for a writer to derive the next one from. Everything but the runs is a copy;
+ * the runs are the store's own frozen objects in a fresh array, so a writer replaces a run rather
+ * than changing it.
+ */
 export function readAgentRunState(): AgentRunState {
-    return structuredClone(agentRunStore.value ?? createEmptyAgentRunState());
+    const state = agentRunStore.value ?? createEmptyAgentRunState();
+    return { ...structuredClone({ ...state, runs: [] }), runs: [...state.runs] };
 }
 
 /**
@@ -2302,11 +2337,19 @@ export function applyAgentRunRetention(state: AgentRunState, now: number): Agent
     return { ...state, runs };
 }
 
-export function persistAgentRunState(state: AgentRunState, now: number = Date.now()): void {
-    const requestedPreparedStemRecoveries = state.preparedStemImportRecoveryLedger ?? [];
-    if (requestedPreparedStemRecoveries.length > MAX_PREPARED_STEM_IMPORT_RECOVERIES) {
+/** Refuses a write whose recovery ledgers hold more entries than storage keeps. */
+function assertRecoveryLedgersFit(state: AgentRunState): void {
+    if ((state.pendingEffectRecoveryLedger ?? []).length > MAX_PENDING_EFFECT_RECOVERIES) {
+        throw new Error('Agent run pending-effect recovery ledger reached its persistent capacity');
+    }
+    if ((state.preparedStemImportRecoveryLedger ?? []).length > MAX_PREPARED_STEM_IMPORT_RECOVERIES) {
         throw new Error('Agent run prepared-stem recovery ledger reached its persistent capacity');
     }
+}
+
+export function persistAgentRunState(state: AgentRunState, now: number = Date.now()): void {
+    assertRecoveryLedgersFit(state);
+    const requestedPreparedStemRecoveries = state.preparedStemImportRecoveryLedger ?? [];
     const retainedState = applyAgentRunRetention(state, now);
     const boundedState = {
         ...retainedState,
@@ -2334,5 +2377,8 @@ export function persistAgentRunState(state: AgentRunState, now: number = Date.no
 }
 
 export function resetAgentRunState(): void {
+    // Clearing first lifts any write refusal the adapter holds (a read another tab interrupted,
+    // a quarantined schema), so clearing history always succeeds.
+    agentRunStore.clear();
     persistAgentRunState(createEmptyAgentRunState());
 }

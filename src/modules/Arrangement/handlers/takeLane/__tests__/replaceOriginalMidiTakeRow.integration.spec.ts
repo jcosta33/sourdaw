@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -34,6 +35,10 @@ import {
 import { takeLaneStore, type TakeLaneStoreState } from '../../../stores/takeLaneStore';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { handleReplaceOriginalMidiTakeRow } from '../replaceOriginalMidiTakeRow';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const noActionHistoryMetadataPort = {
     record: () => [],

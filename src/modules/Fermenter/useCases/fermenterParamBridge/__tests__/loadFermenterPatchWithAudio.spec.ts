@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { trackStore } from '#/modules/Arrangement/stores';
 
 import { createPatchWriteHarness } from '../../../__tests__/patchWriteHarness';
@@ -9,7 +10,10 @@ import { loadFermenterPatchWithAudio } from '../loadFermenterPatchWithAudio';
 
 const harness = createPatchWriteHarness();
 describe('loadFermenterPatchWithAudio', () => {
-    beforeEach(() => harness.setup());
+    beforeEach(async () => {
+        fillActionDispatchRegisteredPorts();
+        await harness.setup();
+    });
     afterEach(() => {
         harness.teardown();
         vi.restoreAllMocks();
@@ -17,9 +21,11 @@ describe('loadFermenterPatchWithAudio', () => {
 
     it('updates the panel immediately and commits complete project truth and DSP ids on the next frame', async () => {
         const patch = { ...DEFAULT_PATCH, filterCutoff: 777 };
+        const publish = vi.spyOn(trackStore, 'set');
         loadFermenterPatchWithAudio('d1', patch);
         expect(getFermenterState('d1').patch).toEqual(patch);
         expect(harness.patch()).toEqual(DEFAULT_PATCH);
+        expect(publish).not.toHaveBeenCalled();
         expect(harness.updateDevicePatch).not.toHaveBeenCalled();
         await harness.frame();
         expect(harness.patch()).toEqual(patch);
@@ -45,7 +51,6 @@ describe('loadFermenterPatchWithAudio', () => {
         await harness.frame();
         expect(harness.updateDevicePatch).toHaveBeenCalledOnce();
         expect(publish).toHaveBeenCalledOnce();
-        expect(harness.persistParam).not.toHaveBeenCalled();
         expect(harness.patch().filterCutoff).toBe(9000);
         expect(harness.updateDevicePatch.mock.lastCall?.[2]).toHaveProperty('cutoff', 9000);
     });

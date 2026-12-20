@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import {
     type CommandBatchLocalBinding,
     type VersionedCommandBatchEnvelope,
@@ -127,12 +128,12 @@ function registerCreationHandlers(): void {
 }
 
 describe('agent batch bindings', () => {
+    beforeEach(() => {
+        fillCommandRegisteredPorts();
+    });
+
     afterEach(() => {
         clearHandlerRegistry();
-        commandBatchPreflightPort.setProvider(null);
-        commandProjectDivergencePort.setProvider(null);
-        commandProjectRevisionPort.setProvider(null);
-        commandTrackDefaultsPort.setTrackColorProvider(null);
     });
 
     it('replaces every plan-local reference with its producer assigned ID and is idempotent', () => {

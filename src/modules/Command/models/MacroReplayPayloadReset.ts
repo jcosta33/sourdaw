@@ -17,6 +17,7 @@ function dropSlipRestorationHints(action: ActionOf<'slipClipContent'>): AppActio
 
 function dropTrimRestorationHints(action: ActionOf<'trimClipStart'>): AppAction {
     delete action.payload.midiRowCoordinates;
+    delete action.payload.audioOffsetBeats;
     delete action.payload.midiOffsetBeats;
     delete action.payload.loopOriginBeat;
     return action;
@@ -24,9 +25,18 @@ function dropTrimRestorationHints(action: ActionOf<'trimClipStart'>): AppAction 
 
 // The recorded copy id was consumed by the recorded gesture's undo: on replay the copy still
 // exists, so the pinned id would make the handler no-write and the step would silently vanish.
-// Clearing it lets the handler mint a fresh copy, like every create.
-function dropRecordedCopyId(action: ActionOf<'duplicateClipAt'>): AppAction {
+// Clearing it lets the handler mint a fresh copy, like every create. A pattern instance pins its
+// clip id the same way and refuses an id that still exists.
+function dropRecordedCopyId(action: ActionOf<'duplicateClipAt'> | ActionOf<'createPatternInstance'>): AppAction {
     delete action.payload.targetClipId;
+    return action;
+}
+
+// The recorded reversed buffer id names audio the first reversed clip, its copies and its undo
+// history still point at: replaying it would re-cache different audio under that id. Clearing it
+// lets the command layer mint a fresh buffer id for the replay.
+function dropRecordedReversedBufferId(action: ActionOf<'reverseClip'>): AppAction {
+    delete action.payload.reversedBufferId;
     return action;
 }
 
@@ -121,6 +131,7 @@ export const macroReplayPayloadResetByActionType: {
     setLoopEnabled: keepRecordedPayload,
     setMetronomeEnabled: keepRecordedPayload,
     restoreLoopRegion: keepRecordedPayload,
+    restoreTimeSignatureChanges: keepRecordedPayload,
     addClip: keepRecordedPayload,
     moveClip: keepRecordedPayload,
     restoreClipPlacement: keepRecordedPayload,
@@ -151,7 +162,15 @@ export const macroReplayPayloadResetByActionType: {
     setExternalPluginState: keepRecordedPayload,
     setDeviceState: keepRecordedPayload,
     setFermenterPatch: keepRecordedPayload,
+    setLevainIdentity: keepRecordedPayload,
     setGrandBouleDeviceState: keepRecordedPayload,
+    setToasterFactoryKit: keepRecordedPayload,
+    setToasterMasterGain: keepRecordedPayload,
+    setBacteriaFactoryPatch: keepRecordedPayload,
+    setCrustFactoryPreset: keepRecordedPayload,
+    setGlutenFactoryPreset: keepRecordedPayload,
+    setGrinderFactoryPreset: keepRecordedPayload,
+    setProofPatchSelection: keepRecordedPayload,
     createBus: keepRecordedPayload,
     createFolder: keepRecordedPayload,
     setSend: keepRecordedPayload,
@@ -204,7 +223,9 @@ export const macroReplayPayloadResetByActionType: {
     removeAutomationLane: keepRecordedPayload,
     setAutomationLaneEnabled: keepRecordedPayload,
     addAutomationPoint: keepRecordedPayload,
+    insertAutomationLanePoints: keepRecordedPayload,
     quantizeNotes: keepRecordedPayload,
+    editMidiNotes: keepRecordedPayload,
     removeShortMidiOverlaps: keepRecordedPayload,
     createDrumPreviewBranches: keepRecordedPayload,
     deleteDrumPreviewBranches: keepRecordedPayload,
@@ -227,7 +248,8 @@ export const macroReplayPayloadResetByActionType: {
     setClipFade: keepRecordedPayload,
     importMidiFile: keepRecordedPayload,
     normalizeClip: keepRecordedPayload,
-    reverseClip: keepRecordedPayload,
+    relinkClipAudioSources: keepRecordedPayload,
+    reverseClip: dropRecordedReversedBufferId,
     restoreReversedClip: keepRecordedPayload,
     glueClips: dropGluePlan,
     restoreClipGlueState: keepRecordedPayload,
@@ -363,7 +385,6 @@ export const macroReplayPayloadResetByActionType: {
     variationMidi: keepRecordedPayload,
     generateBassline: keepRecordedPayload,
     replayGeneratedMidi: keepRecordedPayload,
-    stemSeparate: keepRecordedPayload,
     autoOrganizeProject: keepRecordedPayload,
     addChordEvent: keepRecordedPayload,
     moveChordEvent: keepRecordedPayload,
@@ -384,7 +405,7 @@ export const macroReplayPayloadResetByActionType: {
     renameScratchPadSection: keepRecordedPayload,
     reorderScratchPadSection: keepRecordedPayload,
     setScratchPadSectionColor: keepRecordedPayload,
-    createPatternInstance: keepRecordedPayload,
+    createPatternInstance: dropRecordedCopyId,
     detachPatternInstance: keepRecordedPayload,
     restorePatternInstanceLink: keepRecordedPayload,
     startMacroRecording: keepRecordedPayload,
@@ -405,6 +426,7 @@ export const macroReplayPayloadResetByActionType: {
     compareToReference: keepRecordedPayload,
     toggleControlRoomMono: keepRecordedPayload,
     toggleControlRoomDim: keepRecordedPayload,
+    setAuditionOutput: keepRecordedPayload,
     switchMonitor: keepRecordedPayload,
     getMentorTips: keepRecordedPayload,
     searchSamples: keepRecordedPayload,
@@ -436,6 +458,7 @@ export const macroReplayPayloadResetByActionType: {
     elasticToggleMarkerLock: keepRecordedPayload,
     elasticSetTool: keepRecordedPayload,
     toggleNodeView: keepRecordedPayload,
+    setClapAuxReturn: keepRecordedPayload,
     setControlSurface: keepRecordedPayload,
     addCvOutput: keepRecordedPayload,
     removeCvOutput: keepRecordedPayload,
@@ -446,6 +469,7 @@ export const macroReplayPayloadResetByActionType: {
     loadRaveModel: keepRecordedPayload,
     setRaveBlend: keepRecordedPayload,
     enableWarping: keepRecordedPayload,
+    setClipWarpState: keepRecordedPayload,
     setWarpAlgorithm: keepRecordedPayload,
     setWarpPitchShift: keepRecordedPayload,
     setYeastProcessorParam: keepRecordedPayload,

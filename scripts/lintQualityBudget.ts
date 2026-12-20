@@ -9,6 +9,12 @@ export const qualityRuleIds = [
     'eslint/max-depth',
     'eslint/max-lines-per-function',
     'eslint/max-params',
+    'eslint/no-else-return',
+    'eslint/no-lonely-if',
+    'eslint/no-new-wrappers',
+    'eslint/no-sequences',
+    'eslint/no-unreachable-loop',
+    'eslint/prefer-object-has-own',
     'sourdaw-craft/no-complex-ternary-branch',
     'sourdaw-craft/no-conditional-empty-spread',
     'sourdaw-craft/no-conditional-playwright-admission',
@@ -25,9 +31,14 @@ export const qualityRuleIds = [
     'sourdaw-craft/no-useless-clone-spread',
     'typescript/no-non-null-assertion',
     'typescript/no-unnecessary-type-parameters',
+    'typescript/no-unsafe-type-assertion',
     'typescript/switch-exhaustiveness-check',
+    'unicorn/no-invalid-remove-event-listener',
+    'unicorn/no-useless-fallback-in-spread',
     'vitest/expect-expect',
     'vitest/no-conditional-expect',
+    'vitest/no-disabled-tests',
+    'vitest/no-focused-tests',
 ] as const;
 
 const qualityRules: ReadonlySet<string> = new Set(qualityRuleIds);
@@ -202,11 +213,36 @@ function diagnosticLocation(diagnostic: QualityDiagnostic): string {
     return `${diagnostic.file}${position}: `;
 }
 
+function staleBudgetDiagnostics(budget: Budget, observed: Budget, targets: string[] | undefined): string[] {
+    const diagnostics: string[] = [];
+    for (const [file, counts] of budget) {
+        if (
+            targets !== undefined &&
+            !targets.some(
+                (target) =>
+                    target === '' || file === target || file.startsWith(`${target}/`) || matchesGlob(file, target)
+            )
+        ) {
+            continue;
+        }
+        for (const [rule, allowed] of counts) {
+            const actual = observed.get(file)?.get(rule) ?? 0;
+            if (actual < allowed) {
+                diagnostics.push(
+                    `${file}: stale ${rule} budget in ${QUALITY_BUDGET} (${allowed} recorded, ${actual} observed). Shrink or remove the count.`
+                );
+            }
+        }
+    }
+    return diagnostics;
+}
+
 export function reconcileQualityBudget(
     report: QualityReport,
     budget: Budget,
     selectedPaths: readonly string[] | undefined,
-    root: string
+    root: string,
+    observation: 'complete' | 'partial' = 'complete'
 ): { diagnostics: string[]; failed: boolean; hadErrors: boolean } {
     const observed = countDiagnostics(report.diagnostics);
     const targets = selectedPaths?.map((path) => pathFrom(root, path));
@@ -227,26 +263,9 @@ export function reconcileQualityBudget(
         const tag = diagnostic.rule === undefined ? '' : ` (${diagnostic.rule})`;
         diagnostics.push(`${diagnosticLocation(diagnostic)}${diagnostic.severity}${tag}: ${diagnostic.message}`);
     }
-    for (const [file, counts] of budget) {
-        if (
-            targets !== undefined &&
-            !targets.some(
-                (target) =>
-                    target === '' || file === target || file.startsWith(`${target}/`) || matchesGlob(file, target)
-            )
-        ) {
-            continue;
-        }
-        for (const [rule, allowed] of counts) {
-            const actual = observed.get(file)?.get(rule) ?? 0;
-            if (actual < allowed) {
-                failed = true;
-                diagnostics.push(
-                    `${file}: stale ${rule} budget in ${QUALITY_BUDGET} (${allowed} recorded, ${actual} observed). Shrink or remove the count.`
-                );
-            }
-        }
-    }
+    const stale = observation === 'complete' ? staleBudgetDiagnostics(budget, observed, targets) : [];
+    diagnostics.push(...stale);
+    failed ||= stale.length > 0;
     return { diagnostics, failed, hadErrors };
 }
 

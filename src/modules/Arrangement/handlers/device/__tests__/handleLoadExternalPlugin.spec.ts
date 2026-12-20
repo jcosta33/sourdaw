@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type HandlerValidationContext } from '#/utils/handlerContract';
 
+import { hostedPluginProjectIdentity } from '../../../useCases/hostedPluginProjectIdentity';
 import { handleLoadExternalPlugin } from '../handleLoadExternalPlugin';
 
 const mocks = vi.hoisted(() => ({
@@ -14,13 +15,15 @@ const mocks = vi.hoisted(() => ({
     activateExternalPlugin: vi.fn(),
 }));
 
-vi.mock('#/modules/PluginHost/useCases', () => ({
+vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/PluginHost/useCases')>()),
     activateExternalPlugin: mocks.activateExternalPlugin,
     findSupportedPlugin: mocks.findSupportedPlugin,
     findPluginByName: mocks.findSupportedPlugin,
 }));
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    hostsPadOutputs: (await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()).hostsPadOutputs,
     nativeLiveGraphSessionSplice: vi.fn(() => Promise.resolve({ outcome: 'skipped', reason: 'no session' })),
     reportLatency: mocks.reportLatency,
 }));
@@ -43,6 +46,7 @@ vi.mock('../../../useCases/getTrackStoreState', () => ({
 
 describe('handleLoadExternalPlugin', () => {
     beforeEach(() => {
+        hostedPluginProjectIdentity.setProvider(() => undefined);
         vi.clearAllMocks();
         mocks.findSupportedPlugin.mockReturnValue({ id: 'plugin-1', name: 'Compressor', category: 'Effect' });
         mocks.activateExternalPlugin.mockResolvedValue({ status: 'active' });

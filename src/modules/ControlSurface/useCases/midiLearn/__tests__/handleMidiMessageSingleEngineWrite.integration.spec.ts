@@ -109,6 +109,7 @@ describe('handleMidiMessage single engine write', () => {
             setTrackPanArrangement,
             setDeviceParameter: vi.fn(),
             setFermenterMappedParam: vi.fn(),
+            findFermenterDevice: () => undefined,
             recordAutomationValue: vi.fn(),
             getTransportIsPlaying: () => false,
             getTransportPlayheadPosition: () => 0,

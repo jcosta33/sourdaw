@@ -26,26 +26,22 @@ let garbageCollectCachedAudioBuffersBySize: typeof import('../../useCases/garbag
 let clearRuntimeAudioBufferCache: typeof import('../audioBufferCache').clearRuntimeAudioBufferCache;
 let reclaimPreparedBufferOrphans: typeof import('../audioBufferCache').reclaimPreparedBufferOrphans;
 let lockManager: ReturnType<typeof createControlledLockManager>;
-let setDurableAudioBufferOwnershipProvider:
-    typeof import('../durableAudioBufferOwnership').setDurableAudioBufferOwnershipProvider | undefined;
 
 beforeEach(async () => {
     vi.resetModules();
     lockManager = createControlledLockManager();
     vi.stubGlobal('navigator', { ...navigator, locks: lockManager.locks });
     installTestAudioBufferConstructor();
-    [
-        { audioBufferCache, clearRuntimeAudioBufferCache, reclaimPreparedBufferOrphans },
-        { setDurableAudioBufferOwnershipProvider },
-    ] = await Promise.all([import('../audioBufferCache'), import('../durableAudioBufferOwnership')]);
+    ({ audioBufferCache, clearRuntimeAudioBufferCache, reclaimPreparedBufferOrphans } =
+        await import('../audioBufferCache'));
     ({ garbageCollectCachedAudioBuffersBySize } =
         await import('../../useCases/garbageCollectCachedAudioBuffersBySize'));
+    const { setDurableAudioBufferOwnershipProvider } = await import('../durableAudioBufferOwnership');
     setDurableAudioBufferOwnershipProvider(() => Promise.resolve([]));
 });
 
 afterEach(async () => {
     clearRuntimeAudioBufferCache();
-    setDurableAudioBufferOwnershipProvider?.(null);
     vi.unstubAllGlobals();
 });
 

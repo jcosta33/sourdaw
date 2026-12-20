@@ -36,7 +36,6 @@ type AudioRealm = {
     get: typeof import('../../useCases/getCachedAudioBuffer').getCachedAudioBuffer;
     prepare: typeof import('../../useCases/prepareCachedAudioBuffersFromIdb').prepareCachedAudioBuffersFromIdb;
     release: typeof import('../../useCases/releaseCheckpointAudioRetention').releaseCheckpointAudioRetention;
-    setOwnershipProvider: typeof import('../durableAudioBufferOwnership').setDurableAudioBufferOwnershipProvider;
     withStorageLock: typeof import('#/infra/storage/withProjectAudioStorageLock').withProjectAudioStorageLock;
 };
 
@@ -84,6 +83,9 @@ async function loadRealm(): Promise<AudioRealm> {
         import('#/infra/storage/withProjectAudioStorageLock'),
     ]);
     ownership.setDurableAudioBufferOwnershipProvider(() => Promise.resolve([]));
+    const references = await import('../liveAudioBufferReferences');
+    references.setLiveAudioBufferReferenceReader(() => []);
+    references.setHistoryAudioBufferReferenceReader(() => []);
     const realm: AudioRealm = {
         acquire: acquire.acquireCheckpointAudioRetention,
         cache: cache.cacheAudioBuffer,
@@ -92,7 +94,6 @@ async function loadRealm(): Promise<AudioRealm> {
         get: get.getCachedAudioBuffer,
         prepare: prepare.prepareCachedAudioBuffersFromIdb,
         release: release.releaseCheckpointAudioRetention,
-        setOwnershipProvider: ownership.setDurableAudioBufferOwnershipProvider,
         withStorageLock: storage.withProjectAudioStorageLock,
     };
     realms.push(realm);
@@ -248,7 +249,6 @@ describe('audio buffer persistent identity across module instances', () => {
 
     afterEach(async () => {
         for (const realm of realms) {
-            realm.setOwnershipProvider(null);
             realm.clearRuntime();
         }
         await lockManager.locks.request('sourdaw:project-audio-storage', { mode: 'exclusive' }, async () => undefined);

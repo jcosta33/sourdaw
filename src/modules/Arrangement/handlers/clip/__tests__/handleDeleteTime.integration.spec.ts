@@ -1,6 +1,8 @@
 import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import {
     configureAutomergeStoragePort,
@@ -39,6 +41,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
 import {
+    getChordTrackHandlers,
     getMidiGrooveHandlers,
     getMidiNoteTransformHandlers,
     isValidMidiTimeStateRestorePlan,
@@ -58,6 +61,12 @@ import { audioSourceSnapshotAtBeat, type AudioSourceTile } from '#/utils/audioSo
 import { type HandlerSessionActionEntry } from '#/utils/handlerContract';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
+import {
+    arrangeMapsAroundTimeEdit,
+    countUndoEntriesIn,
+    expectedOriginalMaps,
+    readMapsAroundTimeEdit,
+} from '../../../__tests__/timeEditMapFixture';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { createTake, createTakeLane, type Take, type TakeLane } from '../../../models/TakeLane';
 import { gainEnvelopeStore } from '../../../stores/gainEnvelopeStore';
@@ -72,6 +81,11 @@ import { setTimeOperationDependencies } from '../../../useCases/timeOperations/t
 import { timeOperationStateCodec } from '../../../useCases/timeOperations/timeOperationStateCodec';
 import { validateTakeLaneTransitionPlan } from '../../../useCases/timeOperations/validateTakeLaneTransitionPlan';
 import { isDeleteTimeSessionEntry, isRestoreTimeOperationSessionPayload } from '../validateClipEditSessionEntries';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
+});
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
@@ -107,6 +121,7 @@ function hydrateProductionContracts(): void {
         getAutomationHandlers(),
         getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
         getMidiNoteTransformHandlers(),
+        getChordTrackHandlers(),
         getMidiGrooveHandlers(),
         getProjectHandlers(),
         getTransportHandlers(),
@@ -335,7 +350,6 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         clearHandlerRegistry();
         stopProjectionBridge();
         configureAutomergeStoragePort(null);
-        setTimeOperationDependencies(null);
         sessionStorage.removeItem('sourdaw-undo-session');
         removeCrdtDoc('root');
         vi.restoreAllMocks();
@@ -918,7 +932,15 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         const beforeDocument = structuredClone(getCrdtDoc<Project>('root'));
         const beforeOwners = durableOwners();
 
-        setTimeOperationDependencies(null);
+        setTimeOperationDependencies({
+            savedRestorePlanValidators: { automation: () => false, midi: () => false, timelineMap: () => false },
+            prepareAutomationTimeOperation,
+            prepareAutomationTimeStateRestore,
+            prepareMidiGlobalTimeTransaction,
+            prepareMidiTimeStateRestore,
+            prepareTimelineMapTimeOperation,
+            prepareTimelineMapStateRestore,
+        });
         projectCrdtToStores({ resetProjections: true });
         hydrateProductionContracts();
 
@@ -1007,6 +1029,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
             getAutomationHandlers(),
             getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
             getMidiNoteTransformHandlers(),
+            getChordTrackHandlers(),
             getMidiGrooveHandlers(),
             getProjectHandlers(),
             getTransportHandlers(),
@@ -1037,6 +1060,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
             getAutomationHandlers(),
             getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
             getMidiNoteTransformHandlers(),
+            getChordTrackHandlers(),
             getMidiGrooveHandlers(),
             getProjectHandlers(),
             getTransportHandlers(),
@@ -1549,6 +1573,74 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         }
     );
 
+    it('keeps selected Delete Time retryable when Undo fails after publishing a captured take', async () => {
+        arrangeJoinedOwners();
+        setWarpState('gone', {
+            enabled: true,
+            markers: [{ id: 'gone-warp', originalBeat: 0, warpedBeat: 0.5 }],
+            stretchMode: 'repitch',
+            originalTempo: 120,
+        });
+        const removed = createTake('gone', 'Removed in range', 3, 5);
+        const sibling = createTake('untouched', 'Outside the range', 12, 14);
+        takeLaneStore.set({
+            lanes: [
+                {
+                    ...lane(),
+                    takes: [sibling, removed],
+                    activeCompRegions: [
+                        { startBeat: 3, endBeat: 5, takeId: removed.id },
+                        { startBeat: 12, endBeat: 14, takeId: sibling.id },
+                    ],
+                },
+            ],
+        });
+        flushAutomergeStorageWrites();
+        const original = durableOwners();
+        deleteTimeRange(2, 6, ['track-1', 'midi-track']);
+        flushAutomergeStorageWrites();
+        const deleted = durableOwners();
+        const deletedDocument = structuredClone(getCrdtDoc<Project>('root'));
+        const history = undoStore.value;
+        expect(history?.past).toHaveLength(1);
+        expect(history?.future).toEqual([]);
+        expect(lane().takes).toEqual([sibling]);
+        expect(deleted.midi).not.toEqual(original.midi);
+        expect(deleted.automation.lanes).toEqual([]);
+        expect(deleted.gainEnvelopes.envelopes.gone).toBeUndefined();
+        expect(deleted.warpStates.states.gone).toBeUndefined();
+        const failure = new Error('Injected failure after restoring the captured take');
+        const publishTakes = takeLaneStore.set.bind(takeLaneStore);
+        const takeWrite = vi.spyOn(takeLaneStore, 'set').mockImplementationOnce((state) => {
+            expect(trackStore.value?.tracks).toEqual(original.tracks);
+            expect(midiStore.value).toEqual(original.midi);
+            expect(automationStore.value).toEqual(original.automation);
+            expect(gainEnvelopeStore.value).toEqual(original.gainEnvelopes);
+            expect(warpStateStore.value).toEqual(original.warpStates);
+            publishTakes(state);
+            expect(lane().takes).toEqual([sibling, removed]);
+            throw failure;
+        });
+        await expect(undo()).rejects.toBe(failure);
+        takeWrite.mockRestore();
+        flushAutomergeStorageWrites();
+        expect(getCrdtDoc<Project>('root')).toEqual(deletedDocument);
+        expectDurableOwners(deleted);
+        expect(undoStore.value).toBe(history);
+
+        expect(await undo()).toEqual({ headConsumed: true });
+        flushAutomergeStorageWrites();
+        expectDurableOwners(original);
+        expect(undoStore.value?.past).toEqual([]);
+        expect(undoStore.value?.future).toEqual(history?.past);
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expectDurableOwners(deleted);
+        expect(undoStore.value?.past).toEqual(history?.past);
+        expect(undoStore.value?.future).toEqual([]);
+    });
+
     it('selected settled replay joins real MIDI, Automation and satellites while preserving unrelated satellites', async () => {
         arrangeJoinedOwners();
         const originalTracks = structuredClone(trackStore.value);
@@ -1629,4 +1721,30 @@ describe('Delete Time take ownership through Command and CRDT', () => {
             expect(undoStore.value).toBe(history);
         }
     );
+
+    it('restores the meter list, tempo map and automation points on undo, redo and a reload followed by undo', async () => {
+        hydrateProductionContracts();
+        arrangeMapsAroundTimeEdit();
+        const original = expectedOriginalMaps();
+        expect(readMapsAroundTimeEdit()).toEqual(original);
+
+        await executeAppAction({ type: 'deleteTime', payload: { startBeat: 8, endBeat: 12 } });
+        const deleted = readMapsAroundTimeEdit();
+        expect(deleted.meters).toEqual([original.meters[0], { ...original.meters[1], beat: 12 }]);
+        expect(deleted.tempo).toEqual([original.tempo[0], { ...original.tempo[1], beat: 12 }]);
+        expect(deleted.automationPoints).not.toEqual(original.automationPoints);
+
+        await undo();
+        expect(readMapsAroundTimeEdit()).toEqual(original);
+
+        await redo();
+        expect(readMapsAroundTimeEdit()).toEqual(deleted);
+
+        await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
+        projectCrdtToStores({ resetProjections: true });
+        hydrateProductionContracts();
+        expect(readMapsAroundTimeEdit()).toEqual(deleted);
+        await undo();
+        expect(readMapsAroundTimeEdit()).toEqual(original);
+    });
 });

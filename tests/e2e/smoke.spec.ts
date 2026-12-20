@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { chromium, devices, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { chromium, devices, type Browser, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { stringify as superjsonStringify } from 'superjson';
 
-import { expect, test } from './e2eTest';
+import { buildSineWav } from './audioClipFixture';
+import { expect, test as baseTest } from './e2eTest';
 import {
     wait_for_launch_first_paint,
     launch_new_project,
@@ -13,7 +14,9 @@ import {
     setupWorkspace,
     wait_for_workspace_ready,
 } from './e2eUtils';
-import { attach_first_paint_console } from './firstPaintDiagnostics';
+import { attach_first_paint_console, first_paint_boot_progress } from './firstPaintDiagnostics';
+
+import type { FirstPaintBootProgress } from './firstPaintDiagnostics';
 
 const MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control';
 const OFFLINE_IDLE_WINDOW_MS = 500;
@@ -29,6 +32,16 @@ const PROJECT_STORE_NAME = 'projects';
 const RECENT_PROJECTS_KEY = 'sourdaw-recent-projects';
 const DIRECTORY_BINDING_DATABASE_NAME = 'sourdaw-project-directory-bindings';
 const DIRECTORY_BINDING_STORE_NAME = 'directories';
+
+const test = baseTest.extend<{ exit: ReturnType<typeof createSmokeExitEvidence> }>({
+    exit: async ({}, provide, testInfo) => {
+        const evidence = createSmokeExitEvidence();
+        await provide(evidence);
+        if (testInfo.status !== testInfo.expectedStatus) {
+            await evidence.receipt();
+        }
+    },
+});
 
 test.use({ serviceWorkers: 'block' });
 
@@ -255,8 +268,8 @@ async function createPlayableMidiClip(page: Page): Promise<Locator> {
     return pianoRoll;
 }
 
-async function renameProject(page: Page, name: string): Promise<void> {
-    await page.getByRole('button', { name: 'Untitled Project' }).click();
+async function renameProject(page: Page, name: string, previousName = 'Untitled Project'): Promise<void> {
+    await page.getByRole('button', { name: previousName, exact: true }).click();
     const projectNameInput = page.locator('input:focus');
     await projectNameInput.fill(name);
     await projectNameInput.press('Enter');
@@ -270,10 +283,57 @@ async function startBlankProject(page: Page): Promise<void> {
     await expect(page.getByRole('grid', { name: /Track list/i })).toHaveCount(0);
 }
 
+function createSmokeExitEvidence() {
+    const events: string[] = [];
+    let cleanupStarted = false;
+    let emitted = false;
+    return {
+        record(event: string) {
+            if (events.length === 64) {
+                events.shift();
+            }
+            events.push(event);
+        },
+        startCleanup() {
+            cleanupStarted = true;
+            this.record('fixture-cleanup-start');
+        },
+        async receipt() {
+            if (emitted) {
+                return;
+            }
+            emitted = true;
+            const snapshot = { cleanup: cleanupStarted ? 'started' : 'not-started', events: [...events] };
+            await Promise.allSettled([
+                Promise.resolve().then(() =>
+                    process.stderr.write(`SOURDAW_SMOKE_EXIT_EVIDENCE ${JSON.stringify(snapshot)}\n`)
+                ),
+            ]);
+        },
+    };
+}
+
+async function waitForBrowserDisconnect(browser: Browser): Promise<void> {
+    if (!browser.isConnected()) {
+        return;
+    }
+    const timeout = AbortSignal.timeout(250);
+    await new Promise<void>((resolve) => {
+        const finish = () => {
+            browser.off('disconnected', finish);
+            timeout.removeEventListener('abort', finish);
+            resolve();
+        };
+        browser.once('disconnected', finish);
+        timeout.addEventListener('abort', finish, { once: true });
+    });
+}
+
 async function withExternalProjectPage(
     testInfo: TestInfo,
     baseURL: string | undefined,
-    run: (page: Page, folderPath: string) => Promise<void>
+    { exit: evidence, stage }: { exit?: ReturnType<typeof createSmokeExitEvidence>; stage?: (name: string) => void },
+    run: (page: Page, folderPath: string, markWarmClose: () => void) => Promise<void>
 ): Promise<void> {
     if (typeof baseURL !== 'string') {
         throw new TypeError('The offline smoke project has no application origin');
@@ -289,11 +349,86 @@ async function withExternalProjectPage(
         // this does not exercise Chrome's normal folder-permission prompt.
         args: ['--enable-experimental-web-platform-features'],
     });
+    if (!evidence) {
+        try {
+            const page = context.pages()[0] ?? (await context.newPage());
+            await run(page, folderPath, () => {});
+        } finally {
+            stage?.('context-close-start');
+            await context.close();
+            stage?.('context-close-complete');
+        }
+        return;
+    }
+
+    const record = (event: string) => evidence.record(event);
+    const progress = new Set([
+        'open-start',
+        'open-success',
+        'open-error',
+        'open-blocked',
+        'transaction-start',
+        'get-start',
+        'get-success',
+        'get-error',
+        'put-start',
+        'put-success',
+        'put-error',
+        'transaction-complete',
+        'transaction-error',
+        'transaction-abort',
+    ]);
+    const watchPage = (page: Page) => {
+        page.on('crash', () => record('page-crash'));
+        page.on('close', () => record('page-close'));
+    };
+    for (const page of context.pages()) {
+        watchPage(page);
+    }
+    context.on('page', watchPage);
+    context.on('close', () => record('context-close'));
+    const browser = context.browser();
+    browser?.on('disconnected', () => record('browser-disconnected'));
+    const closeContext = async () => {
+        evidence.startCleanup();
+        await context.close();
+    };
     try {
         const page = context.pages()[0] ?? (await context.newPage());
-        await run(page, folderPath);
-    } finally {
-        await context.close();
+        try {
+            await page.exposeBinding('__sourdawSmokeExitProgress', (source, token: unknown) => {
+                if (
+                    source.page === page &&
+                    source.frame === page.mainFrame() &&
+                    typeof token === 'string' &&
+                    progress.has(token)
+                ) {
+                    record(token);
+                }
+            });
+        } catch {
+            record('idb-bridge-unavailable');
+        }
+        await run(page, folderPath, () => record('warm-page-close-start'));
+    } catch (error) {
+        if (error instanceof Error && error.message.includes('Target page, context or browser has been closed')) {
+            try {
+                if (browser) {
+                    await waitForBrowserDisconnect(browser);
+                }
+            } catch {
+                record('disconnect-observer-failed');
+            }
+        }
+        await evidence.receipt();
+        await Promise.allSettled([closeContext()]);
+        throw error;
+    }
+    try {
+        await closeContext();
+    } catch (error) {
+        await evidence.receipt();
+        throw error;
     }
 }
 
@@ -368,7 +503,7 @@ async function useExternalProjectFolder(page: Page, folderPath: string): Promise
     await page.locator('#external-project-folder-drop').evaluate((target) => target.remove());
 }
 
-async function expectCommittedProjectFolder(page: Page, folderPath: string): Promise<void> {
+async function expectCommittedProjectFolder(page: Page, folderPath: string): Promise<string> {
     const committed = await page.evaluate(async () => {
         const root = await window.showDirectoryPicker({ mode: 'readwrite' });
         const projects = await root.getDirectoryHandle('projects');
@@ -421,6 +556,52 @@ async function expectCommittedProjectFolder(page: Page, folderPath: string): Pro
     const hostDocument = await readFile(join(hostFolder, committed.documentPath));
     expect(hostDocument.byteLength).toBe(committed.documentBytes);
     expect(`sha256:${createHash('sha256').update(hostDocument).digest('hex')}`).toBe(committed.documentHash);
+    return hostFolder;
+}
+
+async function expectDurableOriginal(
+    page: Page,
+    originalHash: string,
+    expected: Buffer,
+    windowBytes: number
+): Promise<void> {
+    const stored = await page.evaluate(
+        async ({ hash, encoded, windowBytes }) => {
+            const expectedBytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
+            const blob = await new Promise<Blob>((resolve, reject) => {
+                const request = indexedDB.open('sourdaw-collaboration-original-assets');
+                request.onerror = () => reject(request.error ?? new Error('Could not open durable asset database'));
+                request.onsuccess = () => {
+                    const database = request.result;
+                    const transaction = database.transaction('assets', 'readonly');
+                    const read = transaction.objectStore('assets').get(`sha256:${hash}`);
+                    read.onsuccess = () => resolve(read.result.blob);
+                    read.onerror = () => reject(read.error ?? new Error('Could not read durable asset'));
+                    transaction.oncomplete = () => database.close();
+                };
+            });
+            if (blob.size !== expectedBytes.length) {
+                return { size: blob.size, mismatchOffset: null };
+            }
+            for (let start = 0; start < blob.size; start += windowBytes) {
+                const end = Math.min(start + windowBytes, blob.size);
+                const actual = new Uint8Array(await blob.slice(start, end).arrayBuffer());
+                if (actual.length !== end - start) {
+                    return { size: blob.size, mismatchOffset: start };
+                }
+                const mismatchIndex = actual.findIndex((byte, index) => byte !== expectedBytes[start + index]);
+                if (mismatchIndex !== -1) {
+                    return { size: blob.size, mismatchOffset: start + mismatchIndex };
+                }
+            }
+            return { size: blob.size, mismatchOffset: null };
+        },
+        { hash: originalHash, encoded: expected.toString('base64'), windowBytes }
+    );
+    expect(stored, 'durable original matches the expected WAV bytes').toEqual({
+        size: expected.byteLength,
+        mismatchOffset: null,
+    });
 }
 
 async function clearCrdtDatabase(page: Page): Promise<void> {
@@ -530,13 +711,15 @@ async function prepareFreshRealmForFolderReopen(page: Page, appRootUrl: string, 
     return key;
 }
 
+const FOLDER_PERMISSION_MESSAGE = 'SOURDAW_FOLDER_PERMISSION_REQUEST';
+
 /**
  * A handle restored from a previous session loses its permission grant; the
  * browser re-asks during the user's gesture. The persistent profile keeps the
  * grant, so downgrade the reported state to force the re-request path.
  */
-async function installLostFolderGrant(page: Page): Promise<void> {
-    await page.addInitScript(() => {
+async function installLostFolderGrant(page: Page, permissionMessage: string | null = null): Promise<void> {
+    await page.addInitScript((permissionMessage) => {
         const prototype = FileSystemDirectoryHandle.prototype;
         const queryPermission = prototype.queryPermission;
         prototype.queryPermission = async function (options?: FileSystemHandlePermissionDescriptor) {
@@ -544,11 +727,14 @@ async function installLostFolderGrant(page: Page): Promise<void> {
             return state === 'granted' ? 'prompt' : state;
         };
         prototype.requestPermission = async function () {
+            if (permissionMessage) {
+                console.log(permissionMessage);
+            }
             const key = '__sourdawFolderGrantRequests';
             Reflect.set(window, key, Number(Reflect.get(window, key) ?? 0) + 1);
             return 'granted';
         };
-    });
+    }, permissionMessage);
 }
 
 async function folderGrantRequestCount(page: Page): Promise<number> {
@@ -558,41 +744,144 @@ async function folderGrantRequestCount(page: Page): Promise<number> {
 async function openSavedProjectInFreshPage(
     page: Page,
     name: string,
-    { loseGrant = false }: { loseGrant?: boolean } = {}
+    {
+        loseGrant = false,
+        observe,
+        stage,
+    }: {
+        loseGrant?: boolean;
+        observe?: (page: Page) => Promise<void>;
+        stage?: (name: string, bootProgress?: FirstPaintBootProgress) => void;
+    } = {}
 ) {
     const browserContext = page.context();
     const appRootUrl = new URL('/', page.url()).toString();
+    stage?.('old-page-close-start');
     await page.close();
+    stage?.('old-page-close-complete');
 
     const realm = await browserContext.newPage();
     const assertRealmOffline = await blockExternalRequests(realm);
     try {
+        stage?.('realm-prepare-start');
         await prepareFreshRealmForFolderReopen(realm, appRootUrl, name);
+        stage?.('realm-prepare-complete');
         await assertRealmOffline();
     } finally {
+        stage?.('realm-close-start');
         await realm.close();
+        stage?.('realm-close-complete');
     }
 
     const reopenedPage = await browserContext.newPage();
+    await observe?.(reopenedPage);
     if (loseGrant) {
-        await installLostFolderGrant(reopenedPage);
+        if (stage) {
+            reopenedPage.on('console', (message) => {
+                if (message.text() === FOLDER_PERMISSION_MESSAGE) {
+                    stage('permission-request');
+                }
+            });
+        }
+        await installLostFolderGrant(reopenedPage, stage ? FOLDER_PERMISSION_MESSAGE : null);
     }
     const assertOffline = await blockExternalRequests(reopenedPage);
     // Attached before the navigation so a first-paint timeout here — the wait
     // that red in #4781's second case — diagnoses itself from the console.
-    attach_first_paint_console(reopenedPage);
+    const bootTimeline = attach_first_paint_console(reopenedPage);
+    stage?.('navigation-start');
     await reopenedPage.goto(appRootUrl);
-    await wait_for_launch_first_paint(reopenedPage);
+    stage?.('navigation-complete');
+    stage?.('first-paint-start');
+    try {
+        await wait_for_launch_first_paint(reopenedPage);
+    } finally {
+        stage?.('first-paint-boot-progress', first_paint_boot_progress(bootTimeline));
+    }
+    stage?.('first-paint-complete');
     const recentProject = reopenedPage.getByRole('button', { name: `Open recent project ${name}` });
+    stage?.('recent-visible-start');
     await expect(recentProject).toBeVisible();
+    stage?.('recent-visible-complete');
+    stage?.('recent-click-start');
     await recentProject.click();
+    stage?.('recent-click-complete');
+    stage?.('workspace-ready-start');
     await wait_for_workspace_ready(reopenedPage);
+    stage?.('workspace-ready-complete');
     const projectName = reopenedPage.getByTestId('project-name');
     await expect(projectName).toHaveText(name, { timeout: 30_000 });
     if (loseGrant) {
         expect(await folderGrantRequestCount(reopenedPage)).toBeGreaterThan(0);
     }
     return { assertOffline, page: reopenedPage };
+}
+
+type FolderPcmEvidence = {
+    ranges: [number, number][];
+    played: { length: number; frame: number; sampleRate: number; samples: number[] } | null;
+};
+
+async function observeFolderPcm(page: Page, maxReadBytes: number): Promise<void> {
+    await page.addInitScript((maxBytes) => {
+        const evidence: FolderPcmEvidence = { ranges: [], played: null };
+        Reflect.set(window, '__folderPcmEvidence', evidence);
+        let activeReads = 0;
+
+        const observeRange = (blob: Blob, start: number, end: number): void => {
+            const read = blob.arrayBuffer.bind(blob);
+            Object.defineProperty(blob, 'arrayBuffer', {
+                value: async () => {
+                    evidence.ranges.push([start, end]);
+                    activeReads++;
+                    try {
+                        if (activeReads !== 1 || end - start > maxBytes) {
+                            throw new Error('Folder PCM read exceeded its size or concurrency limit');
+                        }
+                        return await read();
+                    } finally {
+                        activeReads--;
+                    }
+                },
+            });
+        };
+        const getFile = FileSystemFileHandle.prototype.getFile;
+        FileSystemFileHandle.prototype.getFile = async function () {
+            const file = await getFile.call(this);
+            if (!/^channel\.[a-f0-9]{64}\.f32le$/.test(file.name)) {
+                return file;
+            }
+            observeRange(file, 0, file.size);
+            const slice = file.slice.bind(file);
+            Object.defineProperty(file, 'slice', {
+                value: (start: number, end: number) => {
+                    const blob = slice(start, end);
+                    observeRange(blob, start, end);
+                    return blob;
+                },
+            });
+            return file;
+        };
+
+        const start = AudioBufferSourceNode.prototype.start;
+        AudioBufferSourceNode.prototype.start = function (...args): void {
+            start.apply(this, args);
+            if (
+                Reflect.get(window, '__folderPcmPlaybackArmed') !== true ||
+                !this.buffer ||
+                this.buffer.length * Float32Array.BYTES_PER_ELEMENT <= maxBytes
+            ) {
+                return;
+            }
+            const frame = Math.round((args[1] ?? 0) * this.buffer.sampleRate);
+            evidence.played ??= {
+                length: this.buffer.length,
+                frame,
+                sampleRate: this.buffer.sampleRate,
+                samples: Array.from(this.buffer.getChannelData(0).subarray(frame, frame + 8)),
+            };
+        };
+    }, maxReadBytes);
 }
 
 test.describe('Offline project smoke', () => {
@@ -607,7 +896,16 @@ test.describe('Offline project smoke', () => {
     });
 
     test('saves and reopens an edited project', async ({ baseURL }, testInfo) => {
-        await withExternalProjectPage(testInfo, baseURL, async (page, folderPath) => {
+        const started = performance.now();
+        const stage = (name: string, bootProgress?: FirstPaintBootProgress) => {
+            const receipt = `SOURDAW_REOPEN_STAGE ${JSON.stringify({ stage: name, elapsedMs: Math.round(performance.now() - started), bootProgress })}\n`;
+            try {
+                process.stderr.write(receipt);
+            } catch {
+                void Promise.allSettled([Promise.resolve().then(() => process.stdout.write(receipt))]);
+            }
+        };
+        await withExternalProjectPage(testInfo, baseURL, { stage }, async (page, folderPath) => {
             const assertOffline = await openNewProject(page);
             await useExternalProjectFolder(page, folderPath);
             await expect(dirtyIndicator(page)).toHaveCount(0);
@@ -624,6 +922,7 @@ test.describe('Offline project smoke', () => {
             await assertOffline();
 
             let reopened = await openSavedProjectInFreshPage(page, 'Smoke Persistence');
+            let secondPageOpened = false;
             try {
                 await expect(reopened.page.getByTestId('project-name')).toHaveText('Smoke Persistence');
                 await expect(trackList(reopened.page).getByText('MIDI 1', { exact: true })).toBeVisible();
@@ -633,10 +932,370 @@ test.describe('Offline project smoke', () => {
                 // able to re-ask for it and still reopen the folder bytes.
                 reopened = await openSavedProjectInFreshPage(reopened.page, 'Smoke Persistence', {
                     loseGrant: true,
+                    stage,
                 });
+                secondPageOpened = true;
                 await expect(reopened.page.getByTestId('project-name')).toHaveText('Smoke Persistence');
+                stage('resolved-project-verified');
+                await reopened.assertOffline();
+                stage('second-page-offline-verified');
             } finally {
+                if (secondPageOpened) {
+                    stage('reopened-page-close-start');
+                }
                 await reopened.page.close();
+                if (secondPageOpened) {
+                    stage('reopened-page-close-complete');
+                }
+            }
+        });
+    });
+
+    test('reopens bounded PCM from an external project folder and plays the located region', async ({
+        baseURL,
+        exit,
+    }, testInfo) => {
+        const windowBytes = 256 * 1024;
+        await withExternalProjectPage(testInfo, baseURL, { exit }, async (page, folderPath, markWarmClose) => {
+            const assertOffline = await openNewProject(page);
+            await useExternalProjectFolder(page, folderPath);
+            const name = 'Smoke saved PCM';
+            await renameProject(page, name);
+            await page.keyboard.press(`${MODIFIER}+s`);
+            await expect(dirtyIndicator(page)).toHaveCount(0);
+            const existingFolder = await expectCommittedProjectFolder(page, folderPath);
+            await page.keyboard.press(`${MODIFIER}+k`);
+            await page.getByPlaceholder('Type a command...', { exact: true }).fill('Add Audio Track');
+            await page.getByRole('option', { name: 'Add Audio Track' }).click();
+            await trackList(page)
+                .locator('[role="row"][data-track-id]')
+                .filter({ hasText: 'Audio 1' })
+                .click({ button: 'right', position: { x: 8, y: 8 } });
+            const chooser = page.waitForEvent('filechooser');
+            await page.getByRole('menuitem', { name: /Import Audio/i }).click();
+            const original = buildSineWav(7);
+            await (await chooser).setFiles({ name: 'saved-take.wav', mimeType: 'audio/wav', buffer: original });
+            const timeline = page.getByLabel('Timeline editor surface');
+            const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
+            await expect(async () => {
+                await timeline.click({ position: { x: 30, y: 20 } });
+                await expect(inspector.getByText('Clip Gain').first()).toBeVisible({ timeout: 1000 });
+            }).toPass({ timeout: 15_000 });
+
+            await page.keyboard.press(`${MODIFIER}+s`);
+            await expect(dirtyIndicator(page)).toHaveCount(0);
+            const savedFolder = await expectCommittedProjectFolder(page, folderPath);
+            expect(savedFolder).toBe(existingFolder);
+            const originalHash = createHash('sha256').update(original).digest('hex');
+            expect(await readFile(join(savedFolder, 'media', `asset.${originalHash}.bin`))).toEqual(original);
+            await page.evaluate((hash) => {
+                const evidence = { lookups: 0, reads: [] as number[][], active: 0, peak: 0 };
+                Reflect.set(window, '__durableOriginalEvidence', evidence);
+                const get = IDBObjectStore.prototype.get;
+                IDBObjectStore.prototype.get = function (key) {
+                    const request = get.call(this, key);
+                    if (
+                        this.transaction.db.name === 'sourdaw-collaboration-original-assets' &&
+                        this.name === 'assets' &&
+                        key === `sha256:${hash}`
+                    ) {
+                        request.addEventListener('success', () => {
+                            const blob: Blob = request.result.blob;
+                            evidence.lookups += 1;
+                            const readBlob = blob.arrayBuffer.bind(blob);
+                            blob.arrayBuffer = async () => {
+                                evidence.reads.push([0, blob.size]);
+                                evidence.active += 1;
+                                evidence.peak = Math.max(evidence.peak, evidence.active);
+                                try {
+                                    return await readBlob();
+                                } finally {
+                                    evidence.active -= 1;
+                                }
+                            };
+                            const slice = blob.slice.bind(blob);
+                            blob.slice = (start = 0, end = blob.size, type) => {
+                                const part = slice(start, end, type);
+                                const read = part.arrayBuffer.bind(part);
+                                part.arrayBuffer = async () => {
+                                    evidence.reads.push([start, end]);
+                                    evidence.active += 1;
+                                    evidence.peak = Math.max(evidence.peak, evidence.active);
+                                    try {
+                                        return await read();
+                                    } finally {
+                                        evidence.active -= 1;
+                                    }
+                                };
+                                return part;
+                            };
+                        });
+                    }
+                    return request;
+                };
+            }, originalHash);
+            const resavedName = 'Smoke saved PCM verified';
+            await renameProject(page, resavedName, name);
+            await page.keyboard.press(`${MODIFIER}+s`);
+            await expect(dirtyIndicator(page)).toHaveCount(0);
+            const durableEvidence = await page.evaluate(
+                () =>
+                    Reflect.get(window, '__durableOriginalEvidence') as {
+                        lookups: number;
+                        reads: number[][];
+                        peak: number;
+                    }
+            );
+            expect(durableEvidence.lookups).toBeGreaterThan(0);
+            const expectedOriginalRanges = Array.from(
+                { length: Math.ceil(original.length / windowBytes) },
+                (_, index) => [index * windowBytes, Math.min((index + 1) * windowBytes, original.length)]
+            );
+            expect(durableEvidence.reads.length).toBeGreaterThan(0);
+            expect(durableEvidence.reads.length % expectedOriginalRanges.length).toBe(0);
+            for (let index = 0; index < durableEvidence.reads.length; index += expectedOriginalRanges.length) {
+                expect(durableEvidence.reads.slice(index, index + expectedOriginalRanges.length)).toEqual(
+                    expectedOriginalRanges
+                );
+            }
+            expect(durableEvidence.peak).toBe(1);
+            expect(await readFile(join(savedFolder, 'media', `asset.${originalHash}.bin`))).toEqual(original);
+            await testInfo.attach('durable-original-save', {
+                contentType: 'application/json',
+                body: JSON.stringify(durableEvidence),
+            });
+            const pcmFolder = join(savedFolder, 'pcm');
+            const channels = await readdir(pcmFolder);
+            expect(channels).toHaveLength(1);
+            const pcm = await readFile(join(pcmFolder, channels[0]));
+            expect(pcm.byteLength).toBeGreaterThan(windowBytes * 3);
+            expect(pcm.byteLength % windowBytes).toBeGreaterThan(0);
+            const manifestBefore = await readFile(join(savedFolder, 'manifest.json'));
+            const previousBefore = await readFile(join(savedFolder, 'manifest.previous.json'));
+            const corruptedOriginal = Buffer.from(original);
+            const lastByte = corruptedOriginal.length - 1;
+            corruptedOriginal[lastByte] ^= 1;
+            expect(corruptedOriginal[lastByte]).not.toBe(original[lastByte]);
+            const replacedBlobAccess = await page.evaluate(
+                async ({ hash, encoded }) => {
+                    const replacementBytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
+                    const replacementBlob = new Blob([replacementBytes], { type: 'audio/wav' });
+                    const access = { reads: 0, slices: 0 };
+                    const deliver = async (token: string) => {
+                        const binding = Reflect.get(window, '__sourdawSmokeExitProgress');
+                        if (typeof binding === 'function') {
+                            await binding(token);
+                        }
+                    };
+                    const report = (token: string) => {
+                        void Promise.allSettled([deliver(token)]);
+                    };
+                    await new Promise<void>((resolve, reject) => {
+                        report('open-start');
+                        const open = indexedDB.open('sourdaw-collaboration-original-assets');
+                        open.addEventListener('blocked', () => report('open-blocked'));
+                        open.onerror = () => {
+                            report('open-error');
+                            reject(open.error ?? new Error('Could not open durable asset database'));
+                        };
+                        open.onsuccess = () => {
+                            report('open-success');
+                            const database = open.result;
+                            const transaction = database.transaction('assets', 'readwrite');
+                            report('transaction-start');
+                            const store = transaction.objectStore('assets');
+                            report('get-start');
+                            const request = store.get(`sha256:${hash}`);
+                            request.addEventListener('error', () => report('get-error'));
+                            request.onsuccess = () => {
+                                report('get-success');
+                                const asset = request.result;
+                                const replacedBlob: Blob = asset.blob;
+                                const read = replacedBlob.arrayBuffer.bind(replacedBlob);
+                                replacedBlob.arrayBuffer = () => {
+                                    access.reads += 1;
+                                    return read();
+                                };
+                                const slice = replacedBlob.slice.bind(replacedBlob);
+                                replacedBlob.slice = (start, end, type) => {
+                                    access.slices += 1;
+                                    return slice(start, end, type);
+                                };
+                                report('put-start');
+                                const put = store.put({
+                                    ...asset,
+                                    blob: replacementBlob,
+                                });
+                                put.addEventListener('success', () => report('put-success'));
+                                put.addEventListener('error', () => report('put-error'));
+                            };
+                            transaction.oncomplete = () => {
+                                report('transaction-complete');
+                                database.close();
+                                resolve();
+                            };
+                            transaction.onerror = () => {
+                                report('transaction-error');
+                                reject(transaction.error ?? new Error('Durable asset transaction failed'));
+                            };
+                            transaction.onabort = () => {
+                                report('transaction-abort');
+                                reject(transaction.error ?? new Error('Durable asset transaction failed'));
+                            };
+                        };
+                    });
+                    return access;
+                },
+                { hash: originalHash, encoded: corruptedOriginal.toString('base64') }
+            );
+            expect(replacedBlobAccess, 'mismatch fixture leaves the replaced Blob unread').toEqual({
+                reads: 0,
+                slices: 0,
+            });
+            await expectDurableOriginal(page, originalHash, corruptedOriginal, windowBytes);
+            await renameProject(page, 'Corrupted original must not save', resavedName);
+            await page.keyboard.press(`${MODIFIER}+s`);
+            await expect(
+                page
+                    .getByTestId('notification-toast')
+                    .getByText('Save failed — your latest changes could not be persisted.')
+            ).toBeVisible();
+            expect(await readFile(join(savedFolder, 'manifest.json'))).toEqual(manifestBefore);
+            expect(await readFile(join(savedFolder, 'manifest.previous.json'))).toEqual(previousBefore);
+            expect(await readFile(join(savedFolder, 'media', `asset.${originalHash}.bin`))).toEqual(original);
+            await assertOffline();
+
+            markWarmClose();
+            const reopened = await openSavedProjectInFreshPage(page, resavedName, {
+                observe: async (nextPage) => {
+                    await observeFolderPcm(nextPage, windowBytes);
+                    await nextPage.addInitScript((hash) => {
+                        const evidence = { gets: 0, reads: 0, taskTurns: 0, puts: 0, completed: 0 };
+                        Reflect.set(window, '__folderRepairTransaction', evidence);
+                        const transactions = new WeakSet<IDBTransaction>();
+                        const get = IDBObjectStore.prototype.get;
+                        const put = IDBObjectStore.prototype.put;
+                        IDBObjectStore.prototype.get = function (key) {
+                            const request = get.call(this, key);
+                            if (
+                                this.transaction.mode === 'readwrite' &&
+                                this.transaction.db.name === 'sourdaw-collaboration-original-assets' &&
+                                this.name === 'assets' &&
+                                this.transaction.objectStoreNames.contains('ownerAuthorities') &&
+                                key === `sha256:${hash}`
+                            ) {
+                                const transaction = this.transaction;
+                                transactions.add(transaction);
+                                transaction.addEventListener('complete', () => {
+                                    evidence.completed += 1;
+                                });
+                                request.addEventListener('success', () => {
+                                    evidence.gets += 1;
+                                    const blob: Blob = request.result.blob;
+                                    const slice = blob.slice.bind(blob);
+                                    blob.slice = (start, end, type) => {
+                                        const part = slice(start, end, type);
+                                        const read = part.arrayBuffer.bind(part);
+                                        part.arrayBuffer = async () => {
+                                            evidence.reads += 1;
+                                            await new Promise<void>((resolve) => {
+                                                const channel = new MessageChannel();
+                                                channel.port1.onmessage = () => {
+                                                    channel.port1.close();
+                                                    channel.port2.close();
+                                                    resolve();
+                                                };
+                                                channel.port2.postMessage(null);
+                                            });
+                                            evidence.taskTurns += 1;
+                                            return read();
+                                        };
+                                        return part;
+                                    };
+                                });
+                            }
+                            return request;
+                        };
+                        IDBObjectStore.prototype.put = function (value, key) {
+                            if (this.name === 'assets' && transactions.has(this.transaction)) {
+                                evidence.puts += 1;
+                            }
+                            return key === undefined ? put.call(this, value) : put.call(this, value, key);
+                        };
+                    }, originalHash);
+                },
+            });
+            let reopenedBodyCompleted = false;
+            try {
+                await expectDurableOriginal(reopened.page, originalHash, original, windowBytes);
+                const repairEvidence = await reopened.page.evaluate(
+                    () =>
+                        Reflect.get(window, '__folderRepairTransaction') as {
+                            gets: number;
+                            reads: number;
+                            taskTurns: number;
+                            puts: number;
+                            completed: number;
+                        }
+                );
+                expect(repairEvidence.gets).toBe(1);
+                expect(repairEvidence.reads).toBeGreaterThan(0);
+                expect(repairEvidence.taskTurns).toBe(repairEvidence.reads);
+                expect(repairEvidence.puts).toBe(1);
+                expect(repairEvidence.completed).toBe(1);
+                await testInfo.attach('folder-repair-transaction', {
+                    contentType: 'application/json',
+                    body: JSON.stringify(repairEvidence),
+                });
+                const beatRuler = reopened.page.getByLabel('Beat ruler');
+                await beatRuler.click({ position: { x: 48, y: 8 } });
+                await reopened.page.evaluate(() => {
+                    Reflect.set(window, '__folderPcmPlaybackArmed', true);
+                });
+                await reopened.page.getByTestId('transport-play').click();
+                const observe = () =>
+                    reopened.page.evaluate(() => Reflect.get(window, '__folderPcmEvidence') as FolderPcmEvidence);
+                await expect.poll(async () => (await observe()).played).not.toBeNull();
+                await reopened.page.getByTestId('transport-stop').click();
+                const evidence = await observe();
+                const expectedRanges = Array.from({ length: Math.ceil(pcm.byteLength / windowBytes) }, (_, index) => [
+                    index * windowBytes,
+                    Math.min((index + 1) * windowBytes, pcm.byteLength),
+                ]);
+                // Playback decoding and cache persistence each verify the complete PCM file.
+                expect(evidence.ranges).toEqual([...expectedRanges, ...expectedRanges]);
+                if (!evidence.played) {
+                    throw new Error('The reopened PCM source did not start');
+                }
+                const { frame, length, sampleRate, samples } = evidence.played;
+                expect(length * Float32Array.BYTES_PER_ELEMENT).toBe(pcm.byteLength);
+                expect(frame * Float32Array.BYTES_PER_ELEMENT).toBeGreaterThan(windowBytes);
+                expect(samples).toEqual(
+                    Array.from({ length: 8 }, (_, index) =>
+                        pcm.readFloatLE((frame + index) * Float32Array.BYTES_PER_ELEMENT)
+                    )
+                );
+                const decodedSamples = await reopened.page.evaluate(
+                    async ({ encoded, rate, frame }) => {
+                        const binary = atob(encoded);
+                        const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+                        const context = new OfflineAudioContext(1, 1, rate);
+                        const decoded = await context.decodeAudioData(bytes.buffer);
+                        return Array.from(decoded.getChannelData(0).subarray(frame, frame + 8));
+                    },
+                    { encoded: original.toString('base64'), rate: sampleRate, frame }
+                );
+                expect(samples).toEqual(decodedSamples);
+                await testInfo.attach('saved-pcm-read-and-playback', {
+                    contentType: 'application/json',
+                    body: JSON.stringify(evidence),
+                });
+                await reopened.assertOffline();
+                reopenedBodyCompleted = true;
+            } finally {
+                if (reopenedBodyCompleted) {
+                    await reopened.page.close();
+                }
             }
         });
     });
@@ -681,7 +1340,7 @@ test.describe('Offline project smoke', () => {
     });
 
     test('undo restores durable project truth before its track edit', async ({ baseURL }, testInfo) => {
-        await withExternalProjectPage(testInfo, baseURL, async (page, folderPath) => {
+        await withExternalProjectPage(testInfo, baseURL, {}, async (page, folderPath) => {
             const assertOffline = await openNewProject(page);
             await useExternalProjectFolder(page, folderPath);
             await renameProject(page, 'Smoke Undo Persistence');
@@ -788,7 +1447,7 @@ test.describe('Crust runtime lifecycle', () => {
                                 worklet: node.inputNode instanceof AudioWorkletNode,
                                 nativeControls: Boolean(node.nativeDspControls),
                             })) ?? [],
-                        readiness: audio.getDeviceReadinessDiagnostics().devices,
+                        readiness: audio.readAudioEngine().getDeviceReadinessDiagnostics().devices,
                         past: entries(undoHistoryStore.value?.past ?? []),
                         future: entries(undoHistoryStore.value?.future ?? []),
                     };

@@ -137,6 +137,11 @@ const AGENT_COMMAND_LEDGER_TUPLES: readonly SupportedEntryTuple[] = [
     ['setTrackGain', 'track', 'Arrangement'],
     ['setTrackPan', 'track', 'Arrangement'],
     ['setTrackColor', 'track', 'Arrangement'],
+    ['hideTrack', 'track', 'Arrangement'],
+    ['disableTrack', 'track', 'Arrangement'],
+    ['setTrackNotes', 'track', 'Arrangement'],
+    ['foldTrack', 'track', 'Arrangement'],
+    ['setTrackHeight', 'track', 'Arrangement'],
     ['clearSolos', 'track', 'Arrangement'],
     ['selectTake', 'track', 'Arrangement'],
     ['setCompRegion', 'track', 'Arrangement'],
@@ -225,6 +230,7 @@ const AGENT_COMMAND_LEDGER_TUPLES: readonly SupportedEntryTuple[] = [
 
     // MIDI — midi
     ['addNotes', 'midi', 'MIDI'],
+    ['editMidiNotes', 'midi', 'MIDI'],
     ['quantizeNotes', 'midi', 'MIDI'],
     ['removeShortMidiOverlaps', 'midi', 'MIDI'],
     ['copyMidiArticulations', 'midi', 'MIDI'],
@@ -251,6 +257,8 @@ const AGENT_COMMAND_LEDGER_TUPLES: readonly SupportedEntryTuple[] = [
     ['setMetronomeEnabled', 'project-timeline', 'Transport'],
     ['setMetronomeVolume', 'project-timeline', 'Transport'],
     ['setMasterGain', 'project-timeline', 'Transport'],
+    ['addTimeSignatureChange', 'project-timeline', 'Transport'],
+    ['removeTimeSignatureChange', 'project-timeline', 'Transport'],
 
     // Project — project-timeline. The brief's decisions stay uncovered: a request copies them unchanged.
     ['setProductionBrief', 'project-timeline', 'Project'],
@@ -323,26 +331,40 @@ export const AGENT_COMMAND_LEDGER_UNCOVERED_CATEGORIES: readonly {
 /**
  * Why an AI runtime action type has no executable command. `interim-unsupported` names an edit the
  * agent should own, which its tracker packet registers or retires from the runtime vocabulary;
- * `outside-agent-scope` names a view, panel, transport-control or session action that is never a
- * project edit an agent command commits. A type whose handler is undoable is a project edit, so it
+ * `outside-agent-scope` names a view, panel, transport-control, session or analysis action that is
+ * never a project edit an agent command commits. A type whose handler is undoable is a project edit, so it
  * is never outside agent scope.
  */
 export type AgentRuntimeActionAccountingRecord =
     | {
           kind: 'interim-unsupported';
-          category: AgentCommandLedgerCategory | 'analysis';
+          category: AgentCommandLedgerCategory;
           packet: string;
           reason: string;
           actionTypes: readonly string[];
       }
     | {
           kind: 'outside-agent-scope';
-          category: 'view' | 'panel' | 'transport-control' | 'session';
+          category: 'view' | 'panel' | 'transport-control' | 'session' | 'analysis';
           reason: string;
           actionTypes: readonly string[];
       };
 
-const RUNTIME_ACTION_PACKET = '#6473';
+/**
+ * The tracker packet that grounds the values and time phrases a request states before registering the
+ * edits that read them.
+ */
+const VALUE_GROUNDING_PACKET = '#7980';
+
+/** The tracker packet in which the planner declares the span of the request it read for an edit that takes no range. */
+const DECLARED_SPAN_PACKET = '#8043';
+
+/** The tracker packet that pins the ids a time edit creates in its command arguments. */
+const ID_PINNING_PACKET = '#8054';
+
+/** Why an edit that takes no range stays unregistered until the planner declares the span it read. */
+const TIME_PHRASE_REASON =
+    'but the command takes no range, so no time phrase the request states can bind to it, and recognising every such phrase can never prove a request states none; it stays unregistered until the planner declares the span of the request it read.';
 
 /**
  * The accounting for every AI runtime action type (`RUNTIME_ACTION_TYPES`) that no executable
@@ -352,191 +374,52 @@ const RUNTIME_ACTION_PACKET = '#6473';
 export const AGENT_RUNTIME_ACTION_ACCOUNTING: readonly AgentRuntimeActionAccountingRecord[] = [
     {
         kind: 'interim-unsupported',
-        category: 'track',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'Track-level edits whose handlers carry no executable descriptor, target capability, effect declaration or session replay contract yet; toggleSoloSafe is the non-idempotent form of the registered setSoloSafe.',
-        actionTypes: [
-            'removeAllTracks',
-            'toggleSoloSafe',
-            'disableTrack',
-            'createFolder',
-            'groupTracks',
-            'ungroupTracks',
-            'setTrackNotes',
-            'setTrackInput',
-            'createTrackAlternative',
-            'switchTrackAlternative',
-            'renameTrackAlternative',
-            'deleteTrackAlternative',
-            'autoOrganizeProject',
-            'loadTrackTemplate',
-        ],
+        category: 'project-timeline',
+        packet: VALUE_GROUNDING_PACKET,
+        reason: 'Undoable transport settings whose handlers take only a stated state or a whole bar count from 1 to 8 and undo exactly, but the agent cannot yet ground the count-in or pre-roll state and length a request states, so the packet registers them once that grounding holds.',
+        actionTypes: ['toggleCountIn', 'setCountInBars', 'togglePreRoll', 'setPreRollBars'],
     },
     {
         kind: 'interim-unsupported',
-        category: 'track',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'Track display edits (hide, fold, height, vertical zoom) are undoable writes to the saved tracks, so they are project edits an agent could be asked to make; none has an executable descriptor or a target capability yet.',
-        actionTypes: ['hideTrack', 'foldTrack', 'setTrackHeight', 'zoomTracksVertical'],
+        category: 'midi',
+        packet: VALUE_GROUNDING_PACKET,
+        reason: 'MIDI edits whose handlers refuse invalid arguments and undo exactly, but the agent cannot yet ground the chord root, quality and length or the velocity bounds and humanize amounts a request states, so the packet registers them once that grounding holds.',
+        actionTypes: ['addChordEvent', 'humanizeNotes', 'scaleVelocities'],
     },
     {
         kind: 'interim-unsupported',
         category: 'project-timeline',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'Undoable transport settings with no executable descriptor yet. toggleLoop and toggleMetronome are the non-idempotent forms of the registered setLoopEnabled and setMetronomeEnabled; the count-in and pre-roll handlers describe no inverse action, so the packet gives them one before registering them or retires the toggles.',
-        actionTypes: [
-            'toggleLoop',
-            'toggleMetronome',
-            'toggleCountIn',
-            'setCountInBars',
-            'togglePreRoll',
-            'setPreRollBars',
-        ],
+        packet: ID_PINNING_PACKET,
+        reason: 'Global time edits that delete, insert or duplicate time, whose handlers refuse what they cannot apply and undo exactly, but each run draws fresh ids for what it creates (the clips a cut or copy creates, and the tempo and meter changes an insertion carries across its gap), so one serialized command run on two identical projects leaves different ids; they stay unregistered until those ids are pinned in the command arguments at admission (#8054).',
+        actionTypes: ['deleteTime', 'insertTime', 'duplicateTimeRange'],
     },
     {
         kind: 'interim-unsupported',
         category: 'render-freeze-export',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'Render and freeze edits replace live tracks or clips with rendered audio through asynchronous jobs; none publishes a preview capability or an inverse a saved history can replay.',
-        actionTypes: [
-            'freezeTrack',
-            'unfreezeTrack',
-            'flattenTrack',
-            'bounceInPlace',
-            'consolidateSelection',
-            'bounceSelection',
-            'consolidateAllTracks',
-            'bounceToNewTrack',
-        ],
+        packet: DECLARED_SPAN_PACKET,
+        reason: `Unfreezing a track, whose handler refuses a track that is not frozen and undoes exactly, ${TIME_PHRASE_REASON}`,
+        actionTypes: ['unfreezeTrack'],
     },
     {
         kind: 'interim-unsupported',
         category: 'clip',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'Clip edits that read the clipboard or the live selection, or create comp and pattern structures, which no target capability grounds yet.',
-        actionTypes: [
-            'copyClip',
-            'cutClip',
-            'pasteClip',
-            'createCompGroup',
-            'createPatternInstance',
-            'detachPatternInstance',
-        ],
+        packet: DECLARED_SPAN_PACKET,
+        reason: `Pattern instance edits whose handlers refuse a frozen track and undo exactly, ${TIME_PHRASE_REASON}`,
+        actionTypes: ['createPatternInstance', 'detachPatternInstance'],
     },
     {
         kind: 'interim-unsupported',
         category: 'audio-editing',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'Audio clip edits with no executable descriptor or typed provider payload yet; their handlers accept unchecked runtime payloads.',
-        actionTypes: ['reverseClip', 'enableWarping', 'setWarpAlgorithm', 'setWarpPitchShift'],
+        packet: DECLARED_SPAN_PACKET,
+        reason: `Reversing an audio clip, whose handler refuses a reversed buffer already in use and undoes exactly, ${TIME_PHRASE_REASON}`,
+        actionTypes: ['reverseClip'],
     },
     {
         kind: 'interim-unsupported',
         category: 'midi',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'MIDI edits with no executable descriptor yet.',
-        actionTypes: [
-            'humanizeNotes',
-            'scaleVelocities',
-            'enableMpe',
-            'disableMpe',
-            'audioToMidi',
-            'addChordEvent',
-            'removeChordEvent',
-            'clearChordTrack',
-            'toggleChordTrack',
-        ],
-    },
-    {
-        kind: 'interim-unsupported',
-        category: 'midi',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'Generative note actions that predate the MIDI transform route; the packet registers each as a transform that compiles to addNotes or retires it from the runtime vocabulary.',
-        actionTypes: [
-            'generateDrumPattern',
-            'generateMelody',
-            'generateChordProgression',
-            'generateBassline',
-            'generateFill',
-            'generateAllTransitions',
-            'completeMidi',
-            'variationMidi',
-        ],
-    },
-    {
-        kind: 'interim-unsupported',
-        category: 'project-timeline',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'Timeline edits that move or rewrite content across every track; none is registered with a preview capability or a project-wide effect declaration yet.',
-        actionTypes: [
-            'addTimeSignatureChange',
-            'removeTimeSignatureChange',
-            'deleteTime',
-            'insertTime',
-            'duplicateTimeRange',
-            'captureScratchPad',
-            'clearScratchPad',
-            'commitScratchPad',
-        ],
-    },
-    {
-        kind: 'interim-unsupported',
-        category: 'automation',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'Automation edits with no executable descriptor yet; removeAutomationPoint addresses a point by its index, which no target capability grounds.',
-        actionTypes: ['removeAutomationPoint', 'createAdjustmentLayer'],
-    },
-    {
-        kind: 'interim-unsupported',
-        category: 'device',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'Device edits that load external content (presets, plugins, neural models) or rewrite a whole chain; none publishes a preview capability or a typed provider payload yet.',
-        actionTypes: ['loadPreset', 'loadExternalPlugin', 'addCvOutput', 'loadRaveModel', 'setRaveBlend', 'autoFixMix'],
-    },
-    {
-        kind: 'interim-unsupported',
-        category: 'routing',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'MIDI output and mapping edits target hardware ports and learned mappings, which no target capability grounds yet.',
-        actionTypes: ['setMidiOutput', 'clearMidiOutput', 'clearAllMidiMappings'],
-    },
-    {
-        kind: 'interim-unsupported',
-        category: 'asset',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'File imports open a file chooser the planner cannot answer; the agent imports through importStemSet.',
-        actionTypes: ['importAudioFile', 'importMidiFile'],
-    },
-    {
-        kind: 'interim-unsupported',
-        category: 'branch',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'Project versions and branches replace or fork the whole document outside the undo history; the agent branches through createDrumPreviewBranches.',
-        actionTypes: ['createProjectVersion', 'createVersionBranch', 'restoreProjectVersion'],
-    },
-    {
-        kind: 'interim-unsupported',
-        category: 'history',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'Internal inverse actions that undo replays and no planner should name; the packet retires them from the runtime vocabulary.',
-        actionTypes: ['restoreLoopRegion', 'restoreClip', 'restoreTrack', 'restoreAutomationLanePoints'],
-    },
-    {
-        kind: 'interim-unsupported',
-        category: 'analysis',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'Analysis actions write no project edit; the packet moves each to a read tool (as analysis.detectTransients already is) or retires it from the runtime vocabulary.',
-        actionTypes: [
-            'analyzeMix',
-            'detectTempo',
-            'detectKey',
-            'detectSongStructure',
-            'detectTransients',
-            'compareToReference',
-            'getMentorTips',
-            'getLatencyReport',
-            'searchSamples',
-        ],
+        packet: DECLARED_SPAN_PACKET,
+        reason: `Chord-track edits whose handlers refuse arguments they cannot apply and undo exactly, ${TIME_PHRASE_REASON}`,
+        actionTypes: ['clearChordTrack', 'toggleChordTrack'],
     },
     {
         kind: 'outside-agent-scope',
@@ -585,8 +468,10 @@ export const AGENT_RUNTIME_ACTION_ACCOUNTING: readonly AgentRuntimeActionAccount
     {
         kind: 'outside-agent-scope',
         category: 'session',
-        reason: 'Session actions act on files, collaboration, hardware, monitoring, user libraries, macros and the undo stacks rather than on project content; agent reverts run through revert groups.',
+        reason: 'Session actions act on files, collaboration, hardware, MPE controller input mode (switching it while a take records writes the switch into that take as recorded input), monitoring, user libraries, macros and the undo stacks rather than on project content; agent reverts run through revert groups.',
         actionTypes: [
+            'enableMpe',
+            'disableMpe',
             'saveProject',
             'newProject',
             'exportProject',
@@ -613,6 +498,12 @@ export const AGENT_RUNTIME_ACTION_ACCOUNTING: readonly AgentRuntimeActionAccount
             'playMacro',
             'deleteMacro',
         ],
+    },
+    {
+        kind: 'outside-agent-scope',
+        category: 'analysis',
+        reason: 'Analysis actions read the project and report a result or display state, writing no project content; the planner reaches analysis through its read tools.',
+        actionTypes: ['analyzeMix', 'detectTempo', 'detectKey', 'getLatencyReport'],
     },
 ];
 

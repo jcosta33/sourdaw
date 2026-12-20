@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
+use crate::commands::instance_id::check_instance_id;
 use crate::events::{EventSink, EventSinkExt};
 use crate::host::native_bridge::{
     CrumbsCommandSender, CrumbsPluginSlot, CrumbsSlotLifetime, NativeCrumbsCommand,
@@ -32,7 +33,9 @@ use daw_dsp::crumbs::sample::SampleData;
 use daw_dsp::crumbs::types::{CrumbsCommand, CrumbsMode, CrumbsParam, SampleId};
 use daw_engine::midi::note_store::MidiNoteStore;
 use daw_engine::scheduler::{GraphCommand, CRUMBS_CAPTURE_RESERVE};
-use daw_engine::{CaptureCompletionService, CaptureServiceProgress, EngineHandle, GraphBatchError};
+use daw_engine::{
+    CaptureCompletionService, CaptureServiceProgress, CommandError, EngineHandle, GraphBatchError,
+};
 use rtrb::Producer;
 use serde::{Deserialize, Serialize};
 
@@ -124,7 +127,7 @@ fn new_crumbs_rings() -> (CrumbsInstanceEnds, CrumbsSlotEnds) {
     let lifetime = Arc::new(CrumbsSlotLifetime::default());
     (
         CrumbsInstanceEnds {
-            command_tx: CrumbsCommandSender(command_tx),
+            command_tx: CrumbsCommandSender::new(command_tx),
             commit_rx,
             recycle_tx,
             retired_take_rx,
@@ -142,17 +145,23 @@ fn new_crumbs_rings() -> (CrumbsInstanceEnds, CrumbsSlotEnds) {
     )
 }
 
+pub struct PendingSampleMirror {
+    pub id: SampleId,
+    pub data: Arc<SampleData>,
+    pub target_pad: Option<u8>,
+}
+
 pub struct CrumbsInstanceData {
     pub samples: HashMap<SampleId, Arc<SampleData>>,
     pub metering: Arc<CrumbsMetering>,
     pub engine_slot: CrumbsEngineSlot,
     pub next_sample_id: SampleId,
-    /// Engine-mirror entries (AddSample + SetActiveSample) a full command
-    /// ring refused; retried at the top of every drain (PR #579 review). An
-    /// entry leaves only once both halves land, so a selection the ring
-    /// refuses is retried rather than lost. Retries are idempotent:
-    /// AddSample uses set() with the same id and data.
-    pub pending_mirror: Vec<(SampleId, Arc<SampleData>)>,
+    /// Engine-mirror entries (AddSample + AssignRecordedSample/SetActiveSample)
+    /// a full command ring refused; retried at the top of every drain
+    /// (PR #579 review). An entry leaves only once both halves land, so a
+    /// selection/pad assignment the ring refuses is retried rather than lost.
+    /// Retries are idempotent: AddSample uses set() with the same id and data.
+    pub pending_mirror: Vec<PendingSampleMirror>,
 }
 
 struct CrumbsRecordingState {
@@ -185,12 +194,12 @@ impl CrumbsInstanceData {
             CrumbsEngineSlot::Dormant(writes) => &mut writes.recording,
         }
     }
-    /// The one route from a command handler to the engine.
+    /// Send an ordinary engine command or a parked parameter write.
     ///
     /// Attached, that is the command ring. Dormant, it is the parked-write
     /// table: the engine reads this state on the slot's first pass, so a
     /// write made before play lands exactly as one made after it.
-    fn send(&mut self, command: CrumbsCommand) -> Result<(), String> {
+    fn send(&mut self, command: CrumbsCommand) -> Result<(), CrumbsRefusal> {
         let mode = match &command {
             CrumbsCommand::SetMode(mode) => Some(*mode),
             _ => None,
@@ -199,7 +208,7 @@ impl CrumbsInstanceData {
             CrumbsEngineSlot::Attached { ends, .. } => ends
                 .command_tx
                 .push(command)
-                .map_err(|_| "Command queue full".to_string())?,
+                .map_err(|_| CrumbsRefusal::CommandQueueFull)?,
             CrumbsEngineSlot::Dormant(writes) => writes.record(command)?,
         }
         if let Some(mode) = mode {
@@ -217,7 +226,7 @@ impl DormantCrumbsWrites {
     /// both silently and both while the panel reports the gesture as taken,
     /// so those refuse where the panel can report them. Anything not parked
     /// here is refused for that reason.
-    fn record(&mut self, command: CrumbsCommand) -> Result<(), String> {
+    fn record(&mut self, command: CrumbsCommand) -> Result<(), CrumbsRefusal> {
         match command {
             CrumbsCommand::SetParam { param, value } => {
                 match self.params.iter_mut().find(|(held, _)| *held == param) {
@@ -238,15 +247,36 @@ impl DormantCrumbsWrites {
             // instance holds and already carries the data; the engine's pool
             // is filled from it at attach.
             CrumbsCommand::AddSample { .. } => Ok(()),
-            _ => Err("Native engine not running".to_string()),
+            CrumbsCommand::AssignRecordedSample { .. } => Err(CrumbsRefusal::EngineNotRunning),
+            _ => Err(CrumbsRefusal::EngineNotRunning),
         }
     }
+}
+
+fn push_mirror_entry(command_tx: &mut CrumbsCommandSender, entry: &PendingSampleMirror) -> bool {
+    if command_tx
+        .push(CrumbsCommand::AddSample {
+            id: entry.id,
+            data: Arc::clone(&entry.data),
+        })
+        .is_err()
+    {
+        return false;
+    }
+    let selection = match entry.target_pad {
+        Some(pad_index) => CrumbsCommand::AssignRecordedSample {
+            pad_index,
+            sample_id: entry.id,
+        },
+        None => CrumbsCommand::SetActiveSample(entry.id),
+    };
+    command_tx.push(selection).is_ok()
 }
 
 /// Complete any recording commits the audio thread handed off (ledger
 /// #568): clone the take into a SampleData HERE (off the RT thread), mirror
 /// it into the engine pool through the command ring (AddSample +
-/// SetActiveSample, same ownership pattern as load_sample), register it in
+/// AssignRecordedSample), register it in
 /// the command-side sample map, and recycle the emptied buffers. Called
 /// from the recording and polling command handlers; a pending commit at
 /// destroy time is simply dropped with the instance.
@@ -276,23 +306,8 @@ pub fn drain_pending_recording_commits(instance: &mut CrumbsInstanceData) {
     // Retry mirror pushes that previously hit a full command ring (oldest
     // first). Stop at the first still-full ring; later entries retry on the
     // next drain call.
-    while let Some((id, sample)) = pending_mirror.first() {
-        let pushed = ends.command_tx.push(CrumbsCommand::AddSample {
-            id: *id,
-            data: Arc::clone(sample),
-        });
-        if pushed.is_err() {
-            return;
-        }
-        // Both halves or neither. The selection is the half the session ends
-        // on, so an entry whose AddSample landed but whose SetActiveSample
-        // the ring refused stays parked; the next drain re-pushes the pair,
-        // and the repeated AddSample costs a ring slot and nothing else.
-        if ends
-            .command_tx
-            .push(CrumbsCommand::SetActiveSample(*id))
-            .is_err()
-        {
+    while let Some(entry) = pending_mirror.first() {
+        if !push_mirror_entry(&mut ends.command_tx, entry) {
             return;
         }
         pending_mirror.remove(0);
@@ -303,6 +318,7 @@ pub fn drain_pending_recording_commits(instance: &mut CrumbsInstanceData) {
             mut left,
             mut right,
             sample_rate,
+            target_pad,
         } = commit;
         let sample = Arc::new(SampleData::from_stereo(
             left.clone(),
@@ -315,26 +331,13 @@ pub fn drain_pending_recording_commits(instance: &mut CrumbsInstanceData) {
         // Mirror into the engine. A full command ring must not lose the
         // mirror (the sample map above already holds the take): queue it in
         // pending_mirror, retried at the top of this drain.
-        let pushed = ends.command_tx.push(CrumbsCommand::AddSample {
+        let entry = PendingSampleMirror {
             id,
-            data: Arc::clone(&sample),
-        });
-        match pushed {
-            Ok(()) => {
-                // A landed AddSample whose selection the ring refused parks
-                // too, on the same both-halves-or-neither rule as the retry
-                // above.
-                if ends
-                    .command_tx
-                    .push(CrumbsCommand::SetActiveSample(id))
-                    .is_err()
-                {
-                    pending_mirror.push((id, sample));
-                }
-            }
-            Err(_) => {
-                pending_mirror.push((id, sample));
-            }
+            data: sample,
+            target_pad: Some(target_pad),
+        };
+        if !pending_mirror.is_empty() || !push_mirror_entry(&mut ends.command_tx, &entry) {
+            pending_mirror.push(entry);
         }
         left.clear();
         right.clear();
@@ -458,11 +461,9 @@ pub struct LoopPointDetectionResult {
 /// ceiling.
 fn ensure_crumbs_capture_headroom(
     instances: &HashMap<String, CrumbsInstanceData>,
-) -> Result<(), String> {
+) -> Result<(), CrumbsRefusal> {
     if instances.len() >= CRUMBS_CAPTURE_RESERVE {
-        return Err(format!(
-            "the session holds its maximum of {CRUMBS_CAPTURE_RESERVE} live crumbs instances"
-        ));
+        return Err(CrumbsRefusal::CaptureHeadroomExhausted);
     }
     Ok(())
 }
@@ -477,7 +478,7 @@ fn register_crumbs_slot(
     engine_handle: &mut EngineHandle,
     metering: &Arc<CrumbsMetering>,
     slot_ends: CrumbsSlotEnds,
-) -> Result<usize, String> {
+) -> Result<usize, CrumbsRefusal> {
     // A reserved id is an opaque handle, never a dense index, so a refused
     // batch below simply leaves this one unused.
     let id = engine_handle.reserve_plugin_id();
@@ -512,7 +513,7 @@ fn register_crumbs_slot(
             GraphCommand::AddHostedPlugin(id, Box::new(slot), MidiNoteStore::new()),
         ])
         .map_err(|error| match error {
-            GraphBatchError::Refused(reason) => reason.to_string(),
+            GraphBatchError::Refused(reason) => CrumbsRefusal::SlotRefused(reason),
             // Unreachable by construction, and deliberately not unwound:
             // the only route to the audio thread is the ring that just
             // failed, so a removal command would have nowhere to go.
@@ -520,9 +521,11 @@ fn register_crumbs_slot(
                 pushed,
                 total,
                 error,
-            } => format!(
-                "the crumbs slot was published in part ({pushed} of {total} commands): {error}"
-            ),
+            } => CrumbsRefusal::SlotPublishedInPart {
+                pushed,
+                total,
+                error,
+            },
         })?;
 
     registry.record_fenced_batch();
@@ -561,7 +564,11 @@ fn replay_parked_writes(instance: &mut CrumbsInstanceData, parked: DormantCrumbs
             })
             .is_err()
         {
-            instance.pending_mirror.push((id, data));
+            instance.pending_mirror.push(PendingSampleMirror {
+                id,
+                data,
+                target_pad: None,
+            });
             mirror_deferred = true;
         }
     }
@@ -578,7 +585,11 @@ fn replay_parked_writes(instance: &mut CrumbsInstanceData, parked: DormantCrumbs
     // entry. AddSample is idempotent, as pending_mirror's own contract states.
     if mirror_deferred || selection_refused {
         if let Some(data) = instance.samples.get(&active).map(Arc::clone) {
-            instance.pending_mirror.push((active, data));
+            instance.pending_mirror.push(PendingSampleMirror {
+                id: active,
+                data,
+                target_pad: None,
+            });
         }
     }
 }
@@ -604,14 +615,14 @@ pub fn attach_dormant_crumbs(
     state: &CrumbsState,
     registry: &mut GraphRegistry,
     engine: &Mutex<Option<EngineHandle>>,
-) -> Result<CrumbsAttachReport, String> {
+) -> Result<CrumbsAttachReport, CrumbsRefusal> {
     let mut instances = state
         .instances
         .lock()
-        .map_err(|err| format!("Failed to lock crumbs state: {err}"))?;
+        .map_err(|err| CrumbsRefusal::lock_poisoned("crumbs state", &err))?;
     let mut engine_guard = engine
         .lock()
-        .map_err(|e| format!("Failed to lock engine: {e}"))?;
+        .map_err(|e| CrumbsRefusal::lock_poisoned("engine", &e))?;
     let Some(engine_handle) = engine_guard.as_mut() else {
         return Ok(CrumbsAttachReport::default());
     };
@@ -653,7 +664,7 @@ pub fn attach_dormant_crumbs(
 #[derive(Debug, Default)]
 pub struct CrumbsAttachReport {
     pub attached: Vec<String>,
-    pub refusals: Vec<(String, String)>,
+    pub refusals: Vec<(String, CrumbsRefusal)>,
 }
 
 /// Every instance holding a slot on the live engine, as the graph mapper reads
@@ -734,7 +745,7 @@ pub(crate) struct DrainedCrumbsWork {
     incarnation: u64,
     ends: CrumbsInstanceEnds,
     take: Option<Arc<NativeTakeSession>>,
-    _mirrors: Vec<(SampleId, Arc<SampleData>)>,
+    _mirrors: Vec<PendingSampleMirror>,
     _recycle: Option<RecordBufferPair>,
 }
 
@@ -870,24 +881,78 @@ pub(crate) fn instance_is_attached(state: &CrumbsState, instance_id: &str) -> bo
         .is_some_and(|instance| matches!(instance.engine_slot, CrumbsEngineSlot::Attached { .. }))
 }
 
-/// A refused Crumbs create. `syncCrumbsNativeInstances.ts` matches the
-/// `already exists` text to treat a duplicate create as success (ADR 0059).
+/// A refused Crumbs operation below the napi edge, which converts it with
+/// `to_string()`. `syncCrumbsNativeInstances.ts` matches the `already exists`
+/// text to treat a duplicate create as success (ADR 0059). None of these is
+/// built on the audio callback.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum CrumbsCreateRefusal {
-    AlreadyExists { instance_id: String },
+pub enum CrumbsRefusal {
+    AlreadyExists {
+        instance_id: String,
+    },
+    /// The slot's command ring had no room for the write.
+    CommandQueueFull,
+    /// A dormant instance was asked for a gesture only a running audio thread
+    /// can answer.
+    EngineNotRunning,
+    /// The session already holds `CRUMBS_CAPTURE_RESERVE` live instances.
+    CaptureHeadroomExhausted,
+    /// The engine refused the slot's registration batch whole.
+    SlotRefused(CommandError),
+    /// The registration batch was pushed in part.
+    SlotPublishedInPart {
+        pushed: usize,
+        total: usize,
+        error: CommandError,
+    },
+    /// A mutex this operation needs was poisoned; `cause` is the poison
+    /// error's own text.
+    LockPoisoned {
+        lock: &'static str,
+        cause: String,
+    },
+    UnknownParameter {
+        name: String,
+    },
 }
 
-impl std::fmt::Display for CrumbsCreateRefusal {
+impl CrumbsRefusal {
+    fn lock_poisoned(lock: &'static str, cause: &impl std::fmt::Display) -> Self {
+        Self::LockPoisoned {
+            lock,
+            cause: cause.to_string(),
+        }
+    }
+}
+
+impl std::fmt::Display for CrumbsRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::AlreadyExists { instance_id } => {
                 write!(f, "Crumbs instance '{instance_id}' already exists")
             }
+            Self::CommandQueueFull => f.write_str("Command queue full"),
+            Self::EngineNotRunning => f.write_str("Native engine not running"),
+            Self::CaptureHeadroomExhausted => write!(
+                f,
+                "the session holds its maximum of {CRUMBS_CAPTURE_RESERVE} live crumbs instances"
+            ),
+            Self::SlotRefused(reason) => write!(f, "{reason}"),
+            Self::SlotPublishedInPart {
+                pushed,
+                total,
+                error,
+            } => write!(
+                f,
+                "the crumbs slot was published in part ({pushed} of {total} commands): {error}"
+            ),
+            Self::LockPoisoned { lock, cause } => write!(f, "Failed to lock {lock}: {cause}"),
+            Self::UnknownParameter { name } => write!(f, "Unknown crumbs parameter: {name}"),
         }
     }
 }
 
-impl std::error::Error for CrumbsCreateRefusal {}
+impl std::error::Error for CrumbsRefusal {}
 
 /// Create a new crumbs engine instance.
 ///
@@ -913,6 +978,8 @@ pub async fn create_crumbs(
     state: &CrumbsState,
     app_state: &AppState,
 ) -> Result<CrumbsCreateResult, String> {
+    check_instance_id(&instance_id).map_err(|refusal| refusal.to_string())?;
+
     // Three locks, taken registry -> instances -> engine. `apply_graph_commands`
     // already establishes that order — it holds the registry guard, then its
     // attach locks instances then engine — so a create cannot invert against a
@@ -943,10 +1010,10 @@ pub async fn create_crumbs(
     // otherwise the insert below replaces the first ledger entry and strands
     // its slot.
     if instances.contains_key(&instance_id) {
-        return Err(CrumbsCreateRefusal::AlreadyExists { instance_id }.to_string());
+        return Err(CrumbsRefusal::AlreadyExists { instance_id }.to_string());
     }
 
-    ensure_crumbs_capture_headroom(&instances)?;
+    ensure_crumbs_capture_headroom(&instances).map_err(|refusal| refusal.to_string())?;
 
     let metering = Arc::new(CrumbsMetering::default());
 
@@ -968,7 +1035,8 @@ pub async fn create_crumbs(
             Some(engine_handle) => {
                 let (ends, slot_ends) = new_crumbs_rings();
                 let plugin_id =
-                    register_crumbs_slot(&mut registry_guard, engine_handle, &metering, slot_ends)?;
+                    register_crumbs_slot(&mut registry_guard, engine_handle, &metering, slot_ends)
+                        .map_err(|refusal| refusal.to_string())?;
                 CrumbsEngineSlot::Attached { plugin_id, ends }
             }
             None => CrumbsEngineSlot::Dormant(DormantCrumbsWrites::default()),
@@ -1104,7 +1172,8 @@ pub async fn load_sample(
     file_path: String,
     state: &CrumbsState,
 ) -> Result<SampleLoadResult, String> {
-    let file_path = filesystem::resolve_existing_file_path(&file_path)?;
+    let file_path =
+        filesystem::resolve_existing_file_path(&file_path).map_err(|e| e.to_string())?;
     let file_path = file_path.to_string_lossy().to_string();
 
     // Decode the audio file.
@@ -1158,11 +1227,15 @@ pub async fn load_sample(
 
     // Send to the engine. A dormant instance records the selection instead;
     // the pool itself is replayed from the map above when it attaches.
-    instance.send(CrumbsCommand::AddSample {
-        id: sample_id,
-        data: shared_data,
-    })?;
-    instance.send(CrumbsCommand::SetActiveSample(sample_id))?;
+    instance
+        .send(CrumbsCommand::AddSample {
+            id: sample_id,
+            data: shared_data,
+        })
+        .map_err(|refusal| refusal.to_string())?;
+    instance
+        .send(CrumbsCommand::SetActiveSample(sample_id))
+        .map_err(|refusal| refusal.to_string())?;
 
     Ok(SampleLoadResult {
         sample_id,
@@ -1178,13 +1251,13 @@ pub async fn load_sample(
     })
 }
 
-/// Trigger a note on the crumbs engine.
-pub async fn crumbs_note_on(
+/// Start a pad audition and return the receipt that owns its release.
+pub async fn crumbs_pad_audition_on(
     instance_id: String,
     note: u8,
     velocity: u8,
     state: &CrumbsState,
-) -> Result<(), String> {
+) -> Result<u32, String> {
     let mut instances = state
         .instances
         .lock()
@@ -1193,26 +1266,33 @@ pub async fn crumbs_note_on(
         .get_mut(&instance_id)
         .ok_or_else(|| format!("Crumbs instance '{instance_id}' not found"))?;
 
-    instance.send(CrumbsCommand::NoteOn { note, velocity })?;
-    Ok(())
+    let CrumbsEngineSlot::Attached { ends, .. } = &mut instance.engine_slot else {
+        return Err("Native engine not running".to_string());
+    };
+    ends.command_tx
+        .start_pad_audition(note, velocity)
+        .map_err(|error| error.to_string())
 }
 
-/// Release a note on the crumbs engine.
-pub async fn crumbs_note_off(
+/// Release the audition if the attached slot still owns its receipt.
+pub async fn crumbs_pad_audition_off(
     instance_id: String,
-    note: u8,
+    audition_id: u32,
     state: &CrumbsState,
 ) -> Result<(), String> {
     let mut instances = state
         .instances
         .lock()
         .map_err(|err| format!("Failed to lock crumbs state: {err}"))?;
-    let instance = instances
-        .get_mut(&instance_id)
-        .ok_or_else(|| format!("Crumbs instance '{instance_id}' not found"))?;
-
-    instance.send(CrumbsCommand::NoteOff { note })?;
-    Ok(())
+    let Some(instance) = instances.get_mut(&instance_id) else {
+        return Ok(());
+    };
+    let CrumbsEngineSlot::Attached { ends, .. } = &mut instance.engine_slot else {
+        return Ok(());
+    };
+    ends.command_tx
+        .release_pad_audition(audition_id)
+        .map_err(|error| error.to_string())
 }
 
 /// Set a crumbs parameter.
@@ -1222,7 +1302,7 @@ pub async fn set_crumbs_param(
     value: f32,
     state: &CrumbsState,
 ) -> Result<(), String> {
-    let param_enum = parse_crumbs_param(&param)?;
+    let param_enum = parse_crumbs_param(&param).map_err(|refusal| refusal.to_string())?;
 
     let mut instances = state
         .instances
@@ -1232,10 +1312,12 @@ pub async fn set_crumbs_param(
         .get_mut(&instance_id)
         .ok_or_else(|| format!("Crumbs instance '{instance_id}' not found"))?;
 
-    instance.send(CrumbsCommand::SetParam {
-        param: param_enum,
-        value,
-    })?;
+    instance
+        .send(CrumbsCommand::SetParam {
+            param: param_enum,
+            value,
+        })
+        .map_err(|refusal| refusal.to_string())?;
     Ok(())
 }
 
@@ -1257,7 +1339,9 @@ pub async fn set_crumbs_mode(
         .get_mut(&instance_id)
         .ok_or_else(|| format!("Crumbs instance '{instance_id}' not found"))?;
 
-    instance.send(CrumbsCommand::SetMode(mode_enum))?;
+    instance
+        .send(CrumbsCommand::SetMode(mode_enum))
+        .map_err(|refusal| refusal.to_string())?;
     Ok(())
 }
 
@@ -1415,7 +1499,9 @@ pub async fn crumbs_all_sound_off(instance_id: String, state: &CrumbsState) -> R
         .get_mut(&instance_id)
         .ok_or_else(|| format!("Crumbs instance '{instance_id}' not found"))?;
 
-    instance.send(CrumbsCommand::AllSoundOff)?;
+    instance
+        .send(CrumbsCommand::AllSoundOff)
+        .map_err(|refusal| refusal.to_string())?;
     Ok(())
 }
 
@@ -1725,13 +1811,18 @@ pub async fn stop_recording(
         .map_err(|_| "Command queue full".to_string())
 }
 
+struct PreparedSample {
+    sample: Arc<SampleData>,
+    target_pad: u8,
+}
+
 struct NativeTakeCompletion {
     instances: Weak<Mutex<HashMap<String, CrumbsInstanceData>>>,
     engine: Weak<Mutex<Option<EngineHandle>>>,
     plugin_id: usize,
     take: Arc<NativeTakeSession>,
     retired_reference: Option<Arc<NativeTakeSession>>,
-    prepared: Option<Arc<SampleData>>,
+    prepared: Option<PreparedSample>,
     recycle: Option<RecordBufferPair>,
     last_emitted: u64,
 }
@@ -1740,19 +1831,8 @@ fn retry_one_mirror(instance: &mut CrumbsInstanceData) {
     let CrumbsEngineSlot::Attached { ends, .. } = &mut instance.engine_slot else {
         return;
     };
-    if let Some((id, sample)) = instance.pending_mirror.first() {
-        if ends
-            .command_tx
-            .push(CrumbsCommand::AddSample {
-                id: *id,
-                data: Arc::clone(sample),
-            })
-            .is_ok()
-            && ends
-                .command_tx
-                .push(CrumbsCommand::SetActiveSample(*id))
-                .is_ok()
-        {
+    if let Some(entry) = instance.pending_mirror.first() {
+        if push_mirror_entry(&mut ends.command_tx, entry) {
             instance.pending_mirror.remove(0);
         }
     }
@@ -1831,11 +1911,14 @@ impl CaptureCompletionService for NativeTakeCompletion {
                         observer();
                     }
                 }
-                self.prepared = Some(Arc::new(SampleData::from_stereo(
-                    commit.left.clone(),
-                    commit.right.clone(),
-                    commit.sample_rate,
-                )));
+                self.prepared = Some(PreparedSample {
+                    sample: Arc::new(SampleData::from_stereo(
+                        commit.left.clone(),
+                        commit.right.clone(),
+                        commit.sample_rate,
+                    )),
+                    target_pad: commit.target_pad,
+                });
             }
         }
         drop(original);
@@ -1859,10 +1942,14 @@ impl CaptureCompletionService for NativeTakeCompletion {
             if self.take.cancel_revision.load(Ordering::Acquire) != 0 {
                 return CaptureServiceProgress::Complete;
             }
-            if let Some(sample) = self.prepared.take() {
+            if let Some(prepared) = self.prepared.take() {
                 let id = self.take.sample_id.load(Ordering::Acquire);
-                instance.samples.insert(id, Arc::clone(&sample));
-                instance.pending_mirror.push((id, sample));
+                instance.samples.insert(id, Arc::clone(&prepared.sample));
+                instance.pending_mirror.push(PendingSampleMirror {
+                    id,
+                    data: prepared.sample,
+                    target_pad: Some(prepared.target_pad),
+                });
                 self.take.sample_safe.store(true, Ordering::Release);
             }
             retry_one_mirror(instance);
@@ -1948,7 +2035,7 @@ impl CaptureCompletionService for NativeTakeCompletion {
                 drop(engine_guard);
                 drop(guard);
                 if refused {
-                    self.publish(TAKE_FINISHING);
+                    self.publish(TAKE_FINISHING, false);
                     return CaptureServiceProgress::Pending;
                 }
             }
@@ -1973,13 +2060,12 @@ impl CaptureCompletionService for NativeTakeCompletion {
             } else {
                 TAKE_CANCELLED
             };
-            if self.publish(phase) {
-                self.take.complete.store(true, Ordering::Release);
+            if self.publish(phase, true) {
                 return CaptureServiceProgress::Complete;
             }
             return CaptureServiceProgress::Pending;
         }
-        self.publish(self.take.rt_phase.load(Ordering::Acquire));
+        self.publish(self.take.rt_phase.load(Ordering::Acquire), false);
         CaptureServiceProgress::Pending
     }
     fn engine_stopped(&mut self) {
@@ -1987,8 +2073,8 @@ impl CaptureCompletionService for NativeTakeCompletion {
     }
 }
 impl NativeTakeCompletion {
-    fn publish(&mut self, phase: u8) -> bool {
-        let Some(readout) = self.take.publish(phase) else {
+    fn publish(&mut self, phase: u8, complete: bool) -> bool {
+        let Some(readout) = self.take.publish(phase, complete) else {
             return false;
         };
         if readout.revision != self.last_emitted {
@@ -2019,9 +2105,12 @@ impl NativeTakeCompletion {
 /// The name table lives in `daw_dsp::crumbs::types` so this command and the
 /// wasm `CrumbsInstance` binding cannot disagree about what `filterCutoff`
 /// means; only the error shape is local to the IPC boundary.
-fn parse_crumbs_param(name: &str) -> Result<CrumbsParam, String> {
-    daw_dsp::crumbs::types::parse_crumbs_param(name)
-        .ok_or_else(|| format!("Unknown crumbs parameter: {name}"))
+fn parse_crumbs_param(name: &str) -> Result<CrumbsParam, CrumbsRefusal> {
+    daw_dsp::crumbs::types::parse_crumbs_param(name).ok_or_else(|| {
+        CrumbsRefusal::UnknownParameter {
+            name: name.to_string(),
+        }
+    })
 }
 
 fn classify_sample(
@@ -2049,7 +2138,7 @@ pub(crate) mod tests {
     #[test]
     fn already_exists_refusal_carries_the_text_typescript_matches() {
         assert_eq!(
-            super::CrumbsCreateRefusal::AlreadyExists {
+            super::CrumbsRefusal::AlreadyExists {
                 instance_id: "d-crumbs".into()
             }
             .to_string(),
@@ -2062,11 +2151,14 @@ pub(crate) mod tests {
     use std::sync::Condvar;
     use std::time::{Duration, Instant};
 
+    type CompletionObserver = Box<dyn FnOnce() + Send>;
+
     #[derive(Default)]
     struct LifecycleEvents {
         values: Mutex<Vec<serde_json::Value>>,
         changed: Condvar,
         reenter: Mutex<Option<(Weak<CrumbsState>, Weak<AppState>)>>,
+        on_completed: Mutex<Option<(String, CompletionObserver)>>,
     }
     impl EventSink for LifecycleEvents {
         fn emit_json(&self, event: &str, value: serde_json::Value) {
@@ -2084,6 +2176,16 @@ pub(crate) mod tests {
                 assert!(app.graph.try_lock().is_ok(), "events must release graph");
                 let id = value["instance_id"].as_str().unwrap().to_string();
                 assert!(crate::block_on_test(get_crumbs_recording_state(id, &state)).is_ok());
+            }
+            if value["phase"] == "completed" {
+                let observer = self
+                    .on_completed
+                    .lock()
+                    .unwrap()
+                    .take_if(|(token, _)| value["take_id"] == token.as_str());
+                if let Some((_, observer)) = observer {
+                    observer();
+                }
             }
             self.values.lock().unwrap().push(value);
             self.changed.notify_all();
@@ -2135,10 +2237,13 @@ pub(crate) mod tests {
             self.driver.render(128).unwrap();
         }
         fn arm(&self, id: &str, threshold: f32, duration: f32) -> String {
+            self.arm_pad(id, threshold, 0, duration)
+        }
+        fn arm_pad(&self, id: &str, threshold: f32, target_pad: u8, duration: f32) -> String {
             crate::block_on_test(arm_recording(
                 id.into(),
                 threshold,
-                0,
+                target_pad,
                 duration,
                 &self.state,
                 &self.app,
@@ -2493,8 +2598,12 @@ pub(crate) mod tests {
     #[test]
     fn committed_take_survives_mirror_and_release_backpressure() {
         let mut f = NativeFixture::new(false);
-        let token = f.arm("sampler", 0.1, 1.0);
+        splice_sampler_strip(&mut f, "sampler");
+        let token = f.arm_pad("sampler", 0.1, 4, 1.0);
         f.feed(0.5);
+        for _ in 0..4 {
+            f.driver.render(128).unwrap();
+        }
         f.events.wait(&token, "recording");
         crate::block_on_test(stop_recording("sampler".into(), token.clone(), &f.state)).unwrap();
         {
@@ -2503,7 +2612,7 @@ pub(crate) mod tests {
             fill_command_ring(instances.get_mut("sampler").unwrap());
             let mut engine = f.app.engine.lock().unwrap();
             let engine = engine.as_mut().unwrap();
-            while engine.set_track_mute(1, true).is_ok() {}
+            while engine.set_track_mute(1, false).is_ok() {}
         }
         f.events.wait(&token, "finishing");
         assert!(!f.period("sampler").snapshot().closed);
@@ -2538,6 +2647,18 @@ pub(crate) mod tests {
         assert_eq!(
             f.state.instances.lock().unwrap()["sampler"].samples.len(),
             1
+        );
+        crate::block_on_test(set_crumbs_mode("sampler".into(), "drum".into(), &f.state)).unwrap();
+        f.driver.render(128).unwrap();
+        let pad4_peak = audition_pad_left_peak(&mut f, "sampler", 4);
+        assert!(
+            pad4_peak > 0.25,
+            "retried take must play from armed pad 4 in Drum mode (peak={pad4_peak})"
+        );
+        assert_eq!(
+            audition_pad_left_peak(&mut f, "sampler", 0),
+            0.0,
+            "unassigned pad 0 must stay silent after retried commit to pad 4"
         );
     }
 
@@ -2671,6 +2792,40 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn completed_event_allows_immediate_native_take_rearm() {
+        let mut f = NativeFixture::new(false);
+        let first = f.arm("sampler", 0.1, 1.0);
+        f.feed(0.5);
+        f.events.wait(&first, "recording");
+        let (send, receive) = std::sync::mpsc::channel();
+        let state = Arc::clone(&f.state);
+        let app = Arc::clone(&f.app);
+        *f.events.on_completed.lock().unwrap() = Some((
+            first.clone(),
+            Box::new(move || {
+                let result = crate::block_on_test(arm_recording(
+                    "sampler".into(),
+                    0.1,
+                    0,
+                    1.0,
+                    &state,
+                    &app,
+                    Arc::new(crate::events::NoopEventSink),
+                ));
+                let _ = send.send(result);
+            }),
+        ));
+
+        f.stop("sampler", &first);
+        let second = receive
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the completed event must invoke the rearm attempt")
+            .expect("the completed event must allow immediate rearm");
+        assert_ne!(second.take_id, first);
+        assert_eq!(f.snapshot("sampler").take_id, second.take_id);
+    }
+
+    #[test]
     fn terminal_publication_contention_retries_before_completing_take() {
         let mut f = NativeFixture::new(false);
         let token = f.arm("sampler", 0.1, 1.0);
@@ -2714,6 +2869,7 @@ pub(crate) mod tests {
                 left: vec![0.75; 8],
                 right: vec![0.25; 8],
                 sample_rate: 48_000,
+                target_pad: 0,
             })
             .unwrap();
         let graph = app.graph.lock().unwrap();
@@ -2750,6 +2906,7 @@ pub(crate) mod tests {
                 left: vec![0.5; 8],
                 right: vec![0.25; 8],
                 sample_rate: 48_000,
+                target_pad: 0,
             })
             .unwrap();
         let work = detach_from_retired_engine(&state);
@@ -2854,7 +3011,7 @@ pub(crate) mod tests {
             engine_slot: CrumbsEngineSlot::Attached {
                 plugin_id: 0,
                 ends: CrumbsInstanceEnds {
-                    command_tx: CrumbsCommandSender(command_tx),
+                    command_tx: CrumbsCommandSender::new(command_tx),
                     commit_rx,
                     recycle_tx,
                     retired_take_rx,
@@ -2873,6 +3030,297 @@ pub(crate) mod tests {
     /// refused push does.
     fn fill_command_ring(instance: &mut CrumbsInstanceData) {
         while instance.send(CrumbsCommand::AllNotesOff).is_ok() {}
+    }
+
+    #[test]
+    fn pad_audition_release_reaches_a_full_command_ring() {
+        let state = CrumbsState::default();
+        let (instance, _, _, mut commands) = instance_with_rings();
+        state
+            .instances
+            .lock()
+            .unwrap()
+            .insert("sampler".into(), instance);
+
+        let audition_id =
+            crate::block_on_test(crumbs_pad_audition_on("sampler".into(), 60, 100, &state))
+                .expect("the empty queue admits a pad attack");
+        {
+            let mut instances = state.instances.lock().unwrap();
+            let instance = instances.get_mut("sampler").unwrap();
+            fill_command_ring(instance);
+            let CrumbsEngineSlot::Attached { ends, .. } = &mut instance.engine_slot else {
+                panic!("the sampler is attached");
+            };
+            assert_eq!(
+                ends.command_tx
+                    .push_native(NativeCrumbsCommand::StopTake { take_id: 0 }),
+                Err(crate::host::native_bridge::CrumbsCommandQueueFull),
+                "native recording commands also respect the release reservation"
+            );
+        }
+        assert!(matches!(
+            commands.pop(),
+            Ok(CrumbsCommand::PadAuditionOn { note: 60, velocity: 100, audition_id: id })
+                if id == audition_id
+        ));
+        assert_eq!(
+            crate::block_on_test(crumbs_pad_audition_on("sampler".into(), 61, 100, &state)),
+            Err("Command queue full".to_string()),
+            "one unreserved slot cannot admit both a new attack and its release"
+        );
+        {
+            let mut instances = state.instances.lock().unwrap();
+            let CrumbsEngineSlot::Attached { ends, .. } =
+                &mut instances.get_mut("sampler").unwrap().engine_slot
+            else {
+                panic!("the sampler is attached");
+            };
+            ends.command_tx
+                .push_native(NativeCrumbsCommand::StopTake { take_id: 0 })
+                .unwrap();
+        }
+        let release = || {
+            crate::block_on_test(crumbs_pad_audition_off(
+                "sampler".into(),
+                audition_id,
+                &state,
+            ))
+        };
+        release().expect("an accepted pad attack guarantees room for its release");
+        release().expect("duplicate release adds nothing to the full ring");
+        for _ in 0..6 {
+            assert!(matches!(commands.pop(), Ok(CrumbsCommand::AllNotesOff)));
+        }
+        assert!(matches!(
+            commands.0.pop(),
+            Ok(NativeCrumbsCommand::StopTake { take_id: 0 })
+        ));
+        assert!(matches!(
+            commands.pop(),
+            Ok(CrumbsCommand::PadAuditionOff { audition_id: id }) if id == audition_id
+        ));
+        assert!(commands.pop().is_err());
+    }
+
+    #[test]
+    fn create_crumbs_refuses_a_malformed_instance_id_before_creating_anything() {
+        let state = CrumbsState::default();
+        let app = AppState::default();
+
+        for (instance_id, expected) in [
+            (String::new(), "plugin instance id is empty"),
+            (
+                "x".repeat(257),
+                "plugin instance id is longer than 256 characters",
+            ),
+        ] {
+            let error = crate::block_on_test(create_crumbs(instance_id, &state, &app))
+                .expect_err("a malformed instance id must refuse the create");
+
+            assert_eq!(error, expected);
+            assert!(
+                state.instances.lock().unwrap().is_empty(),
+                "a refused create leaves no instance"
+            );
+        }
+    }
+
+    #[test]
+    fn pad_audition_receipts_do_not_cross_runtime_replacement() {
+        let state = CrumbsState::default();
+        let app = AppState::default();
+        let (engine, _graph_commands, _retired) =
+            daw_engine::engine_handle_for_command_capture(16).unwrap();
+        *app.engine.lock().unwrap() = Some(engine);
+        let start =
+            || crate::block_on_test(crumbs_pad_audition_on("sampler".into(), 60, 100, &state));
+        let release =
+            |id| crate::block_on_test(crumbs_pad_audition_off("sampler".into(), id, &state));
+        let queued = || {
+            let instances = state.instances.lock().unwrap();
+            let CrumbsEngineSlot::Attached { ends, .. } = &instances["sampler"].engine_slot else {
+                panic!("the sampler is attached");
+            };
+            ends.command_tx.capacity() - ends.command_tx.slots()
+        };
+
+        crate::block_on_test(create_crumbs("sampler".into(), &state, &app)).unwrap();
+        let original = start().unwrap();
+        crate::block_on_test(destroy_crumbs("sampler".into(), &state, &app)).unwrap();
+        release(original).unwrap();
+        crate::block_on_test(create_crumbs("sampler".into(), &state, &app)).unwrap();
+        let replacement = start().unwrap();
+        assert_ne!(original, replacement);
+        assert_eq!(queued(), 1);
+
+        release(original).unwrap();
+        assert_eq!(
+            queued(),
+            1,
+            "the replacement never receives the old release"
+        );
+        release(replacement).unwrap();
+        assert_eq!(
+            queued(),
+            2,
+            "only the replacement receipt releases its hold"
+        );
+        release(replacement).unwrap();
+        assert_eq!(queued(), 2, "a duplicate never reaches the FIFO");
+    }
+
+    #[test]
+    fn pad_audition_release_preserves_equal_pitch_voices_in_the_native_mix() {
+        use daw_engine::offline::{OfflineRenderer, OFFLINE_BLOCK_FRAMES};
+        use daw_engine::plugin_slot::MidiNoteEvent;
+        use daw_engine::timeline::{ChainEntry, DeviceKind, TimelineTrack};
+
+        let state = CrumbsState::default();
+        let app = AppState::default();
+        let (engine, mut graph_commands, _retired) =
+            daw_engine::engine_handle_for_command_capture(16).unwrap();
+        *app.engine.lock().unwrap() = Some(engine);
+        crate::block_on_test(create_crumbs("sampler".into(), &state, &app)).unwrap();
+        let plugin_id = attached_plugin_id(&state, "sampler");
+        let mut renderer = OfflineRenderer::new(48_000.0, 16);
+        while let Ok(command) = graph_commands.pop() {
+            renderer.push(command).unwrap();
+        }
+        renderer
+            .push(GraphCommand::AddTrack(TimelineTrack::new(1)))
+            .unwrap();
+        let entry = ChainEntry {
+            effect_id: plugin_id,
+            kind: DeviceKind::Generator,
+        };
+        renderer
+            .push(GraphCommand::InsertTrackDevice {
+                track_id: 1,
+                entry,
+                index: 0,
+                hold: entry.input_hold(),
+            })
+            .unwrap();
+        let metering = {
+            let mut instances = state.instances.lock().unwrap();
+            let instance = instances.get_mut("sampler").unwrap();
+            instance
+                .send(CrumbsCommand::AddSample {
+                    id: 1,
+                    data: Arc::new(SampleData::from_mono(vec![0.1; 48_000], 48_000)),
+                })
+                .unwrap();
+            instance.send(CrumbsCommand::SetActiveSample(1)).unwrap();
+            for (param, value) in [
+                (CrumbsParam::Attack, 0.0),
+                (CrumbsParam::Decay, 0.0),
+                (CrumbsParam::Sustain, 1.0),
+                (CrumbsParam::Release, 0.0),
+            ] {
+                instance
+                    .send(CrumbsCommand::SetParam { param, value })
+                    .unwrap();
+            }
+            Arc::clone(&instance.metering)
+        };
+        let start = |velocity| {
+            crate::block_on_test(crumbs_pad_audition_on(
+                "sampler".into(),
+                60,
+                velocity,
+                &state,
+            ))
+            .unwrap()
+        };
+        let release = |id| {
+            crate::block_on_test(crumbs_pad_audition_off("sampler".into(), id, &state)).unwrap()
+        };
+        let peak = |renderer: &mut OfflineRenderer| {
+            let (left, right) = renderer.render(OFFLINE_BLOCK_FRAMES);
+            left.into_iter()
+                .chain(right)
+                .map(f32::abs)
+                .fold(0.0, f32::max)
+        };
+        let voices = || metering.active_voice_count.load(Ordering::Relaxed);
+        let loud = start(127);
+        let loud_peak = peak(&mut renderer);
+        assert!(loud_peak > 0.01);
+        assert_eq!(voices(), 1);
+
+        let quiet = start(24);
+        let ordinary_note = MidiNoteEvent {
+            note: 60,
+            velocity: 100,
+            channel: 0,
+            is_note_on: true,
+            frame_offset: 0,
+            probability_cutoff: u64::from(u32::MAX) + 1,
+            project_probability_seed: 0,
+            clip_id_hash: 0,
+            event_id_hash: 0,
+            absolute_occurrence_index: 0,
+            articulation_id: None,
+            message: daw_engine::plugin_slot::MidiChannelMessage::Note,
+        };
+        renderer
+            .push(GraphCommand::SendMidiNote(plugin_id, ordinary_note))
+            .unwrap();
+        let different_pitch = MidiNoteEvent {
+            note: 67,
+            velocity: 16,
+            ..ordinary_note
+        };
+        renderer
+            .push(GraphCommand::SendMidiNote(plugin_id, different_pitch))
+            .unwrap();
+        assert!(peak(&mut renderer) > loud_peak);
+        assert_eq!(voices(), 4);
+
+        release(quiet);
+        assert!(peak(&mut renderer) > loud_peak * 0.9);
+        assert_eq!(
+            voices(),
+            3,
+            "pad up leaves both ordinary voices and the other pad voice"
+        );
+        renderer
+            .push(GraphCommand::SendMidiNote(
+                plugin_id,
+                MidiNoteEvent {
+                    is_note_on: false,
+                    velocity: 0,
+                    ..ordinary_note
+                },
+            ))
+            .unwrap();
+        assert!(
+            peak(&mut renderer) > loud_peak * 0.9,
+            "the loud pad survives both releases"
+        );
+        assert_eq!(voices(), 2, "ordinary note off does not release a pad hold");
+
+        release(loud);
+        let different_pitch_peak = peak(&mut renderer);
+        assert!(different_pitch_peak > loud_peak * 0.05 && different_pitch_peak < loud_peak * 0.5);
+        assert_eq!(
+            voices(),
+            1,
+            "the different-pitch MIDI voice is still audible"
+        );
+        renderer
+            .push(GraphCommand::SendMidiNote(
+                plugin_id,
+                MidiNoteEvent {
+                    is_note_on: false,
+                    velocity: 0,
+                    ..different_pitch
+                },
+            ))
+            .unwrap();
+        assert_eq!(peak(&mut renderer), 0.0);
+        assert_eq!(voices(), 0);
     }
 
     /// Whether the instance is still waiting for an engine to attach to.
@@ -2968,8 +3416,9 @@ pub(crate) mod tests {
             ensure_crumbs_capture_headroom(&instances)
                 .expect_err("a session at the capture ceiling must refuse another instance")
         };
+        assert_eq!(refusal, CrumbsRefusal::CaptureHeadroomExhausted);
         assert_eq!(
-            refusal,
+            refusal.to_string(),
             format!(
                 "the session holds its maximum of {CRUMBS_CAPTURE_RESERVE} live crumbs instances"
             )
@@ -3412,6 +3861,7 @@ pub(crate) mod tests {
                 left: vec![0.5f32; frames],
                 right: vec![0.25f32; frames],
                 sample_rate: 48_000,
+                target_pad: 3,
             })
             .unwrap();
 
@@ -3425,7 +3875,7 @@ pub(crate) mod tests {
         assert_eq!(instance.next_sample_id, 2);
 
         // Engine mirror commands were queued (AddSample then
-        // SetActiveSample); the engine consumes these on the audio thread.
+        // AssignRecordedSample); the engine consumes these on the audio thread.
         let mut mirrored = Vec::new();
         while let Ok(cmd) = cmd_rx.pop() {
             mirrored.push(cmd);
@@ -3435,7 +3885,13 @@ pub(crate) mod tests {
             mirrored[0],
             CrumbsCommand::AddSample { id: 1, .. }
         ));
-        assert!(matches!(mirrored[1], CrumbsCommand::SetActiveSample(1)));
+        assert!(matches!(
+            mirrored[1],
+            CrumbsCommand::AssignRecordedSample {
+                pad_index: 3,
+                sample_id: 1
+            }
+        ));
         assert!(instance.pending_mirror.is_empty());
 
         // Emptied buffers with their capacity intact came back for reuse.
@@ -3459,6 +3915,7 @@ pub(crate) mod tests {
                 left: vec![0.5f32; 64],
                 right: vec![0.5f32; 64],
                 sample_rate: 48_000,
+                target_pad: 3,
             })
             .unwrap();
 
@@ -3490,7 +3947,10 @@ pub(crate) mod tests {
         while let Ok(cmd) = cmd_rx.pop() {
             match cmd {
                 CrumbsCommand::AddSample { id: 1, .. } => saw_add = true,
-                CrumbsCommand::SetActiveSample(1) => saw_active = true,
+                CrumbsCommand::AssignRecordedSample {
+                    pad_index: 3,
+                    sample_id: 1,
+                } => saw_active = true,
                 _ => {}
             }
         }
@@ -3515,6 +3975,7 @@ pub(crate) mod tests {
                 left: vec![0.5f32; 256],
                 right: vec![0.25f32; 256],
                 sample_rate: 48_000,
+                target_pad: 0,
             })
             .expect("the commit ring takes the handoff");
 
@@ -3560,6 +4021,7 @@ pub(crate) mod tests {
                 left: vec![0.5f32; 256],
                 right: vec![0.25f32; 256],
                 sample_rate: 48_000,
+                target_pad: 0,
             })
             .expect("the commit ring takes the handoff");
         state
@@ -3603,7 +4065,11 @@ pub(crate) mod tests {
             vec![0.25f32; 32],
             48_000,
         ));
-        instance.pending_mirror.push((7, Arc::clone(&sample)));
+        instance.pending_mirror.push(PendingSampleMirror {
+            id: 7,
+            data: Arc::clone(&sample),
+            target_pad: None,
+        });
 
         // One free slot: the AddSample lands and the selection is refused.
         fill_command_ring(&mut instance);
@@ -3655,6 +4121,7 @@ pub(crate) mod tests {
                 left: vec![0.5f32; 128],
                 right: vec![0.5f32; 128],
                 sample_rate: 48_000,
+                target_pad: 0,
             })
             .unwrap();
 
@@ -3718,7 +4185,7 @@ pub(crate) mod tests {
                 .unwrap();
             instance.send(CrumbsCommand::SetActiveSample(1)).unwrap();
         }
-        crate::block_on_test(crumbs_note_on("sampler".into(), 60, 100, &f.state)).unwrap();
+        crate::block_on_test(crumbs_pad_audition_on("sampler".into(), 60, 100, &f.state)).unwrap();
         f.driver.render(128).unwrap();
         let token = f.arm("sampler", 0.0, 1.0);
         f.driver.service_owner_commands();
@@ -3836,7 +4303,12 @@ pub(crate) mod tests {
             "an arm with no slot rendering it would capture silence and say nothing"
         );
         assert_eq!(
-            crate::block_on_test(crumbs_note_on(INSTANCE_ID.to_string(), 60, 100, &state)),
+            crate::block_on_test(crumbs_pad_audition_on(
+                INSTANCE_ID.to_string(),
+                60,
+                100,
+                &state
+            )),
             Err("Native engine not running".to_string()),
             "a note with no slot rendering it would sound nothing and say nothing"
         );
@@ -4139,7 +4611,17 @@ pub(crate) mod tests {
         let error = attach_dormant_crumbs(&state, &mut GraphRegistry::default(), &app_state.engine)
             .expect_err("a lock the attach cannot take is an error, not an empty result");
         assert!(
-            error.starts_with("Failed to lock crumbs state"),
+            matches!(
+                error,
+                CrumbsRefusal::LockPoisoned {
+                    lock: "crumbs state",
+                    ..
+                }
+            ),
+            "the refusal must name the lock it could not take: {error:?}"
+        );
+        assert!(
+            error.to_string().starts_with("Failed to lock crumbs state"),
             "the message must be the one every sibling uses: {error}"
         );
     }
@@ -4354,8 +4836,13 @@ pub(crate) mod tests {
                 max_duration_secs: 1.0,
             })
             .expect("the DSP arm should reach the ring");
-        crate::block_on_test(crumbs_note_on(instance_id.to_string(), 60, 100, &state))
-            .expect("the note should reach the ring");
+        crate::block_on_test(crumbs_pad_audition_on(
+            instance_id.to_string(),
+            60,
+            100,
+            &state,
+        ))
+        .expect("the note should reach the ring");
 
         let (left, right) = renderer.render(OFFLINE_BLOCK_FRAMES);
 
@@ -4384,5 +4871,250 @@ pub(crate) mod tests {
             left.iter().chain(right.iter()).all(|sample| *sample == 0.0),
             "an instance no chain carries must not reach the mix"
         );
+    }
+
+    fn splice_sampler_strip(f: &mut NativeFixture, id: &str) {
+        crate::block_on_test(crate::commands::graph::apply_graph_commands(
+            serde_json::json!({
+                "schemaVersion": 1,
+                "commands": [{
+                    "kind": "create-track-strip",
+                    "trackId": "pads",
+                    "name": "Pads",
+                    "state": { "gain": 1.0, "pan": 0, "muted": false,
+                               "soloGated": false, "vcaMultiplier": 1 },
+                    "devices": [
+                        { "id": id, "name": "Crumbs", "type": "builtin-crumbs",
+                          "bypassed": false, "parameterValues": {} }
+                    ],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                }]
+            }),
+            &f.app,
+            &f.state,
+        ))
+        .expect("strip splice succeeds");
+        f.driver.render(128).unwrap();
+    }
+
+    fn audition_pad_left_peak(f: &mut NativeFixture, id: &str, pad: u8) -> f32 {
+        let audition_id =
+            crate::block_on_test(crumbs_pad_audition_on(id.into(), 36 + pad, 100, &f.state))
+                .unwrap();
+        let _block1 = f.driver.render_pcm(128).unwrap();
+        let block2 = f.driver.render_pcm(128).unwrap();
+        let peak = block2
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .fold(0.0f32, |acc, frame| acc.max(frame[0].abs()));
+        crate::block_on_test(crumbs_pad_audition_off(id.into(), audition_id, &f.state)).unwrap();
+        for _ in 0..8 {
+            f.driver.render(128).unwrap();
+        }
+        peak
+    }
+
+    #[test]
+    fn native_handoff_manual_stop_assigns_take_to_armed_pad_and_preserves_other_pads() {
+        let mut f = NativeFixture::new(false);
+        splice_sampler_strip(&mut f, "sampler");
+        {
+            let mut instances = f.state.instances.lock().unwrap();
+            let instance = instances.get_mut("sampler").unwrap();
+            let loaded = Arc::new(SampleData::from_mono(vec![0.15; 48_000], 48_000));
+            instance.samples.insert(1, Arc::clone(&loaded));
+            instance.next_sample_id = 2;
+            instance
+                .send(CrumbsCommand::AddSample {
+                    id: 1,
+                    data: loaded,
+                })
+                .unwrap();
+            instance.send(CrumbsCommand::SetActiveSample(1)).unwrap();
+        }
+        f.driver.render(128).unwrap();
+
+        let token = f.arm_pad("sampler", 0.1, 3, 1.0);
+        f.feed(0.75);
+        for _ in 0..4 {
+            f.driver.render(128).unwrap();
+        }
+        f.events.wait(&token, "recording");
+        f.stop("sampler", &token);
+        f.events.wait(&token, "completed");
+
+        crate::block_on_test(set_crumbs_mode("sampler".into(), "drum".into(), &f.state)).unwrap();
+        f.driver.render(128).unwrap();
+
+        let pad3_peak = audition_pad_left_peak(&mut f, "sampler", 3);
+        assert!(
+            pad3_peak > 0.35,
+            "committed take must play from armed pad 3 in Drum mode (peak={pad3_peak})"
+        );
+
+        let pad0_peak = audition_pad_left_peak(&mut f, "sampler", 0);
+        assert!(
+            pad0_peak > 0.04 && pad0_peak < 0.14,
+            "pad 0 default sample must not be clobbered by commit to pad 3 (peak={pad0_peak})"
+        );
+
+        let pad2_peak = audition_pad_left_peak(&mut f, "sampler", 2);
+        assert_eq!(
+            pad2_peak, 0.0,
+            "unassigned pad 2 must remain silent after commit to pad 3"
+        );
+    }
+
+    #[test]
+    fn native_handoff_auto_completion_assigns_take_to_armed_pad() {
+        let mut f = NativeFixture::new(false);
+        splice_sampler_strip(&mut f, "sampler");
+        {
+            let mut instances = f.state.instances.lock().unwrap();
+            let instance = instances.get_mut("sampler").unwrap();
+            let loaded = Arc::new(SampleData::from_mono(vec![0.15; 48_000], 48_000));
+            instance.samples.insert(1, Arc::clone(&loaded));
+            instance.next_sample_id = 2;
+            instance
+                .send(CrumbsCommand::AddSample {
+                    id: 1,
+                    data: loaded,
+                })
+                .unwrap();
+            instance.send(CrumbsCommand::SetActiveSample(1)).unwrap();
+        }
+        f.driver.render(128).unwrap();
+
+        let token = f.arm_pad("sampler", 0.1, 2, 0.02);
+        f.feed(0.8);
+        for _ in 0..8 {
+            f.driver.render(128).unwrap();
+        }
+        f.events.wait(&token, "completed");
+
+        crate::block_on_test(set_crumbs_mode("sampler".into(), "drum".into(), &f.state)).unwrap();
+        f.driver.render(128).unwrap();
+
+        let pad2_peak = audition_pad_left_peak(&mut f, "sampler", 2);
+        assert!(
+            pad2_peak > 0.35,
+            "auto-completed take must play from armed pad 2 in Drum mode (peak={pad2_peak})"
+        );
+
+        let pad0_peak = audition_pad_left_peak(&mut f, "sampler", 0);
+        assert!(
+            pad0_peak > 0.04 && pad0_peak < 0.14,
+            "pad 0 default sample must not be clobbered by auto-commit to pad 2 (peak={pad0_peak})"
+        );
+    }
+
+    #[test]
+    fn native_handoff_empty_stop_preserves_prior_pad_assignment() {
+        let mut f = NativeFixture::new(false);
+        splice_sampler_strip(&mut f, "sampler");
+
+        let first = f.arm_pad("sampler", 0.1, 3, 1.0);
+        f.feed(0.35);
+        for _ in 0..4 {
+            f.driver.render(128).unwrap();
+        }
+        f.events.wait(&first, "recording");
+        f.stop("sampler", &first);
+        f.events.wait(&first, "completed");
+
+        let second = f.arm_pad("sampler", 0.9, 3, 1.0);
+        f.feed(0.1);
+        f.events.wait(&second, "waiting");
+        f.stop("sampler", &second);
+        f.events.wait(&second, "cancelled");
+
+        crate::block_on_test(set_crumbs_mode("sampler".into(), "drum".into(), &f.state)).unwrap();
+        f.driver.render(128).unwrap();
+
+        let pad3_peak = audition_pad_left_peak(&mut f, "sampler", 3);
+        assert!(
+            pad3_peak > 0.12 && pad3_peak < 0.28,
+            "empty stop must preserve pad 3's prior committed take (peak={pad3_peak})"
+        );
+    }
+
+    #[test]
+    fn deferred_pad_mirror_retains_target_pad_across_partial_ring_retries() {
+        let sample = Arc::new(SampleData::from_stereo(
+            vec![0.25f32; 32],
+            vec![0.25f32; 32],
+            48_000,
+        ));
+
+        // 1. Drain path with 1 free slot (AddSample lands, AssignRecordedSample fails)
+        let (mut instance, mut commit_tx, _recycle_rx, mut cmd_rx) = instance_with_rings();
+        fill_command_ring(&mut instance);
+        cmd_rx.pop().expect("free one slot");
+        commit_tx
+            .push(PendingRecordingCommit {
+                left: vec![0.4f32; 32],
+                right: vec![0.4f32; 32],
+                sample_rate: 48_000,
+                target_pad: 5,
+            })
+            .unwrap();
+        drain_pending_recording_commits(&mut instance);
+        assert_eq!(instance.pending_mirror.len(), 1);
+        assert_eq!(instance.pending_mirror[0].target_pad, Some(5));
+
+        while cmd_rx.pop().is_ok() {}
+        drain_pending_recording_commits(&mut instance);
+        assert!(instance.pending_mirror.is_empty());
+        let mut drain_cmds = Vec::new();
+        while let Ok(cmd) = cmd_rx.pop() {
+            drain_cmds.push(cmd);
+        }
+        assert!(matches!(
+            drain_cmds.last(),
+            Some(CrumbsCommand::AssignRecordedSample {
+                pad_index: 5,
+                sample_id: 1
+            })
+        ));
+
+        // 2. NativeTakeCompletion's retry_one_mirror path with full ring, then 1 free slot, then empty ring
+        let (mut instance, _commit_tx, _recycle_rx, mut cmd_rx) = instance_with_rings();
+        fill_command_ring(&mut instance);
+        instance.pending_mirror.push(PendingSampleMirror {
+            id: 9,
+            data: Arc::clone(&sample),
+            target_pad: Some(6),
+        });
+        retry_one_mirror(&mut instance);
+        assert_eq!(instance.pending_mirror.len(), 1);
+
+        cmd_rx.pop().expect("free one slot");
+        retry_one_mirror(&mut instance);
+        assert_eq!(
+            instance.pending_mirror.len(),
+            1,
+            "retry_one_mirror must retain entry when AddSample fits but AssignRecordedSample fails"
+        );
+        assert_eq!(instance.pending_mirror[0].target_pad, Some(6));
+
+        while cmd_rx.pop().is_ok() {}
+        retry_one_mirror(&mut instance);
+        assert!(instance.pending_mirror.is_empty());
+        let mut retry_cmds = Vec::new();
+        while let Ok(cmd) = cmd_rx.pop() {
+            retry_cmds.push(cmd);
+        }
+        assert!(matches!(
+            retry_cmds.as_slice(),
+            [
+                CrumbsCommand::AddSample { id: 9, .. },
+                CrumbsCommand::AssignRecordedSample {
+                    pad_index: 6,
+                    sample_id: 9
+                }
+            ]
+        ));
     }
 }

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -43,12 +44,17 @@ import { gainEnvelopeStore } from '../../../stores/gainEnvelopeStore';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { trackStore } from '../../../stores/trackStore';
 import { warpStateStore } from '../../../stores/warpStates';
+import { captureRetiredTakeLanes } from '../../../useCases/comping/captureRetiredTakeLanes';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { commitRecording } from '../../../useCases/recording/commitRecording';
 import { startRecording } from '../../../useCases/recording/startRecording';
 import { updateTrack } from '../../../useCases/updateTrack';
 import { handleDiscardRecording } from '../handleDiscardRecording';
 import { handleRestoreRecording } from '../handleRestoreRecording';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const A = 'recording-track-a';
 const B = 'peer-track-b';
@@ -210,7 +216,6 @@ describe('recording replay preserves peer ownership (#5288)', () => {
     });
     afterEach(() => {
         vi.restoreAllMocks();
-        commandBatchPreflightPort.setProvider(null);
         clearHandlerRegistry();
         clearUndoHistory();
         resetActionReplayAuthority();
@@ -292,7 +297,10 @@ describe('recording replay preserves peer ownership (#5288)', () => {
         if (entry.kind !== 'action') {
             throw new Error('expected action');
         }
-        expect(entry.inverseAction).toEqual({ type: 'discardRecording', payload: { clipId: clip.id } });
+        expect(entry.inverseAction).toEqual({
+            type: 'discardRecording',
+            payload: { clipId: clip.id, retiredTakeLanes: captureRetiredTakeLanes([clip.id]) },
+        });
         const distinct = { ...clip, id: 'distinct-peer' };
         peerClip(distinct, 'across');
         const peerBefore = {

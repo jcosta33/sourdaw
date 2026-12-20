@@ -4,7 +4,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
     addAutomationPoint,
     removeAutomationPoint,
-    insertAutomationShape,
     deleteSelectedPoints,
     adjustYZoom,
     zoomToUsedRange,
@@ -12,7 +11,7 @@ import {
     removeAutomationLane,
     restoreAutomationLanes,
 } from '#/modules/Automation/useCases';
-import { pushUndoEntry } from '#/modules/Command/useCases';
+import { executeUserAppAction, pushUndoEntry } from '#/modules/Command/useCases';
 import { playheadPositionRef } from '#/modules/Transport/stores';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 import { isDragGestureActive } from '#/utils/UI/activeDragGesture';
@@ -96,7 +95,7 @@ vi.mock('../AutomationContextMenu', () => ({
     }) => (
         <div data-testid="context-menu" data-beat={props.beat} data-section={String(props.section)}>
             <button onClick={() => props.onCurveSelect('exponential')}>select-curve</button>
-            <button onClick={() => props.onShapeInsert('sine')}>insert-shape</button>
+            <button onClick={() => props.onShapeInsert('random')}>insert-shape</button>
             <button onClick={props.onClose}>close-menu</button>
         </div>
     ),
@@ -122,14 +121,17 @@ vi.mock('../../../helpers/automationDrag', () => ({
 }));
 
 vi.mock('#/infra/store/useStore', () => ({
-    useStore: vi.fn((store: unknown) => {
+    useStore: vi.fn((store: unknown, defaultValue?: unknown) => {
         if (store === mockWorkspaceStoreRef) {
             return mockWorkspaceState;
         }
         if (store === mockTimelineEditingStoreRef) {
             return mockTimelineEditingState;
         }
-        return mockTransportState;
+        if (store === mockTransportStoreRef) {
+            return mockTransportState;
+        }
+        return defaultValue;
     }),
 }));
 
@@ -161,7 +163,6 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => ({
     toggleAutomationVisibility: vi.fn(),
     removeAutomationLane: vi.fn(),
     restoreAutomationLanes: vi.fn(),
-    insertAutomationShape: vi.fn(),
     deleteSelectedPoints: vi.fn(),
     adjustYZoom: vi.fn(),
     zoomToUsedRange: vi.fn(),
@@ -404,6 +405,36 @@ describe('AutomationLaneRow', () => {
     });
 
     it.each(['oklch(68% 0.2 35)', '#579aca', 'var(--color-palette-steel)'])(
+        'paints a bounded automation object with its lane color %s at the original opacity',
+        (trackColor) => {
+            const lane = {
+                ...defaultProps.lane,
+                objects: [
+                    {
+                        id: 'object-1',
+                        laneId: defaultProps.lane.id,
+                        startBeat: 2,
+                        endBeat: 6,
+                        name: 'Bounded gain',
+                        points: [],
+                        loopLength: 2,
+                    },
+                ],
+            };
+            render(<AutomationLaneRow {...defaultProps} lane={lane} trackColor={trackColor} />);
+
+            const region = screen.getByText('Bounded gain').closest('g')?.querySelector('rect');
+            expect(region).toHaveAttribute('fill', trackColor);
+            expect(Number(region?.getAttribute('fill-opacity'))).toBeCloseTo(8 / 255, 10);
+            expect(region).toHaveAttribute('stroke', trackColor);
+            expect(region).toHaveAttribute('stroke-opacity', '0.4');
+            expect(region).toHaveAttribute('stroke-dasharray', '6 3');
+            expect(region).toHaveAttribute('x', '24');
+            expect(region).toHaveAttribute('width', '48');
+        }
+    );
+
+    it.each(['oklch(68% 0.2 35)', '#579aca', 'var(--color-palette-steel)'])(
         'paints the marquee with its lane color %s and a translucent interior',
         (trackColor) => {
             vi.mocked(onRubberBandStart).mockImplementationOnce((_event, _lane, changeBand) => {
@@ -470,7 +501,17 @@ describe('AutomationLaneRow', () => {
 
         fireEvent.contextMenu(svg, { clientX: 120, clientY: 20 });
         fireEvent.click(screen.getByText('insert-shape'));
-        expect(insertAutomationShape).toHaveBeenCalledWith('lane-1', 'sine', 10, 14);
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            {
+                type: 'insertAutomationLanePoints',
+                payload: {
+                    laneId: 'lane-1',
+                    owner: { trackId: 'track-1', parameterId: 'volume' },
+                    insertion: { kind: 'shape', shape: 'random', startBeat: 10, endBeat: 14 },
+                },
+            },
+            expect.objectContaining({ authorizeFirstHandler: expect.any(Function) })
+        );
     });
 
     it('should open a point context menu on right-click and remove the point with an undoable entry on double-click', () => {
@@ -777,6 +818,18 @@ describe('AutomationLaneRow', () => {
                 const menu = screen.getByTestId('context-menu');
                 expect(menu).toHaveAttribute('data-section', 'shape');
                 expect(menu).toHaveAttribute('data-beat', '3');
+                fireEvent.click(screen.getByText('insert-shape'));
+                expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+                    {
+                        type: 'insertAutomationLanePoints',
+                        payload: {
+                            laneId: 'lane-1',
+                            owner: { trackId: 'track-1', parameterId: 'volume' },
+                            insertion: { kind: 'shape', shape: 'random', startBeat: 3, endBeat: 7 },
+                        },
+                    },
+                    expect.objectContaining({ authorizeFirstHandler: expect.any(Function) })
+                );
             }
         );
 

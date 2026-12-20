@@ -20,21 +20,28 @@ import { installTestAudioBufferConstructor } from './preparedAudioBufferTestSupp
 let audioBufferCache: typeof import('../audioBufferCache').audioBufferCache;
 let garbageCollectCachedAudioBuffersBySize: typeof import('../../useCases/garbageCollectCachedAudioBuffersBySize').garbageCollectCachedAudioBuffersBySize;
 let setDurableAudioBufferOwnershipProvider: typeof import('../durableAudioBufferOwnership').setDurableAudioBufferOwnershipProvider;
+let setLiveAudioBufferReferenceReader: typeof import('../liveAudioBufferReferences').setLiveAudioBufferReferenceReader;
+let setHistoryAudioBufferReferenceReader: typeof import('../liveAudioBufferReferences').setHistoryAudioBufferReferenceReader;
 
 beforeEach(async () => {
     vi.resetModules();
     vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
     installTestAudioBufferConstructor();
-    [{ audioBufferCache }, { setDurableAudioBufferOwnershipProvider }] = await Promise.all([
+    [
+        { audioBufferCache },
+        { setDurableAudioBufferOwnershipProvider },
+        { setHistoryAudioBufferReferenceReader, setLiveAudioBufferReferenceReader },
+    ] = await Promise.all([
         import('../audioBufferCache'),
         import('../durableAudioBufferOwnership'),
+        import('../liveAudioBufferReferences'),
     ]);
     ({ garbageCollectCachedAudioBuffersBySize } =
         await import('../../useCases/garbageCollectCachedAudioBuffersBySize'));
     setDurableAudioBufferOwnershipProvider(() => Promise.resolve([]));
+    setLiveAudioBufferReferenceReader(() => []);
+    setHistoryAudioBufferReferenceReader(() => []);
 });
-
-afterEach(() => setDurableAudioBufferOwnershipProvider(null));
 
 function createAudioBuffer({ length, sampleRate }: { length: number; sampleRate: number }): AudioBuffer {
     const channels = Array.from({ length: 1 }, () => new Float32Array(length));
@@ -844,33 +851,27 @@ describe('audioBufferCache conversions', () => {
 
     it('keeps a buffer the open arrangement references resident while unreferenced writes fill the LRU', async () => {
         installFakeIndexedDb();
-        const { setLiveAudioBufferReferenceReader } = await import('../liveAudioBufferReferences');
         let referencedIds = ['session-take'];
         setLiveAudioBufferReferenceReader(() => referencedIds);
-        try {
-            // A take recorded in this session is referenced by a clip but was
-            // never pinned by a project load; the first-launch factory seed then
-            // caches more buffers than the cap holds.
-            audioBufferCache.set('session-take', createAudioBuffer({ length: 1, sampleRate: 48_000 }));
-            for (let index = 0; index < 64; index++) {
-                audioBufferCache.set(`library-${index}`, createAudioBuffer({ length: 1, sampleRate: 48_000 }));
-            }
-
-            expect(audioBufferCache.has('session-take')).toBe(true);
-            expect(audioBufferCache.has('library-0')).toBe(false);
-            expect(audioBufferCache.has('library-63')).toBe(true);
-
-            referencedIds = [];
-            audioBufferCache.set('library-64', createAudioBuffer({ length: 1, sampleRate: 48_000 }));
-            expect(audioBufferCache.has('session-take')).toBe(false);
-        } finally {
-            setLiveAudioBufferReferenceReader(null);
+        // A take recorded in this session is referenced by a clip but was
+        // never pinned by a project load; the first-launch factory seed then
+        // caches more buffers than the cap holds.
+        audioBufferCache.set('session-take', createAudioBuffer({ length: 1, sampleRate: 48_000 }));
+        for (let index = 0; index < 64; index++) {
+            audioBufferCache.set(`library-${index}`, createAudioBuffer({ length: 1, sampleRate: 48_000 }));
         }
+
+        expect(audioBufferCache.has('session-take')).toBe(true);
+        expect(audioBufferCache.has('library-0')).toBe(false);
+        expect(audioBufferCache.has('library-63')).toBe(true);
+
+        referencedIds = [];
+        audioBufferCache.set('library-64', createAudioBuffer({ length: 1, sampleRate: 48_000 }));
+        expect(audioBufferCache.has('session-take')).toBe(false);
     });
 
     it('keeps a referenced buffer through the trim that follows a project pin change', async () => {
         installFakeIndexedDb();
-        const { setLiveAudioBufferReferenceReader } = await import('../liveAudioBufferReferences');
         const exported = { sampleRate: 48_000, numberOfChannels: 1, channelData: [encodeFloat32([0.25])] };
         const ids = Array.from({ length: 66 }, (_, index) => `active-${index}`);
         const buffers = Object.fromEntries(ids.map((id) => [id, exported]));
@@ -882,17 +883,13 @@ describe('audioBufferCache conversions', () => {
         await expect(prepared?.persist()).resolves.toBe(true);
 
         setLiveAudioBufferReferenceReader(() => ['active-0']);
-        try {
-            const emptyProject = audioBufferCache.importBuffers({ context, buffers: {}, cacheIds: [] });
-            emptyProject?.publish();
-            await expect(emptyProject?.persist()).resolves.toBe(true);
+        const emptyProject = audioBufferCache.importBuffers({ context, buffers: {}, cacheIds: [] });
+        emptyProject?.publish();
+        await expect(emptyProject?.persist()).resolves.toBe(true);
 
-            expect(audioBufferCache.has('active-0')).toBe(true);
-            expect(audioBufferCache.has('active-1')).toBe(false);
-            expect(audioBufferCache.has('active-65')).toBe(true);
-        } finally {
-            setLiveAudioBufferReferenceReader(null);
-        }
+        expect(audioBufferCache.has('active-0')).toBe(true);
+        expect(audioBufferCache.has('active-1')).toBe(false);
+        expect(audioBufferCache.has('active-65')).toBe(true);
     });
 
     it('authenticates an exact resident publication and changes on same-object republish', () => {

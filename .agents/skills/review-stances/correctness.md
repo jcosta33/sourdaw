@@ -1,12 +1,10 @@
 # Standing probes: behavior and invariant defects
 
-The generic defect class a derived stance must specialize beyond, never a stance name to dispatch: the
-change does something other than what it claims, or breaks an invariant its callers, readers, replays
-or siblings rely on. A behavior-risk stance matching no more specific file carries this file; a stance
-with a more specific match never carries it in addition. Each probe names the failure mode, the input,
+A change does something other than what it claims, or breaks an invariant its callers, readers, replays
+or siblings rely on. Each probe names the failure mode, the input,
 state or mutation to run, and the check that must go red. Report the concrete break or none.
 
-Split out by defect class (a stance matching one carries that file, not this one): saved projects, saved history and
+Related defect classes: saved projects, saved history and
 imports in `project-integrity.md`; audio, MIDI, AudioParam timing and format laws in `audio-timing-format-laws.md`; AI
 action bridge, prompt segmentation and request authority in `ai-request-authority.md`; trusted scripts, delivery and
 shared Git publication in `trusted-script-delivery.md`.
@@ -35,14 +33,20 @@ shared Git publication in `trusted-script-delivery.md`.
    slider with a selected clip and no open editor must change authoritative automatic markers while
    locked/user rows, another clip and PCM stay exact, and selected-only resolution must not override an
    explicitly opened editor; do not open the editor to satisfy the test). Ask what a
-   one-bit-per-key model cannot represent (two of one key, an order, a count).
+   one-bit-per-key model cannot represent (two of one key, an order, a count). For mixdown cache
+   grouping (#5593), pin a preview whose frame-rounded render end crosses an adjustment threshold while
+   the live end lands on it. Compare the grouped measurement decisions with the renderer's captured
+   tempo map and frame count. A future point must never extend the rendered span.
+   Freeze staleness (#7341/#7711): route X and Y into frozen T, place one implicit-reach layer at
+   index 1, and reorder X,T,Y to Y,T,X with the identical layer row. The real observer must mark T
+   stale. An unchanged-reach reorder stays current. Removing source-track association from adjustment
+   refs must fail `initStalenessDetectionAdjustmentReach.spec.ts`.
 4. **Population and producer sweep.** When a detector, sanitizer, adapter or narrowed store rule
    asserts an invariant over a registered population or every writer of a record, enumerate every member
    and producer at head and drive each through the new clause; the population, not the incident, bounds
    the sweep (#3112: promotion wrote `sourceRevision` for generic effects). Name the throw any empty
    catch around persistence hides and construct the input.
-5. **Witnesses outside the author's list.** Runs: CI; the reviewer reads the `Unit suite` and
-   `Affected end-to-end <id>` jobs that ran each named witness on the head, and the greps run from the fixed
+5. **Witnesses outside the author's list.** Read the `Unit suite` jobs and run each named end-to-end witness on the head under the guard (`pnpm guard --profile broad -- pnpm test:e2e <spec>`), then read the latest nightly, and the greps run from the fixed
    commit. A change to a durable record's contents or to a UI label,
    selector or layout has readers the author did not name. Grep `src/**/__tests__`, `tests/e2e/**` and
    `scripts/desktopLatency*.ts` for the field, type, literal placeholder or label, name every hit, and
@@ -73,7 +77,13 @@ shared Git publication in `trusted-script-delivery.md`.
    another. List every route that returns actions or reads the state (direct, coordinated, atomic,
    compiled, refined; constructors' defaults, releases, removal arms, re-deriving commands; dispatcher
    single and batch entrypoints, #1949/#2988) and drive each with the same request; a route that never
-   reads the verdict is the finding (clip-protection completeness, #4929). When a diff retires or stubs a
+   reads the verdict is the finding (clip-protection completeness, #4929). A route assertion gated on a
+   row predicate leaves every other row unchecked on that route (`if (prompt.includes('"Bass DI"'))`,
+   #5673): drive each route unconditionally with the same prompt and payload, with no matching object
+   and beside real and missing protections. For a same-name track and clip, read the resolver's status,
+   evidence and candidate id and require the admitted batch to keep both protection facts, while a
+   qualified whole-track or fader clause keeps only its own; a rejected reference can still carry an
+   exact candidate, so it never proves the object absent. When a diff retires or stubs a
    renderer, list every routing rule that can still deliver the thing to it and run the smallest project
    (one track, that device) plus the product's standing consumers (#3593/#3846). A new stored row kind
    must pass every reader's admission gate on a take made of only that kind: restore each reader's skip,
@@ -181,5 +191,5 @@ shared Git publication in `trusted-script-delivery.md`.
 - Linked automation follower points the sampler ignores (#4506) → `command-entry-and-state-oracles.md` probe 3.
 - Chunk credits held until a matching acknowledgement across a `sampleBankError` refusal (#5239) →
   `test-observation-scope.md` probe 6.
-- Retired lesson for tooling paths missing from the browser selector or validation path filter (#4854, #4902) →
+- Retired lesson for tooling paths missing from the planner profile or validation path filter (#4854, #4902) →
   `validation-scope-selection.md`, Retired lessons.

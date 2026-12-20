@@ -2,11 +2,13 @@ import { getVcaGroupsState } from '#/modules/Arrangement/stores';
 
 import { getAudioDeviceRuntimeSink, type CapturedOfflineInstrument } from '../../engine/audioDeviceRuntimeSink';
 import { createExportError } from '../../errors/ExportError';
+import { capturesNativeCalibration } from '../deviceCapabilities/capturesNativeCalibration';
 import { projectDeviceForNativeBody } from '../livePlayback/projectDeviceForNativeBody';
 
 import { captureOfflineRenderRuntimeInput } from './captureOfflineRenderRuntimeInput';
 import { captureOfflineSchedulingInput } from './captureOfflineSchedulingInput';
 import { type OfflineRenderProjectSource, type OfflineRenderRuntimeSource } from './OfflineRenderSource';
+import { refuseUnsupportedClapAuxReturn } from './refuseUnsupportedClapAuxReturn';
 import { resolveHistoryAwareRenderContext } from './resolveHistoryAwareRenderContext';
 import { type OfflineRenderOptions } from './types';
 
@@ -36,9 +38,9 @@ export function captureOfflineRenderInput(
             changes: context.changes,
         }),
     };
+    refuseUnsupportedClapAuxReturn(renderContext.tracks, project);
     const tracks = renderContext.tracks?.tracks ?? [];
-    const runtime =
-        source?.runtime ?? captureOfflineRenderRuntimeInput(tracks, sampleRate, { projectOnly: project !== undefined });
+    const runtime = source?.runtime ?? captureOfflineRenderRuntimeInput(tracks, { projectOnly: project !== undefined });
     const sink = getAudioDeviceRuntimeSink();
     const instruments = new Map<string, CapturedOfflineInstrument>();
     const nativeDevices = new Map<string, ReturnType<typeof projectDeviceForNativeBody>>();
@@ -55,7 +57,7 @@ export function captureOfflineRenderInput(
                     nativeSampleBankKey: sink.nativeSampleBankKey,
                     nativeModAssignments: sink.nativeModAssignments,
                     projectNativeDeviceState: (input) => {
-                        if (input.deviceType === 'grand-boule') {
+                        if (capturesNativeCalibration(input.deviceType)) {
                             return runtime.calibrationByDevice.get(input.deviceId) ?? null;
                         }
                         return sink.projectNativeDeviceState(input);
@@ -68,7 +70,7 @@ export function captureOfflineRenderInput(
         ...resolved,
         renderContext,
         sampleRate,
-        scheduling: captureOfflineSchedulingInput(tracks, sampleRate, project, runtime),
+        scheduling: captureOfflineSchedulingInput(tracks, project, runtime),
         vcaGroups: structuredClone(project ? project.vcaGroups : getVcaGroupsState()),
         soloMode: runtime.soloMode,
         instruments,

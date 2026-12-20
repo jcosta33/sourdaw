@@ -16,17 +16,10 @@ export type CrumbsEngineWitnesses = Readonly<{
  * `false` when there is none behind this device, and `null` while that is not
  * yet decided.
  *
- * The attachment mirror settles it on its own: the engine is rendering this
- * instance. Past that, the answer comes from which carrier is in question.
- *
- * On a native build it is the create's own outcome and nothing else. A `bound`
- * instance takes the write even before a batch attaches it — a dormant instance
- * parks parameters and `attach_dormant_crumbs` hands it over later — so absence
- * from the mirror is not a failure. A `failed` one is: the create was refused
- * and its instance state rolled back, so the device has no sampler at all, and
- * saying so is the point of this reading. Instance state cannot stand in for
- * it, because `ensureCrumbsInstanceFromProject` seeds an entry on every panel
- * mount whether or not an instance was ever created.
+ * On native builds creation and playback-state restore must finish before the
+ * attachment mirror can establish readiness. A bound dormant instance parks
+ * writes until the engine attaches it. A failed create without an attachment
+ * has no native instance. Panel state alone only reflects the project.
  *
  * On the browser build no native instance is in question: the worklet node on
  * the strip takes the write, and the store entry the panel ensures on mount is
@@ -34,6 +27,12 @@ export type CrumbsEngineWitnesses = Readonly<{
  * that entry lands.
  */
 export function readCrumbsEngineReadiness(witnesses: CrumbsEngineWitnesses): boolean | null {
+    if (witnesses.nativeLifecycle === 'creating') {
+        return null;
+    }
+    if (witnesses.nativeLifecycle === 'restore-failed') {
+        return false;
+    }
     if (witnesses.attachedNatively) {
         return true;
     }

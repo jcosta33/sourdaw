@@ -44,6 +44,9 @@ export const APPLY_GRAPH_COMMANDS = 'apply_graph_commands';
 export const RETIRE_NATIVE_ENGINE = 'retire_native_engine';
 export const SCAN_PLUGINS = 'scan_plugins';
 
+/** Commands whose addon arguments begin with the shell's window and document witness. */
+export const HOSTED_DOCUMENT_COMMANDS: ReadonlySet<string> = new Set(['load_plugin', 'set_plugin_state_bytes']);
+
 /**
  * Commands the renderer may invoke.
  *
@@ -75,8 +78,8 @@ export const EXPOSED_COMMANDS = [
     'commit_pitch_edit',
     'create_crumbs',
     'crumbs_all_sound_off',
-    'crumbs_note_off',
-    'crumbs_note_on',
+    'crumbs_pad_audition_off',
+    'crumbs_pad_audition_on',
     'denoise_audio',
     'destroy_crumbs',
     'detect_onsets',
@@ -85,6 +88,7 @@ export const EXPOSED_COMMANDS = [
     'engine_rt_diagnostics',
     'engine_transport_position',
     'engine_transport_set_maps',
+    'format_plugin_parameter_value',
     'get_crumbs_dropped_sample_writes',
     'get_crumbs_position',
     'get_crumbs_recording_state',
@@ -106,7 +110,9 @@ export const EXPOSED_COMMANDS = [
     'open_push_transport',
     'parse_scl',
     'provider_gateway_request',
+    'read_clap_aux_outputs',
     'read_file_bytes',
+    'read_plugin_tails',
     'register_levain_sample',
     'register_timeline_material',
     'register_timeline_sample',
@@ -238,6 +244,7 @@ export const EXPOSED_COMMANDS = [
 export const DENIED_COMMANDS = [
     'begin_renderer_session',
     'cancel_dictation',
+    'capture_project_take',
     'close_all_plugin_guis',
     'collab_apply_change',
     'collab_create_project',
@@ -264,6 +271,7 @@ export const DENIED_COMMANDS = [
     'load_whisper_model',
     'read_audio_file',
     'send_plugin_midi',
+    'set_hosted_plugin_document',
     'set_link_tempo',
     'show_all_plugin_guis',
     'start_dictation',

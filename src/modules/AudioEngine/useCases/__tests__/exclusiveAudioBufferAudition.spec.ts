@@ -1,14 +1,19 @@
+import { setImmediate as drainEventLoop } from 'node:timers/promises';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { logger } from '#/infra/logger/appLogger';
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 
-import { type AudioEngine } from '../../models/AudioEngineState';
 import { type AudioGraphApplyResult, type AudioGraphBackend } from '../../models/AudioGraphBackend';
 import { stoppedEngineTransportPosition } from '../../models/EngineTransportPosition';
 import { composeWebAudioEngine } from '../../repositories/createWebAudioEngine';
 import { getEngineTransportPosition } from '../../repositories/engineTransport/getEngineTransportPosition';
 import { type createNativeLiveGraphBackend } from '../../repositories/nativeGraph/createNativeLiveGraphBackend';
+import { configureAudioDeviceRuntimeSink } from '../configureAudioDeviceRuntimeSink';
+import { registerAudioEngine } from '../engineAccess/audioEngineToken';
 import { abandonNativeLiveGraphSession } from '../livePlayback/abandonNativeLiveGraphSession';
 import { nativeLiveGraphSessionOffered } from '../livePlayback/nativeLiveGraphSessionOffered';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from '../livePlayback/nativeLiveGraphSessionState';
@@ -19,24 +24,14 @@ import { playExclusiveAudioBufferPreview } from '../playExclusiveAudioBufferPrev
 registerDeviceEnginePorts();
 
 const fixture = vi.hoisted(() => {
-    const current: { engine: AudioEngine | null; startBackend: NativeStartBackend | null } = {
-        engine: null,
+    const current: {
+        startBackend: NativeStartBackend | null;
+    } = {
         startBackend: null,
     };
     return current;
 });
-vi.mock('../../repositories/createWebAudioEngine', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('../../repositories/createWebAudioEngine')>();
-    return {
-        ...actual,
-        get audioEngine() {
-            if (fixture.engine === null) {
-                throw new Error('The real fixture engine is not installed.');
-            }
-            return fixture.engine;
-        },
-    };
-});
+
 vi.mock('../../repositories/engineTransport/getEngineTransportPosition', () => ({
     getEngineTransportPosition: vi.fn(),
 }));
@@ -145,7 +140,7 @@ function contextFixture() {
     const sources: ControlNode[] = [];
     const analysers: ControlNode[] = [];
     const context = {
-        destination: new ControlNode(),
+        destination: Object.assign(new ControlNode(), { maxChannelCount: 2 }),
         sampleRate: 48_000,
         currentTime: 0,
         state: 'running',
@@ -158,6 +153,7 @@ function contextFixture() {
             return node;
         },
         createChannelSplitter: () => new ControlNode(),
+        createChannelMerger: () => new ControlNode(),
         createBufferSource: () => {
             const source = new ControlNode();
             sources.push(source);
@@ -172,8 +168,8 @@ function contextFixture() {
     };
     // Same structural context boundary as the existing listening-path model;
     // no hardware readiness is supplied by this cast or asserted by these tests.
-    const engine = composeWebAudioEngine(context as unknown as AudioContext).engine;
-    fixture.engine = engine;
+    const engine = composeWebAudioEngine(matchesFaustModule, context as unknown as AudioContext).engine;
+    registerAudioEngine(engine);
     const gate = analysers[0]?.connections[0];
     if (gate === undefined) {
         throw new Error('The real constructor must wire its programme gate.');
@@ -226,6 +222,7 @@ function applied(fence: number): AudioGraphApplyResult {
 describe('exclusive retained buffer listening lifetime', () => {
     let driven: ReturnType<typeof contextFixture>;
     beforeEach(() => {
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         vi.mocked(nativeLiveGraphSessionOffered).mockReturnValue(false);
         vi.mocked(getEngineTransportPosition).mockReset();
         Object.assign(nativeLiveGraphSession, {
@@ -248,7 +245,6 @@ describe('exclusive retained buffer listening lifetime', () => {
     afterEach(async () => {
         await driven.engine.dispose();
         await nativeLiveGraphSession.pending;
-        fixture.engine = null;
     });
 
     it('closes the real programme gate before suspended-context resume and starts only after resume settles', async () => {
@@ -266,6 +262,8 @@ describe('exclusive retained buffer listening lifetime', () => {
             onEnded: vi.fn(),
         });
         expect(driven.context.resume).toHaveBeenCalledTimes(1);
+        // Drain the resolved programme gate and every continuation while resume remains pending.
+        await drainEventLoop();
         expect(driven.sources).toHaveLength(0);
         resume.resolve();
         await playback.ready;

@@ -126,6 +126,17 @@ describe('projectStore', () => {
         });
     });
 
+    it.each(['unknown-scale', 'constructor'])(
+        'defaults an invalid persisted scale name %j during hydration',
+        (scaleName) => {
+            fake_doc.projectMeta = { ...create_valid_meta(), scaleName };
+
+            projectStore.hydrate();
+
+            expect(projectStore.value?.scaleName).toBe(defaultProjectStoreState.scaleName);
+        }
+    );
+
     it('keeps a legacy projection without identity visibly noncanonical', () => {
         const { projectId: _projectId, ...legacyMeta } = create_valid_meta();
         fake_doc.projectMeta = legacyMeta;

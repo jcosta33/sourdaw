@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import {
     configureAutomergeStoragePort,
@@ -22,12 +23,18 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { defaultMidiStoreState, type MidiNote, type MidiStoreState, midiStore } from '#/modules/MIDI/stores';
+import { defaultMidiStoreState, type MidiStoreState, midiStore } from '#/modules/MIDI/stores';
 import { projectChannelBend, projectMidiClipPlayback } from '#/modules/MIDI/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+
+type MidiNote = MidiStoreState['notesByClipId'][string][number];
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 /**
  * A start trim moves which part of a looped clip's material the clip shows; it

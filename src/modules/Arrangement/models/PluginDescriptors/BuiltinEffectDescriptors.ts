@@ -220,6 +220,22 @@ const BUILTIN_EFFECT_DESCRIPTOR_DATA: PluginDescriptor[] = [
                 automatable: true,
                 hasAutomation: false,
             },
+            // On adds the gain the browser's compressor derives from threshold,
+            // knee and ratio. A new device starts off; a stored device without
+            // the value reads as on (`StoredDeviceParameterMigration`, ADR 0064).
+            {
+                id: 'comp-auto-makeup',
+                deviceId: 'builtin-compressor',
+                name: 'Auto Makeup',
+                type: 'bool',
+                value: 0,
+                defaultValue: 0,
+                minValue: 0,
+                maxValue: 1,
+                unit: '',
+                automatable: false,
+                hasAutomation: false,
+            },
         ],
     },
     {
@@ -749,6 +765,22 @@ const BUILTIN_EFFECT_DESCRIPTOR_DATA: PluginDescriptor[] = [
                 automatable: true,
                 hasAutomation: false,
             },
+            // On adds the gain the browser's compressor derives from the
+            // threshold. A new device starts off; a stored device without the
+            // value reads as on (`StoredDeviceParameterMigration`, ADR 0064).
+            {
+                id: 'lim-auto-makeup',
+                deviceId: 'builtin-limiter',
+                name: 'Auto Makeup',
+                type: 'bool',
+                value: 0,
+                defaultValue: 0,
+                minValue: 0,
+                maxValue: 1,
+                unit: '',
+                automatable: false,
+                hasAutomation: false,
+            },
         ],
     },
     {
@@ -1166,6 +1198,22 @@ const BUILTIN_EFFECT_DESCRIPTOR_DATA: PluginDescriptor[] = [
                 maxValue: 500,
                 unit: 'Hz',
                 automatable: true,
+                hasAutomation: false,
+            },
+            // On cuts the side 24 dB/oct below Mono Bass with no boost at the crossover. A new
+            // device starts on; a stored device without the value reads as off, the old
+            // resonant 12 dB/oct filter (`StoredDeviceParameterMigration`, ADR 0067).
+            {
+                id: 'width-mono-bass-steep',
+                deviceId: 'builtin-stereo-widener',
+                name: 'Steep Mono Bass',
+                type: 'bool',
+                value: 1,
+                defaultValue: 1,
+                minValue: 0,
+                maxValue: 1,
+                unit: '',
+                automatable: false,
                 hasAutomation: false,
             },
         ],

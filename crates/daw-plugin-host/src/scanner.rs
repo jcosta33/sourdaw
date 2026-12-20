@@ -1,8 +1,11 @@
 use crate::clap_host::create_host_descriptor;
+use crate::clap_module::{ClapModule, ClapModuleError};
+use crate::pinned_directory::{
+    DirectoryIdentity, EntryIdentity, EntryKind, PinRefusal, PinnedDirectory,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
-use std::fs;
 use std::mem;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -18,9 +21,14 @@ use clap_sys::ext::params::{
 };
 use clap_sys::factory::plugin_factory::{clap_plugin_factory, CLAP_PLUGIN_FACTORY_ID};
 use clap_sys::id::CLAP_INVALID_ID;
-use libloading::Library;
 use std::ffi::{CStr, CString};
 
+/// How many folders below a scan root the walk descends. The walk keeps every
+/// folder it is inside open, with its listing, and recurses once per level, and
+/// a relative open has no path-length ceiling to stop it, so a deep enough tree
+/// would exhaust the process's descriptors or the thread's stack. Plugin folders
+/// nest a few levels.
+const MAX_WALK_DEPTH: usize = 32;
 const MAX_SCANNED_PARAMETER_DESCRIPTORS: u32 = 256;
 const MAX_SCANNED_PARAMETER_NAME_BYTES: usize = 128;
 const MAX_SCANNED_PARAMETER_METADATA_BYTES: usize = 32 * 1024;
@@ -62,6 +70,247 @@ fn parameter_metadata_cost(name: &str, module: Option<&str>) -> usize {
     name.len() + module.map_or(0, str::len) + std::mem::size_of::<u32>() + 32
 }
 
+/// Which text field of a CLAP parameter a scan refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ParameterTextField {
+    Name,
+    Module,
+}
+
+/// What was wrong with a CLAP parameter's text field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ParameterTextDefect {
+    NotNullTerminated,
+    ExceedsBounds,
+    NotUtf8,
+    ControlCharacters,
+}
+
+/// Why a scan refused a path, a CLAP candidate, or the scan helper's answer.
+///
+/// `Display` is the reason a scan row or the registry carries to the
+/// renderer, so its text is a contract.
+#[derive(Debug)]
+pub enum ScanError {
+    /// The helper reported more plugins in one file than the scan accepts.
+    TooManyBundlePlugins { count: usize },
+    /// A descriptor named a format other than the candidate's own.
+    ForeignDescriptorFormat { format: PluginFormat },
+    /// A descriptor answer carried fields only the instance pass reports.
+    DescriptorCarriesInstanceFields,
+    /// The helper reported more parameters than the scan accepts.
+    TooManyParameters { count: usize },
+    /// The helper reported a parameter name past the byte cap.
+    ParameterNameTooLong,
+    /// The helper reported a parameter module past the byte cap.
+    ParameterModuleTooLong,
+    /// The helper reported more parameter metadata than the scan accepts.
+    ParameterMetadataTooLarge,
+    /// The helper reported more audio channels than the scan accepts.
+    TooManyAudioChannels,
+    /// A path component's metadata could not be read.
+    CannotInspect {
+        path: PathBuf,
+        cause: std::io::Error,
+    },
+    /// A CLAP bundle's name is not UTF-8, or it has none.
+    ClapBundleNoUsableName { bundle: PathBuf },
+    /// A CLAP directory bundle on a platform that has none.
+    ClapDirectoryBundleUnsupported { path: PathBuf },
+    /// The dynamic loader refused the CLAP candidate.
+    CandidateNotLoaded(libloading::Error),
+    /// The CLAP candidate exports no `clap_entry`.
+    CandidateNoEntry(libloading::Error),
+    /// The CLAP candidate's `clap_entry` is null.
+    CandidateNullEntry,
+    /// The CLAP candidate's path contains a NUL byte.
+    CandidatePathHasNul,
+    /// The CLAP candidate's `init` returned false.
+    CandidateInitFailed,
+    /// The CLAP entry has no `get_factory`.
+    EntryNoFactoryLookup,
+    /// The CLAP entry returned no plugin factory.
+    EntryNoFactory,
+    /// The CLAP factory has no `get_plugin_count`.
+    FactoryNoPluginCount,
+    /// The CLAP factory lists no plugins.
+    FactoryEmpty,
+    /// The CLAP factory lists more plugins than the scan accepts.
+    FactoryPluginCountExceedsBounds,
+    /// The CLAP factory has no `get_plugin_descriptor`.
+    FactoryNoDescriptorLookup,
+    /// The CLAP factory returned a null descriptor.
+    FactoryNullDescriptor,
+    /// A CLAP descriptor has an empty id.
+    DescriptorNoStableId,
+    /// A CLAP parameter's name or module is unusable.
+    ParameterText {
+        field: ParameterTextField,
+        defect: ParameterTextDefect,
+    },
+    /// `clap.params` has no `count`.
+    ParametersNoCount,
+    /// `clap.params` reports more parameters than the scan accepts.
+    ParameterCountExceedsBounds,
+    /// `clap.params` has no `get_info`.
+    ParametersNoInfo,
+    /// `clap.params` returned false for a parameter it counted.
+    ParametersIncomplete,
+    /// `clap.params` reported a duplicate or invalid id.
+    ParameterIdsInvalid,
+    /// `clap.params` reported non-finite or disordered bounds.
+    ParameterBoundsInvalid,
+    /// `clap.params` metadata exceeds the scan's byte cap.
+    ParameterMetadataExceedsBounds,
+    /// `clap.audio-ports` has no `count`.
+    AudioPortsNoCount,
+    /// `clap.audio-ports` reports more ports than the scan accepts.
+    AudioPortCountExceedsBounds,
+    /// `clap.audio-ports` has no `get`.
+    AudioPortsNoInfo,
+    /// `clap.audio-ports` returned false for a port it counted.
+    AudioPortsIncomplete,
+    /// `clap.audio-ports` declares more channels than the scan accepts.
+    AudioChannelCountExceedsBounds,
+    /// The instance pass was asked for no plugin id.
+    InstanceNoPluginId,
+    /// The descriptor id contains a NUL byte.
+    DescriptorIdHasNul,
+    /// The CLAP factory has no `create_plugin`.
+    FactoryNoCreate,
+    /// The CLAP factory returned no instance.
+    InstanceNotCreated,
+    /// The metadata instance has no `init`.
+    InstanceNoInit,
+    /// The metadata instance's `init` returned false.
+    InstanceInitFailed,
+    /// The metadata instance has no `destroy`.
+    InstanceNoDestroy,
+    /// A live instance still holds an older build of the CLAP bundle.
+    SharedBuildOutdated { key: PathBuf },
+}
+
+impl std::fmt::Display for ScanError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TooManyBundlePlugins { count } => write!(
+                f,
+                "The scan helper reported {count} plugins in one file, more than the {MAX_SCANNED_BUNDLE_PLUGINS} the scan accepts"
+            ),
+            Self::ForeignDescriptorFormat { format } => write!(
+                f,
+                "The scan helper's descriptor answer named a format other than {}",
+                format.wire_name()
+            ),
+            Self::TooManyParameters { count } => write!(
+                f,
+                "The scan helper reported {count} parameters, more than the {MAX_SCANNED_PARAMETER_DESCRIPTORS} the scan accepts"
+            ),
+            Self::ParameterNameTooLong => write!(
+                f,
+                "The scan helper reported a parameter name longer than {MAX_SCANNED_PARAMETER_NAME_BYTES} bytes"
+            ),
+            Self::ParameterModuleTooLong => write!(
+                f,
+                "The scan helper reported a parameter module longer than {MAX_SCANNED_PARAMETER_NAME_BYTES} bytes"
+            ),
+            Self::ParameterMetadataTooLarge => write!(
+                f,
+                "The scan helper reported more than {MAX_SCANNED_PARAMETER_METADATA_BYTES} bytes of parameter metadata"
+            ),
+            Self::TooManyAudioChannels => write!(
+                f,
+                "The scan helper reported more than {MAX_SCANNED_AUDIO_CHANNELS} audio channels in one direction"
+            ),
+            Self::CannotInspect { path, cause } => {
+                write!(f, "Cannot inspect {}: {cause}", path.display())
+            }
+            Self::ClapBundleNoUsableName { bundle } => {
+                write!(f, "CLAP bundle has no usable name: {}", bundle.display())
+            }
+            Self::ClapDirectoryBundleUnsupported { path } => write!(
+                f,
+                "CLAP directory bundles are not supported on this platform: {}",
+                path.display()
+            ),
+            Self::CandidateNotLoaded(cause) => write!(f, "Cannot load CLAP candidate: {cause}"),
+            Self::CandidateNoEntry(cause) => {
+                write!(f, "CLAP candidate has no clap_entry: {cause}")
+            }
+            Self::ParameterText { field, defect } => {
+                let field = match field {
+                    ParameterTextField::Name => "name",
+                    ParameterTextField::Module => "module",
+                };
+                let defect = match defect {
+                    ParameterTextDefect::NotNullTerminated => "is not null terminated",
+                    ParameterTextDefect::ExceedsBounds => "exceeds scanner bounds",
+                    ParameterTextDefect::NotUtf8 => "is not valid UTF-8",
+                    ParameterTextDefect::ControlCharacters => "contains control characters",
+                };
+                write!(f, "CLAP parameter {field} {defect}")
+            }
+            Self::DescriptorCarriesInstanceFields => f.write_str("The scan helper's descriptor answer carried parameter or capability data that only the instance inspection may report"),
+            Self::FactoryPluginCountExceedsBounds => f.write_str("CLAP bundle plugin count exceeds scanner bounds"),
+            Self::ParameterMetadataExceedsBounds => f.write_str("CLAP parameter metadata exceeds scanner bounds"),
+            Self::AudioPortsIncomplete => f.write_str("CLAP audio-ports extension returned incomplete port info"),
+            Self::AudioChannelCountExceedsBounds => f.write_str("CLAP audio channel count exceeds scanner bounds"),
+            Self::InstanceNoPluginId => f.write_str("CLAP instance inspection has no plugin id to instantiate"),
+            Self::CandidateNullEntry => f.write_str("CLAP candidate returned a null clap_entry"),
+            Self::CandidatePathHasNul => f.write_str("CLAP candidate path contains a null byte"),
+            Self::CandidateInitFailed => f.write_str("CLAP candidate initialization failed"),
+            Self::EntryNoFactoryLookup => f.write_str("CLAP entry has no factory lookup"),
+            Self::EntryNoFactory => f.write_str("CLAP entry returned no plugin factory"),
+            Self::FactoryNoPluginCount => f.write_str("CLAP factory has no plugin count"),
+            Self::FactoryEmpty => f.write_str("CLAP factory contains no plugins"),
+            Self::FactoryNoDescriptorLookup => f.write_str("CLAP factory has no descriptor lookup"),
+            Self::FactoryNullDescriptor => f.write_str("CLAP factory returned a null descriptor"),
+            Self::DescriptorNoStableId => f.write_str("CLAP descriptor has no stable plugin id"),
+            Self::ParametersNoCount => f.write_str("CLAP parameter extension has no count callback"),
+            Self::ParameterCountExceedsBounds => f.write_str("CLAP parameter count exceeds scanner bounds"),
+            Self::ParametersNoInfo => f.write_str("CLAP parameter extension has no info callback"),
+            Self::ParametersIncomplete => f.write_str("CLAP parameter extension returned incomplete metadata"),
+            Self::ParameterIdsInvalid => f.write_str("CLAP parameter metadata has duplicate or invalid ids"),
+            Self::ParameterBoundsInvalid => f.write_str("CLAP parameter metadata has invalid numeric bounds"),
+            Self::AudioPortsNoCount => f.write_str("CLAP audio-ports extension has no count callback"),
+            Self::AudioPortCountExceedsBounds => f.write_str("CLAP audio port count exceeds scanner bounds"),
+            Self::AudioPortsNoInfo => f.write_str("CLAP audio-ports extension has no info callback"),
+            Self::DescriptorIdHasNul => f.write_str("CLAP descriptor id contains a null byte"),
+            Self::FactoryNoCreate => f.write_str("CLAP factory has no plugin creation callback"),
+            Self::InstanceNotCreated => f.write_str("CLAP factory could not create a metadata instance"),
+            Self::InstanceNoInit => f.write_str("CLAP metadata instance has no init callback"),
+            Self::InstanceInitFailed => f.write_str("CLAP metadata instance initialization failed"),
+            Self::InstanceNoDestroy => f.write_str("CLAP metadata instance has no destroy callback"),
+            Self::SharedBuildOutdated { key } => write!(
+                f,
+                "An older build of {} is still loaded by another instance; remove those \
+                 instances or restart Sourdaw to load the updated plugin",
+                key.display()
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ScanError {}
+
+impl From<ClapModuleError> for ScanError {
+    fn from(error: ClapModuleError) -> Self {
+        match error {
+            ClapModuleError::LibraryPath(error) => error,
+            ClapModuleError::Unreadable { module, cause } => Self::CannotInspect {
+                path: module,
+                cause,
+            },
+            ClapModuleError::CannotLoad { cause, .. } => Self::CandidateNotLoaded(cause),
+            ClapModuleError::NoEntrySymbol { cause, .. } => Self::CandidateNoEntry(cause),
+            ClapModuleError::NullEntry { .. } => Self::CandidateNullEntry,
+            ClapModuleError::InvalidPath { .. } => Self::CandidatePathHasNul,
+            ClapModuleError::InitRefused { .. } => Self::CandidateInitFailed,
+            ClapModuleError::SharedBuildOutdated { key } => Self::SharedBuildOutdated { key },
+        }
+    }
+}
+
 /// Refuse a descriptor bundle that exceeds the caps the scan helper enforces.
 ///
 /// The helper is the process running the untrusted binary, so its own checks
@@ -85,22 +334,17 @@ fn parameter_metadata_cost(name: &str, module: Option<&str>) -> usize {
 pub fn validate_scanned_bundle(
     format: PluginFormat,
     bundle: &[ScannedDescriptor],
-) -> Result<(), String> {
+) -> Result<(), ScanError> {
     if bundle.len() > MAX_SCANNED_BUNDLE_PLUGINS as usize {
-        return Err(format!(
-            "The scan helper reported {} plugins in one file, more than the {} the scan accepts",
-            bundle.len(),
-            MAX_SCANNED_BUNDLE_PLUGINS
-        ));
+        return Err(ScanError::TooManyBundlePlugins {
+            count: bundle.len(),
+        });
     }
     if bundle
         .iter()
         .any(|descriptor| descriptor.format != format.wire_name())
     {
-        return Err(format!(
-            "The scan helper's descriptor answer named a format other than {}",
-            format.wire_name()
-        ));
+        return Err(ScanError::ForeignDescriptorFormat { format });
     }
     let carries_instance_fields = |descriptor: &ScannedDescriptor| {
         descriptor.parameters.is_some()
@@ -108,10 +352,7 @@ pub fn validate_scanned_bundle(
             || descriptor.capabilities.is_some()
     };
     if bundle.iter().any(carries_instance_fields) {
-        return Err(
-            "The scan helper's descriptor answer carried parameter or capability data that only the instance inspection may report"
-                .to_string(),
-        );
+        return Err(ScanError::DescriptorCarriesInstanceFields);
     }
     Ok(())
 }
@@ -124,45 +365,35 @@ pub fn validate_scanned_bundle(
 pub fn validate_scanned_instance(
     format: PluginFormat,
     instance: &ScannedInstance,
-) -> Result<(), String> {
+) -> Result<(), ScanError> {
     if format != PluginFormat::Clap {
         return Ok(());
     }
     if instance.parameters.len() > MAX_SCANNED_PARAMETER_DESCRIPTORS as usize {
-        return Err(format!(
-            "The scan helper reported {} parameters, more than the {} the scan accepts",
-            instance.parameters.len(),
-            MAX_SCANNED_PARAMETER_DESCRIPTORS
-        ));
+        return Err(ScanError::TooManyParameters {
+            count: instance.parameters.len(),
+        });
     }
     let mut metadata_bytes = 0usize;
     for parameter in &instance.parameters {
         if parameter.name.len() > MAX_SCANNED_PARAMETER_NAME_BYTES {
-            return Err(format!(
-                "The scan helper reported a parameter name longer than {MAX_SCANNED_PARAMETER_NAME_BYTES} bytes"
-            ));
+            return Err(ScanError::ParameterNameTooLong);
         }
         let module = parameter.module.as_deref();
         if module.is_some_and(|module| module.len() > MAX_SCANNED_PARAMETER_NAME_BYTES) {
-            return Err(format!(
-                "The scan helper reported a parameter module longer than {MAX_SCANNED_PARAMETER_NAME_BYTES} bytes"
-            ));
+            return Err(ScanError::ParameterModuleTooLong);
         }
         metadata_bytes =
             metadata_bytes.saturating_add(parameter_metadata_cost(&parameter.name, module));
     }
     if metadata_bytes > MAX_SCANNED_PARAMETER_METADATA_BYTES {
-        return Err(format!(
-            "The scan helper reported more than {MAX_SCANNED_PARAMETER_METADATA_BYTES} bytes of parameter metadata"
-        ));
+        return Err(ScanError::ParameterMetadataTooLarge);
     }
     if let Some(channels) = instance.capabilities.audio_channels {
         if channels.inputs > MAX_SCANNED_AUDIO_CHANNELS
             || channels.outputs > MAX_SCANNED_AUDIO_CHANNELS
         {
-            return Err(format!(
-                "The scan helper reported more than {MAX_SCANNED_AUDIO_CHANNELS} audio channels in one direction"
-            ));
+            return Err(ScanError::TooManyAudioChannels);
         }
     }
     Ok(())
@@ -688,8 +919,31 @@ fn plugin_name_from_path(path: &Path) -> String {
 pub struct ScanCandidate {
     pub path: PathBuf,
     pub format: PluginFormat,
+    pub parent_identity: DirectoryIdentity,
+    pub entry_kind: EntryKind,
+    pub entry_identity: EntryIdentity,
 }
 
+impl ScanCandidate {
+    /// Re-open this candidate's parent directory without following links,
+    /// confirming it still has the authorized `parent_identity`, and verify
+    /// that the candidate entry itself is still a non-link of the same kind
+    /// and identity observed during the walk.
+    ///
+    /// Keeping the returned [`PinnedDirectory`] alive pins the parent
+    /// directory handle across the subsequent read/helper step.
+    pub fn bind(&self) -> Result<PinnedDirectory, PinRefusal> {
+        let parent = self.path.parent().ok_or(PinRefusal::NotCanonical)?;
+        let name = self.path.file_name().ok_or(PinRefusal::NotCanonical)?;
+        let pinned_parent = PinnedDirectory::open_with_identity(parent, self.parent_identity)?;
+        pinned_parent.verify_entry(name, self.entry_kind, self.entry_identity)?;
+        Ok(pinned_parent)
+    }
+}
+
+/// The bounded walk over `dir`, which must be canonical: a root reached
+/// through a link is refused, and on Windows a spelling other than the
+/// canonical one is refused as moved.
 #[cfg(test)]
 fn scan_directory(
     dir: &Path,
@@ -697,11 +951,23 @@ fn scan_directory(
     errors: &mut Vec<String>,
     notices: &mut Vec<String>,
 ) {
+    let root = match PinnedDirectory::open(dir) {
+        Ok(root) => root,
+        Err(refusal) => {
+            errors.push(open_refusal_row(dir, &refusal));
+            return;
+        }
+    };
     let deadline = Instant::now() + std::time::Duration::from_secs(5);
-    let _ = scan_directory_bounded(dir, candidates, errors, notices, (usize::MAX, deadline));
+    let _ = scan_directory_bounded(&root, candidates, errors, notices, (usize::MAX, deadline));
 }
 
 /// Walk one authorized root, collecting loadable candidates.
+///
+/// The walk lists each directory from the handle it holds and descends only
+/// through children opened relative to it, never by name, so it reaches only
+/// what was under the root when the root was opened. A link is reported and
+/// skipped wherever it sits.
 ///
 /// `errors` and `notices` are two channels because they mean two different
 /// things to the user: something failed, versus something the scan wants them to
@@ -709,7 +975,19 @@ fn scan_directory(
 /// [`ScanResult::notices`] — and routing it through `errors` makes an entirely
 /// healthy scan report as broken.
 pub fn scan_directory_bounded(
-    dir: &Path,
+    dir: &PinnedDirectory,
+    candidates: &mut Vec<ScanCandidate>,
+    errors: &mut Vec<String>,
+    notices: &mut Vec<String>,
+    budget: (usize, Instant),
+) -> bool {
+    walk_folder(dir, 0, candidates, errors, notices, budget)
+}
+
+/// One folder of [`scan_directory_bounded`]'s walk, `depth` levels below its root.
+fn walk_folder(
+    dir: &PinnedDirectory,
+    depth: usize,
     candidates: &mut Vec<ScanCandidate>,
     errors: &mut Vec<String>,
     notices: &mut Vec<String>,
@@ -718,35 +996,17 @@ pub fn scan_directory_bounded(
     if candidates.len() >= budget.0 || Instant::now() >= budget.1 {
         return false;
     }
-    match path_has_symlink_component(dir) {
-        Ok(true) => {
-            errors.push(format!("Skipping symlinked plugin path: {}", dir.display()));
-            return true;
-        }
-        Ok(false) => {}
-        Err(error) => {
-            errors.push(error);
-            return true;
-        }
-    }
-
-    let dir_metadata = match fs::symlink_metadata(dir) {
-        Ok(metadata) => metadata,
+    let parent_identity = match dir.identity() {
+        Ok(identity) => identity,
         Err(e) => {
-            errors.push(format!("Cannot inspect {}: {}", dir.display(), e));
+            errors.push(format!("Cannot inspect {}: {}", dir.path().display(), e));
             return true;
         }
     };
-
-    if dir_metadata.file_type().is_symlink() {
-        errors.push(format!("Skipping symlinked plugin path: {}", dir.display()));
-        return true;
-    }
-
-    let entries = match fs::read_dir(dir) {
+    let entries = match dir.entries() {
         Ok(entries) => entries,
         Err(e) => {
-            errors.push(format!("Cannot read {}: {}", dir.display(), e));
+            errors.push(format!("Cannot read {}: {}", dir.path().display(), e));
             return true;
         }
     };
@@ -756,31 +1016,26 @@ pub fn scan_directory_bounded(
             return false;
         }
         let entry = match entry {
-            Ok(e) => e,
+            Ok(entry) => entry,
             Err(e) => {
-                errors.push(format!("Error reading entry in {}: {}", dir.display(), e));
-                continue;
+                errors.push(format!("Cannot read {}: {}", dir.path().display(), e));
+                break;
             }
         };
-
-        let entry_path = entry.path();
-        let entry_metadata = match fs::symlink_metadata(&entry_path) {
-            Ok(metadata) => metadata,
+        let entry_path = dir.path().join(&entry.name);
+        let kind = match &entry.kind {
+            Ok(kind) => *kind,
             Err(e) => {
                 errors.push(format!("Cannot inspect {}: {}", entry_path.display(), e));
                 continue;
             }
         };
-
-        if entry_metadata.file_type().is_symlink() {
-            errors.push(format!(
-                "Skipping symlinked plugin path: {}",
-                entry_path.display()
-            ));
+        if kind == EntryKind::Link {
+            errors.push(open_refusal_row(&entry_path, &PinRefusal::Link));
             continue;
         }
 
-        let is_dir = entry_metadata.is_dir();
+        let is_dir = kind == EntryKind::Directory;
 
         if let Some(format) = detect_format(&entry_path, is_dir) {
             match format.scan_support() {
@@ -795,18 +1050,62 @@ pub fn scan_directory_bounded(
                     }
                     continue;
                 }
-                FormatScanSupport::Extractor => candidates.push(ScanCandidate {
-                    path: entry_path,
-                    format,
-                }),
+                FormatScanSupport::Extractor => match dir.inspect_entry(&entry.name) {
+                    Err(refusal) => {
+                        errors.push(open_refusal_row(&entry_path, &refusal));
+                        continue;
+                    }
+                    Ok((EntryKind::Link, _)) => {
+                        errors.push(open_refusal_row(&entry_path, &PinRefusal::Link));
+                        continue;
+                    }
+                    Ok((actual_kind, _)) if actual_kind != kind => {
+                        errors.push(open_refusal_row(&entry_path, &PinRefusal::Moved));
+                        continue;
+                    }
+                    Ok((entry_kind, entry_identity)) => candidates.push(ScanCandidate {
+                        path: entry_path,
+                        format,
+                        parent_identity,
+                        entry_kind,
+                        entry_identity,
+                    }),
+                },
             }
-        } else if is_dir
-            && !scan_directory_bounded(&entry_path, candidates, errors, notices, budget)
-        {
+            continue;
+        }
+        if !is_dir {
+            continue;
+        }
+        if depth == MAX_WALK_DEPTH {
+            errors.push(format!(
+                "Skipping plugin folder nested deeper than {MAX_WALK_DEPTH} levels: {}",
+                entry_path.display()
+            ));
+            continue;
+        }
+        let child = match dir.open_child(&entry) {
+            Ok(child) => child,
+            Err(refusal) => {
+                errors.push(open_refusal_row(&entry_path, &refusal));
+                continue;
+            }
+        };
+        if !walk_folder(&child, depth + 1, candidates, errors, notices, budget) {
             return false;
         }
     }
     true
+}
+
+/// The walk's row for a directory it would not open. A folder the OS refuses
+/// to open is one the walk cannot read, and says so as a listing failure does.
+pub fn open_refusal_row(path: &Path, refusal: &PinRefusal) -> String {
+    match refusal {
+        PinRefusal::Link => format!("Skipping symlinked plugin path: {}", path.display()),
+        PinRefusal::Io(error) => format!("Cannot read {}: {error}", path.display()),
+        refusal => format!("Cannot open {}: {refusal}", path.display()),
+    }
 }
 
 /// Why at least one of this plugin's capability fields is not a queried fact,
@@ -915,34 +1214,10 @@ fn scanned_plugin_with_id(path: &Path, descriptor: ScannedDescriptor, id: String
     }
 }
 
-fn path_has_symlink_component(path: &Path) -> Result<bool, String> {
-    let mut current_path = std::path::PathBuf::new();
-
-    for component in path.components() {
-        current_path.push(component.as_os_str());
-        match fs::symlink_metadata(&current_path) {
-            Ok(metadata) => {
-                if metadata.file_type().is_symlink() {
-                    return Ok(true);
-                }
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-            Err(error) => {
-                return Err(format!(
-                    "Cannot inspect {}: {}",
-                    current_path.display(),
-                    error
-                ));
-            }
-        }
-    }
-
-    Ok(false)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use std::path::PathBuf;
 
     fn unique_temp_scan_root(test_name: &str) -> PathBuf {
@@ -954,6 +1229,213 @@ mod tests {
             "sourdaw-{test_name}-{}-{unique_suffix}",
             std::process::id()
         ))
+    }
+
+    /// A link to a directory, in each platform's ordinary form: a symlink on
+    /// unix, a junction on Windows (made without the symlink privilege).
+    fn link_directory(target: &Path, link: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).expect("directory symlink created");
+        #[cfg(windows)]
+        {
+            // `mklink` takes the drive spelling, not the verbatim one.
+            let plain = |path: &Path| {
+                PathBuf::from(
+                    path.to_string_lossy()
+                        .trim_start_matches(r"\\?\")
+                        .to_string(),
+                )
+            };
+            let status = std::process::Command::new("cmd")
+                .arg("/C")
+                .arg("mklink")
+                .arg("/J")
+                .arg(plain(link))
+                .arg(plain(target))
+                .status()
+                .expect("cmd runs");
+            assert!(status.success(), "junction {} created", link.display());
+        }
+    }
+
+    /// A canonical temp tree holding `root/Vendor/Kept.clap` and, beside the
+    /// root, `outside/Planted.clap`. Canonical because the walk refuses a
+    /// root reached through any link, and macOS's temp folder sits under one.
+    fn kept_and_planted_tree(test_name: &str) -> PathBuf {
+        let temp_root = unique_temp_scan_root(test_name);
+        fs::create_dir_all(temp_root.join("root").join("Vendor")).expect("root created");
+        fs::create_dir_all(temp_root.join("outside")).expect("outside created");
+        let temp_root = fs::canonicalize(&temp_root).expect("temp tree resolves");
+        fs::write(
+            temp_root.join("root").join("Vendor").join("Kept.clap"),
+            b"kept",
+        )
+        .expect("kept fixture written");
+        fs::write(temp_root.join("outside").join("Planted.clap"), b"planted")
+            .expect("planted fixture written");
+        temp_root
+    }
+
+    /// A test root as the walk must be handed it. macOS's temp folder sits
+    /// under a link, and Windows compares the opened folder's own spelling.
+    fn canonical(root: &Path) -> PathBuf {
+        fs::canonicalize(root).expect("test root resolves")
+    }
+
+    fn walk(root: &PinnedDirectory) -> (Vec<String>, Vec<String>) {
+        let mut candidates = Vec::new();
+        let mut errors = Vec::new();
+        let mut notices = Vec::new();
+        let deadline = Instant::now() + std::time::Duration::from_secs(5);
+        let _ = scan_directory_bounded(
+            root,
+            &mut candidates,
+            &mut errors,
+            &mut notices,
+            (usize::MAX, deadline),
+        );
+        let names = candidates
+            .iter()
+            .filter_map(|candidate| candidate.path.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .collect();
+        (names, errors)
+    }
+
+    /// The window between authorizing a root and walking it: the root is
+    /// swapped for a link to somewhere else once it is open. The walk lists
+    /// the folder it opened, not the link's target.
+    #[test]
+    fn a_root_swapped_for_a_link_after_it_is_opened_is_walked_as_opened() {
+        let temp_root = kept_and_planted_tree("scanner-root-swap");
+        let root = temp_root.join("root");
+        let pinned = PinnedDirectory::open(&root).expect("the root opens");
+
+        fs::rename(&root, temp_root.join("moved")).expect("root moved aside");
+        link_directory(&temp_root.join("outside"), &root);
+        let (names, errors) = walk(&pinned);
+        let _ = fs::remove_dir_all(&temp_root);
+
+        assert_eq!(names, vec!["Kept.clap".to_string()], "{errors:?}");
+    }
+
+    /// The same window one level down: a folder the walk has opened is
+    /// swapped for a link before the walk lists it.
+    #[test]
+    fn a_folder_swapped_for_a_link_after_it_is_opened_is_walked_as_opened() {
+        let temp_root = kept_and_planted_tree("scanner-folder-swap");
+        let root = temp_root.join("root");
+        let pinned_root = PinnedDirectory::open(&root).expect("the root opens");
+        let vendor = pinned_root
+            .entries()
+            .expect("the root lists")
+            .map(|entry| entry.expect("the entry reads"))
+            .find(|entry| entry.name == "Vendor")
+            .expect("Vendor is listed");
+        let pinned_vendor = pinned_root.open_child(&vendor).expect("Vendor opens");
+
+        fs::rename(root.join("Vendor"), root.join("Moved")).expect("Vendor moved aside");
+        link_directory(&temp_root.join("outside"), &root.join("Vendor"));
+        let (names, errors) = walk(&pinned_vendor);
+        let _ = fs::remove_dir_all(&temp_root);
+
+        assert_eq!(names, vec!["Kept.clap".to_string()], "{errors:?}");
+    }
+
+    /// A link inside the root, in the platform's own form, is reported and
+    /// never descended into.
+    #[test]
+    fn a_directory_link_inside_the_root_is_skipped() {
+        let temp_root = kept_and_planted_tree("scanner-inner-link");
+        let root = temp_root.join("root");
+        link_directory(&temp_root.join("outside"), &root.join("Linked"));
+
+        let (names, errors) = walk(&PinnedDirectory::open(&root).expect("the root opens"));
+        let _ = fs::remove_dir_all(&temp_root);
+
+        assert_eq!(names, vec!["Kept.clap".to_string()], "{errors:?}");
+        assert!(
+            errors.iter().any(
+                |error| error.starts_with("Skipping symlinked plugin path: ")
+                    && error.ends_with("Linked")
+            ),
+            "{errors:?}"
+        );
+    }
+
+    /// A root reached through a link is refused when it is opened, whether
+    /// the link is its last component or one above it.
+    #[test]
+    fn a_root_reached_through_a_link_does_not_open() {
+        let temp_root = kept_and_planted_tree("scanner-linked-root");
+        link_directory(&temp_root.join("root"), &temp_root.join("link"));
+
+        let at_the_link = PinnedDirectory::open(&temp_root.join("link"));
+        let below_the_link = PinnedDirectory::open(&temp_root.join("link").join("Vendor"));
+        let _ = fs::remove_dir_all(&temp_root);
+
+        assert!(
+            matches!(at_the_link, Err(PinRefusal::Link)),
+            "{at_the_link:?}"
+        );
+        assert!(
+            matches!(below_the_link, Err(PinRefusal::Link | PinRefusal::Moved)),
+            "{below_the_link:?}"
+        );
+    }
+
+    /// The walk holds every folder it is inside open, and a relative open
+    /// has no path-length ceiling, so nesting is bounded by depth instead.
+    #[test]
+    fn a_folder_nested_deeper_than_the_walk_descends_is_reported_and_not_entered() {
+        let temp_root = unique_temp_scan_root("scanner-depth");
+        let mut deepest = temp_root.join("root");
+        for _ in 0..MAX_WALK_DEPTH {
+            deepest = deepest.join("d");
+        }
+        fs::create_dir_all(deepest.join("d")).expect("nested tree created");
+        fs::write(deepest.join("Shallow.clap"), b"at the limit").expect("plugin written");
+        fs::write(deepest.join("d").join("Deep.clap"), b"past it").expect("plugin written");
+        let temp_root = fs::canonicalize(&temp_root).expect("temp tree resolves");
+
+        let (names, errors) =
+            walk(&PinnedDirectory::open(&temp_root.join("root")).expect("the root opens"));
+        let _ = fs::remove_dir_all(&temp_root);
+
+        assert_eq!(names, vec!["Shallow.clap".to_string()], "{errors:?}");
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(
+            errors[0].starts_with("Skipping plugin folder nested deeper than ")
+                && errors[0].ends_with("d"),
+            "{errors:?}"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn scan_directory_accepts_a_canonicalized_windows_root() {
+        let temp_root = unique_temp_scan_root("scanner-canonical-windows-root");
+        fs::create_dir_all(temp_root.join("Vendor")).expect("scan directory should exist");
+        let root =
+            fs::canonicalize(&temp_root).expect("scan root should resolve to a verbatim path");
+        let plugin = root.join("Vendor").join("Fixture.clap");
+        fs::write(&plugin, b"enumeration fixture").expect("fixture should be written");
+
+        let mut candidates = Vec::new();
+        let mut errors = Vec::new();
+        let mut notices = Vec::new();
+        scan_directory(&root, &mut candidates, &mut errors, &mut notices);
+        let _ = fs::remove_dir_all(&temp_root);
+
+        assert!(
+            errors.is_empty(),
+            "canonicalized root should scan: {errors:?}"
+        );
+        assert!(notices.is_empty(), "CLAP should be supported: {notices:?}");
+        assert_eq!(candidates.len(), 1, "{candidates:?}");
+        assert_eq!(candidates[0].path, plugin);
+        assert_eq!(candidates[0].format, PluginFormat::Clap);
+        assert_eq!(candidates[0].entry_kind, EntryKind::Other);
     }
 
     #[cfg(unix)]
@@ -974,7 +1456,12 @@ mod tests {
         let mut plugins = Vec::new();
         let mut errors = Vec::new();
         let mut notices = Vec::new();
-        scan_directory(&scan_root, &mut plugins, &mut errors, &mut notices);
+        scan_directory(
+            &canonical(&scan_root),
+            &mut plugins,
+            &mut errors,
+            &mut notices,
+        );
         let _ = std::fs::remove_dir_all(&temp_root);
 
         assert!(
@@ -1047,7 +1534,12 @@ mod tests {
         let mut plugins = Vec::new();
         let mut errors = Vec::new();
         let mut notices = Vec::new();
-        scan_directory(&temp_root, &mut plugins, &mut errors, &mut notices);
+        scan_directory(
+            &canonical(&temp_root),
+            &mut plugins,
+            &mut errors,
+            &mut notices,
+        );
         let _ = std::fs::remove_dir_all(&temp_root);
 
         assert_eq!(
@@ -1091,11 +1583,12 @@ mod tests {
         std::fs::write(bundled_module_folder.join("Bundled.vst3"), b"")
             .expect("bundled module should be written");
         std::fs::write(&single_file, b"").expect("single-file module should be written");
+        let root = canonical(&temp_root);
 
         let mut plugins = Vec::new();
         let mut errors = Vec::new();
         let mut notices = Vec::new();
-        scan_directory(&temp_root, &mut plugins, &mut errors, &mut notices);
+        scan_directory(&root, &mut plugins, &mut errors, &mut notices);
         let _ = std::fs::remove_dir_all(&temp_root);
 
         let mut collected = plugins
@@ -1104,9 +1597,9 @@ mod tests {
             .collect::<Vec<_>>();
         collected.sort();
         let expected = if cfg!(target_os = "windows") {
-            vec![bundle, single_file]
+            vec![root.join("Bundled.vst3"), root.join("Legacy.vst3")]
         } else {
-            vec![bundle]
+            vec![root.join("Bundled.vst3")]
         };
         assert_eq!(collected, expected);
         assert!(errors.is_empty(), "{errors:?}");
@@ -1134,11 +1627,12 @@ mod tests {
         std::fs::write(module_folder.join("Upper.vst3"), b"").expect("module should be written");
         let clap = temp_root.join("Upper.CLAP");
         std::fs::create_dir_all(&clap).expect("CLAP bundle should be created");
+        let root = canonical(&temp_root);
 
         let mut plugins = Vec::new();
         let mut errors = Vec::new();
         let mut notices = Vec::new();
-        scan_directory(&temp_root, &mut plugins, &mut errors, &mut notices);
+        scan_directory(&root, &mut plugins, &mut errors, &mut notices);
         let _ = std::fs::remove_dir_all(&temp_root);
 
         let mut collected = plugins
@@ -1148,7 +1642,10 @@ mod tests {
         collected.sort();
         assert_eq!(
             collected,
-            vec![(clap, PluginFormat::Clap), (vst3, PluginFormat::Vst3)]
+            vec![
+                (root.join("Upper.CLAP"), PluginFormat::Clap),
+                (root.join("Upper.VST3"), PluginFormat::Vst3)
+            ]
         );
         assert!(errors.is_empty(), "{errors:?}");
     }
@@ -1220,6 +1717,28 @@ mod tests {
         assert!(
             validate_scanned_bundle(PluginFormat::Clap, &vec![bundle_descriptor(); cap + 1])
                 .is_err()
+        );
+    }
+
+    /// A validator refusal is the reason the scan row carries to the renderer,
+    /// so the variant and its text are pinned together.
+    #[test]
+    fn a_refused_helper_answer_names_its_cap_in_the_reason_the_renderer_receives() {
+        let cap = MAX_SCANNED_BUNDLE_PLUGINS as usize;
+        let refusal =
+            validate_scanned_bundle(PluginFormat::Clap, &vec![bundle_descriptor(); cap + 1])
+                .expect_err("one past the cap");
+
+        assert!(matches!(refusal, ScanError::TooManyBundlePlugins { count } if count == cap + 1));
+        assert_eq!(
+            refusal.to_string(),
+            "The scan helper reported 33 plugins in one file, more than the 32 the scan accepts"
+        );
+        let foreign = validate_scanned_bundle(PluginFormat::Vst3, &[bundle_descriptor()])
+            .expect_err("a clap row in a vst3 file");
+        assert_eq!(
+            foreign.to_string(),
+            "The scan helper's descriptor answer named a format other than vst3"
         );
     }
 
@@ -1365,7 +1884,12 @@ mod tests {
         let mut plugins = Vec::new();
         let mut errors = Vec::new();
         let mut notices = Vec::new();
-        scan_directory(&temp_root, &mut plugins, &mut errors, &mut notices);
+        scan_directory(
+            &canonical(&temp_root),
+            &mut plugins,
+            &mut errors,
+            &mut notices,
+        );
         let _ = std::fs::remove_dir_all(&temp_root);
 
         assert!(plugins.is_empty());
@@ -1396,7 +1920,12 @@ mod tests {
         let mut plugins = Vec::new();
         let mut errors = Vec::new();
         let mut notices = Vec::new();
-        scan_directory(&temp_root, &mut plugins, &mut errors, &mut notices);
+        scan_directory(
+            &canonical(&temp_root),
+            &mut plugins,
+            &mut errors,
+            &mut notices,
+        );
         let _ = std::fs::remove_dir_all(&temp_root);
 
         assert!(plugins.is_empty());
@@ -1662,16 +2191,79 @@ mod tests {
             "instrument"
         );
     }
+
+    #[test]
+    fn scan_candidate_bind_succeeds_unchanged_and_refuses_swapped_parent_or_replaced_entry() {
+        let temp_root = canonical(&{
+            let root = unique_temp_scan_root("candidate-bind");
+            fs::create_dir_all(root.join("root").join("Vendor")).expect("vendor created");
+            fs::create_dir_all(root.join("outside")).expect("outside created");
+            root
+        });
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        let kept = vendor.join("Kept.clap");
+        let replaced = vendor.join("Replaced.clap");
+        fs::write(&kept, b"kept").expect("kept written");
+        fs::write(&replaced, b"replaced").expect("replaced written");
+        fs::write(outside.join("New.clap"), b"new").expect("new written");
+        fs::hard_link(&kept, outside.join("Kept.clap")).expect("hard link created");
+
+        let mut candidates = Vec::new();
+        let mut errors = Vec::new();
+        let mut notices = Vec::new();
+        let pinned_root = PinnedDirectory::open(&root).expect("root opens");
+        let deadline = Instant::now() + std::time::Duration::from_secs(5);
+        assert!(scan_directory_bounded(
+            &pinned_root,
+            &mut candidates,
+            &mut errors,
+            &mut notices,
+            (usize::MAX, deadline),
+        ));
+        drop(pinned_root);
+        assert!(errors.is_empty(), "{errors:?}");
+        candidates.sort();
+        assert_eq!(candidates.len(), 2, "{candidates:?}");
+
+        let kept_candidate = candidates[0].clone();
+        let replaced_candidate = candidates[1].clone();
+        assert!(kept_candidate.bind().is_ok());
+
+        fs::rename(outside.join("New.clap"), &replaced).expect("replaced overwritten");
+        assert!(matches!(replaced_candidate.bind(), Err(PinRefusal::Moved)));
+
+        #[cfg(unix)]
+        {
+            fs::remove_file(&replaced).expect("replaced removed");
+            std::os::unix::fs::symlink(outside.join("Kept.clap"), &replaced)
+                .expect("replaced symlinked");
+            assert!(matches!(replaced_candidate.bind(), Err(PinRefusal::Link)));
+        }
+
+        fs::rename(&vendor, temp_root.join("moved")).expect("vendor moved");
+        fs::rename(&outside, &vendor).expect("outside moved into place");
+        let parent_swap = kept_candidate.bind();
+        let _ = fs::remove_dir_all(&temp_root);
+
+        assert!(
+            matches!(parent_swap, Err(PinRefusal::Moved)),
+            "{parent_swap:?}"
+        );
+    }
 }
 
 // ── CLAP metadata extraction ────────────────────────────────────────────
 
 /// `Contents/MacOS/<name>` — the CLAP bundle's executable.
-pub fn clap_bundle_executable_path(bundle: &Path) -> Result<PathBuf, String> {
+pub fn clap_bundle_executable_path(bundle: &Path) -> Result<PathBuf, ScanError> {
     let stem = bundle
         .file_stem()
         .and_then(|stem| stem.to_str())
-        .ok_or_else(|| format!("CLAP bundle has no usable name: {}", bundle.display()))?;
+        .ok_or_else(|| ScanError::ClapBundleNoUsableName {
+            bundle: bundle.to_path_buf(),
+        })?;
     Ok(bundle.join("Contents").join("MacOS").join(stem))
 }
 
@@ -1679,7 +2271,7 @@ pub fn clap_bundle_executable_path(bundle: &Path) -> Result<PathBuf, String> {
 ///
 /// On macOS, if `path` is a directory bundle, returns its `Contents/MacOS/<name>`
 /// executable binary. If `path` is a flat file (or on other platforms), returns `path`.
-pub fn clap_library_path(path: &Path) -> Result<PathBuf, String> {
+pub fn clap_library_path(path: &Path) -> Result<PathBuf, ScanError> {
     if path.is_dir() {
         #[cfg(target_os = "macos")]
         {
@@ -1700,10 +2292,9 @@ pub fn clap_library_path(path: &Path) -> Result<PathBuf, String> {
         }
         #[cfg(not(target_os = "macos"))]
         {
-            Err(format!(
-                "CLAP directory bundles are not supported on this platform: {}",
-                path.display()
-            ))
+            Err(ScanError::ClapDirectoryBundleUnsupported {
+                path: path.to_path_buf(),
+            })
         }
     } else {
         Ok(path.to_path_buf())
@@ -1722,51 +2313,15 @@ pub fn clap_library_path(path: &Path) -> Result<PathBuf, String> {
 ///
 /// Loads the library at `path` and runs the plugin's entry points, so it must
 /// only run in the bounded scan worker, never in the app process.
-pub fn extract_clap_metadata(path: &Path) -> Result<Vec<ClapDescriptorMetadata>, String> {
-    let library_path = clap_library_path(path)?;
-    // SAFETY: loading runs the library's initialisers; this runs only in the scan worker child process.
-    let lib = unsafe { Library::new(&library_path) }
-        .map_err(|error| format!("Cannot load CLAP candidate: {error}"))?;
-
-    // SAFETY: `clap_entry` is declared by the CLAP ABI as a `clap_plugin_entry` object, so the
-    // symbol's address is read as `*const clap_plugin_entry`; `lib` outlives the symbol.
-    let entry: libloading::Symbol<*const clap_plugin_entry> =
-        unsafe { lib.get(b"clap_entry\0") }
-            .map_err(|error| format!("CLAP candidate has no clap_entry: {error}"))?;
-
-    let entry_ptr = *entry;
-    if entry_ptr.is_null() {
-        return Err("CLAP candidate returned a null clap_entry".to_string());
-    }
-
-    // SAFETY: `entry_ptr` is non-null (checked above) and points into the loaded library `lib`,
-    // which stays alive until this function returns, past every use of `entry_ref`.
-    let entry_ref = unsafe { &*entry_ptr };
-
-    let path_c = match CString::new(path.to_string_lossy().as_bytes()) {
-        Ok(c) => c,
-        Err(_) => return Err("CLAP candidate path contains a null byte".to_string()),
-    };
-
-    if let Some(init_fn) = entry_ref.init {
-        // SAFETY: `init` is the entry's own callback and `path_c` is a NUL-terminated string
-        // that lives past the call.
-        let initialized = unsafe { init_fn(path_c.as_ptr()) };
-        if !initialized {
-            return Err("CLAP candidate initialization failed".to_string());
-        }
-    }
-
-    // SAFETY: the entry was successfully init'd above and is deinit'd only after this call.
-    let result = unsafe { extract_from_factory(entry_ref) };
-
-    if let Some(deinit) = entry_ref.deinit {
-        // SAFETY: pairs with the entry's `init` call above; `result` owns its data and borrows
-        // nothing from the plugin.
-        unsafe { deinit() };
-    }
-
-    result
+pub fn extract_clap_metadata(path: &Path) -> Result<Vec<ClapDescriptorMetadata>, ScanError> {
+    let module = ClapModule::open(path)?;
+    // SAFETY: `module` is an opened, initialized `ClapModule` that stays alive
+    // past the end of this function, so `module.entry()` points to a live entry
+    // inside its mapped DSO.
+    let entry_ref = unsafe { &*module.entry() };
+    // SAFETY: `entry_ref` belongs to `module`, whose `init` succeeded and whose
+    // `deinit` runs only after the last `Arc<ClapModule>` drops (after this call).
+    unsafe { extract_from_factory(entry_ref) }
 }
 
 /// Create one CLAP instance — the plugin `plugin_id` names inside the bundle —
@@ -1779,43 +2334,15 @@ pub fn extract_clap_metadata(path: &Path) -> Result<Vec<ClapDescriptorMetadata>,
 pub fn extract_clap_instance_metadata(
     path: &Path,
     plugin_id: &str,
-) -> Result<ScannedInstance, String> {
-    let library_path = clap_library_path(path)?;
-    // SAFETY: loading runs the library's initialisers; this runs only in the scan worker child process.
-    let library = unsafe { Library::new(&library_path) }
-        .map_err(|error| format!("Cannot load CLAP candidate: {error}"))?;
-    // SAFETY: `clap_entry` is declared by the CLAP ABI as a `clap_plugin_entry` object, so the
-    // symbol's address is read as `*const clap_plugin_entry`; `library` outlives the symbol.
-    let entry: libloading::Symbol<*const clap_plugin_entry> =
-        unsafe { library.get(b"clap_entry\0") }
-            .map_err(|error| format!("CLAP candidate has no clap_entry: {error}"))?;
-    let entry_ptr = *entry;
-    if entry_ptr.is_null() {
-        return Err("CLAP candidate returned a null clap_entry".to_string());
-    }
-    // SAFETY: `entry_ptr` is non-null (checked above) and points into the loaded `library`,
-    // which stays alive until this function returns, past every use of `entry_ref`.
-    let entry_ref = unsafe { &*entry_ptr };
-    let path_c = CString::new(path.to_string_lossy().as_bytes())
-        .map_err(|_| "CLAP candidate path contains a null byte".to_string())?;
-    if let Some(init) = entry_ref.init {
-        // SAFETY: `init` is the entry's own callback and `path_c` is a NUL-terminated string
-        // that lives past the call.
-        let initialized = unsafe { init(path_c.as_ptr()) };
-        if !initialized {
-            return Err("CLAP candidate initialization failed".to_string());
-        }
-    }
-
-    // SAFETY: the entry was successfully init'd above and is deinit'd only after this call.
-    let result = unsafe { extract_instance_metadata_from_factory(entry_ref, plugin_id) };
-
-    if let Some(deinit) = entry_ref.deinit {
-        // SAFETY: pairs with the entry's `init` call above; `result` owns its data and borrows
-        // nothing from the plugin.
-        unsafe { deinit() };
-    }
-    result
+) -> Result<ScannedInstance, ScanError> {
+    let module = ClapModule::open(path)?;
+    // SAFETY: `module` is an opened, initialized `ClapModule` that stays alive
+    // past the end of this function, so `module.entry()` points to a live entry
+    // inside its mapped DSO.
+    let entry_ref = unsafe { &*module.entry() };
+    // SAFETY: `entry_ref` belongs to `module`, whose `init` succeeded and whose
+    // `deinit` runs only after the last `Arc<ClapModule>` drops (after this call).
+    unsafe { extract_instance_metadata_from_factory(entry_ref, plugin_id) }
 }
 
 /// Read a C string that may be null, as an owned `String`.
@@ -1837,16 +2364,16 @@ unsafe fn owned_c_string(value: *const i8) -> String {
 /// # Safety
 /// `entry_ref` must belong to a loaded CLAP library that stays loaded, with its entry `init`
 /// called and `deinit` not yet called, for as long as the returned reference is used.
-unsafe fn plugin_factory(entry_ref: &clap_plugin_entry) -> Result<&clap_plugin_factory, String> {
+unsafe fn plugin_factory(entry_ref: &clap_plugin_entry) -> Result<&clap_plugin_factory, ScanError> {
     let factory_id = CLAP_PLUGIN_FACTORY_ID.as_ptr();
     let factory_ptr = match entry_ref.get_factory {
         // SAFETY: `get_factory` is the init'd entry's own callback and `factory_id` is a
         // NUL-terminated static CLAP factory id.
         Some(get_factory) => unsafe { get_factory(factory_id) },
-        None => return Err("CLAP entry has no factory lookup".to_string()),
+        None => return Err(ScanError::EntryNoFactoryLookup),
     };
     if factory_ptr.is_null() {
-        return Err("CLAP entry returned no plugin factory".to_string());
+        return Err(ScanError::EntryNoFactory);
     }
     // SAFETY: a non-null pointer for the plugin-factory id is a `clap_plugin_factory` owned by the
     // library, which stays loaded for the returned borrow per this fn's contract.
@@ -1866,21 +2393,21 @@ unsafe fn plugin_factory(entry_ref: &clap_plugin_entry) -> Result<&clap_plugin_f
 /// for as long as the returned descriptor references are used.
 unsafe fn factory_plugin_descriptors(
     factory: &clap_plugin_factory,
-) -> Result<Vec<&clap_sys::plugin::clap_plugin_descriptor>, String> {
+) -> Result<Vec<&clap_sys::plugin::clap_plugin_descriptor>, ScanError> {
     let count = match factory.get_plugin_count {
         // SAFETY: `get_plugin_count` is the live factory's own callback and receives that factory.
         Some(get_plugin_count) => unsafe { get_plugin_count(factory) },
-        None => return Err("CLAP factory has no plugin count".to_string()),
+        None => return Err(ScanError::FactoryNoPluginCount),
     };
     if count == 0 {
-        return Err("CLAP factory contains no plugins".to_string());
+        return Err(ScanError::FactoryEmpty);
     }
     if count > MAX_SCANNED_BUNDLE_PLUGINS {
-        return Err("CLAP bundle plugin count exceeds scanner bounds".to_string());
+        return Err(ScanError::FactoryPluginCountExceedsBounds);
     }
     let get_descriptor = match factory.get_plugin_descriptor {
         Some(get_descriptor) => get_descriptor,
-        None => return Err("CLAP factory has no descriptor lookup".to_string()),
+        None => return Err(ScanError::FactoryNoDescriptorLookup),
     };
     let mut descriptors = Vec::with_capacity(count as usize);
     for index in 0..count {
@@ -1888,7 +2415,7 @@ unsafe fn factory_plugin_descriptors(
         // requires, and the factory is live per this fn's contract.
         let descriptor = unsafe { get_descriptor(factory, index) };
         if descriptor.is_null() {
-            return Err("CLAP factory returned a null descriptor".to_string());
+            return Err(ScanError::FactoryNullDescriptor);
         }
         // SAFETY: `descriptor` is non-null (checked above); CLAP keeps a descriptor valid while
         // the library stays loaded, which this fn's contract guarantees.
@@ -1897,45 +2424,67 @@ unsafe fn factory_plugin_descriptors(
     Ok(descriptors)
 }
 
-unsafe fn bounded_parameter_name(value: &[std::os::raw::c_char]) -> Result<String, String> {
+unsafe fn bounded_parameter_name(value: &[std::os::raw::c_char]) -> Result<String, ScanError> {
     let Some(length) = value.iter().position(|character| *character == 0) else {
-        return Err("CLAP parameter name is not null terminated".to_string());
+        return Err(ScanError::ParameterText {
+            field: ParameterTextField::Name,
+            defect: ParameterTextDefect::NotNullTerminated,
+        });
     };
     if length == 0 || length > MAX_SCANNED_PARAMETER_NAME_BYTES {
-        return Err("CLAP parameter name exceeds scanner bounds".to_string());
+        return Err(ScanError::ParameterText {
+            field: ParameterTextField::Name,
+            defect: ParameterTextDefect::ExceedsBounds,
+        });
     }
     let bytes = value[..length]
         .iter()
         .map(|character| *character as u8)
         .collect::<Vec<_>>();
-    let name = std::str::from_utf8(&bytes)
-        .map_err(|_| "CLAP parameter name is not valid UTF-8".to_string())?;
+    let name = std::str::from_utf8(&bytes).map_err(|_| ScanError::ParameterText {
+        field: ParameterTextField::Name,
+        defect: ParameterTextDefect::NotUtf8,
+    })?;
     if name.chars().any(char::is_control) {
-        return Err("CLAP parameter name contains control characters".to_string());
+        return Err(ScanError::ParameterText {
+            field: ParameterTextField::Name,
+            defect: ParameterTextDefect::ControlCharacters,
+        });
     }
     Ok(name.to_string())
 }
 
 unsafe fn bounded_parameter_module(
     value: &[std::os::raw::c_char],
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, ScanError> {
     let Some(length) = value.iter().position(|character| *character == 0) else {
-        return Err("CLAP parameter module is not null terminated".to_string());
+        return Err(ScanError::ParameterText {
+            field: ParameterTextField::Module,
+            defect: ParameterTextDefect::NotNullTerminated,
+        });
     };
     if length == 0 {
         return Ok(None);
     }
     if length > MAX_SCANNED_PARAMETER_NAME_BYTES {
-        return Err("CLAP parameter module exceeds scanner bounds".to_string());
+        return Err(ScanError::ParameterText {
+            field: ParameterTextField::Module,
+            defect: ParameterTextDefect::ExceedsBounds,
+        });
     }
     let bytes = value[..length]
         .iter()
         .map(|character| *character as u8)
         .collect::<Vec<_>>();
-    let module = std::str::from_utf8(&bytes)
-        .map_err(|_| "CLAP parameter module is not valid UTF-8".to_string())?;
+    let module = std::str::from_utf8(&bytes).map_err(|_| ScanError::ParameterText {
+        field: ParameterTextField::Module,
+        defect: ParameterTextDefect::NotUtf8,
+    })?;
     if module.chars().any(char::is_control) {
-        return Err("CLAP parameter module contains control characters".to_string());
+        return Err(ScanError::ParameterText {
+            field: ParameterTextField::Module,
+            defect: ParameterTextDefect::ControlCharacters,
+        });
     }
     Ok(Some(module.to_string()))
 }
@@ -1946,19 +2495,19 @@ unsafe fn bounded_parameter_module(
 unsafe fn extract_parameters_from_extension(
     plugin: *const clap_sys::plugin::clap_plugin,
     parameters: &clap_plugin_params,
-) -> Result<Vec<ScannedParameterDescriptor>, String> {
+) -> Result<Vec<ScannedParameterDescriptor>, ScanError> {
     let count = match parameters.count {
         // SAFETY: `count` is the extension's own callback and `plugin` is the instance it came
         // from, per this fn's contract.
         Some(count) => unsafe { count(plugin) },
-        None => return Err("CLAP parameter extension has no count callback".to_string()),
+        None => return Err(ScanError::ParametersNoCount),
     };
     if count > MAX_SCANNED_PARAMETER_DESCRIPTORS {
-        return Err("CLAP parameter count exceeds scanner bounds".to_string());
+        return Err(ScanError::ParameterCountExceedsBounds);
     }
     let get_info = match parameters.get_info {
         Some(get_info) => get_info,
-        None => return Err("CLAP parameter extension has no info callback".to_string()),
+        None => return Err(ScanError::ParametersNoInfo),
     };
     let mut ids = BTreeSet::new();
     let mut metadata_bytes = 0usize;
@@ -1971,10 +2520,10 @@ unsafe fn extract_parameters_from_extension(
         // it reported, and `info` is a live out-parameter.
         let described = unsafe { get_info(plugin, index, &mut info) };
         if !described {
-            return Err("CLAP parameter extension returned incomplete metadata".to_string());
+            return Err(ScanError::ParametersIncomplete);
         }
         if info.id == CLAP_INVALID_ID || !ids.insert(info.id) {
-            return Err("CLAP parameter metadata has duplicate or invalid ids".to_string());
+            return Err(ScanError::ParameterIdsInvalid);
         }
         if !info.min_value.is_finite()
             || !info.max_value.is_finite()
@@ -1982,7 +2531,7 @@ unsafe fn extract_parameters_from_extension(
             || info.min_value > info.default_value
             || info.default_value > info.max_value
         {
-            return Err("CLAP parameter metadata has invalid numeric bounds".to_string());
+            return Err(ScanError::ParameterBoundsInvalid);
         }
         // SAFETY: the callee performs no unsafe operation; it only scans the `info.name` array
         // owned by this frame for a NUL within bounds.
@@ -1992,7 +2541,7 @@ unsafe fn extract_parameters_from_extension(
         metadata_bytes =
             metadata_bytes.saturating_add(parameter_metadata_cost(&name, module.as_deref()));
         if metadata_bytes > MAX_SCANNED_PARAMETER_METADATA_BYTES {
-            return Err("CLAP parameter metadata exceeds scanner bounds".to_string());
+            return Err(ScanError::ParameterMetadataExceedsBounds);
         }
         descriptors.push(ScannedParameterDescriptor {
             id: info.id,
@@ -2027,19 +2576,19 @@ unsafe fn audio_channel_count(
     plugin: *const clap_sys::plugin::clap_plugin,
     audio_ports: &clap_plugin_audio_ports,
     is_input: bool,
-) -> Result<u32, String> {
+) -> Result<u32, ScanError> {
     let count = match audio_ports.count {
         // SAFETY: `count` is the extension's own callback and `plugin` is the instance it came
         // from, per this fn's contract.
         Some(count) => unsafe { count(plugin, is_input) },
-        None => return Err("CLAP audio-ports extension has no count callback".to_string()),
+        None => return Err(ScanError::AudioPortsNoCount),
     };
     if count > MAX_SCANNED_AUDIO_PORTS {
-        return Err("CLAP audio port count exceeds scanner bounds".to_string());
+        return Err(ScanError::AudioPortCountExceedsBounds);
     }
     let get = match audio_ports.get {
         Some(get) => get,
-        None => return Err("CLAP audio-ports extension has no info callback".to_string()),
+        None => return Err(ScanError::AudioPortsNoInfo),
     };
 
     let mut channels: u32 = 0;
@@ -2051,11 +2600,11 @@ unsafe fn audio_channel_count(
         // reported, and `info` is a live out-parameter.
         let described = unsafe { get(plugin, index, is_input, &mut info) };
         if !described {
-            return Err("CLAP audio-ports extension returned incomplete port info".to_string());
+            return Err(ScanError::AudioPortsIncomplete);
         }
         channels = channels.saturating_add(info.channel_count);
         if channels > MAX_SCANNED_AUDIO_CHANNELS {
-            return Err("CLAP audio channel count exceeds scanner bounds".to_string());
+            return Err(ScanError::AudioChannelCountExceedsBounds);
         }
     }
     Ok(channels)
@@ -2076,7 +2625,7 @@ unsafe fn extract_audio_channels(
         *const clap_sys::plugin::clap_plugin,
         *const std::os::raw::c_char,
     ) -> *const std::ffi::c_void,
-) -> Result<Option<ScannedAudioChannelCounts>, String> {
+) -> Result<Option<ScannedAudioChannelCounts>, ScanError> {
     // SAFETY: `get_extension` belongs to `plugin` per this fn's contract and the id is a
     // NUL-terminated static CLAP extension id.
     let extension = unsafe { get_extension(plugin, CLAP_EXT_AUDIO_PORTS.as_ptr()) };
@@ -2104,36 +2653,33 @@ unsafe fn extract_audio_channels(
 unsafe fn extract_instance_metadata_from_factory(
     entry_ref: &clap_plugin_entry,
     plugin_id: &str,
-) -> Result<ScannedInstance, String> {
+) -> Result<ScannedInstance, ScanError> {
     // SAFETY: `entry_ref` is init'd and its library loaded for this whole call, per this fn's contract.
     let factory = unsafe { plugin_factory(entry_ref) }?;
     if plugin_id.is_empty() {
-        return Err("CLAP instance inspection has no plugin id to instantiate".to_string());
+        return Err(ScanError::InstanceNoPluginId);
     }
-    let plugin_id = CString::new(plugin_id)
-        .map_err(|_| "CLAP descriptor id contains a null byte".to_string())?;
+    let plugin_id = CString::new(plugin_id).map_err(|_| ScanError::DescriptorIdHasNul)?;
     let host = create_host_descriptor();
     let create_plugin = match factory.create_plugin {
         Some(create_plugin) => create_plugin,
-        None => return Err("CLAP factory has no plugin creation callback".to_string()),
+        None => return Err(ScanError::FactoryNoCreate),
     };
     // SAFETY: `create_plugin` is the live factory's own callback; `host` is a live host
     // descriptor and `plugin_id` a NUL-terminated string, both outliving the call.
     let plugin = unsafe { create_plugin(factory, &host, plugin_id.as_ptr()) };
     if plugin.is_null() {
-        return Err("CLAP factory could not create a metadata instance".to_string());
+        return Err(ScanError::InstanceNotCreated);
     }
     // SAFETY: `plugin` is non-null (checked above) and stays valid until `destroy` below.
     let plugin_ref = unsafe { &*plugin };
     let destroy = plugin_ref.destroy;
     let result = (|| {
-        let init = plugin_ref
-            .init
-            .ok_or_else(|| "CLAP metadata instance has no init callback".to_string())?;
+        let init = plugin_ref.init.ok_or(ScanError::InstanceNoInit)?;
         // SAFETY: `init` is the instance's own callback, called once on a created, not yet destroyed instance.
         let initialized = unsafe { init(plugin) };
         if !initialized {
-            return Err("CLAP metadata instance initialization failed".to_string());
+            return Err(ScanError::InstanceInitFailed);
         }
         // No extension lookup at all: the plugin can declare no parameters, no
         // audio ports and no editor, and every one of those is a fact rather
@@ -2187,7 +2733,7 @@ unsafe fn extract_instance_metadata_from_factory(
         // once, after the last use of `plugin` above.
         unsafe { destroy(plugin) };
     } else {
-        return Err("CLAP metadata instance has no destroy callback".to_string());
+        return Err(ScanError::InstanceNoDestroy);
     }
     result
 }
@@ -2237,7 +2783,7 @@ pub(crate) unsafe fn owned_feature_list(features: *const *const i8) -> Vec<Strin
 /// for the call.
 unsafe fn descriptor_metadata(
     descriptor: &clap_sys::plugin::clap_plugin_descriptor,
-) -> Result<ClapDescriptorMetadata, String> {
+) -> Result<ClapDescriptorMetadata, ScanError> {
     let metadata = ClapDescriptorMetadata {
         // SAFETY: `name` is a CLAP descriptor string, null or NUL-terminated.
         name: unsafe { owned_c_string(descriptor.name) },
@@ -2254,7 +2800,7 @@ unsafe fn descriptor_metadata(
         capabilities: None,
     };
     if metadata.id.is_empty() {
-        return Err("CLAP descriptor has no stable plugin id".to_string());
+        return Err(ScanError::DescriptorNoStableId);
     }
     Ok(metadata)
 }
@@ -2267,7 +2813,7 @@ unsafe fn descriptor_metadata(
 /// called and `deinit` not yet called, for the whole call.
 unsafe fn extract_from_factory(
     entry_ref: &clap_plugin_entry,
-) -> Result<Vec<ClapDescriptorMetadata>, String> {
+) -> Result<Vec<ClapDescriptorMetadata>, ScanError> {
     // SAFETY: `entry_ref` is init'd and its library loaded for this whole call, per this fn's contract.
     let factory = unsafe { plugin_factory(entry_ref) }?;
     // SAFETY: `factory` comes from that live entry, which stays loaded until this fn returns.
@@ -2791,7 +3337,11 @@ mod instance_metadata_tests {
         // library to unload.
         let error = unsafe { extract_from_factory(&entry) }
             .expect_err("an absurd bundle plugin count must fail closed");
-        assert_eq!(error, "CLAP bundle plugin count exceeds scanner bounds");
+        assert!(matches!(error, ScanError::FactoryPluginCountExceedsBounds));
+        assert_eq!(
+            error.to_string(),
+            "CLAP bundle plugin count exceeds scanner bounds"
+        );
     }
 
     /// Instance inspection instantiates the plugin its id names. The id is the
@@ -3088,7 +3638,11 @@ mod instance_metadata_tests {
         // instance stands in for one.
         let error = unsafe { audio_channel_count(std::ptr::null(), &UNBOUNDED_PORTS, true) }
             .expect_err("an absurd port count must fail closed");
-        assert_eq!(error, "CLAP audio port count exceeds scanner bounds");
+        assert!(matches!(error, ScanError::AudioPortCountExceedsBounds));
+        assert_eq!(
+            error.to_string(),
+            "CLAP audio port count exceeds scanner bounds"
+        );
     }
 
     #[test]
@@ -3098,15 +3652,26 @@ mod instance_metadata_tests {
         let unbounded =
             unsafe { extract_parameters_from_extension(std::ptr::null(), &UNBOUNDED_PARAMETERS) }
                 .expect_err("an unterminated parameter name must fail closed");
-        assert_eq!(unbounded, "CLAP parameter name is not null terminated");
+        assert!(matches!(
+            unbounded,
+            ScanError::ParameterText {
+                field: ParameterTextField::Name,
+                defect: ParameterTextDefect::NotNullTerminated,
+            }
+        ));
+        assert_eq!(
+            unbounded.to_string(),
+            "CLAP parameter name is not null terminated"
+        );
 
         // SAFETY: the callbacks in `DUPLICATE_PARAMETERS` never dereference `plugin`, so a null
         // instance stands in for one.
         let duplicate =
             unsafe { extract_parameters_from_extension(std::ptr::null(), &DUPLICATE_PARAMETERS) }
                 .expect_err("duplicate parameter ids must fail closed");
+        assert!(matches!(duplicate, ScanError::ParameterIdsInvalid));
         assert_eq!(
-            duplicate,
+            duplicate.to_string(),
             "CLAP parameter metadata has duplicate or invalid ids"
         );
     }

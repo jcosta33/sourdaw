@@ -1,19 +1,11 @@
-import {
-    trackStore,
-    type Track,
-    persistDeviceParam,
-    resolveEligibleDeviceWriteTarget,
-} from '#/modules/Arrangement/stores';
+import { resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
 import { updateDeviceParam, updateDevicePatch } from '#/modules/AudioEngine/useCases';
 
-function getAllTracks(): Track[] {
-    return trackStore.value?.tracks ?? [];
-}
+import { bacteriaParameterPersistencePort } from '../bacteriaParameterPersistencePort';
 
 export const bacteriaParamBridgeDependencies = {
-    getAllTracks,
     updateDeviceParam,
     updateDevicePatch,
-    persistDeviceParam,
+    persistDeviceParam: bacteriaParameterPersistencePort.write,
     resolveEligibleDeviceWriteTarget,
 } as const;

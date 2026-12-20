@@ -355,6 +355,15 @@ type ProcessIdentityObservation = {
     signalZero: ProcessProbe;
 };
 
+export function processIsGone(pid: number): boolean {
+    try {
+        process.kill(pid, 0);
+        return false;
+    } catch (error) {
+        return processSignalErrno(error) === 'ESRCH';
+    }
+}
+
 export function processSignalErrno(error: unknown): string {
     if (typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string') {
         return /^[A-Z0-9_]{1,32}$/.test(error.code) ? error.code : 'unknown';
@@ -547,8 +556,18 @@ export async function waitForProcessTreeExit(
     report?: (observation: ProcessTreeObservation) => void
 ): Promise<boolean> {
     const deadline = Date.now() + timeoutMs;
-    while (processTreeAlive(pid, tree, sessionToken, host) && Date.now() < deadline) {
+    let observation: ProcessTreeObservation | undefined;
+    const captureObservation = (current: ProcessTreeObservation) => {
+        observation = current;
+    };
+    while (processTreeAlive(pid, tree, sessionToken, host, captureObservation)) {
+        if (Date.now() >= deadline) {
+            return !processTreeAlive(pid, tree, sessionToken, host, report);
+        }
         await new Promise((resolve) => setTimeout(resolve, 50));
     }
-    return !processTreeAlive(pid, tree, sessionToken, host, report);
+    if (observation !== undefined) {
+        report?.(observation);
+    }
+    return true;
 }

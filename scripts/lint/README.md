@@ -73,13 +73,40 @@ annotated with an imported callback type takes its parameter shape from that con
 In the product pilot the stock assertion ban diagnoses TypeScript's postfix `!`. Existing fixes from native
 `typescript/no-unnecessary-type-assertion` still remove assertions the type checker finds
 redundant. A non-null assertion that changes a type needs a guard or an explicit invariant.
+The stock type-aware `typescript/no-unsafe-type-assertion` rule checks narrowing casts in
+selected product directories in `.oxlint-quality.json`. The scope includes whole modules,
+selected WorkspaceShell layers, shared layout and UI components, helpers, and routes. It follows
+the same TS and TSX product exclusions. Check the stock diagnostics before admitting a directory.
+Review casts backed by runtime invariants such as the FLAC encoder's single-bit mask. Prefer a
+compiler-visible guard. When TypeScript cannot infer the invariant, use a rule-specific
+directive that explains it.
 The stock type-aware generic rule reports parameters that establish no type relationship.
+The quality pass counts `no-else-return` findings when a preceding branch already returns on every
+path. It allows `else if` chains and keeps `else` branches that prevent fall-through.
+The product pilot also reports direct calls to the global `Boolean`, `String`, and
+`Number` constructors with `new`. Oxlint 1.93 can turn these objects into primitives
+in direct fix mode, which changes truthiness or runtime type. Both `pnpm lint` and
+`pnpm lint:fix` run the quality pass in check mode.
+The stock `eslint/prefer-object-has-own` rule also stays in the read-only quality pass.
+With a nullish receiver, the legacy call can coerce the key before throwing.
+`Object.hasOwn` throws before coercing the key.
 
-To convert control-flow ternaries in one file, run Oxlint directly from the repository
-root with no implicit `oxlint-suppressions.json`.
+The product pilot uses stock `eslint/no-unreachable-loop` to report classic `for` and `while`
+loops whose bodies always exit before the next iteration. `for...of` and `for...in` can
+intentionally read the first entry, and `do...while` can express a guarded single pass.
+Those forms use the rule's built-in ignore option. Oxlint leaves the reported loops unchanged
+in direct fix mode so the author can check which path should reach the next iteration.
+
+The product quality pass uses stock `eslint/no-sequences` to catch implicit comma expressions.
+It allows deliberate forms such as `return (prepare(), result)` and comma expressions in
+classic `for` initializers and updates. Oxlint leaves the reported expressions unchanged in
+direct fix mode.
+
+To convert control-flow ternaries in one handwritten TypeScript file, run Oxlint from
+the repository root with the fixer configuration and no implicit `oxlint-suppressions.json`.
 
 ```sh
-pnpm exec oxlint --config .oxlint-quality.json --disable-nested-config --fix path/to/file.ts
+pnpm exec oxlint --config scripts/lint/oxlint-ternary-fix.json --disable-nested-config --fix path/to/file.ts
 ```
 
 The fixer handles semicolon-terminated ternaries directly in function bodies and
@@ -90,8 +117,9 @@ statement and no attached annotation. This prevents formatting from exposing
 TypeScript assertion or `never` control flow. The original rule covers statement and
 multiline forms. A second rule catches an assignment, update, or at least three call or
 constructor expressions in one branch, ignoring nested function bodies. The same return
-fixer serves both rules. Return ternaries with call or awaited-call branches can be split when the enclosing
-non-generator function declares its return type. Ternaries with attached comments,
+fixer serves both rules. Return ternaries with call or awaited-call branches become a guarded return
+followed by the alternate return when the enclosing non-generator function declares its return
+type. Ternaries used as statements still become `if` / `else`. Ternaries with attached comments,
 wrapped ternaries, and other value expressions require manual review.
 
 The focused command can report remaining findings after writing eligible changes.
@@ -122,7 +150,10 @@ measure a real observation window can use a line-scoped reason for the duration.
 The stock Vitest assertion-presence pilot applies to TS and TSX specs and tests under `src/`,
 excluding `*.e2e.spec.*`. It uses Vitest's default `expect`, `expectTypeOf`, `assert`, and
 `assertType` names. Review still checks whether the assertion observes the case's claim.
-The stock Vitest conditional-expect rule runs only on Vitest specs. The local assertion
+The stock Vitest conditional-expect, focused-test, and disabled-test rules run on
+Vitest specs and tests, excluding `*.e2e.spec.*`, `tests/e2e/`, `server/`, and `electron/out/`.
+The admission rules reject `.only` and unconditional `.skip` on suites or cases.
+`.todo`, `.skipIf`, and `.runIf` remain available. The local assertion
 rule checks imported Vitest `expect`, including aliases, `soft`, and `poll`, and leaves
 Chai getter assertions and static asymmetric matchers available. Oxlint 1.93 and the
 [public Vitest ESLint rule](https://github.com/vitest-dev/eslint-plugin-vitest/blob/main/src/rules/valid-expect.ts)
@@ -175,10 +206,9 @@ ceilings use stock native implementations in `.oxlint-plugins.json`. That pass h
 full previous ESLint scopes, including tooling and debt excluded from `.oxlintrc.json`.
 The core IDs remain valid in inline directives. TypeScript-only ceilings, test and E2E
 exemptions, and every size warning path retain their original ordering and severity.
-The literal native warning paths mirror `eslint.size-baseline.mjs`; the integration
-spec asserts exact equality, so editing the canonical burn-down list requires updating
-the native config in the same change. Warning overrides repeat the complete option tuples:
-Oxlint resets severity-only overrides to rule defaults. Preserve the 600/100/4/20 ceilings,
+The native warning paths are the authoritative size list. The integration spec checks
+the complete warning tuples and the growth check compares membership with the merge base.
+Keep every option in the warning override: Oxlint resets severity-only overrides to rule defaults. Preserve the 600/100/4/20 ceilings,
 blank-line and comment skipping, and IIFE checks alongside warning severity. Warnings
 continue to report instead of being disabled.
 
@@ -227,3 +257,7 @@ processes exit. The config and warning specs keep read-only metadata checks and 
 original parser's in-memory compatibility cases.
 Typed fixture probes reset the public TypeScript parser caches after creating a new
 file, so CI's single-run program snapshot includes that file without widening its project.
+
+Native file-wide rule exemptions in `.oxlintrc.json` only shrink against the Git merge base.
+The size-baseline check also preserves their enforcement and rejects new rule/path associations.
+Remove an override when its final path is fixed.

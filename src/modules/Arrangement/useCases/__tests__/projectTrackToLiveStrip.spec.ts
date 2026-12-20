@@ -1,16 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type initializeTrackStripFromSnapshot } from '#/modules/AudioEngine/useCases';
+import { type activateExternalPlugin } from '#/modules/PluginHost/useCases';
 import { type getAllSidechainRoutes } from '#/modules/Routing/useCases';
 
 import { trackStore } from '../../stores/trackStore';
 import { createTrack } from '../createTrack';
+import { hostedPluginProjectIdentity } from '../hostedPluginProjectIdentity';
 import { projectTrackToLiveStrip } from '../projectTrackToLiveStrip';
 import { applySoloLogic } from '../toggleTrackState/applySoloLogic';
 
 const mocks = vi.hoisted(() => ({
     getRuntimeGraphRevision: vi.fn(() => 0),
-    initializeTrackStripFromSnapshot: vi.fn<typeof initializeTrackStripFromSnapshot>(() => ({
+    initializeTrackStripFromSnapshot: vi.fn<
+        (
+            ...args: Parameters<typeof initializeTrackStripFromSnapshot>
+        ) => ReturnType<typeof initializeTrackStripFromSnapshot>
+    >(() => ({
         acceptance: 'accepted' as const,
         application: 'applied' as const,
         correlation: { appRevision: 0, projectRevision: 'project-revision-1' },
@@ -25,7 +31,7 @@ const mocks = vi.hoisted(() => ({
     addDeviceToStrip: vi.fn(),
     updateDeviceParam: vi.fn(),
     updateDeviceBypass: vi.fn(),
-    activateExternalPlugin: vi.fn(),
+    activateExternalPlugin: vi.fn<typeof activateExternalPlugin>(),
     setSend: vi.fn(),
     wireSidechainRoutes: vi.fn(),
     getAllSidechainRoutes: vi.fn<typeof getAllSidechainRoutes>(() => []),
@@ -34,30 +40,57 @@ const mocks = vi.hoisted(() => ({
     soloMode: 'sip',
 }));
 
-vi.mock('#/modules/PluginHost/useCases', () => ({
-    activateExternalPlugin: mocks.activateExternalPlugin,
-}));
+vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
+    return {
+        activateExternalPlugin: mocks.activateExternalPlugin,
+        isFaustInstrumentModule: actual.isFaustInstrumentModule,
+        isFaustModule: actual.isFaustModule,
+        compileFaustDSP: actual.compileFaustDSP,
+        createFaustNode: actual.createFaustNode,
+        getFaustModuleLatencyMs: actual.getFaustModuleLatencyMs,
+        setPluginBypass: actual.setPluginBypass,
+        setPluginParameter: actual.setPluginParameter,
+        markExternalPluginEngineAttached: actual.markExternalPluginEngineAttached,
+        forgetRetiredPluginInstances: actual.forgetRetiredPluginInstances,
+        readExternalPluginStatesBeforeEngineRetire: actual.readExternalPluginStatesBeforeEngineRetire,
+        registerBuiltinFaustDSP: actual.registerBuiltinFaustDSP,
+    };
+});
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({
-    getRuntimeGraphRevision: mocks.getRuntimeGraphRevision,
-    initializeTrackStripFromSnapshot: mocks.initializeTrackStripFromSnapshot,
-    ensureTrackStrip: mocks.ensureTrackStrip,
-    setTrackOutput: mocks.setTrackOutput,
-    setTrackGain: mocks.setTrackGain,
-    setTrackPan: mocks.setTrackPan,
-    setTrackMute: mocks.setTrackMute,
-    setTrackSoloGate: mocks.setTrackSoloGate,
-    addDeviceToStrip: mocks.addDeviceToStrip,
-    updateDeviceParam: mocks.updateDeviceParam,
-    updateDeviceBypass: mocks.updateDeviceBypass,
-    resolveToasterPadBinding: mocks.resolveToasterPadBinding,
-    reportLatency: mocks.reportLatency,
-    createRuntimeGraphTopologyFingerprint: vi.fn(),
-}));
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    return {
+        isMidiTransformDevice: actual.isMidiTransformDevice,
+        hostsPadOutputs: actual.hostsPadOutputs,
+        getSidechainTargetCapability: actual.getSidechainTargetCapability,
+        getRuntimeGraphRevision: mocks.getRuntimeGraphRevision,
+        initializeTrackStripFromSnapshot: mocks.initializeTrackStripFromSnapshot,
+        ensureTrackStrip: mocks.ensureTrackStrip,
+        setTrackOutput: mocks.setTrackOutput,
+        setTrackGain: mocks.setTrackGain,
+        setTrackPan: mocks.setTrackPan,
+        setTrackMute: mocks.setTrackMute,
+        setTrackSoloGate: mocks.setTrackSoloGate,
+        addDeviceToStrip: mocks.addDeviceToStrip,
+        updateDeviceParam: mocks.updateDeviceParam,
+        updateDeviceBypass: mocks.updateDeviceBypass,
+        resolveToasterPadBinding: mocks.resolveToasterPadBinding,
+        reportLatency: mocks.reportLatency,
+        createRuntimeGraphTopologyFingerprint: vi.fn(),
+        isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
+        isDrumDevice: actual.isDrumDevice,
+    };
+});
 
-vi.mock('#/modules/CrdtDocument/useCases', () => ({
-    captureProjectRevision: () => 'project-revision-1',
-}));
+vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>();
+    return {
+        captureProjectRevision: () => 'project-revision-1',
+        captureProjectRootIdentity: actual.captureProjectRootIdentity,
+        getCrdtDoc: actual.getCrdtDoc,
+    };
+});
 
 vi.mock('#/modules/Routing/useCases', () => ({
     setSend: mocks.setSend,
@@ -103,6 +136,8 @@ describe('projectTrackToLiveStrip', () => {
     });
 
     it('projects the current owned track in device-chain order and wires sidechains last', () => {
+        const readProjectId = vi.fn(() => undefined);
+        hostedPluginProjectIdentity.setProvider(readProjectId);
         const track = createTrack({ id: 'audio-1', name: 'Audio', kind: 'audio' });
         track.gain = 0.75;
         track.pan = -0.25;
@@ -152,6 +187,7 @@ describe('projectTrackToLiveStrip', () => {
         expect(mocks.setTrackPan).toHaveBeenCalledWith('audio-1', -0.25);
         expect(mocks.setTrackMute).toHaveBeenCalledWith('audio-1', false);
         expect(mocks.activateExternalPlugin).not.toHaveBeenCalled();
+        expect(readProjectId).not.toHaveBeenCalled();
         expect(mocks.updateDeviceParam).toHaveBeenNthCalledWith(1, 'audio-1', 'device-1', 'feedback', 0.6);
         expect(mocks.updateDeviceParam).toHaveBeenNthCalledWith(2, 'audio-1', 'device-1', 'mix', 0.3);
         expect(mocks.updateDeviceBypass).toHaveBeenCalledWith('audio-1', 'device-1', true);
@@ -163,15 +199,15 @@ describe('projectTrackToLiveStrip', () => {
         vi.clearAllMocks();
         projectTrackToLiveStrip({ trackId: track.id, activateDormantExternalPlugins: true });
 
+        expect(readProjectId).toHaveBeenCalledOnce();
         expect(mocks.initializeTrackStripFromSnapshot).toHaveBeenCalledOnce();
         expect(mocks.addDeviceToStrip).not.toHaveBeenCalled();
-        expect(mocks.activateExternalPlugin).toHaveBeenCalledWith(
-            expect.objectContaining({
-                pluginId: 'persisted-native-plugin',
-                instanceId: 'persisted-native-instance',
-                stateChunk: 'c2F2ZWQ=',
-            })
-        );
+        expect(mocks.activateExternalPlugin).toHaveBeenCalledExactlyOnceWith({
+            pluginId: 'persisted-native-plugin',
+            instanceId: 'persisted-native-instance',
+            stateChunk: 'c2F2ZWQ=',
+            onLatencyMs: expect.any(Function),
+        });
 
         // The injected latency sink writes under the engine DEVICE id, so the
         // rebuilt strip reports compensation against the same key the removal
@@ -190,10 +226,11 @@ describe('projectTrackToLiveStrip', () => {
             activateDormantExternalPlugins: true,
             onExternalPluginActivation,
         });
-        expect(onExternalPluginActivation).toHaveBeenCalledWith(expect.any(Promise));
+        expect(onExternalPluginActivation).toHaveBeenCalledWith(expect.any(Promise), 'persisted-native-instance');
     });
 
     it('replays the captured device after initialization replaces the current project projection', () => {
+        hostedPluginProjectIdentity.setProvider(() => undefined);
         const track = createTrack({ id: 'audio-1', name: 'Audio', kind: 'audio' });
         const device = {
             id: 'plugin-1',
@@ -246,6 +283,7 @@ describe('projectTrackToLiveStrip', () => {
     });
 
     it('projects only the current device controls without rebuilding or changing the strip', () => {
+        hostedPluginProjectIdentity.setProvider(() => undefined);
         const track = createTrack({ id: 'audio-1', name: 'Audio', kind: 'audio' });
         track.sends = [{ busId: 'bus-1', level: 0.4, preFader: true }];
         track.devices = [
@@ -279,7 +317,7 @@ describe('projectTrackToLiveStrip', () => {
             stateChunk: 'current-state',
             onLatencyMs: expect.any(Function),
         });
-        expect(onExternalPluginActivation).toHaveBeenCalledWith(expect.any(Promise));
+        expect(onExternalPluginActivation).toHaveBeenCalledWith(expect.any(Promise), 'current-instance');
         expect(mocks.updateDeviceParam.mock.calls).toEqual([[track.id, 'plugin-1', 'cutoff', 1000]]);
         expect(mocks.updateDeviceBypass.mock.calls).toEqual([[track.id, 'plugin-1', true]]);
         expect(mocks.initializeTrackStripFromSnapshot).not.toHaveBeenCalled();
@@ -624,6 +662,8 @@ describe('projectTrackToLiveStrip', () => {
     });
 
     it('defers sends and sidechains while replaying controls and native activation exactly once', () => {
+        let projectId = 'settled-project';
+        hostedPluginProjectIdentity.setProvider(() => projectId);
         const track = createTrack({ id: 'audio', name: 'Audio', kind: 'audio' });
         track.devices = [
             {
@@ -659,8 +699,18 @@ describe('projectTrackToLiveStrip', () => {
         expect(mocks.setTrackPan).toHaveBeenCalledOnce();
         expect(mocks.updateDeviceParam).toHaveBeenCalledExactlyOnceWith(track.id, 'plugin', 'mix', 0.5);
         expect(mocks.updateDeviceBypass).toHaveBeenCalledExactlyOnceWith(track.id, 'plugin', true);
-        expect(mocks.activateExternalPlugin).toHaveBeenCalledOnce();
-        expect(onExternalPluginActivation).toHaveBeenCalledExactlyOnceWith(activation);
+        expect(mocks.activateExternalPlugin).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                pluginId: 'plugin-id',
+                instanceId: 'instance-id',
+                reloadIdentity: { projectId: 'settled-project', deviceId: 'plugin', isCurrent: expect.any(Function) },
+            })
+        );
+        const authority = mocks.activateExternalPlugin.mock.calls[0]?.[0].reloadIdentity?.isCurrent;
+        expect(authority?.()).toBe(true);
+        projectId = 'other-project';
+        expect(authority?.()).toBe(false);
+        expect(onExternalPluginActivation).toHaveBeenCalledExactlyOnceWith(activation, 'instance-id');
         expect(mocks.wireSidechainRoutes).not.toHaveBeenCalled();
     });
 

@@ -55,7 +55,6 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-    setDurableAudioBufferOwnershipProvider(null);
     vi.unstubAllGlobals();
 });
 

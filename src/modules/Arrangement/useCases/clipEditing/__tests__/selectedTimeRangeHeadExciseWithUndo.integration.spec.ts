@@ -1,6 +1,8 @@
 import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -36,6 +38,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import {
+    getChordTrackHandlers,
     getMidiGrooveHandlers,
     getMidiNoteTransformHandlers,
     isValidMidiTimeStateRestorePlan,
@@ -68,6 +71,11 @@ import { getArrangementHandlers } from '../../getArrangementHandlers';
 import { setTimeOperationDependencies } from '../../timeOperations/timeOperationDependencies';
 import { deleteTimeRange } from '../deleteTimeRange';
 
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
+});
+
 type NotificationEvents = { 'ui.notify': NotifyPayload; 'ui.confirm': ConfirmPayload; 'ui.prompt': PromptPayload };
 const noActionHistoryMetadataPort = {
     record: () => [],
@@ -84,6 +92,7 @@ function hydrateProductionContracts(): void {
         getAutomationHandlers(),
         getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
         getMidiNoteTransformHandlers(),
+        getChordTrackHandlers(),
         getMidiGrooveHandlers(),
         getProjectHandlers(),
         getTransportHandlers(),
@@ -212,7 +221,6 @@ describe.each(SEED_VARIANTS)(
             clearUndoHistory();
             resetActionReplayAuthority();
             clearHandlerRegistry();
-            setTimeOperationDependencies(null);
             trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
             takeLaneStore.set({ lanes: [] });
             midiStore.set(EMPTY_MIDI);

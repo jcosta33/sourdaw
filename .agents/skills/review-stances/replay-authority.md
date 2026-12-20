@@ -125,6 +125,13 @@ boundaries.
    still refuse, so a value mismatch cannot mask missing shape admission. Drive normal Reverse/Invert through
    registered Command, raw CRDT, projection and Undo/Redo as well as direct handlers. Caller fixtures must register
    the real Automation handler map used by bootstrap when recording now replays through typed restores.
+   In #7018 (introduced by #2387, `47faad5160`, historical review draws unknown), `handleRestoreTrackAlternativeState`
+   checked only `activeAlternativeId` and the `alternatives` ID sequence while replacing the whole
+   `alternatives`/`clips` snapshot, erasing unrelated peer clips added to the active collection after an inactive
+   alternative deletion and failing to guard promoted active-collection / removed-alternative clips before writing.
+   Require inactive-deletion Undo/Redo to preserve unrelated active `clips` and surviving alternatives, while
+   active-switch restores and inactive removals guard promoted `clips` and removed-alternative `name`/`clips` against
+   peer divergence (`deleteTrackAlternativeClipSatellites.integration.spec.ts`).
 7. **Grouped inverse capture must read the owning action prefix (#4083, #4073, #4071).** Failure:
    `executeAppActionBatch` describes members before executing, so later inverses capture pre-batch state. Probe: real
    grouped Undo/Redo against raw CRDT and projection; swap the earlier-sibling projection for live pre-batch state and
@@ -155,6 +162,20 @@ boundaries.
    sibling must fail/refuse the whole group, including malformed shape/source, wrong track/family and missing redo.
    A binary document reload retaining live Undo objects is no session-hydration oracle; fresh-tab data is no cross-tab
    history proof.
+   A track the batch creates must be planned as its creator executes it (#7167, escaped through #7141): a `describe()`
+   reading a planned track built from a whole-source clone of a duplicate, or projected through actions that ran
+   before the creator, records an inverse or redo that conflicts with no divergence. Probe: plan and execute one
+   batch that creates a track from a source with non-default display state (hidden, height, muted) and a project-wide
+   edit before the creator, compare the planned and executed track field by field, and replay the group.
+8. **Capture that treats one device type differently reads an exhaustive table (ADR 0063, #7393).** Failure: a
+   removal, restoration or reorder capture compares a raw device `type` to one id inline, so no compiler or census sees
+   the decision and a new built-in id, or a second device needing the same owner tracking, silently takes the other
+   branch of Undo and Redo. #7393 shipped six `'grinder'` comparisons in `handleRemoveDevice` and
+   `captureDeviceHistoryCommitValidation`; #7922 moved them onto `DevicePatchOwnerTrackingByDeviceType`. Probe: every
+   string literal compared to a device `type` or `deviceType` in history, inverse or commit-validation code reads a
+   `Record<BuiltinDeviceType, …>` owned by the behaviour's module, and the raw document value is typed `unknown` so a
+   non-string answers false rather than throwing. Swapping the device's table entry must fail the removal Undo/Redo and
+   reorder cases of `handleSetGrinderFactoryPreset.integration.spec.ts`.
 
 ## Retired lessons
 

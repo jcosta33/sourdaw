@@ -1,6 +1,8 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
@@ -35,7 +37,7 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { defaultMidiStoreState, midiStore, type MidiNote } from '#/modules/MIDI/stores';
+import { defaultMidiStoreState, midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
 import {
     defaultTransportState,
     tempoMapStore,
@@ -43,6 +45,7 @@ import {
     transportStore,
 } from '#/modules/Transport/stores';
 
+import { fillTransportRegisteredPorts } from '../../../__tests__/fillRegisteredPorts';
 import { disposePlayheadScheduler } from '../../playheadScheduler/disposePlayheadScheduler';
 import { schedulerSession } from '../../playheadScheduler/schedulerSession';
 import { schedulerTimingDiagnostics } from '../../playheadScheduler/schedulerTimingDiagnostics';
@@ -52,6 +55,17 @@ import { executePlayheadSeek } from '../../transportControls/executePlayheadSeek
 import { pausePlayback } from '../../transportControls/pausePlayback';
 import { recordingLifecycle } from '../../transportControls/recordingLifecycle';
 import { startPlayback } from '../../transportControls/startPlayback';
+
+type MidiNote = MidiStoreState['notesByClipId'][string][number];
+
+beforeEach(() => {
+    fillCrdtDocumentRegisteredPorts();
+    fillTransportRegisteredPorts();
+});
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 
@@ -147,7 +161,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     startAudioRecording: mocks.startAudioRecording,
     stopAudioRecording: mocks.stopAudioRecording,
     readNativeEnginePlayheadSeconds: () => null,
-    audioEngine: {
+    AudioEngineToken: {
         context: mocks.audioClock,
         beginAudioPreviewIntent: () => ({
             signal: new AbortController().signal,
@@ -467,7 +481,6 @@ describe('initial playback witness reads only the prepared inputs (#6012)', () =
             releasePreviewAudioBuffer(bufferId);
         }
         await withProjectAudioStorageLock(() => Promise.resolve());
-        configureDurableAudioBufferOwnership(null);
         disposePlayheadScheduler();
         clearHandlerRegistry();
         clearUndoHistory();
@@ -628,6 +641,50 @@ describe('initial playback witness reads only the prepared inputs (#6012)', () =
         await expectRefusalWhenEditedWhileYeastPrepares(() =>
             editTracks((tracks) => tracks.filter((candidate) => candidate.id !== BUS_TRACK_ID))
         );
+    });
+
+    it('still refuses Play when the bus a muted Yeast track’s pre-fader send feeds is disabled while it prepares', async () => {
+        const muteBehindBusSend = (candidate: Track): Track => {
+            if (candidate.id !== YEAST_TRACK_ID) {
+                return candidate;
+            }
+            return { ...candidate, muted: true, sends: [{ busId: BUS_TRACK_ID, level: 1, preFader: true }] };
+        };
+        editTracks((tracks) => [...tracks.map(muteBehindBusSend), track(BUS_TRACK_ID, 'bus', { disabled: false })]);
+        await expectRefusalWhenEditedWhileYeastPrepares(() =>
+            editTracks((tracks) =>
+                tracks.map((candidate) =>
+                    candidate.id === BUS_TRACK_ID ? { ...candidate, disabled: true } : candidate
+                )
+            )
+        );
+        expect(transportStore.value?.isPlaying).toBe(false);
+    });
+
+    it('still refuses Play when a disabled bus targeted by a muted Yeast track’s pre-fader send is enabled while it prepares', async () => {
+        const muteBehindBusSend = (candidate: Track): Track => {
+            if (candidate.id !== YEAST_TRACK_ID) {
+                return candidate;
+            }
+            return { ...candidate, muted: true, sends: [{ busId: BUS_TRACK_ID, level: 1, preFader: true }] };
+        };
+        editTracks((tracks) => [
+            ...tracks.map(muteBehindBusSend),
+            yeastTrack(SECOND_YEAST_TRACK_ID, yeastClip(SECOND_YEAST_CLIP_ID, SECOND_YEAST_TRACK_ID)),
+            track(BUS_TRACK_ID, 'bus', { disabled: true }),
+        ]);
+        editMidi((midi) => ({
+            ...midi,
+            notesByClipId: { ...midi.notesByClipId, [SECOND_YEAST_CLIP_ID]: [yeastNote(67)] },
+        }));
+        await expectRefusalWhenEditedWhileYeastPrepares(() =>
+            editTracks((tracks) =>
+                tracks.map((candidate) =>
+                    candidate.id === BUS_TRACK_ID ? { ...candidate, disabled: false } : candidate
+                )
+            )
+        );
+        expect(transportStore.value?.isPlaying).toBe(false);
     });
 
     it('still refuses Play when only the probability seed changes while Yeast prepares', async () => {

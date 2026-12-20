@@ -10,15 +10,26 @@ export { captureGestureBeat, captureGestureClock } from './captureGestureBeat';
 export { setGestureClockSource, type GestureClockSource } from './gestureClockSource';
 
 export type { TempoMapStoreState } from './tempoMapStore';
-export { tempoMapStore } from './tempoMapStore';
+export { sanitize_tempo_map_state, tempoMapStore } from './tempoMapStore';
 
 export type { TimeSignatureMapStoreState } from './timeSignatureMapStore';
 export { timeSignatureMapStore } from './timeSignatureMapStore';
 
-export { transportStore, defaultTransportState, DEFAULT_TEMPO_BPM, MIN_TEMPO, MAX_TEMPO } from './transportStore';
+export {
+    transportStore,
+    sanitize_transport_snapshot,
+    defaultTransportState,
+    DEFAULT_TEMPO_BPM,
+    MIN_TEMPO,
+    MAX_TEMPO,
+} from './transportStore';
 export type { TransportState } from './transportStore';
 
+export { readRecordingEngaged } from './readRecordingEngaged';
+export { recordingStartStore } from './recordingStartStore';
+
 export { readTempoAtBeat } from './readTempoAtBeat';
+export { readConstantTempoInRange } from './readConstantTempoInRange';
 export { readSecondsAtBeat } from './readSecondsAtBeat';
 export { readBeatAtSamples } from './readBeatAtSamples';
 export { readBarStartBeat } from './readBarStartBeat';
@@ -33,11 +44,11 @@ export type {
     TempoScalarTransition,
     TempoSourceClock,
     TempoSourceClockPath,
-    TempoSourceOwner,
     TempoSourceOwnerWitness,
 } from './tempoAudioSourcePromotion';
 export {
     captureTempoSourceOwnerValue,
+    captureTempoSourceOwnerValues,
     isTempoAudioSourcePromotion,
     normalizeTempoSourceClockContext,
     normalizeTempoSourceOwnerContext,
@@ -47,3 +58,5 @@ export {
     tempoSourceOwnerWitnessMatches,
     tempoSourcePromotionsEqual,
 } from './tempoAudioSourcePromotion';
+
+export type { TempoSourceOwner } from './tempoSourceOwnerContext';

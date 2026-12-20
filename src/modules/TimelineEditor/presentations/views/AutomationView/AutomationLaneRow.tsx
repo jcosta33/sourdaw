@@ -9,12 +9,12 @@ import {
     toggleAutomationVisibility,
     removeAutomationLane,
     restoreAutomationLanes,
-    insertAutomationShape,
     deleteSelectedPoints,
     getSelectionBounds,
     adjustYZoom,
     zoomToUsedRange,
     getAutomationLaneCeiling,
+    insertAutomationLanePoints,
 } from '#/modules/Automation/useCases';
 import { pushUndoEntry } from '#/modules/Command/useCases';
 import { captureGestureBeat, playheadPositionRef, transportStore } from '#/modules/Transport/stores';
@@ -34,10 +34,12 @@ import {
 } from '../../helpers/automationDrag';
 import { formatParameterValue, curveLabel } from '../../helpers/automationLaneConstants';
 import { LANE_HEIGHT, buildCurvePath } from '../../helpers/automationViewHelpers';
+import { useAutomationParameterUnit } from '../../hooks/useAutomationParameterUnit';
 
 import { AutomationContextMenu } from './AutomationContextMenu';
 import { AutomationLaneControls } from './AutomationLaneControls';
 import { AutomationLaneHeader } from './AutomationLaneHeader';
+import { AutomationObjectRegion } from './AutomationObjectRegion';
 
 type AutomationLaneRowProps = {
     lane: AutomationLane;
@@ -121,6 +123,10 @@ export const AutomationLaneRow = ({
     const workspace = useStore<WorkspaceState>(workspaceStore, defaultWorkspaceState);
 
     const transport = useStore<AutomationLaneTransportState>(transportStore, defaultTransportState);
+    const parameterUnit = useAutomationParameterUnit({
+        trackId: lane.trackId,
+        parameterTargetId: lane.parameterId,
+    });
 
     const isDrawMode = workspace.activeTool === 'draw';
     const curveColor = lane.color ?? trackColor ?? '#a78bfa';
@@ -177,7 +183,7 @@ export const AutomationLaneRow = ({
             if (value === null) {
                 return;
             }
-            const text = formatParameterValue(value, lane.parameterId);
+            const text = formatParameterValue(value, lane.parameterId, parameterUnit);
             if (element.textContent !== text) {
                 element.textContent = text;
             }
@@ -209,7 +215,7 @@ export const AutomationLaneRow = ({
         };
         rafId = requestAnimationFrame(loop);
         return () => cancelAnimationFrame(rafId);
-    }, [transport.isPlaying, transport.playheadPosition, lane.points, lane.parameterId]);
+    }, [transport.isPlaying, transport.playheadPosition, lane.points, lane.parameterId, parameterUnit]);
 
     const visiblePoints = lane.points.filter(
         (param) => param.beat >= viewportStartBeat - 2 && param.beat <= viewportEndBeat + 2
@@ -331,11 +337,11 @@ export const AutomationLaneRow = ({
     };
 
     const handleShapeInsert = (shape: AutomationShapeType) => {
-        if (!contextMenu) {
-            return;
+        if (contextMenu) {
+            const { beat } = contextMenu;
+            void insertAutomationLanePoints(lane, { kind: 'shape', shape, startBeat: beat, endBeat: beat + 4 });
+            setContextMenu(null);
         }
-        insertAutomationShape(lane.id, shape, contextMenu.beat, contextMenu.beat + 4);
-        setContextMenu(null);
     };
 
     // ── Keyboard ─────────────────────────────────────────────────────────────
@@ -475,6 +481,7 @@ export const AutomationLaneRow = ({
                 isYZoomed={isYZoomed}
                 viewMin={vMin}
                 viewMax={vMax}
+                parameterUnit={parameterUnit}
             />
             <AutomationLaneControls
                 isVisible={lane.visible}
@@ -571,28 +578,13 @@ export const AutomationLaneRow = ({
                         return null;
                     }
                     return (
-                        <g key={obj.id}>
-                            <rect
-                                x={objX}
-                                y={2}
-                                width={objW}
-                                height={LANE_HEIGHT - 4}
-                                rx={4}
-                                fill={`${curveColor}08`}
-                                stroke={curveColor}
-                                strokeWidth={1}
-                                strokeOpacity={0.4}
-                                strokeDasharray={obj.loopLength ? '6 3' : undefined}
-                            />
-                            <text
-                                x={objX + 4}
-                                y={14}
-                                className="text-[7px] fill-muted-foreground/50 pointer-events-none font-mono"
-                            >
-                                {obj.poolId ? '🔗 ' : ''}
-                                {obj.name}
-                            </text>
-                        </g>
+                        <AutomationObjectRegion
+                            key={obj.id}
+                            object={obj}
+                            x={objX}
+                            width={objW}
+                            curveColor={curveColor}
+                        />
                     );
                 })}
 
@@ -736,7 +728,7 @@ export const AutomationLaneRow = ({
                                         textAnchor="middle"
                                         className="text-[8px] fill-white font-mono"
                                     >
-                                        {formatParameterValue(point.value, lane.parameterId)}
+                                        {formatParameterValue(point.value, lane.parameterId, parameterUnit)}
                                     </text>
                                 </g>
                             ) : null}

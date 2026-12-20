@@ -1,6 +1,9 @@
 import { clone } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
@@ -32,6 +35,10 @@ import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { trackStore, type TrackStoreState } from '../../../stores/trackStore';
 import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 // The real removeTrack emits `track.removed` on the Arrangement bus; the bulk
 // handler runs it unsuppressed, so the harness must wire one.
@@ -167,8 +174,19 @@ function expectNoDeletedTrackReferences(deletedTrackIds: readonly string[]): voi
     }
 }
 
+function getFixedParamRange() {
+    return { min: 0, max: 1, defaultValue: 0.5, automatable: true };
+}
+
+function quantiseIdentity({ value }: { value: number }): number {
+    return value;
+}
+
 describe('removeAllTracks modulation lifecycle (#5090)', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
+        // Restoring a removed track rearms its committed input monitoring.
+        initInputMonitoringProjectAccess();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('remove all tracks modulation integration');
         removeCrdtDoc('root');
@@ -185,8 +203,8 @@ describe('removeAllTracks modulation lifecycle (#5090)', () => {
         writeModulationParam.mockClear();
         setModulationDependencies({
             updateDeviceParam: writeModulationParam,
-            getPluginParamRange: () => ({ min: 0, max: 1, defaultValue: 0.5, automatable: true }),
-            quantiseValue: ({ value }) => value,
+            getPluginParamRange: getFixedParamRange,
+            quantiseValue: quantiseIdentity,
         });
     });
 

@@ -1,10 +1,13 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { Container } from '#/infra/di/Container';
+import { createEventBus } from '#/infra/events/createEventBus';
+import { type MidiNoteOffPayload, type MidiNoteOnPayload, type MidiPedalCcPayload } from '#/modules/MIDI/events';
 
 import { createGrandBouleStore, resetGrandBouleStores } from '../../../stores/grandBouleStore';
 import { setGrandBouleEventBus } from '../../../useCases/grandBouleEventBus';
+import { initGrandBouleSubscribers } from '../../../useCases/grandBouleSubscriber';
 import { GrandBoulePanel } from '../GrandBoulePanel';
 
 const projectTrackState = vi.hoisted(() => ({
@@ -13,6 +16,11 @@ const projectTrackState = vi.hoisted(() => ({
         selectedTrackId: string | null;
         ghostClips: never[];
     },
+}));
+
+const runtime = vi.hoisted(() => ({
+    nodes: [] as { deviceId: string; grandBouleControls: unknown }[],
+    read: vi.fn(),
 }));
 
 vi.mock('#/infra/store/useStore', () => ({
@@ -39,22 +47,26 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     },
 }));
 
-// Non-spread listing of clampDeviceParameterValue, getAllTracks, and quantiseDeviceParameterValue — normalizeGrandBoulePersistedParamValue imports the first and third for micPosition commits; resolveGrandBouleEngine imports getAllTracks for the engine readiness tile.
+// The panel fixture supplies parameter laws and engine lookup without a live project transaction.
 vi.mock('#/modules/Arrangement/useCases', () => ({
+    captureDevicePatchCommitValidation: () => null,
     clampDeviceParameterValue: ({ value }: { value: number }) => value,
     getAllTracks: () => [],
     quantiseDeviceParameterValue: ({ value }: { value: number }) => value,
 }));
 
-// Non-spread listing of ensureTrackStrip, getAudioSampleRate, sendNativeLiveMidiControl and
-// writeNativeBuiltinParameters — resolveGrandBouleEngine imports the first two for the engine
-// readiness tile, the third to mirror a panel pedal onto the engine's own body, and the fourth to
-// mirror a calibration write onto the native body (#4302). `ensureTrackStrip` answers no device
-// nodes here, so the resolved handle is always disconnected and never calls it.
+// The strip seam holds only the runtime nodes each case installs; native writes remain observable
+// through the existing panel tests without constructing an audio engine.
 vi.mock('#/modules/AudioEngine/useCases', () => ({
-    ensureTrackStrip: () => ({ deviceNodes: [], analyserNode: null }),
+    ensureTrackStrip: () => ({ deviceNodes: runtime.nodes, analyserNode: null }),
+    getTrackStrip: () => {
+        runtime.read();
+        return { deviceNodes: runtime.nodes, analyserNode: null };
+    },
     getAudioSampleRate: () => 44100,
     sendNativeLiveMidiControl: async () => true,
+    isDeviceCarriedByNativeSession: () => false,
+    startNativeGrandBoulePreviewNote: () => undefined,
     writeNativeBuiltinParameters: () => {},
 }));
 
@@ -118,19 +130,175 @@ describe('GrandBoulePanel', () => {
         setGrandBouleEventBus(mockEventBus);
         resetGrandBouleStores();
         projectTrackState.current = null;
+        runtime.nodes = [];
         vi.clearAllMocks();
     });
 
-    it('renders the panel window with the expected heading', () => {
+    it('enters the Grand Boule controls from a button and scrolls only while the region is focused', () => {
         render(<GrandBoulePanel deviceId="dev-1" />);
-        // The panel renders a grand-boule-window with content.
-        const window = document.querySelector('.grand-boule-window');
-        expect(window).not.toBeNull();
+        const controls = screen.getByRole('region', { name: 'Grand Boule controls' });
+        Object.defineProperties(controls, {
+            clientHeight: { value: 120 },
+            scrollHeight: { value: 620 },
+        });
+        const entry = screen.getByRole('button', { name: 'Focus Grand Boule controls' });
+        expect(controls).toHaveAttribute('tabindex', '-1');
+        expect(controls).not.toContainElement(entry);
+        entry.focus();
+        expect(entry).toHaveFocus();
+        // jsdom does not synthesize the native button click from Enter.
+        fireEvent.click(entry, { detail: 0 });
+        expect(controls).toHaveFocus();
+
+        expect(fireEvent.keyDown(controls, { key: 'PageDown' })).toBe(false);
+        expect(controls.scrollTop).toBe(120);
+        fireEvent.keyDown(controls, { key: 'PageDown' });
+        expect(controls.scrollTop).toBe(240);
+        fireEvent.keyDown(controls, { key: 'PageUp' });
+        expect(controls.scrollTop).toBe(120);
+
+        const microphone = within(controls).getByRole('combobox', { name: 'Microphone position' });
+        microphone.focus();
+        expect(microphone).toHaveFocus();
+        expect(fireEvent.keyDown(microphone, { key: 'End' })).toBe(true);
+        expect(controls.scrollTop).toBe(120);
+
+        entry.focus();
+        fireEvent.click(entry, { detail: 0 });
+        expect(controls).toHaveFocus();
+        expect(controls.scrollTop).toBe(120);
+        expect(fireEvent.keyDown(controls, { key: 'End', shiftKey: true })).toBe(true);
+        expect(controls.scrollTop).toBe(120);
+        fireEvent.keyDown(controls, { key: 'End' });
+        expect(controls.scrollTop).toBe(500);
+        fireEvent.keyDown(controls, { key: 'PageDown' });
+        expect(controls.scrollTop).toBe(500);
+        fireEvent.keyDown(controls, { key: 'Home' });
+        expect(controls.scrollTop).toBe(0);
+        fireEvent.keyDown(controls, { key: 'PageUp' });
+        expect(controls.scrollTop).toBe(0);
     });
 
     it('renders the engine readiness tile as "idle" with no live engine', () => {
         render(<GrandBoulePanel deviceId="dev-1" />);
         expect(screen.getByText('idle')).toBeInTheDocument();
+    });
+
+    it('refreshes the first open panel when its addressed runtime becomes ready', async () => {
+        const bus = createEventBus<{
+            'audioDevice.loaded': { deviceId: string; deviceType: string };
+            'audioDevice.removed': { deviceId: string; deviceType: string };
+            'midi.noteOn': MidiNoteOnPayload;
+            'midi.noteOff': MidiNoteOffPayload;
+            'midi.pedalCc': MidiPedalCcPayload;
+        }>();
+        setGrandBouleEventBus(bus);
+        const stopSubscriber = initGrandBouleSubscribers({ eventBus: bus, logger: { info: vi.fn() } });
+        projectTrackState.current = {
+            tracks: [{ id: 'track-1', devices: [{ id: 'dev-1', parameterValues: {} }] }],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        };
+        const tracks = projectTrackState.current.tracks;
+        const retirement = new AbortController();
+        const releaseOriginal = vi.fn();
+        const controls = {
+            startPreviewNote: vi.fn<(note: number, velocity: number) => (() => void) | undefined>(
+                () => releaseOriginal
+            ),
+            retirement: retirement.signal,
+            ready: true,
+            noteOn: vi.fn<(note: number, velocity: number) => void>(),
+            noteOff: vi.fn<(note: number) => void>(),
+            noteOnMidi2: vi.fn(),
+            setParam: vi.fn(),
+            setSustain: vi.fn(),
+            setUnaCorda: vi.fn(),
+            setSostenuto: vi.fn(),
+            setTemperament: vi.fn(),
+            allNotesOff: vi.fn(),
+        };
+        const view = render(<GrandBoulePanel deviceId="dev-1" />);
+        fireEvent.click(screen.getByRole('button', { name: 'Piano keyboard' }));
+        expect(screen.getByText('Click the piano keys to audition notes.')).toBeInTheDocument();
+        expect(screen.getByText('WASM engine')).toBeInTheDocument();
+        expect(screen.getByText('idle')).toBeInTheDocument();
+        runtime.nodes = [{ deviceId: 'dev-1', grandBouleControls: controls }];
+        await act(() => bus.emit('audioDevice.loaded', { deviceId: 'dev-1', deviceType: 'grand-boule' }));
+        expect(screen.getByText('ready')).toBeInTheDocument();
+        const canvas = screen.getByLabelText('Grand Boule interactive piano');
+        vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 480));
+        fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 100, clientY: 400 });
+        fireEvent.pointerUp(canvas, { pointerId: 1 });
+        expect(controls.startPreviewNote).toHaveBeenCalledExactlyOnceWith(23, 0.8);
+        expect(releaseOriginal).toHaveBeenCalledOnce();
+        expect(controls.noteOn).not.toHaveBeenCalled();
+        expect(controls.noteOff).not.toHaveBeenCalled();
+        const paramsBefore = controls.setParam.mock.calls.length;
+        await act(() => bus.emit('audioDevice.loaded', { deviceId: 'other', deviceType: 'grand-boule' }));
+        await act(() => bus.emit('audioDevice.loaded', { deviceId: 'dev-1', deviceType: 'other' }));
+        await act(() => bus.emit('audioDevice.removed', { deviceId: 'dev-1', deviceType: 'grand-boule' }));
+        expect(controls.setParam).toHaveBeenCalledTimes(paramsBefore);
+        expect(screen.getByText('ready')).toBeInTheDocument();
+        const replacementRetirement = new AbortController();
+        const releaseReplacement = vi.fn();
+        const replacement = {
+            ...controls,
+            startPreviewNote: vi.fn<(note: number, velocity: number) => (() => void) | undefined>(
+                () => releaseReplacement
+            ),
+            retirement: replacementRetirement.signal,
+            setParam: vi.fn(),
+            noteOn: vi.fn<(note: number, velocity: number) => void>(),
+            noteOff: vi.fn<(note: number) => void>(),
+        };
+        runtime.nodes = [{ deviceId: 'dev-1', grandBouleControls: replacement }];
+        await act(() => bus.emit('audioDevice.loaded', { deviceId: 'dev-1', deviceType: 'grand-boule' }));
+        expect(replacement.setParam).toHaveBeenCalled();
+        fireEvent.pointerDown(canvas, { pointerId: 2, clientX: 220, clientY: 400 });
+        fireEvent.pointerUp(canvas, { pointerId: 2 });
+        expect(replacement.startPreviewNote).toHaveBeenCalledExactlyOnceWith(40, 0.8);
+        expect(releaseReplacement).toHaveBeenCalledOnce();
+        expect(releaseOriginal).toHaveBeenCalledOnce();
+        expect(controls.startPreviewNote).toHaveBeenCalledOnce();
+        expect(replacement.noteOn).not.toHaveBeenCalled();
+        expect(replacement.noteOff).not.toHaveBeenCalled();
+        act(() => retirement.abort()); // a retired old body must not invalidate its successor
+        expect(screen.getByText('ready')).toBeInTheDocument();
+        replacement.ready = false;
+        act(() => replacementRetirement.abort());
+        expect(screen.getByText('idle')).toBeInTheDocument();
+        expect(projectTrackState.current.tracks).toBe(tracks);
+        expect(executeAppAction).not.toHaveBeenCalled();
+        view.unmount();
+        const reopenedRetirement = new AbortController();
+        runtime.nodes = [
+            {
+                deviceId: 'dev-1',
+                grandBouleControls: { ...replacement, ready: true, retirement: reopenedRetirement.signal },
+            },
+        ];
+        const reopened = render(<GrandBoulePanel deviceId="dev-1" />);
+        expect(screen.getByText('ready')).toBeInTheDocument();
+        reopened.unmount();
+        runtime.read.mockClear();
+        act(() => reopenedRetirement.abort());
+        expect(runtime.read).not.toHaveBeenCalled();
+        runtime.nodes = [
+            {
+                deviceId: 'dev-1',
+                grandBouleControls: { ...replacement, ready: true, retirement: new AbortController().signal },
+            },
+        ];
+        const switched = render(<GrandBoulePanel deviceId="dev-1" />);
+        expect(screen.getByText('ready')).toBeInTheDocument();
+        switched.rerender(<GrandBoulePanel deviceId="another-device" />);
+        expect(screen.getByText('idle')).toBeInTheDocument();
+        switched.unmount();
+        runtime.read.mockClear();
+        await act(() => bus.emit('audioDevice.loaded', { deviceId: 'dev-1', deviceType: 'grand-boule' }));
+        expect(runtime.read).not.toHaveBeenCalled();
+        stopSubscriber();
     });
 
     it('renders interactive control elements (buttons, knobs, or sliders)', () => {
@@ -214,7 +382,7 @@ describe('GrandBoulePanel', () => {
 
         fireEvent.click(piano);
         expect(piano).toHaveAttribute('aria-expanded', 'true');
-        expect(screen.getByText('Piano audio is unavailable.')).toBeVisible();
+        expect(screen.getByText('Click the piano keys to audition notes.')).toBeVisible();
         expect(screen.getByLabelText('Grand Boule interactive piano')).toBeVisible();
         fireEvent.click(strings);
         expect(strings).toHaveAttribute('aria-expanded', 'true');
@@ -285,38 +453,6 @@ describe('GrandBoulePanel', () => {
         }
     );
 
-    it.each(['blur', 'lostpointercapture'])(
-        'keeps a preview release reachable while the piano disclosure is closed after %s',
-        (interruption) => {
-            render(<GrandBoulePanel deviceId="dev-1" />);
-            const piano = screen.getByRole('button', { name: 'Piano keyboard' });
-            fireEvent.click(piano);
-            const canvas = screen.getByLabelText('Grand Boule interactive piano');
-            vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 480));
-            fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 100, clientY: 400 });
-            const playing = screen.getByText(/^Playing /).textContent;
-
-            if (interruption === 'blur') {
-                fireEvent.blur(window);
-            } else {
-                fireEvent(canvas, new PointerEvent(interruption, { bubbles: true, pointerId: 1 }));
-            }
-            fireEvent.click(piano);
-            expect(piano).toHaveAttribute('aria-expanded', 'false');
-            expect(canvas).not.toBeInTheDocument();
-            expect(screen.queryByText(/^Playing /)).not.toBeInTheDocument();
-
-            fireEvent.click(piano);
-            expect(screen.getByText(/^Playing /).textContent).toBe(playing);
-            fireEvent.click(piano);
-            expect(piano).toHaveAttribute('aria-expanded', 'false');
-
-            fireEvent.pointerUp(window, { pointerId: 1 });
-            fireEvent.click(piano);
-            expect(screen.getByText('No notes playing')).toBeInTheDocument();
-        }
-    );
-
     it('clears the disclosure lock when a different device takes over the panel', () => {
         const { rerender } = render(<GrandBoulePanel deviceId="dev-1" />);
         const piano = screen.getByRole('button', { name: 'Piano keyboard' });
@@ -333,23 +469,56 @@ describe('GrandBoulePanel', () => {
         expect(piano).toHaveAttribute('aria-expanded', 'false');
     });
 
-    it('applies shrink-0 to Grand Boule section cards including MorphPanel', () => {
+    it('switches named edit sections while keeping core controls and a held piano accessible', () => {
         render(<GrandBoulePanel deviceId="dev-1" />);
 
-        const [morphTitle] = screen.getAllByText('Morph', { selector: 'div' });
-        expect(morphTitle).toBeDefined();
-        if (!morphTitle) {
-            throw new Error('Morph title not found');
-        }
-        const morphSection = morphTitle.closest('section');
-        expect(morphSection).not.toBeNull();
-        expect(morphSection).toHaveClass('shrink-0');
+        const controls = within(screen.getByRole('region', { name: 'Grand Boule controls' }));
+        const navigation = within(controls.getByRole('navigation', { name: 'Grand Boule sections' }));
+        const performance = navigation.getByRole('button', { name: 'Performance', pressed: true });
+        const sustain = controls.getByRole('slider', { name: 'Sustain' });
+        expect(sustain).toBeVisible();
+        expect(controls.getByRole('combobox', { name: 'Temperament' })).toHaveValue('0');
+        expect(controls.queryByRole('group', { name: 'Model A' })).not.toBeInTheDocument();
+        expect(controls.queryByRole('slider', { name: 'Velocity Curve' })).not.toBeInTheDocument();
 
-        const sections = document.querySelectorAll('section.grand-boule-window.shrink-0');
-        expect(sections.length).toBe(10);
-        expect(screen.getByText('MIDI Calibration', { exact: true })).toBeInTheDocument();
-        for (const section of sections) {
-            expect(section).toHaveClass('shrink-0');
-        }
+        const piano = controls.getByRole('button', { name: 'Piano keyboard' });
+        fireEvent.click(piano);
+        const canvas = controls.getByLabelText('Grand Boule interactive piano');
+        vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 480));
+        fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 100, clientY: 400 });
+
+        const morph = navigation.getByRole('button', { name: 'Morph', pressed: false });
+        morph.focus();
+        fireEvent.click(morph);
+        expect(morph).toHaveFocus();
+        expect(morph).toHaveAttribute('aria-pressed', 'true');
+        expect(performance).toHaveAttribute('aria-pressed', 'false');
+        expect(controls.getByRole('group', { name: 'Model A' })).toBeVisible();
+        expect(controls.queryByRole('slider', { name: 'Sustain' })).not.toBeInTheDocument();
+        expect(piano).toHaveAttribute('aria-disabled', 'true');
+        expect(controls.getByLabelText('Grand Boule interactive piano')).toBe(canvas);
+        expect(canvas).toBeVisible();
+        const presets = within(controls.getByRole('group', { name: 'Grand Boule presets' }));
+        expect(presets.getByRole('button', { name: 'Classic Miche', pressed: true })).toHaveAccessibleDescription();
+        expect(controls.getByRole('slider', { name: 'Master' })).toBeVisible();
+        expect(controls.getByRole('slider', { name: 'Curve' })).toBeVisible();
+        expect(controls.getByRole('button', { name: 'Panic' })).toBeVisible();
+
+        fireEvent.pointerUp(canvas, { pointerId: 1 });
+        expect(piano).not.toHaveAttribute('aria-disabled', 'true');
+        fireEvent.click(performance);
+        expect(sustain).toBeVisible();
+        expect(controls.queryByRole('group', { name: 'Model A' })).not.toBeInTheDocument();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it('sets the chosen historical temperament from the Performance section', () => {
+        render(<GrandBoulePanel deviceId="dev-1" />);
+
+        const temperament = screen.getByRole('combobox', { name: 'Temperament' });
+        const vallotti = within(temperament).getByRole('option', { name: 'Vallotti' });
+        fireEvent.change(temperament, { target: { value: vallotti.getAttribute('value') } });
+
+        expect(createGrandBouleStore('dev-1').value?.temperament).toBe(3);
     });
 });

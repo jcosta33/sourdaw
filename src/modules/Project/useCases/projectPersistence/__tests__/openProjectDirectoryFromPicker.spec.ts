@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
     loadProject: vi.fn(),
     saveProjectBeforeReplacement: vi.fn(),
     capture: vi.fn(),
+    notifyUser: vi.fn(),
 }));
 
 vi.mock('../../../repositories/project/projectDirectoryBinding', () => ({
@@ -15,6 +16,7 @@ vi.mock('../../../repositories/project/projectDirectoryBinding', () => ({
         bindProjectDirectoryRoot: mocks.bindProjectDirectoryRoot,
     },
 }));
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
 vi.mock('../../../stores/projectStore', () => ({ projectStore: { value: { dirty: true } } }));
 vi.mock('../getProjectSnapshotKey', () => ({ getProjectSnapshotKey: () => 'recent-key' }));
 vi.mock('../helpers/runProjectLoadTransaction', () => ({ runProjectLoadTransaction: () => ({}) }));
@@ -25,6 +27,7 @@ vi.mock('../saveProject/saveProjectBeforeReplacement', () => ({
     saveProjectBeforeReplacement: mocks.saveProjectBeforeReplacement,
 }));
 
+import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
 import { openProjectDirectoryFromPicker } from '../openProjectDirectoryFromPicker';
 
 const projectId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -32,6 +35,7 @@ const projectId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 describe('openProjectDirectoryFromPicker', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        projectLoadFailureStore.set(null);
         mocks.capture.mockReturnValue(() => true);
         mocks.beginProjectDirectorySelection.mockResolvedValue({ name: projectId });
         mocks.saveProjectBeforeReplacement.mockResolvedValue('save-closed-takes');
@@ -76,5 +80,27 @@ describe('openProjectDirectoryFromPicker', () => {
         await expect(openProjectDirectoryFromPicker()).resolves.toBe(false);
 
         expect(mocks.loadProject).not.toHaveBeenCalled();
+    });
+
+    it('does not double-toast when loadProject already published projectLoadFailureStore', async () => {
+        mocks.loadProject.mockImplementationOnce(() => {
+            projectLoadFailureStore.set({
+                message: 'Your previous session was closed to open this project, and the project failed to open.',
+                projectName: 'Folder project',
+            });
+            return Promise.reject(new Error('compact failed'));
+        });
+
+        await expect(openProjectDirectoryFromPicker()).resolves.toBe(false);
+
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('notifies the user when opening fails and projectLoadFailureStore was not published', async () => {
+        mocks.loadProject.mockRejectedValueOnce(new Error('pre-switch read failed'));
+
+        await expect(openProjectDirectoryFromPicker()).resolves.toBe(false);
+
+        expect(mocks.notifyUser).toHaveBeenCalledWith('Could not open the project folder.', 'error');
     });
 });

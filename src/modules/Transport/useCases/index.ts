@@ -19,6 +19,7 @@ export { resolvePlaybackNoteReceiver } from './scheduling/resolvePlaybackNoteRec
 export { selectMidiNotesForLoopWindow } from './scheduling/selectMidiNotesForLoopWindow';
 export { setStopPlaybackCallback } from './playheadScheduler/setStopPlaybackCallback';
 export { readNativeEngineCursorBeats } from './playheadScheduler/readNativeEngineCursorBeats';
+export { prepareTempoSyncedPreview } from './playheadScheduler/prepareTempoSyncedPreview';
 
 export { disableLooping } from './setLooping';
 
@@ -63,15 +64,14 @@ export { setPlayback } from './transportControls/setPlayback';
 export { stopPlayback } from './transportControls/stopPlayback';
 export { isTransportIdle } from './transportControls/isTransportIdle';
 export { countSettledTakes } from './transportControls/countSettledTakes';
+export { waitUntilRecordingClosed } from './transportControls/waitUntilRecordingClosed';
 export { rearmNativeSessionAfterEngineRetire } from './transportControls/rearmNativeSessionAfterEngineRetire';
 export { syncTransportMapsToNativeSession } from './transportControls/syncTransportMapsToNativeSession';
-export { toggleCountIn } from './transportControls/toggleCountIn';
 export { toggleLoop } from './transportControls/toggleLoop';
 export { toggleMetronome } from './transportControls/toggleMetronome';
 export { toggleOverdub } from './transportControls/toggleOverdub';
 export { togglePlayback } from './transportControls/togglePlayback';
 export { togglePunchEnabled } from './transportControls/togglePunchEnabled';
-export { togglePreRoll } from './transportControls/togglePreRoll';
 export { toggleRecording } from './transportControls/toggleRecording';
 
 export { addTimeSignatureChange } from './timeSignatureChanges/addTimeSignatureChange';

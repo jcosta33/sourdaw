@@ -5,7 +5,7 @@
  * A list of names copied into TypeScript is only as good as the check that it
  * still matches the thing it mirrors. So the registered surface is not taken
  * from `electron/commands.ts` at its word: it is re-derived from the addon's
- * own `#[napi]` items in `crates/sourdaw-native/src/addon/mod.rs`. A command
+ * own `#[napi]` items in every file under `crates/sourdaw-native/src/addon/`. A command
  * added, removed or renamed on the Rust side fails here rather than at the
  * moment a musician invokes it.
  *
@@ -25,7 +25,16 @@ import { describe, expect, it } from 'vitest';
 // Relative on purpose: this project resolves as Node ESM, where `#/*` is the
 // package-imports namespace, not the renderer's bundler alias.
 import { SOURDAW_COMMAND_ARGUMENTS } from '../../src/utils/sourdawCommandArguments.js';
-import { addonMethodName, commandChannel, DENIED_COMMANDS, EXPOSED_COMMANDS, isExposedCommand } from '../commands.js';
+import {
+    addonMethodName,
+    commandChannel,
+    DENIED_COMMANDS,
+    EXPOSED_COMMANDS,
+    HOSTED_DOCUMENT_COMMANDS,
+    isExposedCommand,
+} from '../commands.js';
+
+import { readProductionTypescript, WHOLE_TREE_SCAN_TIMEOUT_MS } from './productionTypescript.js';
 
 const read = (path: string): string => readFileSync(resolve(path), 'utf8');
 
@@ -34,14 +43,29 @@ const matches = (source: string, pattern: RegExp): string[] =>
 
 const sorted = (names: readonly string[]): string[] => [...new Set(names)].sort();
 
+/** The directory every file the Node addon publishes `#[napi]` items from lives in. */
+const ADDON_SOURCE_DIRECTORY = 'crates/sourdaw-native/src/addon';
+
+/**
+ * Every Rust source under the addon directory, concatenated: a `#[napi]` item
+ * is published from whichever file defines it, so reading `mod.rs` alone
+ * would let an item in any other file escape the partition.
+ */
+const readAddonSources = (directory: string = ADDON_SOURCE_DIRECTORY): string =>
+    readdirSync(directory, { withFileTypes: true })
+        .toSorted((left, right) => left.name.localeCompare(right.name))
+        .flatMap((entry) => {
+            const path = join(directory, entry.name);
+            if (entry.isDirectory()) {
+                return [readAddonSources(path)];
+            }
+            return entry.name.endsWith('.rs') ? [read(path)] : [];
+        })
+        .join('\n');
+
 /** Every method the Node addon publishes, from its `#[napi]` items. */
 const addonMethods = (): string[] =>
-    sorted(
-        matches(
-            read('crates/sourdaw-native/src/addon/mod.rs'),
-            /#\[napi[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*pub (?:async )?fn (\w+)/gu
-        )
-    );
+    sorted(matches(readAddonSources(), /#\[napi[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*pub (?:async )?fn (\w+)/gu));
 
 /**
  * `#[napi]` items that are shell plumbing, not renderer-invokable commands:
@@ -60,11 +84,16 @@ const addonMethods = (): string[] =>
  * `stop_plugin_scan_helpers` is the scan utility's own terminate path, called
  * by `scanWorker.ts` as that process is told to exit, so the renderer has no
  * reason to reach it.
+ *
+ * `gpu_memory_budget` (`addon/gpu.rs`) is a property of the machine the main
+ * process reads for itself (`readGpuMemoryBudget` in `electron/native.ts`),
+ * outside the command router; the renderer never asks for it.
  */
 const ADDON_PLUMBING: ReadonlySet<string> = new Set([
     'with_runtime_scope_v1',
     'runtime_scope_info_v1',
     'apply_plugin_gui_scale',
+    'gpu_memory_budget',
     'new',
     'notify_plugin_window_closed',
     'register_plugin_window_host',
@@ -80,41 +109,9 @@ const registeredCommands = (): string[] => addonMethods().filter((name) => !ADDO
 /** The renderer's copy of the argument table, at the one path it lives at. */
 const SEAM_TABLE_PATH = join('src', 'utils', 'sourdawCommandArguments.ts');
 
-/**
- * Every production TypeScript source under a directory, concatenated. Specs,
- * stories and E2E files are excluded: a command whose only mention is a test
- * has no caller.
- *
- * `skip` is per-call rather than baked in, because the two callers want
- * opposite things from an exclusion. In the `src` caller scan an excluded file
- * makes the check stricter; in the `electron` renderer-import pin an excluded
- * file can only hide a breach. A skip shared by both — and keyed on a bare
- * filename rather than on the one path it means to exclude — would silently
- * exempt any shell file that happened to carry that name from the pin.
- */
-const readProductionTypescript = (directory: string, skip: (path: string) => boolean = () => false): string =>
-    readdirSync(directory, { withFileTypes: true })
-        .filter((entry) => entry.name !== '__tests__' && entry.name !== 'out')
-        .flatMap((entry) => {
-            const path = join(directory, entry.name);
-            if (entry.isDirectory()) {
-                return [readProductionTypescript(path, skip)];
-            }
-            if (!entry.name.endsWith('.ts') && !entry.name.endsWith('.tsx')) {
-                return [];
-            }
-            if (entry.name.includes('.spec.') || entry.name.includes('.stories.') || entry.name.includes('.e2e.')) {
-                return [];
-            }
-            if (skip(path)) {
-                return [];
-            }
-            return [readFileSync(path, 'utf8')];
-        })
-        .join('\n');
-
 describe('the Electron command surface', () => {
     it.each([
+        'capture_project_take',
         'collab_apply_change',
         'collab_create_project',
         'collab_get_document_state',
@@ -138,7 +135,7 @@ describe('the Electron command surface', () => {
         }
     });
 
-    it('grants only commands with a production caller', () => {
+    it('grants only commands with a production caller', { timeout: WHOLE_TREE_SCAN_TIMEOUT_MS }, async () => {
         // The capability file died with the Tauri shell, so minimality is the
         // check that remains: an exposed command nothing in `src/` invokes is
         // pure attack surface and fails here until a caller exists.
@@ -147,7 +144,7 @@ describe('the Electron command surface', () => {
         // this check passes on any quoted occurrence, reachable or not. An
         // exposure therefore also needs the call chain verified by hand and
         // recorded in the exposing commit.
-        const productionSource = readProductionTypescript('src', (path) => path === SEAM_TABLE_PATH);
+        const productionSource = await readProductionTypescript('src', (path) => path === SEAM_TABLE_PATH);
         // The seam table's own quoted command names would satisfy every
         // membership check below regardless of whether a real caller exists,
         // so its exclusion from the scan is load-bearing: prove it is still
@@ -217,19 +214,19 @@ describe('the Electron command surface', () => {
         }
     });
 
-    it('keeps shell runtime code out of the renderer tree', () => {
+    it('keeps shell runtime code out of the renderer tree', { timeout: WHOLE_TREE_SCAN_TIMEOUT_MS }, async () => {
         // Only the specs may reach into `src/` (this file cross-checks the
         // renderer's seam table, through the explicit relative import at the
         // top). `electron/tsconfig.json` carries no `paths` alias, so `#/` is
         // unresolvable in the shell to begin with; this pin is what keeps
         // either route from becoming a runtime dependency on the renderer.
-        const shellSource = readProductionTypescript('electron');
+        const shellSource = await readProductionTypescript('electron');
 
         expect(shellSource).not.toMatch(/from\s+'#\//u);
         expect(shellSource).not.toMatch(/from\s+'\.\.\/src\//u);
     });
 
-    it('scans a shell file that shares the seam table filename', () => {
+    it('scans a shell file that shares the seam table filename', async () => {
         // The seam-table exclusion belongs to the `src` caller scan alone. Held
         // in the shared walk it would also exempt a shell file of that name
         // from the pin above, where an exclusion can only hide a breach — and
@@ -242,7 +239,7 @@ describe('the Electron command surface', () => {
             writeFileSync(join(directory, 'sourdawCommandArguments.ts'), "import { x } from '#/x';\n");
 
             expect(
-                readProductionTypescript(directory),
+                await readProductionTypescript(directory),
                 'the shared walk exempts the seam table filename everywhere'
             ).toMatch(/from\s+'#\//u);
         } finally {
@@ -308,7 +305,7 @@ type AddonSignature = {
 };
 
 const addonSignatures = (): ReadonlyMap<string, AddonSignature> => {
-    const source = read('crates/sourdaw-native/src/addon/mod.rs');
+    const source = readAddonSources();
     const signatures = new Map<string, AddonSignature>();
     const declaration = /#\[napi[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*pub (?:async )?fn (\w+)\s*\(/gu;
 
@@ -404,8 +401,8 @@ const COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> = new Map([
     ['commit_pitch_edit', ['request']],
     ['create_crumbs', ['instance_id']],
     ['crumbs_all_sound_off', ['instance_id']],
-    ['crumbs_note_off', ['instance_id', 'note']],
-    ['crumbs_note_on', ['instance_id', 'note', 'velocity']],
+    ['crumbs_pad_audition_off', ['instance_id', 'audition_id']],
+    ['crumbs_pad_audition_on', ['instance_id', 'note', 'velocity']],
     ['denoise_audio', ['request', 'samples']],
     ['destroy_crumbs', ['instance_id']],
     ['detect_onsets', ['instance_id', 'sample_id', 'algorithm']],
@@ -414,6 +411,7 @@ const COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> = new Map([
     ['engine_rt_diagnostics', []],
     ['engine_transport_position', []],
     ['engine_transport_set_maps', ['maps']],
+    ['format_plugin_parameter_value', ['instance_id', 'param_id', 'value']],
     ['get_crumbs_dropped_sample_writes', ['instance_id']],
     ['get_crumbs_position', ['instance_id']],
     ['get_crumbs_recording_state', ['instance_id']],
@@ -426,7 +424,7 @@ const COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> = new Map([
     ['list_directory', ['path']],
     ['list_midi_inputs', []],
     ['load_cached_whisper_model', []],
-    ['load_plugin', ['plugin_id', 'instance_id']],
+    ['load_plugin', ['plugin_id', 'instance_id', 'reload']],
     ['load_sample', ['instance_id', 'file_path']],
     ['map_graph_batch', ['prior', 'batch', 'sample_rate', 'session']],
     ['open_midi_input', ['port_index']],
@@ -435,13 +433,15 @@ const COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> = new Map([
     ['open_push_transport', ['model']],
     ['parse_scl', ['content', 'root_note', 'root_freq']],
     ['provider_gateway_request', ['request_id', 'session_id', 'operation', 'body']],
+    ['read_clap_aux_outputs', ['instance_id']],
     ['read_file_bytes', ['path']],
+    ['read_plugin_tails', ['instance_ids']],
     ['register_levain_sample', ['bank_key', 'sample_id', 'sample_rate', 'channels', 'pcm']],
     ['register_timeline_sample', ['sample_id', 'sample_rate', 'channels', 'pcm']],
     ['timeline_sample_lifecycle', ['request']],
     ['register_timeline_material', ['lease', 'sample_id', 'version', 'sample_rate', 'channels', 'pcm']],
     ['release_levain_bank', ['bank_key']],
-    ['render_graph_offline', ['batch', 'frames', 'sample_rate', 'render_id']],
+    ['render_graph_offline', ['batch', 'frames', 'sample_rate', 'render_id', 'prints_compensation_head']],
     ['retire_native_engine', []],
     ['revoke_plugin_folder_grant', ['path']],
     ['scan_plugins', ['paths', 'retry_quarantined']],
@@ -461,6 +461,7 @@ const COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> = new Map([
 
 describe('positional argument contract', () => {
     it.each([
+        'capture_project_take',
         'collab_apply_change',
         'collab_create_project',
         'collab_get_document_state',
@@ -479,14 +480,21 @@ describe('positional argument contract', () => {
             signatures.get(command)?.parameters ?? ['<no signature found>'],
         ]);
 
-        expect(derived).toEqual([...COMMAND_ARGUMENTS.entries()].sort(([a], [b]) => a.localeCompare(b)));
+        const expected = Array.from(COMMAND_ARGUMENTS, ([command, parameters]): [string, readonly string[]] => {
+            if (HOSTED_DOCUMENT_COMMANDS.has(command)) {
+                return [command, ['hosted_window_id', 'hosted_document_id', ...parameters]];
+            }
+            return [command, parameters];
+        }).sort(([a], [b]) => a.localeCompare(b));
+
+        expect(derived).toEqual(expected);
     });
 
     it('pins the runs of same-typed parameters a transposition would hide', () => {
         // Named explicitly because these are the two the parity risk is real
         // for: everything in them is a `String`, so nothing downstream rejects
         // a swap.
-        expect(COMMAND_ARGUMENTS.get('load_plugin')).toEqual(['plugin_id', 'instance_id']);
+        expect(COMMAND_ARGUMENTS.get('load_plugin')).toEqual(['plugin_id', 'instance_id', 'reload']);
         expect(COMMAND_ARGUMENTS.get('provider_gateway_request')).toEqual([
             'request_id',
             'session_id',

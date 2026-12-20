@@ -2,9 +2,9 @@
 
 ## Watching Health gates
 
-- Wait for the entire `Health gates` workflow on the exact head to conclude `SUCCESS`; a green
-  `Plan required checks` job alone is not the workflow result. A draft fails `Gate` without running
-  the heavy jobs.
+- Observe CI while review runs. Before approval and delivery, require the entire `Health gates`
+  workflow on the exact head to conclude `SUCCESS`. A green `Plan required checks` job alone is
+  not the workflow result. A draft fails `Gate` without running the selected checks.
 - Use one observer per PR; back off on read failures or use a connected reader that returns complete
   checks. Job pages can omit results: establish completion from the whole exact-head workflow or a
   complete check rollup, never a green subset, and do not rerun CI because a status read failed.
@@ -13,6 +13,26 @@
   conflicted head, read `gh pr view <pr> --json mergeable` and resolve the reported paths with a push
   before waiting; an `UNKNOWN` answer is GitHub still computing, so check it again rather than
   treating it as a conflict.
+
+## Publication pacing
+
+Run `node scripts/ciPublicationQueue.ts` for a one-shot, read-only snapshot of one recent page of
+pull-request Health gates runs and one page of open pull requests. To inspect reported jobs for a
+run in that sample, use `node scripts/ciPublicationQueue.ts --jobs <run-id>`. The optional job
+sample is for that run's recorded attempt only. Workflow statuses and job statuses are separate:
+a queued or pending workflow does not establish a queued runner job. Check job evidence before
+attributing pending workflow pressure to runners. Jobs report only what GitHub
+has exposed; neither sample measures all runner capacity or proves the repository is idle.
+
+The snapshot compares each run's repository and branch to open PR heads. A matching SHA is current;
+a uniquely associated older SHA is superseded. Missing, ambiguous or incomplete association is
+unknown. Partial pages, unknown statuses, and unavailable data limit the observation. A missing job
+sample differs from a complete empty page. Do not treat this snapshot as a delivery gate or poll it.
+
+When the observed sample shows headroom, publish ready work as usual. When queued jobs show pressure,
+prioritize changes that unblock merges, batch ready fixes for the same head, and consider deferring
+optional churn. If data is unreadable or ambiguous, avoid inferring capacity and use lead judgment.
+These are advisory choices, not author limits, automatic delays, or changes to delivery requirements.
 
 ## Workflow separation
 
@@ -23,37 +43,44 @@ skips `Gate` can pass a red head (a `pull_request_review` trigger did, in produc
 - `.github/workflows/health-gates.yml` answers to `pull_request` `opened`, `synchronize`, `reopened`,
   `ready_for_review`, and `converted_to_draft`, and mints `Gate`. Its `gate` job and its assertion
   step carry `always()` so cancellation cannot skip the verdict. A draft still fails `Gate`: a
-  skipped required check passes. Heavy checks run only when the pull request is not a draft.
-  The assertion requires successful scope, shared E2E build, validation and affected checks, plus
-  the exact selected CodeQL result; cancelled or unexpectedly skipped checks fail. Do not add a
+  skipped required check passes. Selected checks run only when the pull request is not a draft.
+  The assertion requires successful scope and validation, plus the exact selected CodeQL result; cancelled or unexpectedly skipped checks fail. Do not add a
   trigger to this file, and do not rename `gate`. A later event in the same concurrency group
   cancels the in-progress run, and that cancelled `Gate` fails; a new push is that event.
 - `.github/workflows/validation.yml` runs types, lint, boundaries, unit matrix, build, Rust,
-  native checks, scoped smoke, release inventory, PR diff secret scanning and dependency review
+  native checks, release inventory, PR diff secret scanning and dependency review
   for every non-draft pull request. Nightly and `release:proof:assemble` also run release inventory;
   the release owner still assembles proof before `release:cut` as described in `docs/release.md`.
-- `.github/workflows/heavy-gates.yml` is reusable only, called by the required PR workflow.
-  Its explicit affected E2E matrix and selected Browser AI hardware proof decide `Gate`, and run
-  only for a non-draft pull request. CodeQL has a separately permissioned required
+- No pull-request workflow runs end-to-end (Playwright) tests: the PR path has no browser matrix,
+  smoke job or shared E2E build. CodeQL has a separately permissioned required
   job in `health-gates.yml`; full-history secret scanning remains in the nightly.
 - `.github/workflows/nightly.yml` owns the schedule and dispatch events: the full train and the
-  nightly failure report. It is the only production web deploy — `vercel.json` disables the Git
+  nightly failure report. It owns the full end-to-end train and the Browser AI WebGPU hardware
+  proof, and both gate there. It is the only production web deploy — `vercel.json` disables the Git
   integration, so reaching `main` deploys nothing by itself.
+- `.github/workflows/ledger-measurement.yml` answers to `workflow_dispatch` alone and only
+  `pnpm deliver` dispatches it, on the pair branch `ledger-measurement/<head>/<main>` that points at
+  the measured `main` commit. Its first step refuses every ref but exactly that pair branch, so it
+  never runs on `refs/heads/main` and never writes the default branch's caches; its next step
+  refuses a commit that `main` does not contain. It is not a required check: no gate workflow calls,
+  waits on or reads it. Its merged tree is pull-request code, so it holds `contents: read`, reads no
+  secret, checks out without persisted credentials and writes no cache; only
+  `actions/cache/restore` may touch one, and the `setup-pnpm` composite keeps setup-node's
+  package-manager cache off. `scripts/ledgerMeasurementWorkflowContract.ts` pins the whole `run:` body
+  and `env` of every command step (the guards, the merge, the install and every enforcer), equal
+  after trailing whitespace only, and refuses workflow- or job-level `env` or `defaults`, so no
+  heredoc, function, conditional, `eval` or shell override can stop a guard from running.
 
 No job outside `health-gates.yml` may be named `Gate`.
 
-`scripts/prValidationScope.ts` records the affected browser plan with reasons. A clean integration
-checkout may narrow feature-presentation changes through the resolved file dependency graph and
-explicit suite owners in `scripts/e2eSuiteOwners.json`; unowned suites remain selected. Otherwise, product edits that lie only inside function bodies run just the specs the fresh nightly coverage map saw execute those files, failing closed to the full suite. Unknown,
-shared, deleted, renamed, and unsupported graph inputs select the complete browser suite. Direct
-browser spec changes select those specs, and a changed test-side module selects the specs that import it. Documentation and explicitly known review tooling avoid
-browser runs. Other `scripts/**`, `.agents/**`, `release/*.json`, non-product Markdown, Rust sources and Cargo
-manifests, `evidence/**`, root lint, format and boundary configs, and `nightly.yml` select no
-browser suite but keep broad non-browser validation: scripts and Rust reach the browser only through outputs
-under `src/` or `public/`, which select it themselves, and nightly runs the full train. Smoke runs separately for every browser plan; Browser AI hardware admission follows
-selected browser-AI suites. Required selected jobs must succeed, and scope resolution or missing
-evidence fails closed. Nightly remains the unconditional full-load gate. The maintenance contract is
-in [affected E2E](../../../../docs/affected-e2e.md).
+`scripts/prValidationScope.ts` records the affected validation profile, CodeQL selection and lint
+plan with reasons. Documentation and explicitly known review tooling take the narrow profiles;
+everything else keeps broad validation. No path selects end-to-end tests. An author who changes
+browser-visible behavior runs the exact affected specs locally through the guard
+(`pnpm guard --profile broad -- pnpm test:e2e <spec>`), and the latest nightly is the unconditional
+full-load end-to-end gate. A change that touches only `tests/e2e/**` or `playwright.config.ts` still
+selects lint and boundaries. Required selected jobs must succeed, and scope resolution or missing
+evidence fails closed.
 The ruleset requires the single `Gate`; review must catch heads weakening their own workflow.
 
 ## Ruleset and shadow status
@@ -61,8 +88,9 @@ The ruleset requires the single `Gate`; review must catch heads weakening their 
 Read the live `main` ruleset; repository configuration, not this text, enforces it. It blocks
 deletion and non-fast-forward, requires squashed PRs, one approving review and approval of the
 last push, resolved threads, and `Gate` on the PR head. It is non-strict: unrelated `origin/main`
-movement requires no merge; take `main` only for real conflicts or mergeability, and the new head
-then requires fresh `Gate` and review.
+movement alone requires no merge or new review. Take `main` only for a real conflict, a mergeability
+requirement or a verified causal fix under [Gate recovery](../SKILL.md#recovering-a-blocked-gate).
+The new head requires fresh `Gate` and review.
 
 Dismissing stale reviews on push, requiring approval of the last push, the one-approval count, and
 the source the required `Gate` check must come from are ruleset configuration, and only the trusted
@@ -106,6 +134,48 @@ stable between reads. `deliver` remains main-only and refuses any other base; re
 parent through `lane:sync-parent`, republish the child against main, and obtain fresh review before
 delivery. Do not merge any other way.
 
+After a merge, once the delivery lock is released, `deliver` refreshes the commit-graph of the
+primary's shared object store with `git commit-graph write --reachable --split`, bounded to 120 s.
+The default `--split` merges small layers by git's size ratio and removes the commit-graph layer
+files it replaced, which keeps the chain short; it never deletes objects, packs or refs. Git's own
+`commit-graph-chain.lock` serializes concurrent writers, and the loser is reported on one line. A
+failure or timeout of that refresh is reported on one line and never fails a completed delivery.
+
+### Manual test report
+
+Supply the report after final approval. Use the full commit SHA from the build or checkout you
+exercised. Before submitting, check the report against each user-visible behavior changed by the PR.
+Under `tested`, record the action and observed result of each passing check. Under
+`untested`, name each behavior you could not exercise and give its concrete reason. Use an
+empty array for the category with no entries. When every check is unavailable, explain each
+limitation. A failed check returns the change to repair and fresh review.
+
+For example, the following report describes a routing setting whose persistence was checked in
+the app while physical output remained unavailable. Replace the placeholder with the tested SHA.
+
+```json
+{
+    "head": "<full approved commit SHA>",
+    "tested": [
+        {
+            "action": "Selected outputs 3–4 for cue, saved the project and reopened it.",
+            "observed": "The mixer still showed outputs 3–4 for cue.",
+            "outcome": "passed"
+        }
+    ],
+    "untested": [
+        {
+            "behavior": "Listen to the cue mix on outputs 3–4.",
+            "reason": "The available interface exposes only outputs 1–2."
+        }
+    ]
+}
+```
+
+The report becomes public in the PR conversation. Keep its observations concise and suitable for
+the tracker. Retry an interrupted open delivery with the same report for that head. A new head
+requires new observations. Recovery of an already merged PR uses its historical receipt.
+
 ## CI admission
 
 Snapshot-backed CI admission is advisory: successful, failed, pending, absent, cancelled, malformed,
@@ -124,22 +194,100 @@ rules from the launcher's pinned `origin/main` workflow copy; lanes cannot selec
 GitHub structural mergeability independently gates base compatibility: delivery retries one
 transient `UNKNOWN`, refusing conflicts or a second `UNKNOWN`.
 
-Delivery refuses a pull request when `main` touched since their merge base a file the pull request
-also touched and a lint ledger (`LINT_LEDGER_FILES` in `scripts/lintLedgerCrossing.ts`) binds that
-file. The ledgers include the six dependency-boundary baselines
-(`.dependency-cruiser-known-violations*.json`), which bind the `from` file of each row. A side touches a file by editing it or by changing what a ledger records for it, so a
-ledger-only edit counts. A ledger that does not parse as JSON, or a boundary baseline that is not an array of rows with a `from` path, refuses delivery. The non-strict
-ruleset's `Gate` never measured the two edits together. The initial check
-refuses with no remote write. A crossing first seen at the final read refuses after the delivery
-receipt is posted and leaves the delivery lock held; recover it with
-`pnpm deliver --recover-lock <pr> --owner <oid>`. Merge current `main` into the lane and publish;
-the fresh `Gate` decides.
+A lint-ledger crossing is a file that `main` and the pull request both touched since their merge
+base and that a lint ledger (`LINT_LEDGER_FILES` in `scripts/lintLedgerCrossing.ts`) binds. The
+ledgers include the contract re-export baseline and historical dependency-boundary baselines (`.dependency-cruiser-known-violations*.json`),
+which bind the `from` file of each row. A side touches a file by editing it or by changing what a
+ledger records for it, so a ledger-only edit counts; when `main` changed the reachability baseline,
+every pull-request file the reachability gate cruises crosses. A ledger that does not parse as JSON,
+or a boundary baseline that is not an array of rows with a `from` path, refuses delivery.
+
+The non-strict ruleset's `Gate` measured the head merged into an older `main`, so two green
+measurements can squash into a red `main`. Delivery therefore admits a crossing only on a
+`ledger-measurement.yml` run that merged this exact head into a `main` commit and ran every ledger
+enforcer on the merged tree. `LEDGER_READERS` in `scripts/ledgerMeasurementWorkflowContract.ts`
+classifies every file under `scripts/` or at the repository root that names a ledger, or imports a
+file that reads one: a spec the measurement runs, a script a measurement step runs, a test helper
+reached only through those specs, or an exclusion stating why it opens no ledger of the merged tree.
+The health-gate spec derives that set and fails on a file the classification leaves out. A run
+measures a pair (head, main) only when all of these hold:
+
+- its workflow path is exactly `.github/workflows/ledger-measurement.yml`, its event
+  `workflow_dispatch`, and its branch exactly `ledger-measurement/<head>/<head_sha>`: a run on
+  `main`, or on a branch naming another head or another main, measured nothing;
+- its run-name parses to exactly the pull request's head SHA; a display name alone identifies
+  nothing.
+
+A pair's runs reach a verdict or reach none:
+
+- A first attempt that concluded `failure` is final for its pair, and so is any rerun (attempt above
+  one): deliver never reruns, so a rerun can only retire an earlier verdict. A later run of the pair
+  never retires either. For the exact (head, current main) pair delivery refuses, names that run, and
+  never dispatches the pair again: merge current `main` into the lane and publish.
+- A first attempt that concluded `success`, whose check suite belongs to GitHub Actions' immutable
+  app and whose one `Measure the lint ledgers` job succeeded, is a success verdict.
+- Every other outcome — `cancelled`, `timed_out`, `startup_failure`, `skipped`, `neutral`, `stale`,
+  `action_required`, or a success without that job's success — measured nothing. It neither admits
+  nor blocks, and the pair may be dispatched again on the same pair branch.
+
+Delivery admits a success of the exact pair, or a success of a pair on an older `main` with no final
+refusal, when that `main` is an ancestor of the current one, `main` has crossed nothing the pull
+request touched since, and the reachability baseline is unchanged since. A head's runs that share a
+run number, or a listing that repeats a run id, refuse. While any run of the head is not yet
+completed, delivery refuses and names it. Otherwise it dispatches the exact pair once and refuses
+with the run's URL; rerun deliver after the run completes. A run the listing has not shown yet costs
+at most one extra dispatch per invocation, and the next invocation sees it pending. An empty
+crossing reads no measurement.
+
+Every verdict is read without a time bound: a pair's runs from a listing filtered to its own branch,
+and live runs from one listing per not-yet-completed status, read in lifecycle order. Only the search
+for older mains reads a fourteen-day window, and each older main it finds is judged from its own
+pair listing, so a run outside the window can withhold an admission but never grant one or let a
+settled pair be dispatched again. Every listing is read in full or refused: a listing whose pages
+fall short of GitHub's reported total, as at its 1,000-result cap, refuses delivery.
+
+The dispatch writes two things, both under a token minted for it alone with `actions: write` and
+`contents: write`; an ordinary delivery's token never carries actions write. It creates the pair
+branch with a plain `POST` to `git/refs` at the measured `main`, after checking that the fetched
+`origin/main` is that commit or a descendant of it. It reuses a pair branch that already points
+there and refuses one that points anywhere else; it never forces or moves a ref. It deletes the
+head's other pair branches whose runs completed. It dispatches only after the branch stands, so a
+failed creation dispatches nothing. Only names of exactly
+`refs/heads/ledger-measurement/<40 hex>/<40 hex>` are ever created or deleted.
+
+After a merge, delivery deletes every `ledger-measurement/<head>/*` branch of the delivered head
+whose run is not queued or in progress; a failed sweep is reported and leaves the branches to
+`branch:prune`. Pair branches of a pull request closed unmerged, or of a head the pull request moved
+past, outlive their delivery: `branch:prune` deletes a pair branch once no run of it is queued or in
+progress and either its head is no open pull request's head or its `main` is no longer current main.
+A live-run listing that falls short of its reported total, or holds a run that names no branch,
+keeps every pair branch. Lane cleanup never touches remote branches.
+
+Delivery judges the crossing after the review checks, because a dispatch runs the approved head's
+code. The initial check refuses before any remote write except the dispatch. The final in-lock check
+repeats the admission against the final `origin/main`; a refusal there comes after the delivery
+receipt is posted and leaves the delivery lock held, so recover it with
+`pnpm deliver --recover-lock <pr> --owner <oid>`.
 
 For a crashed delivery, repair, confirmation, closure, or review publication, follow the
 operation-specific [lock recovery](repair-and-lock-recovery.md); recovery itself does not
 perform the original operation.
 
 ## Generated artifacts before publication
+
+Compare live diffs before editing and check mergeability before delivery. Separate
+lanes may overlap on handwritten files, generator inputs, generated outputs, curated
+records or measured baselines. Trace changed inputs to the fields and digests they
+feed, including outputs awaiting regeneration. Use scoped generators in your own
+lane. Resolve conflicts in the integrating lane and regenerate from merged inputs.
+Preserve unrelated hand-curated evidence and measured baselines. Commit affected
+outputs before publication and obtain fresh CI and review on the resolved head.
+
+For each affected WASM package run
+`pnpm guard --profile broad -- pnpm <that package's wasm:* script>`.
+Rewrite with `pnpm wasm:manifest`, stage the affected artifacts, then run
+`pnpm wasm:verify`. Use the [release commands](../../../../AGENTS.md#checks)
+for affected inventory pins. PR CI owns full inventory validation.
 
 ### Committed WASM
 

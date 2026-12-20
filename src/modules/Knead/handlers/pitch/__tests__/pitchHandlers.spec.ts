@@ -1,24 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { trackStore, updateClipInStore } from '#/modules/Arrangement/stores';
+import { trackStore, type Clip } from '#/modules/Arrangement/stores';
+import { updateKneadClipAudio, updateKneadClipState } from '#/modules/Arrangement/useCases';
 
 import { getPitchHandlers } from '../../../useCases/getPitchHandlers';
+import { kneadClipOperations } from '../../../useCases/kneadClipOperations';
 import { handleCommitPitchEdit } from '../handleCommitPitchEdit';
 import { handleRestoreClipFileId } from '../handleRestoreClipFileId';
 
-vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('#/modules/Arrangement/stores')>();
-    return { ...actual, updateClipInStore: vi.fn() };
-});
+const captureRootIdentity = (): string => 'test-root';
 
 const contour = { points: [], sample_rate: 44100, hop_size: 256, algorithm: 'pyin' };
 
 describe('Command Pitch Handlers', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        // Clip has no declared `fileId`, but pitch handlers read it as a legacy extra
-        // property (see findPitchEditClip). Build the clip as a standalone value so the
-        // extra property survives without tripping excess-property checks.
+        kneadClipOperations.configure({
+            updateAudio: updateKneadClipAudio,
+            updateState: updateKneadClipState,
+            captureRootIdentity,
+        });
         const pitchClip = {
             id: 'c1',
             trackId: 't1',
@@ -95,7 +96,56 @@ describe('Command Pitch Handlers', () => {
             // to carry — but the key is present, because an absent `blobs` would make
             // the restore preserve whatever is there at undo time instead of putting
             // the clip back the way the commit found it.
-            inverseAction: { type: 'restoreClipFileId', payload: { clipId: 'c1', fileId: 'orig.wav', blobs: [] } },
+            // The seeded clip has no `audioBufferId`; `null` records that absence so
+            // undo can remove the buffer the commit wrote.
+            inverseAction: {
+                type: 'restoreClipFileId',
+                payload: { clipId: 'c1', fileId: 'orig.wav', audioBufferId: null, blobs: [] },
+            },
+        });
+    });
+
+    describe('handleRestoreClipFileId buffer id', () => {
+        const committedClip: Clip = {
+            id: 'c1',
+            trackId: 't1',
+            name: 'Clip 1',
+            startBeat: 0,
+            endBeat: 4,
+            type: 'audio',
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            gain: 1,
+            color: '#ff0000',
+            locked: false,
+            muted: false,
+            fileId: 'pitch-edits/c1/orig_pitch.wav',
+            audioBufferId: 'audio-pitch:rendered',
+        };
+
+        async function restoreOnto(audioBufferId: string | null | undefined): Promise<Clip> {
+            const state = trackStore.value!;
+            const track = state.tracks[0]!;
+            trackStore.set({ ...state, tracks: [{ ...track, clips: [committedClip] }] });
+            await handleRestoreClipFileId.execute({
+                type: 'restoreClipFileId',
+                payload: { clipId: 'c1', fileId: 'orig.wav', audioBufferId },
+            });
+            return trackStore.value!.tracks[0]!.clips[0]!;
+        }
+
+        it('removes the buffer id when the pre-edit clip had none', async () => {
+            const restored = await restoreOnto(null);
+            expect(restored.fileId).toBe('orig.wav');
+            expect('audioBufferId' in restored).toBe(false);
+        });
+
+        it('puts back a recorded buffer id', async () => {
+            expect((await restoreOnto('buffer-c1')).audioBufferId).toBe('buffer-c1');
+        });
+
+        it('leaves the buffer id alone for an inverse recorded before absence was explicit', async () => {
+            expect((await restoreOnto(undefined)).audioBufferId).toBe('audio-pitch:rendered');
         });
     });
 
@@ -114,7 +164,7 @@ describe('Command Pitch Handlers', () => {
             type: 'restoreClipFileId',
             payload: { clipId: 'c1', fileId: 'orig.wav' },
         });
-        expect(updateClipInStore).toHaveBeenCalledWith('c1', expect.any(Function));
+        expect(trackStore.value?.tracks[0]?.clips[0]?.fileId).toBe('orig.wav');
         expect(
             handleRestoreClipFileId.describe({
                 type: 'restoreClipFileId',

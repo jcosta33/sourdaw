@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -34,7 +36,12 @@ import { automateParameterRange } from '../automateParameterRange';
 import { addAutomationPoint } from '../automation/addAutomationPoint';
 import { setAutomationParameterRangeResolver } from '../automation/automationParameterRangeDependencies';
 import { getAutomationValueAtBeat } from '../automation/getAutomationValueAtBeat';
+import { planParameterRangeWrite } from '../automation/planParameterRangeWrite';
 import { getAutomationHandlers } from '../getAutomationHandlers';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const notificationMocks = vi.hoisted(() => ({ notifyUser: vi.fn<(message: string, level?: string) => void>() }));
 
@@ -146,6 +153,7 @@ function lanesSnapshot(): string {
 
 describe('automateParameterRange', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         documentState = {};
         configureAutomergeStoragePort({
             getDoc: () => documentState,
@@ -161,7 +169,7 @@ describe('automateParameterRange', () => {
         // Track publishers resolve the bus once per file, so it is in place before the first one runs.
         setArrangementEventBus({ emit: () => Promise.resolve() });
         clearUndoHistory();
-        setAutomationParameterRangeResolver(getAutomationParameterRange);
+        setAutomationParameterRangeResolver(getAutomationParameterRange, () => null);
         timeSignatureMapStore.set({ changes: [] });
         projectStore.set(structuredClone(defaultProjectStoreState));
         seed();
@@ -169,7 +177,6 @@ describe('automateParameterRange', () => {
 
     afterEach(() => {
         productionBriefAdmissionPort.setGuard(() => ({ allowsCurrent: () => true }));
-        setAutomationParameterRangeResolver(null);
         clearUndoHistory();
         clearHandlerRegistry();
         automationStore.set({ lanes: [] });
@@ -847,6 +854,53 @@ describe('automateParameterRange', () => {
             ).toContain('An earlier removeClip in this batch can move the beats the pan range is resolved to');
         });
 
+        it.each([
+            ['a bar range', { startBar: 9, endBar: 10 }],
+            ['the bars before a section', { section: 'Bridge', barsBefore: 2 }],
+        ])('refuses %s after a stretch ratio, which can move the clip end', (_label, range) => {
+            // The arrangement dimension is conditional on the clip's stretch mode, which an earlier
+            // member can itself change, so the gate cannot read it from the batch-start project.
+            const stretch: AppAction = { type: 'setClipStretchRatio', payload: { clipId: 'clip-last', ratio: 4 } };
+            const action = {
+                type: 'automateParameterRange',
+                payload: { trackId: VOCAL_ID, parameterId: 'pan', range, value: 0.5 },
+            } as Extract<AppAction, { type: 'automateParameterRange' }>;
+            const handler = getAutomationHandlers().automateParameterRange;
+
+            expect(handler.validationRefusalReason?.(action, { actions: [stretch, action], actionIndex: 1 })).toContain(
+                'An earlier setClipStretchRatio in this batch can move the beats the pan range is resolved to'
+            );
+        });
+
+        it('admits a section range after a stretch ratio, which never moves a section or marker', () => {
+            const stretch: AppAction = { type: 'setClipStretchRatio', payload: { clipId: 'clip-last', ratio: 4 } };
+            const action: Extract<AppAction, { type: 'automateParameterRange' }> = {
+                type: 'automateParameterRange',
+                payload: { trackId: VOCAL_ID, parameterId: 'pan', range: { section: 'Verse' }, value: 0.5 },
+            };
+            const handler = getAutomationHandlers().automateParameterRange;
+
+            expect(
+                handler.validationRefusalReason?.(action, { actions: [stretch, action], actionIndex: 1 })
+            ).toBeNull();
+        });
+
+        it('admits a bar range after a stretch mode change, which declares no arrangement dimension', () => {
+            const stretchMode: AppAction = {
+                type: 'setClipStretchMode',
+                payload: { clipId: 'clip-last', mode: 'off' },
+            };
+            const action: Extract<AppAction, { type: 'automateParameterRange' }> = {
+                type: 'automateParameterRange',
+                payload: { trackId: VOCAL_ID, parameterId: 'pan', range: { startBar: 9, endBar: 10 }, value: 0.5 },
+            };
+            const handler = getAutomationHandlers().automateParameterRange;
+
+            expect(
+                handler.validationRefusalReason?.(action, { actions: [stretchMode, action], actionIndex: 1 })
+            ).toBeNull();
+        });
+
         it('refuses a section range after a member whose effect Command does not declare', async () => {
             const busLane: AutomationLane = {
                 ...createAutomationLane(BUS_ID, 'gain', 'Gain', 0, FADER_MAX_GAIN),
@@ -909,6 +963,46 @@ describe('automateParameterRange', () => {
 
         beforeEach(() => {
             registerHandlerMap(getArrangementHandlers());
+        });
+
+        it('plans an earlier materialized lane without drawing another identity', () => {
+            const first = rangeAction({
+                parameterId: 'pan',
+                range: { startBeat: 8, endBeat: 12 },
+                value: 0.5,
+                writeId: 'first',
+            });
+            const second = rangeAction({
+                parameterId: 'pan',
+                range: { startBeat: 16, endBeat: 20 },
+                value: -0.5,
+                writeId: 'second',
+            });
+            if (first.type !== 'automateParameterRange' || second.type !== 'automateParameterRange') {
+                throw new Error('Expected range actions');
+            }
+            const uuid = vi.spyOn(crypto, 'randomUUID');
+            try {
+                const firstPlan = planParameterRangeWrite({ payload: first.payload, writeId: 'first' });
+                const secondPlan = planParameterRangeWrite({
+                    payload: second.payload,
+                    writeId: 'second',
+                    priorActions: [first],
+                });
+                expect(firstPlan.status).toBe('planned');
+                expect(secondPlan.status).toBe('planned');
+                if (firstPlan.status !== 'planned' || secondPlan.status !== 'planned') {
+                    throw new Error('Expected planned writes');
+                }
+                expect(secondPlan.laneId).toBe('first-lane');
+                expect(secondPlan.pointsBefore).toEqual(firstPlan.pointsAfter);
+                expect(secondPlan.pointsAfter).toEqual(
+                    expect.arrayContaining([expect.objectContaining({ id: 'second-point-0' })])
+                );
+                expect(uuid).not.toHaveBeenCalled();
+            } finally {
+                uuid.mockRestore();
+            }
         });
 
         it('ramps a send the same batch creates across two ranges, as one undo group that undoes and redoes exactly', async () => {

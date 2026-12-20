@@ -9,6 +9,7 @@ import {
     transportStore,
 } from '#/modules/Transport/stores';
 
+import { fillMidiRegisteredPorts } from '../../../__tests__/fillRegisteredPorts';
 import { createWebMidiNoteKey } from '../../../models/WebMidiTypes';
 import { mapNativeMidiTimestamp } from '../../../repositories/webMidi/mapNativeMidiTimestamp';
 import { resetChannelControllerState } from '../../../repositories/webMidi/resetChannelControllerState';
@@ -17,29 +18,64 @@ import { setMpeEnabledInternal } from '../../../repositories/webMidi/setMpeEnabl
 import { setTargetTrackId } from '../../../repositories/webMidi/setTargetTrackId';
 import { activeNotes } from '../../../repositories/webMidi/state';
 
+beforeEach(() => {
+    fillMidiRegisteredPorts();
+});
+
 const audio_clock = vi.hoisted(() => ({ currentTime: 1.1, sampleRate: 48000 }));
 const ensure_track_strip = vi.hoisted(() => vi.fn());
 const apply_note_expression = vi.hoisted(() => vi.fn());
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({
-    audioEngine: { context: audio_clock, ensureTrackStrip: ensure_track_strip },
-    applyNoteExpression: apply_note_expression,
-    builtinSynthVoice: { read: () => synthVoices },
-    getDefaultBendRangeSemitones: () => 48,
-    getCompensationDelay: () => 0,
-    getFactoryDrumKitByIndex: () => null,
-    isDeviceCarriedByNativeSession: () => false,
-    sendNativeLiveMidiControl: async () => true,
-    sendNativeLiveMidiNote: async () => true,
-    soundsNativeNotes: () => false,
-    startFaustNote: vi.fn(),
-    writeNativeBuiltinParameters: vi.fn(),
-}));
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    const engine_double = { context: audio_clock, ensureTrackStrip: ensure_track_strip };
+    return {
+        resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
+        findPadOutputHost: actual.findPadOutputHost,
+        hasPadOutputHost: actual.hasPadOutputHost,
+        findMidiTransformDevice: actual.findMidiTransformDevice,
+        isMidiTransformDevice: actual.isMidiTransformDevice,
+        isBypassedNoteReceiver: actual.isBypassedNoteReceiver,
+        resolveDrumKitBy: actual.resolveDrumKitBy,
+        resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveLiveNoteControls: actual.resolveLiveNoteControls,
+        resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
+        AudioEngineToken: engine_double,
+        readAudioEngine: () => engine_double,
+        applyNoteExpression: apply_note_expression,
+        builtinSynthVoice: { read: () => synthVoices },
+        getDefaultBendRangeSemitones: () => 48,
+        getCompensationDelay: () => 0,
+        getFactoryDrumKitByIndex: () => null,
+        isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: async () => true,
+        releaseNativeLiveHolds: async () => undefined,
+        discardNativeLiveHoldReleases: async () => undefined,
+        sendNativeLiveMidiControl: async () => true,
+        sendNativeLiveMidiNote: async () => true,
+        takesCarriedNativeNotes: () => false,
+        startFaustNote: vi.fn(),
+        writeNativeBuiltinParameters: vi.fn(),
+    };
+});
 
-vi.mock('#/modules/PluginHost/useCases', () => ({
-    registerFaustDSP: vi.fn(),
-    isFaustInstrumentModule: () => false,
-}));
+vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
+    return {
+        isFaustModule: actual.isFaustModule,
+        compileFaustDSP: actual.compileFaustDSP,
+        createFaustNode: actual.createFaustNode,
+        forgetRetiredPluginInstances: actual.forgetRetiredPluginInstances,
+        getFaustModuleLatencyMs: actual.getFaustModuleLatencyMs,
+        markExternalPluginEngineAttached: actual.markExternalPluginEngineAttached,
+        readExternalPluginStatesBeforeEngineRetire: actual.readExternalPluginStatesBeforeEngineRetire,
+        registerBuiltinFaustDSP: actual.registerBuiltinFaustDSP,
+        setPluginBypass: actual.setPluginBypass,
+        setPluginParameter: actual.setPluginParameter,
+        registerFaustDSP: vi.fn(),
+        isFaustInstrumentModule: () => false,
+    };
+});
 
 // The built-in synth voice this spec's notes sound through, read through the AudioEngine port.
 const synthVoices = vi.hoisted(() => ({

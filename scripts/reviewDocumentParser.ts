@@ -30,6 +30,7 @@ export type ReviewDraw = {
     reviewerModel: string;
     tier: ReviewModelTier;
     outcome: 'clean' | 'findings';
+    session?: { id: string; headSha: string };
 };
 
 /** One candidate finding the orchestrator discarded, with its one-line reason. Never posted. */
@@ -68,13 +69,11 @@ export type ReviewDocument = {
      * The model that performed the review stance, in the same token form
      * `lane:open --model` records (e.g. `glm-5.3`, `glm-5.3-flash`). Required
      * on fresh review publications so `review:publish` can enforce the
-     * reviewer-diversity rule: the reviewer model must differ from the PR's
-     * authoring-model label when the two are comparable.
+     * reviewer-diversity rule and its governing same-model admission policy.
      */
     reviewerModel?: string;
     /**
-     * Present only when the reviewer model equals an authoring model because no
-     * other harness model was available (the contract's otherwise-reuse arm):
+     * Legacy same-model fallback when no other harness model was available:
      * one non-empty line naming what was unavailable. Its presence is the
      * deliberate fallback assertion, and the published body must still name the
      * reviewer model so the deviation is recorded in the review itself.
@@ -197,13 +196,25 @@ function parseDraws(value: unknown): ReviewDraw[] {
     const seen = new Set<string>();
     return value.map((raw: unknown, index) => {
         const label = `review.json draws[${index}]`;
-        const entry = roundRecordEntry(raw, label, DRAW_KEYS);
+        const hasSession = raw !== null && typeof raw === 'object' && !Array.isArray(raw) && 'session' in raw;
+        const entry = roundRecordEntry(
+            raw,
+            label,
+            hasSession ? 'outcome,reviewerModel,session,stance,tier' : DRAW_KEYS
+        );
         const draw: ReviewDraw = {
             stance: roundRecordString(entry.stance, `${label}.stance`),
             reviewerModel: roundRecordString(entry.reviewerModel, `${label}.reviewerModel`),
             tier: roundRecordToken<ReviewModelTier>(entry.tier, `${label}.tier`, DRAW_TIERS),
             outcome: roundRecordToken<ReviewDraw['outcome']>(entry.outcome, `${label}.outcome`, DRAW_OUTCOMES),
         };
+        if (hasSession) {
+            const session = roundRecordEntry(entry.session, `${label}.session`, 'headSha,id');
+            draw.session = {
+                id: roundRecordString(session.id, `${label}.session.id`),
+                headSha: roundRecordString(session.headSha, `${label}.session.headSha`),
+            };
+        }
         // One stance may carry several draws on distinct models; an exact repeat is one draw twice.
         const key = JSON.stringify([draw.stance, draw.reviewerModel]);
         if (seen.has(key)) {

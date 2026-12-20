@@ -83,6 +83,9 @@ import {
     type AudioGraphDeviceChain,
     type AudioGraphStripState,
 } from '../../models/AudioGraphBackend';
+import { collectDisabledOutputSinks } from '../offlineRender/collectDisabledOutputSinks';
+import { createDisabledSinkStripCommand } from '../offlineRender/createDisabledSinkStripCommand';
+import { expandRoutingStripIds } from '../offlineRender/expandRoutingStripIds';
 import { resolveOutputTarget } from '../offlineRender/resolveOutputTarget';
 
 import { projectDeviceForNativeBody } from './projectDeviceForNativeBody';
@@ -145,15 +148,10 @@ export type LiveGraphTopologyInput = Readonly<{
     masterGain: number;
     /** What each strip plays, from {@link projectLiveGraphProgramme}. */
     programme: LiveGraphProgramme;
-    /**
-     * The tracks whose Web Audio strip is receiving a live input signal.
-     *
-     * An input a musician is monitoring reaches the Web Audio strip and nothing
-     * else, so the native engine cannot be that track's carrier however
-     * representable its chain is. Read by the carrier law rather than derived
-     * here, for the same reason the attach state is.
-     */
+    /** Tracks with current live input intent. */
     inputMonitoredTrackIds: ReadonlySet<string>;
+    /** Tracks with authority to monitor the native default input in this batch. */
+    nativeMonitoredTrackIds?: ReadonlySet<string>;
 }>;
 
 function stripState(input: {
@@ -222,21 +220,22 @@ function sendCommands(input: { track: Track; busStripIds: ReadonlySet<string> })
 
 function routingCommands(input: {
     track: Track;
-    busStripIds: ReadonlySet<string>;
-    trackStripIds: ReadonlySet<string>;
+    sendBusStripIds: ReadonlySet<string>;
+    routingBusStripIds: ReadonlySet<string>;
+    routingTrackStripIds: ReadonlySet<string>;
 }): AudioGraphCommand[] {
-    const { track, busStripIds, trackStripIds } = input;
+    const { track, sendBusStripIds, routingBusStripIds, routingTrackStripIds } = input;
     return [
         {
             kind: 'set-track-output',
             trackId: track.id,
             target: resolveOutputTarget({
                 outputId: track.outputId,
-                busStripIds,
-                trackStripIds,
+                busStripIds: routingBusStripIds,
+                trackStripIds: routingTrackStripIds,
             }),
         },
-        ...sendCommands({ track, busStripIds }),
+        ...sendCommands({ track, busStripIds: sendBusStripIds }),
     ];
 }
 
@@ -267,6 +266,64 @@ function routingCommands(input: {
  * The batch applies whole, at one block boundary, so the engine never renders a
  * block holding this session's material without also holding its monitor mode.
  */
+function buildTopologyStrips({
+    stripTracks,
+    disabledSinks,
+    soloGatedTrackIds,
+    vcaMultiplierByTrackId,
+    programme,
+    carriers,
+}: {
+    stripTracks: readonly Track[];
+    disabledSinks: readonly Track[];
+    soloGatedTrackIds: ReadonlySet<string>;
+    vcaMultiplierByTrackId: ReadonlyMap<string, number>;
+    programme: LiveGraphProgramme;
+    carriers: ReadonlyMap<string, StripCarrier>;
+}): readonly AudioGraphCommand[] {
+    return [
+        ...stripTracks.map((track) =>
+            createStripCommand({
+                track,
+                state: stripState({ track, soloGatedTrackIds, vcaMultiplierByTrackId }),
+                programme,
+                carriers,
+            })
+        ),
+        ...disabledSinks.map(createDisabledSinkStripCommand),
+    ];
+}
+
+function buildTopologyRoutes({
+    stripTracks,
+    disabledSinks,
+    sendBusStripIds,
+    routingBusIds,
+    routingTrackIds,
+}: {
+    stripTracks: readonly Track[];
+    disabledSinks: readonly Track[];
+    sendBusStripIds: ReadonlySet<string>;
+    routingBusIds: ReadonlySet<string>;
+    routingTrackIds: ReadonlySet<string>;
+}): readonly AudioGraphCommand[] {
+    return [
+        ...stripTracks.flatMap((track) =>
+            routingCommands({
+                track,
+                sendBusStripIds,
+                routingBusStripIds: routingBusIds,
+                routingTrackStripIds: routingTrackIds,
+            })
+        ),
+        ...disabledSinks.map((sink): AudioGraphCommand => ({
+            kind: 'set-track-output',
+            trackId: sink.id,
+            target: { kind: 'master' },
+        })),
+    ];
+}
+
 export function projectLiveGraphTopology(input: LiveGraphTopologyInput): readonly AudioGraphCommand[] {
     const {
         stripTracks,
@@ -279,16 +336,20 @@ export function projectLiveGraphTopology(input: LiveGraphTopologyInput): readonl
         masterGain,
         programme,
         inputMonitoredTrackIds,
+        nativeMonitoredTrackIds,
     } = input;
 
     const busStripIds = new Set(stripTracks.filter((track) => track.kind === 'bus').map((track) => track.id));
     const trackStripIds = new Set(stripTracks.filter((track) => track.kind !== 'bus').map((track) => track.id));
+    const disabledSinks = collectDisabledOutputSinks(stripTracks, projectTracks);
+    const { routingBusIds, routingTrackIds } = expandRoutingStripIds(busStripIds, trackStripIds, disabledSinks);
     const carriers = projectStripCarriers({
         stripTracks,
         projectTracks,
         attachedInstanceIds,
         programme,
         inputMonitoredTrackIds,
+        nativeMonitoredTrackIds,
     });
     // A shadowed engine cannot double anything, so it takes the whole
     // arrangement; an audible one takes only what Web Audio has stopped
@@ -296,15 +357,29 @@ export function projectLiveGraphTopology(input: LiveGraphTopologyInput): readonl
     const schedulesStrip = (trackId: string): boolean =>
         monitor === 'shadowed' || carriers.get(trackId)?.carrier === 'native';
 
-    const strips = stripTracks.map((track) =>
-        createStripCommand({
-            track,
-            state: stripState({ track, soloGatedTrackIds, vcaMultiplierByTrackId }),
-            programme,
-            carriers,
-        })
-    );
-    const routes = stripTracks.flatMap((track) => routingCommands({ track, busStripIds, trackStripIds }));
+    const strips = buildTopologyStrips({
+        stripTracks,
+        disabledSinks,
+        soloGatedTrackIds,
+        vcaMultiplierByTrackId,
+        programme,
+        carriers,
+    });
+    const routes = buildTopologyRoutes({
+        stripTracks,
+        disabledSinks,
+        sendBusStripIds: busStripIds,
+        routingBusIds,
+        routingTrackIds,
+    });
+    const inputMonitors: AudioGraphCommand[] = [];
+    if (monitor === 'audible') {
+        for (const trackId of nativeMonitoredTrackIds ?? []) {
+            if (carriers.get(trackId)?.carrier === 'native') {
+                inputMonitors.push({ kind: 'set-track-input-monitoring', trackId, enabled: true });
+            }
+        }
+    }
     // Walked in project order rather than over the programme's own map, so the
     // command stream's order is the arrangement's and not a hash iteration.
     const playbacks = stripTracks
@@ -317,7 +392,7 @@ export function projectLiveGraphTopology(input: LiveGraphTopologyInput): readonl
         );
 
     return [
-        { kind: 'set-monitor-shadow', shadowed: monitor === 'shadowed' },
+        { kind: 'set-monitor-shadow', shadowed: monitor === 'shadowed' || inputMonitors.length > 0 },
         {
             kind: 'set-transport',
             playing: transport.playing,
@@ -326,6 +401,7 @@ export function projectLiveGraphTopology(input: LiveGraphTopologyInput): readonl
         { kind: 'set-master-gain', gain: masterGain },
         ...strips,
         ...routes,
+        ...inputMonitors,
         ...playbacks,
     ];
 }

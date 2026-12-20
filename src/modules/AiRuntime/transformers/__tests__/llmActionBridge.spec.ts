@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { getPluginById } from '#/modules/Arrangement/useCases';
+import { acceptsSidechainInput } from '#/modules/AudioEngine/useCases';
 import { createPunchRegionPatch } from '#/modules/Transport/useCases';
 import { FADER_MAX_GAIN, toLevelDb } from '#/utils/audioLevelLaw';
 
@@ -178,12 +179,16 @@ const projectContext: ProjectContext = {
     playheadPosition: 0,
 };
 
-type BridgeInput = Omit<Parameters<typeof bridgeLlmToolCalls>[0], 'context' | 'projectPunchRegion'> & {
+type BridgeInput = Omit<
+    Parameters<typeof bridgeLlmToolCalls>[0],
+    'acceptsSidechainInput' | 'context' | 'projectPunchRegion'
+> & {
     context?: ProjectContext;
 };
 
 function bridge({ calls, context = projectContext, markerSignatures, sectionSignatures }: BridgeInput) {
     return bridgeLlmToolCalls({
+        acceptsSidechainInput,
         calls,
         context,
         markerSignatures,
@@ -4614,7 +4619,7 @@ describe('level arguments in decibels', () => {
 
         expect(result.actions).toEqual([]);
         expect(result.rejections[0]?.reason).toBe(
-            'Expected an available source, a distinct bus without an existing send, and a finite level from 0 through 1'
+            "A change of 40.0 dB from 0.0 dB lands out of range: 40.0 dB is above this control's ceiling of 0.0 dB"
         );
     });
 

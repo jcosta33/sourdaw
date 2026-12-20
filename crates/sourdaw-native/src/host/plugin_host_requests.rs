@@ -33,25 +33,40 @@
 //! (`request_restart` is `[thread-safe]` the same way; its hint is serviced by
 //! the latency watcher.)
 //!
-//! It serves engine-owned instances only, which is where the wake is installed.
-//! An instance the native engine never took records a state change nothing
-//! reads, and its `request_resize` is refused outright rather than accepted and
-//! dropped. That mode processes no audio at all — it is what a session runs in
-//! when the engine failed to start — so an edit made in it has no take to be
-//! saved with.
+//! A VST3 `restartComponent` asking for a bus change or a reload is routed
+//! here too: the plugin raises it on the UI thread, which may allocate, and
+//! the restart it asks for is carried back to the UI thread from here, because
+//! every lifecycle call in it is one the format makes there.
+//!
+//! This watcher serves engine-owned instances only, which is where the wake is
+//! installed. An instance the native engine never took records a state change
+//! nothing reads. That mode processes no audio at all — it is what a session
+//! runs in when the engine failed to start — so an edit made in it has no take
+//! to be saved with. Its editor asks are another matter: the editor drain visits
+//! the command-owned store too, so its resize, show and hide are answered.
 
 use crate::events::{EventSink, EventSinkExt};
-use crate::host::native_bridge::SharedHostedPlugin;
-use crate::host::{all_engine_runtimes, retry_unreached_instance, runtime_for_instance};
+use crate::host::native_bridge::{
+    merge_parameter_text, PluginControlError, PluginControlRefusal, SharedHostedPlugin,
+    PARAMETER_TEXT_BUDGET,
+};
+use crate::host::plugin_editor_asks::{EditorWindowThread, EDITOR_DRAIN_HOP_DEADLINE};
+use crate::host::ui_thread::{UiThread, UiThreadError};
+use crate::host::{
+    all_editor_runtimes, all_engine_runtimes, retry_unreached_instance, runtime_for_instance,
+    CommandPlugins, EditorDrainRetry,
+};
 use crate::state::EnginePluginInstanceData;
 use daw_plugin_host::{
-    signal_pending_editor_resize, signal_pending_main_thread_callback,
-    take_pending_main_thread_callback_signal, AudioPlugin, HostedPluginRuntime, PluginHostRequest,
+    signal_pending_editor_resize, signal_pending_latency_requery,
+    signal_pending_main_thread_callback, signal_pending_parameter_flush,
+    signal_pending_tail_change, take_pending_main_thread_callback_signal, AudioPlugin,
+    HostedPluginRuntime, PluginHostRequest,
 };
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Duration;
 
 /// Wire event name. The TS listener mirrors this string verbatim — never rename.
@@ -134,6 +149,35 @@ pub fn notify_plugin_host_request(instance_id: &str, request: PluginHostRequest)
     queue_request((instance_id.to_string(), request, 0));
 }
 
+/// Carry every ask an instance may be holding, after an unload of it was
+/// cancelled.
+///
+/// An unload makes the instance refuse public control, and both retry rules give
+/// up on a refusing instance — rightly, since an unloading one is never coming
+/// back. A cancelled unload brings it back, but the asks it recorded meanwhile
+/// had their wakes spent on those refused visits, and a flag with no wake behind
+/// it waits until the plugin asks again. So this raises every process-wide hint
+/// and replays every channel ask for `instance_id`.
+///
+/// Replaying is safe because every ask is a recorded flag the visit reads and
+/// clears: an instance that recorded nothing has a visit that finds nothing and
+/// emits nothing. Call it only after the instance accepts public control again,
+/// from a control path — it allocates, so never from the audio thread.
+pub(crate) fn carry_standing_asks(instance_id: &str) {
+    carry_standing_asks_through(instance_id, notify_plugin_host_request);
+}
+
+fn carry_standing_asks_through(instance_id: &str, wake: impl Fn(&str, PluginHostRequest)) {
+    signal_pending_main_thread_callback();
+    signal_pending_parameter_flush();
+    signal_pending_editor_resize();
+    signal_pending_tail_change();
+    signal_pending_latency_requery();
+    wake(instance_id, PluginHostRequest::StateDirty);
+    wake(instance_id, PluginHostRequest::ParametersRescan);
+    wake(instance_id, PluginHostRequest::ComponentRestart);
+}
+
 fn queue_request(queued: QueuedRequest) {
     if let Some(sender) = REQUEST_SENDER.get() {
         let _ = sender.send(queued);
@@ -155,6 +199,41 @@ fn queue_request(queued: QueuedRequest) {
 /// a block, and the next attempt finds it free — and an instance that is
 /// unloading or retired, which will refuse every attempt until the budget runs
 /// out and is never coming back.
+/// Why a follow-up did not reach the plugin, which is what decides a retry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum HostRequestError {
+    /// The control path refused the visit.
+    Refused(PluginControlRefusal),
+    /// The UI thread hop for a component restart did not run.
+    UiThread(UiThreadError),
+}
+
+impl std::fmt::Display for HostRequestError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Refused(refusal) => refusal.fmt(formatter),
+            Self::UiThread(error) => error.fmt(formatter),
+        }
+    }
+}
+
+impl std::error::Error for HostRequestError {}
+
+impl From<PluginControlRefusal> for HostRequestError {
+    fn from(refusal: PluginControlRefusal) -> Self {
+        Self::Refused(refusal)
+    }
+}
+
+impl From<PluginControlError<UiThreadError>> for HostRequestError {
+    fn from(error: PluginControlError<UiThreadError>) -> Self {
+        match error {
+            PluginControlError::Refused(refusal) => Self::Refused(refusal),
+            PluginControlError::Operation(error) => Self::UiThread(error),
+        }
+    }
+}
+
 fn should_retry_follow_up(attempt: u8, control_still_allowed: bool) -> bool {
     control_still_allowed && attempt + 1 < MAX_FOLLOW_UP_ATTEMPTS
 }
@@ -166,9 +245,9 @@ fn should_retry_follow_up(attempt: u8, control_still_allowed: bool) -> bool {
 /// the lifecycle. Split that way so the retry can be driven to its end — a
 /// failure replayed and then succeeding, and a run of failures giving up — which
 /// a test cannot do against a real control lock it has no way to hold.
-fn serve_queued_request(
+fn serve_queued_request<CarryError>(
     queued: QueuedRequest,
-    carry: impl FnOnce(&str, PluginHostRequest) -> Result<(), String>,
+    carry: impl FnOnce(&str, PluginHostRequest) -> Result<(), CarryError>,
     control_still_allowed: impl FnOnce() -> bool,
 ) -> Option<QueuedRequest> {
     let (instance_id, request, attempt) = queued;
@@ -194,7 +273,7 @@ fn serve_queued_request(
 /// saved over work the user never did.
 pub fn state_dirty_payload(
     instance_id: &str,
-    taken: Result<bool, String>,
+    taken: Result<bool, PluginControlRefusal>,
 ) -> Option<PluginStateDirty> {
     match taken {
         Ok(true) => Some(PluginStateDirty {
@@ -217,7 +296,8 @@ pub fn state_dirty_payload(
 /// Called from the parameter-event drain's tick, once it has taken the hint the
 /// recording side raised. The hint names no instance — it cannot, because
 /// `gui.request_resize` is `[thread-safe]` and may be raised from the audio
-/// thread — so this visits every engine-owned instance and lets each backend
+/// thread — so this visits every instance an editor can be open on, dormant
+/// ones included, and lets each backend
 /// answer for itself: [`AudioPlugin::apply_pending_editor_resize`] takes the
 /// newest recorded size and moves the host window, and an instance with nothing
 /// recorded applies nothing.
@@ -233,22 +313,67 @@ pub fn state_dirty_payload(
 /// control raises the hint again for the next tick; that retry is unbounded
 /// while the instance lives, which is the flush and tail legs' rule, and costs
 /// nothing once the ask is applied because taking the slot cleared it.
-pub fn apply_pending_editor_resizes(engine_plugins: &EnginePlugins) {
-    for (instance_id, runtime) in all_engine_runtimes(engine_plugins, "editor resize") {
-        let applied = runtime.try_with_control(DRAIN_CONTROL_TIMEOUT, |plugin| {
-            Ok(plugin.apply_pending_editor_resize())
-        });
-
-        if let Err(error) = &applied {
-            retry_unreached_instance(
-                &runtime,
-                &instance_id,
-                "editor resize",
-                error,
-                signal_pending_editor_resize,
-            );
+pub fn apply_pending_editor_resizes(
+    engine_plugins: &EnginePlugins,
+    command_plugins: &CommandPlugins,
+) {
+    let runtimes = all_editor_runtimes(
+        engine_plugins,
+        command_plugins,
+        "editor resize",
+        signal_pending_editor_resize,
+    );
+    RESIZE_RETRY.forget_absent(&runtimes);
+    for (instance_id, runtime) in runtimes.iter() {
+        if !RESIZE_RETRY.admits(instance_id, signal_pending_editor_resize) {
+            continue;
+        }
+        match apply_instance_resize(runtime) {
+            Ok(()) => RESIZE_RETRY.reached(instance_id),
+            Err(error) => {
+                RESIZE_RETRY.unreached(runtime, instance_id, &error, signal_pending_editor_resize)
+            }
         }
     }
+}
+
+/// The resize drain's retry rule; see [`EditorDrainRetry`].
+static RESIZE_RETRY: EditorDrainRetry = EditorDrainRetry::new("editor resize");
+
+#[cfg(test)]
+pub(crate) fn resize_retry() -> &'static EditorDrainRetry {
+    &RESIZE_RETRY
+}
+
+/// Apply one instance's pending resize where its window lives.
+///
+/// Moving the window waits for the window server's answer on the shell's
+/// thread, so the apply is carried there — bounded by the drain's hop budget,
+/// with the audio access seam claimed only once it has landed. A resize the hop
+/// never ran stays recorded for the retry. An instance with a resizer and no
+/// window to carry it to applies it in place; only a test installs one.
+fn apply_instance_resize(
+    runtime: &SharedHostedPlugin,
+) -> Result<(), PluginControlError<UiThreadError>> {
+    let visit = runtime.try_control_visit()?;
+    let window = visit.with_seam(DRAIN_CONTROL_TIMEOUT, |plugin| {
+        Ok::<_, UiThreadError>(plugin.editor_window_with_pending_resize())
+    })?;
+    let Some(window) = window else {
+        return visit
+            .with_seam(DRAIN_CONTROL_TIMEOUT, |plugin| {
+                Ok::<_, UiThreadError>(plugin.apply_pending_editor_resize())
+            })
+            .map(drop);
+    };
+    visit
+        .on_ui_thread_within(
+            &EditorWindowThread(window),
+            EDITOR_DRAIN_HOP_DEADLINE,
+            DRAIN_CONTROL_TIMEOUT,
+            |plugin| plugin.apply_pending_editor_resize(),
+        )
+        .map(drop)
 }
 
 /// Re-enumerate the plugin's parameters and tell the frontend its metadata moved.
@@ -268,17 +393,24 @@ fn rescan_parameters(
     instance_id: &str,
     engine_plugins: &EnginePlugins,
     events: &dyn EventSink,
-) -> Result<(), String> {
-    let rescanned = runtime.with_control(CONTROL_TIMEOUT, |plugin| {
-        if !plugin.take_parameters_rescan() {
-            return Ok(None);
-        }
-        Ok(Some(plugin.get_parameters()))
-    });
-    let reached_plugin = rescanned.as_ref().map(|_| ()).map_err(String::clone);
+) -> Result<(), PluginControlRefusal> {
+    let rescanned = runtime
+        .with_control(CONTROL_TIMEOUT, |plugin| {
+            if !plugin.take_parameters_rescan() {
+                return Ok::<_, std::convert::Infallible>(None);
+            }
+            Ok(Some(plugin.get_parameters()))
+        })
+        .map_err(PluginControlError::into_refusal);
+    let reached_plugin = rescanned.as_ref().map(|_| ()).map_err(Clone::clone);
 
-    if let Some(parameters) = rescanned_parameters(instance_id, rescanned) {
-        cache_parameters(engine_plugins, instance_id, parameters);
+    if let Some(mut parameters) = rescanned_parameters(instance_id, rescanned) {
+        // The contract is cached before the text pass, which can outlast a
+        // parameter write; the text is merged only where the value is unchanged.
+        // The event follows the merge so the frontend's first re-read has text.
+        cache_parameters(engine_plugins, instance_id, parameters.clone());
+        runtime.fill_parameter_text(&mut parameters, PARAMETER_TEXT_BUDGET);
+        cache_parameter_text(engine_plugins, instance_id, runtime, &parameters);
         events.emit(
             PLUGIN_PARAMETERS_RESCANNED_EVENT,
             PluginParametersRescanned {
@@ -300,7 +432,7 @@ fn rescan_parameters(
 /// ranges out of nowhere.
 pub fn rescanned_parameters(
     instance_id: &str,
-    rescanned: Result<Option<Vec<daw_plugin_host::PluginParameter>>, String>,
+    rescanned: Result<Option<Vec<daw_plugin_host::PluginParameter>>, PluginControlRefusal>,
 ) -> Option<Vec<daw_plugin_host::PluginParameter>> {
     match rescanned {
         Ok(parameters) => parameters,
@@ -335,6 +467,30 @@ fn cache_parameters(
     }
 }
 
+/// Merge the text a pass read into the cached list, where the cached value is
+/// still the one the text was read for. See [`merge_parameter_text`].
+///
+/// An unload+reload during the text pass leaves a different runtime under the
+/// same id; text read from the runtime that is gone is not that record's text.
+fn cache_parameter_text(
+    engine_plugins: &EnginePlugins,
+    instance_id: &str,
+    runtime: &SharedHostedPlugin,
+    texted: &[daw_plugin_host::PluginParameter],
+) {
+    let Ok(mut guard) = engine_plugins.lock() else {
+        eprintln!(
+            "[Plugin] parameter text failed to lock engine_plugins for instance {instance_id}"
+        );
+        return;
+    };
+    if let Some(instance) = guard.get_mut(instance_id) {
+        if std::ptr::eq(&*instance.runtime, runtime) {
+            merge_parameter_text(&mut instance.parameters, texted);
+        }
+    }
+}
+
 /// Make the `on_main_thread` calls the raised `request_callback` hint stands
 /// for.
 ///
@@ -359,7 +515,7 @@ fn service_pending_main_thread_callbacks(engine_plugins: &EnginePlugins) {
     for (instance_id, runtime) in all_engine_runtimes(engine_plugins, "main-thread callback") {
         let serviced = runtime.try_with_control(DRAIN_CONTROL_TIMEOUT, |plugin| {
             plugin.service_main_thread_callback();
-            Ok(())
+            Ok::<_, std::convert::Infallible>(())
         });
 
         if let Err(error) = &serviced {
@@ -381,15 +537,77 @@ fn report_state_change(
     runtime: &SharedHostedPlugin,
     instance_id: &str,
     events: &dyn EventSink,
-) -> Result<(), String> {
-    let taken = runtime.with_control(CONTROL_TIMEOUT, |plugin| Ok(plugin.take_state_dirty()));
-    let reached_plugin = taken.as_ref().map(|_| ()).map_err(String::clone);
+) -> Result<(), PluginControlRefusal> {
+    let taken = runtime
+        .with_control(CONTROL_TIMEOUT, |plugin| {
+            Ok::<_, std::convert::Infallible>(plugin.take_state_dirty())
+        })
+        .map_err(PluginControlError::into_refusal);
+    let reached_plugin = taken.as_ref().map(|_| ()).map_err(Clone::clone);
 
     if let Some(payload) = state_dirty_payload(instance_id, taken) {
         events.emit(PLUGIN_STATE_DIRTY_EVENT, payload);
     }
 
     reached_plugin
+}
+
+/// The shell's UI thread, once it has registered its window host.
+///
+/// A VST3 component restart is a sequence of host-to-plugin lifecycle calls —
+/// `setActive`, `getBusInfo`, `setBusArrangements`, `setupProcessing` — and the
+/// format makes every one of them on the UI thread. This watcher is not that
+/// thread, so it carries the restart there through the same lending seam the
+/// editor commands use.
+static UI_THREAD: RwLock<Option<Arc<dyn UiThread>>> = RwLock::new(None);
+
+/// Name the thread a plugin's restarts are carried to: a bus or reload restart
+/// here, and a latency restart in `host/latency_watcher.rs`. The shell's window
+/// host is that thread; registering a later one replaces the first.
+pub fn use_ui_thread(ui: Arc<dyn UiThread>) {
+    *UI_THREAD
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(ui);
+}
+
+pub(crate) fn registered_ui_thread() -> Option<Arc<dyn UiThread>> {
+    UI_THREAD
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+}
+
+/// Carry a recorded bus or reload restart out on the UI thread.
+///
+/// A layout the host cannot route is not a failed follow-up: the instance
+/// latches the refusal, reports it and passes its blocks dry, and asking again
+/// would refuse the same layout. Only not reaching the plugin is retried.
+///
+/// With no UI thread registered the restart is refused and reported, and not
+/// retried: no later attempt has a thread to run it on either. The plugin's flag
+/// stays standing, so its next ask is carried once a thread is registered.
+fn restart_component(
+    runtime: &SharedHostedPlugin,
+    instance_id: &str,
+    ui: Option<&dyn UiThread>,
+) -> Result<(), HostRequestError> {
+    let Some(ui) = ui else {
+        eprintln!(
+            "[Plugin] instance {instance_id} asked for a component restart, but no UI thread is \
+             registered to run it on; it is not carried until the plugin asks again"
+        );
+        return Ok(());
+    };
+    // The restart reactivates the component, which must not run beside
+    // `process`, so it runs under the audio access seam — but the seam is
+    // claimed once the call has landed on the UI thread, not across the wait
+    // for that thread to take it.
+    runtime
+        .with_control_on_ui_thread(CONTROL_TIMEOUT, ui, |plugin| {
+            plugin.apply_component_restart()
+        })
+        .map(|_routed_or_refused| ())
+        .map_err(HostRequestError::from)
 }
 
 /// Start the watcher thread. Idempotent: a second call is ignored, so the sender
@@ -459,11 +677,8 @@ fn serve_channel_wake(
 
     let again = serve_queued_request(
         queued,
-        |instance_id, request| match request {
-            PluginHostRequest::StateDirty => report_state_change(&runtime, instance_id, events),
-            PluginHostRequest::ParametersRescan => {
-                rescan_parameters(&runtime, instance_id, engine_plugins, events)
-            }
+        |instance_id, request| {
+            carry_request(&runtime, instance_id, request, engine_plugins, events)
         },
         || runtime.ensure_public_control_allowed().is_ok(),
     );
@@ -473,11 +688,316 @@ fn serve_channel_wake(
     }
 }
 
+/// Carry one ask out to the follow-up that answers it.
+fn carry_request(
+    runtime: &SharedHostedPlugin,
+    instance_id: &str,
+    request: PluginHostRequest,
+    engine_plugins: &EnginePlugins,
+    events: &dyn EventSink,
+) -> Result<(), HostRequestError> {
+    match request {
+        PluginHostRequest::StateDirty => {
+            report_state_change(runtime, instance_id, events).map_err(HostRequestError::from)
+        }
+        PluginHostRequest::ParametersRescan => {
+            rescan_parameters(runtime, instance_id, engine_plugins, events)
+                .map_err(HostRequestError::from)
+        }
+        PluginHostRequest::ComponentRestart => {
+            restart_component(runtime, instance_id, registered_ui_thread().as_deref())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use daw_engine::timeline::DeviceKind;
     use daw_plugin_host::ClapWrapper;
+
+    /// A UI thread that is never the caller's, and runs what it is handed
+    /// inline while counting it.
+    #[derive(Default)]
+    struct CountingUiThread {
+        lent: std::sync::atomic::AtomicUsize,
+    }
+
+    impl UiThread for CountingUiThread {
+        fn is_ui_thread(&self) -> bool {
+            false
+        }
+
+        fn run_on_ui_thread(
+            &self,
+            task: &Arc<crate::host::ui_thread::UiThreadTask>,
+        ) -> Result<(), UiThreadError> {
+            self.lent.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            task.run();
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_component_restart_is_carried_to_the_ui_thread() {
+        let wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("Restart Fixture", vec![], false);
+        let runtime = SharedHostedPlugin::new(wrapper.into());
+        let ui = CountingUiThread::default();
+
+        assert_eq!(restart_component(&runtime, "inst-1", Some(&ui)), Ok(()));
+
+        assert_eq!(
+            ui.lent.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "the restart runs on the UI thread, never on the watcher"
+        );
+    }
+
+    /// The registered UI thread is process-wide, so every test here that
+    /// registers or clears it takes this first.
+    static UI_THREAD_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    fn registered_ui_thread_guard(
+        ui: Option<Arc<dyn UiThread>>,
+    ) -> std::sync::MutexGuard<'static, ()> {
+        let guard = UI_THREAD_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *UI_THREAD
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = ui;
+        guard
+    }
+
+    #[test]
+    fn a_component_restart_wake_reaches_the_registered_ui_thread() {
+        let ui = Arc::new(CountingUiThread::default());
+        let _registered = registered_ui_thread_guard(None);
+        use_ui_thread(Arc::clone(&ui) as Arc<dyn UiThread>);
+        let (engine_plugins, runtime) = rescan_fixture(vec![], false);
+        let events = RecordingEventSink::default();
+
+        assert_eq!(
+            carry_request(
+                &runtime,
+                "inst-1",
+                PluginHostRequest::ComponentRestart,
+                &engine_plugins,
+                &events,
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            ui.lent.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "the wake carries the restart to the thread the shell registered"
+        );
+    }
+
+    /// The refused wake runs nothing, so the plugin's ask is still standing for
+    /// the next one; a restart run on the calling thread would have consumed it.
+    #[test]
+    fn a_component_restart_wake_with_no_ui_thread_registered_is_refused_not_parked() {
+        let _registered = registered_ui_thread_guard(None);
+        let bundle = InstalledVst3::create("component-restart-no-ui");
+        let runtime = restart_asking_vst3(&bundle);
+        let engine_plugins: EnginePlugins = Arc::new(Mutex::new(HashMap::new()));
+        let events = RecordingEventSink::default();
+
+        let again = serve_queued_request(
+            ("inst-1".to_string(), PluginHostRequest::ComponentRestart, 0),
+            |instance_id, request| {
+                carry_request(&runtime, instance_id, request, &engine_plugins, &events)
+            },
+            || runtime.ensure_public_control_allowed().is_ok(),
+        );
+        assert_eq!(
+            again, None,
+            "an ask no thread can carry is reported once, not queued to spin"
+        );
+        assert_eq!(
+            runtime.with_control(CONTROL_TIMEOUT, |plugin| plugin
+                .apply_component_restart()
+                .map_err(|error| error.to_string())),
+            Ok(true),
+            "the refused wake ran nothing, so the plugin's ask is still standing"
+        );
+    }
+
+    /// A UI thread that announces each task it is handed and holds it until
+    /// the test lets it run: a shell busy with something else.
+    struct ParkingUiThread {
+        posted: Mutex<std::sync::mpsc::Sender<()>>,
+        release: Mutex<std::sync::mpsc::Receiver<()>>,
+    }
+
+    impl UiThread for ParkingUiThread {
+        fn is_ui_thread(&self) -> bool {
+            false
+        }
+
+        fn run_on_ui_thread(
+            &self,
+            task: &Arc<crate::host::ui_thread::UiThreadTask>,
+        ) -> Result<(), UiThreadError> {
+            let _ = self.posted.lock().expect("posted channel").send(());
+            let _ = self.release.lock().expect("release channel").recv();
+            task.run();
+            Ok(())
+        }
+    }
+
+    /// #7196 on the VST3 restart path. The restart reactivates the component,
+    /// so it runs excluding `process` — but only once it has landed on the UI
+    /// thread. While the shell has not taken it, the plugin's blocks are served.
+    #[test]
+    fn a_component_restart_waiting_for_the_ui_thread_leaves_the_audio_seam_free() {
+        let bundle = InstalledVst3::create("component-restart-parked");
+        let runtime = restart_asking_vst3(&bundle);
+        let (posted, was_posted) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel();
+        let ui = ParkingUiThread {
+            posted: Mutex::new(posted),
+            release: Mutex::new(released),
+        };
+
+        let (free, restarted) = std::thread::scope(|scope| {
+            let restarting = scope.spawn(|| restart_component(&runtime, "inst-1", Some(&ui)));
+            was_posted
+                .recv_timeout(Duration::from_secs(10))
+                .expect("the restart must be handed to the UI thread");
+            let free = runtime.try_claim_control().is_some();
+            release.send(()).expect("the UI thread is parked");
+            (
+                free,
+                restarting.join().expect("the restart should not panic"),
+            )
+        });
+
+        assert!(
+            free,
+            "the audio thread must be able to claim the plugin while its restart waits for the \
+             UI thread"
+        );
+        assert_eq!(restarted, Ok(()));
+        assert_eq!(
+            runtime.with_control(CONTROL_TIMEOUT, |plugin| plugin
+                .apply_component_restart()
+                .map_err(|error| error.to_string())),
+            Ok(false),
+            "the restart ran once the UI thread took it, so no ask is left standing"
+        );
+    }
+
+    /// The harness's reconfiguring VST3 class, which has widened its output and
+    /// asked for a `kIoChanged` restart the host has not yet carried out.
+    fn restart_asking_vst3(bundle: &InstalledVst3) -> SharedHostedPlugin {
+        let descriptor_id = daw_plugin_host::vst3_class_id::format_class_id(
+            &sourdaw_harness_fx::VST3_RECONFIGURING_CLASS_ID,
+        );
+        let mut wrapper = daw_plugin_host::Vst3Wrapper::new(&bundle.path, &descriptor_id, 48_000.0)
+            .expect("the reconfiguring VST3 class loads");
+        wrapper.set_parameter(sourdaw_harness_fx::WIDEN_OUTPUT_PARAM_ID, 1.0);
+        SharedHostedPlugin::new(wrapper.into())
+    }
+
+    /// The harness cdylib this test binary's build produced, installed as a
+    /// `.vst3` bundle in a fresh temp directory torn down on drop.
+    struct InstalledVst3 {
+        root: std::path::PathBuf,
+        path: std::path::PathBuf,
+    }
+
+    impl InstalledVst3 {
+        fn create(test_name: &str) -> Self {
+            let unique = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_nanos())
+                .unwrap_or_default();
+            let root = std::env::temp_dir().join(format!(
+                "sourdaw-requests-{test_name}-{}-{unique}",
+                std::process::id()
+            ));
+            let path = root.join("HarnessFx.vst3");
+            let module = vst3_module_path(&path);
+            std::fs::create_dir_all(module.parent().expect("the module path has a parent"))
+                .expect("the bundle directories are created");
+            std::fs::copy(built_harness_cdylib(), &module)
+                .expect("the harness cdylib copies into the bundle");
+            if cfg!(target_os = "macos") {
+                std::fs::write(path.join("Contents").join("Info.plist"), HARNESS_INFO_PLIST)
+                    .expect("the bundle's Info.plist is written");
+            }
+            Self { root, path }
+        }
+    }
+
+    impl Drop for InstalledVst3 {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    fn built_harness_cdylib() -> std::path::PathBuf {
+        let file_name = if cfg!(target_os = "macos") {
+            "libsourdaw_harness_fx.dylib"
+        } else if cfg!(target_os = "windows") {
+            "sourdaw_harness_fx.dll"
+        } else {
+            "libsourdaw_harness_fx.so"
+        };
+        let test_binary = std::env::current_exe().expect("the test binary path resolves");
+        let deps_dir = test_binary
+            .parent()
+            .expect("the test binary lives in a deps directory");
+        let in_deps = deps_dir.join(file_name);
+        if in_deps.exists() {
+            return in_deps;
+        }
+        deps_dir
+            .parent()
+            .expect("the deps directory lives in a profile directory")
+            .join(file_name)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn vst3_module_path(bundle: &std::path::Path) -> std::path::PathBuf {
+        daw_plugin_host::vst3_module::macos_executable_path(bundle).expect("a macOS bundle layout")
+    }
+
+    #[cfg(target_os = "windows")]
+    fn vst3_module_path(bundle: &std::path::Path) -> std::path::PathBuf {
+        daw_plugin_host::vst3_module::windows_module_paths(bundle, std::env::consts::ARCH)
+            .expect("a Windows bundle layout")
+            .remove(0)
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    fn vst3_module_path(bundle: &std::path::Path) -> std::path::PathBuf {
+        daw_plugin_host::vst3_module::linux_module_path(bundle, std::env::consts::ARCH)
+            .expect("a Linux bundle layout")
+            .expect("the VST3 layout names this architecture")
+    }
+
+    const HARNESS_INFO_PLIST: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key>
+    <string>HarnessFx</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.sourdaw.harness-fx</string>
+    <key>CFBundlePackageType</key>
+    <string>BNDL</string>
+</dict>
+</plist>
+"#;
+
+    fn timed_out() -> PluginControlRefusal {
+        PluginControlRefusal::TimedOut {
+            plugin: "fixture".to_string(),
+        }
+    }
 
     #[test]
     fn a_recorded_state_change_becomes_an_event_naming_the_instance() {
@@ -500,7 +1020,7 @@ mod tests {
     #[test]
     fn a_failed_follow_up_emits_nothing_rather_than_a_dirty_mark_it_cannot_confirm() {
         assert_eq!(
-            state_dirty_payload("inst-1", Err("control path timed out".to_string())),
+            state_dirty_payload("inst-1", Err(timed_out())),
             None,
             "a failed follow-up must not ask the user to save work the plugin never reported"
         );
@@ -616,6 +1136,10 @@ mod tests {
             max_value: 1.0,
             unit: None,
             is_automatable: true,
+            display_text: None,
+            step_count: 0,
+            is_list: false,
+            is_read_only: false,
         }
     }
 
@@ -657,10 +1181,7 @@ mod tests {
     #[test]
     fn a_failed_rescan_leaves_the_cached_contract_standing() {
         assert_eq!(
-            published_ids(rescanned_parameters(
-                "inst-1",
-                Err("control path timed out".to_string())
-            )),
+            published_ids(rescanned_parameters("inst-1", Err(timed_out()))),
             None,
             "a failed re-enumeration must not replace a contract it could not read"
         );
@@ -693,9 +1214,20 @@ mod tests {
         parameters: Vec<daw_plugin_host::PluginParameter>,
         asked_for_a_rescan: bool,
     ) -> (EnginePlugins, Arc<SharedHostedPlugin>) {
+        rescan_fixture_observing(parameters, asked_for_a_rescan, None)
+    }
+
+    fn rescan_fixture_observing(
+        parameters: Vec<daw_plugin_host::PluginParameter>,
+        asked_for_a_rescan: bool,
+        observe_vendor_calls: Option<Box<dyn Fn() + Send + Sync>>,
+    ) -> (EnginePlugins, Arc<SharedHostedPlugin>) {
         let mut wrapper =
             ClapWrapper::new_engine_owned_command_fixture("Rescan Fixture", vec![], false);
         wrapper.set_engine_owned_command_fixture_parameters(parameters);
+        if let Some(observe) = observe_vendor_calls {
+            wrapper.observe_engine_owned_command_fixture_vendor_calls(observe);
+        }
         if asked_for_a_rescan {
             wrapper
                 .engine_owned_command_fixture_host_state()
@@ -753,6 +1285,325 @@ mod tests {
         );
     }
 
+    /// The cached list is what the frontend re-reads after the rescan event, and
+    /// an enumeration never carries text, so the rescan has to ask the plugin
+    /// for it before caching.
+    #[test]
+    fn a_rescan_caches_the_contract_with_the_plugins_text() {
+        let mut shaped = fixture_parameter(3);
+        shaped.display_text = Some("2.50 kHz".to_string());
+        let (engine_plugins, runtime) = rescan_fixture(vec![shaped], true);
+        let sink = RecordingEventSink::default();
+
+        assert!(rescan_parameters(&runtime, "inst-1", &engine_plugins, &sink).is_ok());
+
+        let cached_text: Vec<Option<String>> = engine_plugins
+            .lock()
+            .expect("engine_plugins lock")
+            .get("inst-1")
+            .expect("the instance is in the map")
+            .parameters
+            .iter()
+            .map(|parameter| parameter.display_text.clone())
+            .collect();
+        assert_eq!(cached_text, vec![Some("2.50 kHz".to_string())]);
+    }
+
+    /// The rescan's text pass blocks inside its first text read, a parameter
+    /// write lands in the cache, and the pass is released. The write is newer
+    /// than the contract the pass was reading, and its text is not the new
+    /// value's.
+    #[test]
+    fn a_rescan_keeps_a_parameter_write_that_lands_during_its_text_pass() {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counting = Arc::clone(&calls);
+        let (started, text_read_started) = std::sync::mpsc::channel::<()>();
+        let (go, text_read_may_finish) = std::sync::mpsc::channel::<()>();
+        let started = Mutex::new(started);
+        let text_read_may_finish = Mutex::new(text_read_may_finish);
+        let mut shaped = fixture_parameter(3);
+        shaped.display_text = Some("2.50 kHz".to_string());
+        let (engine_plugins, runtime) = rescan_fixture_observing(
+            vec![shaped],
+            true,
+            Some(Box::new(move || {
+                // Call 0 is the enumeration, 1 the first text read.
+                if counting.fetch_add(1, std::sync::atomic::Ordering::SeqCst) != 1 {
+                    return;
+                }
+                started
+                    .lock()
+                    .expect("the started channel is free")
+                    .send(())
+                    .expect("the test thread awaits the text read");
+                text_read_may_finish
+                    .lock()
+                    .expect("the go channel is free")
+                    .recv()
+                    .expect("the test thread releases the text read");
+            })),
+        );
+        let sink = Arc::new(RecordingEventSink::default());
+
+        let rescanning = (
+            Arc::clone(&runtime),
+            Arc::clone(&engine_plugins),
+            Arc::clone(&sink),
+        );
+        let rescan = std::thread::spawn(move || {
+            let (runtime, engine_plugins, sink) = rescanning;
+            rescan_parameters(&runtime, "inst-1", &engine_plugins, sink.as_ref())
+        });
+        text_read_started
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the rescan reaches its text pass");
+        {
+            let mut guard = engine_plugins.lock().expect("engine_plugins lock");
+            go.send(()).expect("the text read awaits its release");
+            let instance = guard.get_mut("inst-1").expect("the instance is in the map");
+            instance.parameters[0].value = 0.9;
+            instance.parameters[0].display_text = None;
+        }
+        assert!(rescan.join().expect("the rescan must not panic").is_ok());
+
+        let cached: Vec<(f64, Option<String>)> = engine_plugins
+            .lock()
+            .expect("engine_plugins lock")
+            .get("inst-1")
+            .expect("the instance is in the map")
+            .parameters
+            .iter()
+            .map(|parameter| (parameter.value, parameter.display_text.clone()))
+            .collect();
+        assert_eq!(
+            cached,
+            vec![(0.9, None)],
+            "a write during the text pass keeps its value and takes no text read for the old one"
+        );
+    }
+
+    /// The frontend re-reads the list when the rescan event arrives, so the
+    /// event must not go out while the text pass is still reading: that first
+    /// re-read would find no text. The pass is parked at its first text read,
+    /// no event may have been emitted, and releasing it emits exactly one.
+    #[test]
+    fn a_rescan_emits_its_event_only_after_its_text_pass() {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counting = Arc::clone(&calls);
+        let (started, text_read_started) = std::sync::mpsc::channel::<()>();
+        let (go, text_read_may_finish) = std::sync::mpsc::channel::<()>();
+        let started = Mutex::new(started);
+        let text_read_may_finish = Mutex::new(text_read_may_finish);
+        let mut shaped = fixture_parameter(3);
+        shaped.display_text = Some("2.50 kHz".to_string());
+        let (engine_plugins, runtime) = rescan_fixture_observing(
+            vec![shaped],
+            true,
+            Some(Box::new(move || {
+                // Call 0 is the enumeration, 1 the first text read.
+                if counting.fetch_add(1, std::sync::atomic::Ordering::SeqCst) != 1 {
+                    return;
+                }
+                started
+                    .lock()
+                    .expect("the started channel is free")
+                    .send(())
+                    .expect("the test thread awaits the text read");
+                text_read_may_finish
+                    .lock()
+                    .expect("the go channel is free")
+                    .recv()
+                    .expect("the test thread releases the text read");
+            })),
+        );
+        let sink = Arc::new(RecordingEventSink::default());
+
+        let rescanning = (
+            Arc::clone(&runtime),
+            Arc::clone(&engine_plugins),
+            Arc::clone(&sink),
+        );
+        let rescan = std::thread::spawn(move || {
+            let (runtime, engine_plugins, sink) = rescanning;
+            rescan_parameters(&runtime, "inst-1", &engine_plugins, sink.as_ref())
+        });
+        text_read_started
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the rescan reaches its text pass");
+        let events_during_the_pass = sink.events();
+        go.send(()).expect("the text read awaits its release");
+        assert!(rescan.join().expect("the rescan must not panic").is_ok());
+
+        assert_eq!(
+            events_during_the_pass,
+            Vec::new(),
+            "no event goes out while the text pass is still reading"
+        );
+        assert_eq!(sink.events().len(), 1, "the event follows the text pass");
+    }
+
+    /// The rescan's text pass blocks inside its first text read. A rescan means
+    /// the plugin may have renamed or rescaled its controls, so the text cached
+    /// for an entry whose value is unchanged is suspect and is not carried
+    /// into the cache while the pass runs.
+    #[test]
+    fn a_rescan_does_not_carry_the_cached_text_of_an_unchanged_value_during_its_text_pass() {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counting = Arc::clone(&calls);
+        let (started, text_read_started) = std::sync::mpsc::channel::<()>();
+        let (go, text_read_may_finish) = std::sync::mpsc::channel::<()>();
+        let started = Mutex::new(started);
+        let text_read_may_finish = Mutex::new(text_read_may_finish);
+        let mut shaped = fixture_parameter(3);
+        shaped.display_text = Some("2.50 kHz".to_string());
+        let (engine_plugins, runtime) = rescan_fixture_observing(
+            vec![shaped],
+            true,
+            Some(Box::new(move || {
+                // Call 0 is the enumeration, 1 the first text read.
+                if counting.fetch_add(1, std::sync::atomic::Ordering::SeqCst) != 1 {
+                    return;
+                }
+                started
+                    .lock()
+                    .expect("the started channel is free")
+                    .send(())
+                    .expect("the test thread awaits the text read");
+                text_read_may_finish
+                    .lock()
+                    .expect("the go channel is free")
+                    .recv()
+                    .expect("the test thread releases the text read");
+            })),
+        );
+        {
+            let mut guard = engine_plugins.lock().expect("engine_plugins lock");
+            let instance = guard.get_mut("inst-1").expect("the instance is in the map");
+            let mut seeded = fixture_parameter(3);
+            seeded.display_text = Some("old text".to_string());
+            instance.parameters = vec![seeded];
+        }
+        let sink = Arc::new(RecordingEventSink::default());
+
+        let rescanning = (
+            Arc::clone(&runtime),
+            Arc::clone(&engine_plugins),
+            Arc::clone(&sink),
+        );
+        let rescan = std::thread::spawn(move || {
+            let (runtime, engine_plugins, sink) = rescanning;
+            rescan_parameters(&runtime, "inst-1", &engine_plugins, sink.as_ref())
+        });
+        text_read_started
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the rescan reaches its text pass");
+        let during_the_pass: Vec<Option<String>> = engine_plugins
+            .lock()
+            .expect("engine_plugins lock")
+            .get("inst-1")
+            .expect("the instance is in the map")
+            .parameters
+            .iter()
+            .map(|parameter| parameter.display_text.clone())
+            .collect();
+        go.send(()).expect("the text read awaits its release");
+        assert!(rescan.join().expect("the rescan must not panic").is_ok());
+
+        assert_eq!(
+            during_the_pass,
+            vec![None],
+            "a rescanned contract is cached without the text of the one it replaced"
+        );
+    }
+
+    /// The rescan's text pass blocks inside its first text read, the instance
+    /// is unloaded and reloaded under the same id, and the pass is released.
+    /// The new record holds a different runtime, so text read from the old one
+    /// must not land on it even though the parameter id and value match.
+    #[test]
+    fn a_rescan_text_pass_does_not_text_a_record_reloaded_under_the_same_id() {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counting = Arc::clone(&calls);
+        let (started, text_read_started) = std::sync::mpsc::channel::<()>();
+        let (go, text_read_may_finish) = std::sync::mpsc::channel::<()>();
+        let started = Mutex::new(started);
+        let text_read_may_finish = Mutex::new(text_read_may_finish);
+        let mut shaped = fixture_parameter(3);
+        shaped.display_text = Some("2.50 kHz".to_string());
+        let (engine_plugins, runtime) = rescan_fixture_observing(
+            vec![shaped],
+            true,
+            Some(Box::new(move || {
+                // Call 0 is the enumeration, 1 the first text read.
+                if counting.fetch_add(1, std::sync::atomic::Ordering::SeqCst) != 1 {
+                    return;
+                }
+                started
+                    .lock()
+                    .expect("the started channel is free")
+                    .send(())
+                    .expect("the test thread awaits the text read");
+                text_read_may_finish
+                    .lock()
+                    .expect("the go channel is free")
+                    .recv()
+                    .expect("the test thread releases the text read");
+            })),
+        );
+        let sink = Arc::new(RecordingEventSink::default());
+
+        let rescanning = (
+            Arc::clone(&runtime),
+            Arc::clone(&engine_plugins),
+            Arc::clone(&sink),
+        );
+        let rescan = std::thread::spawn(move || {
+            let (runtime, engine_plugins, sink) = rescanning;
+            rescan_parameters(&runtime, "inst-1", &engine_plugins, sink.as_ref())
+        });
+        text_read_started
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the rescan reaches its text pass");
+        let mut reloaded_wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("Reloaded Fixture", vec![], false);
+        reloaded_wrapper.set_engine_owned_command_fixture_parameters(vec![fixture_parameter(3)]);
+        let reloaded_parameters = reloaded_wrapper.get_parameters();
+        let reloaded_runtime = Arc::new(SharedHostedPlugin::new(reloaded_wrapper.into()));
+        {
+            let mut guard = engine_plugins.lock().expect("engine_plugins lock");
+            go.send(()).expect("the text read awaits its release");
+            guard.remove("inst-1");
+            guard.insert(
+                "inst-1".to_string(),
+                EnginePluginInstanceData {
+                    engine_plugin_id: 12,
+                    runtime: Arc::clone(&reloaded_runtime),
+                    name: "Reloaded Fixture".to_string(),
+                    parameters: reloaded_parameters,
+                    has_gui: false,
+                    chain_kind: DeviceKind::Effect,
+                    parameter_events: None,
+                    load_resolution: crate::commands::plugins::VettedRegistryEntry::fixture(),
+                },
+            );
+        }
+        assert!(rescan.join().expect("the rescan must not panic").is_ok());
+
+        let guard = engine_plugins.lock().expect("engine_plugins lock");
+        let record = guard.get("inst-1").expect("the instance is in the map");
+        assert!(Arc::ptr_eq(&record.runtime, &reloaded_runtime));
+        let cached_text: Vec<Option<String>> = record
+            .parameters
+            .iter()
+            .map(|parameter| parameter.display_text.clone())
+            .collect();
+        assert_eq!(
+            cached_text,
+            vec![None],
+            "text read from the unloaded runtime must not land on the reloaded record"
+        );
+    }
+
     /// A wake whose flag another visit already consumed must leave both alone: a
     /// re-read nobody asked for would replace the cache on every duplicate wake
     /// and have the frontend re-fetch for no change.
@@ -777,16 +1628,10 @@ mod tests {
         assert_eq!(json, r#"{"instance_id":"inst-7"}"#);
     }
 
-    /// The main-thread callback hint is process-wide, so every test here that
-    /// raises it, sweeps on it or asserts it takes this first.
-    static MAIN_THREAD_CALLBACK_HINT_TEST_LOCK: Mutex<()> = Mutex::new(());
-
+    /// The hints are process-wide, so every test here that raises one, sweeps on
+    /// it or asserts it takes the shared guard first.
     fn main_thread_callback_hint_guard() -> std::sync::MutexGuard<'static, ()> {
-        let guard = MAIN_THREAD_CALLBACK_HINT_TEST_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        take_pending_main_thread_callback_signal();
-        guard
+        crate::host::hint_test_support::guard()
     }
 
     /// One engine-owned instance in a real map, whose fixture has already
@@ -881,7 +1726,7 @@ mod tests {
                 .with_control(CONTROL_TIMEOUT, |_| {
                     entered_sender.send(()).expect("signal entry");
                     release_receiver.recv().expect("wait for release");
-                    Ok(())
+                    Ok::<_, String>(())
                 })
                 .expect("the holder reaches the control seam");
         });
@@ -932,5 +1777,92 @@ mod tests {
         // The sender is only installed by `start`, which no unit test runs; this
         // asserts a plugin loaded in a headless build cannot panic on its wake.
         notify_plugin_host_request("never-started", PluginHostRequest::StateDirty);
+    }
+
+    /// #6651. An ask recorded before an unload began, whose visit the unload
+    /// refused and the retry rule dropped, is carried once the unload is
+    /// cancelled: the cancel replays both channel asks, and serving them reaches
+    /// the plugin's recorded flag.
+    #[test]
+    fn a_state_change_asked_during_a_cancelled_unload_is_carried_afterwards() {
+        let _guard = main_thread_callback_hint_guard();
+        let wrapper = ClapWrapper::new_engine_owned_command_fixture("Dirty Fixture", vec![], false);
+        wrapper
+            .engine_owned_command_fixture_host_state()
+            .mark_state_dirty();
+        let runtime = SharedHostedPlugin::new(wrapper.into());
+        let sink = RecordingEventSink::default();
+
+        // The visit the plugin's wake bought, refused by the unload and dropped
+        // by the retry rule: no event, no replay.
+        runtime.begin_unload();
+        let dropped = serve_queued_request(
+            ("inst-1".to_string(), PluginHostRequest::StateDirty, 0),
+            |instance_id, _| report_state_change(&runtime, instance_id, &sink),
+            || runtime.ensure_public_control_allowed().is_ok(),
+        );
+        assert!(
+            dropped.is_none(),
+            "the retry rule gives up on an unloading instance"
+        );
+        assert!(sink.events.lock().expect("event log").is_empty());
+
+        runtime.cancel_unload();
+        let queued = std::cell::RefCell::new(Vec::new());
+        carry_standing_asks_through("inst-1", |instance_id, request| {
+            queued
+                .borrow_mut()
+                .push((instance_id.to_string(), request, 0u8));
+        });
+
+        for ask in queued.into_inner() {
+            serve_queued_request(
+                ask,
+                |instance_id, request| match request {
+                    PluginHostRequest::StateDirty => {
+                        report_state_change(&runtime, instance_id, &sink)
+                    }
+                    PluginHostRequest::ParametersRescan | PluginHostRequest::ComponentRestart => {
+                        Ok(())
+                    }
+                },
+                || true,
+            );
+        }
+
+        assert_eq!(
+            sink.events.lock().expect("event log").len(),
+            1,
+            "the standing state-change ask must reach the project after the cancel"
+        );
+    }
+
+    /// The replay is every channel ask, and it is every hint: an instance may be
+    /// holding any of them, and a hint the cancel left down is an ask nothing
+    /// carries.
+    #[test]
+    fn carrying_standing_asks_replays_every_channel_ask_and_raises_every_hint() {
+        let _guard = main_thread_callback_hint_guard();
+        let replayed = std::cell::RefCell::new(Vec::new());
+
+        carry_standing_asks_through("inst-1", |instance_id, request| {
+            replayed
+                .borrow_mut()
+                .push((instance_id.to_string(), request));
+        });
+
+        assert_eq!(
+            replayed.into_inner(),
+            [
+                ("inst-1".to_string(), PluginHostRequest::StateDirty),
+                ("inst-1".to_string(), PluginHostRequest::ParametersRescan),
+                ("inst-1".to_string(), PluginHostRequest::ComponentRestart),
+            ]
+        );
+        assert!(take_pending_main_thread_callback_signal());
+        assert!(daw_plugin_host::take_pending_parameter_flush_signal());
+        assert!(daw_plugin_host::take_pending_editor_resize_signal());
+        assert!(daw_plugin_host::take_pending_tail_change_signal());
+        assert!(daw_plugin_host::take_pending_latency_requery_signal());
     }
 }

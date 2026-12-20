@@ -1,16 +1,26 @@
 import { isDeviceReleaseAdmitted } from '#/infra/release/deviceReleaseAdmission';
-import { trackStore } from '#/modules/Arrangement/stores';
+import { type Track, trackStore } from '#/modules/Arrangement/stores';
 import { getSynthParamsForTrack } from '#/modules/Arrangement/useCases';
 import {
     applyNoteExpression,
     builtinSynthVoice,
+    type classifyNoteReceivingDevice,
     ensureTrackStrip,
+    findMidiTransformDevice,
+    findPadOutputHost,
     getAudioContext,
     getCompensationDelay,
     getCurrentTime,
     getDefaultBendRangeSemitones,
     getNoteExpressionDimensions,
+    hostsPadOutputs,
+    hostsStoredControllers,
+    isBypassedNoteReceiver,
+    isMidiTransformDevice,
     registerScheduledSource,
+    resolveDrumKitBy,
+    resolveDrumKitOutputGain,
+    resolveLiveNoteControls,
     scheduleFaustNote,
     startNoteExpression,
 } from '#/modules/AudioEngine/useCases';
@@ -20,6 +30,7 @@ import {
     frozenMidiTakeRepeats,
     midiStore,
     projectFrozenMidiTakeWindow,
+    resolveFrozenMidiControllerPasses,
     selectMidiNotesForRecordingPass,
 } from '#/modules/MIDI/stores';
 import {
@@ -33,12 +44,6 @@ import {
 } from '#/modules/MIDI/useCases';
 import { isBeatInClipLoopWindow, resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
-import {
-    isBypassedNoteReceiver,
-    type NoteReceivingInstrumentKind,
-    resolveDrumKitBy,
-    resolveDrumKitOutputGain,
-} from '#/utils/deviceTypeMatching';
 import { MAX_MIDI_DATA_7BIT, PITCH_BEND_MAX, PITCH_BEND_MIN } from '#/utils/midiData';
 import { resolveToasterPadIndex, TOASTER_NEUTRAL_MIDI_NOTE } from '#/utils/toasterNoteProjection';
 import { getToasterSwingOffsetBeats } from '#/utils/toasterSwingProjection';
@@ -74,7 +79,6 @@ import { releaseUnrestoredStoredControllers } from './releaseUnrestoredStoredCon
 import { relocateHeldNoteExpression } from './relocateHeldNoteExpression';
 import { resolveChannelBendClips } from './resolveChannelBendClips';
 import { resolveDrumKit } from './resolveDrumKit';
-import { resolveFrozenMidiControllerPasses } from './resolveFrozenMidiControllerPasses';
 import { resolveMidiWindowClips } from './resolveMidiWindowClips';
 import { resolvePlaybackNoteReceiver } from './resolvePlaybackNoteReceiver';
 import { resolveStoredControllerClips } from './resolveStoredControllerClips';
@@ -84,37 +88,31 @@ import { scheduleFrozenTrack } from './scheduleFrozenTrack';
 import { scheduleStoredControllers } from './scheduleStoredControllers';
 import { selectMidiNotesForLoopWindow } from './selectMidiNotesForLoopWindow';
 import { takeHeldNoteExpression } from './takeHeldNoteExpression';
+import { trackMidiFxWindow } from './trackMidiFxPassCache';
 
 import type { PreparedInitialMidiWindow } from './prepareInitialMidiWindow';
 import type { LiveYeastNote } from './processLiveYeastTrackBlock';
 import type { SchedulerCancellation } from './schedulerCancellation';
 
-// Worklet synth device types that share a common noteOn/noteOff controls interface.
-// Each entry maps a device type to the controls property name on the device node
-// and an optional velocity transform (defaults to identity).
-type WorkletSynthEntry = {
-    controlsKey: 'fermenterControls' | 'grandBouleControls' | 'levainControls' | 'crumbsControls';
-    velocityTransform?: (velocity: number) => number;
-};
+type NoteReceivingInstrumentKind = NonNullable<ReturnType<typeof classifyNoteReceivingDevice>>;
 
-const WORKLET_SYNTH_DEVICES: Record<string, WorkletSynthEntry> = {
-    fermenter: { controlsKey: 'fermenterControls' },
-    'grand-boule': {
-        controlsKey: 'grandBouleControls',
-        velocityTransform: (value: number) => value / 127,
-    },
-    levain: { controlsKey: 'levainControls' },
-    // Crumbs' catalog id carries the `builtin-` prefix. Without this row a
-    // Crumbs track fell through to the built-in fallback synth here while the
-    // offline render voiced the real sampler — the same live/offline split the
-    // device's export refusal was hiding, just pointing the other way.
-    'builtin-crumbs': { controlsKey: 'crumbsControls' },
-};
+function collectEnabledBusIds(tracks: readonly Track[]): ReadonlySet<string> {
+    return new Set(
+        tracks.filter((candidate) => candidate.kind === 'bus' && !candidate.disabled).map((candidate) => candidate.id)
+    );
+}
+
+function shouldWithholdTrackMidi(track: Track, busTrackIds: ReadonlySet<string>): boolean {
+    if (track.disabled) {
+        return true;
+    }
+    return track.muted && !track.sends.some((send) => send.preFader && busTrackIds.has(send.busId));
+}
 
 // A Toaster child's notes go to its parent's kit, whatever else the parent's
 // chain holds; only this parent arm looks for a toaster outside the receiver.
 function findToasterDevice<TDevice extends { type: string }>(devices: readonly TDevice[]): TDevice | undefined {
-    return devices.find((device) => device.type === 'toaster');
+    return findPadOutputHost(devices);
 }
 
 // The receiver of a track's own notes when it is of one family, else undefined.
@@ -173,7 +171,9 @@ function resolveToasterTarget(
     }
     const toasterDevice = device;
     const ownerStrip = ownerTrack.id === track.id ? strip : ensureTrackStrip(ownerTrack.id);
-    const node = ownerStrip.deviceNodes.find((data) => data.deviceId === toasterDevice.id || data.type === 'toaster');
+    const node = ownerStrip.deviceNodes.find(
+        (data) => data.deviceId === toasterDevice.id || hostsPadOutputs(data.type)
+    );
     return node?.toasterControls ? { ownerTrack, device: toasterDevice, pad, controls: node.toasterControls } : null;
 }
 
@@ -189,7 +189,7 @@ function resolveStoredControllerDevice(
     track: SchedulerTrack,
     tracks: readonly SchedulerTrack[]
 ): { device: SchedulerTrack['devices'][number]; node: SchedulerTrackStrip['deviceNodes'][number] } | null {
-    if (track.devices.some((candidate) => candidate.type === 'yeast')) {
+    if (track.devices.some((candidate) => isMidiTransformDevice(candidate.type))) {
         return null;
     }
     const strip = ensureTrackStrip(track.id);
@@ -197,7 +197,7 @@ function resolveStoredControllerDevice(
         return null;
     }
     const device = findReceiverOfKind(track.devices, 'worklet-synth');
-    if (!device || (device.type !== 'grand-boule' && device.type !== 'levain')) {
+    if (!device || !hostsStoredControllers(device.type)) {
         return null;
     }
     const node = strip.deviceNodes.find((candidate) => candidate.deviceId === device.id);
@@ -496,6 +496,7 @@ export async function scheduleMidiNotes(
     eventSchedulingAnchor = initialSchedulingAnchor,
     onTrackComplete?: (trackId: string) => void
 ): Promise<void> {
+    const midiFxWindow = trackMidiFxWindow(fromBeat, toBeat);
     const isCurrent = () => (cancellation?.isCurrent() ?? true) && (preparedInitialWindow?.isCurrent() ?? true);
     if (preparedInitialWindow && !isCurrent()) {
         return;
@@ -556,9 +557,7 @@ export async function scheduleMidiNotes(
     // post-fader send dies with the mute and a send to a bus that no longer
     // exists reaches nothing, so both stay skipped, as the audio twin skips
     // them.
-    const busTrackIds = new Set(
-        tracks.filter((candidate) => candidate.kind === 'bus').map((candidate) => candidate.id)
-    );
+    const busTrackIds = collectEnabledBusIds(tracks);
     // The devices a relocating window restored, so the sweep after the tracks
     // lifts only what no track restored.
     const restoredStoredControllerDevices = new Set<string>();
@@ -778,7 +777,7 @@ export async function scheduleMidiNotes(
                 onTrackComplete?.(track.id);
             }
         };
-        if (track.muted && !track.sends.some((send) => send.preFader && busTrackIds.has(send.busId))) {
+        if (shouldWithholdTrackMidi(track, busTrackIds)) {
             noteStoredControllersTrackMuteWithheld(track.id);
             completeTrack();
             continue;
@@ -827,7 +826,7 @@ export async function scheduleMidiNotes(
         const drumKit = receivesOnDrumKit && !drumKitDef ? resolveDrumKit(track.devices) : null;
         const drumKitGain = resolveDrumKitOutputGain(track.devices);
         const withheldNoteVoicingDevice = findWithheldNoteVoicingDevice(track, tracks);
-        const yeastDevice = track.devices.find((device) => device.type === 'yeast');
+        const yeastDevice = findMidiTransformDevice(track.devices);
         let yeastNotes: PreparedYeastTrackNotes | null | undefined;
         if (preparedInitialWindow) {
             yeastNotes = preparedInitialWindow.yeastByTrack.get(track.id);
@@ -964,9 +963,7 @@ export async function scheduleMidiNotes(
             const workletSynthDevice = toasterRoute
                 ? null
                 : (findReceiverOfKind(track.devices, 'worklet-synth') ?? null);
-            const workletSynthEntry = workletSynthDevice
-                ? (WORKLET_SYNTH_DEVICES[workletSynthDevice.type] ?? null)
-                : null;
+            const workletSynthEntry = workletSynthDevice ? resolveLiveNoteControls(workletSynthDevice.type) : null;
             const workletSynthNode = workletSynthDevice
                 ? (strip.deviceNodes.find((data) => data.deviceId === workletSynthDevice.id) ?? null)
                 : null;
@@ -1046,6 +1043,15 @@ export async function scheduleMidiNotes(
                     ? frozenRepeat.startBeat
                     : loopPassGrid.firstPassStartBeat + iter * loopLen;
                 const yeastRouteId = `live-yeast:${track.id}:${clip.id}:${absoluteOccurrenceIndex}`;
+                const applyPassMidiFx = (passNotes: readonly ScheduledMidiNote[]) =>
+                    midiFxWindow({
+                        track,
+                        clip,
+                        midiState,
+                        notes: passNotes,
+                        absoluteOccurrenceIndex,
+                        relativeOccurrenceIndex: frozenSource ? iter : undefined,
+                    });
                 let iterNotes: readonly (LiveYeastNote &
                     Pick<ScheduledMidiNote, 'expression'> & { recordedOwnBendBeat?: number })[];
                 if (yeastDevice) {
@@ -1062,7 +1068,7 @@ export async function scheduleMidiNotes(
                     if (!window) {
                         throw new Error('Invalid frozen MIDI take window');
                     }
-                    iterNotes = window.notes.flatMap((note) =>
+                    iterNotes = applyPassMidiFx(window.notes).flatMap((note) =>
                         projectCommittedGroove({
                             events: [note],
                             consumerType: 'clip',
@@ -1075,7 +1081,7 @@ export async function scheduleMidiNotes(
                     );
                 } else if (clip.loopEnabled) {
                     iterNotes = selectMidiNotesForLoopWindow({
-                        notes,
+                        notes: applyPassMidiFx(notes),
                         iterationStartBeat: iterationStart,
                         loopLengthBeats: loopLen,
                         midiOffsetBeats: clipMidiOffset,
@@ -1098,7 +1104,7 @@ export async function scheduleMidiNotes(
                     });
                 } else {
                     iterNotes = selectMidiNotesForSchedulerWindow({
-                        notes,
+                        notes: applyPassMidiFx(notes),
                         iterationStartBeat: iterationStart,
                         midiOffsetBeats: clipMidiOffset,
                         fromBeat,
@@ -1307,9 +1313,7 @@ export async function scheduleMidiNotes(
                                 continue;
                             }
                             const rawVel = projectedNote.velocity;
-                            const vel = workletSynthEntry.velocityTransform
-                                ? workletSynthEntry.velocityTransform(rawVel)
-                                : rawVel;
+                            const vel = workletSynthEntry.scaleVelocity(rawVel);
                             const noteChannel = note.channel ?? 0;
                             const articulationId = workletSynthDevice
                                 ? resolveMidiNoteArticulationId({
@@ -1321,7 +1325,10 @@ export async function scheduleMidiNotes(
                             // frame's events must reach the engine release,
                             // controller, note-on, expression whichever clip or
                             // window the note came from.
-                            if (workletSynthDevice?.type === 'levain' && workletSynthNode?.levainControls) {
+                            if (
+                                workletSynthEntry.controlsKey === 'levainControls' &&
+                                workletSynthNode?.levainControls
+                            ) {
                                 const levainControls = workletSynthNode.levainControls;
                                 posts.add('on', sampleFrame, () =>
                                     levainControls.noteOn(
@@ -1420,7 +1427,10 @@ export async function scheduleMidiNotes(
                             // pitch instead of the one held on that channel.
                             // All four control types accept three numbers, so
                             // the compiler had nothing to object to.
-                            if (workletSynthDevice?.type === 'grand-boule' && workletSynthNode?.grandBouleControls) {
+                            if (
+                                workletSynthEntry.controlsKey === 'grandBouleControls' &&
+                                workletSynthNode?.grandBouleControls
+                            ) {
                                 const grandBouleControls = workletSynthNode.grandBouleControls;
                                 posts.add('off', endSampleFrame, () =>
                                     grandBouleControls.noteOff(pitch, endSampleFrame, undefined, noteChannel)

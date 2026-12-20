@@ -21,8 +21,6 @@ beforeEach(async () => {
     setDurableAudioBufferOwnershipProvider(() => Promise.resolve([]));
 });
 
-afterEach(() => setDurableAudioBufferOwnershipProvider(null));
-
 /** Minimal AudioBuffer double backed by real Float32 channel data. */
 function createAudioBuffer({
     length,

@@ -1,5 +1,6 @@
+import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
-import { audioEngine, nativeLiveGraphSessionOffered, resumeEngine } from '#/modules/AudioEngine/useCases';
+import { AudioEngineToken, nativeLiveGraphSessionOffered, resumeEngine } from '#/modules/AudioEngine/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -31,19 +32,22 @@ import type { TransportState } from '../../models/TransportState';
  * browser build prepares its first window before admitting the roll; a desktop
  * build decides when the native session settles or the hold cap expires.
  */
-export async function startPlayback(onRoll?: (contextSeconds: number, beat: number) => void): Promise<void> {
-    audioEngine.beginAudioPreviewIntent().release();
-    try {
-        await startPlaybackRequest(onRoll);
-    } catch (error) {
-        // Gesture callers do not await this admission. Early setup failures
-        // happened before the roll was published; report them here so the
-        // new asynchronous boundary cannot turn a thrown setup error into an
-        // unobserved rejection.
-        logger.error(new Error('Playback start failed', { cause: error }));
-        notifyUser('Playback could not start. Press Play again.', 'error');
-    }
-}
+export const startPlayback = inject({ audioEngine: AudioEngineToken })(
+    ({ audioEngine }) =>
+        async function startPlayback(onRoll?: (contextSeconds: number, beat: number) => void): Promise<void> {
+            audioEngine.beginAudioPreviewIntent().release();
+            try {
+                await startPlaybackRequest(onRoll);
+            } catch (error) {
+                // Gesture callers do not await this admission. Early setup failures
+                // happened before the roll was published; report them here so the
+                // new asynchronous boundary cannot turn a thrown setup error into an
+                // unobserved rejection.
+                logger.error(new Error('Playback start failed', { cause: error }));
+                notifyUser('Playback could not start. Press Play again.', 'error');
+            }
+        }
+);
 
 /**
  * Whether Play must let an earlier gesture's closing take land before it takes
@@ -54,6 +58,13 @@ export async function startPlayback(onRoll?: (contextSeconds: number, beat: numb
  */
 function awaitsClosingTake(state: TransportState, startBeat: number): boolean {
     return recordingLifecycle.isClosingRecording() && opensPunchIn(state, startBeat);
+}
+
+function hostedEffectsForPlayback(strips: ReturnType<typeof ensureTrackStrips>) {
+    if (strips.status === 'ready') {
+        return strips.hostedEffectActivations;
+    }
+    return undefined;
 }
 
 async function startPlaybackRequest(onRoll?: (contextSeconds: number, beat: number) => void): Promise<void> {
@@ -80,7 +91,7 @@ async function startPlaybackRequest(onRoll?: (contextSeconds: number, beat: numb
         logger.warn(new Error('Audio engine resume failed on playback start', { cause: error }));
         notifyUser('Audio is still suspended — click anywhere to enable sound.', 'warning');
     });
-    ensureTrackStrips();
+    const strips = ensureTrackStrips({ collectHostedEffectActivations: true });
 
     const startPosition = resolveRollStartBeat(state, timeSignatureMapStore.value?.changes ?? []);
     const browserGeneration = nativeLiveGraphSessionOffered() ? null : claimSchedulerSession();
@@ -152,10 +163,15 @@ async function startPlaybackRequest(onRoll?: (contextSeconds: number, beat: numb
     // rather than opening behind a transport that is already sounding.
     const release: HoldRelease = { contextSeconds: null };
     try {
-        const session = startNativeSessionAtBeat(startPosition, state.tempo, {
-            kind: 'held',
-            webAudioRollingSince: () => release.contextSeconds,
-        });
+        const session = startNativeSessionAtBeat(
+            startPosition,
+            state.tempo,
+            {
+                kind: 'held',
+                webAudioRollingSince: () => release.contextSeconds,
+            },
+            hostedEffectsForPlayback(strips)
+        );
         await startSchedulerWhenNativeSessionSettles(session, generation, release, onRoll);
     } catch (error) {
         logger.error(new Error('Playback scheduler failed to start', { cause: error }));

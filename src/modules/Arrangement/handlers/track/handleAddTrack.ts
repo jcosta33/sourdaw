@@ -1,11 +1,21 @@
+import { hostsPadOutputs, resolveToasterPadBinding } from '#/modules/AudioEngine/useCases';
+import { captureProjectRootIdentity, DOC_PREFIX_ROOT, getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerMaterializationContext } from '#/utils/handlerContract';
 
-import { reserveNextTrackColor } from '../../models/Track';
+import { shouldCreateLiveTrackStrip } from '../../stores/trackEligibility';
+import { sanitizeTrackSnapshot, type Track } from '../../stores/trackStore';
 import { addTrack } from '../../useCases/addTrack';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
+import { projectTrackToLiveStrip } from '../../useCases/projectTrackToLiveStrip';
+import {
+    getRuntimeTrackStripInitializationPostCommitFailure,
+    type RuntimeTrackStripInitializationPostCommitError,
+} from '../../useCases/runtimeTrackStripPostCommit';
 import { planDefaultTrackName } from '../planDefaultTrackName';
 import { isAddTrackSessionEntry } from '../validateCreationSessionEntries';
+
+import { ensureStableCreationInputs } from './pinTrackCreationInputs';
 
 type AddTrackAction = Extract<AppAction, { type: 'addTrack' }>;
 
@@ -18,39 +28,6 @@ function ensureTrackName(action: AddTrackAction, context?: HandlerMaterializatio
     return action.payload.name;
 }
 
-function ensureTrackId(action: AddTrackAction): string {
-    if (action.payload.id) {
-        return action.payload.id;
-    }
-    const trackId = `track-ai-${crypto.randomUUID()}`;
-    action.payload.id = trackId;
-    return trackId;
-}
-
-// Every creation input the model would otherwise mint per execute — the
-// palette color (an advancing counter), the initial alternative id, and the
-// MIDI default-device id — is pinned onto the action once, alongside the id.
-// Without this, redo's re-execution produces a track that differs from the
-// content the discard guard captured, so the undo after a redo refuses with a
-// conflict and wedges the history head (#3696 round-trip).
-function ensureStableCreationInputs(action: AddTrackAction): string {
-    const trackId = ensureTrackId(action);
-    if (action.payload.color === undefined) {
-        action.payload.color = reserveNextTrackColor();
-    }
-    if (action.payload.initialAlternativeId === undefined) {
-        action.payload.initialAlternativeId = `alt-${crypto.randomUUID()}`;
-    }
-    if (
-        action.payload.initialDeviceId === undefined &&
-        action.payload.kind === 'midi' &&
-        action.payload.withoutDefaultDevice !== true
-    ) {
-        action.payload.initialDeviceId = `dev-synth-${crypto.randomUUID()}`;
-    }
-    return trackId;
-}
-
 // Guards for tracks this handler creates, keyed by action so describe-time
 // inverses can be finalized with the created entity once execute lands —
 // the same pattern handleCreateBus uses to keep its discard inverse
@@ -60,6 +37,7 @@ const pendingCreatedTrackGuards = new WeakMap<object, { entityJson: string; midi
 function executeAddTrackAction(action: AddTrackAction, context?: HandlerMaterializationContext) {
     ensureStableCreationInputs(action);
     const name = ensureTrackName(action, context);
+    const projectRoot = action.payload.parentId ? captureProjectRootIdentity() : undefined;
     const track = addTrack({ ...action.payload, name });
     if (!track) {
         return { status: 'no-write' as const };
@@ -68,7 +46,52 @@ function executeAddTrackAction(action: AddTrackAction, context?: HandlerMaterial
     if (guard) {
         guard.entityJson = JSON.stringify(track);
     }
-    return { status: 'written' as const };
+    return {
+        status: 'written' as const,
+        ...createRoutedPadStripEffect(track, projectRoot),
+    };
+}
+
+function createRoutedPadStripEffect(track: Track, projectRoot: string | undefined) {
+    if (projectRoot === undefined || !shouldCreateLiveTrackStrip(track, hostsPadOutputs)) {
+        return {};
+    }
+    const tracks = getTrackStoreState()?.tracks;
+    const binding = tracks && resolveToasterPadBinding(tracks, track.id);
+    if (!binding) {
+        return {};
+    }
+
+    const { toasterParentTrackId } = binding;
+    let failure: RuntimeTrackStripInitializationPostCommitError | undefined;
+    function projectCommittedPadStrip(): void {
+        if (captureProjectRootIdentity() !== projectRoot) {
+            return;
+        }
+        const document = getCrdtDoc(DOC_PREFIX_ROOT);
+        const committed = sanitizeTrackSnapshot(document?.tracks);
+        const committedBinding = resolveToasterPadBinding(committed.tracks, track.id);
+        if (committedBinding?.toasterParentTrackId !== toasterParentTrackId) {
+            return;
+        }
+        if (failure) {
+            throw failure;
+        }
+
+        // The Toaster stack stages the parent preset and its child tracks in
+        // one command. Let the preset's effect publish the parent before
+        // projecting its child's dry route from committed track state.
+        const result = projectTrackToLiveStrip({ trackId: track.id });
+        failure = getRuntimeTrackStripInitializationPostCommitFailure(result, track.id);
+        if (failure) {
+            throw failure;
+        }
+    }
+    return {
+        afterCommit: projectCommittedPadStrip,
+        afterAmbiguousCommit: projectCommittedPadStrip,
+        postCommitEffect: { kind: 'runtime-graph' as const, remediation: 'repair' as const },
+    };
 }
 
 export const handleAddTrack = createHandler<'addTrack'>({

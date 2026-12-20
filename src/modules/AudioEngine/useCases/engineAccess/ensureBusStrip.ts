@@ -1,7 +1,12 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { inject } from '#/infra/di/inject';
+
+import { AudioEngineToken } from './audioEngineToken';
 
 // ─── Bus operations ────────────────────────────────────────────────────────────
 
-export function ensureBusStrip(busId: string): void {
-    audioEngine.ensureBusStrip(busId);
-}
+export const ensureBusStrip = inject({ audioEngine: AudioEngineToken })(
+    ({ audioEngine }) =>
+        function ensureBusStrip(busId: string): void {
+            audioEngine.ensureBusStrip(busId);
+        }
+);

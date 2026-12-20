@@ -13,7 +13,7 @@ import {
 } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { getAutomationValueAtBeat } from '#/modules/Automation/useCases';
-import { midiStore, type MidiNote } from '#/modules/MIDI/stores';
+import { midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
 import {
     getChordAtBeat,
     projectClipControllerEvents,
@@ -46,6 +46,8 @@ import { scheduleFrozenTrack } from '../scheduleFrozenTrack';
 import { scheduleMidiNotes } from '../scheduleMidiNotes';
 
 import type { SchedulerCancellation } from '../schedulerCancellation';
+
+type MidiNote = MidiStoreState['notesByClipId'][string][number];
 
 registerDeviceEnginePorts();
 
@@ -150,7 +152,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     // Read at module scope by the MIDI barrel's live-input wiring, which the tests
     // that load the real projections past the barrel double evaluate.
     startFaustNote: vi.fn(),
-    soundsNativeNotes: vi.fn(() => false),
+    takesCarriedNativeNotes: vi.fn(() => false),
     writeNativeBuiltinParameters: vi.fn(),
     isDeviceCarriedByNativeSession: vi.fn(() => false),
     sendNativeLiveMidiControl: vi.fn(() => Promise.resolve(true)),

@@ -1,8 +1,10 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { executeUserAppAction } from '#/modules/Command/useCases';
+import { preferencesStore } from '#/modules/Preferences/stores';
+import { setTrackHeight } from '#/modules/Preferences/useCases';
 
 // Import mocked functions
 import { TrackDummy } from '../../../__tests__/TrackDummy';
@@ -115,6 +117,14 @@ const renderWithTooltip = (ui: React.ReactElement) => {
     return render(<TooltipProvider>{ui}</TooltipProvider>);
 };
 
+const getHeader = (name: string): HTMLElement => {
+    const header = screen.getByText(name).closest<HTMLElement>('.relative');
+    if (!header) {
+        throw new Error(`Expected header container for ${name}`);
+    }
+    return header;
+};
+
 describe('TrackHeader', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -130,16 +140,15 @@ describe('TrackHeader', () => {
         expect(screen.getByText('Test Track')).toBeInTheDocument();
     });
 
-    it('should have correct role and aria attributes', () => {
-        renderWithTooltip(<TrackHeader track={mockTrack} isSelected={false} />);
-        const row = screen.getByRole('row');
-        expect(row).toHaveAttribute('aria-selected', 'false');
-    });
+    it.each([
+        ['regular', mockTrack],
+        ['compact folder', mockFolderTrack],
+    ] as const)('does not expose row or selection semantics on the %s header itself', (_variant, track) => {
+        const { container } = renderWithTooltip(<TrackHeader track={track} isSelected={true} />);
 
-    it('should show aria-selected true when selected', () => {
-        renderWithTooltip(<TrackHeader track={mockTrack} isSelected={true} />);
-        const row = screen.getByRole('row');
-        expect(row).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByText(track.name)).toBeInTheDocument();
+        expect(screen.queryByRole('row')).not.toBeInTheDocument();
+        expect(container.querySelector('[aria-selected]')).toBeNull();
     });
 
     it('should render Mute button', () => {
@@ -168,6 +177,22 @@ describe('TrackHeader', () => {
         });
     });
 
+    it('marks a hidden track as hidden and dims it, and marks nothing on a shown track', () => {
+        const { unmount } = renderWithTooltip(<TrackHeader track={mockTrack} isSelected={false} />);
+        expect(screen.queryByTestId('track-hidden-badge')).not.toBeInTheDocument();
+        expect(getHeader('Test Track')).not.toHaveClass('opacity-50');
+        unmount();
+
+        renderWithTooltip(<TrackHeader track={{ ...mockTrack, hidden: true }} isSelected={false} />);
+        expect(screen.getByTestId('track-hidden-badge')).toHaveTextContent('Hidden');
+        expect(getHeader('Test Track')).toHaveClass('opacity-50');
+    });
+
+    it('marks a hidden folder row as hidden', () => {
+        renderWithTooltip(<TrackHeader track={{ ...mockFolderTrack, hidden: true }} isSelected={false} />);
+        expect(screen.getByTestId('track-hidden-badge')).toHaveTextContent('Hidden');
+    });
+
     it('should render folder track differently', () => {
         renderWithTooltip(<TrackHeader track={mockFolderTrack} isSelected={false} />);
         expect(screen.getByLabelText(/folder/i)).toBeInTheDocument();
@@ -180,6 +205,33 @@ describe('TrackHeader', () => {
 
         renderWithTooltip(<TrackHeader track={mockFolderTrack} isSelected={false} />);
         expect(screen.queryByTestId('resize-handle')).not.toBeInTheDocument();
+    });
+
+    it('scales the actual header bounds on a local preference change and keeps folders fixed', () => {
+        const previousMode = preferencesStore.value?.trackHeight ?? 'normal';
+        const tallerTrack = { ...mockTrack, id: 'taller', name: 'Taller Track', height: 80 };
+        try {
+            setTrackHeight('normal');
+            renderWithTooltip(
+                <>
+                    <TrackHeader track={mockTrack} isSelected={false} />
+                    <TrackHeader track={tallerTrack} isSelected={false} />
+                    <TrackHeader track={mockFolderTrack} isSelected={false} />
+                </>
+            );
+            const readHeights = () =>
+                ['Test Track', 'Taller Track', 'Folder Track'].map((name) => getHeader(name).style.height);
+
+            expect(readHeights()).toEqual(['64px', '80px', '26px']);
+            act(() => setTrackHeight('large'));
+            expect(readHeights()).toEqual(['96px', '120px', '26px']);
+            act(() => setTrackHeight('compact'));
+            expect(readHeights()).toEqual(['40px', '50px', '26px']);
+            expect(executeUserAppAction).not.toHaveBeenCalled();
+            expect(tallerTrack.height).toBe(80);
+        } finally {
+            act(() => setTrackHeight(previousMode));
+        }
     });
 
     it('should toggle folder collapse', () => {
@@ -332,6 +384,36 @@ describe('TrackHeader', () => {
         renderWithTooltip(<TrackHeader track={mockTrack} isSelected={false} />);
         fireEvent.click(screen.getByLabelText('Variation lanes for Test Track'));
         expect(toggleVariationLanes).toHaveBeenCalledWith('track1');
+    });
+
+    it('exposes the Variation Lanes pressed state for omitted, closed, and open lanes', () => {
+        expect(mockTrack).not.toHaveProperty('showVariationLanes');
+        renderWithTooltip(
+            <>
+                <TrackHeader track={mockTrack} isSelected={false} />
+                <TrackHeader
+                    track={{ ...mockTrack, id: 'closed', name: 'Closed', showVariationLanes: false }}
+                    isSelected={false}
+                />
+                <TrackHeader
+                    track={{ ...mockTrack, id: 'open', name: 'Open', showVariationLanes: true }}
+                    isSelected={false}
+                />
+            </>
+        );
+
+        expect(screen.getByRole('button', { name: 'Variation lanes for Test Track' })).toHaveAttribute(
+            'aria-pressed',
+            'false'
+        );
+        expect(screen.getByRole('button', { name: 'Variation lanes for Closed' })).toHaveAttribute(
+            'aria-pressed',
+            'false'
+        );
+        expect(screen.getByRole('button', { name: 'Variation lanes for Open' })).toHaveAttribute(
+            'aria-pressed',
+            'true'
+        );
     });
 
     it('names the variation and monitoring buttons of two tracks after their own track', () => {

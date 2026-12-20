@@ -1,3 +1,5 @@
+import { LOOP_MODULO_NOISE_TOLERANCE } from '#/utils/clipLoopOrigin';
+import { placeClipContentBeat } from '#/utils/loopPassNoteSegments';
 import { isPedalControllerLift } from '#/utils/pianoPedalController';
 
 import { type MidiCC, type MidiNote, type MidiPitchBend } from '../models/MidiNote';
@@ -14,8 +16,19 @@ export type SourceLocatedMidiPitchBend = MidiPitchBendWindowRow & { readonly sou
 export type MidiNoteWindowRow = MidiNote & { readonly recordedOwnBendBeat?: number };
 
 type MidiClipWindow = {
-    /** Added to every projected beat; places the window's content on the destination timeline. */
+    /**
+     * Where the window's content lands on the destination timeline, as a difference: `timelineStartBeat -
+     * visibleStartBeat`. It names the placement; the projection itself places from `timelineStartBeat`.
+     */
     beatOffset: number;
+    /**
+     * Where `visibleStartBeat` plays on the destination timeline, exactly as its owner computes it (a pass
+     * head is the iteration start). Every beat is placed from here, as `timelineStartBeat + (beat -
+     * visibleStartBeat)`, so a row on the window head is on that start bit for bit. Adding `beatOffset`
+     * instead misses it by an ulp whenever the head is not a dyadic fraction, which puts a head row
+     * outside the window it opens, or a float away from the note it ties.
+     */
+    timelineStartBeat: number;
     /** Content beats `[visibleStartBeat, visibleEndBeat)` are what the clip plays for one pass. */
     visibleStartBeat: number;
     visibleEndBeat: number;
@@ -72,6 +85,10 @@ function lastOwnBendBeatAt(note: MidiNote, sourceBeat: number): number | undefin
     return bendBeat;
 }
 
+function placeOnTimeline(beat: number, window: MidiClipWindow): number {
+    return placeClipContentBeat(beat, window.timelineStartBeat, window.visibleStartBeat);
+}
+
 function projectVisibleNote(note: MidiNote, window: MidiClipWindow, locatesOwnBend: boolean): MidiNoteWindowRow | null {
     if (!Number.isFinite(note.startBeat) || !Number.isFinite(note.duration) || note.duration < 0) {
         return null;
@@ -80,7 +97,7 @@ function projectVisibleNote(note: MidiNote, window: MidiClipWindow, locatesOwnBe
         if (note.startBeat < window.visibleStartBeat || note.startBeat >= window.visibleEndBeat) {
             return null;
         }
-        return { ...note, startBeat: note.startBeat + window.beatOffset };
+        return { ...note, startBeat: placeOnTimeline(note.startBeat, window) };
     }
 
     const clippedStartBeat = Math.max(note.startBeat, window.visibleStartBeat);
@@ -93,11 +110,14 @@ function projectVisibleNote(note: MidiNote, window: MidiClipWindow, locatesOwnBe
             fromOffset: clippedStartBeat - note.startBeat,
             duration: clippedEndBeat - clippedStartBeat,
         }),
-        startBeat: clippedStartBeat + window.beatOffset,
+        startBeat: placeOnTimeline(clippedStartBeat, window),
     };
     const bendBeat =
         locatesOwnBend && clippedStartBeat > note.startBeat ? lastOwnBendBeatAt(note, clippedStartBeat) : undefined;
-    return bendBeat === undefined ? projected : { ...projected, recordedOwnBendBeat: bendBeat + window.beatOffset };
+    if (bendBeat === undefined) {
+        return projected;
+    }
+    return { ...projected, recordedOwnBendBeat: placeOnTimeline(bendBeat, window) };
 }
 
 /**
@@ -107,12 +127,26 @@ function projectVisibleNote(note: MidiNote, window: MidiClipWindow, locatesOwnBe
  * head or clip, one ulp behind that head's own rows, where it would win the tie, so
  * it is never a visible row: it is dropped, or played where `closingLineBeat` says.
  */
+function closingLineTolerance(window: MidiClipWindow): number {
+    const span = window.visibleEndBeat - window.visibleStartBeat;
+    if (span > SAME_BEAT_TOLERANCE) {
+        return SAME_BEAT_TOLERANCE;
+    }
+    if (span > LOOP_MODULO_NOISE_TOLERANCE) {
+        return LOOP_MODULO_NOISE_TOLERANCE;
+    }
+    return 0;
+}
+
 function isAtOrPastVisibleEnd(beat: number, window: MidiClipWindow): boolean {
-    return beat >= window.visibleEndBeat - SAME_BEAT_TOLERANCE;
+    if (beat <= window.visibleStartBeat) {
+        return false;
+    }
+    return beat >= window.visibleEndBeat - closingLineTolerance(window);
 }
 
 function isOnClosingLine(beat: number, window: MidiClipWindow): boolean {
-    return Math.abs(beat - window.visibleEndBeat) <= SAME_BEAT_TOLERANCE;
+    return Math.abs(beat - window.visibleEndBeat) <= closingLineTolerance(window);
 }
 
 type CarriedRow<TRow> = { row: TRow; sourceIndex: number };
@@ -156,6 +190,13 @@ function keepLatestRow<TRow extends ControllerRow>(
     }
 }
 
+function resolvePriorPassCutoffBeat(window: MidiClipWindow, priorPassEndBeat: number | undefined): number | undefined {
+    if (priorPassEndBeat === undefined) {
+        return undefined;
+    }
+    return priorPassEndBeat - closingLineTolerance({ ...window, visibleEndBeat: priorPassEndBeat });
+}
+
 /**
  * The rows inside the window, and the rows each lane carries onto its start: every lane whose value in force
  * at the window start was set by an earlier row begins with that value at the window start, unless the lane
@@ -173,6 +214,7 @@ function projectVisibleControllerRows<TRow extends ControllerRow>(
     const lanesStartingAtWindow = new Set<string>();
     const visible: TRow[] = [];
     const closing: TRow[] = [];
+    const priorPassCutoffBeat = resolvePriorPassCutoffBeat(window, priorPassEndBeat);
 
     for (const [sourceIndex, row] of rows.entries()) {
         if (!Number.isFinite(row.beat)) {
@@ -184,11 +226,7 @@ function projectVisibleControllerRows<TRow extends ControllerRow>(
             }
             continue;
         }
-        if (
-            priorPassEndBeat !== undefined &&
-            row.beat < priorPassEndBeat - SAME_BEAT_TOLERANCE &&
-            carriesIntoWindow(row)
-        ) {
+        if (priorPassCutoffBeat !== undefined && row.beat < priorPassCutoffBeat && carriesIntoWindow(row)) {
             keepLatestRow(inForceAtPriorPassEnd, laneKey(row), { row, sourceIndex });
         }
         if (isAtOrPastVisibleEnd(row.beat, window)) {
@@ -200,7 +238,7 @@ function projectVisibleControllerRows<TRow extends ControllerRow>(
         if (row.beat === window.visibleStartBeat) {
             lanesStartingAtWindow.add(laneKey(row));
         }
-        visible.push({ ...row, beat: row.beat + window.beatOffset });
+        visible.push({ ...row, beat: placeOnTimeline(row.beat, window) });
     }
 
     const carriedFromThisPass = [...inForceAtStart].flatMap(([key, carry]) =>
@@ -218,7 +256,7 @@ function projectVisibleControllerRows<TRow extends ControllerRow>(
 }
 
 function placeOnWindowStart<TRow extends ControllerRow>(rows: readonly TRow[], window: MidiClipWindow): TRow[] {
-    return rows.map((row) => ({ ...row, beat: window.visibleStartBeat + window.beatOffset }));
+    return rows.map((row) => ({ ...row, beat: window.timelineStartBeat }));
 }
 
 /**

@@ -3,6 +3,7 @@ import { isDesktopRuntime, desktopInvoke } from '#/utils/desktopBridge';
 import { type NativeGrinderModelReceipt } from '../../models/AudioGraphBackend';
 import {
     stoppedEngineTransportPosition,
+    type ClapAuxReturnReadiness,
     type EngineTransportPosition,
     type NativeTunerReading,
     type EngineCaptureClock,
@@ -228,6 +229,33 @@ function readGrinderReceipts(value: unknown): readonly NativeGrinderModelReceipt
     return receipts;
 }
 
+function readGraphObservation(payload: Record<string, unknown>, position: EngineTransportPosition): void {
+    const incarnation = readPositionIncarnation(payload);
+    if (incarnation !== undefined) {
+        position.engineIncarnation = incarnation;
+    }
+    const readiness = payload.clapAuxReturnReadiness;
+    if (typeof readiness === 'object' && readiness !== null && !Array.isArray(readiness)) {
+        const valid = Object.entries(readiness).filter(
+            (entry): entry is [string, ClapAuxReturnReadiness] =>
+                entry[1] === 'ready' || entry[1] === 'needs-latency-alignment' || entry[1] === 'activation-invalidated'
+        );
+        if (valid.length > 0) {
+            position.clapAuxReturnReadiness = Object.fromEntries(valid);
+        }
+    }
+    if (typeof payload.inputMonitorReady === 'boolean') {
+        position.inputMonitorReady = payload.inputMonitorReady;
+    }
+    if (nativeIdentity(payload.engineId)) {
+        position.engineId = payload.engineId;
+    }
+    const models = readGrinderReceipts(payload.grinderModels);
+    if (models) {
+        position.grinderModels = models;
+    }
+}
+
 function toEngineTransportPosition(response: unknown): EngineTransportPosition {
     if (typeof response !== 'object' || response === null) {
         return stoppedEngineTransportPosition;
@@ -261,17 +289,7 @@ function toEngineTransportPosition(response: unknown): EngineTransportPosition {
         stripPeaks: readStripPeaks(payload),
         tunerTelemetry: readTunerTelemetry(payload),
     };
-    const incarnation = readPositionIncarnation(payload);
-    if (incarnation !== undefined) {
-        position.engineIncarnation = incarnation;
-    }
-    if (nativeIdentity(payload.engineId)) {
-        position.engineId = payload.engineId;
-    }
-    const models = readGrinderReceipts(payload.grinderModels);
-    if (models) {
-        position.grinderModels = models;
-    }
+    readGraphObservation(payload, position);
     return position;
 }
 

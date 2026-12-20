@@ -9,6 +9,11 @@ import { launch_new_project, setupWorkspace, wait_for_launch_first_paint, wait_f
 import { installFilePickerCapture } from './exportFilePickerCapture';
 import { attach_first_paint_console, CAPABILITIES_MARKER, wait_for_console_marker } from './firstPaintDiagnostics';
 import {
+    assertPunchRecordingBackingReads,
+    installPunchRecordingBackingObserver,
+    storedPunchRecordingPcm,
+} from './punchRecordingBackingObserver';
+import {
     bindPunchRecordingClockWitness,
     captureFrameDrift,
     compensatedCaptureFrontierBeat,
@@ -17,6 +22,7 @@ import {
     frozenRecordingLatency,
     installPunchRecordingClockWitness,
     readPunchRecordingClockWitness,
+    readPunchRecordingProducerPcm,
     RECORDING_RENDER_QUANTUM_FRAMES,
     stopClockEvent,
     type PunchRecordingClockWitness,
@@ -29,6 +35,7 @@ const PUNCH_IN = 10;
 const PUNCH_OUT = 14;
 const TEMPO = 120;
 const MIC_SAMPLE_RATE = 48_000;
+const MIC_CARRIER_HZ = 440;
 const MIC_SECONDS = 24;
 const MARKER_SECONDS = 0.4;
 const MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -88,7 +95,7 @@ function fakeMicrophoneWav(): Buffer {
         const marker = Math.floor(seconds / MARKER_SECONDS);
         const phase = seconds % MARKER_SECONDS;
         const edge = Math.min(1, phase / 0.005, (MARKER_SECONDS - phase) / 0.005);
-        const sample = markerAmplitude(marker) * Math.max(0, edge) * Math.sin(2 * Math.PI * 440 * seconds);
+        const sample = markerAmplitude(marker) * Math.max(0, edge) * Math.sin(2 * Math.PI * MIC_CARRIER_HZ * seconds);
         wav.writeInt16LE(Math.round(sample * 32_000), 44 + frame * 2);
     }
     return wav;
@@ -847,8 +854,7 @@ async function retainPunchFailureDiagnostics(page: Page, testInfo: TestInfo, nam
                             trackId,
                             status: recording.status,
                             captureSampleRate: recording.captureSampleRate,
-                            producerStopAcknowledged: recording.producerStopAcknowledged,
-                            decodePending: recording.decodePending,
+                            producerStopFrameCount: recording.producerStopFrameCount,
                             recordingNodeContext: describeContext(recording.recordingNode?.context),
                             sourceNodeContext: describeContext(recording.sourceNode?.context),
                         })).slice(0, 16),
@@ -976,7 +982,7 @@ function capturedThirdPassFrontier(
     const frame = stop.recording!;
     const capturedFrames = finalCapturedFrames(witness);
     expect(frame.sampleRate).toBe(MIC_SAMPLE_RATE);
-    expect(pcmFrames, 'the decoded buffer must own every worklet-published frame').toBe(capturedFrames);
+    expect(pcmFrames, 'the resident buffer must own every worklet-published frame').toBe(capturedFrames);
     expect(witness.firstFrame?.recording?.sampleZeroContextFrame).toBe(frame.sampleZeroContextFrame);
     expect(witness.samples.length).toBeGreaterThan(20);
     for (const sample of witness.samples) {
@@ -985,8 +991,8 @@ function capturedThirdPassFrontier(
         expect(Math.abs(drift!)).toBeLessThanOrEqual(RECORDING_RENDER_QUANTUM_FRAMES);
     }
     expect(Math.abs(captureFrameDrift(frame)!)).toBeLessThanOrEqual(RECORDING_RENDER_QUANTUM_FRAMES);
-    const worker = witness.events.find((event) => event.kind === 'worker-wav');
-    expect(worker?.wavBytes).toBe(44 + capturedFrames * Float32Array.BYTES_PER_ELEMENT);
+    const worker = witness.events.find((event) => event.kind === 'worker-finalized');
+    expect(worker?.publishedFrames).toBe(capturedFrames);
     expect(worker?.sampleZeroContextFrame).toBe(frame.sampleZeroContextFrame);
     expect(worker?.sampleRate).toBe(MIC_SAMPLE_RATE);
     return compensatedCaptureFrontierBeat({
@@ -1080,7 +1086,8 @@ test('keeps real punch-loop PCM through comp, undo, export and reopen', async ({
         context.setDefaultNavigationTimeout(45_000);
         const page = await context.newPage();
         activePage = page;
-        await installPunchRecordingClockWitness(page);
+        await installPunchRecordingClockWitness(page, true);
+        const guardedWorkerRequests = await installPunchRecordingBackingObserver(page);
         observeConsole(page, 'initial');
         await installBrowserPlaybackObserver(page);
         await setupWorkspace(page);
@@ -1126,7 +1133,15 @@ test('keeps real punch-loop PCM through comp, undo, export and reopen', async ({
         expect(committedOwners.raw.clips).toHaveLength(1);
         expect(committedOwners.raw.lanes).toHaveLength(1);
         const originalPcm = await pcmFingerprint(page, captured.bufferId);
-        expect(originalPcm.sampleRate).toBe(MIC_SAMPLE_RATE);
+        const producer = await readPunchRecordingProducerPcm(page);
+        expect(producer.fingerprint.sampleRate).toBe(MIC_SAMPLE_RATE);
+        expect(originalPcm).toEqual(producer.fingerprint);
+        expect(guardedWorkerRequests()).toBeGreaterThan(0);
+        const backingReads = await assertPunchRecordingBackingReads(
+            page,
+            producer.tempFile,
+            producer.fingerprint.frames
+        );
         const captureWitness = await readPunchRecordingClockWitness(page);
         const stop = stopClockEvent(captureWitness);
         expect(stop.output?.wrapCount).toBe(2);
@@ -1316,6 +1331,8 @@ test('keeps real punch-loop PCM through comp, undo, export and reopen', async ({
         }
         await page.keyboard.press(`${MODIFIER}+s`);
         await expect(page.getByTitle('Unsaved changes')).toHaveCount(0, { timeout: 30_000 });
+        const storedPcm = await storedPunchRecordingPcm(page, captured.bufferId);
+        expect(storedPcm).toEqual(producer.fingerprint);
         await page.close();
 
         const reopened = await context.newPage();
@@ -1363,7 +1380,8 @@ test('keeps real punch-loop PCM through comp, undo, export and reopen', async ({
         expect(persisted?.regions).toEqual(comped.regions);
         expect(persisted?.takes).toEqual(comped.takes);
         expect(await recordingOwners(reopened, trackId)).toEqual(savedOwners);
-        expect(await pcmFingerprint(reopened, captured.bufferId)).toEqual(originalPcm);
+        const reopenedPcm = await pcmFingerprint(reopened, captured.bufferId);
+        expect(reopenedPcm).toEqual(producer.fingerprint);
         await expect(reopened.getByTestId(`track-arm-${trackId}`)).toHaveAttribute('aria-label', 'Arm Punch mic');
         await prepareRecordedBufferObserver(reopened, captured.bufferId);
         await seek(reopened, LOOP_START);
@@ -1376,8 +1394,9 @@ test('keeps real punch-loop PCM through comp, undo, export and reopen', async ({
             .toBeGreaterThanOrEqual(3);
         await reopened.getByTestId('transport-stop').click();
         await expectNoAuditionRecording(reopened, trackId, originalTakeIds);
+        const reopenedSourceStarts = await browserStarts(reopened);
         expectFiniteSourceStarts(
-            await browserStarts(reopened),
+            reopenedSourceStarts,
             await selectedSourcePositions(reopened, trackId),
             comped.regions,
             passes
@@ -1387,7 +1406,12 @@ test('keeps real punch-loop PCM through comp, undo, export and reopen', async ({
             body: JSON.stringify(
                 {
                     projectId,
+                    producerPcm: producer.fingerprint,
                     originalPcm,
+                    storedPcm,
+                    reopenedPcm,
+                    backingReads,
+                    reopenedSourceStarts,
                     clockWitness: captureWitness,
                     trackId,
                     clipId: captured.clipId,
@@ -1936,6 +1960,49 @@ test('finishes an edited automatic mixed punch at its original sounded out and r
         const envelope = await recordedEnvelope(page, audio.bufferId, 0.01);
         expect(envelope.length).toBeGreaterThan(30);
         expect(bestMicTimecodeMatch(envelope, 0.01)).toBeGreaterThan(0.45);
+        expect(pcm.sampleRate).toBe(reference.recording.sampleRate);
+        const tailFrames = Math.ceil(pcm.sampleRate * 0.02);
+        const tailStart = frames - tailFrames;
+        const tailEnd = frames;
+        expect(tailStart).toBeGreaterThanOrEqual(0);
+        const terminalAmplitude = await page.evaluate(
+            async ({ id, start, end, carrierHz }) => {
+                const { audioBufferCache } = await import('/src/modules/AudioEngine/stores/audioBufferCache.ts');
+                const buffer = id ? audioBufferCache.get(id) : undefined;
+                if (!buffer || start < 0 || end > buffer.length || end <= start) {
+                    throw new Error('The terminal captured PCM window is unavailable');
+                }
+                const samples = buffer.getChannelData(0);
+                let sine = 0;
+                let cosine = 0;
+                for (let frame = start; frame < end; frame++) {
+                    const phase = (2 * Math.PI * carrierHz * frame) / buffer.sampleRate;
+                    sine += samples[frame] * Math.sin(phase);
+                    cosine += samples[frame] * Math.cos(phase);
+                }
+                return (2 * Math.hypot(sine, cosine)) / (end - start);
+            },
+            { id: audio.bufferId, start: tailStart, end: tailEnd, carrierHz: MIC_CARRIER_HZ }
+        );
+        // The 0.07 minimum marker can cross both 5 ms taper sides; allow another 128 frames
+        // of frontier uncertainty at 48 kHz while retaining a conservative carrier floor.
+        const terminalAmplitudeFloor = 0.02;
+        await testInfo.attach('automatic-punch-terminal-pcm', {
+            body: JSON.stringify({
+                frames,
+                requiredFrames,
+                tailStart,
+                tailEnd,
+                sampleRate: pcm.sampleRate,
+                terminalAmplitude,
+                terminalAmplitudeFloor,
+            }),
+            contentType: 'application/json',
+        });
+        expect(Number.isFinite(terminalAmplitude), 'terminal PCM amplitude is finite').toBe(true);
+        expect(terminalAmplitude, 'terminal PCM retains the filled microphone marker').toBeGreaterThan(
+            terminalAmplitudeFloor
+        );
         await testInfo.attach('automatic-punch-independent-frontier', {
             body: JSON.stringify(
                 {

@@ -1,4 +1,8 @@
-import { resolveClipLoopOriginAdvance } from '#/utils/clipLoopOrigin';
+import {
+    LOOP_MODULO_NOISE_TOLERANCE,
+    resolveClipLoopAnchorGeometry,
+    resolveClipLoopOriginAdvance,
+} from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 
 import { SAME_BEAT_TOLERANCE } from '../../models/SameBeatTolerance';
@@ -21,8 +25,16 @@ export type ControllerProjectionClip = {
 /** One loop pass a controller-style lane is projected through, in the arguments `projectMidiClipWindow` takes. */
 export type ClipControllerPass = {
     beatOffset: number;
+    /**
+     * Where the window's head plays: the iteration start for the entry window, and for the wrapped window the
+     * beat after the entry segment. Rows are placed from it, never by adding `beatOffset`, so a row on the head
+     * is on that beat bit for bit, and so is the closing lift of a clip that ends there.
+     */
+    timelineStartBeat: number;
     visibleStartBeat: number;
     visibleEndBeat: number;
+    /** The source rewinds here inside the clip. Its opening and later re-entries at the trim phase do not rewind. */
+    restartsLoop?: true;
     /** Set on the last window of the last pass only: the clip end, where a closing-line row plays. */
     closingLineBeat: number | undefined;
     /**
@@ -35,10 +47,10 @@ export type ClipControllerPass = {
 type IterationRange = { startIndex: number; endIndex: number };
 
 /**
- * The loop passes the clip plays. A pass whose head sits within float noise of the
- * clip end is the rounding overshoot of `ceil(duration / length)`, not a pass: its
+ * The loop passes the clip plays. A pass whose head sits within float noise (`<= 1e-12`) of
+ * the clip end is the rounding overshoot of `ceil(duration / length)`, not a pass: its
  * window would carry a held value onto the clip's closing line. A genuine short
- * final pass is longer than the tolerance and stays.
+ * final pass longer than the noise floor stays.
  */
 function countPasses(
     clip: ControllerProjectionClip,
@@ -47,7 +59,7 @@ function countPasses(
     if (!clip.loopEnabled || expansion.iterationCount === 0) {
         return Math.min(1, expansion.iterationCount);
     }
-    const playedBeats = clip.endBeat - clip.startBeat - SAME_BEAT_TOLERANCE;
+    const playedBeats = clip.endBeat - clip.startBeat - LOOP_MODULO_NOISE_TOLERANCE;
     const passesByHead = Math.max(1, Math.ceil(playedBeats / expansion.loopLengthBeats));
     return Math.min(expansion.iterationCount, passesByHead);
 }
@@ -75,6 +87,105 @@ function resolveIterationRange(
         Math.ceil((window.toBeat - clip.startBeat + SAME_BEAT_TOLERANCE) / expansion.loopLengthBeats)
     );
     return { startIndex: Math.min(startIndex, endIndex), endIndex };
+}
+
+type ControllerPassContext = {
+    clip: ControllerProjectionClip;
+    loopLengthBeats: number;
+    lastPassIndex: number;
+    regionStartBeat: number;
+    entryOffsetBeat: number;
+    firstPassStartBeat: number;
+    regionEntryBeats: number;
+    headOnSeam: boolean;
+    headFollowsAPass: boolean;
+};
+
+function appendIterationWindows(
+    {
+        clip,
+        loopLengthBeats,
+        lastPassIndex,
+        regionStartBeat,
+        entryOffsetBeat,
+        firstPassStartBeat,
+        regionEntryBeats,
+        headOnSeam,
+        headFollowsAPass,
+    }: ControllerPassContext,
+    iteration: number,
+    passes: ClipControllerPass[]
+): void {
+    const iterationStartBeat = clip.startBeat + iteration * loopLengthBeats;
+    const iterationEndBeat = Math.min(iterationStartBeat + loopLengthBeats, clip.endBeat);
+    const passSpanBeats = iterationEndBeat - iterationStartBeat;
+    const headSegmentEndBeats = Math.min(passSpanBeats, loopLengthBeats - regionEntryBeats);
+    const isClosingPass = iteration === lastPassIndex;
+    // The closing line belongs to the pass's last segment: the wrapped
+    // head window when the pass reaches it, the entry window otherwise.
+    const hasWrappedSegment = regionEntryBeats > 0 && passSpanBeats - headSegmentEndBeats > LOOP_MODULO_NOISE_TOLERANCE;
+    const entryWindow: ClipControllerPass = {
+        beatOffset: iterationStartBeat - entryOffsetBeat,
+        timelineStartBeat: iterationStartBeat,
+        visibleStartBeat: entryOffsetBeat,
+        visibleEndBeat: entryOffsetBeat + headSegmentEndBeats,
+        closingLineBeat: isClosingPass && !hasWrappedSegment ? clip.endBeat : undefined,
+    };
+    if (iteration > 0 && headOnSeam) {
+        entryWindow.restartsLoop = true;
+    }
+    if (iteration === 0 && headFollowsAPass) {
+        entryWindow.priorPass = {
+            endBeat: regionStartBeat + loopLengthBeats,
+            beatOffset: entryWindow.beatOffset - loopLengthBeats,
+        };
+    }
+    passes.push(entryWindow);
+    if (hasWrappedSegment) {
+        let wrappedStartBeat = firstPassStartBeat + (iteration + 1) * loopLengthBeats;
+        if (headOnSeam) {
+            wrappedStartBeat = iterationStartBeat + headSegmentEndBeats;
+        }
+        const wrappedWindow: ClipControllerPass = {
+            beatOffset: wrappedStartBeat - regionStartBeat,
+            timelineStartBeat: wrappedStartBeat,
+            visibleStartBeat: regionStartBeat,
+            visibleEndBeat: regionStartBeat + (passSpanBeats - headSegmentEndBeats),
+            closingLineBeat: isClosingPass ? clip.endBeat : undefined,
+        };
+        if (wrappedStartBeat - clip.startBeat > SAME_BEAT_TOLERANCE) {
+            wrappedWindow.restartsLoop = true;
+        }
+        passes.push(wrappedWindow);
+    }
+}
+
+function resolvePassAnchorGeometry({
+    clipStartBeat,
+    midiOffsetBeats,
+    loopLengthBeats,
+    loopAdvanceBeats,
+}: {
+    clipStartBeat: number;
+    midiOffsetBeats: number;
+    loopLengthBeats: number;
+    loopAdvanceBeats: number;
+}) {
+    if (loopAdvanceBeats === 0) {
+        return {
+            remainderBeats: 0,
+            headOnSeam: true,
+            firstPassStartBeat: clipStartBeat,
+            regionStartBeat: midiOffsetBeats,
+            entryOffsetBeat: midiOffsetBeats,
+        };
+    }
+    return resolveClipLoopAnchorGeometry({
+        clipStartBeat,
+        midiOffsetBeats,
+        loopLengthBeats,
+        loopAdvanceBeats,
+    });
 }
 
 /**
@@ -108,46 +219,38 @@ export function listClipControllerPasses(
         loopOriginBeat: clip.loopOriginBeat,
         loopEnabled: clip.loopEnabled ?? false,
     });
-    const regionStartBeat = midiOffsetBeats - loopAdvanceBeats;
-    const regionEntryBeats =
-        ((loopAdvanceBeats % expansion.loopLengthBeats) + expansion.loopLengthBeats) % expansion.loopLengthBeats;
+    const {
+        remainderBeats: regionEntryBeats,
+        headOnSeam,
+        firstPassStartBeat,
+        regionStartBeat,
+        entryOffsetBeat,
+    } = resolvePassAnchorGeometry({
+        clipStartBeat: clip.startBeat,
+        midiOffsetBeats,
+        loopLengthBeats: expansion.loopLengthBeats,
+        loopAdvanceBeats,
+    });
     // A head cut a whole loop or more past the anchor (a Delete Time over the
     // head, a split's right fragment, a deep start trim) opens on material the
     // loop already ran through, so the clip begins with what that pass left;
     // a head inside the anchor's own first pass had no pass before it.
-    const headFollowsAPass = loopAdvanceBeats >= expansion.loopLengthBeats - SAME_BEAT_TOLERANCE;
+    const headFollowsAPass = loopAdvanceBeats >= expansion.loopLengthBeats - LOOP_MODULO_NOISE_TOLERANCE;
     const passes: ClipControllerPass[] = [];
 
+    const context: ControllerPassContext = {
+        clip,
+        loopLengthBeats: expansion.loopLengthBeats,
+        lastPassIndex,
+        regionStartBeat,
+        entryOffsetBeat,
+        firstPassStartBeat,
+        regionEntryBeats,
+        headOnSeam,
+        headFollowsAPass,
+    };
     for (let iteration = startIndex; iteration < endIndex; iteration++) {
-        const iterationStartBeat = clip.startBeat + iteration * expansion.loopLengthBeats;
-        const iterationEndBeat = Math.min(iterationStartBeat + expansion.loopLengthBeats, clip.endBeat);
-        const passSpanBeats = iterationEndBeat - iterationStartBeat;
-        const headSegmentEndBeats = Math.min(passSpanBeats, expansion.loopLengthBeats - regionEntryBeats);
-        const isClosingPass = iteration === lastPassIndex;
-        // The closing line belongs to the pass's last segment: the wrapped
-        // head window when the pass reaches it, the entry window otherwise.
-        const hasWrappedSegment = regionEntryBeats > 0 && passSpanBeats > headSegmentEndBeats;
-        const entryWindow: ClipControllerPass = {
-            beatOffset: iterationStartBeat - (regionStartBeat + regionEntryBeats),
-            visibleStartBeat: regionStartBeat + regionEntryBeats,
-            visibleEndBeat: regionStartBeat + regionEntryBeats + headSegmentEndBeats,
-            closingLineBeat: isClosingPass && !hasWrappedSegment ? clip.endBeat : undefined,
-        };
-        if (iteration === 0 && headFollowsAPass) {
-            entryWindow.priorPass = {
-                endBeat: regionStartBeat + expansion.loopLengthBeats,
-                beatOffset: entryWindow.beatOffset - expansion.loopLengthBeats,
-            };
-        }
-        passes.push(entryWindow);
-        if (hasWrappedSegment) {
-            passes.push({
-                beatOffset: iterationStartBeat + headSegmentEndBeats - regionStartBeat,
-                visibleStartBeat: regionStartBeat,
-                visibleEndBeat: regionStartBeat + (passSpanBeats - headSegmentEndBeats),
-                closingLineBeat: isClosingPass ? clip.endBeat : undefined,
-            });
-        }
+        appendIterationWindows(context, iteration, passes);
     }
     return passes;
 }

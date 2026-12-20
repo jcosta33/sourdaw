@@ -4,6 +4,7 @@ import { isLatencyCompensatedByEngine } from '../../livePlayback/isLatencyCompen
 
 import { getDeviceLatencyMs } from './getDeviceLatencyMs';
 import { type LatencyCompensationInput } from './LatencyCompensationInput';
+import { readCapturedDeviceLatencyMs } from './readCapturedDeviceLatencyMs';
 
 /** Count only processing the queried strip still owes outside the native engine. */
 export function getTrackDeviceLatencyMs({
@@ -37,7 +38,7 @@ export function getTrackDeviceLatencyMs({
             continue;
         }
         if (input) {
-            deviceLatencyMs += input.deviceLatencyMs.get(device.id) ?? 0;
+            deviceLatencyMs += readCapturedDeviceLatencyMs(input, device);
         } else {
             deviceLatencyMs += getDeviceLatencyMs(device.id, device.type);
         }

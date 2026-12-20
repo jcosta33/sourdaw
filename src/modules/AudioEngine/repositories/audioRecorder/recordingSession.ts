@@ -1,6 +1,5 @@
+import { RECORDING_RING_CONTROL_BYTES } from '#/infra/audioWorklet/recordingRingLayout';
 import { createHmrPersistentState } from '#/utils/HMR/createHmrPersistentState';
-
-import { RECORDING_RING_CONTROL_BYTES } from '../../models/RecordingRingProtocol';
 
 // 2^19 floats = 524 288 samples ~= 10.9 s @ 48 kHz.
 // The OPFS worker drains every 50 ms (~2 400 samples) so the ring stays nearly
@@ -21,7 +20,7 @@ export type RecordingResult =
               | 'flush-timeout'
               | 'empty-wav'
               | 'invalid-capture-metadata'
-              | 'decode-failed';
+              | 'pcm-read-failed';
       };
 
 export type RecordingTerminalCallback = (result: RecordingResult) => void;
@@ -35,9 +34,14 @@ export type RecordingSession = {
     captureSampleRate: number;
     status: 'starting' | 'recording' | 'stopping';
     onTerminal: RecordingTerminalCallback | null;
-    decodePending: boolean;
     stopFlushTimer: ReturnType<typeof setTimeout> | null;
-    producerStopAcknowledged: boolean;
+    producerStopFrameCount: number | null;
+    manualStop?: {
+        context: AudioContext;
+        hasBrowserClock: () => boolean;
+        requestedFrame?: number;
+        prefix?: { frameCount: number; sampleZeroContextFrame: number | null };
+    };
     /** OPFS entry the worker drains into. Minted on the main thread so
      * settlement can remove it whatever the outcome; null once removal has
      * been claimed. */
@@ -52,6 +56,12 @@ export type RecordingStopWaiter = {
 export const activeSessions = createHmrPersistentState<Map<string, RecordingSession>>(
     'audioRecorder.activeSessions',
     () => new Map()
+);
+
+// An in-flight browser read can outlive cancellation or a hot reload.
+export const recordingTempFilesBeingRead = createHmrPersistentState<Set<string>>(
+    'audioRecorder.tempFilesBeingRead',
+    () => new Set()
 );
 
 export const sharedStreamState = createHmrPersistentState<{

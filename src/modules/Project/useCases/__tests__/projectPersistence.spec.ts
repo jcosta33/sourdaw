@@ -134,6 +134,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     reconcileSessionUndoForProject: mocks.reconcileSessionUndoForProject,
     resetActionReplayAuthority: mocks.resetActionReplayAuthority,
     REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
+    UNDO_CONFLICT: Symbol('UNDO_CONFLICT'),
     isAppActionCommittedError: vi.fn(() => false),
     pushUndoEntry: vi.fn(),
     syncActionReplayMetadata: vi.fn(),
@@ -170,9 +171,16 @@ vi.mock('#/modules/MIDI/useCases', async () => ({
     adaptGrooveTemplateForConsumer: vi.fn(),
     appendMidiNotes: vi.fn(),
     arpeggiate: vi.fn(),
+    isValidMidiNoteSnapshot: (
+        await vi.importActual<typeof import('#/modules/MIDI/useCases')>('#/modules/MIDI/useCases')
+    ).isValidMidiNoteSnapshot,
+    projectSyncopatedArpeggio: (
+        await vi.importActual<typeof import('#/modules/MIDI/useCases')>('#/modules/MIDI/useCases')
+    ).projectSyncopatedArpeggio,
     canPrepareMidiClipGlueState: vi.fn(),
     downloadMidiFile: vi.fn(),
     commitRecordedControllers: vi.fn(),
+    endRecordedControllerTake: vi.fn(() => Promise.resolve()),
     discardRecordedControllers: vi.fn(),
     planRecordedControllers: vi.fn(),
     isOverdubLanding: () => false,
@@ -253,8 +261,16 @@ vi.mock('../projectPersistence/saveProject/captureExternalPluginStates', () => (
 // The snapshot serializer needs a hydrated arrangement to produce anything, and
 // since ADR 0013 saveProject reports failure when it produces nothing. Stub it
 // so this suite exercises the persistence sequencing rather than serialization.
-vi.mock('../projectPersistence/fileIO/buildProjectData', () => ({
-    buildProjectData: mocks.buildProjectData,
+vi.mock('../projectPersistence/saveProject/buildPreparedProjectSaveData', () => ({
+    buildPreparedProjectSaveData: async () => {
+        const project = mocks.projectStoreValue.value;
+        mocks.projectStoreSet({ ...project, updatedAt: Date.now(), dirty: true });
+        const built = await mocks.buildProjectData();
+        if (!built) {
+            throw new Error('Project snapshot could not be built');
+        }
+        return { built, settledTakesAtSnapshot: 0 };
+    },
 }));
 
 /**

@@ -10,6 +10,13 @@ import {
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
 
+import {
+    fillCommandDeviceVersionsPort,
+    fillCommandProjectRevisionPort,
+    fillCommandTrackDefaultsPort,
+    fillProductionBriefAdmissionPort,
+    fillUndoReplayPreparationPort,
+} from '../../__tests__/fillRegisteredPorts';
 import { commandBatchIdempotencyStore } from '../../stores/commandBatchIdempotencyStore';
 import { type ActionHistoryMetadata } from '../actionHistoryMetadataPort';
 import { commandBatchExecutionAuthorityPort } from '../commandBatchExecutionAuthorityPort';
@@ -17,25 +24,28 @@ import { commandBatchIdempotencyPort } from '../commandBatchIdempotencyPort';
 import { commandBatchPreflightPort } from '../commandBatchPreflightPort';
 import { commandBatchPreviewPort } from '../commandBatchPreviewPort';
 import { commandProjectRevisionPort } from '../commandProjectRevisionPort';
-import { commandRuntimeRepairPort } from '../commandRuntimeRepairPort';
 import { compileVersionedCommandBatchEnvelope } from '../compileVersionedCommandBatchEnvelope';
 import { createExecutionCommandEnvelope } from '../createExecutionCommandEnvelope';
 
 import { executeApprovedVersionedCommandBatchEnvelope as executeVersionedCommandBatchEnvelope } from './commandApprovalTestFixture';
 
+beforeEach(() => {
+    fillProductionBriefAdmissionPort();
+    fillUndoReplayPreparationPort();
+    fillCommandProjectRevisionPort();
+    fillCommandDeviceVersionsPort();
+    fillCommandTrackDefaultsPort();
+});
+
 type SetTrackGainAction = Extract<AppAction, { type: 'setTrackGain' }>;
 
 const mocks = vi.hoisted(() => ({
-    clearSemanticContext: vi.fn(),
     commitUndoEntry: vi.fn(),
     recordAction: vi.fn(),
     recordActionHistoryMetadata: vi.fn<(entry: ActionHistoryMetadata) => string[]>(() => []),
-    setSemanticContext: vi.fn(),
 }));
 vi.mock('#/modules/CrdtDocument/stores', () => ({
     agentProjectRepairStateStore: { value: null },
-    clearSemanticContext: mocks.clearSemanticContext,
-    setSemanticContext: mocks.setSemanticContext,
 }));
 vi.mock('../actionHistoryMetadataPort', () => ({
     actionHistoryMetadataPort: {
@@ -226,13 +236,6 @@ describe('prepared storage through command batch commits', () => {
         vi.unstubAllGlobals();
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
-        commandBatchPreflightPort.setProvider(null);
-        commandBatchPreviewPort.setProvider(null);
-        commandBatchPreviewPort.setRecoveryProvider(null);
-        commandBatchIdempotencyPort.setRepository(null);
-        commandBatchExecutionAuthorityPort.setProvider(null);
-        commandProjectRevisionPort.setProvider(null);
-        commandRuntimeRepairPort.setProvider(null);
         localStorage.removeItem(durableStorageKey);
         clearHandlerRegistry();
     });

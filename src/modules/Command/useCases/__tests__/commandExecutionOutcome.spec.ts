@@ -16,12 +16,13 @@ import {
 } from '#/modules/Arrangement/useCases';
 import { type ActionHandler, type AppAction, type HandlerAfterCommit } from '#/utils/handlerContract';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
+import { registerInMemoryCommandBatchIdempotency } from '../../testing/registerInMemoryCommandBatchIdempotency';
 import { commandBatchPreflightPort } from '../commandBatchPreflightPort';
 import { commandBatchPreviewPort } from '../commandBatchPreviewPort';
 import { commandProjectDivergencePort } from '../commandProjectDivergencePort';
 import { commandProjectRevisionPort } from '../commandProjectRevisionPort';
-import { commandTrackDefaultsPort } from '../commandTrackDefaultsPort';
 import { compileVersionedCommandBatchEnvelope } from '../compileVersionedCommandBatchEnvelope';
 import { createExecutionCommandEnvelope } from '../createExecutionCommandEnvelope';
 import { executeAppActionBatch } from '../executeAppActionBatch';
@@ -40,8 +41,6 @@ type AddTrackAction = Extract<AppAction, { type: 'addTrack' }>;
 type IsolatedPreviewGainHandler = Extract<ActionHandler<SetTrackGainAction>, { previewExecution: 'isolated-project' }>;
 
 const mocks = vi.hoisted(() => ({
-    setSemanticContext: vi.fn(),
-    clearSemanticContext: vi.fn(),
     branchStore: { value: null, subscribe: vi.fn(() => vi.fn()) },
     actionHistoryStore: { value: null, subscribe: vi.fn(() => vi.fn()) },
 }));
@@ -50,8 +49,7 @@ vi.mock('#/modules/CrdtDocument/stores', () => ({
     agentProjectRepairStateStore: { value: null },
     captureProjectIdentity: vi.fn(() => 'command-outcome-project'),
     captureProjectRootIdentity: vi.fn(() => 'command-outcome-root'),
-    setSemanticContext: mocks.setSemanticContext,
-    clearSemanticContext: mocks.clearSemanticContext,
+
     branchStore: mocks.branchStore,
     actionHistoryStore: mocks.actionHistoryStore,
     MAIN_BRANCH_ID: 'main',
@@ -183,6 +181,10 @@ function createHandler<Action extends AppAction>(input: {
     };
 }
 
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
 describe('command execution outcome vocabulary', () => {
     describe('published terminal statuses', () => {
         it('pins the canonical batch terminal statuses', () => {
@@ -246,7 +248,6 @@ describe('command execution outcome vocabulary', () => {
             flushAutomergeStorageWrites();
             configureAutomergeStoragePort(null);
             productionBriefAdmissionPort.setGuard(() => ({ allowsCurrent: () => true }));
-            commandTrackDefaultsPort.setTrackColorProvider(null);
             clearHandlerRegistry();
         });
 
@@ -561,6 +562,7 @@ describe('command execution outcome vocabulary', () => {
         beforeEach(() => {
             vi.clearAllMocks();
             clearHandlerRegistry();
+            registerInMemoryCommandBatchIdempotency();
             projectDocument = { trackGain: { value: 1 } };
             projectRevision = BASE_REVISION;
             configureAutomergeStoragePort({
@@ -597,10 +599,6 @@ describe('command execution outcome vocabulary', () => {
         afterEach(() => {
             flushAutomergeStorageWrites();
             configureAutomergeStoragePort(null);
-            commandBatchPreviewPort.setProvider(null);
-            commandBatchPreflightPort.setProvider(null);
-            commandProjectRevisionPort.setProvider(null);
-            commandProjectDivergencePort.setProvider(null);
             productionBriefAdmissionPort.setGuard(() => ({ allowsCurrent: () => true }));
             clearHandlerRegistry();
         });
@@ -621,6 +619,33 @@ describe('command execution outcome vocabulary', () => {
 
             expect(result.status, JSON.stringify(result)).toBe('previewed');
             expect(projectDocument).toEqual({ trackGain: { value: 1 } });
+        });
+
+        it('judges a previewed step as a fresh request, not a replay of recorded history', async () => {
+            const isNoop = vi.fn<NonNullable<ActionHandler<SetTrackGainAction>['isNoop']>>(() => false);
+            registerHandlerMap({
+                setTrackGain: {
+                    canReapplyAfterDivergence: () => true,
+                    describe: () => ({ label: 'Set vocal gain', inverseAction: null }),
+                    execute: () => ({ status: 'no-write' }),
+                    isNoop,
+                    previewExecution: 'isolated-project',
+                    undoable: true,
+                    validate: () => true,
+                },
+            });
+            const batch = compileGainBatch('preview');
+
+            await executeApprovedVersionedCommandBatchEnvelope({
+                authority: batch.authority,
+                serialized: batch.serialized,
+            });
+
+            expect(isNoop).toHaveBeenCalled();
+            for (const [, context] of isNoop.mock.calls) {
+                expect(context).toBeDefined();
+                expect(context?.replaysRecordedHistory).not.toBe(true);
+            }
         });
 
         it('records a partially-committed receipt when a committed batch leaves an external effect pending', async () => {
@@ -656,6 +681,12 @@ describe('command execution outcome vocabulary', () => {
             registerGainHandler(execute);
             const batch = compileGainBatch('commit');
             projectRevision = 'revision-saga-1';
+            commandProjectDivergencePort.setProvider(({ targetIds }) => ({
+                kind: 'ambiguous-same-object',
+                mayReapply: false,
+                repairCandidates: [],
+                targetIds,
+            }));
 
             const result = await executeApprovedVersionedCommandBatchEnvelope({
                 authority: batch.authority,
@@ -667,7 +698,7 @@ describe('command execution outcome vocabulary', () => {
             // `conflicted` and carries the staleness in the reason sentence.
             expect(result, JSON.stringify(result)).toMatchObject({
                 status: 'conflicted',
-                reason: 'Command batch base revision does not match current project state',
+                reason: 'Command batch project divergence is ambiguous-same-object',
                 actions: [],
             });
             expect(execute).not.toHaveBeenCalled();

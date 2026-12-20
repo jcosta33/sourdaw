@@ -1,6 +1,7 @@
 import { clone, getHeads, load } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     createAutomergeStorage,
@@ -69,6 +70,7 @@ function completeCompact({ request, worker }: HeldCompactRequest): Uint8Array {
 
 describe('captureCheckpointRoot', () => {
     beforeEach(() => {
+        fillCommandRegisteredPorts();
         ControlledWorker.reset();
         vi.stubGlobal('Worker', ControlledWorker);
         configureAutomergeStoragePort(null);

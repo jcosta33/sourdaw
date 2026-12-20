@@ -12,11 +12,20 @@
  *   { type: 'bypass', bypassed }
  */
 
+import {
+    advanceWorkletFrameClock,
+    createWorkletFrameClock,
+    WORKLET_RENDER_QUANTUM_FRAMES,
+} from '#/infra/audioWorklet/workletFrameClock';
+
+import { createLatencyReport, REPORT_LATENCY_MESSAGE_TYPE } from '../models/OfflineLatencyReport';
+import { applyProofChamberParam } from '../models/OfflineParamReplay';
 import { PROOF_CHAMBER_AUTOMATION_PARAM_IDS } from '../models/ProofChamberAutomationParams';
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, ProofChamberInstance } from '../wasm/proof_chamber.js';
 
 import { WasmView } from './wasmView';
+import { createProcessFault, reportProcessFault } from './workletProcessFault';
 
 /**
  * The offline automation ordinals this worklet will forward to the engine,
@@ -56,13 +65,16 @@ type ProofChamberMsg =
     | { type: 'init' }
     | { type: 'param'; name: string; value: number }
     | { type: 'paramAutomation'; paramId: number; segments: ParamAutomationSegment[] }
-    | { type: 'bypass'; bypassed: boolean };
+    | { type: 'bypass'; bypassed: boolean }
+    | { type: typeof REPORT_LATENCY_MESSAGE_TYPE };
 
 class ProofChamberProcessor extends AudioWorkletProcessor {
     _instance: ProofChamberInstance | null = null;
     _memory: WebAssembly.Memory | null = null;
     _ready = false;
+    _clock = createWorkletFrameClock();
     _faulted = false;
+    _processFault = createProcessFault();
     _bypassed = false;
     _paramAutomation: ParamAutomationSchedule[] = [];
     // Cached WASM channel views — reused for input and output across render
@@ -90,7 +102,9 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
                 } else if (msg.type === 'paramAutomation' && this._instance !== null && !this._faulted) {
                     this._setParamAutomation(msg.paramId, msg.segments);
                 } else if (msg.type === 'param' && this._instance !== null && !this._faulted) {
-                    this._instance.set_param(msg.name, msg.value);
+                    applyProofChamberParam(this._instance, msg.name, msg.value);
+                } else if (msg.type === REPORT_LATENCY_MESSAGE_TYPE) {
+                    this._reportLatency();
                 }
             } catch (error) {
                 // Same policy as the process() catch below. A throw at the wasm
@@ -106,6 +120,14 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
                 });
             }
         };
+    }
+
+    _reportLatency(): void {
+        if (this._instance === null || this._faulted) {
+            this.port.postMessage(createLatencyReport(null));
+            return;
+        }
+        this.port.postMessage(createLatencyReport(this._instance.get_latency()));
     }
 
     _initWasm(wasmModule: WebAssembly.Module): void {
@@ -187,11 +209,7 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
         out1: Float32Array,
         frames: number
     ): void {
-        if (frames > 1024 || rightIn.length < frames || out0.length < frames || out1.length < frames) {
-            throw new RangeError('ProofChamberProcessor received an invalid render span');
-        }
-
-        this._applyParamAutomation(currentFrame);
+        this._applyParamAutomation(this._clock.frame);
 
         const leftPtr = inst.get_left_ptr();
         const rightPtr = inst.get_right_ptr();
@@ -216,6 +234,7 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
     }
 
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+        advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
         const input = inputs[0];
         const output = outputs[0];
 
@@ -245,15 +264,22 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
             return true;
         }
 
+        if (frames > 1024 || rightIn.length < frames || out0.length < frames || out1.length < frames) {
+            this._faulted = true;
+            this._passthrough(input, output);
+            reportProcessFault(this.port, this._processFault, this._clock.frame, 'invalid-span');
+            return true;
+        }
+
         try {
             const inst = this._instance;
             if (!inst) {
                 return true;
             }
             this._processActiveBlock(inst, leftIn, rightIn, out0, out1, frames);
-        } catch (error) {
+        } catch {
             this._faulted = true;
-            this.port.postMessage({ type: 'error', message: String(error) });
+            reportProcessFault(this.port, this._processFault, this._clock.frame, 'process-failed');
             this._passthrough(input, output);
         }
 

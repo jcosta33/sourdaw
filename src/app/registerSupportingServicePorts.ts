@@ -1,4 +1,4 @@
-import { collaborationAssetTransfer } from '#/modules/Arrangement/useCases';
+import { collaborationAssetTransfer, updateKneadClipAudio, updateKneadClipState } from '#/modules/Arrangement/useCases';
 import { midiNoteEditSource } from '#/modules/BrowserAi/useCases';
 import { collaborationStore } from '#/modules/Collaboration/stores';
 import { getAssetTransfer } from '#/modules/Collaboration/useCases';
@@ -11,6 +11,7 @@ import {
     setElasticRootIdentityProvider,
     setElasticSensitivityRootIdentityCapture,
 } from '#/modules/ElasticAudio/useCases';
+import { kneadClipOperations } from '#/modules/Knead/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { midiLearnRouting } from '#/modules/MIDI/useCases';
 import { startOnboardingTour } from '#/modules/Onboarding/useCases';
@@ -58,13 +59,18 @@ function buildProductionPorts(): SupportingServicePorts {
  * mappings, the saved CV/gate outputs, the MIDI note edits rendered phrases go
  * stale on, the onboarding tour and the sample catalog reach them through
  * ports this composition root fills. ElasticAudio's transient and sensitivity
- * paths read the project root identity the same way. Called by bootstrap and
- * again when `App` loads, beside `registerDeviceEnginePorts`, because
- * `main.tsx` loads the two independently; registering the same ports twice is
- * a no-op.
+ * paths read the project root identity the same way. Called by
+ * `bootstrapApplication` and by `main.tsx` before it first renders `App`,
+ * beside `registerDeviceEnginePorts`, because `main.tsx` loads the two
+ * independently; registering the same ports twice is a no-op.
  */
 export function registerSupportingServicePorts(): void {
     productionPorts ??= buildProductionPorts();
+    kneadClipOperations.configure({
+        updateAudio: updateKneadClipAudio,
+        updateState: updateKneadClipState,
+        captureRootIdentity: captureProjectRootIdentity,
+    });
     collaborationAssetTransfer.configure(productionPorts.collaborationAssetTransfer);
     cvGateProjection.configure(productionPorts.cvGateProjection);
     midiLearnRouting.configure(productionPorts.midiLearnRouting);

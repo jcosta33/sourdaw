@@ -221,8 +221,8 @@ describe('createAutomergeStorage hydrate after a local edit', () => {
             expect(readSlot(storage)).toMatchObject({ loopEnd: null, tempo: 150 });
         });
 
-        // Both sides changed the same nested field: the document wins, a limit filed as issue 5521.
-        it('takes a nested field from the document even when the write changed it', () => {
+        // Both sides changed the same id-less collection, one value: the write wins, as its flush writes it.
+        it('keeps a nested value the write changed over a document that changed the same value', () => {
             const { doc, port } = createTestPort({ slot: slot() });
             configureAutomergeStoragePort(port);
             const storage = createSlotStorage();
@@ -232,7 +232,9 @@ describe('createAutomergeStorage hydrate after a local edit', () => {
             doc.slot = slot({ rows: ['a', 'remote'] });
             storage.hydrate?.();
 
-            expect(readSlot(storage)).toMatchObject({ metronome: true, rows: ['a', 'remote'] });
+            expect(readSlot(storage)).toMatchObject({ metronome: true, rows: ['a', 'local'] });
+            flushAutomergeStorageWrites();
+            expect(doc.slot).toMatchObject({ metronome: true, rows: ['a', 'local'] });
         });
 
         it('keeps a nested field the write changed when the document did not change it', () => {
@@ -324,6 +326,53 @@ describe('createAutomergeStorage hydrate after a local edit', () => {
             flushAutomergeStorageWrites();
 
             expect(doc.slot).toMatchObject({ tempo: 200, metronome: false });
+        });
+
+        it('hands a rebasePending slot the write base trust and the captured slot presence', () => {
+            const { doc, port } = createTestPort({ slot: slot() });
+            configureAutomergeStoragePort(port);
+            const calls: Array<{ flushBaseUnknown: boolean; baseDocumentPresence: unknown; baseValue: unknown }> = [];
+            const storage = createAutomergeStorage<Slot>('root', 'slot', {
+                ...slotOptions,
+                hydrateMissing: slot,
+                rebasePending: ({ flushBaseUnknown, baseDocumentPresence, hydratedValue, baseValue }) => {
+                    calls.push({ flushBaseUnknown, baseDocumentPresence, baseValue });
+                    return hydratedValue;
+                },
+            });
+            storage.hydrate?.();
+            storage.set({ ...readSlot(storage), metronome: true });
+            doc.slot = slot({ tempo: 150 });
+            storage.hydrate?.();
+
+            expect(calls).toEqual([
+                {
+                    flushBaseUnknown: false,
+                    baseDocumentPresence: { slot: slot() },
+                    baseValue: slot(),
+                },
+            ]);
+        });
+
+        it('tells a rebasePending slot that its base no longer describes the document', () => {
+            const calls: Array<{ flushBaseUnknown: boolean; baseValue: unknown }> = [];
+            const storage = createAutomergeStorage<Slot>('root', 'slot', {
+                ...slotOptions,
+                hydrateMissing: slot,
+                rebasePending: ({ flushBaseUnknown, hydratedValue, baseValue }) => {
+                    calls.push({ flushBaseUnknown, baseValue });
+                    return hydratedValue;
+                },
+            });
+            storage.set(slot({ tempo: 97 }));
+            frameCallback?.(100);
+            const { port } = createTestPort({ slot: slot({ tempo: 150 }) });
+            configureAutomergeStoragePort(port);
+            storage.set({ ...readSlot(storage), metronome: true });
+            storage.hydrate?.();
+
+            expect(calls).toEqual([{ flushBaseUnknown: true, baseValue: slot({ tempo: 97 }) }]);
+            expect(readSlot(storage)).toMatchObject({ tempo: 150, metronome: false });
         });
     });
 

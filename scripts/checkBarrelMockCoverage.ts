@@ -168,22 +168,14 @@ const exemptions: ReadonlyArray<ExemptionRow> = [
         reason: "Reachable via this spec's graph but never read by its tests (verified passing).",
     },
     {
-        spec: 'src/modules/Crust/useCases/crustParamBridge/__tests__/loadCrustPatchWithAudio.spec.ts',
-        barrel: '#/modules/Arrangement/stores',
-        missingKeys: ['clipSelectionStore', 'getTrackEligibility', 'markerStore', 'updateClipInStore'],
-        reason: "Reachable via this spec's graph but never read by its tests (verified passing).",
-    },
-    {
         spec: 'src/modules/MIDI/useCases/webMidiInput/__tests__/initWebMidi.spec.ts',
         barrel: '#/modules/Arrangement/stores',
         missingKeys: [
-            'addWarpMarker',
             'adjustmentLayerStore',
             'clampDeviceParamWrite',
             'deriveEffectiveAudibility',
             'deriveVcaMultiplier',
             'getVcaGroupsState',
-            'getWarpState',
             'shouldCreateLiveTrackStrip',
             'takeLaneStore',
         ],
@@ -193,13 +185,11 @@ const exemptions: ReadonlyArray<ExemptionRow> = [
         spec: 'src/modules/TimelineEditor/presentations/views/ClipView/__tests__/AutomationLane.spec.tsx',
         barrel: '#/modules/Arrangement/stores',
         missingKeys: [
-            'addWarpMarker',
             'adjustmentLayerStore',
             'clampDeviceParamWrite',
             'deriveEffectiveAudibility',
             'deriveVcaMultiplier',
             'getVcaGroupsState',
-            'getWarpState',
             'shouldCreateLiveTrackStrip',
             'takeLaneStore',
         ],
@@ -208,7 +198,7 @@ const exemptions: ReadonlyArray<ExemptionRow> = [
     {
         spec: 'src/modules/Transport/useCases/__tests__/ensureTrackStrips.spec.ts',
         barrel: '#/modules/Arrangement/stores',
-        missingKeys: ['clipSelectionStore', 'updateClipInStore'],
+        missingKeys: ['clipSelectionStore'],
         reason: "Reachable via this spec's graph but never read by its tests (verified passing).",
     },
     {
@@ -256,8 +246,8 @@ const exemptions: ReadonlyArray<ExemptionRow> = [
     {
         spec: 'src/modules/Transport/useCases/scheduling/__tests__/scheduleMidiNotesYeastContentOffset.spec.ts',
         barrel: '#/modules/AudioEngine/useCases',
-        missingKeys: ['audioEngine', 'startFaustNote'],
-        reason: 'Yeast offset harness; the real MIDI graph reaches the barrel but the tests stub the engine doors directly and never call audioEngine or startFaustNote.',
+        missingKeys: ['startFaustNote'],
+        reason: 'Yeast offset harness; the real MIDI graph reaches the barrel but the tests stub the engine doors directly and never call startFaustNote.',
     },
     {
         spec: 'src/modules/Transport/useCases/scheduling/__tests__/scheduleMidiNotesYeastGrooveWindowAdmission.spec.ts',
@@ -268,8 +258,8 @@ const exemptions: ReadonlyArray<ExemptionRow> = [
     {
         spec: 'src/modules/Transport/useCases/scheduling/__tests__/scheduleMidiNotesYeastGrooveWindowAdmission.spec.ts',
         barrel: '#/modules/AudioEngine/useCases',
-        missingKeys: ['audioEngine', 'startFaustNote'],
-        reason: 'Yeast groove-admission harness; the tests stub the engine doors directly and never call audioEngine or startFaustNote.',
+        missingKeys: ['startFaustNote'],
+        reason: 'Yeast groove-admission harness; the tests stub the engine doors directly and never call startFaustNote.',
     },
 ];
 

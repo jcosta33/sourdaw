@@ -16,12 +16,17 @@ import {
     findSizeBaselineGrowth,
     GENERATED_SIZE_EXEMPTIONS,
     parseSizeBaselineFilesText,
+    parseNativeSizeBaseline,
+    readNativeSizeBaseline,
+    SIZE_PLUGIN_CONFIG_PATH,
     parseSizeCeilingsText,
     SIZE_CEILINGS_PATH,
 } from './lintSizeCeilings.ts';
 
 const BASE_REF = 'refs/remotes/origin/main';
 const BASELINE_PATH = 'eslint.size-baseline.mjs';
+const NATIVE_CONFIG = '.oxlintrc.json';
+const COMPLEXITY_RULE = 'eslint/complexity';
 function git(root: string, args: string[]): string {
     return execFileSync('git', args, {
         cwd: root,
@@ -63,31 +68,18 @@ function readHeadCeilings(root: string): Record<string, number> {
     return existsSync(path) ? parseSizeCeilingsText(readFileSync(path, 'utf8')) : {};
 }
 
-/** A seam for hosts whose module resolver cannot import a file outside its root (a spec's temporary repository). */
-export type ModuleLoader = (absolutePath: string) => Promise<unknown>;
-
-const importModule: ModuleLoader = (absolutePath) => import(pathToFileURL(absolutePath).href);
-
-/**
- * The head's list is the module's evaluated export, exactly what eslint.config.mjs imports, so no
- * expression form (concat, push, a decoy comment) can hide an entry from the comparison. An empty list is a
- * full burn-down. The import is cached per path, so each root is read once per process.
- */
-async function readHeadBaselineFiles(root: string, load: ModuleLoader): Promise<string[]> {
-    const loaded = await load(resolve(root, BASELINE_PATH));
-    const files: unknown =
-        typeof loaded === 'object' && loaded !== null ? Reflect.get(loaded, 'sizeBaselineFiles') : undefined;
-    if (!Array.isArray(files) || !files.every((entry): entry is string => typeof entry === 'string')) {
-        throw new Error(`${BASELINE_PATH} must export sizeBaselineFiles as an array of strings.`);
+function readBaseBaselineFiles(root: string, mergeBase: string): string[] {
+    if (existsAtCommit(root, mergeBase, BASELINE_PATH)) {
+        return parseSizeBaselineFilesText(git(root, ['show', `${mergeBase}:${BASELINE_PATH}`]));
     }
-    return files;
+    return parseNativeSizeBaseline(git(root, ['show', `${mergeBase}:${SIZE_PLUGIN_CONFIG_PATH}`]));
 }
 
-/** Compares the working tree's baseline and ceilings with the merge base's; returns one message per finding. */
-export async function checkSizeBaselineShrinks(root: string, load: ModuleLoader = importModule): Promise<string[]> {
+/** Compares the current native warning list with the authoritative list at the merge base. */
+export function checkSizeBaselineShrinks(root: string): string[] {
     const mergeBase = resolveMergeBase(root);
-    const baseFiles = parseSizeBaselineFilesText(git(root, ['show', `${mergeBase}:${BASELINE_PATH}`]));
-    const headFiles = await readHeadBaselineFiles(root, load);
+    const baseFiles = readBaseBaselineFiles(root, mergeBase);
+    const headFiles = readNativeSizeBaseline(root);
     const growth = findSizeBaselineGrowth(
         { baselineFiles: baseFiles, ceilings: readBaseCeilings(root, mergeBase) },
         { baselineFiles: headFiles, ceilings: readHeadCeilings(root) },
@@ -126,8 +118,8 @@ function qualityBudgetSeed(root: string, mergeBase: string) {
     return { rules, files };
 }
 
-/** Counts only shrink after a rule enters the quality pass. Its first counts may cover unchanged tracked files. */
-export function checkQualityBudgetShrinks(root: string): string[] {
+/** Quality counts only shrink after activation, and matched over-cap functions cannot grow more complex. */
+export async function checkQualityBudgetShrinks(root: string): Promise<string[]> {
     const mergeBase = resolveMergeBase(root);
     const head = readQualityBudget(root);
     if (!existsAtCommit(root, mergeBase, QUALITY_BUDGET)) {
@@ -144,7 +136,32 @@ export function checkQualityBudgetShrinks(root: string): string[] {
         git(root, ['show', `${mergeBase}:${QUALITY_BUDGET}`]),
         `${mergeBase}:${QUALITY_BUDGET}`
     );
-    return findQualityBudgetGrowth(base, head, qualityBudgetSeed(root, mergeBase));
+    const findings = findQualityBudgetGrowth(base, head, qualityBudgetSeed(root, mergeBase));
+    const revision = git(root, ['rev-parse', 'HEAD']).trim();
+    const modified = git(root, [
+        'diff',
+        '--name-only',
+        '--no-renames',
+        '--diff-filter=M',
+        '-z',
+        mergeBase,
+        revision,
+        '--',
+    ]);
+    const files = modified.split('\0').filter((path) => /\.tsx?$/.test(path) && base.get(path)?.has(COMPLEXITY_RULE));
+    const pairs = files
+        .map((path) => ({
+            path,
+            base: git(root, ['show', `${mergeBase}:${path}`]),
+            head: git(root, ['show', `${revision}:${path}`]),
+        }))
+        .filter(({ base: previous, head: current }) => previous !== current);
+    if (pairs.length === 0) {
+        return findings;
+    }
+    const config = git(root, ['show', `${revision}:${QUALITY_CONFIG}`]);
+    const { findComplexityGrowth } = await import('./lintComplexityGrowth.ts');
+    return [...findings, ...findComplexityGrowth(config, pairs)];
 }
 
 /**
@@ -155,18 +172,40 @@ export function isEntryModule(moduleUrl: string, entry: string | undefined): boo
     return entry !== undefined && moduleUrl === pathToFileURL(realpathSync(entry)).href;
 }
 
-if (isEntryModule(import.meta.url, process.argv[1])) {
-    const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
+export async function runSizeBaselineCheck(root: string): Promise<number> {
     try {
-        const findings = [...(await checkSizeBaselineShrinks(root)), ...checkQualityBudgetShrinks(root)];
+        const mergeBase = resolveMergeBase(root);
+        const nativeAtBase = existsAtCommit(root, mergeBase, NATIVE_CONFIG);
+        const nativeAtHead = existsSync(resolve(root, NATIVE_CONFIG));
+        if (!nativeAtBase && nativeAtHead) {
+            throw new Error(`${NATIVE_CONFIG}: absent at merge base; cannot verify exemptions.`);
+        }
+        let nativeFindings: string[] = [];
+        if (nativeAtBase) {
+            const { findNativeExceptionGrowth } = await import('./lintNativeExceptionGrowth.ts');
+            nativeFindings = findNativeExceptionGrowth(
+                git(root, ['show', `${mergeBase}:${NATIVE_CONFIG}`]),
+                readFileSync(resolve(root, NATIVE_CONFIG), 'utf8')
+            );
+        }
+        const findings = [
+            ...checkSizeBaselineShrinks(root),
+            ...(await checkQualityBudgetShrinks(root)),
+            ...nativeFindings,
+        ];
         if (findings.length > 0) {
             process.stderr.write(`${findings.join('\n')}\n`);
-            process.exitCode = 1;
-        } else {
-            process.stdout.write('Size and lint quality baselines only shrink against the merge base.\n');
+            return 1;
         }
+        process.stdout.write('Size and lint quality baselines only shrink against the merge base.\n');
+        return 0;
     } catch (error) {
         process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
-        process.exitCode = 1;
+        return 1;
     }
+}
+
+if (isEntryModule(import.meta.url, process.argv[1])) {
+    const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
+    process.exitCode = await runSizeBaselineCheck(root);
 }

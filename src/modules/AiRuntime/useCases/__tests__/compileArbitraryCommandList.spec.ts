@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
@@ -228,14 +229,14 @@ const deviceParameter = (id: string) => ({
     unit: 'unitless',
 });
 
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
 describe('compileArbitraryCommandList', () => {
     afterEach(() => {
         vi.restoreAllMocks();
         clearHandlerRegistry();
-        commandBatchPreflightPort.setProvider(null);
-        commandBatchPreviewPort.setProvider(null);
-        commandProjectRevisionPort.setProvider(null);
-        commandTrackDefaultsPort.setTrackColorProvider(null);
     });
 
     const compileBudgetMute = (count: number) => {
@@ -4640,6 +4641,35 @@ describe('compileArbitraryCommandList', () => {
                 },
             ]);
         }
+    });
+
+    // The hidden `automateTrackGainRange` still compiles in the case above and the cases around it: only
+    // the Yeast tools the agent cannot ground are withheld from a provider-authored list.
+    it.each([
+        { name: 'setYeastProcessorBypass', arguments: { processorId: 'yeast-1', bypassed: true } },
+        { name: 'addYeastProcessor', arguments: { processorId: 'yeast-2', type: 'arpeggiator', name: 'Arp' } },
+    ])('rejects a structured list naming the withheld $name', ({ name, arguments: commandArguments }) => {
+        const result = compileArbitraryCommandList({
+            context,
+            revision: 'revision-1',
+            calls: [
+                {
+                    name: 'command.batch.propose',
+                    arguments: {
+                        plan: plan(['track-kick']),
+                        list: {
+                            schemaVersion: 1,
+                            items: [{ id: 'withheld-yeast', name, arguments: commandArguments }],
+                        },
+                    },
+                },
+            ],
+        });
+
+        expect(result).toEqual({
+            status: 'rejected',
+            reason: `Structured command ${name} is withheld from agent proposals.`,
+        });
     });
 
     it('rejects different many-target writes when their expanded mutation identities partially overlap', () => {

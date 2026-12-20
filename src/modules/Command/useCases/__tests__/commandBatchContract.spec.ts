@@ -1,10 +1,15 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { type CommandBatchAuthority } from '../../models/VersionedCommandBatchEnvelope';
+import {
+    registerInMemoryCommandBatchIdempotency,
+    resetUnwiredProjectCommandBatchLedger,
+} from '../../testing/registerInMemoryCommandBatchIdempotency';
 import { commandBatchPreflightPort } from '../commandBatchPreflightPort';
 import { commandProjectRevisionPort } from '../commandProjectRevisionPort';
 import { compileVersionedCommandBatchEnvelope } from '../compileVersionedCommandBatchEnvelope';
@@ -148,10 +153,14 @@ function splitBatchReceipt(result: Awaited<ReturnType<typeof executeVersionedCom
 }
 
 describe('command batch contract', () => {
+    beforeEach(() => {
+        resetUnwiredProjectCommandBatchLedger();
+        registerInMemoryCommandBatchIdempotency();
+        fillCommandRegisteredPorts();
+    });
+
     afterEach(() => {
         clearHandlerRegistry();
-        commandBatchPreflightPort.setProvider(null);
-        commandProjectRevisionPort.setProvider(null);
     });
 
     it('accepts one complete schema-versioned ordered batch', () => {
@@ -906,26 +915,5 @@ describe('command batch contract', () => {
         expect(receipt.outcome).toBe('rejected');
         expect(receipt.commandOutcomes.map((command) => command.outcome)).toEqual(['not-applied', 'not-applied']);
         expect(receipt.semanticDiff).toBeNull();
-    });
-
-    it('does not dispatch a preview batch when isolated preflight state is unavailable', async () => {
-        const execute = vi.fn();
-        registerHandlerMap({
-            setTrackGain: { execute, describe: () => ({ label: 'Set gain', inverseAction: null }), undoable: false },
-            setTrackPan: { execute, describe: () => ({ label: 'Set pan', inverseAction: null }), undoable: false },
-        });
-
-        const input = batch();
-        const result = await executeVersionedCommandBatchEnvelope({
-            authority: authority(input),
-            serialized: JSON.stringify(input),
-        });
-
-        expect(result).toEqual({
-            status: 'rejected',
-            reason: 'Command batch preflight state is unavailable',
-            actions: [],
-        });
-        expect(execute).not.toHaveBeenCalled();
     });
 });

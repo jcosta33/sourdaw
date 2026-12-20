@@ -18,7 +18,10 @@ export type AgentProjectRepairState = {
     inspectionAvailable: boolean;
     projectInvariantsValid: boolean;
     rawProjectRetained: true;
-    repairCandidates: readonly AgentDivergenceRepairCandidate[];
+    repairCandidates: readonly {
+        kind: 'repair-project-invariants';
+        targetIds: readonly string[];
+    }[];
     status: 'repair-required';
 };
 

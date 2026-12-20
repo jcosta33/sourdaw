@@ -4,13 +4,17 @@ import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { type BriefReadingPlan } from '../../models/BriefReading';
 import {
     clearPendingActionConfirmations,
     getPendingActionConfirmation,
     proposePendingActionConfirmation,
     updatePendingActionConfirmationStatus,
 } from '../../stores/pendingActionConfirmationStore';
+import { type persistPromptActionConfirmation } from '../agentRequestOrchestration/persistPromptActionConfirmation';
 import { reproposePendingChatActions } from '../reproposePendingChatActions';
+import { describeBriefReadings } from '../vibeRun/describeBriefReadings';
+import { describeRePreviewedBriefReadings } from '../vibeRun/describeRePreviewedBriefReadings';
 
 import { configuredLiteralMetricState } from './metricGoalWorkflowFixture';
 
@@ -33,9 +37,10 @@ const mocks = vi.hoisted(() => ({
     compileApproval: vi.fn(),
     compilePartial: vi.fn(),
     getRun: vi.fn(),
-    persistConfirmation: vi.fn(),
+    persistConfirmation: vi.fn<typeof persistPromptActionConfirmation>(),
     preview: vi.fn(),
     recordBatch: vi.fn(),
+    removeChatMessage: vi.fn(),
     refresh: vi.fn(),
     release: vi.fn(),
     settleBestEffort: vi.fn(),
@@ -55,6 +60,7 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
 
 vi.mock('../../stores/chatStore', () => ({
     appendChatMessage: mocks.appendChatMessage,
+    removeChatMessage: mocks.removeChatMessage,
     updateChatMessage: mocks.updateChatMessage,
 }));
 
@@ -122,6 +128,7 @@ const subsetBatch = buildBatch('batch-subset', CURRENT_REVISION, [0, 2]);
 
 const AGENT_APPROVAL = {
     schemaVersion: 1 as const,
+    explicitApprovalRequired: true,
     actionHashes: ['hash-kick', 'hash-snare', 'hash-hat'],
     sourceRevision: ORIGINAL_REVISION,
     targetFingerprints: {},
@@ -176,7 +183,8 @@ function propose(
     actions: readonly AppAction[] = TRACK_IDS.map((trackId) => gainAction(trackId)),
     adoptedRecipes?: Parameters<typeof proposePendingActionConfirmation>[0]['adoptedRecipes'],
     protectionFacts?: Parameters<typeof proposePendingActionConfirmation>[0]['protectionFacts'],
-    metricGoalState: string | null = configuredLiteralMetricState(originalBatch)
+    metricGoalState: string | null = configuredLiteralMetricState(originalBatch),
+    recorded: Partial<Parameters<typeof proposePendingActionConfirmation>[0]> = {}
 ) {
     const confirmation = proposePendingActionConfirmation({
         id,
@@ -194,6 +202,7 @@ function propose(
         groupId: 'group-repropose',
         groupLabel: 'Rebalance the drums',
         projectRevision: ORIGINAL_REVISION,
+        ...recorded,
     });
     if (!confirmation) {
         throw new Error('The store refused the proposal.');
@@ -208,6 +217,19 @@ function readyRefresh(batch: ReturnType<typeof buildBatch>) {
         commandEnvelopes: ['envelope-refreshed'],
         currentRevision: CURRENT_REVISION,
     };
+}
+
+/** A refusal leaves exactly one new chat line stating why, and no replacement card message. */
+function expectOnlyRefusalLine(reason: string) {
+    expect(mocks.appendChatMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.appendChatMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ role: 'assistant', content: `Re-preview refused: ${reason}`, error: reason })
+    );
+    expect(mocks.appendChatMessage).not.toHaveBeenCalledWith(expect.objectContaining({ isCommandAction: true }));
+}
+
+function readingPlan(planDigest: string): BriefReadingPlan {
+    return { batches: [], planDigest, trackNames: {}, constraintReading: { constraints: [], unsupported: [] } };
 }
 
 function previewedSelection() {
@@ -284,7 +306,7 @@ describe('reproposePendingChatActions', () => {
             expect(mocks.compileApproval).not.toHaveBeenCalled();
             expect(mocks.preview).not.toHaveBeenCalled();
             expect(mocks.persistConfirmation).not.toHaveBeenCalled();
-            expect(mocks.appendChatMessage).not.toHaveBeenCalled();
+            expectOnlyRefusalLine('Submit the request again to establish its whole-request intent.');
             expect(getPendingActionConfirmation(legacy.id)).toMatchObject({ status: 'proposed', supersededBy: null });
         }
     );
@@ -318,7 +340,7 @@ describe('reproposePendingChatActions', () => {
             currentStatus: 'invalidated',
         });
         expect(mocks.persistConfirmation).not.toHaveBeenCalled();
-        expect(mocks.appendChatMessage).not.toHaveBeenCalled();
+        expectOnlyRefusalLine('This proposal is already invalidated.');
     });
 
     // Red when a proposal whose run already ended is replaced onto that run, which accepts no further batch.
@@ -332,7 +354,7 @@ describe('reproposePendingChatActions', () => {
                 { status: 'rejected', reason: `The run this proposal belongs to is already ${phase}.` }
             );
             expect(mocks.persistConfirmation).not.toHaveBeenCalled();
-            expect(mocks.appendChatMessage).not.toHaveBeenCalled();
+            expectOnlyRefusalLine(`The run this proposal belongs to is already ${phase}.`);
         }
     );
 
@@ -346,7 +368,7 @@ describe('reproposePendingChatActions', () => {
             reason: 'The run this proposal belongs to is no longer recorded.',
         });
         expect(mocks.persistConfirmation).not.toHaveBeenCalled();
-        expect(mocks.appendChatMessage).not.toHaveBeenCalled();
+        expectOnlyRefusalLine('The run this proposal belongs to is no longer recorded.');
     });
 
     // Red when a proposal holding prepared stems is replaced: retiring it discards the lease whose
@@ -358,7 +380,9 @@ describe('reproposePendingChatActions', () => {
             status: 'rejected',
             reason: 'This proposal holds prepared stem resources. Cancel it and ask again to re-prepare them.',
         });
-        expect(mocks.appendChatMessage).not.toHaveBeenCalled();
+        expectOnlyRefusalLine(
+            'This proposal holds prepared stem resources. Cancel it and ask again to re-prepare them.'
+        );
         expect(mocks.persistConfirmation).not.toHaveBeenCalled();
         expect(mocks.settleBestEffort).not.toHaveBeenCalled();
         expect(getPendingActionConfirmation('confirmation-stems')).toMatchObject({
@@ -413,6 +437,10 @@ describe('reproposePendingChatActions', () => {
         expect(mocks.appendChatMessage).toHaveBeenCalledWith(
             expect.objectContaining({ role: 'assistant', isCommandAction: true })
         );
+        expect(mocks.appendChatMessage).toHaveBeenCalledTimes(1);
+        expect(mocks.appendChatMessage).not.toHaveBeenCalledWith(
+            expect.objectContaining({ content: expect.stringContaining('Re-preview refused') })
+        );
         expect(mocks.recordBatch).toHaveBeenCalledWith({
             runId: 'run-repropose',
             batch: {
@@ -429,6 +457,171 @@ describe('reproposePendingChatActions', () => {
         });
         expect(mocks.cancelRun).not.toHaveBeenCalled();
         expect(mocks.transitionPhase).not.toHaveBeenCalled();
+    });
+
+    // Red when the replacement card says only that it was re-previewed and drops the description of
+    // what it changes (#6551).
+    it('keeps the card description of the refreshed batch beside the re-preview sentence', async () => {
+        propose('confirmation-described');
+        mocks.refresh.mockReturnValue(readyRefresh(refreshedBatch));
+
+        await expect(reproposePendingChatActions({ confirmationId: 'confirmation-described' })).resolves.toMatchObject({
+            status: 'reproposed',
+        });
+
+        const persisted = mocks.persistConfirmation.mock.calls.at(-1)?.[0];
+        if (persisted === undefined) {
+            throw new TypeError('Expected the re-preview to persist its replacement card');
+        }
+        const { content } = persisted;
+        expect(content.startsWith('This prompt requires confirmation before execution.')).toBe(true);
+        expect(content.match(/^- \*\*setTrackGain\*\*: /gmu)).toHaveLength(3);
+        expect(content.endsWith('\n\nRe-previewed against the current project.')).toBe(true);
+        expect(mocks.appendChatMessage).toHaveBeenCalledWith(expect.objectContaining({ content }));
+    });
+
+    // Red when a re-previewed brief card drops the lines its first proposal showed after the description (#7142).
+    it.each([
+        {
+            kind: 'ambiguous brief readings',
+            lines: [
+                'This request reads more than one way. Confirm records the brief only.',
+                '- Reading "Warm": warm, dark',
+                '- Reading "Open": airy, bright',
+            ],
+        },
+        {
+            kind: 'scheduled brief no-batches line',
+            lines: [
+                'No batches were scheduled after the brief: initial measurements require a live run, original revision, cancellation signal and budget admission.',
+            ],
+        },
+    ])('keeps the $kind lines on a whole re-preview', async ({ lines }) => {
+        propose('confirmation-brief', undefined, undefined, undefined, undefined, { plannedRunLines: lines });
+
+        await reproposePendingChatActions({ confirmationId: 'confirmation-brief' });
+
+        const persisted = mocks.persistConfirmation.mock.calls.at(-1)?.[0];
+        expect(
+            persisted?.content.endsWith(`\n\n${lines.join('\n')}\n\nRe-previewed against the current project.`)
+        ).toBe(true);
+        expect(persisted?.plannedRunLines).toEqual(lines);
+        expect(mocks.appendChatMessage).toHaveBeenCalledWith(expect.objectContaining({ content: persisted?.content }));
+    });
+
+    // Red when the offered readings are carried: their goals stay bound to the original revision, so a choice would plan with superseded goals.
+    it('carries no offered brief readings onto a whole or a subset re-preview', async () => {
+        const briefReadings: NonNullable<Parameters<typeof proposePendingActionConfirmation>[0]['briefReadings']> = {
+            catalogId: 'catalog',
+            metricGoalState: 'state',
+            readings: [
+                { id: 'r1', name: 'Warm', descriptors: ['warm'], plan: readingPlan('digest-warm') },
+                { id: 'r2', name: 'Bright', descriptors: ['bright', 'airy'], plan: readingPlan('digest-bright') },
+            ],
+            brief: {
+                schemaVersion: 1,
+                id: 'brief-1',
+                revision: 1,
+                vision: null,
+                references: [],
+                hardConstraints: [],
+                preferences: [],
+                sectionGoals: [],
+                trackRoles: [],
+                locks: [],
+                decisions: [],
+                unresolvedQuestions: [],
+                sourceRunLinks: [],
+                supersedesBriefId: null,
+                supersededByBriefId: null,
+                createdAt: 0,
+                updatedAt: 0,
+            },
+            trustCeiling: null,
+        };
+        propose('confirmation-readings', undefined, undefined, undefined, undefined, {
+            briefReadings,
+            plannedRunLines: describeBriefReadings(briefReadings.readings),
+        });
+        await reproposePendingChatActions({ confirmationId: 'confirmation-readings' });
+        const whole = mocks.persistConfirmation.mock.calls.at(-1)?.[0];
+        expect(whole?.briefReadings).toBeUndefined();
+        // The card must not promise a choice it can no longer honour: no reading control survives the re-preview.
+        expect(whole?.content).not.toContain('Choosing a reading plans');
+        expect(whole?.plannedRunLines).not.toContain(describeBriefReadings(briefReadings.readings).at(-1));
+        const rePreviewedLines = describeRePreviewedBriefReadings(briefReadings.readings);
+        expect(whole?.plannedRunLines).toEqual(rePreviewedLines);
+        expect(whole?.content).toContain(rePreviewedLines.join('\n'));
+
+        propose('confirmation-readings-subset', undefined, undefined, undefined, undefined, {
+            briefReadings,
+            plannedRunLines: describeBriefReadings(briefReadings.readings),
+        });
+        mocks.preview.mockReturnValue(previewedSelection());
+        mocks.compilePartial.mockReturnValue({
+            status: 'compiled',
+            authority: subsetBatch.authority,
+            serialized: subsetBatch.serialized,
+            includedOriginalCommandIds: [COMMAND_IDS[0], COMMAND_IDS[2]],
+        });
+        mocks.refresh.mockReturnValue(readyRefresh(subsetBatch));
+        await reproposePendingChatActions({
+            confirmationId: 'confirmation-readings-subset',
+            selectedIntentGroupIds: [COMMAND_IDS[2]],
+        });
+        const subset = mocks.persistConfirmation.mock.calls.at(-1)?.[0];
+        expect(subset?.briefReadings).toBeUndefined();
+        expect(subset?.plannedRunLines).toBeUndefined();
+        expect(subset?.content).not.toContain('reads more than one way');
+    });
+
+    // Red when the re-previewed refinement card omits the note its kept actions carried at first proposal (#7142).
+    it('notes the actions a refinement kept in the re-previewed content', async () => {
+        propose('confirmation-kept', undefined, undefined, undefined, undefined, {
+            keptDirectionActionIndexes: [1],
+            workflowCapabilityId: 'drum-routing',
+        });
+
+        await reproposePendingChatActions({ confirmationId: 'confirmation-kept' });
+
+        const persisted = mocks.persistConfirmation.mock.calls.at(-1)?.[0];
+        const intended = persisted?.content.match(/^- \*\*setTrackGain\*\*: .*$/gmu) ?? [];
+        expect(intended).toHaveLength(3);
+        expect(intended.map((line) => line.includes('(direction kept from the pending proposal)'))).toEqual([
+            false,
+            true,
+            false,
+        ]);
+        expect(persisted?.keptDirectionActionIndexes).toEqual([1]);
+        expect(persisted?.workflowCapabilityId).toBe('drum-routing');
+    });
+
+    // Red when a subset re-preview keeps the original positions, noting the wrong action.
+    it('moves the kept-direction positions with the actions a subset keeps', async () => {
+        propose('confirmation-kept-subset', undefined, undefined, undefined, undefined, {
+            keptDirectionActionIndexes: [2],
+        });
+        mocks.preview.mockReturnValue(previewedSelection());
+        mocks.compilePartial.mockReturnValue({
+            status: 'compiled',
+            authority: subsetBatch.authority,
+            serialized: subsetBatch.serialized,
+            includedOriginalCommandIds: [COMMAND_IDS[0], COMMAND_IDS[2]],
+        });
+        mocks.refresh.mockReturnValue(readyRefresh(subsetBatch));
+
+        await reproposePendingChatActions({
+            confirmationId: 'confirmation-kept-subset',
+            selectedIntentGroupIds: [COMMAND_IDS[2]],
+        });
+
+        const persisted = mocks.persistConfirmation.mock.calls.at(-1)?.[0];
+        const intended = persisted?.content.match(/^- \*\*setTrackGain\*\*: .*$/gmu) ?? [];
+        expect(intended.map((line) => line.includes('(direction kept from the pending proposal)'))).toEqual([
+            false,
+            true,
+        ]);
+        expect(persisted?.keptDirectionActionIndexes).toEqual([1]);
     });
 
     // Red when a partial selection re-proposes actions its dependency closure never included.
@@ -560,5 +753,23 @@ describe('reproposePendingChatActions', () => {
         });
         expect(mocks.settleBestEffort).not.toHaveBeenCalled();
         expect(mocks.recordBatch).not.toHaveBeenCalled();
+        const replacement = mocks.appendChatMessage.mock.calls
+            .map(([message]) => message as { id: string; isCommandAction?: boolean })
+            .find((message) => message.isCommandAction === true);
+        expect(replacement).toBeDefined();
+        expect(mocks.removeChatMessage).toHaveBeenCalledExactlyOnceWith(replacement?.id);
+        expect(mocks.appendChatMessage).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                content: 'Re-preview refused: Prepared action resources exceed the live confirmation limit.',
+            })
+        );
+    });
+
+    // Red when a refusal that arrives as a missing card is swallowed: Re-preview then shows nothing.
+    it('reports a card the store no longer holds', async () => {
+        await expect(reproposePendingChatActions({ confirmationId: 'confirmation-gone' })).resolves.toEqual({
+            status: 'missing',
+        });
+        expectOnlyRefusalLine('This proposal is no longer recorded.');
     });
 });

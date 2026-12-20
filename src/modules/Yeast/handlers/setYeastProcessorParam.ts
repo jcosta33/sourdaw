@@ -1,18 +1,22 @@
 import { markGrooveTemplateProjectWrite } from '#/modules/MIDI/useCases';
 import { createHandler } from '#/utils/createHandler';
-import { type HandlerValidationContext } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type YeastProcessorInfo } from '../stores/yeastStore';
 import { GROOVE_AMOUNT_PARAM, setYeastProcessorParam } from '../useCases/setYeastProcessorParam';
 
-import { findLiveProcessor } from './rackState';
+import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
+import {
+    bindFreshRackDevice,
+    editsSameRack,
+    findRackProcessor,
+    resolveDescribedProcessorRack,
+    resolveProcessorRack,
+    resolveNoopProcessorRack,
+    withRackDevice,
+} from './rackState';
 
-type ParamPayload = {
-    processorId: string;
-    paramId: string;
-    value: number;
-    expectedValue?: number;
-};
+type ParamAction = Extract<AppAction, { type: 'setYeastProcessorParam' }>;
 
 function isGrooveAmount(processor: YeastProcessorInfo, paramId: string): boolean {
     return processor.type === 'groove' && paramId === GROOVE_AMOUNT_PARAM;
@@ -23,22 +27,26 @@ function liveParamValue(processor: YeastProcessorInfo, paramId: string): number 
 }
 
 /**
- * The parameter value as the batch's preceding same-key actions leave it. A
- * coalesced gesture replays its inverses as one batch, so a guard must read the
- * sequentially projected value, not the live pre-batch one — the same
- * projection prior siblings force out of `selectTake`.
+ * The parameter value as the batch's preceding same-key actions on the same
+ * rack leave it. A coalesced gesture replays its inverses as one batch, so a
+ * guard must read the sequentially projected value, not the live pre-batch one
+ * — the same projection prior siblings force out of `selectTake`.
  */
 function plannedParamValue(
     liveValue: number | undefined,
     context: HandlerValidationContext,
-    payload: ParamPayload
+    current: ParamAction
 ): number | undefined {
     let value = liveValue;
     for (const action of context.actions.slice(0, context.actionIndex)) {
         if (action.type !== 'setYeastProcessorParam') {
             continue;
         }
-        if (action.payload.processorId !== payload.processorId || action.payload.paramId !== payload.paramId) {
+        if (
+            action.payload.processorId !== current.payload.processorId ||
+            action.payload.paramId !== current.payload.paramId ||
+            !editsSameRack(current, action, context)
+        ) {
             continue;
         }
         value = action.payload.value;
@@ -60,7 +68,7 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
     // step-over (#2881) relies on it.
     canReportConflict: true,
     validate: (action, context) => {
-        const processor = findLiveProcessor(action.payload.processorId);
+        const processor = findRackProcessor(resolveProcessorRack(action.payload, context), action.payload.processorId);
         if (!processor) {
             return false;
         }
@@ -69,14 +77,20 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
         if (isGrooveAmount(processor, action.payload.paramId)) {
             return false;
         }
-        return valueMatchesExpected(
-            action.payload.expectedValue,
-            plannedParamValue(liveParamValue(processor, action.payload.paramId), context, action.payload)
-        );
+        if (!admitsBatchYeastEdit(action, context)) {
+            return false;
+        }
+        const plannedValue = plannedParamValue(liveParamValue(processor, action.payload.paramId), context, action);
+        // A batch's grouped undo restores the value the edit replaces, which a parameter the processor never held lacks.
+        if (context.actions.length > 1 && plannedValue === undefined) {
+            return false;
+        }
+        return valueMatchesExpected(action.payload.expectedValue, plannedValue);
     },
-    execute: async (action) => {
-        const processor = findLiveProcessor(action.payload.processorId);
-        if (!processor) {
+    execute: async (action, context) => {
+        const rack = resolveProcessorRack(action.payload, context);
+        const processor = findRackProcessor(rack, action.payload.processorId);
+        if (!rack || !processor) {
             return { status: 'conflict' };
         }
         if (isGrooveAmount(processor, action.payload.paramId)) {
@@ -91,11 +105,10 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
         // The use case writes the store before its first await, so the write
         // lands inside the dispatch's storage transaction; the awaited tail
         // only pushes the runtime projection to the worker.
-        const grooveChanged = await setYeastProcessorParam(
-            action.payload.processorId,
-            action.payload.paramId,
-            action.payload.value
-        );
+        const grooveChanged = await setYeastProcessorParam(rack.deviceId, action.payload.processorId, {
+            name: action.payload.paramId,
+            value: action.payload.value,
+        });
         if (!grooveChanged) {
             return { status: 'written' };
         }
@@ -105,8 +118,11 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
             afterAmbiguousCommit: markGrooveTemplateProjectWrite,
         };
     },
-    isNoop: (action) => {
-        const processor = findLiveProcessor(action.payload.processorId);
+    isNoop: (action, context) => {
+        const processor = findRackProcessor(
+            resolveNoopProcessorRack(action.payload, context),
+            action.payload.processorId
+        );
         if (!processor) {
             return false;
         }
@@ -115,9 +131,12 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
         }
         return liveParamValue(processor, action.payload.paramId) === action.payload.value;
     },
-    describe: (action) => {
-        const processor = findLiveProcessor(action.payload.processorId);
-        const previousValue = processor ? liveParamValue(processor, action.payload.paramId) : undefined;
+    canReapplyAfterDivergence: (action) => action.payload.expectedValue !== undefined,
+    describe: (action, context) => {
+        const rack = resolveDescribedProcessorRack(action.payload, context);
+        const processor = findRackProcessor(rack, action.payload.processorId);
+        const liveValue = processor ? liveParamValue(processor, action.payload.paramId) : undefined;
+        const previousValue = context ? plannedParamValue(liveValue, context, action) : liveValue;
         return {
             label: 'Set Yeast parameter',
             // Restores the pre-gesture value; no inverse when the parameter was
@@ -128,12 +147,15 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
                     ? null
                     : {
                           type: 'setYeastProcessorParam',
-                          payload: {
-                              processorId: action.payload.processorId,
-                              paramId: action.payload.paramId,
-                              value: previousValue,
-                              expectedValue: action.payload.value,
-                          },
+                          payload: withRackDevice(
+                              {
+                                  processorId: action.payload.processorId,
+                                  paramId: action.payload.paramId,
+                                  value: previousValue,
+                                  expectedValue: action.payload.value,
+                              },
+                              rack
+                          ),
                       },
             // Redo runs against the post-undo state, whose value is exactly the
             // pre-execution value read here.
@@ -142,14 +164,21 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
                     ? undefined
                     : {
                           type: 'setYeastProcessorParam',
-                          payload: {
-                              processorId: action.payload.processorId,
-                              paramId: action.payload.paramId,
-                              value: action.payload.value,
-                              expectedValue: previousValue,
-                          },
+                          payload: withRackDevice(
+                              {
+                                  processorId: action.payload.processorId,
+                                  paramId: action.payload.paramId,
+                                  value: action.payload.value,
+                                  expectedValue: previousValue,
+                              },
+                              rack
+                          ),
                       },
         };
     },
+    materializeCommandArguments: (action, context) => {
+        bindFreshRackDevice(action.payload, context);
+    },
+    materializeCommandArgumentsAt: 'admission',
     undoable: true,
 });

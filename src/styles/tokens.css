@@ -111,6 +111,15 @@
     --color-meter-grid: rgba(255, 255, 255, 0.08);
     --color-meter-peakHold: rgba(255, 255, 255, 0.4);
 
+    /* Piano-roll canvas grid ink (read back through resolveToken). Light overrides use dark warm ink
+       so subdivisions and rows stay visible on the cream overlay; dark keeps the previous alphas. */
+    --color-piano-roll-grid-subdivision: rgba(255, 255, 255, 0.02);
+    --color-piano-roll-grid-black-key: rgba(255, 255, 255, 0.02);
+    --color-piano-roll-grid-beat: rgba(255, 255, 255, 0.05);
+    --color-piano-roll-grid-row: rgba(255, 255, 255, 0.06);
+    --color-piano-roll-grid-c-row: rgba(255, 255, 255, 0.12);
+    --color-piano-roll-grid-bar: rgba(255, 255, 255, 0.15);
+
     /* Control rail: the dark inset interior makes the fill read; the edge identifies the control (WCAG 1.4.11).
        controlRailContrast.spec.ts holds it at 3:1 on the base, default, raised, overlay and dialog surfaces and on the floating-surface composite. */
     --color-control-rail-edge: #857e78;
@@ -249,15 +258,15 @@
     --color-gray-500: #686868;
 
     /* == Layer 12: Legible DAW typography and semantic roles == */
-    --text-nano: 11px;
-    --text-micro: 11px;
-    --text-caption: 11px;
-    --text-dense: 12px;
-    --text-compact: 12px;
-    --text-metadata: 11px;
-    --text-label: 12px;
-    --text-value: 12px;
-    --text-body: 12px;
+    --text-nano: 0.6875rem;
+    --text-micro: 0.6875rem;
+    --text-caption: 0.6875rem;
+    --text-dense: 0.75rem;
+    --text-compact: 0.75rem;
+    --text-metadata: 0.6875rem;
+    --text-label: 0.75rem;
+    --text-value: 0.75rem;
+    --text-body: 0.75rem;
 }
 
 :root {
@@ -326,6 +335,13 @@
     --color-meter-clip: #983c32;
     --color-meter-grid: rgba(40, 31, 24, 0.14);
     --color-meter-peakHold: rgba(40, 31, 24, 0.45);
+
+    --color-piano-roll-grid-subdivision: rgba(40, 31, 24, 0.34);
+    --color-piano-roll-grid-black-key: rgba(40, 31, 24, 0.06);
+    --color-piano-roll-grid-beat: rgba(40, 31, 24, 0.5);
+    --color-piano-roll-grid-row: rgba(40, 31, 24, 0.4);
+    --color-piano-roll-grid-c-row: rgba(40, 31, 24, 0.6);
+    --color-piano-roll-grid-bar: rgba(40, 31, 24, 0.7);
 
     --color-control-rail-edge: #6b625a;
     --color-control-fill-cyan-top: rgba(47, 111, 123, 0.92);

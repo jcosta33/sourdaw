@@ -1,4 +1,7 @@
+import { LOOP_MODULO_NOISE_TOLERANCE } from '#/utils/clipLoopOrigin';
+
 import { type MidiCC, type MidiNote } from '../models/MidiNote';
+import { SAME_BEAT_TOLERANCE } from '../models/SameBeatTolerance';
 import {
     projectMidiClipWindow,
     type MidiNoteWindowRow,
@@ -9,7 +12,12 @@ import {
     reconcileRegisteredParameterMessages,
 } from '../services/registeredParameterState';
 
-import { frozenMidiTakeRepeat, type FrozenMidiTakeFragment, type FrozenMidiTakeRepeat } from './frozenMidiTakeRepeats';
+import {
+    frozenMidiTakeRepeat,
+    frozenMidiTakeSourceBeat,
+    type FrozenMidiTakeFragment,
+    type FrozenMidiTakeRepeat,
+} from './frozenMidiTakeRepeats';
 import { isFrozenMidiTakeSource, type FrozenMidiTakeSource } from './isFrozenMidiTakeSource';
 import { selectMidiNotesForRecordingPass } from './selectMidiNotesForRecordingPass';
 
@@ -25,10 +33,21 @@ type ProjectFrozenMidiTakeWindowInput = {
     readonly absoluteOccurrenceIndex: number;
     readonly fromBeat: number;
     readonly toBeat: number;
+    readonly collectController?: (entry: {
+        row: MidiCC;
+        origin: 'source' | 'carried' | 'closing' | 'synthetic';
+        sourceBeat?: number;
+    }) => void;
+    readonly collectBend?: (entry: {
+        row: SourceLocatedMidiPitchBend;
+        origin: 'source' | 'carried';
+        sourceBeat: number;
+    }) => void;
 };
 
 type SourceWindow = {
     beatOffset: number;
+    timelineStartBeat: number;
     visibleStartBeat: number;
     visibleEndBeat: number;
     closingLineBeat?: number;
@@ -81,16 +100,40 @@ function sourceWindowAt(
     endBeat: number
 ): SourceWindow | null {
     const beatOffset = anchorBeat - source.sourceEntryBeat;
-    const visibleStartBeat = Math.max(startBeat - beatOffset, source.readStartBeat ?? -Infinity);
+    const requestedStartBeat = startBeat === anchorBeat ? source.sourceEntryBeat : startBeat - beatOffset;
+    const visibleStartBeat = Math.max(requestedStartBeat, source.readStartBeat ?? -Infinity);
     const visibleEndBeat = Math.min(endBeat - beatOffset, source.readEndBeat ?? Infinity);
     if (visibleStartBeat >= visibleEndBeat) {
         return null;
     }
-    return { beatOffset, visibleStartBeat, visibleEndBeat };
+    const timelineStartBeat = visibleStartBeat === requestedStartBeat ? startBeat : visibleStartBeat + beatOffset;
+    return { beatOffset, timelineStartBeat, visibleStartBeat, visibleEndBeat };
+}
+
+function filterSubNoiseProjectedNotes(
+    sourceNotes: readonly MidiNote[],
+    projectedNotes: readonly MidiNoteWindowRow[],
+    visibleEndBeat: number
+): MidiNoteWindowRow[] {
+    const sourceById = new Map(sourceNotes.map((note) => [note.id, note]));
+    return projectedNotes.filter((projected) => {
+        const original = sourceById.get(projected.id);
+        if (!original) {
+            return true;
+        }
+        if (original.duration > 0) {
+            return projected.duration > LOOP_MODULO_NOISE_TOLERANCE;
+        }
+        return original.startBeat < visibleEndBeat - LOOP_MODULO_NOISE_TOLERANCE;
+    });
 }
 
 function projectWindowNotes(notes: readonly MidiNote[], window: SourceWindow): MidiNoteWindowRow[] {
-    return projectMidiClipWindow({ notes, controlChanges: [], pitchBends: [], window, locatesOwnBend: true }).notes;
+    return filterSubNoiseProjectedNotes(
+        notes,
+        projectMidiClipWindow({ notes, controlChanges: [], pitchBends: [], window, locatesOwnBend: true }).notes,
+        window.visibleEndBeat
+    );
 }
 
 /** A looping clip holds a note for at most one loop length, wrapping what passes the loop end. */
@@ -120,8 +163,7 @@ function repeatFoldedNotes(
     source: FrozenMidiTakeSource,
     notes: readonly MidiNote[],
     repeat: FrozenMidiTakeRepeat,
-    startBeat: number,
-    endBeat: number
+    { startBeat, endBeat }: { startBeat: number; endBeat: number }
 ): MidiNoteWindowRow[] {
     if (!repeat.loops) {
         return [];
@@ -129,9 +171,9 @@ function repeatFoldedNotes(
     const loop = {
         passHeadBeat: repeat.passHeadBeat,
         loopLengthBeats: repeat.strideBeats,
-        loopStartSourceBeat: source.sourceEntryBeat + repeat.startBeat - repeat.passHeadBeat,
+        loopStartSourceBeat: frozenMidiTakeSourceBeat(source, repeat.startBeat, repeat.passHeadBeat),
     };
-    return foldedNotes(source, notes, loop, startBeat, endBeat);
+    return foldedNotes(source, notes, loop, { startBeat, endBeat });
 }
 
 function withFoldedNotes<Note extends { readonly startBeat: number }>(
@@ -148,13 +190,15 @@ function foldedNotes(
     source: FrozenMidiTakeSource,
     notes: readonly MidiNote[],
     loop: LoopRead,
-    startBeat: number,
-    endBeat: number
+    { startBeat, endBeat }: { startBeat: number; endBeat: number }
 ): MidiNoteWindowRow[] {
     const folded: MidiNoteWindowRow[] = [];
     const loopEndSourceBeat = loop.loopStartSourceBeat + loop.loopLengthBeats;
     const wrapped = sourceWindowAt(source, loop.passHeadBeat - loop.loopLengthBeats, startBeat, endBeat);
     if (wrapped) {
+        // Keep exact `< loopEndSourceBeat` (never clamp to wrapped.visibleStartBeat or subtract tolerance):
+        // 1-ULP notes strictly below loopEndSourceBeat (e.g. 0.6499999999999999 < 0.65 on Repeat 3 or
+        // 1.5999999999999999 < 1.6) must wrap consistently across all repeats under #7840.
         const crossing = notes.filter((note) => note.startBeat < loopEndSourceBeat);
         folded.push(...projectWindowNotes(crossing, wrapped));
     }
@@ -163,7 +207,7 @@ function foldedNotes(
         source.readStartBeat ?? -Infinity
     );
     for (let anchorBeat = loop.passHeadBeat + loop.loopLengthBeats; ; anchorBeat += loop.loopLengthBeats) {
-        if (endBeat - (anchorBeat - source.sourceEntryBeat) <= floorBeat) {
+        if (endBeat - (anchorBeat - source.sourceEntryBeat) <= floorBeat + LOOP_MODULO_NOISE_TOLERANCE) {
             return folded;
         }
         const earlier = sourceWindowAt(source, anchorBeat, startBeat, endBeat);
@@ -171,6 +215,86 @@ function foldedNotes(
             folded.push(...projectWindowNotes(notes, earlier));
         }
     }
+}
+
+function collectProjectedBends(
+    window: SourceWindow,
+    projected: ReturnType<typeof projectMidiClipWindow<SourceLocatedMidiPitchBend>>,
+    collectBend: ProjectFrozenMidiTakeWindowInput['collectBend']
+): void {
+    if (collectBend) {
+        for (const row of [...projected.priorPassPitchBends, ...projected.pitchBends]) {
+            const origin =
+                Math.abs(row.beat - window.beatOffset - row.sourceRecordedBeat) > SAME_BEAT_TOLERANCE
+                    ? 'carried'
+                    : 'source';
+            collectBend({ row, origin, sourceBeat: row.sourceRecordedBeat });
+        }
+    }
+}
+
+function collectProjectedControllersAndBends(
+    source: FrozenMidiTakeSource,
+    window: SourceWindow,
+    {
+        projected,
+        synthetic,
+    }: {
+        projected: ReturnType<typeof projectMidiClipWindow<SourceLocatedMidiPitchBend>>;
+        synthetic: readonly MidiCC[];
+    },
+    collectors: Pick<ProjectFrozenMidiTakeWindowInput, 'collectController' | 'collectBend'>
+): void {
+    const { collectController, collectBend } = collectors;
+    if (collectController) {
+        const originals = new Map<string, MidiCC>();
+        for (const row of source.rows.controlChanges.value) {
+            if (originals.has(row.id)) {
+                throw new Error('Ambiguous MIDI controller identity');
+            }
+            originals.set(row.id, row);
+        }
+        for (const row of synthetic) {
+            collectController({ row, origin: 'synthetic' });
+        }
+        for (const row of projected.controlChanges) {
+            const original = originals.get(row.id);
+            if (!original) {
+                throw new Error('MIDI controller source unavailable');
+            }
+            const origin =
+                Math.abs(row.beat - window.beatOffset - original.beat) > SAME_BEAT_TOLERANCE ? 'carried' : 'source';
+            collectController({ row, origin, sourceBeat: original.beat });
+        }
+        for (const row of projected.closingControlChanges) {
+            const original = originals.get(row.id);
+            if (!original) {
+                throw new Error('MIDI controller source unavailable');
+            }
+            collectController({ row, origin: 'closing', sourceBeat: original.beat });
+        }
+    }
+    collectProjectedBends(window, projected, collectBend);
+}
+
+function validWindowInput({
+    source,
+    fragment,
+    recordingPassIndex,
+    absoluteOccurrenceIndex,
+    fromBeat,
+    toBeat,
+}: ProjectFrozenMidiTakeWindowInput): boolean {
+    return !(
+        !isFrozenMidiTakeSource(source) ||
+        !isValidFragment(fragment) ||
+        (recordingPassIndex !== undefined && (!Number.isSafeInteger(recordingPassIndex) || recordingPassIndex < 0)) ||
+        !Number.isSafeInteger(absoluteOccurrenceIndex) ||
+        absoluteOccurrenceIndex < 0 ||
+        !isFiniteBeat(fromBeat) ||
+        !isFiniteBeat(toBeat) ||
+        fromBeat >= toBeat
+    );
 }
 
 /**
@@ -192,17 +316,10 @@ export function projectFrozenMidiTakeWindow({
     absoluteOccurrenceIndex,
     fromBeat,
     toBeat,
+    collectController,
+    collectBend,
 }: ProjectFrozenMidiTakeWindowInput): FrozenMidiTakeWindow | null {
-    if (
-        !isFrozenMidiTakeSource(source) ||
-        !isValidFragment(fragment) ||
-        (recordingPassIndex !== undefined && (!Number.isSafeInteger(recordingPassIndex) || recordingPassIndex < 0)) ||
-        !Number.isSafeInteger(absoluteOccurrenceIndex) ||
-        absoluteOccurrenceIndex < 0 ||
-        !isFiniteBeat(fromBeat) ||
-        !isFiniteBeat(toBeat) ||
-        fromBeat >= toBeat
-    ) {
+    if (!validWindowInput({ source, fragment, recordingPassIndex, absoluteOccurrenceIndex, fromBeat, toBeat })) {
         return null;
     }
     const empty: FrozenMidiTakeWindow = {
@@ -214,6 +331,13 @@ export function projectFrozenMidiTakeWindow({
         pitchBends: [],
     };
     const repeat = frozenMidiTakeRepeat(source, fragment, absoluteOccurrenceIndex);
+    if (
+        repeat.loops &&
+        absoluteOccurrenceIndex > 0 &&
+        repeat.endBeat - repeat.startBeat <= LOOP_MODULO_NOISE_TOLERANCE
+    ) {
+        return empty;
+    }
     const visibleStartBeat = Math.max(fromBeat, repeat.startBeat);
     const visibleEndBeat = Math.min(toBeat, repeat.endBeat);
     if (visibleStartBeat >= visibleEndBeat) {
@@ -221,12 +345,15 @@ export function projectFrozenMidiTakeWindow({
     }
     const passNotes = selectMidiNotesForRecordingPass(source.rows.notes.value, recordingPassIndex);
     const notes = repeat.loops ? passNotes.map((note) => capToLoop(note, repeat.strideBeats)) : passNotes;
-    const folded = repeatFoldedNotes(source, notes, repeat, visibleStartBeat, visibleEndBeat);
+    const folded = repeatFoldedNotes(source, notes, repeat, { startBeat: visibleStartBeat, endBeat: visibleEndBeat });
     const window = sourceWindowAt(source, repeat.passHeadBeat, visibleStartBeat, visibleEndBeat);
     if (!window) {
         return { ...empty, notes: folded };
     }
-    if (visibleEndBeat === fragment.endBeat && window.visibleEndBeat + window.beatOffset === fragment.endBeat) {
+    if (
+        Math.abs(visibleEndBeat - fragment.endBeat) <= LOOP_MODULO_NOISE_TOLERANCE &&
+        Math.abs(window.visibleEndBeat + window.beatOffset - fragment.endBeat) <= SAME_BEAT_TOLERANCE
+    ) {
         window.closingLineBeat = fragment.endBeat;
     }
     const projected = projectMidiClipWindow({
@@ -237,18 +364,17 @@ export function projectFrozenMidiTakeWindow({
         locatesOwnBend: true,
         carriesRegisteredParameterLanes: false,
     });
+    const synthetic = registeredStateBeforeWindow(
+        source,
+        absoluteOccurrenceIndex,
+        window.visibleStartBeat,
+        window.timelineStartBeat
+    );
+    collectProjectedControllersAndBends(source, window, { projected, synthetic }, { collectController, collectBend });
     return {
         ...empty,
         ...projected,
-        notes: withFoldedNotes(projected.notes, folded),
-        controlChanges: [
-            ...registeredStateBeforeWindow(
-                source,
-                absoluteOccurrenceIndex,
-                window.visibleStartBeat,
-                window.visibleStartBeat + window.beatOffset
-            ),
-            ...projected.controlChanges,
-        ],
+        notes: withFoldedNotes(filterSubNoiseProjectedNotes(notes, projected.notes, window.visibleEndBeat), folded),
+        controlChanges: [...synthetic, ...projected.controlChanges],
     };
 }

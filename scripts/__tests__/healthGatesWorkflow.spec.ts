@@ -1,10 +1,10 @@
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, delimiter, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { parseDocument } from 'yaml';
 
 import {
@@ -28,9 +28,38 @@ import {
 } from '../healthGateWorkflowContract';
 import { assertHostedQuantumMeasurementWorkflow } from '../hostedQuantumMeasurementWorkflowContract';
 import { assertHostedWasmWorkflow } from '../hostedWasmWorkflowContract';
+import {
+    assertLedgerMeasurementOutsideGate,
+    assertLedgerMeasurementWorkflow,
+    assertSetupPnpmActionCacheFree,
+    LEDGER_CONSISTENCY_SPECS,
+    LEDGER_MEASUREMENT_JOB_NAME,
+    LEDGER_READERS,
+    type LedgerReader,
+} from '../ledgerMeasurementWorkflowContract';
+import { LINT_LEDGER_FILES } from '../lintLedgerCrossing';
 import { parsePnpmLock } from '../pnpmLock';
 import { assertPullRequestGateWorkflows } from '../pullRequestGateWorkflowContract';
 import { assertJobLevelPermissions, assertWorkflowSecuritySurface } from '../workflowSecuritySurfaceContract';
+
+import { spawnBoundedSync } from './helpers/boundedProcessTree.ts';
+
+/**
+ * Ceiling for one child process tree. A guard that hangs fails within this
+ * bound with an error naming its command. A spawn-heavy case sets its own
+ * timeout to its spawn count times this ceiling (a comment on the case states
+ * both), so a loaded machine slows the case without failing it. Tree kill and
+ * pipe handling: ./helpers/boundedProcessTree.ts.
+ */
+const SPAWN_CEILING_MS = 10_000;
+
+function spawnSync(
+    command: string,
+    args: readonly string[],
+    options: SpawnSyncOptionsWithStringEncoding
+): SpawnSyncReturns<string> {
+    return spawnBoundedSync(command, args, options, SPAWN_CEILING_MS);
+}
 
 type UnknownRecord = Record<string, unknown>;
 type JobResult = 'cancelled' | 'failure' | 'skipped' | 'success';
@@ -56,9 +85,6 @@ const SCOPE_OUTPUT_REFERENCES = {
 const CODE_CONDITION = "needs.decide.outputs.code == 'true'";
 // Every Gate member reading a pull request keys off the payload, never the event name.
 const PULL_REQUEST_PAYLOAD_CONDITION = 'github.event.pull_request != null';
-const SMOKE_CONDITION = `${PULL_REQUEST_PAYLOAD_CONDITION} && needs.decide.outputs.e2e == 'true'`;
-const EVENT_GATED_SMOKE_CONDITION = "github.event_name == 'pull_request' && needs.decide.outputs.e2e == 'true'";
-const SMOKE_COMMAND = 'pnpm test:e2e tests/e2e/smoke.spec.ts --retries=0';
 const INSTALL_DRAIN_SECONDS = 15;
 // Every remaining root apt route must retain the signed-source filter.
 const APT_FEED_FILTER = 'bash scripts/aptWithoutMicrosoftFeed.sh';
@@ -71,23 +97,18 @@ const ALSA_ATTEMPT_CAP_MINUTES = 8;
 const FILTERED_ALSA_INSTALL = `${APT_FEED_FILTER} --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev'`;
 const ALSA_INSTALL_COMMAND = `sudo env "PATH=$PATH" ${FILTERED_ALSA_INSTALL}`;
 const ALSA_INSTALL_WORST_CASE_SECONDS = ALSA_ATTEMPT_CAP_MINUTES * 60 + INSTALL_DRAIN_SECONDS;
-const SMOKE_JOB_MINUTES = 45;
 const E2E_JOB_MINUTES = 75;
 const PULL_REQUEST_CONCURRENCY_GROUP = 'health-gates-${{ github.event.pull_request.number }}';
 const PULL_REQUEST_CONCURRENCY_CANCELLATION = true;
 // A cancelled upstream job must still reach the required assertion. GitHub
 // accepts skipped required checks, so the summary and its sole step use always().
 const GATE_CONDITION = '${{ always() }}';
-const HEAVY_GATE_CONDITION = '${{ always() }}';
-const AFFECTED_ADMISSION =
-    "${{ github.event.pull_request.draft == false && !cancelled() && needs.scope.result == 'success' && needs.validation.result == 'success' && ((fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] != null && needs.e2e-build.result == 'success') || (fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] == null && needs.e2e-build.result == 'skipped')) }}";
+const INTERMEDIATE_GATE_CONDITION = '${{ !cancelled() }}';
 const HEALTH_GATES_TRIGGERS = ['pull_request'] as const;
-const HEAVY_GATES_TRIGGERS = ['workflow_call'] as const;
 const NIGHTLY_TRIGGERS = ['schedule', 'workflow_dispatch'] as const;
 const VALIDATION_TRIGGERS = ['workflow_call'] as const;
 const VALIDATION_CALL = './.github/workflows/validation.yml';
 const REQUIRED_CHECK_NAME = 'Gate';
-const HEAVY_SUMMARY_NAME = 'HeavyGate';
 const NIGHTLY_CRON = '23 3 * * *';
 const NIGHTLY_CONCURRENCY_GROUP = 'nightly-${{ github.run_id }}';
 const NIGHTLY_HEAVY_CONDITION = "needs.decide.outputs.heavy == 'true'";
@@ -129,6 +150,21 @@ const CACHE_ACTION_USES_PREFIX = 'actions/cache@';
 const JOB_SCOPE_EXPRESSION = '${{ github.job }}';
 const CARGO_DEPENDENCY_KEY =
     "cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}";
+// The native-crate layers key per job: their graph adds the crates only
+// sourdaw-native reaches, so the `rust` job's archive under a shared key would
+// read as an exact hit while missing them and fail the offline build.
+const NATIVE_CRATE_DEPENDENCY_KEY =
+    "cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}";
+// The validation leg runs the sequencer-bound tests the hosted kernel cannot,
+// under a generic kernel in a guest; the seed only builds, so it stops before.
+const NATIVE_LINUX_GUEST_TEST_STEP = 'Test the ALSA sequencer paths under the generic kernel';
+const NATIVE_LINUX_GUEST_STEPS = [
+    'Install sequencer guest tools',
+    'Fetch a generic kernel with the ALSA sequencer',
+    'Unpack the verified guest kernel',
+    'Enable KVM for the sequencer guest',
+    NATIVE_LINUX_GUEST_TEST_STEP,
+];
 const CARGO_INDEX_KEY =
     "cargo-index-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}";
 const CARGO_INDEX_RESTORE = 'cargo-index-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-\n';
@@ -152,38 +188,15 @@ const SCAN_TARGET_REF = '${{ github.event.pull_request.head.sha || github.sha }}
 const TOKEN_REFERENCE = /GITHUB_TOKEN|GH_TOKEN|github\.token|\$\{\{\s*secrets\./i;
 const BROWSER_AI_WEBGPU_JOB = 'browser-ai-webgpu';
 const BROWSER_AI_WEBGPU_JOB_NAME = 'Browser AI WebGPU admission';
-const BROWSER_AI_WEBGPU_CONDITION = 'inputs.browser-ai';
 const BROWSER_AI_WEBGPU_RUNNER = 'macos-15';
 const BROWSER_AI_WEBGPU_SCRIPT_NAME = 'test:e2e:browser-ai-webgpu-admission';
 const BROWSER_AI_WEBGPU_COMMAND = 'pnpm test:e2e:browser-ai-webgpu-admission';
-const BROWSER_AI_WEBGPU_LOG = 'browser-ai-webgpu-admission.log';
 const BROWSER_AI_WEBGPU_GLOBAL_TIMEOUT_MS = 19 * 60_000;
-const BROWSER_AI_WEBGPU_STEP_TIMEOUT_MINUTES = 20;
-const BROWSER_AI_WEBGPU_JOB_TIMEOUT_MINUTES = 42;
 // Four admission tests run serially, each bounded at 180 seconds.
 const BROWSER_AI_WEBGPU_TESTS_MS = 4 * 180_000;
 // Dev-server start, two browser launches and teardown need this much beyond
 // the cold warmup and the tests.
 const BROWSER_AI_WEBGPU_RUN_OVERHEAD_MS = 2 * 60_000;
-const BROWSER_AI_WEBGPU_DIAGNOSTIC_PATHS = [
-    BROWSER_AI_WEBGPU_LOG,
-    'test-results/**/trace.zip',
-    'test-results/**/error-context.md',
-    'test-results/.last-run.json',
-];
-const BROWSER_AI_WEBGPU_STEP_CAPS = new Map([
-    // A slow merge-ref fetch timed out a 1-minute checkout (run 39588034702).
-    ['Checkout', 3],
-    ['Enable Corepack', 1],
-    // The pnpm self-installer took about 5 minutes on macOS during a registry
-    // slowdown that killed 1-minute admissions (run 39703602835).
-    ['Set up pnpm', 7],
-    ['Set up Node', 3],
-    ['Install dependencies', 2],
-    ['Install Chromium', 2],
-    ['Run Browser AI WebGPU admission', 20],
-    ['Upload Browser AI WebGPU diagnostics', 2],
-]);
 const BROWSER_AI_WEBGPU_PACKAGE_SCRIPT =
     'playwright test --config tests/e2e/browserAiWebGpuAdmission.playwright.config.ts';
 // Exact, ordered, and length-checked. This leg is the only runner that reaches
@@ -192,9 +205,9 @@ const BROWSER_AI_WEBGPU_PACKAGE_SCRIPT =
 // assertions, and a dropped entry retires that proof without failing anything.
 const BROWSER_AI_WEBGPU_TEST_MATCH = ['browserAiWebGpuAdmission.spec.ts', 'browserAiAdmittedPresentation.spec.ts'];
 const BROWSER_AI_WEBGPU_ORIGIN = 'http://localhost:5188';
-const BROWSER_AI_WEBGPU_SERVER_COMMAND = 'pnpm dev --host 127.0.0.1 --port 5188 --strictPort';
+const BROWSER_AI_WEBGPU_SERVER_COMMAND = 'node scripts/e2eDevServer.ts --browser-ai-admission';
 const BROWSER_AI_WEBGPU_GLOBAL_SETUP = './firstPaintWarmup.ts';
-const GATE_MEMBERS = ['scope', 'e2e-build', 'validation', 'affected', 'codeql'] as const;
+const GATE_MEMBERS = ['scope', 'validation', 'codeql'] as const;
 // Exact and ordered. `Gate` is a required status check, so a leg dropped from
 // this lane stops deciding merges while every check still reads green.
 const VALIDATION_JOBS = [
@@ -205,17 +218,17 @@ const VALIDATION_JOBS = [
     'unit',
     'unit-coverage',
     'tooling-unit',
-    'smoke',
     'build',
     'rust',
     'native-macos',
     'native-windows',
+    'native-linux',
+    'native-windows-crate',
     'native-parity',
     'dependency-review',
     'pr-secrets',
     'validation-gate',
 ] as const;
-const HEAVY_GATE_MEMBERS = ['e2e', 'e2e-report', 'browser-ai-webgpu'] as const;
 const DEPLOY_WEB_JOB = 'deploy-web';
 const DEPLOY_WEB_JOB_NAME = 'Daily web deploy';
 // A dispatch runs on whichever ref the person firing it chose, so the branch
@@ -288,8 +301,6 @@ const NIGHTLY_REPORT_NEEDS = [
     'desktop-measure',
     'e2e',
     'e2e-report',
-    'e2e-coverage',
-    'e2e-coverage-map',
     'browser-ai-webgpu',
     'codeql',
     'secrets',
@@ -329,16 +340,12 @@ const RELEASE_SIDE_EFFECTS = [
     /release:propose/u,
     /release:cut/u,
 ] as const;
-// Unit and selected E2E both reach the required Gate through reusable callers.
-const SUITE_JOB_WIRING: Record<string, Readonly<{ workflow: 'validation' | 'heavy'; needs?: string; if: string }>> = {
+// The unit suite reaches the required Gate through the reusable validation caller.
+const SUITE_JOB_WIRING: Record<string, Readonly<{ workflow: 'validation'; needs?: string; if: string }>> = {
     unit: {
         workflow: 'validation',
         needs: 'decide',
         if: "(needs.decide.outputs.web == 'true')",
-    },
-    e2e: {
-        workflow: 'heavy',
-        if: 'fromJSON(inputs.matrix).include[0] != null',
     },
 };
 // The four scope conditions no other pin reads. Each is the whole definition
@@ -349,6 +356,8 @@ const BUILD_CONDITION = "(needs.decide.outputs.web == 'true')";
 const RUST_CONDITION = "(needs.decide.outputs.rust == 'true' || needs.decide.outputs.server == 'true')";
 const NATIVE_MACOS_CONDITION = "(needs.decide.outputs.rust == 'true')";
 const NATIVE_WINDOWS_CONDITION = "(needs.decide.outputs.rust == 'true')";
+const NATIVE_LINUX_CONDITION = "(needs.decide.outputs.rust == 'true')";
+const NATIVE_WINDOWS_CRATE_CONDITION = "(needs.decide.outputs.rust == 'true')";
 // The nightly split its combined Rust job along the deploy seam (#3516): the
 // crate leg keeps the `rust` scope alone because the crates it tests ship in
 // the web bundle, and the collaboration-server leg answers to the `server`
@@ -377,6 +386,8 @@ const PATHS_FILTER_ACTION = 'dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec37
 const PATHS_FILTER_FIRST_ATTEMPT_STEP = 'Filter changed paths';
 const PATHS_FILTER_RETRY_STEP = 'Retry changed-paths filter after a transient API failure';
 const PATHS_FILTER_RETRY_CONDITION = "steps.filter.outcome == 'failure'";
+const PATHS_FILTER_BACKOFF_STEP = 'Wait before retrying the changed-paths filter';
+const PATHS_FILTER_BACKOFF_RUN = 'sleep 60';
 // The split's two gate scripts must stay claimed by the decide scopes. The
 // rust filter's claim of the server script dates from the combined gate; the
 // split added the rust script beside it. A gate script no scope claims is
@@ -392,11 +403,43 @@ const PATHS_FILTER_VERDICT_ENV: ReadonlyArray<readonly [string, string]> = [
     ['WEB', 'web'],
     ['UNCLASSIFIED', 'unclassified'],
 ];
+const FERMENTER_CAPTURE = 'Capture the Fermenter build receipt';
+const FERMENTER_PROOF = 'Prove Fermenter in the packaged app';
+const FERMENTER_UPLOAD = 'Upload the Fermenter proof record';
+const PREMIUM_EDITOR_PROOF = 'Prove premium editor mounts in the packaged app';
+const PREMIUM_EDITOR_UPLOAD = 'Upload the premium editor proof record';
+const EDITOR_WORKSPACE_PROOF = 'Prove premium editor workspace in the packaged app';
+const EDITOR_WORKSPACE_UPLOAD = 'Upload the premium editor workspace proof record';
+const GRAND_BOULE_COMPARISON = 'Compare the Grand Boule BlackHole capture buffer';
+const GRAND_BOULE_COMPARISON_UPLOAD = 'Upload the Grand Boule buffer comparison record';
 // The first filter attempt defers to the retry; Resolve scope fails when neither
-// attempt produced verdicts, so the softened step does not hide a failure.
+// attempt produced verdicts, so the softened step does not hide a failure. The
+// static job's closing process listing is a diagnostic that proves nothing.
 type SoftenedStepPin = Readonly<{ workflow: string; job: string; step: string }>;
 const CONTINUE_ON_ERROR_STEP_PINS: readonly SoftenedStepPin[] = [
     { workflow: 'validation.yml', job: 'decide', step: PATHS_FILTER_FIRST_ATTEMPT_STEP },
+    { workflow: 'validation.yml', job: 'static', step: 'List surviving processes' },
+    ...[
+        FERMENTER_CAPTURE,
+        FERMENTER_PROOF,
+        FERMENTER_UPLOAD,
+        PREMIUM_EDITOR_PROOF,
+        PREMIUM_EDITOR_UPLOAD,
+        EDITOR_WORKSPACE_PROOF,
+        EDITOR_WORKSPACE_UPLOAD,
+        'Observe Grand Boule output audition in the packaged app',
+        'Upload the Grand Boule output audition record',
+        GRAND_BOULE_COMPARISON,
+        GRAND_BOULE_COMPARISON_UPLOAD,
+        'Observe Crumbs Sampler in the packaged app',
+        'Upload the Crumbs Sampler record',
+        'Diagnose the Grand Boule reference across Core Audio',
+        'Upload the Grand Boule reference witness record',
+    ].map((step) => ({
+        workflow: 'nightly.yml',
+        job: 'desktop-measure',
+        step,
+    })),
 ];
 // A setup-node cache step may soften because its failure only costs the
 // cache; the cap keeps a refused restore inside the deliberate 5-minute step cap.
@@ -428,11 +471,14 @@ const isolationScriptSource = readFileSync(join(repositoryRoot, DEPLOY_WEB_ISOLA
 const { document: workflowDocument, parsed: workflow } = loadWorkflow('health-gates.yml');
 const { parsed: validationWorkflow } = loadWorkflow('validation.yml');
 const { parsed: cargoDependencySeed } = loadWorkflow('cargo-dependency-seed.yml');
-const { parsed: heavyWorkflow } = loadWorkflow('heavy-gates.yml');
+const { parsed: guestKernelCache } = loadWorkflow('guest-kernel-cache.yml');
 const { document: nightlyDocument, parsed: nightly } = loadWorkflow('nightly.yml');
 const { parsed: nightlyEvidenceReporter } = loadWorkflow('nightly-evidence-report.yml');
+const { parsed: projectFields } = loadWorkflow('project-fields.yml');
 const { parsed: hostedQuantumMeasurement } = loadWorkflow('quantum-measurements.yml');
 const { parsed: hostedWasm } = loadWorkflow('wasm-artifacts.yml');
+const { parsed: desktopPackageSmoke } = loadWorkflow('desktop-package-smoke.yml');
+const { parsed: ledgerMeasurement } = loadWorkflow('ledger-measurement.yml');
 const parsedVercelConfig: unknown = JSON.parse(readFileSync(join(repositoryRoot, 'vercel.json'), 'utf8'));
 const vercelConfig = asRecord(parsedVercelConfig, 'Vercel configuration');
 
@@ -498,12 +544,12 @@ function assertWorkflowPermissions(candidate: UnknownRecord): void {
 function assertRequiredScopePlan(candidate: UnknownRecord): void {
     const scope = jobAt(candidate, 'scope');
     const outputs = recordAt(scope, 'outputs');
-    for (const name of ['profile', 'matrix', 'browser', 'browser-ai', 'codeql']) {
+    for (const name of ['profile', 'codeql', 'lint']) {
         if (outputs[name] !== `\${{ steps.plan.outputs.${name} }}`) {
             throw new Error(`required scope must export ${name} from its plan`);
         }
     }
-    if (Object.keys(outputs).length !== 5) {
+    if (Object.keys(outputs).length !== 3) {
         throw new Error('required scope must export exactly the selected checks');
     }
     const checkout = recordAt(stepNamed(scope, 'Checkout'), 'with');
@@ -534,6 +580,7 @@ function assertRequiredScopePlan(candidate: UnknownRecord): void {
         'Set up pnpm',
         'Set up Node',
         'Install dependencies',
+        'Check changed files early',
         'Plan affected checks',
     ];
     if (!Array.isArray(steps)) {
@@ -548,6 +595,16 @@ function assertRequiredScopePlan(candidate: UnknownRecord): void {
             throw new Error('required scope must install dependencies before planning');
         }
         previous = index;
+    }
+    const preflight = stepNamed(scope, 'Check changed files early');
+    if (
+        preflight.run !== 'node scripts/prChangedFilePreflight.ts' ||
+        preflight.if !== undefined ||
+        preflight['continue-on-error'] !== undefined ||
+        recordAt(preflight, 'env').BASE_SHA !== '${{ github.event.pull_request.base.sha }}' ||
+        recordAt(preflight, 'env').HEAD_SHA !== '${{ github.event.pull_request.head.sha }}'
+    ) {
+        throw new Error('required scope must block on changed-file preflight using immutable revisions');
     }
     const plan = stepNamed(scope, 'Plan affected checks');
     if (
@@ -578,7 +635,6 @@ function runScopeScript(
             env: {
                 ...process.env,
                 EVENT: eventName,
-                BROWSER: 'false',
                 PROFILE: 'broad',
                 MODE: 'full',
                 RUST: 'false',
@@ -613,13 +669,11 @@ function selectedPrValidationJobs(outputs: UnknownRecord, candidate: UnknownReco
     const web = outputs.web === 'true';
     const rust = outputs.rust === 'true';
     const server = outputs.server === 'true';
-    const e2e = outputs.e2e === 'true';
     const tooling = outputs.tooling === 'true';
     const selected: Record<string, boolean> = {
         [CODE_CONDITION]: code,
         [BUILD_CONDITION]: web,
         "needs.decide.outputs.tooling == 'true'": tooling,
-        [SMOKE_CONDITION]: e2e,
         [RUST_CONDITION]: rust || server,
         [NATIVE_MACOS_CONDITION]: rust,
         [NATIVE_PARITY_CONDITION]: rust || web,
@@ -644,8 +698,8 @@ function selectedPrValidationJobs(outputs: UnknownRecord, candidate: UnknownReco
 
 function assertScopeContract(candidate: UnknownRecord): string {
     const callerInputs = recordAt(recordAt(recordAt(candidate, 'on'), 'workflow_call'), 'inputs');
-    if (JSON.stringify(Object.keys(callerInputs).sort()) !== JSON.stringify(['browser', 'profile'])) {
-        throw new Error('shared validation must expose browser and affected profile inputs');
+    if (JSON.stringify(Object.keys(callerInputs).sort()) !== JSON.stringify(['lint', 'profile'])) {
+        throw new Error('shared validation must expose lint and affected profile inputs');
     }
     const decide = jobAt(candidate, 'decide');
     if (decide.if !== undefined) {
@@ -673,9 +727,6 @@ function assertScopeContract(candidate: UnknownRecord): string {
     const scope = stepNamed(decide, 'Resolve scope');
     if (scope.id !== 'scope') {
         throw new Error('Resolve scope must retain the scope step id');
-    }
-    if (recordAt(scope, 'env').BROWSER !== '${{ inputs.browser }}') {
-        throw new Error('shared validation must receive the selected browser decision');
     }
     if (recordAt(scope, 'env').PROFILE !== '${{ inputs.profile }}') {
         throw new Error('shared validation must consume the affected profile input');
@@ -711,11 +762,19 @@ function assertRepositoryIndependentScope(
     const steps = arrayAt(decide, 'steps').map((step) => asRecord(step, 'scope step'));
     if (
         JSON.stringify(steps.map((step) => step.name)) !==
-        JSON.stringify([PATHS_FILTER_FIRST_ATTEMPT_STEP, PATHS_FILTER_RETRY_STEP, 'Resolve scope'])
+        JSON.stringify([
+            PATHS_FILTER_FIRST_ATTEMPT_STEP,
+            PATHS_FILTER_BACKOFF_STEP,
+            PATHS_FILTER_RETRY_STEP,
+            'Resolve scope',
+        ])
     ) {
         throw new Error('API-only scope must not acquire a repository checkout or extra step');
     }
-    for (const step of steps.slice(0, 2)) {
+    for (const step of [
+        stepNamed(decide, PATHS_FILTER_FIRST_ATTEMPT_STEP),
+        stepNamed(decide, PATHS_FILTER_RETRY_STEP),
+    ]) {
         const options = recordAt(step, 'with');
         if (
             step.uses !== PATHS_FILTER_ACTION ||
@@ -796,7 +855,18 @@ function assertDecideFilterRetryContract(candidate: UnknownRecord): void {
     if (firstAttempt.uses !== PATHS_FILTER_ACTION) {
         throw new Error('the first paths-filter attempt must stay on its pinned action revision');
     }
+    const backoff = stepNamed(decide, PATHS_FILTER_BACKOFF_STEP);
+    if (backoff.if !== PATHS_FILTER_RETRY_CONDITION) {
+        throw new Error('the retry backoff must wait exactly when the first paths-filter attempt failed');
+    }
+    if (backoff.uses !== undefined || backoff.run !== PATHS_FILTER_BACKOFF_RUN) {
+        throw new Error('the retry backoff must only wait long enough to outlast a short API outage');
+    }
     const retry = stepNamed(decide, PATHS_FILTER_RETRY_STEP);
+    const steps = arrayAt(decide, 'steps');
+    if (steps.indexOf(retry) !== steps.indexOf(backoff) + 1) {
+        throw new Error('the retry must run directly after its backoff');
+    }
     if (retry.id !== 'filter-retry') {
         throw new Error(
             'the retry paths-filter attempt must retain the filter-retry step id the scope coalescing reads'
@@ -861,17 +931,9 @@ function assertContainerBrowserRuntime(job: UnknownRecord, label: string, jobMin
             throw new Error(`${label} must preserve bash in its container`);
         }
     }
-    const run = stepNamed(job, label === 'the offline smoke job' ? 'Run offline smoke set' : 'Run shard');
+    const run = stepNamed(job, 'Run shard');
     if (
-        steps.indexOf(proof) !==
-            steps.findIndex(
-                (step) =>
-                    step.name ===
-                    (label === 'the offline smoke job' || label === 'the nightly end-to-end job'
-                        ? 'Install dependencies'
-                        : 'Download shared E2E build')
-            ) +
-                1 ||
+        steps.indexOf(proof) !== steps.findIndex((step) => step.name === 'Install dependencies') + 1 ||
         steps.indexOf(run) !== steps.indexOf(proof) + 1 ||
         run.if !== undefined ||
         run['continue-on-error'] !== undefined ||
@@ -978,19 +1040,61 @@ function assertLintTimeBudgets(candidate: UnknownRecord): void {
     }
 }
 
-function assertOfflineSmokeJob(candidate: UnknownRecord): void {
-    const smoke = jobAt(candidate, 'smoke');
-    if (smoke.needs !== 'decide' || smoke.if !== SMOKE_CONDITION) {
-        throw new Error('the offline smoke job must run on every pull-request run that touches the browser surface');
+function assertJobStepTimeouts(workflowFile: string, jobId: string, job: UnknownRecord): number {
+    let stepTotal = 0;
+    for (const step of jobSteps(workflowFile, jobId, job)) {
+        const timeout = step['timeout-minutes'];
+        if (typeof timeout !== 'number' || !Number.isSafeInteger(timeout) || timeout <= 0) {
+            throw new Error(
+                `${workflowFile} job ${jobId} step ${String(step.name)} must declare a positive integer timeout-minutes`
+            );
+        }
+        stepTotal += timeout;
     }
-    assertContainerBrowserRuntime(smoke, 'the offline smoke job', SMOKE_JOB_MINUTES);
-    if (stringAt(stepNamed(smoke, 'Run offline smoke set'), 'run') !== SMOKE_COMMAND) {
-        throw new Error('the offline smoke job must run the smoke spec without retries');
+    return stepTotal;
+}
+
+function stepTimeoutMinutes(job: UnknownRecord, stepName: string): number {
+    const timeout = stepNamed(job, stepName)['timeout-minutes'];
+    if (typeof timeout !== 'number' || !Number.isSafeInteger(timeout) || timeout <= 0) {
+        throw new TypeError(`${stepName} timeout-minutes must be a positive integer`);
+    }
+    return timeout;
+}
+
+function assertScopeTimeBudgets(candidate: UnknownRecord): void {
+    const scopeJob = jobAt(candidate, 'scope');
+    const stepTotal = assertJobStepTimeouts('health-gates.yml', 'scope', scopeJob);
+    const checkoutStep = stepNamed(scopeJob, 'Checkout');
+    if (stepTimeoutMinutes(scopeJob, 'Checkout') < 5) {
+        throw new Error('scope checkout must declare timeout-minutes >= 5');
+    }
+    const env = recordAt(checkoutStep, 'env');
+    if (env.GIT_HTTP_LOW_SPEED_LIMIT !== '1000' || env.GIT_HTTP_LOW_SPEED_TIME !== '60') {
+        throw new Error('scope checkout must configure low-speed transport limits');
+    }
+    if (stepTimeoutMinutes(scopeJob, 'Check changed files early') > 2) {
+        throw new Error('Check changed files early timeout-minutes must be <= 2');
+    }
+    const jobTimeout = scopeJob['timeout-minutes'];
+    if (typeof jobTimeout !== 'number' || !Number.isSafeInteger(jobTimeout) || jobTimeout < stepTotal + 4) {
+        throw new Error('scope job must include >= 4 minutes of runner/cleanup headroom above step budgets');
     }
 }
 
-function assertBoundedHeavyE2eInstall(candidate: UnknownRecord): void {
-    assertContainerBrowserRuntime(jobAt(candidate, 'e2e'), 'the heavy E2E job', E2E_JOB_MINUTES);
+function assertDecideTimeBudgets(candidate: UnknownRecord): void {
+    const decideJob = jobAt(candidate, 'decide');
+    const stepTotal = assertJobStepTimeouts('validation.yml', 'decide', decideJob);
+    if (stepTimeoutMinutes(decideJob, 'Filter changed paths') > 2) {
+        throw new Error('Filter changed paths timeout-minutes must be <= 2');
+    }
+    if (stepTimeoutMinutes(decideJob, 'Retry changed-paths filter after a transient API failure') > 2) {
+        throw new Error('Retry changed-paths filter timeout-minutes must be <= 2');
+    }
+    const jobTimeout = decideJob['timeout-minutes'];
+    if (typeof jobTimeout !== 'number' || !Number.isSafeInteger(jobTimeout) || jobTimeout < stepTotal + 3) {
+        throw new Error('decide job must include >= 3 minutes of runner headroom above step budgets');
+    }
 }
 
 function fixtureGit(directory: string, args: string[]): string {
@@ -1004,9 +1108,28 @@ function fixtureGit(directory: string, args: string[]): string {
     return result.stdout.trim();
 }
 
-function withPrSecretHistory(
-    run: (fixture: { root: string; source: string; remote: string; base: string; head: string }) => void
-): void {
+type PrSecretHistoryFixture = { root: string; source: string; remote: string; base: string; head: string };
+
+/**
+ * Building the fixture repository costs about forty-five git processes, so the
+ * cases that only read it share one build per file run. Each acquisition clones
+ * into its own directory under the fixture root and never writes to the source
+ * or the remote.
+ */
+let sharedPrSecretHistory: PrSecretHistoryFixture | undefined;
+
+afterAll(() => {
+    if (sharedPrSecretHistory) {
+        rmSync(sharedPrSecretHistory.root, { recursive: true, force: true });
+    }
+});
+
+function withPrSecretHistory(run: (fixture: PrSecretHistoryFixture) => void): void {
+    sharedPrSecretHistory ??= buildPrSecretHistory();
+    run(sharedPrSecretHistory);
+}
+
+function buildPrSecretHistory(): PrSecretHistoryFixture {
     const root = mkdtempSync(join(tmpdir(), 'sourdaw-pr-secret-history-'));
     const source = join(root, 'source');
     mkdirSync(source);
@@ -1077,9 +1200,10 @@ function withPrSecretHistory(
         git('tag', 'unrelated-tag');
         const remote = join(root, 'remote.git');
         git('clone', '--bare', source, remote);
-        run({ root, source, remote, base, head });
-    } finally {
+        return { root, source, remote, base, head };
+    } catch (error) {
         rmSync(root, { recursive: true, force: true });
+        throw error;
     }
 }
 
@@ -1360,29 +1484,61 @@ function runAddonPresenceGuard(script: string, artifactPresent: boolean): number
 }
 
 /**
- * Discovered once per run. The parity test reaches this through `assertNativeParityJob` several
- * times, and re-reading every spec file under `src` on each call put the test past Vitest's default
- * timeout on a loaded shared volume while the tree it reads cannot change during a run.
+ * Discovered once per run: the parity test reaches this through `assertNativeParityJob` several
+ * times, and the tree it reads cannot change during a run.
  */
 const addonLoadingSpecCache = new Map<string, readonly string[]>();
 
+/**
+ * Ceiling for the addon discovery. It reads every spec under `src` (about 60 MB), which took 6.5 s
+ * on a cold cache at load 12, so the per-process SPAWN_CEILING_MS would fail a slow read rather
+ * than a hang.
+ */
+const ADDON_DISCOVERY_CEILING_MS = 30_000;
+
+/**
+ * Every spec under `directory`, tracked or not (ignored files excepted), that names the addon.
+ * `git grep` reads the files in parallel: 0.16 s warm against 1.1 s for a single-threaded walk,
+ * which took 17.9 s cold on a loaded machine (#7695).
+ */
 function addonLoadingSpecs(directory: string): string[] {
     const cached = addonLoadingSpecCache.get(directory);
     if (cached !== undefined) {
         return [...cached];
     }
-    const discovered = readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-        const path = join(directory, entry.name);
-        if (entry.isDirectory()) {
-            return addonLoadingSpecs(path);
-        }
-        if (!/\.spec\.tsx?$/u.test(entry.name) || !readFileSync(path, 'utf8').includes(NATIVE_ADDON_IMPORT)) {
-            return [];
-        }
-        return [relative(repositoryRoot, path).split(sep).join('/')];
-    });
+    const scope = relative(repositoryRoot, directory).split(sep).join('/');
+    const result = spawnBoundedSync(
+        'git',
+        [
+            '-C',
+            repositoryRoot,
+            'grep',
+            '--untracked',
+            '--files-with-matches',
+            '--fixed-strings',
+            NATIVE_ADDON_IMPORT,
+            '--',
+            `${scope}/*.spec.ts`,
+            `${scope}/*.spec.tsx`,
+        ],
+        { encoding: 'utf8', env: environmentWithoutGitOverrides() },
+        ADDON_DISCOVERY_CEILING_MS
+    );
+    // git grep exits 1 when nothing matches; the caller refuses an empty discovery.
+    if (result.error || (result.status !== 0 && result.status !== 1)) {
+        throw new Error(`addon spec discovery failed: ${result.error?.message ?? result.stderr}`);
+    }
+    const discovered = result.stdout.split('\n').filter((line) => line !== '');
     addonLoadingSpecCache.set(directory, discovered);
     return [...discovered];
+}
+
+/**
+ * The process environment without the `GIT_*` variables a hook sets (`GIT_DIR`, `GIT_INDEX_FILE`),
+ * which would point a nested git command at the hook's repository instead of `-C`.
+ */
+function environmentWithoutGitOverrides(): NodeJS.ProcessEnv {
+    return Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
 }
 
 function assertNativeParityJob(candidate: UnknownRecord): void {
@@ -1549,6 +1705,73 @@ function assertNativeTransportMutationProof(candidate: UnknownRecord): void {
     expect(names.indexOf(probe.name)).toBeLessThan(names.indexOf(upload.name));
 }
 
+function assertNativeLinuxDependencySeed(seed: UnknownRecord, consumer: UnknownRecord): void {
+    expect(consumer['runs-on']).toBe('ubuntu-latest');
+    const stepNames = (job: UnknownRecord) => arrayAt(job, 'steps').map((step) => asRecord(step, 'step').name);
+    const seedNames = stepNames(seed);
+    expect(stepNames(consumer)).toEqual([...seedNames, ...NATIVE_LINUX_GUEST_STEPS]);
+    for (const job of [seed, consumer]) {
+        const cache = stepNamed(job, 'Cache Cargo dependencies');
+        expect(cache.id).toBe('cargo-deps');
+        expect(cache.uses).toBe('actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9');
+        expect(recordAt(cache, 'with')).toEqual({ path: CARGO_DEPENDENCY_PATH, key: NATIVE_CRATE_DEPENDENCY_KEY });
+        expect(stepNamed(job, 'Restore pinned Rust toolchain').uses).toBe(
+            'actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
+        );
+        expect(stepNamed(job, 'Lint the native crate').run).toBe(
+            'cargo clippy --package sourdaw-native --all-targets --features napi-addon'
+        );
+        expect(stepNamed(job, 'Test the native crate').run).toBe(
+            'cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input'
+        );
+    }
+    expect(stepNamed(seed, 'Install ALSA development headers').run).toBe(
+        stepNamed(consumer, 'Install ALSA development headers').run
+    );
+    for (const name of ['Lint the native crate', 'Test the native crate', NATIVE_LINUX_GUEST_TEST_STEP]) {
+        expect(recordAt(stepNamed(consumer, name), 'env')).toEqual({
+            CARGO_HTTP_MULTIPLEXING: 'false',
+            CARGO_NET_OFFLINE: CARGO_OFFLINE_EXACT,
+        });
+    }
+    // Every test the host run skips must be required, by exact name, to have
+    // passed under the guest kernel; a skip without that requirement is the
+    // silent gap this leg exists to close.
+    const skipped = Array.from(
+        String(stepNamed(consumer, 'Test the native crate').run).matchAll(/--skip (\S+)/gu),
+        (match) => match[1]
+    );
+    expect(skipped).toHaveLength(2);
+    const guestRun = String(stepNamed(consumer, NATIVE_LINUX_GUEST_TEST_STEP).run);
+    for (const name of skipped) {
+        expect(guestRun).toContain(`grep -Fx 'test ${name} ... ok'`);
+    }
+}
+
+function assertNativeWindowsCrateDependencySeed(seed: UnknownRecord, consumer: UnknownRecord): void {
+    expect(consumer['runs-on']).toBe('windows-latest');
+    const stepNames = (job: UnknownRecord) => arrayAt(job, 'steps').map((step) => asRecord(step, 'step').name);
+    expect(stepNames(seed)).toEqual(stepNames(consumer));
+    for (const job of [seed, consumer]) {
+        const cache = stepNamed(job, 'Cache Cargo dependencies');
+        expect(cache.id).toBe('cargo-deps');
+        expect(cache.uses).toBe('actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9');
+        expect(recordAt(cache, 'with')).toEqual({ path: CARGO_DEPENDENCY_PATH, key: NATIVE_CRATE_DEPENDENCY_KEY });
+        expect(stepNamed(job, 'Lint the native crate').run).toBe(
+            'cargo clippy --package sourdaw-native --all-targets --features napi-addon'
+        );
+        expect(stepNamed(job, 'Test the native crate').run).toBe(
+            'cargo test --package sourdaw-native --features napi-addon'
+        );
+    }
+    for (const name of ['Lint the native crate', 'Test the native crate']) {
+        expect(recordAt(stepNamed(consumer, name), 'env')).toEqual({
+            CARGO_HTTP_MULTIPLEXING: 'false',
+            CARGO_NET_OFFLINE: CARGO_OFFLINE_EXACT,
+        });
+    }
+}
+
 function assertCargoDependencySeed(seed: UnknownRecord, consumer: UnknownRecord): void {
     expect(Object.keys(recordAt(seed, 'on'))).toEqual(['push']);
     const push = recordAt(recordAt(seed, 'on'), 'push');
@@ -1563,16 +1786,27 @@ function assertCargoDependencySeed(seed: UnknownRecord, consumer: UnknownRecord)
         'rust-toolchain.toml',
     ]);
     expect(seed.permissions).toEqual({ contents: 'read' });
-    expect(Object.keys(recordAt(seed, 'jobs'))).toEqual(['rust', 'native-macos']);
+    expect(Object.keys(recordAt(seed, 'jobs'))).toEqual([
+        'rust',
+        'native-macos',
+        'native-linux',
+        'native-windows-crate',
+    ]);
     expect(JSON.stringify(seed)).not.toMatch(/secrets\.|"environment"|pnpm deliver|vercel/iu);
 
     const linuxSeed = jobAt(seed, 'rust');
     const linuxConsumer = jobAt(consumer, 'rust');
     const nativeSeed = jobAt(seed, 'native-macos');
     const nativeConsumer = jobAt(consumer, 'native-macos');
+    const nativeLinuxSeed = jobAt(seed, 'native-linux');
+    const nativeLinuxConsumer = jobAt(consumer, 'native-linux');
+    const nativeWindowsCrateSeed = jobAt(seed, 'native-windows-crate');
+    const nativeWindowsCrateConsumer = jobAt(consumer, 'native-windows-crate');
     for (const [job, runner] of [
         [linuxSeed, 'ubuntu-latest'],
         [nativeSeed, 'macos-latest'],
+        [nativeLinuxSeed, 'ubuntu-latest'],
+        [nativeWindowsCrateSeed, 'windows-latest'],
     ] as const) {
         expect(job['runs-on']).toBe(runner);
         expect(job.if).toBe("github.ref == 'refs/heads/main'");
@@ -1651,12 +1885,18 @@ function assertCargoDependencySeed(seed: UnknownRecord, consumer: UnknownRecord)
         expect(recordAt(stepNamed(nativeConsumer, name), 'env').CARGO_NET_OFFLINE).toBe(NATIVE_OFFLINE_EXACT);
     }
 
+    assertNativeLinuxDependencySeed(nativeLinuxSeed, nativeLinuxConsumer);
+    assertNativeWindowsCrateDependencySeed(nativeWindowsCrateSeed, nativeWindowsCrateConsumer);
+
     const windowsConsumer = jobAt(consumer, 'native-windows');
     const windowsLint = stepNamed(windowsConsumer, 'Lint the Windows audio crates');
     expect(windowsLint.run).toBe(
         'cargo clippy --package daw-engine --package daw-plugin-host --package sourdaw-harness-fx --all-targets --all-features'
     );
     expect(recordAt(windowsLint, 'env').CARGO_NET_OFFLINE).toBe(NATIVE_OFFLINE_EXACT);
+    const windowsPluginHost = stepNamed(windowsConsumer, 'Test the plugin host crate');
+    expect(windowsPluginHost.run).toBe('cargo test --locked --package daw-plugin-host --all-features');
+    expect(recordAt(windowsPluginHost, 'env').CARGO_NET_OFFLINE).toBe(NATIVE_OFFLINE_EXACT);
     const windowsNames = arrayAt(windowsConsumer, 'steps').map((step) => asRecord(step, 'step').name);
     expect(windowsNames.indexOf('Lint the Windows audio crates')).toBeLessThan(
         windowsNames.indexOf('Test the audio crates')
@@ -1667,11 +1907,14 @@ type WorkflowSet = {
     health: UnknownRecord;
     validation: UnknownRecord;
     cargoDependencySeed: UnknownRecord;
-    heavy: UnknownRecord;
+    guestKernelCache: UnknownRecord;
     nightly: UnknownRecord;
     nightlyEvidenceReporter: UnknownRecord;
+    projectFields: UnknownRecord;
     hostedQuantumMeasurement: UnknownRecord;
     hostedWasm: UnknownRecord;
+    desktopPackageSmoke: UnknownRecord;
+    ledgerMeasurement: UnknownRecord;
 };
 
 function workflowSet(): WorkflowSet {
@@ -1679,11 +1922,14 @@ function workflowSet(): WorkflowSet {
         health: workflow,
         validation: validationWorkflow,
         cargoDependencySeed,
-        heavy: heavyWorkflow,
+        guestKernelCache,
         nightly,
         nightlyEvidenceReporter,
+        projectFields,
         hostedQuantumMeasurement,
         hostedWasm,
+        desktopPackageSmoke,
+        ledgerMeasurement,
     };
 }
 
@@ -1693,15 +1939,18 @@ function cloneWorkflows(label: string): WorkflowSet {
         health: asRecord(clone.health, `${label} health`),
         validation: asRecord(clone.validation, `${label} validation`),
         cargoDependencySeed: asRecord(clone.cargoDependencySeed, `${label} cargo dependency seed`),
-        heavy: asRecord(clone.heavy, `${label} heavy`),
+        guestKernelCache: asRecord(clone.guestKernelCache, `${label} guest kernel cache`),
         nightly: asRecord(clone.nightly, `${label} nightly`),
         nightlyEvidenceReporter: asRecord(clone.nightlyEvidenceReporter, `${label} nightly evidence reporter`),
+        projectFields: asRecord(clone.projectFields, `${label} project fields`),
         hostedQuantumMeasurement: asRecord(clone.hostedQuantumMeasurement, `${label} hosted quantum measurement`),
         hostedWasm: asRecord(clone.hostedWasm, `${label} hosted WASM`),
+        desktopPackageSmoke: asRecord(clone.desktopPackageSmoke, `${label} desktop package smoke`),
+        ledgerMeasurement: asRecord(clone.ledgerMeasurement, `${label} ledger measurement`),
     };
 }
 
-// Both suites owe a scope condition that makes a skip legitimate and a run
+// The suite owes a scope condition that makes a skip legitimate and a run
 // step that fails its job. Each reaches the required Gate through a caller.
 function assertBlockingSuites(set: WorkflowSet): void {
     for (const [job, expectedWiring] of Object.entries(SUITE_JOB_WIRING)) {
@@ -1723,11 +1972,14 @@ function workflowFiles(set: WorkflowSet): ReadonlyArray<readonly [string, Unknow
         ['health-gates.yml', set.health],
         ['validation.yml', set.validation],
         ['cargo-dependency-seed.yml', set.cargoDependencySeed],
-        ['heavy-gates.yml', set.heavy],
+        ['guest-kernel-cache.yml', set.guestKernelCache],
         ['nightly.yml', set.nightly],
         ['nightly-evidence-report.yml', set.nightlyEvidenceReporter],
+        ['project-fields.yml', set.projectFields],
         ['quantum-measurements.yml', set.hostedQuantumMeasurement],
         ['wasm-artifacts.yml', set.hostedWasm],
+        ['desktop-package-smoke.yml', set.desktopPackageSmoke],
+        ['ledger-measurement.yml', set.ledgerMeasurement],
     ];
 }
 
@@ -1772,9 +2024,9 @@ function stepLabel(file: string, jobId: string, step: UnknownRecord): string {
 // proved, and one on any step reports that step green whatever it ran. The
 // position-enumerated pins above each cover one named job or step; the sweep
 // covers every job in every file, because a softened leg reports a failing
-// proof as a passing summary wherever it lands. The single pinned exception is
-// the first paths-filter attempt, whose softening only hands the question to
-// its retry and the Resolve scope verdict guard.
+// proof as a passing summary wherever it lands. The paths-filter attempt
+// hands the question to its retry and verdict guard. The packaged editor steps
+// report their own verdict and do not decide the Nightly job result.
 function assertNoContinueOnError(set: WorkflowSet): void {
     const pins = new Map(
         CONTINUE_ON_ERROR_STEP_PINS.map((entry) => [`${entry.workflow}${entry.job}${entry.step}`, entry] as const)
@@ -1877,10 +2129,9 @@ function assertCacheRestoreFallsThrough(set: WorkflowSet): void {
 }
 
 // A step-level `if` can skip, and a skipped step fails nothing: the job then
-// succeeds having never run the proof. Only the allowlisted reporters and
-// deploy legs may carry one, each pinned to its exact condition; an allowlist
-// entry that matches no live step is a condition nobody pins any more, so the
-// sweep refuses that too rather than letting the list rot beside the file.
+// succeeds having never run the proof. Only allowlisted steps may carry one,
+// each pinned to its exact condition. The sweep also rejects allowlist entries
+// that do not match a live step.
 function assertUnconditionalSteps(set: WorkflowSet): void {
     const pinned = new Map<string, ConditionalStepPin>(
         CONDITIONAL_STEP_ALLOWLIST.map((entry) => [`${entry.workflow}${entry.job}${entry.step}`, entry] as const)
@@ -1922,7 +2173,7 @@ function workflowByFile(set: WorkflowSet, file: string): UnknownRecord {
 
 // A shrunk shard list still reports green: every shard that ran passed, and
 // the dropped shards never ran at all. The unit suite decides the required
-// Gate and the e2e suite decides HeavyGate, so both pin their full inventory.
+// Gate and the nightly e2e suite feeds the nightly report, so both pin their full inventory.
 function assertShardMatrices(set: WorkflowSet): void {
     for (const [file, jobId, shards] of SHARD_MATRIX_JOBS) {
         const matrix = recordAt(recordAt(jobAt(workflowByFile(set, file), jobId), 'strategy'), 'matrix');
@@ -2000,16 +2251,11 @@ function withWorkflowFiles(files: readonly string[]): () => void {
 // The SARIF upload is the only write this job needs: `contents: write` would
 // hand the pull-request workflow a token that can push,
 // and dropping `security-events: write` would fail the upload on the head.
-// The planner reads the nightly coverage map artifact, so it alone adds a read-only actions grant.
-const SCOPE_PERMISSIONS = JSON.stringify({ contents: 'read', 'pull-requests': 'read', actions: 'read' });
 
 function assertRequiredCodeQlPermissions(candidate: UnknownRecord): void {
     for (const [jobId, value] of Object.entries(recordAt(candidate, 'jobs'))) {
         const permissions = asRecord(value, jobId).permissions;
-        if (jobId === 'scope' && JSON.stringify(permissions) !== SCOPE_PERMISSIONS) {
-            throw new Error('the scope job must grant exactly contents: read, pull-requests: read, and actions: read');
-        }
-        if (jobId !== 'codeql' && jobId !== 'scope' && permissions !== undefined) {
+        if (jobId !== 'codeql' && permissions !== undefined) {
             throw new Error(`the ${jobId} job must inherit read-only workflow permissions`);
         }
     }
@@ -2039,6 +2285,12 @@ function assertValidationScopeConditions(candidate: UnknownRecord): void {
     if (jobAt(candidate, 'native-windows').if !== NATIVE_WINDOWS_CONDITION) {
         throw new Error('the native Windows leg must answer to the Rust scope alone');
     }
+    if (jobAt(candidate, 'native-linux').if !== NATIVE_LINUX_CONDITION) {
+        throw new Error('the native Linux leg must answer to the Rust scope alone');
+    }
+    if (jobAt(candidate, 'native-windows-crate').if !== NATIVE_WINDOWS_CRATE_CONDITION) {
+        throw new Error('the native Windows crate leg must answer to the Rust scope alone');
+    }
 }
 
 // The single invariant the whole split exists to hold: `Gate` is the required
@@ -2048,9 +2300,6 @@ function assertValidationScopeConditions(candidate: UnknownRecord): void {
 // must fail for a draft, a cancellation, or any failed selected check.
 function assertRequiredCheckIsolation(set: WorkflowSet): void {
     assertPullRequestGateWorkflows(Object.fromEntries(workflowFiles(set)));
-    if (JSON.stringify(Object.keys(recordAt(set.heavy, 'on')).sort()) !== JSON.stringify([...HEAVY_GATES_TRIGGERS])) {
-        throw new Error('heavy-gates.yml must be reusable-only');
-    }
     if (JSON.stringify(Object.keys(recordAt(set.validation, 'on'))) !== JSON.stringify([...VALIDATION_TRIGGERS])) {
         throw new Error('validation.yml must be reusable-only');
     }
@@ -2060,6 +2309,41 @@ function assertRequiredCheckIsolation(set: WorkflowSet): void {
     const schedule = arrayAt(recordAt(set.nightly, 'on'), 'schedule');
     if (asRecord(schedule[0], 'nightly cron').cron !== NIGHTLY_CRON) {
         throw new Error('the nightly cron must survive the move to nightly.yml');
+    }
+}
+
+// Pull-request CI runs no Playwright test: the nightly owns every end-to-end and
+// Browser AI hardware proof. Typechecking the end-to-end sources stays, because
+// it executes no test.
+const PULL_REQUEST_PLAYWRIGHT_EXECUTION =
+    /playwright\s+test|test:e2e|playwright\/test|verifyPlaywrightRuntime|mcr\.microsoft\.com\/playwright/u;
+
+function assertNoPullRequestEndToEnd(set: Pick<WorkflowSet, 'health' | 'validation'>): void {
+    for (const [file, candidate] of [
+        ['health-gates.yml', set.health],
+        ['validation.yml', set.validation],
+    ] as const) {
+        for (const [jobId, value] of Object.entries(recordAt(candidate, 'jobs'))) {
+            const job = asRecord(value, jobId);
+            if (typeof job.uses === 'string' && job.uses !== VALIDATION_CALL) {
+                throw new Error(`${file} job ${jobId} calls ${job.uses}: pull requests may call only validation.yml`);
+            }
+            if (job.container !== undefined && JSON.stringify(job.container).includes('playwright')) {
+                throw new Error(
+                    `${file} job ${jobId} runs in a Playwright image: pull requests run no end-to-end tests`
+                );
+            }
+            for (const step of Array.isArray(job.steps) ? job.steps : []) {
+                const run = asRecord(step, `${file} ${jobId} step`).run;
+                if (
+                    typeof run === 'string' &&
+                    PULL_REQUEST_PLAYWRIGHT_EXECUTION.test(run) &&
+                    run.trim() !== 'pnpm typecheck:e2e'
+                ) {
+                    throw new Error(`${file} job ${jobId} executes Playwright: pull requests run no end-to-end tests`);
+                }
+            }
+        }
     }
 }
 
@@ -2080,55 +2364,28 @@ function assertJobGraph(set: WorkflowSet): void {
         throw new Error('required validation must follow scope and carry no extra condition');
     }
     if (
-        recordAt(jobAt(health, 'validation'), 'with').browser !== "${{ needs.scope.outputs.browser == 'true' }}" ||
+        Object.keys(recordAt(jobAt(health, 'validation'), 'with'))
+            .sort()
+            .join() !== 'lint,profile' ||
         recordAt(jobAt(health, 'validation'), 'with').profile !== '${{ needs.scope.outputs.profile }}' ||
         recordAt(jobAt(health, 'validation'), 'with').mode !== undefined
     ) {
-        throw new Error('required browser smoke must consume the affected scope');
+        throw new Error('required validation must consume the affected profile');
     }
-    const e2eBuild = jobAt(health, 'e2e-build');
-    if (
-        e2eBuild.needs !== 'scope' ||
-        e2eBuild.if !==
-            "${{ github.event.pull_request.draft == false && needs.scope.result == 'success' && fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] != null }}"
-    ) {
-        throw new Error('shared E2E build must start from validated scope before validation finishes');
+    if (recordAt(jobAt(health, 'validation'), 'with').lint !== '${{ needs.scope.outputs.lint }}') {
+        throw new Error('required lint must consume the affected scope');
     }
-    const browserInput = recordAt(recordAt(recordAt(set.validation, 'on'), 'workflow_call'), 'inputs');
-    if (
-        JSON.stringify(browserInput.browser) !==
-        JSON.stringify({
-            description: 'Whether the affected plan requires browser smoke.',
-            required: true,
-            type: 'boolean',
-        })
-    ) {
-        throw new Error('shared validation must require the affected browser decision');
+    const validationInputs = recordAt(recordAt(recordAt(set.validation, 'on'), 'workflow_call'), 'inputs');
+    if (validationInputs.browser !== undefined) {
+        throw new Error('shared validation must not take a browser decision: pull requests run no end-to-end tests');
     }
-    if (browserInput.mode !== undefined) {
+    if (validationInputs.mode !== undefined) {
         throw new Error('shared validation must not offer a mode that can skip required jobs');
     }
-    const affected = jobAt(health, 'affected');
-    const affectedAdmission = typeof affected.if === 'string' ? affected.if.replaceAll(/\s+/gu, ' ') : '';
-    if (
-        affected.uses !== './.github/workflows/heavy-gates.yml' ||
-        JSON.stringify(affected.needs) !== JSON.stringify(['scope', 'validation', 'e2e-build']) ||
-        affectedAdmission !== AFFECTED_ADMISSION
-    ) {
-        throw new Error('required affected E2E must wait for successful validation and the selected shared build');
-    }
-    if (
-        recordAt(affected, 'with').matrix !== '${{ needs.scope.outputs.matrix }}' ||
-        recordAt(affected, 'with')['browser-ai'] !== "${{ needs.scope.outputs.browser-ai == 'true' }}"
-    ) {
-        throw new Error('required affected E2E must consume the selected matrix and hardware scope');
-    }
+    assertNoPullRequestEndToEnd(set);
     const codeql = jobAt(health, 'codeql');
     if (codeql.needs !== 'scope' || codeql.if !== "needs.scope.outputs.codeql == 'true'") {
         throw new Error('required CodeQL must answer to the selected security scope');
-    }
-    if (Object.keys(recordAt(set.heavy, 'jobs')).some((job) => ['validation', 'codeql', 'secrets'].includes(job))) {
-        throw new Error('reusable browser checks must not repeat validation or security scans');
     }
     if (JSON.stringify(Object.keys(recordAt(set.validation, 'jobs'))) !== JSON.stringify([...VALIDATION_JOBS])) {
         throw new Error('validation.yml must hold exactly the pinned job list, in order');
@@ -2225,13 +2482,6 @@ function assertSummaryMembership(set: WorkflowSet): void {
     if (gateNeeds.length !== GATE_MEMBERS.length) {
         throw new Error('gate must depend on exactly the pinned member list');
     }
-    const heavyGate = jobAt(set.heavy, 'heavy-gate');
-    if (heavyGate.name !== HEAVY_SUMMARY_NAME || heavyGate.if !== HEAVY_GATE_CONDITION) {
-        throw new Error('the reusable browser summary must retain its non-skipping condition');
-    }
-    if (JSON.stringify(arrayAt(heavyGate, 'needs')) !== JSON.stringify([...HEAVY_GATE_MEMBERS])) {
-        throw new Error('HeavyGate must depend on exactly the pinned member list');
-    }
 }
 
 function assertUnitProvenanceHistory(candidate: UnknownRecord): void {
@@ -2277,85 +2527,6 @@ function assertCampaignFixtureCommand(job: UnknownRecord): void {
 function assertBrowserAiChromiumInstallBounded(job: UnknownRecord): void {
     if (stepNamed(job, 'Install Chromium')['timeout-minutes'] !== 5) {
         throw new Error('Browser AI WebGPU job must bound its Chromium install so a stalled download fails fast');
-    }
-}
-
-function assertBrowserAiWebGpuStepBudget(job: UnknownRecord): void {
-    const steps = arrayAt(job, 'steps');
-    let declaredMinutes = 0;
-    for (const rawStep of steps) {
-        const step = asRecord(rawStep, 'Browser AI WebGPU step');
-        const minutes = step['timeout-minutes'];
-        if (typeof minutes !== 'number' || !Number.isSafeInteger(minutes) || minutes < 1) {
-            throw new Error('Browser AI WebGPU must bound every named step');
-        }
-        declaredMinutes += minutes;
-    }
-    if (declaredMinutes > BROWSER_AI_WEBGPU_JOB_TIMEOUT_MINUTES - 2) {
-        throw new Error('Browser AI WebGPU step budgets must leave two minutes for runner overhead');
-    }
-    if (steps.length !== BROWSER_AI_WEBGPU_STEP_CAPS.size) {
-        throw new Error('Browser AI WebGPU step budget must cover exactly the selected hardware job');
-    }
-    for (const [name, minutes] of BROWSER_AI_WEBGPU_STEP_CAPS) {
-        if (stepNamed(job, name)['timeout-minutes'] !== minutes) {
-            throw new Error(`Browser AI WebGPU ${name} must retain its ${minutes}-minute cap`);
-        }
-    }
-}
-
-function assertBrowserAiWebGpuJob(candidate: UnknownRecord): void {
-    const job = jobAt(candidate, BROWSER_AI_WEBGPU_JOB);
-    if (job.name !== BROWSER_AI_WEBGPU_JOB_NAME) {
-        throw new Error('Browser AI WebGPU job must retain its stable name');
-    }
-    if (job.needs !== undefined || job.if !== BROWSER_AI_WEBGPU_CONDITION) {
-        throw new Error('Browser AI WebGPU job must retain its selected hardware condition');
-    }
-    if (job['runs-on'] !== BROWSER_AI_WEBGPU_RUNNER) {
-        throw new Error('Browser AI WebGPU job must use the standard macos-15 runner');
-    }
-    if (job['timeout-minutes'] !== BROWSER_AI_WEBGPU_JOB_TIMEOUT_MINUTES) {
-        throw new Error(
-            `Browser AI WebGPU job must retain its ${BROWSER_AI_WEBGPU_JOB_TIMEOUT_MINUTES}-minute failure limit`
-        );
-    }
-    if (stringAt(stepNamed(job, 'Install Chromium'), 'run') !== 'pnpm exec playwright install chromium') {
-        throw new Error('Browser AI WebGPU job must install Chromium directly');
-    }
-    const admission = stepNamed(job, 'Run Browser AI WebGPU admission');
-    if (!stringAt(admission, 'run').includes(BROWSER_AI_WEBGPU_COMMAND)) {
-        throw new Error('Browser AI WebGPU job must run the dedicated hardware command');
-    }
-    if (
-        admission['timeout-minutes'] !== BROWSER_AI_WEBGPU_STEP_TIMEOUT_MINUTES ||
-        admission.shell !== 'bash' ||
-        recordAt(admission, 'env').DEBUG !== 'pw:api,pw:browser'
-    ) {
-        throw new Error('Browser AI WebGPU admission must fail before the job limit with Playwright diagnostics');
-    }
-    const upload = stepNamed(job, 'Upload Browser AI WebGPU diagnostics');
-    const uploadOptions = recordAt(upload, 'with');
-    const uploadPaths = stringAt(uploadOptions, 'path')
-        .trim()
-        .split('\n')
-        .map((path) => path.trim());
-    if (
-        upload.if !== '${{ always() }}' ||
-        uploadOptions.name !== 'browser-ai-webgpu-diagnostics' ||
-        uploadOptions['retention-days'] !== 7 ||
-        uploadOptions['if-no-files-found'] !== 'warn' ||
-        JSON.stringify(uploadPaths) !== JSON.stringify(BROWSER_AI_WEBGPU_DIAGNOSTIC_PATHS)
-    ) {
-        throw new Error(
-            'Browser AI WebGPU diagnostics must retain only the log and failure traces after a failed step'
-        );
-    }
-    assertBrowserAiWebGpuStepBudget(job);
-    // The browser summary observes this job, then reaches the required Gate
-    // through the pull-request workflow's affected caller.
-    if (!arrayAt(jobAt(candidate, 'heavy-gate'), 'needs').includes(BROWSER_AI_WEBGPU_JOB)) {
-        throw new Error('the heavy summary must depend on the Browser AI WebGPU job');
     }
 }
 
@@ -2645,38 +2816,31 @@ function assertDailyDeployTrain(candidate: UnknownRecord): string {
     return stringAt(guardStep, 'run');
 }
 
-// Promotion is not validation. It must not be able to fail either summary, and
-// the required `Gate` lives in another workflow entirely now.
+// Promotion is not validation. It must not be able to fail the required Gate.
 function assertDeployOutsideSummaries(set: WorkflowSet): void {
-    if (arrayAt(jobAt(set.heavy, 'heavy-gate'), 'needs').includes(DEPLOY_WEB_JOB)) {
-        throw new Error('the daily deploy train must stay outside the heavy summary');
-    }
     if (arrayAt(jobAt(set.health, 'gate'), 'needs').includes(DEPLOY_WEB_JOB)) {
         throw new Error('the daily deploy train must stay outside the required Gate');
     }
 }
 
-function assertGateContract(candidate: UnknownRecord, jobId: string, expectedName: string, expectedIf: string): string {
-    const gate = jobAt(candidate, jobId);
-    if (gate.name !== expectedName || gate.if !== expectedIf) {
-        throw new Error(`the ${expectedName} job must always report under its stable name`);
+function assertGateContract(candidate: UnknownRecord): string {
+    const gate = jobAt(candidate, 'gate');
+    if (gate.name !== 'Gate' || gate.if !== GATE_CONDITION) {
+        throw new Error('the Gate job must retain its stable name and cancellation condition');
     }
     // Job-level `continue-on-error` concludes the required check success over
     // red needs: GitHub reports the job successful whatever the guard ran.
     if (gate['continue-on-error'] !== undefined) {
-        throw new Error(`the ${expectedName} job must not continue on error`);
+        throw new Error('the Gate job must not continue on error');
     }
-    const stepName =
-        jobId === 'gate' ? 'Require selected checks to succeed' : 'Require selected browser jobs to succeed';
-    const step = stepNamed(gate, stepName);
-    if (step.if !== '${{ always() }}') {
-        throw new Error(`the ${jobId} guard step must run after cancellation`);
+    const step = stepNamed(gate, 'Require selected checks to succeed');
+    if (step.if !== GATE_CONDITION) {
+        throw new Error("the gate guard step must use its job's cancellation condition");
     }
     if (recordAt(step, 'env').RESULTS !== '${{ toJSON(needs) }}') {
-        throw new Error(`${jobId} must receive all dependency results through its environment`);
+        throw new Error('gate must receive all dependency results through its environment');
     }
-    const script = stringAt(step, 'run');
-    return script;
+    return stringAt(step, 'run');
 }
 
 function runResultsGuard(
@@ -2734,7 +2898,376 @@ function assertCodeqlComparisonCategory(set: WorkflowSet): void {
     }
 }
 
+const FERMENTER_ADMISSION =
+    "${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && steps.build-packaged-app.outcome == 'success' }}";
+
+function assertFermenterProof(candidate: UnknownRecord): void {
+    const job = jobAt(candidate, 'desktop-measure');
+    const steps = jobSteps('nightly.yml', 'desktop-measure', job);
+    const build = stepNamed(job, 'Build the packaged desktop app');
+    const capture = stepNamed(job, FERMENTER_CAPTURE);
+    const proof = stepNamed(job, FERMENTER_PROOF);
+    const upload = stepNamed(job, FERMENTER_UPLOAD);
+    expect(build.id).toBe('build-packaged-app');
+    expect(steps[steps.indexOf(build) + 1]).toBe(capture);
+    expect(steps.indexOf(capture)).toBeLessThan(steps.indexOf(proof));
+    expect(steps.indexOf(proof)).toBeLessThan(steps.indexOf(upload));
+    expect(capture.if).toBe(FERMENTER_ADMISSION);
+    expect(capture.id).toBe('capture-fermenter');
+    expect(capture.run).toBe(
+        'node scripts/proveDesktopFermenter.ts --capture --receipt "$RUNNER_TEMP/sourdaw-fermenter-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"'
+    );
+    expect(proof.if).toBe(FERMENTER_ADMISSION);
+    expect(proof.id).toBe('prove-fermenter');
+    expect(recordAt(proof, 'env')).toEqual({ FERMENTER_CAPTURE_OUTCOME: '${{ steps.capture-fermenter.outcome }}' });
+    expect(
+        stringAt(proof, 'run').split('\n', 3),
+        'Fermenter must execute the proof and capture its exit status'
+    ).toEqual([
+        'status=0',
+        'node scripts/proveDesktopFermenter.ts --receipt "$RUNNER_TEMP/sourdaw-fermenter-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \\',
+        '  --json "$RUNNER_TEMP/sourdaw-fermenter-proof-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" || status=$?',
+    ]);
+    expect(upload.if).toBe(
+        "${{ !cancelled() && (steps.prove-fermenter.outcome == 'success' || steps.prove-fermenter.outcome == 'failure') }}"
+    );
+    for (const step of [capture, proof, upload]) {
+        expect(step['continue-on-error']).toBe(true);
+    }
+    expect(upload.uses).toBe('actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9');
+    expect(recordAt(upload, 'with')).toEqual({
+        name: 'desktop-fermenter-${{ github.sha }}-${{ github.run_attempt }}',
+        path: '${{ runner.temp }}/sourdaw-fermenter-proof-${{ github.run_id }}-${{ github.run_attempt }}.json',
+        'retention-days': 7,
+        'if-no-files-found': 'error',
+    });
+}
+
+function assertPackagedEditorFamilyProof(candidate: UnknownRecord): void {
+    const job = jobAt(candidate, 'desktop-measure');
+    const steps = jobSteps('nightly.yml', 'desktop-measure', job);
+    const proof = stepNamed(job, PREMIUM_EDITOR_PROOF);
+    const upload = stepNamed(job, PREMIUM_EDITOR_UPLOAD);
+    expect(steps[steps.indexOf(stepNamed(job, FERMENTER_UPLOAD)) + 1]).toBe(proof);
+    expect(steps[steps.indexOf(proof) + 1]).toBe(upload);
+    expect(proof).toMatchObject({
+        id: 'prove-premium-editors',
+        if: FERMENTER_ADMISSION,
+        'continue-on-error': true,
+        'timeout-minutes': 15,
+        env: { FERMENTER_CAPTURE_OUTCOME: '${{ steps.capture-fermenter.outcome }}' },
+    });
+    expect(stringAt(proof, 'run').trimEnd().split('\n')).toEqual([
+        'node scripts/proveDesktopFermenter.ts --family --receipt "$RUNNER_TEMP/sourdaw-fermenter-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \\',
+        '  --json "$RUNNER_TEMP/sourdaw-premium-editors-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"',
+    ]);
+    expect(upload).toMatchObject({
+        if: "${{ !cancelled() && (steps.prove-premium-editors.outcome == 'success' || steps.prove-premium-editors.outcome == 'failure') }}",
+        'continue-on-error': true,
+        uses: 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9',
+    });
+    expect(recordAt(upload, 'with')).toEqual({
+        name: 'desktop-premium-editors-${{ github.sha }}-${{ github.run_attempt }}',
+        path: '${{ runner.temp }}/sourdaw-premium-editors-${{ github.run_id }}-${{ github.run_attempt }}.json',
+        'retention-days': 7,
+        'if-no-files-found': 'error',
+    });
+}
+
+function assertPackagedEditorWorkspaceProof(candidate: UnknownRecord): void {
+    const job = jobAt(candidate, 'desktop-measure');
+    const steps = jobSteps('nightly.yml', 'desktop-measure', job);
+    const proof = stepNamed(job, EDITOR_WORKSPACE_PROOF);
+    const upload = stepNamed(job, EDITOR_WORKSPACE_UPLOAD);
+    expect(steps[steps.indexOf(stepNamed(job, PREMIUM_EDITOR_UPLOAD)) + 1]).toBe(proof);
+    expect(steps[steps.indexOf(proof) + 1]).toBe(upload);
+    expect(proof).toMatchObject({
+        id: 'prove-editor-workspace',
+        if: FERMENTER_ADMISSION,
+        'continue-on-error': true,
+        'timeout-minutes': 15,
+        env: { FERMENTER_CAPTURE_OUTCOME: '${{ steps.capture-fermenter.outcome }}' },
+    });
+    expect(stringAt(proof, 'run').trimEnd().split('\n')).toEqual([
+        'node scripts/proveDesktopFermenter.ts --workspace --receipt "$RUNNER_TEMP/sourdaw-fermenter-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \\',
+        '  --json "$RUNNER_TEMP/sourdaw-editor-workspace-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"',
+    ]);
+    expect(upload).toMatchObject({
+        if: "${{ !cancelled() && (steps.prove-editor-workspace.outcome == 'success' || steps.prove-editor-workspace.outcome == 'failure') }}",
+        'continue-on-error': true,
+        uses: 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9',
+    });
+    expect(recordAt(upload, 'with')).toEqual({
+        name: 'desktop-editor-workspace-${{ github.sha }}-${{ github.run_attempt }}',
+        path: '${{ runner.temp }}/sourdaw-editor-workspace-${{ github.run_id }}-${{ github.run_attempt }}.json',
+        'retention-days': 7,
+        'if-no-files-found': 'error',
+    });
+}
+function assertPackagedGrandBouleAudition(candidate: UnknownRecord): void {
+    const job = jobAt(candidate, 'desktop-measure');
+    const steps = jobSteps('nightly.yml', 'desktop-measure', job);
+    const proof = stepNamed(job, 'Observe Grand Boule output audition in the packaged app');
+    const upload = stepNamed(job, 'Upload the Grand Boule output audition record');
+    expect(steps[steps.indexOf(stepNamed(job, EDITOR_WORKSPACE_UPLOAD)) + 1]).toBe(proof);
+    expect(steps[steps.indexOf(proof) + 1]).toBe(upload);
+    expect(proof).toMatchObject({
+        id: 'prove-grand-boule-audition',
+        if: FERMENTER_ADMISSION,
+        'continue-on-error': true,
+        'timeout-minutes': 15,
+        env: { FERMENTER_CAPTURE_OUTCOME: '${{ steps.capture-fermenter.outcome }}' },
+    });
+    expect(stringAt(proof, 'run').trimEnd().split('\n')).toEqual([
+        'if [ "${RUNNER_ENVIRONMENT:-}" = "github-hosted" ]; then',
+        '  if ! SwitchAudioSource -t input -s "BlackHole 2ch"; then',
+        '    echo "::warning::Could not preselect BlackHole input; the packaged audition will verify the current input"',
+        '  fi',
+        'else',
+        '  echo "::warning::BlackHole input preselection is limited to GitHub-hosted runners"',
+        'fi',
+        'node scripts/proveDesktopFermenter.ts --audition --receipt "$RUNNER_TEMP/sourdaw-fermenter-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \\',
+        '  --json "$RUNNER_TEMP/sourdaw-grand-boule-audition-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"',
+    ]);
+    expect(upload).toMatchObject({
+        if: "${{ !cancelled() && (steps.prove-grand-boule-audition.outcome == 'success' || steps.prove-grand-boule-audition.outcome == 'failure') }}",
+        'continue-on-error': true,
+        uses: 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9',
+    });
+    expect(recordAt(upload, 'with')).toEqual({
+        name: 'desktop-grand-boule-audition-${{ github.sha }}-${{ github.run_attempt }}',
+        path: '${{ runner.temp }}/sourdaw-grand-boule-audition-${{ github.run_id }}-${{ github.run_attempt }}.json',
+        'retention-days': 7,
+        'if-no-files-found': 'error',
+    });
+}
+
+function assertGrandBouleBufferComparison(candidate: UnknownRecord): void {
+    const job = jobAt(candidate, 'desktop-measure');
+    const steps = jobSteps('nightly.yml', 'desktop-measure', job);
+    const comparison = stepNamed(job, GRAND_BOULE_COMPARISON);
+    const upload = stepNamed(job, GRAND_BOULE_COMPARISON_UPLOAD);
+    expect(steps[steps.indexOf(stepNamed(job, 'Upload the Grand Boule output audition record')) + 1]).toBe(comparison);
+    expect(steps[steps.indexOf(comparison) + 1]).toBe(upload);
+    expect(comparison).toMatchObject({
+        id: 'compare-grand-boule-buffer',
+        if: "${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && steps.build-packaged-app.outcome == 'success' && (steps.prove-grand-boule-audition.outcome == 'success' || steps.prove-grand-boule-audition.outcome == 'failure') }}",
+        'continue-on-error': true,
+        'timeout-minutes': 15,
+        env: { FERMENTER_CAPTURE_OUTCOME: '${{ steps.capture-fermenter.outcome }}' },
+    });
+    expect(stringAt(comparison, 'run').trimEnd().split('\n')).toEqual([
+        'if [ "${RUNNER_ENVIRONMENT:-}" != "github-hosted" ]; then',
+        '  exit 2',
+        'fi',
+        'node scripts/compareDesktopGrandBouleBuffer.ts --baseline "$RUNNER_TEMP/sourdaw-grand-boule-audition-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \\',
+        '  --receipt "$RUNNER_TEMP/sourdaw-fermenter-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \\',
+        '  --json "$RUNNER_TEMP/sourdaw-grand-boule-buffer-comparison-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"',
+    ]);
+    expect(upload).toMatchObject({
+        if: "${{ !cancelled() && steps.compare-grand-boule-buffer.outcome == 'success' }}",
+        'continue-on-error': true,
+        uses: 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9',
+    });
+    expect(recordAt(upload, 'with')).toEqual({
+        name: 'desktop-grand-boule-buffer-comparison-${{ github.sha }}-${{ github.run_attempt }}',
+        path: '${{ runner.temp }}/sourdaw-grand-boule-buffer-comparison-${{ github.run_id }}-${{ github.run_attempt }}.json',
+        'retention-days': 7,
+        'if-no-files-found': 'error',
+    });
+}
+
+function assertPackagedCrumbsSampler(candidate: UnknownRecord): void {
+    const job = jobAt(candidate, 'desktop-measure');
+    const steps = jobSteps('nightly.yml', 'desktop-measure', job);
+    const proof = stepNamed(job, 'Observe Crumbs Sampler in the packaged app');
+    const upload = stepNamed(job, 'Upload the Crumbs Sampler record');
+    expect(steps[steps.indexOf(stepNamed(job, GRAND_BOULE_COMPARISON_UPLOAD)) + 1]).toBe(proof);
+    expect(steps[steps.indexOf(proof) + 1]).toBe(upload);
+    expect(proof).toMatchObject({
+        id: 'prove-crumbs-sampler',
+        if: FERMENTER_ADMISSION,
+        'continue-on-error': true,
+        'timeout-minutes': 15,
+        env: { FERMENTER_CAPTURE_OUTCOME: '${{ steps.capture-fermenter.outcome }}' },
+    });
+    expect(stringAt(proof, 'run').trimEnd().split('\n')).toEqual([
+        'node scripts/proveDesktopFermenter.ts --crumbs --receipt "$RUNNER_TEMP/sourdaw-fermenter-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \\',
+        '  --json "$RUNNER_TEMP/sourdaw-crumbs-sampler-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"',
+    ]);
+    expect(upload).toMatchObject({
+        if: "${{ !cancelled() && (steps.prove-crumbs-sampler.outcome == 'success' || steps.prove-crumbs-sampler.outcome == 'failure') }}",
+        'continue-on-error': true,
+        uses: 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9',
+    });
+    expect(recordAt(upload, 'with')).toEqual({
+        name: 'desktop-crumbs-sampler-${{ github.sha }}-${{ github.run_attempt }}',
+        path: '${{ runner.temp }}/sourdaw-crumbs-sampler-${{ github.run_id }}-${{ github.run_attempt }}.json',
+        'retention-days': 7,
+        'if-no-files-found': 'error',
+    });
+}
+
 describe('health gates workflow contract', () => {
+    it('pins the one-off buffer diagnostic after the canonical audition upload', () => {
+        assertGrandBouleBufferComparison(nightly);
+        const candidate = cloneWorkflows('buffer comparison displaces canonical evidence').nightly;
+        const job = jobAt(candidate, 'desktop-measure');
+        const canonicalUpload = stepNamed(job, 'Upload the Grand Boule output audition record');
+        const comparisonUpload = stepNamed(job, GRAND_BOULE_COMPARISON_UPLOAD);
+        canonicalUpload.with = comparisonUpload.with;
+        expect(() => assertPackagedGrandBouleAudition(candidate)).toThrow();
+
+        const comparison = stepNamed(job, GRAND_BOULE_COMPARISON);
+        comparison.run = stringAt(comparison, 'run').replace(
+            '--json "$RUNNER_TEMP/sourdaw-grand-boule-buffer-comparison-',
+            '--json "$RUNNER_TEMP/sourdaw-grand-boule-audition-'
+        );
+        expect(() => assertGrandBouleBufferComparison(candidate)).toThrow();
+    });
+
+    it('pins the Crumbs witness to scheduled main and its matching receipt', () => {
+        assertPackagedCrumbsSampler(nightly);
+        const name = 'Observe Crumbs Sampler in the packaged app';
+        const proof = stepNamed(jobAt(nightly, 'desktop-measure'), name);
+        for (const change of [
+            { if: FERMENTER_ADMISSION.replace("github.event_name == 'schedule' && ", '') },
+            { if: FERMENTER_ADMISSION.replace("github.ref == 'refs/heads/main' && ", '') },
+            { run: stringAt(proof, 'run').replace('--crumbs ', '') },
+            { run: stringAt(proof, 'run').replace('sourdaw-fermenter-build-', 'different-receipt-') },
+        ]) {
+            const candidate = cloneWorkflows('altered Crumbs proof').nightly;
+            Object.assign(stepNamed(jobAt(candidate, 'desktop-measure'), name), change);
+            expect(() => assertPackagedCrumbsSampler(candidate)).toThrow();
+        }
+    });
+    it('pins the separate exact-receipt Grand Boule audition after workspace evidence', () => {
+        assertPackagedGrandBouleAudition(nightly);
+        const proofName = 'Observe Grand Boule output audition in the packaged app';
+        const proof = stepNamed(jobAt(nightly, 'desktop-measure'), proofName);
+        for (const change of [
+            { if: FERMENTER_ADMISSION.replace("github.event_name == 'schedule' && ", '') },
+            { if: FERMENTER_ADMISSION.replace('!cancelled()', 'always()') },
+            {
+                run: stringAt(proof, 'run').replace(
+                    'if [ "${RUNNER_ENVIRONMENT:-}" = "github-hosted" ]; then',
+                    'if true; then'
+                ),
+            },
+            { run: stringAt(proof, 'run').replace('SwitchAudioSource -t input -s "BlackHole 2ch"', 'true') },
+            { run: stringAt(proof, 'run').replace('--audition ', '') },
+            { run: stringAt(proof, 'run').replace('sourdaw-fermenter-build-', 'different-receipt-') },
+            { env: { FERMENTER_CAPTURE_OUTCOME: 'success' } },
+            { 'continue-on-error': false },
+        ]) {
+            const candidate = cloneWorkflows('altered audition proof').nightly;
+            Object.assign(stepNamed(jobAt(candidate, 'desktop-measure'), proofName), change);
+            expect(() => assertPackagedGrandBouleAudition(candidate)).toThrow();
+        }
+    });
+
+    it('runs the separate workspace observation after the family record with the exact scheduled receipt and narrow upload', () => {
+        assertPackagedEditorWorkspaceProof(nightly);
+    });
+
+    it('rejects workspace admission, invocation, receipt, ordering and artifact drift', () => {
+        const proof = stepNamed(jobAt(nightly, 'desktop-measure'), EDITOR_WORKSPACE_PROOF);
+        for (const change of [
+            { if: FERMENTER_ADMISSION.replace('!cancelled()', 'always()') },
+            { if: FERMENTER_ADMISSION.replace("github.event_name == 'schedule' && ", '') },
+            { if: FERMENTER_ADMISSION.replace("github.ref == 'refs/heads/main' && ", '') },
+            { if: FERMENTER_ADMISSION.replace(" && steps.build-packaged-app.outcome == 'success'", '') },
+            { env: { FERMENTER_CAPTURE_OUTCOME: 'success' } },
+            { run: stringAt(proof, 'run').replace('--workspace ', '') },
+            { run: stringAt(proof, 'run').replace('sourdaw-fermenter-build-', 'different-receipt-') },
+            { 'continue-on-error': false },
+            { 'timeout-minutes': 90 },
+        ]) {
+            const candidate = cloneWorkflows('altered workspace proof').nightly;
+            Object.assign(stepNamed(jobAt(candidate, 'desktop-measure'), EDITOR_WORKSPACE_PROOF), change);
+            expect(() => assertPackagedEditorWorkspaceProof(candidate)).toThrow();
+        }
+        for (const change of [
+            { path: 'release/desktop/' },
+            { name: 'same-artifact-as-family' },
+            { 'retention-days': 90 },
+        ]) {
+            const candidate = cloneWorkflows('broad workspace artifact').nightly;
+            Object.assign(
+                recordAt(stepNamed(jobAt(candidate, 'desktop-measure'), EDITOR_WORKSPACE_UPLOAD), 'with'),
+                change
+            );
+            expect(() => assertPackagedEditorWorkspaceProof(candidate)).toThrow();
+        }
+        const candidate = cloneWorkflows('misordered workspace proof').nightly;
+        const job = jobAt(candidate, 'desktop-measure');
+        const steps = jobSteps('nightly.yml', 'desktop-measure', job);
+        const index = steps.indexOf(stepNamed(job, EDITOR_WORKSPACE_PROOF));
+        const reordered = [...steps];
+        const previous = reordered[index - 1];
+        const current = reordered[index];
+        if (!previous || !current) {
+            throw new Error('missing fixture steps');
+        }
+        reordered[index - 1] = current;
+        reordered[index] = previous;
+        job.steps = reordered;
+        expect(() => assertPackagedEditorWorkspaceProof(candidate)).toThrow();
+    });
+
+    it('runs the packaged family proof after Fermenter, using only its scheduled build receipt and a single JSON artifact', () => {
+        assertPackagedEditorFamilyProof(nightly);
+    });
+
+    it('rejects altering the editor family proof eligibility, driver, receipt, or upload scope', () => {
+        for (const change of [
+            { if: FERMENTER_ADMISSION.replace("github.event_name == 'schedule' && ", '') },
+            { if: FERMENTER_ADMISSION.replace("github.ref == 'refs/heads/main' && ", '') },
+            { if: FERMENTER_ADMISSION.replace(" && steps.build-packaged-app.outcome == 'success'", '') },
+            { env: { FERMENTER_CAPTURE_OUTCOME: 'success' } },
+            {
+                run: stringAt(stepNamed(jobAt(nightly, 'desktop-measure'), PREMIUM_EDITOR_PROOF), 'run').replace(
+                    '--family ',
+                    ''
+                ),
+            },
+        ]) {
+            const candidate = cloneWorkflows('altered packaged family proof').nightly;
+            Object.assign(stepNamed(jobAt(candidate, 'desktop-measure'), PREMIUM_EDITOR_PROOF), change);
+            expect(() => assertPackagedEditorFamilyProof(candidate)).toThrow();
+        }
+        const candidate = cloneWorkflows('broad packaged family artifact').nightly;
+        recordAt(stepNamed(jobAt(candidate, 'desktop-measure'), PREMIUM_EDITOR_UPLOAD), 'with').path =
+            'release/desktop/';
+        expect(() => assertPackagedEditorFamilyProof(candidate)).toThrow();
+    });
+
+    it('runs the Fermenter proof only for an uncancelled scheduled main build and uploads only its finalized record', () => {
+        assertFermenterProof(nightly);
+        for (const broadened of [
+            FERMENTER_ADMISSION.replace("github.event_name == 'schedule' && ", ''),
+            FERMENTER_ADMISSION.replace("github.ref == 'refs/heads/main' && ", ''),
+            FERMENTER_ADMISSION.replace(" && steps.build-packaged-app.outcome == 'success'", ''),
+            FERMENTER_ADMISSION.replace('!cancelled()', 'always()'),
+        ]) {
+            const candidate = cloneWorkflows('broadened Fermenter admission').nightly;
+            stepNamed(jobAt(candidate, 'desktop-measure'), FERMENTER_PROOF).if = broadened;
+            expect(() => assertFermenterProof(candidate)).toThrow();
+        }
+        const candidate = cloneWorkflows('broad Fermenter artifact').nightly;
+        recordAt(stepNamed(jobAt(candidate, 'desktop-measure'), FERMENTER_UPLOAD), 'with').path = '${{ runner.temp }}/';
+        expect(() => assertFermenterProof(candidate)).toThrow();
+    });
+
+    it('rejects a Nightly shell step that only prints the Fermenter proof command', () => {
+        const candidate = cloneWorkflows('printed Fermenter proof command').nightly;
+        const proof = stepNamed(jobAt(candidate, 'desktop-measure'), FERMENTER_PROOF);
+        proof.run = stringAt(proof, 'run').replace(/^node scripts\/proveDesktopFermenter\.ts /mu, 'echo $&');
+        expect(() => assertFermenterProof(candidate)).toThrow(
+            'Fermenter must execute the proof and capture its exit status'
+        );
+    });
+
     it('keeps the PR CodeQL category aligned with the nightly baseline', () => {
         expect(() => assertCodeqlComparisonCategory(workflowSet())).not.toThrow();
 
@@ -2753,6 +3286,673 @@ describe('health gates workflow contract', () => {
 
     it('registers the hosted quantum producer contract in the global workflow set', () => {
         expect(() => assertHostedQuantumMeasurementWorkflow(hostedQuantumMeasurement)).not.toThrow();
+    });
+
+    describe('ledger measurement', () => {
+        function measureSteps(set: WorkflowSet): UnknownRecord[] {
+            return arrayAt(jobAt(set.ledgerMeasurement, 'measure'), 'steps').map((step) =>
+                asRecord(step, 'ledger measurement step')
+            );
+        }
+
+        function gateWorkflows(set: WorkflowSet): Record<string, unknown> {
+            return { 'health-gates.yml': set.health, 'validation.yml': set.validation };
+        }
+
+        describe('ledger readers', () => {
+            const CODE_EXTENSIONS = new Set(['.ts', '.mts', '.mjs', '.js', '.cjs', '.sh']);
+            const LEDGER_FILES = new Set<string>(LINT_LEDGER_FILES);
+            const LEDGER_NAMES = [
+                ...LINT_LEDGER_FILES.map((file) => basename(file)),
+                'LINT_LEDGER_FILES',
+                'DEPENDENCY_BOUNDARY_BASELINE_FILES',
+            ];
+            const RELATIVE_IMPORT = /(?:from|import\()\s*['"](\.{1,2}\/[^'"]+)['"]/gu;
+
+            function codeFiles(directory: string, recurse: boolean): string[] {
+                return readdirSync(join(repositoryRoot, directory), { withFileTypes: true }).flatMap((entry) => {
+                    const path = directory === '' ? entry.name : `${directory}/${entry.name}`;
+                    if (entry.isDirectory()) {
+                        return recurse && entry.name !== 'node_modules' ? codeFiles(path, true) : [];
+                    }
+                    return CODE_EXTENSIONS.has(extname(entry.name)) && !LEDGER_FILES.has(path) ? [path] : [];
+                });
+            }
+
+            /** The repository-root code files and every code file under `scripts/`, by path. */
+            function repositorySources(): Map<string, string> {
+                const files = [...codeFiles('', false), ...codeFiles('scripts', true)];
+                return new Map(files.map((file) => [file, readFileSync(join(repositoryRoot, file), 'utf8')]));
+            }
+
+            function withoutExtension(path: string): string {
+                return path.replace(/\.(?:[cm]?[jt]s)$/u, '');
+            }
+
+            function importedModules(file: string, source: string): string[] {
+                return Array.from(source.matchAll(RELATIVE_IMPORT), (match) =>
+                    withoutExtension(
+                        relative(repositoryRoot, resolve(repositoryRoot, dirname(file), match[1] ?? ''))
+                            .split(sep)
+                            .join('/')
+                    )
+                );
+            }
+
+            function readsLive(reader: LedgerReader | undefined): boolean {
+                return reader?.kind === 'step' || reader?.kind === 'partial' || reader?.kind === 'helper';
+            }
+
+            /**
+             * Every file that names a ledger or the ledger constants, and every importer, transitively,
+             * of a file the classification says reads a live ledger.
+             */
+            function derivedLedgerReaders(
+                sources: ReadonlyMap<string, string>,
+                readers: Readonly<Record<string, LedgerReader>>
+            ): string[] {
+                const derived = new Set<string>();
+                for (const [file, source] of sources) {
+                    if (LEDGER_NAMES.some((name) => source.includes(name))) {
+                        derived.add(file);
+                    }
+                }
+                let size = 0;
+                while (derived.size !== size) {
+                    size = derived.size;
+                    const live = new Set<string>();
+                    for (const file of derived) {
+                        if (readsLive(readers[file])) {
+                            live.add(withoutExtension(file));
+                        }
+                    }
+                    for (const [file, source] of sources) {
+                        if (importedModules(file, source).some((module) => live.has(module))) {
+                            derived.add(file);
+                        }
+                    }
+                }
+                return [...derived].sort();
+            }
+
+            it('classifies exactly the files that name a lint ledger or import a live reader of one', () => {
+                expect(derivedLedgerReaders(repositorySources(), LEDGER_READERS)).toEqual(
+                    Object.keys(LEDGER_READERS).sort()
+                );
+            });
+
+            it.each([
+                ['names a ledger', `readFileSync('${basename(LINT_LEDGER_FILES[1])}', 'utf8');`],
+                ['names the ledger constant', "import { LINT_LEDGER_FILES } from '../lintLedgerCrossing.ts';"],
+                ['imports a live reader', "import { readQualityBudget } from '../lintQualityBudget.ts';"],
+                ['imports a live test helper', "import { createLintWorkspace } from './helpers/lintMigratedRules.ts';"],
+            ])('derives an unclassified spec that %s', (_label, source) => {
+                const file = 'scripts/__tests__/unclassifiedLedgerReader.spec.ts';
+                const sources = new Map([...repositorySources(), [file, source]]);
+
+                expect(derivedLedgerReaders(sources, LEDGER_READERS)).toContain(file);
+                expect(LEDGER_READERS[file]).toBeUndefined();
+            });
+
+            it('runs every classified spec in the consistency step and every classified script in its step', () => {
+                const steps = measureSteps(workflowSet());
+                const specStep = steps.find((step) => step.name === 'Ledger consistency specs');
+                const specs = Object.entries(LEDGER_READERS)
+                    .filter(([, reader]) => reader.kind === 'spec')
+                    .map(([path]) => path);
+
+                expect(specs.every((spec) => spec.endsWith('.spec.ts'))).toBe(true);
+                expect(String(specStep?.run).split(' ')).toEqual(expect.arrayContaining(specs));
+                expect([...LEDGER_CONSISTENCY_SPECS].sort()).toEqual(specs.sort());
+                const readers = Object.values(LEDGER_READERS);
+                const readerSteps = readers
+                    .filter(
+                        (reader): reader is Extract<LedgerReader, { kind: 'step' | 'partial' }> =>
+                            reader.kind === 'step' || reader.kind === 'partial'
+                    )
+                    .map((reader) => reader.step);
+                const reasons = readers
+                    .filter(
+                        (reader): reader is Extract<LedgerReader, { kind: 'excluded' }> => reader.kind === 'excluded'
+                    )
+                    .map((reader) => reader.reason.trim());
+                expect(steps.map((step) => step.name)).toEqual(expect.arrayContaining(readerSteps));
+                expect(reasons).not.toContain('');
+            });
+        });
+
+        it('holds the dispatch-only, read-only, restore-only measurement shape', () => {
+            expect(() => assertLedgerMeasurementWorkflow(ledgerMeasurement)).not.toThrow();
+            expect(STEP_INVENTORY['ledger-measurement.yml']?.measure).toEqual(
+                measureSteps(workflowSet()).map((step) => step.name)
+            );
+        });
+
+        it.each([
+            [
+                'actions/cache, which saves after the job',
+                {
+                    name: 'Cache',
+                    uses: 'actions/cache@0123456789abcdef0123456789abcdef01234567',
+                    with: { path: 'x', key: 'k' },
+                },
+            ],
+            [
+                'actions/cache/save',
+                {
+                    name: 'Cache',
+                    uses: 'actions/cache/save@0123456789abcdef0123456789abcdef01234567',
+                    with: { path: 'x', key: 'k' },
+                },
+            ],
+            [
+                'setup-node with cache',
+                {
+                    name: 'Node',
+                    uses: 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1',
+                    with: { 'node-version': '26.13.1', cache: 'pnpm', 'package-manager-cache': false },
+                },
+            ],
+            [
+                'setup-node with its implicit package-manager cache',
+                {
+                    name: 'Node',
+                    uses: 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1',
+                    with: { 'node-version': '26.13.1' },
+                },
+            ],
+            [
+                'an action option that saves a cache',
+                { name: 'Tool', uses: './.github/actions/setup-pnpm', with: { 'cache-save': true } },
+            ],
+        ])('refuses a cache write through %s', (_label, step) => {
+            const mutated = cloneWorkflows('ledger measurement cache write');
+            arrayAt(jobAt(mutated.ledgerMeasurement, 'measure'), 'steps').splice(4, 0, step);
+            expect(() => assertLedgerMeasurementWorkflow(mutated.ledgerMeasurement)).toThrow('must not write a cache');
+        });
+
+        it('admits a restore-only cache step', () => {
+            const mutated = cloneWorkflows('ledger measurement cache restore');
+            arrayAt(jobAt(mutated.ledgerMeasurement, 'measure'), 'steps').splice(4, 0, {
+                name: 'Restore',
+                uses: 'actions/cache/restore@0123456789abcdef0123456789abcdef01234567',
+                with: { path: 'x', key: 'k' },
+            });
+            expect(() => assertLedgerMeasurementWorkflow(mutated.ledgerMeasurement)).not.toThrow();
+        });
+
+        it('refuses a conditional or softened measurement step', () => {
+            const conditional = cloneWorkflows('ledger measurement conditional');
+            stepNamed(jobAt(conditional.ledgerMeasurement, 'measure'), 'Lint').if = 'false';
+            expect(() => assertLedgerMeasurementWorkflow(conditional.ledgerMeasurement)).toThrow(
+                'must run unconditionally'
+            );
+            const softened = cloneWorkflows('ledger measurement softened');
+            stepNamed(jobAt(softened.ledgerMeasurement, 'measure'), 'Validate the dependency graph')[
+                'continue-on-error'
+            ] = true;
+            expect(() => assertLedgerMeasurementWorkflow(softened.ledgerMeasurement)).toThrow(
+                'must run unconditionally'
+            );
+        });
+
+        it('refuses a trigger other than dispatch, a loosened run-name, or wider permissions', () => {
+            const pushed = cloneWorkflows('ledger measurement push');
+            recordAt(pushed.ledgerMeasurement, 'on').push = { branches: ['main'] };
+            expect(() => assertLedgerMeasurementWorkflow(pushed.ledgerMeasurement)).toThrow('workflow_dispatch alone');
+            const renamed = cloneWorkflows('ledger measurement run-name');
+            renamed.ledgerMeasurement['run-name'] = 'Ledger ${{ inputs.head }}';
+            expect(() => assertLedgerMeasurementWorkflow(renamed.ledgerMeasurement)).toThrow('run-name');
+            const widened = cloneWorkflows('ledger measurement permissions');
+            widened.ledgerMeasurement.permissions = { contents: 'write' };
+            expect(() => assertLedgerMeasurementWorkflow(widened.ledgerMeasurement)).toThrow('contents: read');
+        });
+
+        function mutatedRun(label: string, step: string, mutate: (run: string) => string): UnknownRecord {
+            const mutated = cloneWorkflows(label);
+            const target = stepNamed(jobAt(mutated.ledgerMeasurement, 'measure'), step);
+            const before = String(target.run);
+            target.run = mutate(before);
+            expect(target.run).not.toBe(before);
+            return mutated.ledgerMeasurement;
+        }
+
+        const PAIR_STEP = 'Require the pair branch';
+        const ANCESTRY_STEP = 'Require the measured commit on main';
+        const MERGE_STEP = 'Merge the head into the measured main';
+        const ANCESTRY_GUARD = 'if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then';
+        const HEAD_CHECK = `test "$(git rev-parse --verify --end-of-options 'FETCH_HEAD^{commit}')" = "$HEAD_INPUT"`;
+        const MERGE_LINE = '  merge --no-ff --no-edit "$HEAD_INPUT"';
+
+        function lines(run: string): string[] {
+            return run.trimEnd().split('\n');
+        }
+
+        /** Wraps the lines from `from` through `through` (inclusive) of a body in `open` ... `close`. */
+        function wrap(run: string, from: string, through: string, open: string, close: string): string {
+            const body = lines(run);
+            const start = body.findIndex((line) => line.trim() === from.trim());
+            const end = body.findIndex((line, index) => index >= start && line.trim() === through.trim());
+            expect(start).toBeGreaterThanOrEqual(0);
+            expect(end).toBeGreaterThanOrEqual(start);
+            return [...body.slice(0, start), open, ...body.slice(start, end + 1), close, ...body.slice(end + 1)].join(
+                '\n'
+            );
+        }
+
+        it.each<[string, string, (run: string) => string]>([
+            [
+                'a pair branch guard that admits refs/heads/main',
+                PAIR_STEP,
+                (run) =>
+                    run.replace(
+                        'expected="refs/heads/ledger-measurement/${HEAD_INPUT}/${GITHUB_SHA}"',
+                        'expected="refs/heads/main"'
+                    ),
+            ],
+            [
+                'a pair branch guard that admits any main of the head',
+                PAIR_STEP,
+                (run) => run.replace('/${GITHUB_SHA}"', '/"*'),
+            ],
+            [
+                'a pair branch refusal whose exit 1 became :',
+                PAIR_STEP,
+                (run) => {
+                    const at = run.lastIndexOf('exit 1');
+                    return `${run.slice(0, at)}:${run.slice(at + 'exit 1'.length)}`;
+                },
+            ],
+            ['a head verification whose exit 1 became :', PAIR_STEP, (run) => run.replace('exit 1', ':')],
+            [
+                'a pair branch step without set -euo pipefail',
+                PAIR_STEP,
+                (run) => run.replace('set -euo pipefail\n', ''),
+            ],
+            [
+                'a commented ancestor check',
+                ANCESTRY_STEP,
+                (run) =>
+                    lines(run)
+                        .map((line, index, all) =>
+                            index >= all.findIndex((text) => text === ANCESTRY_GUARD) ? `# ${line}` : line
+                        )
+                        .join('\n'),
+            ],
+            [
+                'an ancestor check nested in a branch that never runs',
+                ANCESTRY_STEP,
+                (run) => wrap(run, ANCESTRY_GUARD, 'fi', 'if false; then', 'fi'),
+            ],
+            [
+                'a main fetch that swallows its failure',
+                ANCESTRY_STEP,
+                (run) =>
+                    run.replace(
+                        'git fetch --no-tags origin refs/heads/main',
+                        'git fetch --no-tags origin refs/heads/main || :'
+                    ),
+            ],
+            [
+                'a merge that swallows its failure',
+                MERGE_STEP,
+                (run) => run.replace(MERGE_LINE, `${MERGE_LINE} || true`),
+            ],
+            [
+                'a head fetch followed by ; true',
+                MERGE_STEP,
+                (run) =>
+                    run.replace(
+                        'git fetch --no-tags origin "$HEAD_INPUT"',
+                        'git fetch --no-tags origin "$HEAD_INPUT"; true'
+                    ),
+            ],
+            ['a commented rev-parse test', MERGE_STEP, (run) => run.replace(HEAD_CHECK, `# ${HEAD_CHECK}`)],
+            ['a dropped head verification', MERGE_STEP, (run) => run.replace('FETCH_HEAD^{commit}', 'FETCH_HEAD')],
+            [
+                'a dropped origin/main pin',
+                MERGE_STEP,
+                (run) => run.replace('git update-ref refs/remotes/origin/main "$GITHUB_SHA"\n', ''),
+            ],
+            [
+                'an early exit before the merge',
+                MERGE_STEP,
+                (run) =>
+                    run.replace(
+                        'git fetch --no-tags origin "$HEAD_INPUT"',
+                        'exit 0\ngit fetch --no-tags origin "$HEAD_INPUT"'
+                    ),
+            ],
+            [
+                'a heredoc that swallows the head check through the merge',
+                MERGE_STEP,
+                (run) => wrap(run, HEAD_CHECK, MERGE_LINE, ": <<'DISABLED'", 'DISABLED'),
+            ],
+            [
+                'a function wrapper that is defined but never called',
+                MERGE_STEP,
+                (run) => wrap(run, HEAD_CHECK, MERGE_LINE, 'f() {', '}'),
+            ],
+            [
+                'an if false around the merge',
+                MERGE_STEP,
+                (run) =>
+                    wrap(
+                        run,
+                        'git -c user.name=ledger-measurement -c user.email=ledger-measurement@users.noreply.github.com \\',
+                        MERGE_LINE,
+                        'if false; then',
+                        'fi'
+                    ),
+            ],
+            [
+                'an eval of the merge',
+                MERGE_STEP,
+                (run) => run.replace(MERGE_LINE, `  eval true # ${MERGE_LINE.trim()}`),
+            ],
+            ['an enforcer that appends || true', 'Lint', (run) => `${run} || true`],
+            [
+                'an enforcer run through another command',
+                'Validate the dependency graph',
+                () => 'echo pnpm deps:validate',
+            ],
+            ['an install that drops --frozen-lockfile', 'Install dependencies', () => 'pnpm install'],
+        ])('refuses %s by naming the step', (label, step, mutate) => {
+            expect(() => assertLedgerMeasurementWorkflow(mutatedRun(label, step, mutate))).toThrow(
+                `ledger-measurement.yml step ${step} must run exactly its pinned body`
+            );
+        });
+
+        it('admits a body that differs only in trailing whitespace', () => {
+            const padded = mutatedRun('ledger measurement trailing whitespace', MERGE_STEP, (run) =>
+                lines(run)
+                    .map((line) => `${line}  `)
+                    .join('\n')
+                    .concat('\n\n')
+            );
+            expect(() => assertLedgerMeasurementWorkflow(padded)).not.toThrow();
+        });
+
+        it.each<[string, (set: WorkflowSet) => void, string]>([
+            [
+                'a BASH_ENV on a pinned step',
+                (set) => {
+                    recordAt(stepNamed(jobAt(set.ledgerMeasurement, 'measure'), MERGE_STEP), 'env').BASH_ENV = './x';
+                },
+                `step ${MERGE_STEP} must keep its pinned env exactly`,
+            ],
+            [
+                'a shell override on a pinned step',
+                (set) => {
+                    stepNamed(jobAt(set.ledgerMeasurement, 'measure'), ANCESTRY_STEP).shell = 'sh {0}';
+                },
+                `step ${ANCESTRY_STEP} must carry only name, run`,
+            ],
+            [
+                'a job-level default shell',
+                (set) => {
+                    jobAt(set.ledgerMeasurement, 'measure').defaults = { run: { shell: 'sh {0}' } };
+                },
+                'job measure must carry no env or defaults',
+            ],
+            [
+                'a workflow-level env',
+                (set) => {
+                    set.ledgerMeasurement.env = { BASH_ENV: './x' };
+                },
+                'must carry no workflow-level env or defaults',
+            ],
+        ])('refuses %s', (label, mutate, message) => {
+            const mutated = cloneWorkflows(label);
+            mutate(mutated);
+            expect(() => assertLedgerMeasurementWorkflow(mutated.ledgerMeasurement)).toThrow(message);
+        });
+
+        it('refuses a measurement that drops or reorders its ancestor step', () => {
+            const dropped = cloneWorkflows('ledger measurement drop ancestry');
+            const list = arrayAt(jobAt(dropped.ledgerMeasurement, 'measure'), 'steps');
+            list.splice(
+                list.findIndex((step) => asRecord(step, 'step').name === ANCESTRY_STEP),
+                1
+            );
+            expect(() => assertLedgerMeasurementWorkflow(dropped.ledgerMeasurement)).toThrow('in order');
+        });
+
+        describe('pair branch guard, executed', () => {
+            const head = 'b'.repeat(40);
+            const main = 'c'.repeat(40);
+
+            function runGuard(githubRef: string, headInput = head): number | null {
+                const run = String(stepNamed(jobAt(ledgerMeasurement, 'measure'), PAIR_STEP).run);
+                return spawnSync('bash', ['--noprofile', '--norc', '-c', run], {
+                    encoding: 'utf8',
+                    env: {
+                        PATH: process.env.PATH ?? '',
+                        HEAD_INPUT: headInput,
+                        GITHUB_REF: githubRef,
+                        GITHUB_SHA: main,
+                    },
+                }).status;
+            }
+
+            it('admits exactly the pair branch of the head and the run commit', () => {
+                expect(runGuard(`refs/heads/ledger-measurement/${head}/${main}`)).toBe(0);
+            });
+
+            it.each([
+                ['refs/heads/main', 'refs/heads/main'],
+                ['the pair branch of another head', `refs/heads/ledger-measurement/${main}/${main}`],
+                ['the pair branch of another main', `refs/heads/ledger-measurement/${head}/${head}`],
+                ['a nested name under the pair branch', `refs/heads/ledger-measurement/${head}/${main}/x`],
+                ['a tag of the pair name', `refs/tags/ledger-measurement/${head}/${main}`],
+                ['the branch without its refs/heads prefix', `ledger-measurement/${head}/${main}`],
+            ])('refuses %s', (_label, githubRef) => {
+                expect(runGuard(githubRef)).toBe(1);
+            });
+
+            it('refuses a head that is not a full lower-case commit id even on its own pair branch', () => {
+                const upper = head.toUpperCase();
+                expect(runGuard(`refs/heads/ledger-measurement/${upper}/${main}`, upper)).toBe(1);
+            });
+        });
+
+        describe('main ancestry and head merge, executed against a fixture repository', () => {
+            type Fixture = {
+                root: string;
+                remote: string;
+                base: string;
+                main: string;
+                side: string;
+                head: string;
+                tag: string;
+            };
+            let fixture: Fixture | undefined;
+
+            afterAll(() => {
+                if (fixture !== undefined) {
+                    rmSync(fixture.root, { recursive: true, force: true });
+                }
+            });
+
+            function commit(directory: string, file: string): string {
+                writeFileSync(join(directory, file), `${file}\n`);
+                fixtureGit(directory, ['add', file]);
+                fixtureGit(directory, [
+                    '-c',
+                    'user.name=f',
+                    '-c',
+                    'user.email=f@example.com',
+                    'commit',
+                    '-q',
+                    '-m',
+                    file,
+                ]);
+                return fixtureGit(directory, ['rev-parse', 'HEAD']);
+            }
+
+            /** main is base -> main; side forks from base; head builds on main; tag is an annotated tag of head. */
+            function repository(): Fixture {
+                if (fixture !== undefined) {
+                    return fixture;
+                }
+                const root = mkdtempSync(join(tmpdir(), 'sourdaw-ledger-measurement-'));
+                const source = join(root, 'source');
+                const remote = join(root, 'remote.git');
+                mkdirSync(source);
+                fixtureGit(source, ['init', '-q', '-b', 'main']);
+                const base = commit(source, 'base.txt');
+                const main = commit(source, 'main.txt');
+                fixtureGit(source, ['checkout', '-q', '-b', 'side', base]);
+                const side = commit(source, 'side.txt');
+                fixtureGit(source, ['checkout', '-q', '-b', 'head', main]);
+                const head = commit(source, 'head.txt');
+                fixtureGit(source, [
+                    '-c',
+                    'user.name=f',
+                    '-c',
+                    'user.email=f@example.com',
+                    'tag',
+                    '-a',
+                    '-m',
+                    't',
+                    'measured',
+                    head,
+                ]);
+                const tag = fixtureGit(source, ['rev-parse', 'refs/tags/measured']);
+                fixtureGit(root, ['init', '-q', '--bare', '-b', 'main', remote]);
+                fixtureGit(remote, ['config', 'uploadpack.allowAnySHA1InWant', 'true']);
+                fixtureGit(source, ['push', '-q', remote, 'main', 'side', 'head', 'refs/tags/measured']);
+                fixture = { root, remote, base, main, side, head, tag };
+                return fixture;
+            }
+
+            /** Runs one step's live body in a fresh clone checked out at `checkout`. */
+            function runStep(step: string, env: { GITHUB_SHA: string; HEAD_INPUT?: string }, checkout: string) {
+                const { root, remote } = repository();
+                const clone = mkdtempSync(join(root, 'run-'));
+                fixtureGit(root, ['clone', '-q', remote, clone]);
+                fixtureGit(clone, ['checkout', '-q', '--detach', checkout]);
+                const run = String(stepNamed(jobAt(ledgerMeasurement, 'measure'), step).run);
+                const result = spawnSync('bash', ['--noprofile', '--norc', '-c', run], {
+                    cwd: clone,
+                    encoding: 'utf8',
+                    env: {
+                        PATH: process.env.PATH ?? '',
+                        HOME: root,
+                        GIT_CONFIG_GLOBAL: '/dev/null',
+                        GIT_CONFIG_NOSYSTEM: '1',
+                        ...env,
+                    },
+                });
+                return { status: result.status, clone };
+            }
+
+            it('admits a measured commit main contains', () => {
+                const { main } = repository();
+                expect(runStep(ANCESTRY_STEP, { GITHUB_SHA: main }, main).status).toBe(0);
+            });
+
+            it('refuses a measured commit main does not contain', () => {
+                const { side } = repository();
+                expect(runStep(ANCESTRY_STEP, { GITHUB_SHA: side }, side).status).toBe(1);
+            });
+
+            it('merges the exact head into the measured commit and pins origin/main to it', () => {
+                const { main, head } = repository();
+                const { status, clone } = runStep(MERGE_STEP, { GITHUB_SHA: main, HEAD_INPUT: head }, main);
+                expect(status).toBe(0);
+                expect(fixtureGit(clone, ['rev-parse', 'HEAD^1', 'HEAD^2']).split('\n')).toEqual([main, head]);
+                expect(fixtureGit(clone, ['rev-parse', 'refs/remotes/origin/main'])).toBe(main);
+            });
+
+            it('refuses a head input that names a tag object, before merging', () => {
+                const { main, tag } = repository();
+                const { status, clone } = runStep(MERGE_STEP, { GITHUB_SHA: main, HEAD_INPUT: tag }, main);
+                expect(status).not.toBe(0);
+                expect(fixtureGit(clone, ['rev-parse', 'HEAD'])).toBe(main);
+            });
+
+            it('refuses a checkout that is not the measured commit, before fetching the head', () => {
+                const { base, main, head } = repository();
+                const { status, clone } = runStep(MERGE_STEP, { GITHUB_SHA: main, HEAD_INPUT: head }, base);
+                expect(status).not.toBe(0);
+                expect(fixtureGit(clone, ['rev-parse', 'HEAD'])).toBe(base);
+            });
+        });
+
+        describe('setup-pnpm composite', () => {
+            const action = asRecord(
+                parseDocument(
+                    readFileSync(join(repositoryRoot, '.github/actions/setup-pnpm/action.yml'), 'utf8')
+                ).toJS(),
+                'setup-pnpm action'
+            );
+
+            function compositeSteps(clone: UnknownRecord): UnknownRecord[] {
+                return arrayAt(recordAt(clone, 'runs'), 'steps').map((step) => asRecord(step, 'setup-pnpm step'));
+            }
+
+            function setupNode(clone: UnknownRecord): UnknownRecord {
+                const step = compositeSteps(clone).find(
+                    (candidate) =>
+                        typeof candidate.uses === 'string' && candidate.uses.startsWith('actions/setup-node@')
+                );
+                return recordAt(asRecord(step, 'setup-node step'), 'with');
+            }
+
+            it('sets Node up with the package-manager cache off and saves no cache', () => {
+                expect(() => assertSetupPnpmActionCacheFree(action)).not.toThrow();
+            });
+
+            it('refuses a composite whose setup-node drops package-manager-cache: false', () => {
+                const mutated = structuredClone(action);
+                delete setupNode(mutated)['package-manager-cache'];
+                expect(() => assertSetupPnpmActionCacheFree(mutated)).toThrow('package-manager-cache: false');
+            });
+
+            it('refuses a composite whose setup-node names a cache', () => {
+                const mutated = structuredClone(action);
+                setupNode(mutated).cache = 'pnpm';
+                expect(() => assertSetupPnpmActionCacheFree(mutated)).toThrow('must not write a cache');
+            });
+
+            it('refuses a composite step that saves a cache', () => {
+                const mutated = structuredClone(action);
+                arrayAt(recordAt(mutated, 'runs'), 'steps').push({
+                    uses: 'actions/cache@0123456789abcdef0123456789abcdef01234567',
+                    with: { path: 'x', key: 'k' },
+                });
+                expect(() => assertSetupPnpmActionCacheFree(mutated)).toThrow('must not write a cache');
+            });
+        });
+
+        it('keeps the measurement off the required Gate', () => {
+            expect(() => assertLedgerMeasurementOutsideGate(gateWorkflows(workflowSet()))).not.toThrow();
+            const called = cloneWorkflows('gate calls ledger measurement');
+            recordAt(called.health, 'jobs').ledger = { uses: './.github/workflows/ledger-measurement.yml' };
+            expect(() => assertLedgerMeasurementOutsideGate(gateWorkflows(called))).toThrow(
+                'health-gates.yml must not call, wait on or read ledger-measurement.yml'
+            );
+            const read = cloneWorkflows('gate reads ledger measurement');
+            const gateStep = stepNamed(jobAt(read.health, 'gate'), 'Require selected checks to succeed');
+            gateStep.run = `${String(gateStep.run)}\n# ${LEDGER_MEASUREMENT_JOB_NAME}`;
+            expect(() => assertLedgerMeasurementOutsideGate(gateWorkflows(read))).toThrow(
+                'health-gates.yml must not call'
+            );
+            const validation = cloneWorkflows('validation waits on ledger measurement');
+            recordAt(validation.validation, 'jobs').ledger = { uses: './.github/workflows/ledger-measurement.yml' };
+            expect(() => assertLedgerMeasurementOutsideGate(gateWorkflows(validation))).toThrow(
+                'validation.yml must not call'
+            );
+        });
+
+        it('refuses a job named Gate in the measurement', () => {
+            const minted = cloneWorkflows('ledger measurement Gate');
+            jobAt(minted.ledgerMeasurement, 'measure').name = 'Gate';
+            expect(() => assertLedgerMeasurementWorkflow(minted.ledgerMeasurement)).toThrow(
+                `must stay ${LEDGER_MEASUREMENT_JOB_NAME}`
+            );
+        });
     });
 
     it('resolves the hosted WASM output directory only after a runner is assigned', () => {
@@ -2826,13 +4026,8 @@ describe('health gates workflow contract', () => {
         expect(workflowDocument.errors).toEqual([]);
         expect(nightlyDocument.errors).toEqual([]);
         expect(Object.keys(recordAt(workflow, 'on'))).toEqual([...HEALTH_GATES_TRIGGERS]);
-        expect(Object.keys(recordAt(heavyWorkflow, 'on')).sort()).toEqual([...HEAVY_GATES_TRIGGERS]);
         expect(Object.keys(recordAt(validationWorkflow, 'on'))).toEqual([...VALIDATION_TRIGGERS]);
         expect(Object.keys(recordAt(nightly, 'on')).sort()).toEqual([...NIGHTLY_TRIGGERS]);
-        expect(recordAt(recordAt(heavyWorkflow, 'on'), 'workflow_call').inputs).toMatchObject({
-            matrix: { required: true, type: 'string' },
-            'browser-ai': { required: true, type: 'boolean' },
-        });
         expect(nightly.name).toBe('Nightly');
         expect(() => assertRequiredCheckIsolation(workflowSet())).not.toThrow();
         expect(() => assertPullRequestWorkflowIsolation(workflow)).not.toThrow();
@@ -2877,10 +4072,10 @@ describe('health gates workflow contract', () => {
             'Gate must fail when the pull request is a draft'
         );
 
-        const ungatedHeavyRun = cloneWorkflows('ungated heavy run');
-        delete jobAt(ungatedHeavyRun.health, 'scope').if;
-        expect(() => assertRequiredCheckIsolation(ungatedHeavyRun)).toThrow(
-            'the heavy checks must run only for a non-draft pull request'
+        const ungatedCheckRun = cloneWorkflows('ungated check run');
+        delete jobAt(ungatedCheckRun.health, 'scope').if;
+        expect(() => assertRequiredCheckIsolation(ungatedCheckRun)).toThrow(
+            'the selected checks must run only for a non-draft pull request'
         );
 
         const bypassingCodeql = cloneWorkflows('bypassing CodeQL');
@@ -2888,10 +4083,6 @@ describe('health gates workflow contract', () => {
         expect(() => assertRequiredCheckIsolation(bypassingCodeql)).toThrow(
             'health-gates.yml job codeql must wait for the non-draft scope'
         );
-
-        const shadowedGate = cloneWorkflows('shadowed gate');
-        jobAt(shadowedGate.heavy, 'heavy-gate').name = REQUIRED_CHECK_NAME;
-        expect(() => assertRequiredCheckIsolation(shadowedGate)).toThrow('heavy-gates.yml must not name a job Gate');
 
         const strandedCron = cloneWorkflows('stranded cron');
         arrayAt(recordAt(strandedCron.nightly, 'on'), 'schedule')[0] = { cron: '0 4 * * *' };
@@ -2902,10 +4093,6 @@ describe('health gates workflow contract', () => {
         const shadowedNightlyGate = cloneWorkflows('shadowed nightly gate');
         jobAt(shadowedNightlyGate.nightly, 'secrets').name = REQUIRED_CHECK_NAME;
         expect(() => assertRequiredCheckIsolation(shadowedNightlyGate)).toThrow('nightly.yml must not name a job Gate');
-
-        const scheduleInHeavy = cloneWorkflows('schedule in heavy');
-        recordAt(scheduleInHeavy.heavy, 'on').schedule = [{ cron: NIGHTLY_CRON }];
-        expect(() => assertRequiredCheckIsolation(scheduleInHeavy)).toThrow('heavy-gates.yml must be reusable-only');
 
         const leakingDeploy = asRecord(structuredClone(workflow), 'leaking deploy workflow');
         recordAt(leakingDeploy, 'jobs')[DEPLOY_WEB_JOB] = jobAt(nightly, DEPLOY_WEB_JOB);
@@ -2929,12 +4116,6 @@ describe('health gates workflow contract', () => {
         // unnamed `Gate`-keyed job mints the required context exactly as a
         // `name: Gate` declaration would. The isolation sweep must read the id
         // as the name in every file, not only in nightly.yml.
-        const namelessGateIdInHeavy = cloneWorkflows('nameless-gate-id heavy');
-        recordAt(namelessGateIdInHeavy.heavy, 'jobs').Gate = { needs: ['validation'] };
-        expect(() => assertRequiredCheckIsolation(namelessGateIdInHeavy)).toThrow(
-            'heavy-gates.yml must not name a job Gate'
-        );
-
         const namelessGateIdInValidation = cloneWorkflows('nameless-gate-id validation');
         recordAt(namelessGateIdInValidation.validation, 'jobs').Gate = { needs: ['decide'] };
         expect(() => assertRequiredCheckIsolation(namelessGateIdInValidation)).toThrow(
@@ -2958,12 +4139,9 @@ describe('health gates workflow contract', () => {
 
         expect(() => assertWorkflowPermissions(workflow)).not.toThrow();
         expect(() => assertWorkflowPermissions(validationWorkflow)).not.toThrow();
-        expect(() => assertWorkflowPermissions(heavyWorkflow)).not.toThrow();
         expect(() => assertConcurrencyContract(workflow)).not.toThrow();
-        expect(heavyWorkflow.concurrency).toBeUndefined();
         expect(() => assertNoJobLevelConcurrency(workflow, 'health-gates.yml')).not.toThrow();
         expect(() => assertNoJobLevelConcurrency(validationWorkflow, 'validation.yml')).not.toThrow();
-        expect(() => assertNoJobLevelConcurrency(heavyWorkflow, 'heavy-gates.yml')).not.toThrow();
         expect(() => assertNoJobLevelConcurrency(nightly, 'nightly.yml', DEPLOY_WEB_JOB)).not.toThrow();
 
         const missingPullRequestAccess = asRecord(structuredClone(workflow), 'missing pull-request permission');
@@ -2977,6 +4155,36 @@ describe('health gates workflow contract', () => {
         expect(() => assertWorkflowPermissions(widenedPullRequestAccess)).toThrow(
             'workflow must grant only read access to contents and pull requests'
         );
+    });
+
+    it('runs no end-to-end test in any pull-request workflow', () => {
+        expect(() => assertNoPullRequestEndToEnd(workflowSet())).not.toThrow();
+        // The end-to-end sources are still typechecked: that executes no test.
+        expect(stringAt(stepNamed(jobAt(validationWorkflow, 'static'), 'End-to-end types'), 'run')).toBe(
+            'pnpm typecheck:e2e'
+        );
+
+        const smoke = cloneWorkflows('smoke job in validation');
+        recordAt(smoke.validation, 'jobs').smoke = {
+            'runs-on': 'ubuntu-latest',
+            steps: [{ name: 'Run offline smoke set', run: 'pnpm test:e2e tests/e2e/smoke.spec.ts --retries=0' }],
+        };
+        expect(() => assertNoPullRequestEndToEnd(smoke)).toThrow('executes Playwright');
+
+        const playwrightImage = cloneWorkflows('playwright container in the gate workflow');
+        recordAt(playwrightImage.health, 'jobs').shard = {
+            container: { image: 'mcr.microsoft.com/playwright:v1.65.1-noble' },
+            steps: [],
+        };
+        expect(() => assertNoPullRequestEndToEnd(playwrightImage)).toThrow('runs in a Playwright image');
+
+        const reusableE2e = cloneWorkflows('reusable end-to-end caller');
+        recordAt(reusableE2e.health, 'jobs').affected = { needs: 'scope', uses: './.github/workflows/heavy-gates.yml' };
+        expect(() => assertNoPullRequestEndToEnd(reusableE2e)).toThrow('pull requests may call only validation.yml');
+
+        const directRun = cloneWorkflows('direct playwright run in the gate workflow');
+        recordAt(directRun.health, 'jobs').shard = { steps: [{ name: 'Run', run: 'pnpm exec playwright test' }] };
+        expect(() => assertNoPullRequestEndToEnd(directRun)).toThrow('executes Playwright');
     });
 
     it('uses HTTP/1.1 for the Rust and server health gate step', () => {
@@ -3007,16 +4215,10 @@ describe('health gates workflow contract', () => {
         expect(() => assertNightlyConcurrencyContract(cancellingNightly)).toThrow(
             'nightly must not cancel an in-progress train'
         );
-        // A constant job-level group with cancellation on the e2e matrix would
-        // let queued shards cancel the in-progress ones: GitHub evaluates a
+        // A constant job-level group with cancellation on the nightly e2e matrix
+        // would let queued shards cancel the in-progress ones: GitHub evaluates a
         // job-level `concurrency` as its own group, independent of the
         // workflow-level one this lane serializes on.
-        const shardCancelling = asRecord(structuredClone(heavyWorkflow), 'shard-cancelling heavyWorkflow');
-        jobAt(shardCancelling, 'e2e').concurrency = { group: 'e2e-shards', 'cancel-in-progress': true };
-        expect(() => assertNoJobLevelConcurrency(shardCancelling, 'heavy-gates.yml')).toThrow(
-            'heavy-gates.yml job e2e must not carry job-level concurrency'
-        );
-        // The nightly e2e matrix carries the same shard-cancellation hazard.
         // Only deploy-web is allowlisted, so a job-level group anywhere else
         // in nightly must trip the sweep.
         const shardCancellingNightly = asRecord(structuredClone(nightly), 'shard-cancelling nightly');
@@ -3071,17 +4273,39 @@ describe('health gates workflow contract', () => {
         });
     });
 
+    it('requires an unconditional blocking preflight before planning', () => {
+        assertRequiredScopePlan(workflow);
+        for (const change of ['if', 'continue-on-error'] as const) {
+            const candidate = asRecord(structuredClone(workflow), 'softened preflight');
+            stepNamed(jobAt(candidate, 'scope'), 'Check changed files early')[change] =
+                change === 'if' ? 'false' : true;
+            expect(() => assertRequiredScopePlan(candidate)).toThrow(
+                'required scope must block on changed-file preflight'
+            );
+        }
+        const missing = asRecord(structuredClone(workflow), 'missing preflight');
+        const steps = arrayAt(jobAt(missing, 'scope'), 'steps');
+        steps.splice(
+            steps.findIndex((step) => asRecord(step, 'step').name === 'Check changed files early'),
+            1
+        );
+        expect(() => assertRequiredScopePlan(missing)).toThrow();
+    });
+
     it('keeps the required scope and full nightly train separate', () => {
         const scopeScript = assertScopeContract(validationWorkflow);
+        // A broad profile no path filter claims (a non-Markdown file under docs/) is still code, so
+        // lint and boundaries run; only the documentation profile answers no.
         expect(runScopeScript(scopeScript, 'pull_request')).toEqual({
             heavy: 'false',
             rust: 'false',
             server: 'false',
             e2e: 'false',
             web: 'false',
-            code: 'false',
+            code: 'true',
             tooling: 'false',
         });
+        expect(runScopeScript(scopeScript, 'pull_request', { PROFILE: 'docs' })).toMatchObject({ code: 'false' });
         const nightlyScope = assertNightlyScopeContract(nightly);
         expect(runScopeScript(nightlyScope, 'schedule')).toEqual(FORCED_SCOPE_OUTPUTS);
         expect(runScopeScript(nightlyScope, 'workflow_dispatch')).toEqual(FORCED_SCOPE_OUTPUTS);
@@ -3115,7 +4339,7 @@ describe('health gates workflow contract', () => {
         expect(() => assertProseSkippingJobs(validationWorkflow)).not.toThrow();
         expect(() => assertGateScriptScopeClaims(validationWorkflow)).not.toThrow();
 
-        expect(runScopeScript(scopeScript, 'pull_request', { UNCLASSIFIED: 'true', BROWSER: 'true' })).toEqual({
+        expect(runScopeScript(scopeScript, 'pull_request', { UNCLASSIFIED: 'true' })).toEqual({
             heavy: 'false',
             rust: 'true',
             server: 'true',
@@ -3128,7 +4352,24 @@ describe('health gates workflow contract', () => {
             rust: 'false',
             code: 'true',
         });
-        expect(runScopeScript(scopeScript, 'pull_request', { UNCLASSIFIED: 'true' }).e2e).toBe('false');
+        // The e2e verdict means only "the head touches the browser surface": it
+        // selects lint and boundaries, never an end-to-end test run. A head that
+        // changes only browser sources therefore still carries code.
+        expect(runScopeScript(scopeScript, 'pull_request', { E2E: 'true' })).toEqual({
+            heavy: 'false',
+            rust: 'false',
+            server: 'false',
+            e2e: 'true',
+            web: 'false',
+            code: 'true',
+            tooling: 'false',
+        });
+        expect(selectedPrValidationJobs(runScopeScript(scopeScript, 'pull_request', { E2E: 'true' }))).toEqual(
+            expect.arrayContaining(['lint', 'boundaries'])
+        );
+        expect(selectedPrValidationJobs(runScopeScript(scopeScript, 'pull_request', { E2E: 'true' }))).not.toContain(
+            'smoke'
+        );
 
         const exemptMetadata = asRecord(structuredClone(validationWorkflow), 'metadata-exempt validationWorkflow');
         const filterOptions = recordAt(stepNamed(jobAt(exemptMetadata, 'decide'), 'Filter changed paths'), 'with');
@@ -3181,7 +4422,6 @@ describe('health gates workflow contract', () => {
             PROFILE: 'tooling',
             WEB: 'true',
             UNCLASSIFIED: 'true',
-            BROWSER: 'false',
         });
         expect(tooling).toEqual({
             heavy: 'false',
@@ -3204,7 +4444,6 @@ describe('health gates workflow contract', () => {
         const docs = runScopeScript(scopeScript, 'pull_request', {
             PROFILE: 'docs',
             UNCLASSIFIED: 'true',
-            BROWSER: 'false',
         });
         expect(docs).toEqual({
             heavy: 'false',
@@ -3216,18 +4455,14 @@ describe('health gates workflow contract', () => {
             tooling: 'false',
         });
         expect(selectedPrValidationJobs(docs)).toEqual(['decide', 'static', 'dependency-review', 'pr-secrets']);
-        expect(() =>
-            runScopeScript(scopeScript, 'pull_request', {
-                PROFILE: 'tooling',
-                WEB: 'true',
-                BROWSER: 'true',
-            })
-        ).toThrow('Narrow profile conflicts with browser selection');
+        // A narrow profile still forces every product scope off, browser surface included.
+        expect(
+            runScopeScript(scopeScript, 'pull_request', { PROFILE: 'tooling', WEB: 'true', E2E: 'true' })
+        ).toMatchObject({ e2e: 'false', web: 'false', code: 'true', tooling: 'true' });
         const review = runScopeScript(scopeScript, 'pull_request_review', {
             PROFILE: 'tooling',
             WEB: 'true',
             UNCLASSIFIED: 'true',
-            BROWSER: 'true',
         });
         expect(review).toMatchObject({
             heavy: 'true',
@@ -3274,6 +4509,7 @@ describe('health gates workflow contract', () => {
         );
     });
 
+    // Timeout: 7 spawns x SPAWN_CEILING_MS.
     it('retries a transient changed-paths API failure and refuses to resolve an empty verdict', () => {
         expect(() => assertDecideFilterRetryContract(validationWorkflow)).not.toThrow();
 
@@ -3287,13 +4523,12 @@ describe('health gates workflow contract', () => {
             server: 'false',
             e2e: 'false',
             web: 'false',
-            code: 'false',
+            code: 'true',
             tooling: 'false',
         });
         for (const [name] of PATHS_FILTER_VERDICT_ENV) {
             expect(() => runScopeScript(scopeScript, 'pull_request', { [name]: '' })).toThrow('No scope verdict');
         }
-        expect(() => runScopeScript(scopeScript, 'pull_request', { BROWSER: '' })).toThrow('No scope verdict');
 
         // Mutation-kill: a first attempt that fails the job on a transient 500
         // blocks Gate again, and a retry carrying its own softening would
@@ -3315,6 +4550,34 @@ describe('health gates workflow contract', () => {
         stepNamed(jobAt(widenedRetry, 'decide'), PATHS_FILTER_RETRY_STEP).if = '${{ !cancelled() }}';
         expect(() => assertDecideFilterRetryContract(widenedRetry)).toThrow(
             'the retry must run exactly when the first paths-filter attempt failed'
+        );
+
+        // Mutation-kill: a retry fired at once lands inside the same upstream
+        // outage as the first attempt and fails with it (#8045).
+        const removedBackoff = asRecord(structuredClone(validationWorkflow), 'removed retry backoff');
+        const removedBackoffSteps = arrayAt(jobAt(removedBackoff, 'decide'), 'steps');
+        const removedStep = stepNamed(jobAt(removedBackoff, 'decide'), PATHS_FILTER_BACKOFF_STEP);
+        removedBackoffSteps.splice(removedBackoffSteps.indexOf(removedStep), 1);
+        expect(() => assertDecideFilterRetryContract(removedBackoff)).toThrow(
+            `missing workflow step: ${PATHS_FILTER_BACKOFF_STEP}`
+        );
+        const instantBackoff = asRecord(structuredClone(validationWorkflow), 'instant retry backoff');
+        stepNamed(jobAt(instantBackoff, 'decide'), PATHS_FILTER_BACKOFF_STEP).run = 'sleep 0';
+        expect(() => assertDecideFilterRetryContract(instantBackoff)).toThrow(
+            'the retry backoff must only wait long enough to outlast a short API outage'
+        );
+        const ungatedBackoff = asRecord(structuredClone(validationWorkflow), 'ungated retry backoff');
+        stepNamed(jobAt(ungatedBackoff, 'decide'), PATHS_FILTER_BACKOFF_STEP).if = '${{ !cancelled() }}';
+        expect(() => assertDecideFilterRetryContract(ungatedBackoff)).toThrow(
+            'the retry backoff must wait exactly when the first paths-filter attempt failed'
+        );
+        const reorderedBackoff = asRecord(structuredClone(validationWorkflow), 'reordered retry backoff');
+        const reorderedSteps = arrayAt(jobAt(reorderedBackoff, 'decide'), 'steps');
+        const movedStep = stepNamed(jobAt(reorderedBackoff, 'decide'), PATHS_FILTER_BACKOFF_STEP);
+        reorderedSteps.splice(reorderedSteps.indexOf(movedStep), 1);
+        reorderedSteps.push(movedStep);
+        expect(() => assertDecideFilterRetryContract(reorderedBackoff)).toThrow(
+            'the retry must run directly after its backoff'
         );
 
         // Mutation-kill: a retry from a different action revision is an
@@ -3342,15 +4605,14 @@ describe('health gates workflow contract', () => {
         expect(() => assertDecideFilterRetryContract(firstAttemptOnlyEnv)).toThrow(
             'the RUST verdict must coalesce the retry attempt before the first attempt'
         );
-    });
+    }, 70_000);
 
     it('uses the locked preinstalled runtime and rejects browser acquisition in every Linux browser job', () => {
-        for (const [label, workflow, job] of [
-            ['the offline smoke job', validationWorkflow, 'smoke'],
-            ['the affected end-to-end job', heavyWorkflow, 'e2e'],
-            ['the nightly end-to-end job', nightly, 'e2e'],
-        ] as const) {
-            const minutes = job === 'smoke' ? SMOKE_JOB_MINUTES : E2E_JOB_MINUTES;
+        {
+            const label = 'the nightly end-to-end job';
+            const workflow = nightly;
+            const job = 'e2e';
+            const minutes = E2E_JOB_MINUTES;
             const check = (candidate: UnknownRecord) =>
                 assertContainerBrowserRuntime(jobAt(candidate, job), label, minutes);
             expect(() => check(workflow)).not.toThrow();
@@ -3448,6 +4710,7 @@ describe('health gates workflow contract', () => {
         expect(job['timeout-minutes']).toBe(10);
     });
 
+    // Timeout: 51 spawns x SPAWN_CEILING_MS.
     it('acquires the exact complete pinned commit and merge-parent patch set despite moved and unrelated refs', () => {
         withPrSecretHistory((fixture) => {
             const { directory, result } = acquirePrSecretHistory(fixture, validationWorkflow);
@@ -3466,16 +4729,22 @@ describe('health gates workflow contract', () => {
             expect(fixtureGit(directory, ['for-each-ref', '--format=%(refname)'])).toBe('');
             expect(fixtureGit(directory, ['rev-parse', 'HEAD'])).toBe(fixture.head);
         });
-    });
+    }, 510_000);
 
-    it.each(['base', 'head'] as const)('refuses a missing pinned %s before the scan', (endpoint) => {
-        withPrSecretHistory((fixture) => {
-            const { result } = acquirePrSecretHistory(fixture, validationWorkflow, { [endpoint]: 'f'.repeat(40) });
-            expect(result.error).toBeUndefined();
-            expect(result.status).not.toBe(0);
-        });
-    });
+    // Timeout: 51 spawns x SPAWN_CEILING_MS.
+    it.each(['base', 'head'] as const)(
+        'refuses a missing pinned %s before the scan',
+        (endpoint) => {
+            withPrSecretHistory((fixture) => {
+                const { result } = acquirePrSecretHistory(fixture, validationWorkflow, { [endpoint]: 'f'.repeat(40) });
+                expect(result.error).toBeUndefined();
+                expect(result.status).not.toBe(0);
+            });
+        },
+        510_000
+    );
 
+    // Timeout: 51 spawns x SPAWN_CEILING_MS.
     it('refuses a remaining shallow boundary if history acquisition is omitted', () => {
         withPrSecretHistory((fixture) => {
             const script = stringAt(
@@ -3489,23 +4758,10 @@ describe('health gates workflow contract', () => {
             expect(result.error).toBeUndefined();
             expect(result.status).not.toBe(0);
         });
-    });
+    }, 510_000);
 
-    it('gives every pull request an offline smoke set and a diff secret scan', () => {
-        expect(() => assertOfflineSmokeJob(validationWorkflow)).not.toThrow();
+    it('gives every pull request a diff secret scan', () => {
         expect(() => assertPullRequestSecretScan(validationWorkflow)).not.toThrow();
-
-        const retryingSmoke = asRecord(structuredClone(validationWorkflow), 'retrying smoke validationWorkflow');
-        stepNamed(jobAt(retryingSmoke, 'smoke'), 'Run offline smoke set').run = 'pnpm test:e2e tests/e2e/smoke.spec.ts';
-        expect(() => assertOfflineSmokeJob(retryingSmoke)).toThrow(
-            'the offline smoke job must run the smoke spec without retries'
-        );
-
-        const eventGatedSmoke = asRecord(structuredClone(validationWorkflow), 'event-gated smoke validationWorkflow');
-        jobAt(eventGatedSmoke, 'smoke').if = EVENT_GATED_SMOKE_CONDITION;
-        expect(() => assertOfflineSmokeJob(eventGatedSmoke)).toThrow(
-            'the offline smoke job must run on every pull-request run that touches the browser surface'
-        );
 
         const eventGatedDiffScan = asRecord(
             structuredClone(validationWorkflow),
@@ -3537,121 +4793,28 @@ describe('health gates workflow contract', () => {
         );
     });
 
-    it('requires the heavy browser runtime proof before its unchanged shard command', () => {
-        expect(() => assertBoundedHeavyE2eInstall(heavyWorkflow)).not.toThrow();
-        const bypassed = cloneWorkflows('bypassed heavy runtime proof');
-        stepNamed(jobAt(bypassed.heavy, 'e2e'), 'Run shard').if = 'always()';
-        expect(() => assertBoundedHeavyE2eInstall(bypassed.heavy)).toThrow('without conditional admission');
-    });
-
-    it('transports the integration build once to each selected shard', () => {
-        const producer = jobAt(workflow, 'e2e-build');
-        const shard = jobAt(heavyWorkflow, 'e2e');
-        const artifact = 'e2e-build-${{ github.run_id }}-${{ github.run_attempt }}';
-        expect(producer.name).toBe('Shared E2E build');
-        expect(producer.needs).toBe('scope');
-        expect(producer.if).toBe(
-            "${{ github.event.pull_request.draft == false && needs.scope.result == 'success' && fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] != null }}"
-        );
-        expect(producer.container).toEqual(shard.container);
-        expect(producer.defaults).toEqual(shard.defaults);
-        expect(shard.needs).toBeUndefined();
-        for (const job of [producer, shard]) {
-            expect(recordAt(stepNamed(job, 'Checkout'), 'with')).toMatchObject({
-                ref: '${{ github.sha }}',
-                'persist-credentials': false,
-            });
-        }
-        expect(stepNamed(producer, 'Build shared E2E app').run).toBe('node scripts/sharedE2eBuild.ts build');
-        const upload = stepNamed(producer, 'Upload shared E2E build');
-        expect(upload.uses).toBe('actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9');
-        expect(recordAt(upload, 'with')).toMatchObject({ name: artifact, path: 'dist/', 'if-no-files-found': 'error' });
-        const download = stepNamed(shard, 'Download shared E2E build');
-        expect(download.uses).toBe('actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333');
-        expect(recordAt(download, 'with')).toMatchObject({ name: artifact, path: 'dist/' });
-        expect(recordAt(stepNamed(shard, 'Run shard'), 'env')).toMatchObject({
-            E2E_SPECS: '${{ toJSON(matrix.specs) }}',
-            SOURDAW_SHARED_E2E_BUILD: '1',
+    it('shares the verified Kokoro fixtures directory between restore, prefetch, and the nightly shard', () => {
+        const e2e = jobAt(nightly, 'e2e');
+        const fixtureDirectory = '${{ runner.temp }}/kokoro-fixtures';
+        const restore = stepNamed(e2e, 'Restore Kokoro fixtures');
+        expect(restore.uses).toMatch(/^actions\/cache@[a-f0-9]{40}$/);
+        expect(restore.with).toEqual({
+            path: fixtureDirectory,
+            key: "kokoro-fixtures-v1-${{ hashFiles('tests/e2e/kokoroFixtureArtifacts.ts') }}",
         });
-        expect(stepNamed(shard, 'Run shard').run).toBe('node scripts/prValidationScope.ts run');
+        const prefetch = stepNamed(e2e, 'Prefetch Kokoro fixtures');
+        expect(prefetch.run).toBe('node scripts/prefetchKokoroFixtures.ts');
+        expect(prefetch['timeout-minutes']).toBe(15);
+        expect(recordAt(prefetch, 'env').SOURDAW_KOKORO_FIXTURE_DIR).toBe(fixtureDirectory);
+        expect(recordAt(stepNamed(e2e, 'Run shard'), 'env').SOURDAW_KOKORO_FIXTURE_DIR).toBe(fixtureDirectory);
     });
 
-    it('requires the selected shared build in the parent Gate', () => {
-        const script = assertGateContract(workflow, 'gate', 'Gate', GATE_CONDITION);
-        const selected = JSON.stringify({ include: [{ id: 1, specs: ['tests/e2e/export.spec.ts'] }] });
-        const empty = JSON.stringify({ include: [] });
-        expect(recordAt(stepNamed(jobAt(workflow, 'gate'), 'Require selected checks to succeed'), 'env').MATRIX).toBe(
-            '${{ needs.scope.outputs.matrix }}'
-        );
-        const results = (
-            matrix: string,
-            build: JobResult,
-            affected: JobResult,
-            codeql: JobResult,
-            validation: JobResult
-        ) =>
-            JSON.stringify({
-                scope: {
-                    result: 'success',
-                    outputs: { matrix, browser: 'true', 'browser-ai': 'false', codeql: 'true' },
-                },
-                'e2e-build': { result: build },
-                validation: { result: validation },
-                affected: { result: affected },
-                codeql: { result: codeql },
-            });
-        expect(
-            runResultsGuard(script, results(selected, 'success', 'success', 'success', 'success'), {
-                MATRIX: selected,
-                DRAFT: 'false',
-            })
-        ).toBe(0);
-        expect(
-            runResultsGuard(script, results(empty, 'skipped', 'success', 'success', 'success'), {
-                MATRIX: empty,
-                DRAFT: 'false',
-            })
-        ).toBe(0);
-        for (const result of ['failure', 'cancelled', 'skipped'] as const) {
-            expect(
-                runResultsGuard(script, results(selected, result, 'success', 'success', 'success'), {
-                    MATRIX: selected,
-                    DRAFT: 'false',
-                })
-            ).not.toBe(0);
-        }
-        expect(
-            runResultsGuard(script, results(empty, 'success', 'success', 'success', 'success'), {
-                MATRIX: empty,
-                DRAFT: 'false',
-            })
-        ).not.toBe(0);
-        expect(
-            runResultsGuard(
-                script,
-                JSON.stringify({
-                    scope: {
-                        result: 'success',
-                        outputs: { matrix: selected, browser: 'true', 'browser-ai': 'false', codeql: 'true' },
-                    },
-                    validation: { result: 'success' },
-                    affected: { result: 'success' },
-                    codeql: { result: 'success' },
-                }),
-                { MATRIX: selected, DRAFT: 'false' }
-            )
-        ).not.toBe(0);
-        for (const matrix of ['not-json', '{"include":null}', '{"include":[{"id":"1","specs":[]}]}']) {
-            expect(
-                runResultsGuard(script, results(matrix, 'skipped', 'success', 'success', 'success'), {
-                    MATRIX: matrix,
-                    DRAFT: 'false',
-                })
-            ).not.toBe(0);
-        }
+    it('keeps the nightly end-to-end matrix from stopping at the first failed shard', () => {
+        expect(recordAt(jobAt(nightly, 'e2e'), 'strategy')['fail-fast']).toBe(false);
+        expect(jobAt(nightly, 'e2e')['continue-on-error']).toBeUndefined();
     });
 
-    it('makes selected validation, E2E and CodeQL decisive for the required Gate', () => {
+    it('makes selected validation and CodeQL decisive for the required Gate', () => {
         expect(() => assertJobGraph(workflowSet())).not.toThrow();
 
         const eventGatedDependencyReview = cloneWorkflows('event-gated dependency review');
@@ -3709,36 +4872,6 @@ describe('health gates workflow contract', () => {
         ungatedNeeds.splice(ungatedNeeds.indexOf('validation'), 1);
         expect(() => assertJobGraph(ungatedValidation)).toThrow('gate must depend on validation');
 
-        const disconnectedAffected = cloneWorkflows('disconnected affected E2E');
-        jobAt(disconnectedAffected.health, 'affected').needs = 'validation';
-        expect(() => assertJobGraph(disconnectedAffected)).toThrow(
-            'required affected E2E must wait for successful validation and the selected shared build'
-        );
-
-        const permissiveAffected = cloneWorkflows('permissive affected admission');
-        jobAt(permissiveAffected.health, 'affected').if = '${{ always() }}';
-        expect(() => assertJobGraph(permissiveAffected)).toThrow(
-            'required affected E2E must wait for successful validation and the selected shared build'
-        );
-
-        // When workflow cancellation is true while all predecessors succeeded, always() admits the
-        // expensive caller but !cancelled() rejects it. This source-bound mutation must fail the guard.
-        const cancellationAdmissionBypass = cloneWorkflows('cancelled affected admission bypass');
-        const affectedIf = jobAt(cancellationAdmissionBypass.health, 'affected').if;
-        if (typeof affectedIf !== 'string') {
-            throw new TypeError('affected admission must be an expression');
-        }
-        jobAt(cancellationAdmissionBypass.health, 'affected').if = affectedIf.replace('!cancelled()', 'always()');
-        expect(() => assertJobGraph(cancellationAdmissionBypass)).toThrow(
-            'required affected E2E must wait for successful validation and the selected shared build'
-        );
-
-        const validationGatedBuild = cloneWorkflows('validation-gated shared E2E build');
-        jobAt(validationGatedBuild.health, 'e2e-build').needs = 'validation';
-        expect(() => assertJobGraph(validationGatedBuild)).toThrow(
-            'shared E2E build must start from validated scope before validation finishes'
-        );
-
         const unselectedCodeql = cloneWorkflows('unselected CodeQL');
         jobAt(unselectedCodeql.health, 'codeql').if = 'false';
         expect(() => assertJobGraph(unselectedCodeql)).toThrow(
@@ -3761,35 +4894,23 @@ describe('health gates workflow contract', () => {
         delete jobAt(inlinedLane.health, 'validation').uses;
         expect(() => assertJobGraph(inlinedLane)).toThrow('required validation must consume the affected scope');
 
-        const wrongBrowserScope = cloneWorkflows('wrong browser scope');
+        const browserInput = cloneWorkflows('validation browser decision');
+        recordAt(recordAt(recordAt(browserInput.validation, 'on'), 'workflow_call'), 'inputs').browser = {
+            required: true,
+            type: 'boolean',
+        };
+        expect(() => assertJobGraph(browserInput)).toThrow('shared validation must not take a browser decision');
+
+        const wrongBrowserScope = cloneWorkflows('browser forwarded to validation');
         recordAt(jobAt(wrongBrowserScope.health, 'validation'), 'with').browser = false;
         expect(() => assertJobGraph(wrongBrowserScope)).toThrow(
-            'required browser smoke must consume the affected scope'
-        );
-
-        const renamedHeavySummary = cloneWorkflows('renamed heavy summary');
-        jobAt(renamedHeavySummary.heavy, 'heavy-gate').name = 'Heavy summary';
-        expect(() => assertJobGraph(renamedHeavySummary)).toThrow(
-            'the reusable browser summary must retain its non-skipping condition'
-        );
-
-        const narrowedHeavySummary = cloneWorkflows('narrowed heavy summary');
-        const heavyNeeds = arrayAt(jobAt(narrowedHeavySummary.heavy, 'heavy-gate'), 'needs');
-        heavyNeeds.splice(heavyNeeds.indexOf('e2e'), 1);
-        expect(() => assertJobGraph(narrowedHeavySummary)).toThrow(
-            'HeavyGate must depend on exactly the pinned member list'
+            'required validation must consume the affected profile'
         );
 
         const disconnectedUnit = cloneWorkflows('disconnected unit');
         jobAt(disconnectedUnit.validation, 'unit').needs = 'static';
         expect(() => assertJobGraph(disconnectedUnit)).toThrow(
             'unit must retain its current dependency and scope condition'
-        );
-
-        const ungatedE2eScope = cloneWorkflows('ungated e2e scope');
-        jobAt(ungatedE2eScope.heavy, 'e2e').if = "needs.validation.outputs.e2e == 'true'";
-        expect(() => assertJobGraph(ungatedE2eScope)).toThrow(
-            'e2e must retain its current dependency and scope condition'
         );
 
         // Softening a shard step reports a failing suite as a passing summary —
@@ -3821,7 +4942,6 @@ describe('health gates workflow contract', () => {
         const scope = runScopeScript(assertScopeContract(validationWorkflow), 'pull_request', {
             PROFILE: 'tooling',
             WEB: 'true',
-            BROWSER: 'false',
         });
         expect(scope.tooling).toBe('true');
         expect(selectedPrValidationJobs(scope)).toContain('static');
@@ -3838,6 +4958,21 @@ describe('health gates workflow contract', () => {
         expect(() => assertNoContinueOnError(softened)).toThrow();
     });
 
+    // The listing names whatever outlives the static job's steps (#7656). It
+    // runs last whatever the earlier steps concluded, prints command names
+    // without arguments or environments, and cannot fail the job.
+    it('closes the static job with a softened listing of surviving processes', () => {
+        const steps = jobSteps('validation.yml', 'static', jobAt(validationWorkflow, 'static'));
+        const listing = steps.at(-1);
+        expect(listing).toEqual({
+            name: 'List surviving processes',
+            if: '${{ always() }}',
+            'continue-on-error': true,
+            'timeout-minutes': 1,
+            run: 'ps -A -o pid,ppid,pgid,etimes,comm --sort=pgid,pid',
+        });
+    });
+
     it('requires campaign fixture freshness for Rust-only changes', () => {
         const staticJob = jobAt(validationWorkflow, 'static');
         expect(() => assertCampaignFixtureCommand(staticJob)).not.toThrow();
@@ -3847,7 +4982,6 @@ describe('health gates workflow contract', () => {
         );
         const scope = runScopeScript(assertScopeContract(validationWorkflow), 'pull_request', {
             RUST: 'true',
-            BROWSER: 'false',
         });
         expect(scope.web).toBe('false');
         expect(scope.e2e).toBe('false');
@@ -3949,7 +5083,7 @@ describe('health gates workflow contract', () => {
         }
         expect(jobMinutes - reservedStepMinutes).toBeGreaterThanOrEqual(5);
         expect(stepNamed(lint, 'Lint')['timeout-minutes']).toBe(20);
-        expect(stepNamed(lint, 'Lint').run).toBe('pnpm lint:full');
+        expect(stepNamed(lint, 'Lint').run).toBe('node scripts/prLintScope.ts');
     });
 
     it('reserves bounded setup, full lint, and cleanup time in the lint job', () => {
@@ -3970,11 +5104,123 @@ describe('health gates workflow contract', () => {
         expect(() => assertLintTimeBudgets(overlong)).toThrow('five minutes for cleanup');
         const lint = jobAt(validationWorkflow, 'lint');
         expect(lint.if).toBe("needs.decide.outputs.code == 'true'");
-        expect(stepNamed(lint, 'Lint').run).toBe('pnpm lint:full');
+        expect(stepNamed(lint, 'Lint').run).toBe('node scripts/prLintScope.ts');
         expect(recordAt(stepNamed(lint, 'Lint'), 'env')).toEqual({
             SOURDAW_LINT_CONCURRENCY: 'auto',
             SOURDAW_LINT_THREADS: '0',
+            PR_LINT_PLAN: '${{ inputs.lint }}',
         });
+    });
+
+    it('enforces robust time budgets and transport limits on scope and decide jobs', () => {
+        const { health, validation } = workflowSet();
+        expect(() => assertScopeTimeBudgets(health)).not.toThrow();
+        expect(() => assertDecideTimeBudgets(validation)).not.toThrow();
+
+        const missingStep = structuredClone(health);
+        delete stepNamed(jobAt(missingStep, 'scope'), 'Plan affected checks')['timeout-minutes'];
+        expect(() => assertScopeTimeBudgets(missingStep)).toThrow(
+            'health-gates.yml job scope step Plan affected checks must declare a positive integer timeout-minutes'
+        );
+
+        const badCheckout = structuredClone(health);
+        stepNamed(jobAt(badCheckout, 'scope'), 'Checkout')['timeout-minutes'] = 4;
+        expect(() => assertScopeTimeBudgets(badCheckout)).toThrow('scope checkout must declare timeout-minutes >= 5');
+
+        const missingLowSpeedLimit = structuredClone(health);
+        delete recordAt(stepNamed(jobAt(missingLowSpeedLimit, 'scope'), 'Checkout'), 'env').GIT_HTTP_LOW_SPEED_LIMIT;
+        expect(() => assertScopeTimeBudgets(missingLowSpeedLimit)).toThrow(
+            'scope checkout must configure low-speed transport limits'
+        );
+
+        const missingLowSpeedTime = structuredClone(health);
+        delete recordAt(stepNamed(jobAt(missingLowSpeedTime, 'scope'), 'Checkout'), 'env').GIT_HTTP_LOW_SPEED_TIME;
+        expect(() => assertScopeTimeBudgets(missingLowSpeedTime)).toThrow(
+            'scope checkout must configure low-speed transport limits'
+        );
+
+        const slowPreflight = structuredClone(health);
+        stepNamed(jobAt(slowPreflight, 'scope'), 'Check changed files early')['timeout-minutes'] = 3;
+        jobAt(slowPreflight, 'scope')['timeout-minutes'] = 33;
+        expect(() => assertScopeTimeBudgets(slowPreflight)).toThrow(
+            'Check changed files early timeout-minutes must be <= 2'
+        );
+
+        const tightScopeJob = structuredClone(health);
+        jobAt(tightScopeJob, 'scope')['timeout-minutes'] = 27;
+        expect(() => assertScopeTimeBudgets(tightScopeJob)).toThrow(
+            'scope job must include >= 4 minutes of runner/cleanup headroom above step budgets'
+        );
+
+        const slowFilter = structuredClone(validation);
+        stepNamed(jobAt(slowFilter, 'decide'), 'Filter changed paths')['timeout-minutes'] = 3;
+        jobAt(slowFilter, 'decide')['timeout-minutes'] = 11;
+        expect(() => assertDecideTimeBudgets(slowFilter)).toThrow('Filter changed paths timeout-minutes must be <= 2');
+
+        const slowRetryFilter = structuredClone(validation);
+        stepNamed(jobAt(slowRetryFilter, 'decide'), 'Retry changed-paths filter after a transient API failure')[
+            'timeout-minutes'
+        ] = 3;
+        jobAt(slowRetryFilter, 'decide')['timeout-minutes'] = 11;
+        expect(() => assertDecideTimeBudgets(slowRetryFilter)).toThrow(
+            'Retry changed-paths filter timeout-minutes must be <= 2'
+        );
+
+        const tightDecideJob = structuredClone(validation);
+        jobAt(tightDecideJob, 'decide')['timeout-minutes'] = 9;
+        expect(() => assertDecideTimeBudgets(tightDecideJob)).toThrow(
+            'decide job must include >= 3 minutes of runner headroom above step budgets'
+        );
+    });
+
+    it('runs focused lint only for a plan bound to the checkout and keeps lint failures visible', () => {
+        const git = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' });
+        expect(git.status, git.stderr).toBe(0);
+        const checkout = git.stdout.trim();
+        const directory = mkdtempSync(join(tmpdir(), 'sourdaw-lint-plan-'));
+        const lint = stepNamed(jobAt(validationWorkflow, 'lint'), 'Lint');
+        try {
+            writeFileSync(join(directory, 'pnpm'), '#!/bin/sh\nprintf "%s\\n" "$@"\nexit "${LINT_EXIT:-0}"\n', {
+                mode: 0o755,
+            });
+            const run = (plan: unknown, exitCode = '0') =>
+                spawnSync('bash', ['-c', stringAt(lint, 'run')], {
+                    env: {
+                        ...process.env,
+                        PATH: `${directory}${delimiter}${process.env.PATH}`,
+                        GITHUB_SHA: checkout,
+                        PR_LINT_PLAN: typeof plan === 'string' ? plan : JSON.stringify(plan),
+                        LINT_EXIT: exitCode,
+                    },
+                    encoding: 'utf8',
+                });
+            const file = 'src/modules/Tuner/models/__tests__/A4Reference.spec.ts';
+            const focused = run({ mode: 'files', checkout, files: [file] }, '7');
+            expect(focused.stdout).toBe(`lint\n--\n${file}\n`);
+            expect(focused.status).toBe(7);
+
+            const native = run({ mode: 'rust-only', checkout });
+            expect(native.status).toBe(0);
+            expect(native.stdout).toContain('verified merge changes only Rust source');
+            expect(native.stdout).not.toContain('lint:full');
+
+            for (const plan of [
+                '',
+                'malformed',
+                { mode: 'files', checkout, files: [] },
+                { mode: 'files', checkout, files: ['--fix'] },
+                { mode: 'files', checkout, files: ['src/__tests__/missing.spec.ts'] },
+                { mode: 'rust-only', checkout: 'a'.repeat(40) },
+                { mode: 'rust-only', checkout, files: [file] },
+                { mode: 'surprise', checkout },
+            ]) {
+                const fallback = run(plan, '7');
+                expect(fallback.stdout, JSON.stringify(plan)).toBe('lint:full\n');
+                expect(fallback.status).toBe(7);
+            }
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
     });
 
     it('lets a refused or stalled setup-node cache restore fall through to an uncached install', () => {
@@ -4103,6 +5349,18 @@ describe('health gates workflow contract', () => {
             'the Rust workspace leg must answer to the Rust and server scopes'
         );
 
+        const droppedLinuxNativeScope = cloneWorkflows('dropped Linux native scope condition');
+        delete jobAt(droppedLinuxNativeScope.validation, 'native-linux').if;
+        expect(() => assertValidationScopeConditions(droppedLinuxNativeScope.validation)).toThrow(
+            'the native Linux leg must answer to the Rust scope alone'
+        );
+
+        const droppedWindowsCrateScope = cloneWorkflows('dropped Windows native crate scope condition');
+        delete jobAt(droppedWindowsCrateScope.validation, 'native-windows-crate').if;
+        expect(() => assertValidationScopeConditions(droppedWindowsCrateScope.validation)).toThrow(
+            'the native Windows crate leg must answer to the Rust scope alone'
+        );
+
         // CodeQL alone receives SARIF upload permission. The caller and shared
         // validation workflow retain read-only permissions.
         const widenedCodeQl = cloneWorkflows('widened codeql permissions');
@@ -4120,7 +5378,7 @@ describe('health gates workflow contract', () => {
         const widenedScope = cloneWorkflows('widened scope permissions');
         jobAt(widenedScope.health, 'scope').permissions = { contents: 'write' };
         expect(() => assertRequiredCodeQlPermissions(widenedScope.health)).toThrow(
-            'the scope job must grant exactly contents: read, pull-requests: read, and actions: read'
+            'the scope job must inherit read-only workflow permissions'
         );
         const widenedValidation = cloneWorkflows('widened validation permissions');
         jobAt(widenedValidation.health, 'validation').permissions = { contents: 'read' };
@@ -4235,12 +5493,11 @@ describe('health gates workflow contract', () => {
             'health-gates.yml drifted from the recorded workflow snapshot'
         );
 
-        // Mutation-kill: a shrunk unit matrix reports green while a quarter of
-        // the suite never runs — the review-found hole.
+        // A shrunk unit matrix can report green without running the terminal shard.
         const shrunkMatrix = cloneWorkflows('shrunk unit shard matrix');
-        recordAt(recordAt(jobAt(shrunkMatrix.validation, 'unit'), 'strategy'), 'matrix').shard = [1, 2, 3];
+        recordAt(recordAt(jobAt(shrunkMatrix.validation, 'unit'), 'strategy'), 'matrix').shard = [1, 2, 3, 4, 5, 6, 7];
         expect(() => assertShardMatrices(shrunkMatrix)).toThrow(
-            'validation.yml job unit must shard across exactly 1, 2, 3, 4'
+            'validation.yml job unit must shard across exactly 1, 2, 3, 4, 5, 6, 7, 8'
         );
 
         // Mutation-kill: a job-level permissions block widens one leg's token
@@ -4268,9 +5525,9 @@ describe('health gates workflow contract', () => {
 
         // Each mutation below passed every other pin once the whole-file
         // snapshot was gone; each must fail here on its own.
-        const widenedHeavyLeg = cloneWorkflows('widened heavy e2e permissions');
-        jobAt(widenedHeavyLeg.heavy, 'e2e').permissions = { contents: 'write' };
-        expect(surface(widenedHeavyLeg)).toThrow('heavy-gates.yml job e2e must inherit the workflow-level permissions');
+        const widenedScope = cloneWorkflows('widened scope permissions');
+        jobAt(widenedScope.health, 'scope').permissions = { contents: 'write' };
+        expect(surface(widenedScope)).toThrow('health-gates.yml job scope must inherit the workflow-level permissions');
 
         const widenedReporter = cloneWorkflows('widened nightly reporter permissions');
         recordAt(jobAt(widenedReporter.nightly, 'nightly-report'), 'permissions').contents = 'write';
@@ -4284,7 +5541,7 @@ describe('health gates workflow contract', () => {
             TOKEN: '${{ secrets.VERCEL_TOKEN }}',
         };
         expect(surface(leakedStepSecret)).toThrow(
-            'health-gates.yml job scope must read exactly its pinned secrets: GITHUB_TOKEN'
+            'health-gates.yml job scope must read exactly its pinned secrets: none'
         );
 
         const jobToken = cloneWorkflows('job token on static');
@@ -4320,10 +5577,8 @@ describe('health gates workflow contract', () => {
         expect(surface(leakedWorkflowSecret)).toThrow('validation.yml must not read a secret outside a pinned job');
 
         const wholeContext = cloneWorkflows('whole secrets context');
-        jobAt(wholeContext.heavy, 'heavy-gate').if = 'always() && toJSON(secrets) != null';
-        expect(surface(wholeContext)).toThrow(
-            'heavy-gates.yml job heavy-gate must read exactly its pinned secrets: none'
-        );
+        jobAt(wholeContext.health, 'gate').if = 'always() && toJSON(secrets) != null';
+        expect(surface(wholeContext)).toThrow('health-gates.yml job gate must read exactly its pinned secrets: none');
 
         const extraDeploySecret = cloneWorkflows('extra deploy secret');
         jobAt(extraDeploySecret.nightly, 'deploy-web').env = { EXTRA: '${{ secrets.JEV_KEY }}' };
@@ -4460,7 +5715,7 @@ describe('health gates workflow contract', () => {
             const candidate = loadWorkflow(file).parsed;
             callers += assertVerifiedPnpmCallers(candidate, file === 'wasm-artifacts.yml');
         }
-        expect(callers).toBe(29);
+        expect(callers).toBe(24);
 
         const oldBootstrap = structuredClone(validationWorkflow);
         stepNamed(jobAt(oldBootstrap, 'lint'), PNPM_SETUP_STEP).uses =
@@ -4479,9 +5734,8 @@ describe('health gates workflow contract', () => {
         expect(() => assertVerifiedPnpmCallers(sourceAction, true)).toThrow('verified pnpm acquisition');
     });
 
-    it('requires Set up pnpm immediately before Set up Node on every pnpm-cached nightly and heavy-lane job', () => {
+    it('requires Set up pnpm immediately before Set up Node on every pnpm-cached nightly job', () => {
         expect(() => assertPnpmBeforeNodeOrder(nightly)).not.toThrow();
-        expect(() => assertPnpmBeforeNodeOrder(heavyWorkflow)).not.toThrow();
 
         const missingPnpmSetup = asRecord(structuredClone(nightly), 'missing pnpm setup nightly');
         removeStepNamed(jobAt(missingPnpmSetup, 'build'), PNPM_SETUP_STEP);
@@ -4500,12 +5754,6 @@ describe('health gates workflow contract', () => {
         expect(() => assertPnpmBeforeNodeOrder(reversedDeploySetup)).toThrow(
             `${DEPLOY_WEB_JOB} must run ${PNPM_SETUP_STEP} immediately before ${NODE_SETUP_STEP} when setup-node caches pnpm`
         );
-
-        const reversedHeavySetup = asRecord(structuredClone(heavyWorkflow), 'reversed pnpm setup heavyWorkflow');
-        swapStepsNamed(jobAt(reversedHeavySetup, 'e2e'), PNPM_SETUP_STEP, NODE_SETUP_STEP);
-        expect(() => assertPnpmBeforeNodeOrder(reversedHeavySetup)).toThrow(
-            `e2e must run ${PNPM_SETUP_STEP} immediately before ${NODE_SETUP_STEP} when setup-node caches pnpm`
-        );
     });
 
     it('limits the native parity job to two Vitest workers', () => {
@@ -4513,11 +5761,9 @@ describe('health gates workflow contract', () => {
         expect(recordAt(run, 'env').VITEST_MAX_WORKERS).toBe(2);
     });
 
-    // Measured budget, not the 5 s default: discovering addon-loading specs
-    // reads every spec under src once per process — 7.2 s on a cold external-SSD
-    // file cache under load (#5106), 19 s on a loaded lane — and no narrower
-    // scan exists, because any spec under src may import the addon.
-    it('builds the native addon and runs every spec that loads it, unsoftened', { timeout: 60_000 }, () => {
+    // Timeout: ADDON_DISCOVERY_CEILING_MS plus 6 spawns x SPAWN_CEILING_MS (two
+    // presence-guard runs for each of the three workflows that reach them).
+    it('builds the native addon and runs every spec that loads it, unsoftened', { timeout: 90_000 }, () => {
         expect(() => assertNativeParityJob(validationWorkflow)).not.toThrow();
         expect(addonLoadingSpecs(join(repositoryRoot, 'src'))).toContain(
             'src/modules/AudioEngine/useCases/livePlayback/__tests__/projectLiveGraphProgrammeParity.spec.ts'
@@ -4551,9 +5797,9 @@ describe('health gates workflow contract', () => {
         expect(() => assertNativeParityJob(droppedSpec)).toThrow(`native parity must run ${dropped}`);
     });
 
-    // Same measured budget: both assertions reach the addon discovery through
-    // assertNativeParityJob, whose scan is cold whenever this row runs alone.
-    it('refuses an addon presence guard that cannot fail', { timeout: 60_000 }, () => {
+    // Timeout: 3 spawns x SPAWN_CEILING_MS (both refusals come from the presence
+    // guard, before the addon discovery).
+    it('refuses an addon presence guard that cannot fail', { timeout: 30_000 }, () => {
         // Executed, not read: each of these bodies names the artifact exactly as
         // the real step does, and each would let the parity specs skip on every
         // hosted run while a substring pin reported the leg intact.
@@ -4620,7 +5866,7 @@ describe('health gates workflow contract', () => {
         );
     });
 
-    it('seeds complete Cargo dependencies on main and consumes only exact Linux and macOS hits offline', () => {
+    it('seeds complete Cargo dependencies on main and consumes only exact Linux, macOS and Windows hits offline', () => {
         const seed = loadWorkflow('cargo-dependency-seed.yml').parsed;
         expect(() => assertCargoDependencySeed(seed, validationWorkflow)).not.toThrow();
 
@@ -4652,6 +5898,51 @@ describe('health gates workflow contract', () => {
         const missingNativeTest = asRecord(structuredClone(seed), 'missing native test');
         removeStepNamed(jobAt(missingNativeTest, 'native-macos'), 'Test the native crate');
         expect(() => assertCargoDependencySeed(missingNativeTest, validationWorkflow)).toThrow();
+
+        const sharedLinuxNativeKey = asRecord(structuredClone(validationWorkflow), 'shared Linux native key');
+        recordAt(stepNamed(jobAt(sharedLinuxNativeKey, 'native-linux'), 'Cache Cargo dependencies'), 'with').key =
+            CARGO_DEPENDENCY_KEY;
+        expect(() => assertCargoDependencySeed(seed, sharedLinuxNativeKey)).toThrow();
+
+        const unseededLinuxNative = asRecord(structuredClone(seed), 'unseeded Linux native leg');
+        delete recordAt(unseededLinuxNative, 'jobs')['native-linux'];
+        expect(() => assertCargoDependencySeed(unseededLinuxNative, validationWorkflow)).toThrow();
+
+        const missingLinuxNativeTest = asRecord(structuredClone(validationWorkflow), 'missing Linux native test');
+        removeStepNamed(jobAt(missingLinuxNativeTest, 'native-linux'), 'Test the native crate');
+        expect(() => assertCargoDependencySeed(seed, missingLinuxNativeTest)).toThrow();
+
+        const onlineLinuxNative = asRecord(structuredClone(validationWorkflow), 'online Linux native lint');
+        recordAt(
+            stepNamed(jobAt(onlineLinuxNative, 'native-linux'), 'Lint the native crate'),
+            'env'
+        ).CARGO_NET_OFFLINE = 'false';
+        expect(() => assertCargoDependencySeed(seed, onlineLinuxNative)).toThrow();
+
+        const sharedWindowsCrateKey = asRecord(structuredClone(validationWorkflow), 'shared Windows native crate key');
+        recordAt(
+            stepNamed(jobAt(sharedWindowsCrateKey, 'native-windows-crate'), 'Cache Cargo dependencies'),
+            'with'
+        ).key = CARGO_DEPENDENCY_KEY;
+        expect(() => assertCargoDependencySeed(seed, sharedWindowsCrateKey)).toThrow();
+
+        const unseededWindowsCrate = asRecord(structuredClone(seed), 'unseeded Windows native crate leg');
+        delete recordAt(unseededWindowsCrate, 'jobs')['native-windows-crate'];
+        expect(() => assertCargoDependencySeed(unseededWindowsCrate, validationWorkflow)).toThrow();
+
+        const missingWindowsCrateTest = asRecord(
+            structuredClone(validationWorkflow),
+            'missing Windows native crate test'
+        );
+        removeStepNamed(jobAt(missingWindowsCrateTest, 'native-windows-crate'), 'Test the native crate');
+        expect(() => assertCargoDependencySeed(seed, missingWindowsCrateTest)).toThrow();
+
+        const onlineWindowsCrate = asRecord(structuredClone(validationWorkflow), 'online Windows native crate lint');
+        recordAt(
+            stepNamed(jobAt(onlineWindowsCrate, 'native-windows-crate'), 'Lint the native crate'),
+            'env'
+        ).CARGO_NET_OFFLINE = 'false';
+        expect(() => assertCargoDependencySeed(seed, onlineWindowsCrate)).toThrow();
 
         const unsafeTrigger = asRecord(structuredClone(seed), 'unsafe trigger');
         recordAt(unsafeTrigger, 'on').workflow_dispatch = {};
@@ -4708,6 +5999,75 @@ describe('health gates workflow contract', () => {
         );
     });
 
+    it('populates guest kernel archives on main and restores them before the required guest boot', () => {
+        const actionPath = './.github/actions/guest-kernel-archives';
+        const action = asRecord(
+            parseDocument(readFileSync(join(actionPath, 'action.yml'), 'utf8')).toJSON(),
+            actionPath
+        );
+        const steps = recordAt(action, 'runs');
+        const restore = stepNamed(steps, 'Look up the exact guest kernel archive cache');
+        const acquire = stepNamed(steps, 'Verify or download the guest kernel archives');
+        const save = stepNamed(steps, 'Save the verified archives for other pull requests');
+        expect(restore.uses).toBe('actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9');
+        expect(save.uses).toBe('actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9');
+        expect(restore.with).toEqual({
+            ...asRecord(save.with, 'save options'),
+            'lookup-only': '${{ inputs.seed-cache }}',
+        });
+        expect(save.with).toEqual({
+            path: '${{ runner.temp }}/guest-kernel-archives',
+            key: '${{ steps.resolve.outputs.key }}',
+        });
+        expect(save.if).toBe(
+            "inputs.seed-cache == 'true' && github.ref == 'refs/heads/main' && steps.archives.outputs.cache-hit != 'true'"
+        );
+        expect(acquire.if).toBe("inputs.seed-cache != 'true' || steps.archives.outputs.cache-hit != 'true'");
+        expect(arrayAt(steps, 'steps')).toEqual([
+            stepNamed(steps, 'Resolve the guest kernel archive identity'),
+            restore,
+            acquire,
+            save,
+        ]);
+
+        const seed = jobAt(guestKernelCache, 'seed');
+        expect(guestKernelCache.permissions).toEqual({ contents: 'read' });
+        expect(guestKernelCache.on).toMatchObject({
+            push: { branches: ['main'] },
+            schedule: [{ cron: expect.any(String) }],
+        });
+        expect(seed.if).toBe("github.ref == 'refs/heads/main'");
+        expect(seed['runs-on']).toBe('ubuntu-latest');
+        expect(stepNamed(seed, 'Seed the generic guest kernel archive cache')).toMatchObject({
+            uses: actionPath,
+            with: { 'seed-cache': 'true' },
+        });
+
+        const consumer = jobAt(validationWorkflow, 'native-linux');
+        const fetch = stepNamed(consumer, 'Fetch a generic kernel with the ALSA sequencer');
+        expect(fetch.uses).toBe(actionPath);
+        expect(fetch.with).toBeUndefined();
+        const unpack = stepNamed(consumer, 'Unpack the verified guest kernel');
+        expect(unpack.env).toEqual({
+            KERNEL_VERSION: '${{ steps.guest-kernel.outputs.kernel }}',
+            KERNEL_ARCHIVES: '${{ steps.guest-kernel.outputs.directory }}',
+        });
+        expect(unpack.run).toContain('snd-seq.ko*');
+
+        for (const path of [join(actionPath.slice(2), 'action.yml'), 'scripts/guestKernelArchives.py']) {
+            expect(scopeFilterPatterns(validationWorkflow, 'rust')).toContain(path);
+            expect(recordAt(recordAt(guestKernelCache, 'on'), 'push').paths).toContain(path);
+        }
+    });
+
+    it('accepts warm archives only after verification and preserves a failed cold download', () => {
+        const result = spawnSync('python3', ['-B', '-m', 'unittest', 'scripts.__tests__.guestKernelArchives_test'], {
+            encoding: 'utf8',
+        });
+        expect(result.error).toBeUndefined();
+        expect(result.status, result.stdout + result.stderr).toBe(0);
+    });
+
     it('invalidates both macOS index identities for every Cargo graph input', () => {
         const seed = loadWorkflow('cargo-dependency-seed.yml').parsed;
         const graphInputs = ['Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml'];
@@ -4739,42 +6099,45 @@ describe('health gates workflow contract', () => {
     // process; the hosted runner account has them, so every unit shard route,
     // scheduled or required, enters the fresh unprivileged account.
     it.each([
-        ['validation.yml', validationWorkflow],
-        ['nightly.yml', nightly],
-    ])('runs %s unit install and shards through a fresh unprivileged identity', (file, workflow) => {
-        const unit = jobAt(workflow, 'unit');
-        const prepare = stepNamed(unit, 'Prepare isolated unit account');
-        const install = stepNamed(unit, 'Install dependencies');
-        const shard = stepNamed(unit, 'Run shard');
-        const steps = arrayAt(unit, 'steps');
-        const tools = stepNamed(unit, 'Prepare unit tool directory');
-        expect(tools.id).toBe('unit_tools');
-        expect(steps.indexOf(tools)).toBeLessThan(steps.indexOf(stepNamed(unit, 'Set up pnpm')));
-        expect(recordAt(stepNamed(unit, 'Set up pnpm'), 'with').dest).toBe('${{ steps.unit_tools.outputs.root }}');
-        expect(recordAt(prepare, 'env').SOURDAW_UNIT_TOOL_ROOT).toBe('${{ steps.unit_tools.outputs.root }}');
-        expect(prepare.id).toBe('unit_isolation');
-        expect(stringAt(prepare, 'run')).toBe('node scripts/runIsolatedUnitShard.ts prepare');
-        expect(steps.indexOf(prepare)).toBeLessThan(steps.indexOf(install));
-        expect(stringAt(install, 'run')).toBe(
-            'node scripts/runIsolatedUnitShard.ts install --context "${{ steps.unit_isolation.outputs.context }}"'
-        );
-        const phase = file === 'validation.yml' ? 'coverage-shard' : 'shard';
-        expect(stringAt(shard, 'run')).toBe(
-            `node scripts/runIsolatedUnitShard.ts ${phase} ` +
-                '--context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/4'
-        );
-        for (const step of [prepare, install, shard]) {
-            expect(step.if).toBeUndefined();
-            expect(step['continue-on-error']).toBeUndefined();
+        ['validation.yml', validationWorkflow, 'coverage-shard', 8],
+        ['nightly.yml', nightly, 'shard', 6],
+    ] as const)(
+        'runs %s unit install and shards through a fresh unprivileged identity',
+        (_file, workflow, phase, count) => {
+            const unit = jobAt(workflow, 'unit');
+            const prepare = stepNamed(unit, 'Prepare isolated unit account');
+            const install = stepNamed(unit, 'Install dependencies');
+            const shard = stepNamed(unit, 'Run shard');
+            const steps = arrayAt(unit, 'steps');
+            const tools = stepNamed(unit, 'Prepare unit tool directory');
+            expect(tools.id).toBe('unit_tools');
+            expect(steps.indexOf(tools)).toBeLessThan(steps.indexOf(stepNamed(unit, 'Set up pnpm')));
+            expect(recordAt(stepNamed(unit, 'Set up pnpm'), 'with').dest).toBe('${{ steps.unit_tools.outputs.root }}');
+            expect(recordAt(prepare, 'env').SOURDAW_UNIT_TOOL_ROOT).toBe('${{ steps.unit_tools.outputs.root }}');
+            expect(prepare.id).toBe('unit_isolation');
+            expect(stringAt(prepare, 'run')).toBe('node scripts/runIsolatedUnitShard.ts prepare');
+            expect(steps.indexOf(prepare)).toBeLessThan(steps.indexOf(install));
+            expect(stringAt(install, 'run')).toBe(
+                'node scripts/runIsolatedUnitShard.ts install --context "${{ steps.unit_isolation.outputs.context }}"'
+            );
+            expect(stringAt(shard, 'run')).toBe(
+                `node scripts/runIsolatedUnitShard.ts ${phase} --context "\${{ steps.unit_isolation.outputs.context }}" --shard=\${{ matrix.shard }}/${count}`
+            );
+            const strategy = recordAt(unit, 'strategy');
+            expect(recordAt(strategy, 'matrix').shard).toEqual(Array.from({ length: count }, (_, index) => index + 1));
+            for (const step of [prepare, install, shard]) {
+                expect(step.if).toBeUndefined();
+                expect(step['continue-on-error']).toBeUndefined();
+            }
+            expect(recordAt(stepNamed(unit, 'Checkout'), 'with')).toMatchObject({
+                'fetch-depth': 0,
+                'persist-credentials': false,
+            });
+            expect(recordAt(shard, 'env').VITEST_MAX_WORKERS).toBe(2);
+            // One shard's failure must not cancel the others' evidence.
+            expect(recordAt(unit, 'strategy')['fail-fast']).toBe(false);
         }
-        expect(recordAt(stepNamed(unit, 'Checkout'), 'with')).toMatchObject({
-            'fetch-depth': 0,
-            'persist-credentials': false,
-        });
-        expect(recordAt(shard, 'env').VITEST_MAX_WORKERS).toBe(2);
-        // One shard's failure must not cancel the others' evidence.
-        expect(recordAt(unit, 'strategy')['fail-fast']).toBe(false);
-    });
+    );
 
     // Without the pinned build the real-render specs cold-start the image's full
     // Chrome under shard load, which outran a 120s warm-up (run 42099824047).
@@ -4790,7 +6153,7 @@ describe('health gates workflow contract', () => {
         );
         expect(steps.indexOf(browsers)).toBe(steps.indexOf(stepNamed(unit, 'Install dependencies')) + 1);
         expect(steps.indexOf(browsers)).toBe(steps.indexOf(stepNamed(unit, 'Run shard')) - 1);
-        expect(browsers['timeout-minutes']).toBe(2);
+        expect(browsers['timeout-minutes']).toBe(10);
         expect(browsers.if).toBeUndefined();
         expect(browsers['continue-on-error']).toBeUndefined();
         expect(browsers.env).toBeUndefined();
@@ -4815,8 +6178,8 @@ describe('health gates workflow contract', () => {
         }
     });
 
+    // Timeout: 7 spawns x SPAWN_CEILING_MS.
     it('gates the dedicated Browser AI WebGPU and admitted-presentation proofs on a standard macOS runner', async () => {
-        expect(() => assertBrowserAiWebGpuJob(heavyWorkflow)).not.toThrow();
         expect(() => assertNightlyBrowserAiWebGpuJob(nightly)).not.toThrow();
         expect(() => assertBrowserAiWebGpuProofChain(packageManifest, browserAiWebGpuConfig)).not.toThrow();
         // The whole-run limit must still fit the tests' own bounds after the
@@ -4824,109 +6187,11 @@ describe('health gates workflow contract', () => {
         expect(
             BROWSER_AI_WEBGPU_GLOBAL_TIMEOUT_MS - COLD_FIRST_PAINT_TIMEOUT_MS - BROWSER_AI_WEBGPU_TESTS_MS
         ).toBeGreaterThanOrEqual(BROWSER_AI_WEBGPU_RUN_OVERHEAD_MS);
-        expect(BROWSER_AI_WEBGPU_GLOBAL_TIMEOUT_MS / 60_000).toBeLessThan(BROWSER_AI_WEBGPU_STEP_TIMEOUT_MINUTES);
-        expect(BROWSER_AI_WEBGPU_STEP_TIMEOUT_MINUTES).toBeLessThan(BROWSER_AI_WEBGPU_JOB_TIMEOUT_MINUTES);
-
-        const unboundedSetup = asRecord(structuredClone(heavyWorkflow), 'unbounded Browser AI setup');
-        delete stepNamed(jobAt(unboundedSetup, BROWSER_AI_WEBGPU_JOB), 'Set up Node')['timeout-minutes'];
-        expect(() => assertBrowserAiWebGpuJob(unboundedSetup)).toThrow('Browser AI WebGPU must bound every named step');
-
-        const exhaustedBudget = asRecord(structuredClone(heavyWorkflow), 'exhausted Browser AI budget');
-        stepNamed(jobAt(exhaustedBudget, BROWSER_AI_WEBGPU_JOB), 'Install dependencies')['timeout-minutes'] = 10;
-        expect(() => assertBrowserAiWebGpuJob(exhaustedBudget)).toThrow(
-            'Browser AI WebGPU step budgets must leave two minutes for runner overhead'
-        );
-
-        // Execute the workflow's actual shell block with a fake pnpm. A
-        // pipeline that reports tee's success instead of pnpm's failure would
-        // turn a failed hardware proof into a passing required Gate.
-        const admissionRun = stringAt(
-            stepNamed(jobAt(heavyWorkflow, BROWSER_AI_WEBGPU_JOB), 'Run Browser AI WebGPU admission'),
-            'run'
-        );
-        for (const exitCode of [0, 7]) {
-            const directory = mkdtempSync(join(tmpdir(), 'sourdaw-browser-ai-webgpu-diagnostics-'));
-            try {
-                writeFileSync(
-                    join(directory, 'pnpm'),
-                    '#!/bin/sh\nprintf "pnpm called: %s; DEBUG=%s\\n" "$*" "$DEBUG"\nexit "$FAKE_PNPM_EXIT"\n',
-                    { mode: 0o755 }
-                );
-                const result = spawnSync('bash', ['-c', admissionRun], {
-                    cwd: directory,
-                    encoding: 'utf8',
-                    env: {
-                        ...process.env,
-                        DEBUG: 'pw:api,pw:browser',
-                        FAKE_PNPM_EXIT: String(exitCode),
-                        PATH: `${directory}${delimiter}${process.env.PATH ?? ''}`,
-                    },
-                    timeout: 10_000,
-                });
-                expect(result.error).toBeUndefined();
-                expect(result.status).toBe(exitCode);
-                const log = readFileSync(join(directory, BROWSER_AI_WEBGPU_LOG), 'utf8');
-                expect(log).toContain('pnpm called: test:e2e:browser-ai-webgpu-admission; DEBUG=pw:api,pw:browser');
-                expect(log).toMatch(/\[browser-ai-webgpu\] started \d{4}-\d{2}-\d{2}T/);
-                expect(log).toContain(`command=${exitCode} log=0`);
-            } finally {
-                rmSync(directory, { recursive: true, force: true });
-            }
-        }
-
-        for (const runner of ['self-hosted', 'macos-14', 'macos-15-large', 'macos-15-xlarge']) {
-            const premiumRunner = asRecord(structuredClone(heavyWorkflow), `${runner} Browser AI heavyWorkflow`);
-            jobAt(premiumRunner, BROWSER_AI_WEBGPU_JOB)['runs-on'] = runner;
-            expect(() => assertBrowserAiWebGpuJob(premiumRunner)).toThrow(
-                'Browser AI WebGPU job must use the standard macos-15 runner'
-            );
-        }
-
-        const fastLane = asRecord(structuredClone(heavyWorkflow), 'fast-lane Browser AI heavyWorkflow');
-        jobAt(fastLane, BROWSER_AI_WEBGPU_JOB).if = "needs.decide.outputs.e2e == 'true'";
-        expect(() => assertBrowserAiWebGpuJob(fastLane)).toThrow(
-            'Browser AI WebGPU job must retain its selected hardware condition'
-        );
-
-        const defaultMatrix = asRecord(structuredClone(heavyWorkflow), 'default-matrix Browser AI heavyWorkflow');
-        stepNamed(jobAt(defaultMatrix, BROWSER_AI_WEBGPU_JOB), 'Run Browser AI WebGPU admission').run =
-            'pnpm test:e2e tests/e2e/browserAiWebGpuAdmission.spec.ts';
-        expect(() => assertBrowserAiWebGpuJob(defaultMatrix)).toThrow(
-            'Browser AI WebGPU job must run the dedicated hardware command'
-        );
-
-        const unboundedAdmission = asRecord(structuredClone(heavyWorkflow), 'unbounded Browser AI admission');
-        delete stepNamed(jobAt(unboundedAdmission, BROWSER_AI_WEBGPU_JOB), 'Run Browser AI WebGPU admission')[
-            'timeout-minutes'
-        ];
-        expect(() => assertBrowserAiWebGpuJob(unboundedAdmission)).toThrow(
-            'Browser AI WebGPU admission must fail before the job limit with Playwright diagnostics'
-        );
-
-        const skippedDiagnostics = asRecord(structuredClone(heavyWorkflow), 'skipped Browser AI diagnostics');
-        stepNamed(jobAt(skippedDiagnostics, BROWSER_AI_WEBGPU_JOB), 'Upload Browser AI WebGPU diagnostics').if =
-            '${{ success() }}';
-        expect(() => assertBrowserAiWebGpuJob(skippedDiagnostics)).toThrow(
-            'Browser AI WebGPU diagnostics must retain only the log and failure traces after a failed step'
-        );
-
-        const unboundedHeavyInstall = asRecord(structuredClone(heavyWorkflow), 'unbounded Browser AI heavyWorkflow');
-        delete stepNamed(jobAt(unboundedHeavyInstall, BROWSER_AI_WEBGPU_JOB), 'Install Chromium')['timeout-minutes'];
-        expect(() => assertBrowserAiWebGpuJob(unboundedHeavyInstall)).toThrow(
-            'Browser AI WebGPU must bound every named step'
-        );
 
         const unboundedNightlyInstall = asRecord(structuredClone(nightly), 'unbounded Browser AI nightly');
         delete stepNamed(jobAt(unboundedNightlyInstall, BROWSER_AI_WEBGPU_JOB), 'Install Chromium')['timeout-minutes'];
         expect(() => assertNightlyBrowserAiWebGpuJob(unboundedNightlyInstall)).toThrow(
             'Browser AI WebGPU job must bound its Chromium install so a stalled download fails fast'
-        );
-
-        const disconnectedGate = asRecord(structuredClone(heavyWorkflow), 'disconnected Browser AI heavy workflow');
-        const heavyGateNeeds = arrayAt(jobAt(disconnectedGate, 'heavy-gate'), 'needs');
-        heavyGateNeeds.splice(heavyGateNeeds.indexOf(BROWSER_AI_WEBGPU_JOB), 1);
-        expect(() => assertBrowserAiWebGpuJob(disconnectedGate)).toThrow(
-            'the heavy summary must depend on the Browser AI WebGPU job'
         );
 
         const indirectPackageScript = asRecord(structuredClone(packageManifest), 'indirect package manifest');
@@ -5006,7 +6271,7 @@ describe('health gates workflow contract', () => {
         expect(() => requireBrowserWebGpuHardware({ status: 'unavailable', reason: 'fallback-adapter' })).toThrow(
             'This Browser AI proof requires hardware WebGPU (fallback-adapter)'
         );
-    });
+    }, 70_000);
 
     it('reports a sole nightly E2E report failure on scheduled runs', () => {
         const report = jobAt(nightly, 'nightly-report');
@@ -5097,34 +6362,35 @@ describe('health gates workflow contract', () => {
         expect(updateCall[6]).toContain('https://github.com/owner/repository/actions/runs/1');
     });
 
-    it('requires selected PR and browser checks to succeed, including after cancellation', () => {
-        const gateScript = assertGateContract(workflow, 'gate', 'Gate', GATE_CONDITION);
-        const selectedMatrix = JSON.stringify({ include: [{ id: 1, specs: ['tests/e2e/export.spec.ts'] }] });
+    // Timeout: 20 spawns x SPAWN_CEILING_MS.
+    it('requires selected PR checks to succeed, including after cancellation', () => {
+        const gateScript = assertGateContract(workflow);
         const requiredResults = (codeql: 'true' | 'false', overrides: Record<string, JobResult> = {}) =>
             JSON.stringify({
                 scope: {
                     result: overrides.scope ?? 'success',
-                    outputs: { matrix: selectedMatrix, browser: 'true', 'browser-ai': 'false', codeql },
+                    outputs: { codeql },
                 },
-                'e2e-build': { result: overrides['e2e-build'] ?? 'success' },
                 validation: { result: overrides.validation ?? 'success' },
-                affected: { result: overrides.affected ?? 'success' },
                 codeql: { result: overrides.codeql ?? (codeql === 'true' ? 'success' : 'skipped') },
             });
-        const gateStatus = (results: string, draft = 'false') =>
-            runResultsGuard(gateScript, results, { MATRIX: selectedMatrix, DRAFT: draft });
+        const gateStatus = (results: string, draft = 'false') => runResultsGuard(gateScript, results, { DRAFT: draft });
         expect(gateStatus(requiredResults('true'))).toBe(0);
         expect(gateStatus(requiredResults('false'))).toBe(0);
-        for (const dependency of ['scope', 'e2e-build', 'validation', 'affected', 'codeql']) {
+        for (const dependency of ['scope', 'validation', 'codeql']) {
             for (const result of ['failure', 'cancelled', 'skipped'] as const) {
                 expect(gateStatus(requiredResults('true', { [dependency]: result }))).not.toBe(0);
             }
         }
+        const failedPreflight = JSON.stringify({
+            scope: { result: 'failure', outputs: {} },
+            validation: { result: 'skipped' },
+            codeql: { result: 'skipped' },
+        });
+        expect(runResultsGuard(gateScript, failedPreflight, { DRAFT: 'false' })).not.toBe(0);
         const draft = JSON.stringify({
             scope: { result: 'skipped', outputs: {} },
-            'e2e-build': { result: 'skipped' },
             validation: { result: 'skipped' },
-            affected: { result: 'skipped' },
             codeql: { result: 'skipped' },
         });
         expect(gateStatus(draft, 'true')).not.toBe(0);
@@ -5134,7 +6400,6 @@ describe('health gates workflow contract', () => {
                 ...process.env,
                 RESULTS: requiredResults('false'),
                 DRAFT: 'true',
-                MATRIX: selectedMatrix,
             },
         });
         expect(passingDraft.status).not.toBe(0);
@@ -5142,16 +6407,46 @@ describe('health gates workflow contract', () => {
         expect(
             spawnSync('bash', ['-c', gateScript], {
                 encoding: 'utf8',
-                env: { ...process.env, RESULTS: draft, DRAFT: 'true', MATRIX: '' },
+                env: { ...process.env, RESULTS: draft, DRAFT: 'true' },
             }).stdout
         ).toMatch(/^::error title=Gate refused::pull request is a draft\n/u);
         expect(gateStatus(requiredResults('false', { codeql: 'success' }))).not.toBe(0);
-        expect(gateStatus(requiredResults('true').replace('"browser":"true"', '"browser":""'))).not.toBe(0);
+        // A successful scope that publishes no CodeQL verdict, or one that is not exactly
+        // true or false, must refuse: the planner's answer decides whether CodeQL may skip.
+        const withCodeqlOutput = (output: unknown): string =>
+            JSON.stringify({
+                scope: { result: 'success', outputs: output === undefined ? {} : { codeql: output } },
+                validation: { result: 'success' },
+                codeql: { result: 'skipped' },
+            });
+        const unpublishedVerdicts = [undefined, '', 'TRUE', 'yes'];
+        for (const verdict of unpublishedVerdicts) {
+            expect(gateStatus(withCodeqlOutput(verdict)), JSON.stringify(verdict)).not.toBe(0);
+        }
+        expect(
+            gateStatus(
+                JSON.stringify({
+                    scope: { result: 'success' },
+                    validation: { result: 'success' },
+                    codeql: { result: 'skipped' },
+                })
+            )
+        ).not.toBe(0);
+        // The cases bite: a Gate that read an unknown verdict as "may skip" would pass them.
+        expect(gateScript).toContain('else false end');
+        const permissiveGate = gateScript.replace('else false end', 'else true end');
+        expect(permissiveGate).not.toBe(gateScript);
+        expect(runResultsGuard(permissiveGate, withCodeqlOutput(''), { DRAFT: 'false' })).toBe(0);
+        expect(runResultsGuard(permissiveGate, withCodeqlOutput(undefined), { DRAFT: 'false' })).toBe(0);
+        // An end-to-end job smuggled back into the needs is refused: the key set is exact.
+        expect(
+            gateStatus(requiredResults('true').replace('"validation"', '"affected":{"result":"success"},"validation"'))
+        ).not.toBe(0);
         expect(gateStatus('{}')).not.toBe(0);
         const renamedGate = asRecord(structuredClone(workflow), 'renamed gate workflow');
         jobAt(renamedGate, 'gate').name = 'Health summary';
-        expect(() => assertGateContract(renamedGate, 'gate', 'Gate', GATE_CONDITION)).toThrow(
-            'the Gate job must always report under its stable name'
+        expect(() => assertGateContract(renamedGate)).toThrow(
+            'the Gate job must retain its stable name and cancellation condition'
         );
 
         // A job-level continue-on-error concludes the required check success
@@ -5159,95 +6454,36 @@ describe('health gates workflow contract', () => {
         // guard observed.
         const softenedGate = asRecord(structuredClone(workflow), 'softened gate workflow');
         jobAt(softenedGate, 'gate')['continue-on-error'] = true;
-        expect(() => assertGateContract(softenedGate, 'gate', 'Gate', GATE_CONDITION)).toThrow(
-            'the Gate job must not continue on error'
-        );
+        expect(() => assertGateContract(softenedGate)).toThrow('the Gate job must not continue on error');
 
         // A conditional guard step can skip, and a skipped step fails
         // nothing: the job then succeeds unconditionally.
         const conditionalGateGuard = asRecord(structuredClone(workflow), 'conditional-guard gate workflow');
         stepNamed(jobAt(conditionalGateGuard, 'gate'), 'Require selected checks to succeed').if = 'false';
-        expect(() => assertGateContract(conditionalGateGuard, 'gate', 'Gate', GATE_CONDITION)).toThrow(
-            'the gate guard step must run after cancellation'
+        expect(() => assertGateContract(conditionalGateGuard)).toThrow(
+            "the gate guard step must use its job's cancellation condition"
         );
+    }, 320_000);
 
-        const heavyGateScript = assertGateContract(heavyWorkflow, 'heavy-gate', 'HeavyGate', HEAVY_GATE_CONDITION);
-        const browserResults = (e2e: JobResult, report: JobResult, hardware: JobResult) =>
-            JSON.stringify({
-                e2e: { result: e2e },
-                'e2e-report': { result: report },
-                'browser-ai-webgpu': { result: hardware },
-            });
-        const emptyMatrix = JSON.stringify({ include: [] });
-        expect(
-            runResultsGuard(heavyGateScript, browserResults('success', 'success', 'skipped'), {
-                MATRIX: selectedMatrix,
-                BROWSER_AI: 'false',
-            })
-        ).toBe(0);
-        expect(
-            runResultsGuard(heavyGateScript, browserResults('skipped', 'skipped', 'skipped'), {
-                MATRIX: emptyMatrix,
-                BROWSER_AI: 'false',
-            })
-        ).toBe(0);
-        expect(
-            runResultsGuard(heavyGateScript, browserResults('success', 'success', 'success'), {
-                MATRIX: selectedMatrix,
-                BROWSER_AI: 'true',
-            })
-        ).toBe(0);
-        for (const result of ['failure', 'cancelled', 'skipped'] as const) {
-            expect(
-                runResultsGuard(heavyGateScript, browserResults(result, 'success', 'skipped'), {
-                    MATRIX: selectedMatrix,
-                    BROWSER_AI: 'false',
-                })
-            ).not.toBe(0);
-        }
-        expect(
-            runResultsGuard(heavyGateScript, browserResults('success', 'skipped', 'skipped'), {
-                MATRIX: selectedMatrix,
-                BROWSER_AI: 'false',
-            })
-        ).not.toBe(0);
-        expect(
-            runResultsGuard(heavyGateScript, browserResults('success', 'success', 'skipped'), {
-                MATRIX: selectedMatrix,
-                BROWSER_AI: 'true',
-            })
-        ).not.toBe(0);
-        expect(
-            runResultsGuard(heavyGateScript, browserResults('skipped', 'skipped', 'skipped'), {
-                MATRIX: '{"include":[{"id":1,"specs":[]}]}',
-                BROWSER_AI: 'false',
-            })
-        ).not.toBe(0);
-
-        const softenedHeavyGate = asRecord(structuredClone(heavyWorkflow), 'softened heavy gate heavyWorkflow');
-        jobAt(softenedHeavyGate, 'heavy-gate')['continue-on-error'] = true;
-        expect(() => assertGateContract(softenedHeavyGate, 'heavy-gate', 'HeavyGate', HEAVY_GATE_CONDITION)).toThrow(
-            'the HeavyGate job must not continue on error'
-        );
-
-        const conditionalHeavyGateGuard = asRecord(
-            structuredClone(heavyWorkflow),
-            'conditional-guard heavy gate heavyWorkflow'
-        );
-        stepNamed(jobAt(conditionalHeavyGateGuard, 'heavy-gate'), 'Require selected browser jobs to succeed').if =
-            'false';
-        expect(() =>
-            assertGateContract(conditionalHeavyGateGuard, 'heavy-gate', 'HeavyGate', HEAVY_GATE_CONDITION)
-        ).toThrow('the heavy-gate guard step must run after cancellation');
-    });
-
+    // Timeout: 37 spawns x SPAWN_CEILING_MS.
     it('makes the selected tooling unit job mandatory in the validation result', () => {
         const gate = jobAt(validationWorkflow, 'validation-gate');
-        expect(gate.if).toBe(GATE_CONDITION);
+        const assertCancellation = (candidate: UnknownRecord) => {
+            const job = jobAt(candidate, 'validation-gate');
+            expect(job.if).toBe(INTERMEDIATE_GATE_CONDITION);
+            expect(stepNamed(job, 'Require selected validation jobs to succeed').if).toBe(INTERMEDIATE_GATE_CONDITION);
+        };
+        assertCancellation(validationWorkflow);
+        const cancelledJob = asRecord(structuredClone(validationWorkflow), 'cancelled validation job');
+        jobAt(cancelledJob, 'validation-gate').if = GATE_CONDITION;
+        expect(() => assertCancellation(cancelledJob)).toThrow();
+        const cancelledStep = asRecord(structuredClone(validationWorkflow), 'cancelled validation step');
+        stepNamed(jobAt(cancelledStep, 'validation-gate'), 'Require selected validation jobs to succeed').if =
+            GATE_CONDITION;
+        expect(() => assertCancellation(cancelledStep)).toThrow();
         expect(arrayAt(gate, 'needs')).toEqual(VALIDATION_JOBS.filter((job) => job !== 'validation-gate'));
         expect(gate['continue-on-error']).toBeUndefined();
         const step = stepNamed(gate, 'Require selected validation jobs to succeed');
-        expect(step.if).toBe(GATE_CONDITION);
         expect(recordAt(step, 'env').RESULTS).toBe('${{ toJSON(needs) }}');
         expect(recordAt(step, 'env').MODE).toBeUndefined();
         const script = stringAt(step, 'run');
@@ -5255,7 +6491,6 @@ describe('health gates workflow contract', () => {
             PROFILE: 'tooling',
             WEB: 'true',
             UNCLASSIFIED: 'true',
-            BROWSER: 'false',
         });
         const selected = new Set(selectedPrValidationJobs(scope));
         const results: Record<string, { result: string; outputs?: UnknownRecord }> = Object.fromEntries(
@@ -5278,7 +6513,6 @@ describe('health gates workflow contract', () => {
             RUST: 'true',
             SERVER: 'true',
             WEB: 'true',
-            BROWSER: 'true',
         });
         const broadSelected = new Set(selectedPrValidationJobs(broadScope));
         const full: Record<string, { result: string; outputs?: UnknownRecord }> = Object.fromEntries(
@@ -5289,7 +6523,17 @@ describe('health gates workflow contract', () => {
         );
         full.decide = { result: 'success', outputs: broadScope };
         expect(run(full)).toBe(0);
-        const broadJobs = ['unit', 'unit-coverage', 'build', 'rust', 'native-macos', 'native-windows', 'native-parity'];
+        const broadJobs = [
+            'unit',
+            'unit-coverage',
+            'build',
+            'rust',
+            'native-macos',
+            'native-windows',
+            'native-linux',
+            'native-windows-crate',
+            'native-parity',
+        ];
         for (const job of broadJobs) {
             for (const outcome of ['failure', 'cancelled', 'skipped']) {
                 expect(run({ ...full, [job]: { result: outcome } })).not.toBe(0);
@@ -5298,12 +6542,41 @@ describe('health gates workflow contract', () => {
             delete missingJob[job];
             expect(run(missingJob)).not.toBe(0);
         }
+        // Lint, boundaries and static are selected on every code-bearing head, so the result must refuse a
+        // failed, cancelled, skipped or missing run of each, in the tooling fixture and the broad one.
+        for (const fixture of [results, full]) {
+            for (const job of ['lint', 'boundaries', 'static']) {
+                expect(fixture[job]?.result, `${job} must be selected in the fixture`).toBe('success');
+                for (const outcome of ['failure', 'cancelled', 'skipped']) {
+                    expect(run({ ...fixture, [job]: { result: outcome } }), `${job} ${outcome}`).not.toBe(0);
+                }
+                const withoutJob = Object.fromEntries(Object.entries(fixture).filter(([name]) => name !== job));
+                expect(run(withoutJob), `${job} missing`).not.toBe(0);
+            }
+        }
+        // A head that carries only prose selects neither lint nor boundaries; running them is refused.
+        const docsScope = runScopeScript(assertScopeContract(validationWorkflow), 'pull_request', {
+            PROFILE: 'docs',
+        });
+        expect(docsScope.code).toBe('false');
+        const docsSelected = new Set(selectedPrValidationJobs(docsScope));
+        const docs: Record<string, { result: string; outputs?: UnknownRecord }> = Object.fromEntries(
+            VALIDATION_JOBS.filter((job) => job !== 'validation-gate').map((job) => [
+                job,
+                { result: docsSelected.has(job) ? 'success' : 'skipped' },
+            ])
+        );
+        docs.decide = { result: 'success', outputs: docsScope };
+        expect(run(docs)).toBe(0);
+        for (const job of ['lint', 'boundaries']) {
+            expect(run({ ...docs, [job]: { result: 'success' } }), `${job} ran on a docs head`).not.toBe(0);
+        }
         const wrongRequiredMode = cloneWorkflows('preliminary required validation');
         recordAt(jobAt(wrongRequiredMode.health, 'validation'), 'with').mode = 'preliminary';
         expect(() => assertJobGraph(wrongRequiredMode)).toThrow(
-            'required browser smoke must consume the affected scope'
+            'required validation must consume the affected profile'
         );
-    });
+    }, 370_000);
 
     it('runs a trusted, credentialless scanner over the untrusted target history', () => {
         expect(() => assertCredentiallessScanner(nightly)).not.toThrow();
@@ -5385,6 +6658,7 @@ describe('health gates workflow contract', () => {
         );
     });
 
+    // Timeout: 7 spawns x SPAWN_CEILING_MS.
     it('promotes the validated revision daily, only with a credential and only when it changed', () => {
         expect(() => assertGitDeploymentsDisabled(vercelConfig)).not.toThrow();
         expect(() => assertCrossOriginIsolationHeaders(vercelConfig)).not.toThrow();
@@ -5570,7 +6844,7 @@ describe('health gates workflow contract', () => {
         expect(() => assertDailyDeployTrain(unvalidatedTrain)).toThrow('the daily deploy train must depend on codeql');
 
         const widenedTrain = asRecord(structuredClone(nightly), 'widened deploy train');
-        arrayAt(jobAt(widenedTrain, DEPLOY_WEB_JOB), 'needs').push('smoke');
+        arrayAt(jobAt(widenedTrain, DEPLOY_WEB_JOB), 'needs').push('collab-server');
         expect(() => assertDailyDeployTrain(widenedTrain)).toThrow(
             'the daily deploy train must depend on exactly the scheduled validation legs'
         );
@@ -5736,9 +7010,57 @@ describe('health gates workflow contract', () => {
         );
 
         const gatingTrain = cloneWorkflows('gating deploy train');
-        arrayAt(jobAt(gatingTrain.heavy, 'heavy-gate'), 'needs').push(DEPLOY_WEB_JOB);
+        arrayAt(jobAt(gatingTrain.health, 'gate'), 'needs').push(DEPLOY_WEB_JOB);
         expect(() => assertDeployOutsideSummaries(gatingTrain)).toThrow(
-            'the daily deploy train must stay outside the heavy summary'
+            'the daily deploy train must stay outside the required Gate'
         );
+    }, 70_000);
+    describe('bounded child process trees', () => {
+        const isAlive = (pid: number): boolean => {
+            try {
+                process.kill(pid, 0);
+                return true;
+            } catch {
+                return false;
+            }
+        };
+        const withPidFile = async (run: (pidFile: string) => Promise<void> | void): Promise<void> => {
+            const directory = mkdtempSync(join(tmpdir(), 'sourdaw-bounded-tree-'));
+            const pidFile = join(directory, 'grandchild.pid');
+            try {
+                await run(pidFile);
+            } finally {
+                const leftover = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8')) : 0;
+                if (leftover > 0 && isAlive(leftover)) {
+                    process.kill(leftover, 'SIGKILL');
+                }
+                rmSync(directory, { recursive: true, force: true });
+            }
+        };
+
+        it('fails within its bound, names the command and kills a grandchild that holds the output', async () => {
+            await withPidFile(async (pidFile) => {
+                const bound = 1500;
+                const script = `sleep 600 & echo $! > "${pidFile}"; sleep 600`;
+                const started = Date.now();
+                expect(() => spawnBoundedSync('bash', ['-c', script], { encoding: 'utf8' }, bound)).toThrow(
+                    `\`bash -c ${script}\` did not complete within ${String(bound)} ms`
+                );
+                expect(Date.now() - started).toBeLessThan(bound + 2500);
+                const grandchild = Number(readFileSync(pidFile, 'utf8'));
+                await vi.waitFor(() => expect(isAlive(grandchild)).toBe(false), { timeout: 3000 });
+            });
+        });
+
+        it('kills a background process that outlives a child which exited normally', async () => {
+            await withPidFile(async (pidFile) => {
+                const script = `sleep 600 & echo $! > "${pidFile}"; echo done`;
+                const result = spawnBoundedSync('bash', ['-c', script], { encoding: 'utf8' }, 5000);
+                expect(result.status).toBe(0);
+                expect(result.stdout).toBe('done\n');
+                const grandchild = Number(readFileSync(pidFile, 'utf8'));
+                await vi.waitFor(() => expect(isAlive(grandchild)).toBe(false), { timeout: 3000 });
+            });
+        });
     });
 });

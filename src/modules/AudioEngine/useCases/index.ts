@@ -13,6 +13,7 @@ export { getDrumKitByIndex } from './audioEngineQueries/getDrumKitByIndex';
 export { getFactoryDrumKitByIndex } from './audioEngineQueries/getFactoryDrumKitByIndex';
 
 export { startAudioRecording } from './audioRecorder/startAudioRecording';
+export { startLoopStationCapture } from './audioRecorder/startLoopStationCapture';
 export { startInputMonitoring } from './audioRecorder/startInputMonitoring';
 export { stopAudioRecording } from './audioRecorder/stopAudioRecording';
 export { stopInputMonitoring } from './audioRecorder/stopInputMonitoring';
@@ -23,6 +24,29 @@ export { syncAutoInputMonitoring } from './audioRecorder/syncAutoInputMonitoring
 export { rearmCommittedTrackInputMonitoring } from './audioRecorder/rearmCommittedTrackInputMonitoring';
 export { configureInputMonitoringProjectAccess } from './configureInputMonitoringProjectAccess';
 export { requestMicPermission } from './audioRecorder/requestMicPermission';
+
+export { acceptsSidechainInput } from './deviceCapabilities/acceptsSidechainInput';
+export { capturesNativeCalibration } from './deviceCapabilities/capturesNativeCalibration';
+export { classifyNoteReceivingDevice } from './deviceCapabilities/classifyNoteReceivingDevice';
+export { DRUM_KIT_DEFAULT_LEVEL_DB } from './deviceCapabilities/drumKitDefaultLevelDb';
+export { isBuiltinSynthDevice } from './deviceCapabilities/isBuiltinSynthDevice';
+export { isBypassedNoteReceiver } from './deviceCapabilities/isBypassedNoteReceiver';
+export { findMidiTransformDevice } from './deviceCapabilities/findMidiTransformDevice';
+export { findPadOutputHost } from './deviceCapabilities/findPadOutputHost';
+export { getSidechainTargetCapability } from './deviceCapabilities/getSidechainTargetCapability';
+export { hasPadOutputHost } from './deviceCapabilities/hasPadOutputHost';
+export { hostsPadOutputs } from './deviceCapabilities/hostsPadOutputs';
+export { hostsStoredControllers } from './deviceCapabilities/hostsStoredControllers';
+export { isDrumDevice } from './deviceCapabilities/isDrumDevice';
+export { isMidiTransformDevice } from './deviceCapabilities/isMidiTransformDevice';
+export { isToasterDevice } from './deviceCapabilities/isToasterDevice';
+export { readDrumKitOutputGain } from './deviceCapabilities/readDrumKitOutputGain';
+export { readStoredControllerDefault } from './deviceCapabilities/readStoredControllerDefault';
+export { resolveDrumKitBy } from './deviceCapabilities/resolveDrumKitBy';
+export { resolveDrumKitOutputGain } from './deviceCapabilities/resolveDrumKitOutputGain';
+export { resolveLiveNoteControls } from './deviceCapabilities/resolveLiveNoteControls';
+export { resolveStoredControllerHosting } from './deviceCapabilities/resolveStoredControllerHosting';
+export { resolveNoteReceivingInstrument } from './deviceCapabilities/resolveNoteReceivingInstrument';
 
 export { playAuditionNote } from './audition';
 export { acquireCheckpointAudioRetention } from './acquireCheckpointAudioRetention';
@@ -48,6 +72,9 @@ export { prepareCachedAudioBuffersFromIdb } from './prepareCachedAudioBuffersFro
 export { cachePreviewAudioBuffer } from './cachePreviewAudioBuffer';
 export { playCachedAudioBufferPreview } from './playCachedAudioBufferPreview';
 export { playAudioBufferPreview } from './playAudioBufferPreview';
+export { playLoopStationBuffer } from './playLoopStationBuffer';
+export { beginAudioPreviewIntent } from './beginAudioPreviewIntent';
+export { playAudioPreviewTone } from './playAudioPreviewTone';
 export { playExclusiveAudioBufferPreview } from './playExclusiveAudioBufferPreview';
 export { persistPreparedAudioBuffer } from './persistPreparedAudioBuffer';
 export { reclaimPreparedAudioBufferOrphans } from './reclaimPreparedAudioBufferOrphans';
@@ -80,11 +107,13 @@ export { discardDecodedAudioFile } from './discardDecodedAudioFile';
 export { discardDecodedAudioFileIfCurrent } from './discardDecodedAudioFileIfCurrent';
 
 export { updateDeviceParam } from './deviceControls/updateDeviceParam';
+export { updateDeviceParameters } from './deviceControls/updateDeviceParameters';
 export { captureDeviceParameterRuntimeWriteAuthority } from './deviceControls/captureDeviceParameterRuntimeWriteAuthority';
+export { captureNativeBuiltinParameterWriter } from './deviceControls/captureNativeBuiltinParameterWriter';
 export { writeNativeBuiltinParameters } from './deviceControls/writeNativeBuiltinParameters';
 export { holdWebFallbackDeviceParam } from './deviceControls/holdWebFallbackDeviceParam';
+export { applyRuntimeGrinderPreset } from './deviceControls/applyRuntimeGrinderPreset';
 export { updateDevicePatch } from './deviceControls/updateDevicePatch';
-export { scheduleDeviceParam } from './deviceControls/scheduleDeviceParam';
 export { scheduleDeviceKeyOn } from './deviceControls/scheduleDeviceKeyOn';
 export { scheduleDeviceKeyOff } from './deviceControls/scheduleDeviceKeyOff';
 export { updateDeviceBypass } from './deviceControls/updateDeviceBypass';
@@ -94,7 +123,10 @@ export { updateMidiFxBypass } from './deviceControls/updateMidiFxBypass';
 export { updateMidiFxParam } from './deviceControls/updateMidiFxParam';
 export { importScoringTuning } from './deviceControls/importScoringTuning';
 
-export { getAudioContext, audioEngine } from './engineAccess/getAudioContext';
+export { getAudioContext } from './engineAccess/getAudioContext';
+export { createAudioEngine } from './engineAccess/createAudioEngine';
+export { AudioEngineToken, registerAudioEngine } from './engineAccess/audioEngineToken';
+export { readAudioEngine } from './engineAccess/readAudioEngine';
 export { getEngineState } from './engineAccess/getEngineState';
 export { getEngineDiagnostics } from './engineAccess/getEngineDiagnostics';
 export { getEngineHealth } from './engineAccess/getEngineHealth';
@@ -104,8 +136,6 @@ export { isEngineAudioAvailable } from './engineAccess/isEngineAudioAvailable';
 export { refreshEngineRtDiagnostics } from './engineAccess/refreshEngineRtDiagnostics';
 export { readNativeOutputLatency } from './engineAccess/readNativeOutputLatency';
 export { readNativeEngineStatus } from './engineAccess/readNativeEngineStatus';
-export { getDeviceReadinessDiagnostics } from './engineAccess/getDeviceReadinessDiagnostics';
-export { resetEnginePlaybackLatencyStats } from './engineAccess/resetEnginePlaybackLatencyStats';
 export { resumeEngine } from './engineAccess/resumeEngine';
 export { waitForDevices } from './engineAccess/waitForDevices';
 export { resetAudioGraph } from './engineAccess/resetAudioGraph';
@@ -138,6 +168,7 @@ export { refreshSidechainAlignment } from './engineAccess/refreshSidechainAlignm
 export { getFinalFeatureHandlers } from './getFinalFeatureHandlers';
 
 export { configureAudioDeviceRuntimeSink } from './configureAudioDeviceRuntimeSink';
+export { ensureAudioEngineInitialized } from './ensureAudioEngineInitialized';
 export { initializeAudioEngine } from './initializeAudioEngine';
 
 export { claimNativeSessionRearm } from './livePlayback/claimNativeSessionRearm';
@@ -153,14 +184,16 @@ export { hasLiveNativeGraphSession } from './livePlayback/hasLiveNativeGraphSess
 // Published because the project-leaving use cases own the commit point the pedal latch is scoped to.
 export { forgetProjectLatchedPedals } from './livePlayback/forgetProjectLatchedPedals';
 export { isDeviceCarriedByNativeSession } from './livePlayback/isDeviceCarriedByNativeSession';
+export { startNativeGrandBoulePreviewNote } from './livePlayback/startNativeGrandBoulePreviewNote';
 // Published because the composition root decides which of the Tuner's two carriers publishes a reading.
 export { isTunerTelemetryNativelyOwned } from './livePlayback/isTunerTelemetryNativelyOwned';
-// Published because the MIDI module's live note sink needs the same answer the session's own sink reads.
-export { soundsNativeNotes } from './livePlayback/soundsNativeNotes';
+// Published because the MIDI module's live note sink admits a carried Crumbs sampler as well as a body that sounds notes.
+export { takesCarriedNativeNotes } from './livePlayback/takesCarriedNativeNotes';
 export { mirrorDeviceChainDelta } from './livePlayback/mirrorDeviceChainDelta';
 // Published because handleSetDeviceState needs the same bank-key-changed law mirrorDeviceChainDelta swaps on (#4203).
 export { projectsToDifferentNativeBank } from './livePlayback/projectsToDifferentNativeBank';
 // Published because the transport has to know, before it can await anything, whether a play here is offered a session.
+export { clearParkedNativeClapAuxReturn } from './livePlayback/clearParkedNativeClapAuxReturn';
 export { nativeLiveGraphSessionOffered } from './livePlayback/nativeLiveGraphSessionOffered';
 export { nativeLiveGraphSessionSplice } from './livePlayback/nativeLiveGraphSessionSplice';
 export { recordNativeChainReleases } from './livePlayback/recordNativeChainReleases';
@@ -168,7 +201,10 @@ export { syncNativeTimelineSamples } from './livePlayback/syncNativeTimelineSamp
 export { readNativeEnginePlayheadSeconds } from './livePlayback/readNativeEnginePlayheadSeconds';
 export { createNativeRecordingCaptureClock } from './livePlayback/nativeRecordingCaptureClock';
 export { repositionNativeLiveGraphSession } from './livePlayback/repositionNativeLiveGraphSession';
+export { discardNativeLiveHoldReleases } from './livePlayback/discardNativeLiveHoldReleases';
+export { releaseNativeLiveHolds } from './livePlayback/releaseNativeLiveHolds';
 export { sendNativeLiveMidiControl } from './livePlayback/sendNativeLiveMidiControl';
+export { sendNativeLiveMidiChannel } from './livePlayback/sendNativeLiveMidiChannel';
 export { sendNativeLiveMidiNote } from './livePlayback/sendNativeLiveMidiNote';
 export { startNativeLiveGraphSession } from './livePlayback/startNativeLiveGraphSession';
 export { stopNativeLiveGraphSession } from './livePlayback/stopNativeLiveGraphSession';
@@ -187,6 +223,7 @@ export { isRenderBusyError } from './offlineRender/isRenderBusyError';
 export { checkCancel } from './offlineRender/checkCancel';
 export { endExportCancellationScope } from './offlineRender/endExportCancellationScope';
 export { getAutoDetectedTailSeconds } from './offlineRender/getAutoDetectedTailSeconds';
+export { engineSampleRateOf } from './offlineRender/engineSampleRateOf';
 export { getDeviceChainTailSeconds } from './offlineRender/getDeviceChainTailSeconds';
 export { renderOffline } from './renderOffline';
 export { exportStems } from './exportStems';
@@ -196,6 +233,7 @@ export { configureOfflinePpqEndpointProjection } from './configureOfflinePpqEndp
 export { configureOfflineYeastMidiProcessing } from './configureOfflineYeastMidiProcessing';
 export { getOfflineYeastRackReader } from './getOfflineYeastRackReader';
 export { projectOfflineYeastTrackNotes } from './offlineRender/projectOfflineYeastTrackNotes';
+export { projectStripAutomationWrites } from './offlineRender/projectStripAutomationWrites';
 export { renderTrackSubgraphOffline } from './offlineRender/renderTrackSubgraphOffline';
 export { readOfflineAdjustmentRenderClass } from './offlineRender/readOfflineAdjustmentRenderClass';
 export { projectOfflineAudioClipPlaybacks } from './offlineRender/projectOfflineAudioClipPlaybacks';
@@ -242,7 +280,17 @@ export { matchesRuntimeDeviceChainTopology } from './matchesRuntimeDeviceChainTo
 
 export { captureOfflineRenderInput } from './offlineRender/captureOfflineRenderInput';
 export { captureOfflineRenderProjectSource } from './offlineRender/captureOfflineRenderProjectSource';
+export { readLiveOfflineRenderProjectModels } from './offlineRender/readLiveOfflineRenderProjectModels';
+export { captureOfflineRenderSessionSource } from './offlineRender/captureOfflineRenderSessionSource';
+export { readLiveOfflineRenderSessionModels } from './offlineRender/readLiveOfflineRenderSessionModels';
+export { describeSubgraphPrintInput } from './offlineRender/describeSubgraphPrintInput';
+export { selectSubgraphPrintInput } from './offlineRender/selectSubgraphPrintInput';
+export { subgraphPrintInputsMatch } from './offlineRender/subgraphPrintInputsMatch';
+export { subscribeSubgraphPrintInputStores } from './offlineRender/subscribeSubgraphPrintInputStores';
 export { findUnloadedHostedPluginDevices } from './offlineRender/findUnloadedHostedPluginDevices';
 export { renderOfflineInput } from './offlineRender/renderOfflineInput';
 
 export { captureOfflineRenderRuntimeInput } from './offlineRender/captureOfflineRenderRuntimeInput';
+
+export { requestNativeLiveClipMove } from './livePlayback/requestNativeLiveClipMove';
+export { isNativeProgrammeOutputOwned } from './livePlayback/isNativeProgrammeOutputOwned';

@@ -2,11 +2,12 @@ import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
 import { requiresAppActionConfirmation } from '#/modules/Command/useCases';
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
-import { doesProductionBriefAllowActionBatch } from '#/modules/Project/useCases';
+import { doesProductionBriefAllowActionBatch, type captureMusicalContentBinding } from '#/modules/Project/useCases';
 import { canonicalJson, digest } from '#/utils/canonicalDigest';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { isAiRuntimeConfigurationChangedError } from '../errors/AiRuntimeConfigurationChangedError';
+import { isLocalModelDownloadRequiredError } from '../errors/LocalModelDownloadRequiredError';
 import { isNoAiBackendError } from '../errors/NoAiBackendError';
 import { AGENT_CONTEXT_RECEIPT_EVIDENCE_MAX_CHARACTERS } from '../models/AgentContext';
 import { REMOTE_EVIDENCE_AGENT_DATA_CATEGORIES } from '../models/AgentDataPolicy';
@@ -17,6 +18,7 @@ import { type CommandBatchDecline } from '../models/CommandBatchDecline';
 import {
     CREATIVE_INTERPRETATION_TOOL_NAME,
     createCreativeInterpretationToolSchema,
+    isPublicCreativeInterpretation,
     type CreativeRequestAuthority,
     getCreativeSelectionSnapshot,
 } from '../models/CreativeInterpretation';
@@ -40,6 +42,7 @@ import { type StemImportPromptScope } from '../models/StemImportCapability';
 import { type ThreadContext } from '../models/ThreadContext';
 import {
     isWorkflowCapabilityId,
+    type LocalWorkflowGrounding,
     WORKFLOW_ACTION_TOOL_NAMES,
     WORKFLOW_CAPABILITY_TOOL_NAME,
     WORKFLOW_METRIC_CAPABILITY_IDS,
@@ -104,6 +107,7 @@ import { type ArbitraryCommandListCompilation, compileArbitraryCommandList } fro
 import { compilePreviewMeasurementProposal } from './compilePreviewMeasurementProposal';
 import { createPlanningInterpretationToolSchema } from './createPlanningInterpretationToolSchema';
 import { describeNoAiBackendRemedy } from './describeNoAiBackendRemedy';
+import { describeRejectedActions } from './describeRejectedActions';
 import { digestCommandBatchContent } from './digestCommandBatchContent';
 import { executeAnalysisMeasure } from './executeAnalysisMeasure';
 import { executeBriefCompile } from './executeBriefCompile';
@@ -117,8 +121,10 @@ import { type ProjectContext } from './getProjectContext';
 import { groundCompiledCommandBatch } from './groundCompiledCommandBatch';
 import { isBriefWritingRequest } from './isBriefWritingRequest';
 import { type ContinuedFigure } from './lastCommitContinuation/lastCommitOutcome';
+import { listRejectedActions } from './listRejectedActions';
 import {
     generateToolPlanningOutcome,
+    type HostedTurnRequest,
     type ProviderAttemptAdmission,
     type ProviderAttemptAdmissionResult,
 } from './llmOrchestration/inference';
@@ -137,6 +143,7 @@ import { projectDeclarativeTransformSnapshot } from './projectDeclarativeTransfo
 import { projectPlanningProviderToolSchemas, type PlanningAnswerPhase } from './projectPlanningProviderToolSchemas';
 import { projectWorkflowMetricToolSchemas } from './projectWorkflowMetricToolSchemas';
 import { readBriefMixIntent } from './readBriefMixIntent';
+import { selectRecipeObjectiveDetail } from './selectRecipeObjectiveDetail';
 import { settledProjectContentMatches } from './settledProjectContentMatches';
 import { splitCompiledCommandList } from './splitCompiledCommandList';
 import { validateActions } from './validateActions';
@@ -150,6 +157,7 @@ type ParsePromptToActionsInput = {
     preset?: { id: string; expectedContext: PresetContext };
     signal?: AbortSignal;
     projectRevision?: string;
+    musicalContentBinding?: ReturnType<typeof captureMusicalContentBinding>;
     stemImportScope?: StemImportPromptScope;
     onProviderResult?: (result: ModelProviderResult) => void;
     streamIdentity?: Pick<ModelProviderStreamIdentity, 'runId' | 'requestId' | 'cancellationGeneration'>;
@@ -437,16 +445,18 @@ function classifyProviderDecline(
 ): PlanningOutcome {
     const { kind, reason, questions } = decline;
     if (kind === 'clarify') {
-        return questions.length === 0
-            ? { kind: 'denied', reason: 'Provider asked for clarification without a question.' }
-            : { kind: 'clarify', reason, questions };
+        if (questions.length === 0) {
+            return { kind: 'denied', reason: 'Provider asked for clarification without a question.' };
+        }
+        return { kind: 'clarify', reason, questions };
     }
     const searchedCommandIndex = receipts.some(
         (receipt) => receipt.toolName === AGENT_COMMAND_INDEX_SEARCH_TOOL_NAME && receipt.status === 'success'
     );
-    return searchedCommandIndex
-        ? { kind: 'unsupported', reason, searchedIntents: [...searchedIntents] }
-        : { kind: 'denied', reason: 'Provider declined as unsupported without searching the command index.' };
+    if (!searchedCommandIndex) {
+        return { kind: 'denied', reason: 'Provider declined as unsupported without searching the command index.' };
+    }
+    return { kind: 'unsupported', reason, searchedIntents: [...searchedIntents] };
 }
 
 /**
@@ -460,9 +470,10 @@ function classifyPlannedIntentResult(result: IntentResult): PlanningOutcome {
     if (result.actions.length > 0) {
         return { kind: 'proposal' };
     }
-    return result.rejectionReason === undefined
-        ? { kind: 'no-match' }
-        : { kind: 'denied', reason: result.rejectionReason };
+    if (result.rejectionReason === undefined) {
+        return { kind: 'no-match' };
+    }
+    return { kind: 'denied', reason: result.rejectionReason };
 }
 
 /** The fields that say what the request was admitted to mean; `authorityId` is identity, not meaning. */
@@ -503,10 +514,7 @@ function reconcileCorrectionCreativeAuthority(
 function createFastPathResult(input: CreateFastPathResultInput): IntentResult {
     const validated = validateActions(input.actions);
     if (validated.length !== input.actions.length) {
-        const rejectedTypes = input.actions
-            .filter((action) => !validated.includes(action))
-            .map((action) => action.type)
-            .join(', ');
+        const rejectedTypes = describeRejectedActions(listRejectedActions(input.actions, validated));
         return {
             actions: [],
             rawText: input.prompt,
@@ -752,6 +760,7 @@ const planPromptIntent = inject({ logger })(
             preset,
             signal,
             projectRevision,
+            musicalContentBinding,
             stemImportScope,
             onProviderResult,
             streamIdentity,
@@ -1051,6 +1060,7 @@ const planPromptIntent = inject({ logger })(
                     };
                 }
                 const metricCatalog = prepareMetricIntentCatalog({ prompt, answer: answerCatalog });
+                const recipeObjectiveDetail = selectRecipeObjectiveDetail();
                 // The loop is told only whether a call was admitted. The record itself stays here, so a
                 // provider turn that echoes receipt text back cannot restate it as its own authority.
                 let creativeAuthority: CreativeRequestAuthority | undefined;
@@ -1180,7 +1190,25 @@ const planPromptIntent = inject({ logger })(
                         },
                     };
                 };
+                const offeredMusicalWorkflows: NonNullable<
+                    Parameters<typeof runApplicationOwnedToolLoop>[0]['offeredMusicalWorkflows']
+                >[number][] = [];
+                if (articulationTransferCapability) {
+                    offeredMusicalWorkflows.push('articulation-transfer');
+                }
+                if (midiOverlapTransformCapability) {
+                    offeredMusicalWorkflows.push('midi-overlap-shortening');
+                }
+                if (syncopatedArpeggioCapability) {
+                    offeredMusicalWorkflows.push('syncopated-arpeggio');
+                }
+                if (drumPreviewBranchesCapability) {
+                    offeredMusicalWorkflows.push('drum-preview-branches');
+                }
                 const planningOutcome = await runApplicationOwnedToolLoop({
+                    musicalContentBinding,
+                    offeredMusicalWorkflows,
+                    readCreativeAuthority: () => creativeAuthority,
                     ...(readonly ? {} : { requireWholeRequestIntake: true as const }),
                     // The loop binds this authority to the actual admitted generic or workflow intake.
                     readMeasurementOpportunity: () => {
@@ -1352,6 +1380,14 @@ const planPromptIntent = inject({ logger })(
                                           };
                                       }
                                       creativeAuthority = admission.authority;
+                                      const publicReadingReceipt: { creativeInterpretation?: string } = {};
+                                      if (
+                                          'creativeInterpretation' in admission &&
+                                          isPublicCreativeInterpretation(admission.creativeInterpretation)
+                                      ) {
+                                          publicReadingReceipt.creativeInterpretation =
+                                              admission.creativeInterpretation;
+                                      }
                                       return {
                                           status: 'admitted',
                                           providerProjection:
@@ -1370,6 +1406,7 @@ const planPromptIntent = inject({ logger })(
                                                   editDimensions: admission.authority.editDimensions,
                                                   prohibitions: admission.authority.prohibitions,
                                                   creationSlots: admission.authority.creationSlots,
+                                                  ...publicReadingReceipt,
                                               },
                                               summary:
                                                   'Creative interpretation admitted; acoustic goals require actual compatible preview proof before approval.',
@@ -1445,6 +1482,7 @@ const planPromptIntent = inject({ logger })(
                                               answer: answerCatalog,
                                               binding: planningContext.planningBinding,
                                               metric: metricCatalog,
+                                              recipeObjectiveDetail,
                                           }),
                                       ]),
                             ],
@@ -1455,8 +1493,38 @@ const planPromptIntent = inject({ logger })(
                         if (!planningContext.authorityComplete) {
                             throw new Error('Provider planning cannot continue with incomplete relevant authority.');
                         }
+                        const systemPrompt = getPlanningSystemPrompt(phase);
+                        // A hosted turn repeats the run's first message, with receipts as earlier turns.
+                        // The local backend instead reads the receipts restated in its prompt.
+                        const hostedTurn: HostedTurnRequest = {
+                            firstUserMessage: initialPlanningContext.message,
+                            history,
+                            budgetNote,
+                            transientOnsetsDiscovered,
+                            localReceiptContextComplete:
+                                receiptContext === null ||
+                                receiptContext.length <= AGENT_CONTEXT_RECEIPT_EVIDENCE_MAX_CHARACTERS,
+                        };
+                        if (readonly) {
+                            hostedTurn.maxOutputTokens = READONLY_ANSWER_MAX_OUTPUT_TOKENS;
+                        }
+                        if (!readonly && phase === 'planning') {
+                            // General planning can return a correctable receipt for a schema-invalid call.
+                            hostedTurn.answersSchemaInvalidCalls = true;
+                        }
+                        // Measured deltas in the thread context are figures, which the
+                        // hosted request declares as the evidence category it admits.
+                        if (initialPlanningContext.hostedThreadCarriesMeasurement) {
+                            hostedTurn.messageDataCategories = REMOTE_EVIDENCE_AGENT_DATA_CATEGORIES;
+                        }
+                        const localWorkflowGrounding: LocalWorkflowGrounding = {
+                            keptCapabilityIds: planningContext.localWorkflowCapabilityIds,
+                        };
+                        if (admittedWorkflow !== undefined) {
+                            localWorkflowGrounding.admittedCapabilityId = admittedWorkflow.capabilityId;
+                        }
                         const turn = await generateToolPlanningOutcome(
-                            getPlanningSystemPrompt(phase),
+                            systemPrompt,
                             planningContext.message,
                             phaseSchemas,
                             signal,
@@ -1465,36 +1533,9 @@ const planPromptIntent = inject({ logger })(
                             streamIdentity,
                             onProviderAttempt,
                             directive,
-                            // A hosted turn repeats the run's first message unchanged and carries the
-                            // receipts as its own earlier turns; only a local backend reads the text
-                            // form above, which restates them inside the prompt.
-                            {
-                                ...(readonly ? { maxOutputTokens: READONLY_ANSWER_MAX_OUTPUT_TOKENS } : {}),
-                                // General planning answers a call off its schema with a correctable receipt;
-                                // a narrower profile or phase keeps refusing it with its turn, below.
-                                ...(readonly || phase !== 'planning'
-                                    ? {}
-                                    : { answersSchemaInvalidCalls: true as const }),
-                                firstUserMessage: initialPlanningContext.message,
-                                history,
-                                budgetNote,
-                                transientOnsetsDiscovered,
-                                localReceiptContextComplete:
-                                    receiptContext === null ||
-                                    receiptContext.length <= AGENT_CONTEXT_RECEIPT_EVIDENCE_MAX_CHARACTERS,
-                                // Measured deltas in the thread context are figures, which the
-                                // hosted request declares as the evidence category it admits.
-                                ...(initialPlanningContext.hostedThreadCarriesMeasurement
-                                    ? { messageDataCategories: REMOTE_EVIDENCE_AGENT_DATA_CATEGORIES }
-                                    : {}),
-                            },
+                            hostedTurn,
                             planningContext.localMessage,
-                            {
-                                keptCapabilityIds: planningContext.localWorkflowCapabilityIds,
-                                ...(admittedWorkflow === undefined
-                                    ? {}
-                                    : { admittedCapabilityId: admittedWorkflow.capabilityId }),
-                            }
+                            localWorkflowGrounding
                         );
                         // Admit the complete turn before the loop can dispatch even its first safe read.
                         if (turn.status === 'complete' && (readonly || phase !== 'planning')) {
@@ -1685,9 +1726,12 @@ const planPromptIntent = inject({ logger })(
                           planningOutcome.retainedCompilations.filter((compiled) => compiled.callId === callId)
                       )
                     : [];
-                const adoptedRecipes = selectedCompilations.flatMap((compiled) =>
-                    compiled.kind === 'recipe' ? [compiled.recipe] : []
-                );
+                const adoptedRecipes = selectedCompilations.flatMap((compiled) => {
+                    if (compiled.kind === 'recipe') {
+                        return [compiled.recipe];
+                    }
+                    return compiled.kind === 'preview' ? (compiled.cumulative?.adoptedRecipes ?? []) : [];
+                });
                 const measuredPreview = readAdoptedMeasuredPreview(selectedCompilations);
                 const storedMetricState = refinedCard?.approvalSnapshot.metricGoalState;
                 const inheritedMetricState = metricGoalStateCodec(storedMetricState);
@@ -1861,6 +1905,7 @@ const planPromptIntent = inject({ logger })(
                     context,
                     revision: projectRevision ?? '',
                     ...creativeAuthorityFields,
+                    musicalReadProof: refinement.status === 'refines' ? undefined : planningOutcome.musicalReadProof,
                 });
                 if (compiledList.status === 'rejected') {
                     return {
@@ -2115,6 +2160,8 @@ const planPromptIntent = inject({ logger })(
                     transformCommands,
                     transformTargetIds,
                     creativeAuthority,
+                    musicalReadProof: refinement.status === 'refines' ? undefined : planningOutcome.musicalReadProof,
+                    thread,
                     providerProposal,
                     ...(refinedBasis === undefined ? {} : { refinementBasis: refinedBasis }),
                     ...(refinedProtections === undefined ? {} : { refinementProtections: refinedProtections }),
@@ -2342,7 +2389,7 @@ const planPromptIntent = inject({ logger })(
                         ...applicationToolReceiptFields,
                     };
                 }
-                if (isNoAiBackendError(error)) {
+                if (isNoAiBackendError(error) || isLocalModelDownloadRequiredError(error)) {
                     return {
                         actions: [],
                         rawText: prompt,

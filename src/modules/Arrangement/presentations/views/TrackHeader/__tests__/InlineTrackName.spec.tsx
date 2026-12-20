@@ -30,11 +30,6 @@ describe('InlineTrackName', () => {
         expect(screen.getByText('Test Track')).toBeInTheDocument();
     });
 
-    it('should show title on hover', () => {
-        render(<InlineTrackName track={mockTrack} />);
-        expect(screen.getByTitle('Double-click to rename')).toBeInTheDocument();
-    });
-
     it('should enter edit mode on double click', () => {
         render(<InlineTrackName track={mockTrack} />);
         const name = screen.getByText('Test Track');
@@ -52,6 +47,30 @@ describe('InlineTrackName', () => {
         fireEvent.change(input, { target: { value: 'New Name' } });
         fireEvent.keyDown(input, { key: 'Enter' });
         expect(executeUserAppAction).toHaveBeenCalled();
+    });
+
+    it('retains the draft on composing Enter and commits it on plain Enter', () => {
+        const onParentKeyDown = vi.fn();
+        render(
+            <div onKeyDown={onParentKeyDown}>
+                <InlineTrackName track={mockTrack} />
+            </div>
+        );
+        fireEvent.doubleClick(screen.getByText('Test Track'));
+        const input = screen.getByLabelText('Rename track Test Track');
+        fireEvent.change(input, { target: { value: 'New Name' } });
+
+        fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+        expect(onParentKeyDown).not.toHaveBeenCalled();
+        expect(input).toHaveValue('New Name');
+        expect(input).toBeInTheDocument();
+
+        fireEvent.keyDown(input, { key: 'Enter' });
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'renameTrack',
+            payload: { trackId: 'track1', name: 'New Name' },
+        });
     });
 
     it('should cancel rename on Escape key', () => {

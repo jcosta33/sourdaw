@@ -5,7 +5,6 @@ import {
     save,
     getActorId,
     getChangesMetaSince,
-    getChangesSince,
     getHeads,
     getObjectId,
     load,
@@ -15,15 +14,17 @@ import {
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { NativePreparationWorker, settleNativePreparationWorkers } from '#/helpers/__tests__/nativePreparationWorker';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { createEventBus } from '#/infra/events/createEventBus';
-import { applyCanonicalStorageSlotMutation } from '#/infra/store/storage/applyCanonicalStorageSlotMutation';
 import * as storageRuntime from '#/infra/store/storage/createAutomergeStorage';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import {
+    addWarpMarker,
     clipSelectionStore,
     defaultClipSelectionState,
     getWarpState,
@@ -31,7 +32,13 @@ import {
     trackStore,
     warpStateStore,
 } from '#/modules/Arrangement/stores';
-import { createTrack, getArrangementHandlers, updateWarpMarkerBeat } from '#/modules/Arrangement/useCases';
+import {
+    addManualWarpMarker,
+    commitWarpMarkerBeatDrag,
+    createTrack,
+    getArrangementHandlers,
+    toggleWarpMarkerLock,
+} from '#/modules/Arrangement/useCases';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import { getFinalFeatureHandlers } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
@@ -68,102 +75,101 @@ import {
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { isRecord } from '#/utils/structuralEquality';
 
 import {
     type TransientOnsetWorkerRequest,
     type TransientOnsetWorkerResult,
 } from '../../../models/TransientOnsetWorker';
 import { defaultElasticAudioState, elasticAudioStore } from '../../../stores/elasticAudio';
-import { addManualMarker } from '../../../useCases/elasticAudio/addManualMarker';
 import { detectElasticEditorTransients } from '../../../useCases/elasticAudio/detectElasticEditorTransients';
 import { detectTransients } from '../../../useCases/elasticAudio/detectTransients';
 import { setElasticSensitivityRootIdentityCapture } from '../../../useCases/elasticAudio/elasticSensitivityDependencies';
 import { openElasticEditor } from '../../../useCases/elasticAudio/openElasticEditor';
 import { setElasticRootIdentityProvider } from '../../../useCases/elasticAudio/setElasticRootIdentityProvider';
 import { setElasticSensitivity } from '../../../useCases/elasticAudio/setElasticSensitivity';
-import { toggleMarkerLock } from '../../../useCases/elasticAudio/toggleMarkerLock';
 import { ElasticEditorPanel } from '../ElasticEditorPanel';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const worker = vi.hoisted(() =>
     vi.fn<(input: TransientOnsetWorkerRequest & { signal?: AbortSignal }) => Promise<TransientOnsetWorkerResult>>()
 );
 vi.mock('../../../repositories/transientOnsetWorkerClient', () => ({ runTransientOnsetWorker: worker }));
-type MaterializationRequest = {
-    seed: Uint8Array<ArrayBuffer>;
-    heads: readonly string[];
-    actor: string;
-    message?: string;
-    time?: number;
-    mutation: Parameters<typeof applyCanonicalStorageSlotMutation>[1];
-};
-type MaterializationResult = { changes: Uint8Array<ArrayBuffer>[]; heads: string[] };
-const materialization = vi.hoisted(() =>
-    vi.fn<(request: MaterializationRequest, signal: AbortSignal) => Promise<MaterializationResult>>()
-);
-class MaterializationWorker {
+const materialization = vi.hoisted(() => vi.fn<(reply: MessageEvent<unknown>) => Promise<void>>());
+
+function holdMaterializationReply() {
+    const received = Promise.withResolvers<MessageEvent<unknown>>();
+    const release = Promise.withResolvers<void>();
+    materialization.mockImplementationOnce((reply) => {
+        received.resolve(reply);
+        return release.promise;
+    });
+    return { received: received.promise, release: release.resolve };
+}
+
+class MaterializationWorker extends NativePreparationWorker {
     static instances: MaterializationWorker[] = [];
-    static recordedReceivingRealm = false;
-    onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
-    onerror: ((event: Event) => void) | null = null;
-    onmessageerror: ((event: MessageEvent<unknown>) => void) | null = null;
-    private readonly lifetime = new AbortController();
     lateErrors: unknown[] = [];
     completion: Promise<void> = Promise.resolve();
     terminated = false;
-    terminate = vi.fn(() => {
+    override terminate = vi.fn(() => {
         this.terminated = true;
-        this.lifetime.abort();
+        super.terminate();
     });
 
     constructor(url: URL, options: WorkerOptions) {
         expect(url.pathname).toMatch(/\/workers\/prospectiveMutationWorker\.ts$/);
         expect(options).toEqual({ type: 'module' });
+        super(url);
         MaterializationWorker.instances.push(this);
     }
 
-    postMessage(request: MaterializationRequest, transfer: Transferable[]): void {
-        const received = structuredClone(request, { transfer });
+    override postMessage(request: unknown, transfer: ArrayBuffer[]): void {
+        if (!isRecord(request) || !(request.seed instanceof Uint8Array)) {
+            throw new TypeError('Expected a real native preparation seed');
+        }
+        const dispatch = this.onmessage;
+        this.onmessage = (reply) => {
+            this.completion = materialization(reply)
+                .then(() => {
+                    const { data } = reply;
+                    if (isRecord(data) && data.status === 'complete' && Array.isArray(data.changes)) {
+                        const changes: unknown[] = data.changes;
+                        for (const bytes of changes) {
+                            expect(bytes).toBeInstanceOf(Uint8Array);
+                            if (bytes instanceof Uint8Array) {
+                                expect(bytes.buffer).toBeInstanceOf(ArrayBuffer);
+                            }
+                        }
+                    }
+                    if (!this.terminated) {
+                        dispatch?.(reply);
+                    }
+                })
+                .catch((error: unknown) => {
+                    this.lateErrors.push(error);
+                    this.onerror?.();
+                });
+        };
+        super.postMessage(request, transfer);
         expect(request.seed.byteLength).toBe(0);
-        this.completion = materialization(received, this.lifetime.signal)
-            .then(
-                (result) => {
-                    const response = structuredClone(
-                        { status: 'complete', ...result },
-                        { transfer: result.changes.map((bytes) => bytes.buffer) }
-                    );
-                    expect(result.changes.every((bytes) => bytes.byteLength === 0)).toBe(true);
-                    if (!MaterializationWorker.recordedReceivingRealm) {
-                        console.info('Controlled Worker host-clone receiving realm:', {
-                            typedArray: response.changes.every((bytes) => bytes instanceof Uint8Array),
-                            arrayBuffer: response.changes.every((bytes) => bytes.buffer instanceof ArrayBuffer),
-                        });
-                        MaterializationWorker.recordedReceivingRealm = true;
-                    }
-                    // Node's clone returns host-realm views; a browser message adopts the receiver's intrinsics.
-                    const changes = response.changes.map((bytes) => Uint8Array.from(bytes));
-                    expect(changes.every((bytes) => bytes.buffer instanceof ArrayBuffer)).toBe(true);
-                    this.onmessage?.(new MessageEvent('message', { data: { ...response, changes } }));
-                },
-                (error: unknown) => {
-                    if (this.terminated) {
-                        this.lateErrors.push(error);
-                        return;
-                    }
-                    this.onmessage?.(
-                        new MessageEvent('message', {
-                            data: { status: 'failed', message: error instanceof Error ? error.message : String(error) },
-                        })
-                    );
-                }
-            )
-            .catch((error: unknown) => {
-                this.lateErrors.push(error);
-                this.onerror?.(new Event('error'));
-            });
     }
 }
 
 type WarpState = Parameters<typeof setWarpState>[1];
+
+function toggleHeldMarker(clipId: string, markerId: string): void {
+    const state = getWarpState(clipId);
+    setWarpState(clipId, {
+        ...state,
+        markers: state.markers.map((marker) =>
+            marker.id === markerId ? { ...marker, locked: !marker.locked } : marker
+        ),
+    });
+}
 
 const CLIP_ID = 'locked-transient-clip';
 const BUFFER_ID = 'locked-transient-buffer';
@@ -331,14 +337,16 @@ function holdCompletionTasks(shouldHold: () => boolean, failures: { scheduling?:
                 const held = shouldHold();
                 const post = channel.port2.postMessage.bind(channel.port2);
                 vi.spyOn(channel.port2, 'postMessage').mockImplementation((message) => {
-                    if (!held) {
+                    const failedReceiver = channel.port1.onmessageerror;
+                    // Only completion installs a delivery-failure callback.
+                    // Keep the frame and native admission yields on real host tasks.
+                    if (!held || typeof failedReceiver !== 'function') {
                         post(message);
                         return;
                     }
                     const receiver = channel.port1.onmessage;
-                    const failedReceiver = channel.port1.onmessageerror;
                     tasks.push({
-                        failDelivery: () => failedReceiver?.call(channel.port1, new MessageEvent('messageerror')),
+                        failDelivery: () => failedReceiver.call(channel.port1, new MessageEvent('messageerror')),
                         deliver: () => receiver?.call(channel.port1, new MessageEvent('message', { data: message })),
                         closeFirst: vi.spyOn(channel.port1, 'close'),
                         closeSecond: vi.spyOn(channel.port2, 'close'),
@@ -359,21 +367,7 @@ describe('locked transient markers through the real Elastic editor', () => {
         MaterializationWorker.instances = [];
         vi.stubGlobal('Worker', MaterializationWorker);
         materialization.mockReset();
-        materialization.mockImplementation(async (request) => {
-            // Only transport is substituted; the same canonical helper and native codec remain real.
-            const seed = load<Record<string, unknown>>(request.seed, { actor: request.actor });
-            const candidate = change(seed, { message: request.message }, (draft) =>
-                applyCanonicalStorageSlotMutation(draft, request.mutation)
-            );
-            try {
-                return {
-                    changes: getChangesSince(candidate, [...request.heads]).map((bytes) => Uint8Array.from(bytes)),
-                    heads: getHeads(candidate),
-                };
-            } finally {
-                free(candidate);
-            }
-        });
+        materialization.mockResolvedValue(undefined);
         resetPreferences();
         const bus = createEventBus<{
             'ui.notify': NotifyPayload;
@@ -441,7 +435,7 @@ describe('locked transient markers through the real Elastic editor', () => {
     afterEach(async () => {
         for (const instance of MaterializationWorker.instances) {
             if (!instance.terminated) {
-                instance.onerror?.(new Event('error'));
+                instance.onerror?.();
             }
             await instance.completion;
             expect(instance.terminated).toBe(true);
@@ -450,6 +444,7 @@ describe('locked transient markers through the real Elastic editor', () => {
             expect(instance.onmessageerror).toBeNull();
             expect(instance.lateErrors).toEqual([]);
         }
+        await settleNativePreparationWorkers();
         resetPreferences();
         cleanup();
         vi.restoreAllMocks();
@@ -1333,7 +1328,7 @@ describe('locked transient markers through the real Elastic editor', () => {
             flushAutomergeStorageWrites();
             const before = toJS(getCrdtDoc('root')!);
             const history = structuredClone(undoHistoryStore.value);
-            const entered = Promise.withResolvers<void>();
+            const entered = Promise.withResolvers<unknown>();
             const release = Promise.withResolvers<void>();
             const invalidate = (): void => {
                 clipSelectionStore.set({ ...defaultClipSelectionState, selectedClipId: 'other-clip' });
@@ -1341,36 +1336,32 @@ describe('locked transient markers through the real Elastic editor', () => {
             };
             if (phase === 'Worker') {
                 worker.mockImplementationOnce(async () => {
-                    entered.resolve();
+                    entered.resolve(undefined);
                     await release.promise;
                     return { status: 'complete', hits: [{ sampleOffset: 1024, confidence: 1 }] };
                 });
             } else if (phase === 'materialization') {
-                const canonical = materialization.getMockImplementation();
-                if (!canonical) {
-                    throw new Error('Expected real native materialization fixture');
-                }
-                materialization.mockImplementationOnce(async (request, signal) => {
-                    const result = await canonical(request, signal);
-                    entered.resolve();
-                    await release.promise;
-                    return result;
+                materialization.mockImplementationOnce(({ data }) => {
+                    entered.resolve(data);
+                    return release.promise;
                 });
             } else {
                 const set = warpStateStore.set.bind(warpStateStore);
                 vi.spyOn(warpStateStore, 'set').mockImplementationOnce((value) => {
                     set(value);
                     invalidate();
-                    entered.resolve();
+                    entered.resolve(undefined);
                 });
             }
             const pending = setElasticSensitivity(0.82);
-            await entered.promise;
+            const reply = await entered.promise;
             if (phase !== 'commit') {
                 invalidate();
             }
             release.resolve();
             await pending;
+            const completedReply = expect.objectContaining({ status: 'complete', changes: expect.any(Array) });
+            expect(reply).toEqual(phase === 'materialization' ? completedReply : undefined);
             flushAutomergeStorageWrites();
             expect(toJS(getCrdtDoc('root')!)).toEqual(before);
             expect(undoHistoryStore.value).toEqual(history);
@@ -1591,14 +1582,13 @@ describe('locked transient markers through the real Elastic editor', () => {
             if (!first) {
                 throw new Error('The deterministic burst must produce its real automatic marker');
             }
-            updateWarpMarkerBeat({
+            await commitWarpMarkerBeatDrag({
                 clipId: CLIP_ID,
                 markerId: first.id,
-                field: 'originalBeat',
-                beat: first.originalBeat + offset,
+                originalBeat: first.originalBeat + offset,
+                warpedBeat: 1.1,
             });
-            updateWarpMarkerBeat({ clipId: CLIP_ID, markerId: first.id, field: 'warpedBeat', beat: 1.1 });
-            toggleMarkerLock(CLIP_ID, first.id);
+            await toggleWarpMarkerLock(CLIP_ID, first.id);
             const retained = structuredClone(getWarpState(CLIP_ID).markers[0]);
             expect(retained).toEqual({
                 ...first,
@@ -1616,7 +1606,7 @@ describe('locked transient markers through the real Elastic editor', () => {
             expect(rawWarpState().markers).toEqual([retained]);
             expect(getWarpState(CLIP_ID).markers).toEqual([retained]);
             expect(screen.getByTestId('elastic-detail-strip')).toHaveTextContent('1 transient, 0 user, 1 locked');
-            act(() => toggleMarkerLock(CLIP_ID, first.id));
+            await act(async () => toggleWarpMarkerLock(CLIP_ID, first.id));
             fireEvent.click(screen.getByRole('button', { name: 'Detect' }));
             await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Detection complete'));
             flushAutomergeStorageWrites();
@@ -1645,10 +1635,18 @@ describe('locked transient markers through the real Elastic editor', () => {
         expect(JSON.stringify(getCrdtDoc('root'))).toBe(original);
         expect(getWarpState(CLIP_ID)).toEqual(originalProjection);
         expect(undoHistoryStore.value?.past).toHaveLength(0);
-        addManualMarker(CLIP_ID, 1.5);
-        toggleMarkerLock(CLIP_ID, lockedMarker.id);
-        updateWarpMarkerBeat({ clipId: CLIP_ID, markerId: lockedMarker.id, field: 'warpedBeat', beat: 1.3 });
-        toggleMarkerLock(CLIP_ID, lockedMarker.id);
+        // Simulate a concurrent edit while Detect holds its frame.
+        addWarpMarker(CLIP_ID, 1.5, 1.5, { origin: 'user' });
+        toggleHeldMarker(CLIP_ID, lockedMarker.id);
+        // A direct write on purpose: an action would queue behind the Detect that is holding its frame.
+        const lockedState = getWarpState(CLIP_ID);
+        setWarpState(CLIP_ID, {
+            ...lockedState,
+            markers: lockedState.markers.map((marker) =>
+                marker.id === lockedMarker.id ? { ...marker, warpedBeat: 1.3 } : marker
+            ),
+        });
+        toggleHeldMarker(CLIP_ID, lockedMarker.id);
         flushAutomergeStorageWrites();
         const before = structuredClone(rawWarpState());
         const latestLocked = before.markers.find((marker) => marker.id === lockedMarker.id);
@@ -1755,7 +1753,7 @@ describe('locked transient markers through the real Elastic editor', () => {
             expect(rawWarpState('other-clip')).toEqual(otherWarpState);
             expect(samples).toEqual(originalPcm);
 
-            toggleMarkerLock(CLIP_ID, legacyLockedMarker.id);
+            await toggleWarpMarkerLock(CLIP_ID, legacyLockedMarker.id);
             flushAutomergeStorageWrites();
             const beforeUnlockedDetection = structuredClone(rawWarpState());
             expect(beforeUnlockedDetection.markers.find((marker) => marker.id === legacyLockedMarker.id)?.locked).toBe(
@@ -1807,43 +1805,40 @@ describe('locked transient markers through the real Elastic editor', () => {
     it('keeps the materialization await private and captures a fresh inverse after its stale result', async () => {
         supplyBuffer(burstSamples());
         const frames = holdAnimationFrames();
-        const complete = materialization.getMockImplementation();
-        if (!complete) {
-            throw new Error('Expected real native codec transport fixture');
-        }
-        const entered = Promise.withResolvers<{ request: MaterializationRequest; signal: AbortSignal }>();
-        const result = Promise.withResolvers<MaterializationResult>();
-        materialization.mockImplementationOnce((request, signal) => {
-            entered.resolve({ request, signal });
-            return result.promise;
-        });
+        const held = holdMaterializationReply();
         const before = JSON.stringify(getCrdtDoc('root'));
         const projection = getWarpState(CLIP_ID);
         const pending = storageRuntime.countPendingAutomergeStorageWrites();
         const execution = executeAppAction({ type: 'detectTransients', payload: { clipId: CLIP_ID } });
         (await frames.next())(performance.now());
         (await frames.next())(performance.now());
-        const request = await entered.promise;
-        expect(materialization).toHaveBeenCalledTimes(1);
-        expect(JSON.stringify(getCrdtDoc('root'))).toBe(before);
-        expect(getWarpState(CLIP_ID)).toBe(projection);
-        expect(storageRuntime.countPendingAutomergeStorageWrites()).toBe(pending);
-        expect(undoHistoryStore.value?.past).toHaveLength(0);
-        addManualMarker(CLIP_ID, 1.5);
-        flushAutomergeStorageWrites();
-        const latest = structuredClone(rawWarpState());
-        const priorHistoryLength = undoHistoryStore.value?.past.length ?? 0;
-        result.resolve(await complete(request.request, request.signal));
-        await frames.complete(execution);
-        const after = structuredClone(rawWarpState());
-        for (const marker of latest.markers) {
-            expect(after.markers).toContainEqual(marker);
+        const { data } = await held.received;
+        try {
+            expect(data).toMatchObject({ status: 'complete', changes: expect.any(Array) });
+            expect(materialization).toHaveBeenCalledTimes(1);
+            expect(JSON.stringify(getCrdtDoc('root'))).toBe(before);
+            expect(getWarpState(CLIP_ID)).toBe(projection);
+            expect(storageRuntime.countPendingAutomergeStorageWrites()).toBe(pending);
+            expect(undoHistoryStore.value?.past).toHaveLength(0);
+            // Detect holds its materialization reply, so simulate a concurrent write.
+            addWarpMarker(CLIP_ID, 1.5, 1.5, { origin: 'user' });
+            flushAutomergeStorageWrites();
+            const latest = structuredClone(rawWarpState());
+            const priorHistoryLength = undoHistoryStore.value?.past.length ?? 0;
+            held.release();
+            await frames.complete(execution);
+            const after = structuredClone(rawWarpState());
+            for (const marker of latest.markers) {
+                expect(after.markers).toContainEqual(marker);
+            }
+            expect(undoHistoryStore.value?.past).toHaveLength(priorHistoryLength + 1);
+            await undo();
+            expect(rawWarpState()).toEqual(latest);
+            await redo();
+            expect(rawWarpState()).toEqual(after);
+        } finally {
+            held.release();
         }
-        expect(undoHistoryStore.value?.past).toHaveLength(priorHistoryLength + 1);
-        await undo();
-        expect(rawWarpState()).toEqual(latest);
-        await redo();
-        expect(rawWarpState()).toEqual(after);
     });
 
     it.each(['abort', 'root'] as const)(
@@ -1851,36 +1846,40 @@ describe('locked transient markers through the real Elastic editor', () => {
         async (kind) => {
             supplyBuffer(burstSamples());
             const frames = holdAnimationFrames();
-            const complete = materialization.getMockImplementation();
-            if (!complete) {
-                throw new Error('Expected native codec fixture');
-            }
-            const entered = Promise.withResolvers<{ request: MaterializationRequest; signal: AbortSignal }>();
-            const result = Promise.withResolvers<MaterializationResult>();
-            materialization.mockImplementationOnce((request, signal) => {
-                entered.resolve({ request, signal });
-                return result.promise;
-            });
+            const held = holdMaterializationReply();
             const controller = new AbortController();
             const execution = executeAppAction(
                 { type: 'detectTransients', payload: { clipId: CLIP_ID } },
                 { signal: controller.signal }
             );
-            const rejected = expect(execution).rejects.toThrow(/cancelled|changed/);
+            const settled = execution.then(
+                () => ({ status: 'fulfilled' as const }),
+                (error: unknown) => ({ status: 'rejected' as const, error })
+            );
             (await frames.next())(performance.now());
             (await frames.next())(performance.now());
-            const request = await entered.promise;
-            expect(materialization).toHaveBeenCalledTimes(1);
-            if (kind === 'abort') {
-                controller.abort();
-            } else {
-                createCrdtDoc('root');
+            const { data } = await held.received;
+            try {
+                expect(data).toMatchObject({ status: 'complete', changes: expect.any(Array) });
+                expect(materialization).toHaveBeenCalledTimes(1);
+                if (kind === 'abort') {
+                    controller.abort();
+                } else {
+                    createCrdtDoc('root');
+                }
+                const current = JSON.stringify(getCrdtDoc('root'));
+                held.release();
+                expect(await settled).toMatchObject({
+                    status: 'rejected',
+                    error: { message: expect.stringMatching(/cancelled|changed/) },
+                });
+                expect(MaterializationWorker.instances).toHaveLength(1);
+                await MaterializationWorker.instances[0]!.completion;
+                expect(JSON.stringify(getCrdtDoc('root'))).toBe(current);
+                expect(undoHistoryStore.value?.past).toHaveLength(0);
+            } finally {
+                held.release();
             }
-            const current = JSON.stringify(getCrdtDoc('root'));
-            result.resolve(await complete(request.request, request.signal));
-            await rejected;
-            expect(JSON.stringify(getCrdtDoc('root'))).toBe(current);
-            expect(undoHistoryStore.value?.past).toHaveLength(0);
         }
     );
 
@@ -1896,7 +1895,8 @@ describe('locked transient markers through the real Elastic editor', () => {
             type: 'renameTrack',
             payload: { trackId: 'audio-track', name: 'Latest independent name' },
         });
-        addManualMarker(CLIP_ID, 1.5);
+        // Detect holds its admission frame, so simulate a concurrent write.
+        addWarpMarker(CLIP_ID, 1.5, 1.5, { origin: 'user' });
         setWarpState('other-clip', { ...getWarpState('other-clip'), originalTempo: 99 });
         flushAutomergeStorageWrites();
         const latest = structuredClone(rawWarpState());
@@ -2107,7 +2107,7 @@ describe('locked transient markers through the real Elastic editor', () => {
         expect(rawWarpState()).toEqual(after);
         expect(getWarpState(CLIP_ID)).toEqual(after);
         await undo();
-        addManualMarker(CLIP_ID, 1.5);
+        await addManualWarpMarker({ clipId: CLIP_ID, beat: 1.5 });
         flushAutomergeStorageWrites();
         const diverged = JSON.stringify(getCrdtDoc('root'));
         const history = JSON.stringify(undoHistoryStore.value);
@@ -2348,7 +2348,7 @@ describe('locked transient markers through the real Elastic editor', () => {
     );
     it('retains the exact durable shape of markers produced by the real manual-marker owner', async () => {
         supplyBuffer(burstSamples());
-        addManualMarker(CLIP_ID, 1.5);
+        await addManualWarpMarker({ clipId: CLIP_ID, beat: 1.5 });
         flushAutomergeStorageWrites();
         const retained = structuredClone(getWarpState(CLIP_ID).markers);
         await executeAppAction({ type: 'detectTransients', payload: { clipId: CLIP_ID } });

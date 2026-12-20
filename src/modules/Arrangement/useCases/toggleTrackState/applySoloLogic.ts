@@ -1,4 +1,4 @@
-import { setTrackGain, setTrackMute, setTrackSoloGate } from '#/modules/AudioEngine/useCases';
+import { hostsPadOutputs, setTrackGain, setTrackMute, setTrackSoloGate } from '#/modules/AudioEngine/useCases';
 
 import { applySoloLogic as calculateSoloLogic } from '../../services/applySoloLogic';
 import { soloModeStore } from '../../stores/soloModeStore';
@@ -30,7 +30,7 @@ export function applySoloLogic({
         state.tracks
             .filter(
                 (track) =>
-                    shouldCreateLiveTrackStrip(track) &&
+                    shouldCreateLiveTrackStrip(track, hostsPadOutputs) &&
                     state.tracks.filter((candidate) => candidate.id === track.id).length === 1
             )
             .map((track) => track.id)

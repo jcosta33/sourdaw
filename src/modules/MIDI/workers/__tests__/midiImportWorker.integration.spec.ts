@@ -1,5 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { Container } from '#/infra/di/Container';
 import {
@@ -30,6 +32,11 @@ import { readMidiFile } from '../../useCases/importMidiFile';
 
 import '../midiImportWorker';
 
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
+});
+
 const mocks = vi.hoisted(() => ({
     downloadBlob: vi.fn(),
 }));
@@ -52,7 +59,7 @@ const workerGlobal = self as unknown as WorkerGlobal;
 const actualWorkerHandler = workerGlobal.onmessage;
 const originalPostMessage = workerGlobal.postMessage;
 
-class InlineMidiImportWorker {
+class InlineMidiImportWorker extends EventTarget {
     onerror: ((event: ErrorEvent) => void) | null = null;
     onmessage: ((event: MessageEvent) => void) | null = null;
 

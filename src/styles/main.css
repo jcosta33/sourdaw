@@ -5,6 +5,17 @@
 
 @source '../../index.html';
 
+/* The nested identity needs another 20px for its indent before the name and
+ * full-size inline controls fit. Both use the same stacked layout below that floor. */
+@custom-variant track-header-stacked {
+    @container track-header (width < 175px) {
+        @slot;
+    }
+    @container nested-track-header (width < 195px) {
+        @slot;
+    }
+}
+
 @layer base {
     * {
         @apply border-border;
@@ -541,6 +552,35 @@
         var(--shadow-elevation-inset);
 }
 
+.levain-editor-size {
+    container: levain / size;
+}
+
+/* At the minimum height, keep a whole control reachable through the editor viewport. */
+@container levain (height < 13rem) or ((width < 28rem) and (height < 15rem)) {
+    .levain-editor-viewport {
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scroll-padding-block: calc(var(--spacing) * 2);
+    }
+
+    .levain-editor-section {
+        flex: none;
+        overflow: visible;
+        scrollbar-gutter: auto;
+    }
+
+    .levain-instrument-browser {
+        height: auto;
+        min-height: 0;
+    }
+
+    .levain-instrument-results {
+        overflow: visible;
+        scrollbar-gutter: auto;
+    }
+}
+
 @utility proof-faceplate {
     background:
         linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.014)),
@@ -788,32 +828,20 @@
 }
 
 /* ── Global scrollbar styling ───────────────────────────────────────────── */
-/* Firefox */
 * {
     scrollbar-width: thin;
-    scrollbar-color: rgba(255, 249, 242, 0.12) transparent;
+    scrollbar-color: var(--color-muted-foreground) var(--color-background);
 }
 
-/* Chromium's scrollbar pseudo-elements; every renderer this app ships on. */
-::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+@media (prefers-contrast: more) {
+    * {
+        scrollbar-color: var(--color-foreground) var(--color-background);
+    }
 }
 
-::-webkit-scrollbar-track {
-    background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-    background: rgba(255, 249, 242, 0.12);
-    border-radius: 9999px;
-    transition: background 120ms ease;
-}
-
-::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 249, 242, 0.25);
-}
-
-::-webkit-scrollbar-corner {
-    background: transparent;
+@media (forced-colors: active) {
+    * {
+        scrollbar-color: auto;
+        scrollbar-width: auto;
+    }
 }

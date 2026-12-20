@@ -50,7 +50,7 @@ const AUDIO_LATENCY_PROFILE_LABELS: Record<AudioLatencyProfile, string> = {
 export const AUDIO_LATENCY_PROFILE_OPTIONS: Array<{ value: AudioLatencyProfile; label: string }> =
     AUDIO_LATENCY_PROFILES.map((value) => ({ value, label: AUDIO_LATENCY_PROFILE_LABELS[value] }));
 
-export type SoloModePreference = 'sip' | 'afl' | 'pfl';
+export type SoloModePreference = 'sip' | 'pfl';
 
 export const AUTO_SAVE_INTERVAL_OPTIONS = [
     { value: 30_000, label: '30 seconds' },
@@ -144,7 +144,7 @@ export type Preferences = {
     showMinimap: boolean;
     timelineMinimapHeight: number;
     voiceCommandKey: string;
-    theme: 'dark' | 'light';
+    theme: 'dark' | 'light' | 'system';
     uiScale: number;
     elasticTransientSensitivity: number;
     panelPlacementSidebar: 'left' | 'right';
@@ -179,7 +179,7 @@ export const defaultPreferences: Preferences = {
     showMinimap: true,
     timelineMinimapHeight: TIMELINE_MINIMAP_DEFAULT_HEIGHT,
     voiceCommandKey: 'v',
-    theme: 'dark',
+    theme: 'system',
     uiScale: DEFAULT_UI_SCALE,
     elasticTransientSensitivity: DEFAULT_ELASTIC_TRANSIENT_SENSITIVITY,
     panelPlacementSidebar: 'left',

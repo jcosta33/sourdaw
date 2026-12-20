@@ -16,6 +16,7 @@ import { pathToFileURL } from 'node:url';
 
 import { describe, expect, it, vi } from 'vitest';
 
+import { registerCustomLane } from '../customLanePath.ts';
 import {
     AUTHOR_BOT_COMMIT_EMAIL,
     AUTHOR_BOT_COMMIT_NAME,
@@ -23,12 +24,18 @@ import {
     GITHUB_HTTPS_REMOTE,
     ORCHESTRATOR_USER_NODE_ID,
     createGhSession,
+    githubAuthorizationGitEnv,
     githubChildEnv,
     resolvePrimaryRoot,
     type GhSession,
 } from '../githubAppIdentity.ts';
 import { AUTHOR_MODEL_PATTERN as OPEN_LANE_MODEL_PATTERN, AUTHOR_MODEL_RULE } from '../openLane.ts';
-import { TRUSTED_GH_PATH_ENV, composePublishBody, type GuardFailureReceipt } from '../prContract.ts';
+import {
+    TRUSTED_GH_PATH_ENV,
+    composePublishBody,
+    readGuardFailureReceipt,
+    type GuardFailureReceipt,
+} from '../prContract.ts';
 import {
     AUTHOR_MODEL_PATTERN,
     addPullRequestProjectsArgs,
@@ -72,9 +79,11 @@ import {
     parsePublishWorktrees,
     PUBLISH_LANE_TEST_GUIDANCE,
     PUBLISH_LANE_USAGE,
+    fetchPublishBaseSha,
     publishLane,
     resolveAuthorLane,
     shellPort,
+    localAdoptionPort,
     parseCommitIdentities,
     type CommitIdentity,
     type LabelRow,
@@ -85,8 +94,11 @@ import {
     type PublishWorktree,
     type RemoteBranchRead,
 } from '../publishLane.ts';
+import { detectAuthorLane, writeGuardFailureReceipt } from '../resourceGuard.ts';
 import { changedReviewPaths, type ReviewChangedPath } from '../reviewDiffSummary.ts';
+import { runSharedConfigWrite } from '../sharedGitConfig.ts';
 import { CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL } from '../testInstructions.ts';
+import { trustedDependencyPaths } from '../trustedGithubWriteBootstrap.ts';
 
 import { launcherFixtureOrigin, publishLauncherOrigin, writeLocalLauncher } from './fixtures/trustedLauncherOrigin.ts';
 
@@ -790,25 +802,10 @@ describe('lane publish', () => {
         try {
             initializeRepository(primary);
             mkdirSync(join(primary, 'scripts'), { recursive: true });
-            for (const file of [
-                'trustedGithubWriteBootstrap.ts',
-                'publishLane.ts',
-                'githubAppIdentity.ts',
-                'tokenBearingChildPlacement.ts',
-                'isolatedGitTransport.ts',
-                'prContract.ts',
-                'testInstructions.ts',
-                'testInstructionVocabulary.ts',
-                'stackedLanes.ts',
-                'laneStackForkMarkers.ts',
-                'reviewDiffSummary.ts',
-                'wasm-artifacts.ts',
-                'wasmToolchainPins.ts',
-                'workspaceManifestFingerprint.ts',
-            ]) {
-                const fixtureSource = readFileSync(join(import.meta.dirname, '..', file), 'utf8');
+            for (const path of trustedDependencyPaths('lane:publish')) {
+                const fixtureSource = readFileSync(join(import.meta.dirname, '../..', path), 'utf8');
                 const fetchFixture =
-                    file === 'githubAppIdentity.ts'
+                    path === 'scripts/githubAppIdentity.ts'
                         ? '\nglobalThis.fetch = async (url, init = {}) => {\n' +
                           "  if (String(url).endsWith('/access_tokens')) { const { appendFileSync } = await import('node:fs'); const body = JSON.parse(String(init.body)); appendFileSync(process.env.TEST_EVENT_LOG, 'mint\\n'); appendFileSync(process.env.TEST_MINT_LOG, JSON.stringify(body) + '\\n'); return new Response(JSON.stringify({ token: 'ghs_minted', permissions: body.permissions }), { status: 201 }); }\n" +
                           "  if (String(url).endsWith('/app')) return new Response(JSON.stringify({ slug: 'renamed-author' }), { status: 200 });\n" +
@@ -816,7 +813,7 @@ describe('lane publish', () => {
                           "  return new Response('{}', { status: 404 });\n" +
                           '};\n'
                         : '';
-                writeFileSync(join(primary, 'scripts', file), fixtureSource + fetchFixture);
+                writeFileSync(join(primary, path), fixtureSource + fetchFixture);
             }
             writeLocalLauncher(
                 join(primary, 'scripts', 'trustedGithubWriteBootstrap.ts'),
@@ -872,21 +869,51 @@ describe('lane publish', () => {
             const gitWrapper = join(bin, 'git');
             writeFileSync(
                 gitWrapper,
-                '#!/usr/bin/env node\n' +
-                    "import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';\n" +
-                    "import { spawnSync } from 'node:child_process';\n" +
-                    'const args = process.argv.slice(2);\n' +
-                    "const readsBase = args[0] === 'rev-parse' && args[1] === '--verify' && args[2] === 'refs/remotes/origin/main^{commit}';\n" +
-                    "if (readsBase && process.env.TEST_BASE_SHA_SEQUENCE) { const sequence = JSON.parse(process.env.TEST_BASE_SHA_SEQUENCE); const counter = process.env.TEST_BASE_SHA_COUNTER; const index = existsSync(counter) ? Number(readFileSync(counter, 'utf8')) : 0; writeFileSync(counter, String(index + 1)); console.log(sequence[Math.min(index, sequence.length - 1)]); process.exit(0); }\n" +
+                [
+                    '#!/usr/bin/env node',
+                    "import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';",
+                    "import { join } from 'node:path';",
+                    "import { spawnSync } from 'node:child_process';",
+                    'const args = process.argv.slice(2);',
+                    "const readsBase = args.at(-3) === 'rev-parse' && args.at(-2) === '--verify' && args.at(-1) === 'FETCH_HEAD^{commit}';",
+                    'if (readsBase && process.env.TEST_BASE_SHA_SEQUENCE) {',
+                    '    const sequence = JSON.parse(process.env.TEST_BASE_SHA_SEQUENCE);',
+                    '    const counter = process.env.TEST_BASE_SHA_COUNTER;',
+                    "    const index = existsSync(counter) ? Number(readFileSync(counter, 'utf8')) : 0;",
+                    '    writeFileSync(counter, String(index + 1));',
+                    '    console.log(sequence[Math.min(index, sequence.length - 1)]);',
+                    '    process.exit(0);',
+                    '}',
                     // The launcher's own pin reads its local fixture origin for real; every other remote
                     // read stays faked.
-                    `const launcherOrigin = args.includes(${JSON.stringify(pathToFileURL(launcherFixtureOrigin(primary)).href)});\n` +
-                    "if (args.includes('fetch')) { appendFileSync(process.env.TEST_EVENT_LOG, 'fetch\\n'); if (!launcherOrigin) process.exit(0); }\n" +
-                    "if (args.includes('ls-remote') && !launcherOrigin) { console.log('f'.repeat(40) + '\\trefs/heads/main'); process.exit(0); }\n" +
-                    "if (args.includes('push')) { appendFileSync(process.env.TEST_EVENT_LOG, 'push\\n'); appendFileSync(process.env.TEST_PUSH_LOG, JSON.stringify({ cwd: process.cwd(), args }) + '\\n'); process.exit(0); }\n" +
-                    `const result = spawnSync(${JSON.stringify(systemGit)}, args, { stdio: ['inherit', 'inherit', 'pipe'], env: process.env });\n` +
-                    'if (result.stderr) process.stderr.write(result.stderr);\n' +
-                    'if (result.error) throw result.error; process.exit(result.status ?? 1);\n'
+                    `const launcherOrigin = args.includes(${JSON.stringify(pathToFileURL(launcherFixtureOrigin(primary)).href)});`,
+                    "if (args.includes('fetch')) {",
+                    "    appendFileSync(process.env.TEST_EVENT_LOG, 'fetch\\n');",
+                    '    if (!launcherOrigin) {',
+                    '        if (!process.env.TEST_BASE_SHA_SEQUENCE) {',
+                    "            const gitDirArg = args.find((arg) => arg.startsWith('--git-dir='));",
+                    '            if (gitDirArg) {',
+                    `                writeFileSync(join(gitDirArg.slice('--git-dir='.length), 'FETCH_HEAD'), ${JSON.stringify(`${fixtureBase}\t\tbranch 'main' of https://github.com/jcosta33/sourdaw.git\n`)});`,
+                    '            }',
+                    '        }',
+                    '        process.exit(0);',
+                    '    }',
+                    '}',
+                    "if (args.includes('ls-remote') && !launcherOrigin) {",
+                    "    console.log('f'.repeat(40) + '\\trefs/heads/main');",
+                    '    process.exit(0);',
+                    '}',
+                    "if (args.includes('push')) {",
+                    "    appendFileSync(process.env.TEST_EVENT_LOG, 'push\\n');",
+                    "    appendFileSync(process.env.TEST_PUSH_LOG, JSON.stringify({ cwd: process.cwd(), args }) + '\\n');",
+                    '    process.exit(0);',
+                    '}',
+                    `const result = spawnSync(${JSON.stringify(systemGit)}, args, { stdio: ['inherit', 'inherit', 'pipe'], env: process.env });`,
+                    'if (result.stderr) process.stderr.write(result.stderr);',
+                    'if (result.error) throw result.error;',
+                    'process.exit(result.status ?? 1);',
+                    '',
+                ].join('\n')
             );
             chmodSync(gitWrapper, 0o700);
             const ghWrapper = join(bin, 'gh');
@@ -1633,6 +1660,94 @@ describe('lane publish', () => {
 
         expect(calls).toContain('push:agent/12/work');
         expect(bodies.at(-1)).toContain(`### 🧪 How to test\n${observable}`);
+    });
+
+    describe('screenshots in --test', () => {
+        const attachment = 'https://github.com/user-attachments/assets/12345678-1234-4abc-89ab-123456789abc';
+        const screenshot = `![Mixer showing output meters for the tracks Kick and CI.](${attachment})`;
+        const pastedScreenshot = `<img width="540" alt="Mixer output meters" src="${attachment}">`;
+        const instructions = [
+            '1. Open the mixer and confirm the left and right output meters are visible.',
+            '',
+            `   ${screenshot}`,
+            '',
+            '2. Start playback and confirm both meters move.',
+        ].join('\n');
+
+        it('publishes an attachment with its alt text and placement intact', () => {
+            const { port, bodies } = fakePort({ changedPaths: [PRODUCT_SCOPE_PATH] });
+
+            expect(publishLane(12, port, undefined, instructions, DEFAULT_SUMMARY)).toBe(88);
+
+            expect(bodies.at(-1)).toContain(
+                `### 🧪 How to test\n${instructions}\n\n### 📌 Related issues & additional notes`
+            );
+        });
+
+        it.each([
+            ['Markdown', instructions],
+            ['HTML from GitHub paste', instructions.replace(screenshot, pastedScreenshot)],
+        ])('preserves an existing %s screenshot when --test is omitted', (_format, savedInstructions) => {
+            const { port, bodies } = fakePort({
+                existing: 41,
+                existingBody: composePublishBody(12, DEFAULT_SUBJECT, DEFAULT_SUMMARY, savedInstructions),
+                changedPaths: [PRODUCT_SCOPE_PATH],
+            });
+
+            expect(publishLane(12, port)).toBe(41);
+
+            expect(bodies.at(-1)).toContain(
+                `### 🧪 How to test\n${savedInstructions}\n\n### 📌 Related issues & additional notes`
+            );
+        });
+
+        it.each([
+            ['numbered list', `1. ![Mixer output meters](${attachment})\n2. ![Track controls](${attachment})`],
+            ['linked image', `[![Mixer output meters](${attachment})](${attachment})`],
+        ])('refuses an image-only %s before any branch push', (_format, imagesOnly) => {
+            const { port, calls } = fakePort({ changedPaths: [PRODUCT_SCOPE_PATH] });
+
+            expect(() => publishLane(12, port, undefined, imagesOnly, DEFAULT_SUMMARY)).toThrow(/written test steps/);
+            expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
+        });
+
+        it('preserves ordinary links and quoted examples in its written steps', () => {
+            const { port, bodies } = fakePort({ changedPaths: [PRODUCT_SCOPE_PATH] });
+            const steps =
+                'Open the [mixer](https://example.org/help/mixer) and confirm the track named `![Lead](lead.png)` appears.';
+
+            expect(publishLane(12, port, undefined, steps, DEFAULT_SUMMARY)).toBe(88);
+
+            expect(bodies.at(-1)).toContain(steps);
+        });
+
+        it('still refuses a check command on the same line as a screenshot', () => {
+            const { port, calls } = fakePort({ changedPaths: [PRODUCT_SCOPE_PATH] });
+
+            expect(() => publishLane(12, port, undefined, `\`pnpm typecheck\` ${screenshot}`, DEFAULT_SUMMARY)).toThrow(
+                CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
+            );
+            expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
+        });
+
+        it.each([
+            ['empty alt text', `![](${attachment})`],
+            ['HTML from GitHub paste', pastedScreenshot],
+            ['a Markdown reference', `![Mixer output meters][mixer]\n\n[mixer]: ${attachment}`],
+            ['an external image host', '![Output meters](https://example.org/meter.png)'],
+            [
+                'a host that resembles GitHub',
+                `![Output meters](${attachment.replace('github.com', 'github.com.example.org')})`,
+            ],
+        ])('refuses a screenshot with %s before any branch push', (_case, image) => {
+            const { port, calls } = fakePort({ changedPaths: [PRODUCT_SCOPE_PATH] });
+            const steps = `Open the mixer and confirm both meters appear.\n\n${image}`;
+
+            expect(() => publishLane(12, port, undefined, steps, DEFAULT_SUMMARY)).toThrow(
+                /alt text.*GitHub attachment URL/
+            );
+            expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
+        });
     });
 
     it('refuses an explicit command-only --test on a product-scope update of an existing pull request', () => {
@@ -4019,6 +4134,64 @@ describe('lane publish', () => {
             expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
         });
 
+        it('honors a guard receipt only for its registered external lane when basenames match', () => {
+            const systemTemporaryDirectory = process.platform === 'win32' ? tmpdir() : '/tmp';
+            const workspace = realpathSync(mkdtempSync(join(systemTemporaryDirectory, 'sourdaw-publish-external-')));
+            try {
+                const root = join(workspace, 'primary');
+                mkdirSync(root);
+                const env = githubAuthorizationGitEnv();
+                const git = (...args: string[]) => execFileSync('git', args, { cwd: root, env, encoding: 'utf8' });
+                git('init', '-b', 'main');
+                git('config', 'user.name', 'Fixture');
+                git('config', 'user.email', 'fixture@example.test');
+                git('commit', '--allow-empty', '-m', 'chore: primary');
+                const first = join(workspace, 'first', 'sourdaw');
+                const second = join(workspace, 'second', 'sourdaw');
+                for (const [slug, path] of [
+                    ['first', first],
+                    ['second', second],
+                ] as const) {
+                    git('worktree', 'add', '-b', `fix/${slug}`, path);
+                    git('worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, path);
+                    registerCustomLane(root, path);
+                }
+                const failed = detectAuthorLane(first);
+                if (failed === undefined) {
+                    throw new Error('guard did not recognize the failed lane');
+                }
+                writeGuardFailureReceipt(root, {
+                    ...failureReceipt,
+                    lane: failed.laneName,
+                    branch: failed.branch,
+                    headSha: failed.headSha,
+                    cwd: failed.worktreePath,
+                });
+
+                const trees = parsePublishWorktrees(git('worktree', 'list', '--porcelain', '-z'));
+                const blocked = fakePort({
+                    trees,
+                    cwd: first,
+                    dirty: true,
+                    guardFailure: (name) => readGuardFailureReceipt(root, name),
+                });
+                expect(() => publishLane(undefined, blocked.port)).toThrow(
+                    /lane fix\/first has an unresolved guard-failure receipt/
+                );
+                const sibling = fakePort({
+                    trees,
+                    cwd: second,
+                    dirty: true,
+                    guardFailure: (name) => readGuardFailureReceipt(root, name),
+                });
+                expect(() => publishLane(undefined, sibling.port)).toThrow(/fix\/second has uncommitted changes/);
+                expect(blocked.calls.some((call) => call.startsWith('push:'))).toBe(false);
+                expect(sibling.calls.some((call) => call.startsWith('push:'))).toBe(false);
+            } finally {
+                rmSync(workspace, { recursive: true, force: true });
+            }
+        });
+
         it('proceeds with publish when guardFailure returns undefined', () => {
             const { port, calls } = fakePort({ guardFailureReceipt: undefined });
 
@@ -4030,14 +4203,21 @@ describe('lane publish', () => {
     });
 
     describe('authoring model and tracker metadata', () => {
-        it('refuses an invalid --model with the same rule and pattern lane:open enforces', () => {
+        it('refuses a bare family --model with the same rule and pattern lane:open enforces', () => {
             // The rule and pattern are mirrored in publishLane rather than imported (the trusted
             // publish snapshot's dependency graph is closed), so these pins hold the two spellings
             // to one contract: the quoted message alone would let a diverging pattern through.
-            const message = refusalMessage(() => parsePublishLaneArgs(['12', '--model', 'glm 5.3']));
+            const message = refusalMessage(() => parsePublishLaneArgs(['12', '--model', 'kimi']));
             expect(message).toBe(`--model must be ${AUTHOR_MODEL_RULE}`);
             expect(AUTHOR_MODEL_PATTERN).toEqual(OPEN_LANE_MODEL_PATTERN);
         });
+
+        it.each(['kimi-k2.5', 'glm-5.3-flash', 'claude-sonnet-4.5', 'gpt-5.2-codex', 'kimi-thinking'])(
+            'accepts qualified public model %s',
+            (model) => {
+                expect(parsePublishLaneArgs(['12', '--model', model])).toEqual({ issue: 12, model, help: false });
+            }
+        );
 
         it('builds the idempotent model label creation command under the bare model name', () => {
             expect(ensureModelLabelArgs('glm-5.3')).toEqual([
@@ -5770,6 +5950,476 @@ describe('push delta authorship gate', { timeout: 20_000 }, () => {
             expect(() => fixtureGit(f.remote, ['rev-parse', `refs/heads/${BRANCH}`])).toThrow();
         } finally {
             dispose(f);
+        }
+    });
+});
+
+describe('shared config contention in publisher ports', { timeout: 20_000 }, () => {
+    function fixture() {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-publish-config-'));
+        execFileSync('git', ['init', root], { stdio: 'ignore' });
+        const lock = join(root, '.git', 'config.lock');
+        const log = join(root, 'attempts');
+        const shim = join(root, 'git-shim');
+        const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+        writeFileSync(
+            shim,
+            `#!/usr/bin/env node\n` +
+                `const { spawnSync } = require('node:child_process');\n` +
+                `const { appendFileSync, existsSync, unlinkSync } = require('node:fs');\n` +
+                `const args = process.argv.slice(2);\n` +
+                `const result = spawnSync(${JSON.stringify(realGit)}, args, { stdio: 'inherit' });\n` +
+                `if (args.includes('config') && !args.includes('--list') && !args.includes('--get')) { appendFileSync(${JSON.stringify(log)}, JSON.stringify([process.env.LC_ALL, process.env.TEST_SENTINEL]) + '\\n'); }\n` +
+                `if (result.status !== 0 && existsSync(${JSON.stringify(lock)})) unlinkSync(${JSON.stringify(lock)});\n` +
+                `process.exit(result.status ?? 1);\n`
+        );
+        chmodSync(shim, 0o700);
+        const env = githubAuthorizationGitEnv({ PATH: process.env.PATH, TEST_SENTINEL: 'preserved', LC_ALL: 'other' });
+        const session: GhSession = { configDir: root, env, dispose: () => {} };
+        const port = shellPort(session, root, root, { git: shim, gh: 'gh' });
+        const adoption = localAdoptionPort(
+            { primaryRoot: root, commonDir: join(root, '.git'), gitPath: shim, ghPath: 'gh', originCommit: '' },
+            env
+        );
+        const git = (args: string[]) => execFileSync(realGit, args, { cwd: root, encoding: 'utf8' }).trim();
+        return { root, lock, log, port, adoption, git };
+    }
+
+    it.each(['publish', 'adoption'])('waits for a competing writer before recording the %s author model', (route) => {
+        const f = fixture();
+        try {
+            writeFileSync(f.lock, 'competing writer');
+            if (route === 'publish') {
+                f.port.saveAuthorModel('fix/12/example', 'gpt-6.1-terra');
+            } else {
+                f.adoption.saveModel('fix/12/example', 'gpt-6.1-terra');
+            }
+            expect(f.git(['config', '--local', '--get', 'branch.fix/12/example.sourdaw-author-model'])).toBe(
+                'gpt-6.1-terra'
+            );
+            expect(
+                readFileSync(f.log, 'utf8')
+                    .trim()
+                    .split('\n')
+                    .map((line) => JSON.parse(line))
+            ).toEqual([
+                ['C', 'preserved'],
+                ['C', 'preserved'],
+            ]);
+        } finally {
+            rmSync(f.root, { recursive: true, force: true });
+        }
+    });
+
+    it('enables the local extension under contention even when an include says true', () => {
+        const f = fixture();
+        try {
+            const include = join(f.root, 'included-config');
+            writeFileSync(include, '[extensions]\nworktreeConfig = true\n');
+            f.git(['config', '--local', 'include.path', include]);
+            const identityKeys: Array<[string, string]> = [
+                ['user.name', AUTHOR_BOT_COMMIT_NAME],
+                ['user.email', AUTHOR_BOT_COMMIT_EMAIL],
+                ['commit.gpgsign', 'false'],
+            ];
+            for (const [key, value] of identityKeys) {
+                f.git(['config', '--worktree', key, value]);
+                expect(f.git(['config', '--worktree', '--get', key])).toBe(value);
+            }
+            expect(f.adoption.identity(f.root)).toBe(false);
+            writeFileSync(f.lock, 'competing writer');
+            f.adoption.stamp(f.root);
+            expect(f.adoption.identity(f.root)).toBe(true);
+            expect(f.git(['config', '--local', '--get', 'extensions.worktreeConfig'])).toBe('true');
+            expect(f.git(['config', '--worktree', '--get', 'user.email'])).toBe(AUTHOR_BOT_COMMIT_EMAIL);
+            expect(
+                readFileSync(f.log, 'utf8')
+                    .trim()
+                    .split('\n')
+                    .slice(0, 2)
+                    .map((line) => JSON.parse(line))
+            ).toEqual([
+                ['C', 'preserved'],
+                ['C', 'preserved'],
+            ]);
+        } finally {
+            rmSync(f.root, { recursive: true, force: true });
+        }
+    });
+
+    it('stamps a lane without taking the shared lock when its extension is enabled', () => {
+        const f = fixture();
+        try {
+            f.git(['config', '--local', 'extensions.worktreeConfig', 'true']);
+            writeFileSync(f.lock, 'competing writer');
+            f.adoption.stamp(f.root);
+            expect(existsSync(f.lock)).toBe(true);
+            expect(f.git(['config', '--worktree', '--get', 'user.email'])).toBe(AUTHOR_BOT_COMMIT_EMAIL);
+        } finally {
+            rmSync(f.root, { recursive: true, force: true });
+        }
+    });
+
+    it('does not retry a config lock permission failure', () => {
+        const error = new Error('error: could not lock config file /repo/File exists/config: Permission denied');
+        const write = vi.fn(() => {
+            throw error;
+        });
+        const wait = vi.fn();
+        expect(() => runSharedConfigWrite(write, wait)).toThrow(error);
+        expect(write).toHaveBeenCalledTimes(1);
+        expect(wait).not.toHaveBeenCalled();
+    });
+
+    it('waits the default backoff between contended attempts', () => {
+        const write = vi
+            .fn<() => void>()
+            .mockImplementationOnce(() => {
+                throw new Error('git failed with exit 255: error: could not lock config file .git/config: File exists');
+            })
+            .mockImplementationOnce(() => {
+                throw new Error('git failed with exit 255: error: could not lock config file .git/config: File exists');
+            })
+            .mockImplementationOnce(() => undefined);
+        const sleep = vi.spyOn(Atomics, 'wait');
+        try {
+            runSharedConfigWrite(write);
+            expect(write).toHaveBeenCalledTimes(3);
+            expect(sleep.mock.calls.map((call) => call[3])).toEqual([50, 100]);
+        } finally {
+            sleep.mockRestore();
+        }
+    });
+
+    it('propagates a non-lock Git failure without retrying', () => {
+        const f = fixture();
+        try {
+            expect(() => f.port.saveAuthorModel('invalid\nbranch', 'model')).toThrow(/invalid key/);
+            expect(readFileSync(f.log, 'utf8').trim().split('\n')).toHaveLength(1);
+        } finally {
+            rmSync(f.root, { recursive: true, force: true });
+        }
+    });
+});
+
+describe('isolated baseSha fetch under concurrent tracking-ref writers', { timeout: 20_000 }, () => {
+    const BRANCH = 'agent/12/concurrent';
+
+    function commitInLane(lane: string, filename: string, message: string): string {
+        writeFileSync(join(lane, filename), `${filename}\n`);
+        fixtureGit(lane, ['add', '--', filename]);
+        execFileSync('git', ['commit', '--no-gpg-sign', '-m', message], {
+            cwd: lane,
+            env: fixtureGitEnv({
+                GIT_AUTHOR_NAME: 'hplovecraft208[bot]',
+                GIT_AUTHOR_EMAIL: AUTHOR_BOT_COMMIT_EMAIL,
+                GIT_COMMITTER_NAME: 'hplovecraft208[bot]',
+                GIT_COMMITTER_EMAIL: AUTHOR_BOT_COMMIT_EMAIL,
+            }),
+            encoding: 'utf8',
+        });
+        return fixtureGit(lane, ['rev-parse', 'HEAD']);
+    }
+
+    function fetchHookGit(
+        root: string,
+        remote: string
+    ): { wrapper: string; setHook: (action: string | { action: string; baseSha?: string }) => void } {
+        const systemGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+        const directory = join(root, 'fetch-hook-git');
+        mkdirSync(directory, { recursive: true });
+        const wrapper = join(directory, 'git');
+        const hookPath = join(directory, 'hook.json');
+        writeFileSync(
+            wrapper,
+            [
+                '#!/usr/bin/env node',
+                "import { spawnSync, execFileSync } from 'node:child_process';",
+                "import { writeFileSync, existsSync, readFileSync, rmSync, mkdirSync } from 'node:fs';",
+                "import { join } from 'node:path';",
+                'const args = process.argv.slice(2);',
+                'const cwd = process.cwd();',
+                `const remoteUrl = ${JSON.stringify(remote)};`,
+                `const targetRemote = ${JSON.stringify(GITHUB_HTTPS_REMOTE)};`,
+                'const rewritten = args.map(arg => arg === targetRemote ? remoteUrl : arg);',
+                "if (args.includes('fetch')) {",
+                `    const hp = ${JSON.stringify(hookPath)};`,
+                `    if (existsSync(hp)) {`,
+                `        const data = JSON.parse(readFileSync(hp, 'utf8'));`,
+                `        if (data.action === 'move-origin-main') {`,
+                `            const current = execFileSync(${JSON.stringify(systemGit)}, ['rev-parse', 'refs/remotes/origin/main'], { cwd, encoding: 'utf8' }).trim();`,
+                `            const tree = execFileSync(${JSON.stringify(systemGit)}, ['rev-parse', \`\${current}^{tree}\`], { cwd, encoding: 'utf8' }).trim();`,
+                `            const moved = execFileSync(${JSON.stringify(systemGit)}, ['commit-tree', tree, '-p', current, '-m', 'concurrent writer commit'], { cwd, encoding: 'utf8' }).trim();`,
+                `            execFileSync(${JSON.stringify(systemGit)}, ['update-ref', 'refs/remotes/origin/main', moved], { cwd });`,
+                `        } else if (data.action === 'hold-lock') {`,
+                `            mkdirSync(join(cwd, '.git', 'refs', 'remotes', 'origin'), { recursive: true });`,
+                `            writeFileSync(join(cwd, '.git', 'refs', 'remotes', 'origin', 'main.lock'), '');`,
+                `        } else if (data.action === 'concurrent-w-lock-and-fetchhead') {`,
+                `            const current = execFileSync(${JSON.stringify(systemGit)}, ['rev-parse', 'refs/remotes/origin/main'], { cwd, encoding: 'utf8' }).trim();`,
+                `            const tree = execFileSync(${JSON.stringify(systemGit)}, ['rev-parse', \`\${current}^{tree}\`], { cwd, encoding: 'utf8' }).trim();`,
+                `            const w = execFileSync(${JSON.stringify(systemGit)}, ['commit-tree', tree, '-p', current, '-m', 'concurrent writer W'], { cwd, encoding: 'utf8' }).trim();`,
+                `            execFileSync(${JSON.stringify(systemGit)}, ['update-ref', 'refs/remotes/origin/main', w], { cwd });`,
+                `            mkdirSync(join(cwd, '.git', 'refs', 'remotes', 'origin'), { recursive: true });`,
+                `            writeFileSync(join(cwd, '.git', 'refs', 'remotes', 'origin', 'main.lock'), '');`,
+                `            writeFileSync(join(cwd, '.git', 'FETCH_HEAD'), data.baseSha + '\\t\\tbranch \\'main\\' of ' + ${JSON.stringify(remote)} + '\\n');`,
+                `        }`,
+                `        rmSync(hp);`,
+                `    }`,
+                '}',
+                `const res = spawnSync(${JSON.stringify(systemGit)}, rewritten, { cwd, stdio: 'inherit' });`,
+                'process.exit(res.status ?? 1);',
+            ].join('\n')
+        );
+        chmodSync(wrapper, 0o700);
+        return {
+            wrapper,
+            setHook: (action: string | { action: string; baseSha?: string }) =>
+                writeFileSync(
+                    hookPath,
+                    typeof action === 'string' ? JSON.stringify({ action }) : JSON.stringify(action)
+                ),
+        };
+    }
+
+    it('stable success when a concurrent writer moves refs/remotes/origin/main during the fetch boundary', () => {
+        const fixtureRoot = mkdtempSync(join(tmpdir(), 'sourdaw-concurrent-1-'));
+        const primary = join(fixtureRoot, 'primary');
+        const lane = join(fixtureRoot, 'lane');
+        const remote = join(fixtureRoot, 'remote.git');
+        const systemGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+        const session = createGhSession('ghs_marker', { PATH: process.env.PATH });
+
+        try {
+            mkdirSync(primary, { recursive: true });
+            fixtureGit(primary, ['init', '-b', 'main']);
+            fixtureGit(primary, ['config', 'user.name', 'Fixture']);
+            fixtureGit(primary, ['config', 'user.email', 'fixture@example.com']);
+            writeFileSync(join(primary, 'base.txt'), 'base\n');
+            fixtureGit(primary, ['add', 'base.txt']);
+            fixtureGit(primary, ['commit', '--no-gpg-sign', '-m', 'chore: base']);
+            const baseSha = fixtureGit(primary, ['rev-parse', 'HEAD']);
+            fixtureGit(primary, ['update-ref', 'refs/remotes/origin/main', baseSha]);
+            fixtureGit(primary, ['worktree', 'add', '-b', BRANCH, lane]);
+            fixtureGit(primary, ['worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, lane]);
+            execFileSync(systemGit, ['init', '--bare', remote], {
+                cwd: fixtureRoot,
+                env: fixtureGitEnv(),
+                encoding: 'utf8',
+            });
+            fixtureGit(primary, ['push', remote, 'main']);
+            fixtureGit(primary, ['config', `url.${remote}.insteadOf`, GITHUB_HTTPS_REMOTE]);
+            fixtureGit(primary, ['config', `branch.${BRANCH}.sourdaw-author-model`, 'glm-5.3']);
+
+            const hook = fetchHookGit(fixtureRoot, remote);
+            const port: PublishLanePort = {
+                ...shellPort(session, lane, primary, { git: hook.wrapper, gh: 'gh' }),
+                issueExists: () => true,
+                existingOpenPullRequest: () => undefined,
+                createPullRequest: () => 88,
+                updatePullRequest: () => undefined,
+                readPullRequestMergeability: () => 'mergeable',
+                ensureModelLabel: () => undefined,
+                readIssueTrackerMetadata: () => trackerMetadataFromIssueRow({}),
+                openMilestoneTitles: () => [],
+                knownProjectTitles: () => {
+                    throw new Error('no op');
+                },
+                knownLabels: () => [],
+                readPullRequestMetadata: () => ({ labels: [], fencedAuthorLabels: [] }),
+                readPullRequestProjectTitles: () => [],
+                applyPullRequestMetadata: () => undefined,
+            };
+
+            const head = commitInLane(lane, 'change.txt', 'feat(gate): bot commit');
+            const authorization = {
+                lanePath: lane,
+                branch: BRANCH,
+                legacy: false,
+                permissionClass: 'ordinary' as const,
+                baseSha,
+                headSha: head,
+            };
+
+            hook.setHook('move-origin-main');
+            const pr = publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, authorization);
+            expect(pr).toBe(88);
+            expect(fixtureGit(remote, ['rev-parse', `refs/heads/${BRANCH}`])).toBe(head);
+            expect(fixtureGit(primary, ['rev-parse', 'refs/remotes/origin/main'])).not.toBe(baseSha);
+        } finally {
+            session.dispose();
+            rmSync(fixtureRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+        }
+    });
+
+    it('stable success when refs/remotes/origin/main.lock is held during the fetch boundary', () => {
+        const fixtureRoot = mkdtempSync(join(tmpdir(), 'sourdaw-concurrent-2-'));
+        const primary = join(fixtureRoot, 'primary');
+        const remote = join(fixtureRoot, 'remote.git');
+        const systemGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+        const session = createGhSession('ghs_marker', { PATH: process.env.PATH });
+
+        try {
+            mkdirSync(primary, { recursive: true });
+            fixtureGit(primary, ['init', '-b', 'main']);
+            fixtureGit(primary, ['config', 'user.name', 'Fixture']);
+            fixtureGit(primary, ['config', 'user.email', 'fixture@example.com']);
+            writeFileSync(join(primary, 'base.txt'), 'base\n');
+            fixtureGit(primary, ['add', 'base.txt']);
+            fixtureGit(primary, ['commit', '--no-gpg-sign', '-m', 'chore: base']);
+            const baseSha = fixtureGit(primary, ['rev-parse', 'HEAD']);
+            fixtureGit(primary, ['update-ref', 'refs/remotes/origin/main', baseSha]);
+            execFileSync(systemGit, ['init', '--bare', remote], {
+                cwd: fixtureRoot,
+                env: fixtureGitEnv(),
+                encoding: 'utf8',
+            });
+            fixtureGit(primary, ['push', remote, 'main']);
+
+            // Advance remote main to M2
+            writeFileSync(join(primary, 'm2.txt'), 'm2\n');
+            fixtureGit(primary, ['add', 'm2.txt']);
+            fixtureGit(primary, ['commit', '--no-gpg-sign', '-m', 'chore: m2']);
+            const m2 = fixtureGit(primary, ['rev-parse', 'HEAD']);
+            fixtureGit(primary, ['push', remote, 'main']);
+            // Reset primary back to baseSha M
+            fixtureGit(primary, ['reset', '--hard', baseSha]);
+            fixtureGit(primary, ['update-ref', 'refs/remotes/origin/main', baseSha]);
+
+            fixtureGit(primary, ['config', `url.${remote}.insteadOf`, GITHUB_HTTPS_REMOTE]);
+            const hook = fetchHookGit(fixtureRoot, remote);
+            const port = shellPort(session, primary, primary, { git: hook.wrapper, gh: 'gh' });
+
+            hook.setHook('hold-lock');
+            const resolved = port.baseSha();
+            expect(resolved).toBe(m2);
+            expect(fixtureGit(primary, ['rev-parse', 'refs/remotes/origin/main'])).toBe(baseSha);
+        } finally {
+            session.dispose();
+            rmSync(fixtureRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+        }
+    });
+
+    it('fetches baseSha via fetchPublishBaseSha safely when concurrent writer moves refs/remotes/origin/main, holds lock, and writes primary FETCH_HEAD', () => {
+        const fixtureRoot = mkdtempSync(join(tmpdir(), 'sourdaw-concurrent-4-'));
+        const primary = join(fixtureRoot, 'primary');
+        const remote = join(fixtureRoot, 'remote.git');
+        const systemGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+
+        try {
+            mkdirSync(primary, { recursive: true });
+            fixtureGit(primary, ['init', '-b', 'main']);
+            fixtureGit(primary, ['config', 'user.name', 'Fixture']);
+            fixtureGit(primary, ['config', 'user.email', 'fixture@example.com']);
+            writeFileSync(join(primary, 'base.txt'), 'base\n');
+            fixtureGit(primary, ['add', 'base.txt']);
+            fixtureGit(primary, ['commit', '--no-gpg-sign', '-m', 'chore: base']);
+            const baseSha = fixtureGit(primary, ['rev-parse', 'HEAD']);
+            fixtureGit(primary, ['update-ref', 'refs/remotes/origin/main', baseSha]);
+            execFileSync(systemGit, ['init', '--bare', remote], {
+                cwd: fixtureRoot,
+                env: fixtureGitEnv(),
+                encoding: 'utf8',
+            });
+            fixtureGit(primary, ['push', remote, 'main']);
+
+            // Advance remote main to M2
+            writeFileSync(join(primary, 'm2.txt'), 'm2\n');
+            fixtureGit(primary, ['add', 'm2.txt']);
+            fixtureGit(primary, ['commit', '--no-gpg-sign', '-m', 'chore: m2']);
+            const m2 = fixtureGit(primary, ['rev-parse', 'HEAD']);
+            fixtureGit(primary, ['push', remote, 'main']);
+            fixtureGit(primary, ['reset', '--hard', baseSha]);
+            fixtureGit(primary, ['update-ref', 'refs/remotes/origin/main', baseSha]);
+
+            fixtureGit(primary, ['config', `url.${remote}.insteadOf`, GITHUB_HTTPS_REMOTE]);
+            const hook = fetchHookGit(fixtureRoot, remote);
+
+            hook.setHook({ action: 'concurrent-w-lock-and-fetchhead', baseSha });
+            const resolved = fetchPublishBaseSha(hook.wrapper, primary, fixtureGitEnv());
+            expect(resolved).toBe(m2);
+            const wRef = fixtureGit(primary, ['rev-parse', 'refs/remotes/origin/main']);
+            expect(wRef).not.toBe(baseSha);
+            expect(readFileSync(join(primary, '.git', 'FETCH_HEAD'), 'utf8')).toContain(baseSha);
+        } finally {
+            rmSync(fixtureRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+        }
+    });
+
+    it('changed-ref refusal when remote refs/heads/main advances after mint while primary refs/remotes/origin/main stays pinned', () => {
+        const fixtureRoot = mkdtempSync(join(tmpdir(), 'sourdaw-concurrent-3-'));
+        const primary = join(fixtureRoot, 'primary');
+        const lane = join(fixtureRoot, 'lane');
+        const remote = join(fixtureRoot, 'remote.git');
+        const systemGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+        const session = createGhSession('ghs_marker', { PATH: process.env.PATH });
+
+        try {
+            mkdirSync(primary, { recursive: true });
+            fixtureGit(primary, ['init', '-b', 'main']);
+            fixtureGit(primary, ['config', 'user.name', 'Fixture']);
+            fixtureGit(primary, ['config', 'user.email', 'fixture@example.com']);
+            writeFileSync(join(primary, 'base.txt'), 'base\n');
+            fixtureGit(primary, ['add', 'base.txt']);
+            fixtureGit(primary, ['commit', '--no-gpg-sign', '-m', 'chore: base']);
+            const baseSha = fixtureGit(primary, ['rev-parse', 'HEAD']);
+            fixtureGit(primary, ['update-ref', 'refs/remotes/origin/main', baseSha]);
+            fixtureGit(primary, ['worktree', 'add', '-b', BRANCH, lane]);
+            fixtureGit(primary, ['worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, lane]);
+            execFileSync(systemGit, ['init', '--bare', remote], {
+                cwd: fixtureRoot,
+                env: fixtureGitEnv(),
+                encoding: 'utf8',
+            });
+            fixtureGit(primary, ['push', remote, 'main']);
+
+            // Advance remote main to M2 while primary origin/main stays at baseSha
+            writeFileSync(join(primary, 'm2.txt'), 'm2\n');
+            fixtureGit(primary, ['add', 'm2.txt']);
+            fixtureGit(primary, ['commit', '--no-gpg-sign', '-m', 'chore: m2']);
+            fixtureGit(primary, ['push', remote, 'main']);
+            fixtureGit(primary, ['reset', '--hard', baseSha]);
+            fixtureGit(primary, ['update-ref', 'refs/remotes/origin/main', baseSha]);
+
+            fixtureGit(primary, ['config', `url.${remote}.insteadOf`, GITHUB_HTTPS_REMOTE]);
+            fixtureGit(primary, ['config', `branch.${BRANCH}.sourdaw-author-model`, 'glm-5.3']);
+
+            const hook = fetchHookGit(fixtureRoot, remote);
+            const port: PublishLanePort = {
+                ...shellPort(session, lane, primary, { git: hook.wrapper, gh: 'gh' }),
+                issueExists: () => true,
+                existingOpenPullRequest: () => undefined,
+                createPullRequest: () => 88,
+                updatePullRequest: () => undefined,
+                readPullRequestMergeability: () => 'mergeable',
+                ensureModelLabel: () => undefined,
+                readIssueTrackerMetadata: () => trackerMetadataFromIssueRow({}),
+                openMilestoneTitles: () => [],
+                knownProjectTitles: () => {
+                    throw new Error('no op');
+                },
+                knownLabels: () => [],
+                readPullRequestMetadata: () => ({ labels: [], fencedAuthorLabels: [] }),
+                readPullRequestProjectTitles: () => [],
+                applyPullRequestMetadata: () => undefined,
+            };
+
+            const head = commitInLane(lane, 'change.txt', 'feat(gate): bot commit');
+            const authorization = {
+                lanePath: lane,
+                branch: BRANCH,
+                legacy: false,
+                permissionClass: 'ordinary' as const,
+                baseSha,
+                headSha: head,
+            };
+
+            expect(() => publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, authorization)).toThrow(
+                /origin\/main changed after its permission-scoped token was minted/
+            );
+            expect(fixtureGit(remote, ['ls-remote', remote, `refs/heads/${BRANCH}`])).toBe('');
+        } finally {
+            session.dispose();
+            rmSync(fixtureRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
         }
     });
 });

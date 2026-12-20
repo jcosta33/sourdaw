@@ -10,17 +10,18 @@ import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { selectMidiNotesForLoopWindow } from '../selectMidiNotesForLoopWindow';
 
 /**
- * The anchored window's floor and ceiling sit at exactly the stored
- * coordinates of the loop-head and loop-end notes, but the two figures
- * descend from different rounding chains: stored notes carry the trim offset's
- * `wrapped - raw` shift while the window bounds read
- * `startBeat - loopOriginBeat`. Where the chains disagree by an ulp, a strict
- * comparison flips admission — a triplet-grid trim chain doubled the loop-end
- * note-on, and a deep wrapping trim silenced the loop head (#5198). The
- * tolerant membership law must hold through the real trim → selection →
- * projection path, not only in the util's unit figures, and each direction
- * here fails on a strict-comparison implementation (the precondition asserts
- * pin the drift the tolerance exists to absorb).
+ * The anchored window's floor and ceiling sit at the stored coordinates of the
+ * loop-head and loop-end notes, but the two figures descend from different
+ * rounding chains: stored notes carry the trim offset's `wrapped - raw` shift
+ * while the window bounds read `startBeat - loopOriginBeat`. Projects saved by
+ * builds that stored an in-loop phase through `((x % L) + L) % L` carry
+ * coordinates that disagree by an ulp, so a strict comparison would flip
+ * admission: the loop-end note-on doubled and a deep wrapping trim silenced
+ * the loop head (#5198). The tolerant membership law must hold for those
+ * drifted stored coordinates through selection and projection (each direction
+ * fails on a strict-comparison implementation; the precondition asserts pin
+ * the drift the tolerance absorbs), and the current trim route must store the
+ * exact coordinates so it needs no tolerance at all.
  */
 
 function loopedClip(): Clip {
@@ -151,15 +152,28 @@ describe('anchored loop-window boundaries under rounding-chain drift (#5198)', (
         midiStore.set(structuredClone(defaultMidiStoreState));
     });
 
-    it('keeps the drifted loop-end note out of every pass after triplet-grid trims', () => {
-        seed([
-            { id: 'n-head', startBeat: 0 },
-            { id: 'n-end', startBeat: 4 },
-        ]);
-        expect(trimClipStart('c-keys', 1 / 6)).toBe(true);
-        expect(trimClipStart('c-keys', 1 / 6 + 1 / 4)).toBe(true);
+    it('keeps the drifted loop-end note out of every pass for stored coordinates from a pre-exact-phase triplet-grid trim chain', () => {
+        // Stored values the pre-exact-phase `resolveLoopedOffsetBeats` wrote after trims of 1/6 then 1/6 + 1/4.
+        const trimmed: Clip = {
+            ...loopedClip(),
+            startBeat: 0.41666666666666663,
+            loopOriginBeat: 0,
+            midiOffsetBeats: 0.41666666666666696,
+        };
+        trackStore.set({
+            ...defaultTrackState,
+            tracks: [midiTrack([trimmed])],
+        });
+        midiStore.set({
+            ...defaultMidiStoreState,
+            notesByClipId: {
+                'c-keys': [
+                    { id: 'n-head', pitch: 60, startBeat: 3.0531133177191805e-16, duration: 0.25, velocity: 100 },
+                    { id: 'n-end', pitch: 60, startBeat: 4, duration: 0.25, velocity: 100 },
+                ],
+            },
+        });
 
-        const trimmed = readClip('c-keys');
         const notes = getNotesForClip('c-keys');
         const head = notes.find((note) => note.id === 'n-head')!;
         const end = notes.find((note) => note.id === 'n-end')!;
@@ -185,6 +199,37 @@ describe('anchored loop-window boundaries under rounding-chain drift (#5198)', (
             });
         expect(window(headRelative)).toBe(true);
         expect(window(endRelative)).toBe(false);
+
+        const { selected, projected } = loopWindowStream(trimmed);
+        expect(selected).toEqual(['n-head']);
+        expect(projected).toEqual(['n-head']);
+    });
+
+    it('stores exact coordinates through the current triplet-grid trim route', () => {
+        seed([
+            { id: 'n-head', startBeat: 0 },
+            { id: 'n-end', startBeat: 4 },
+        ]);
+        expect(trimClipStart('c-keys', 1 / 6)).toBe(true);
+        expect(trimClipStart('c-keys', 1 / 6 + 1 / 4)).toBe(true);
+
+        const trimmed = readClip('c-keys');
+        const notes = getNotesForClip('c-keys');
+        const end = notes.find((note) => note.id === 'n-end')!;
+        const midiOffsetBeats = trimmed.midiOffsetBeats ?? 0;
+        const floorBeat = -(trimmed.startBeat - (trimmed.loopOriginBeat ?? 0));
+        const endRelative = end.startBeat - midiOffsetBeats;
+
+        expect(floorBeat + 4 - endRelative).toBe(0);
+        expect(
+            isBeatInClipLoopWindow({
+                relativeBeat: endRelative,
+                startBeat: trimmed.startBeat,
+                loopOriginBeat: trimmed.loopOriginBeat,
+                loopLengthBeats: 4,
+                loopEnabled: true,
+            })
+        ).toBe(false);
 
         const { selected, projected } = loopWindowStream(trimmed);
         expect(selected).toEqual(['n-head']);

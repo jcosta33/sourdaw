@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
+
 import { defaultTransportState } from '../../../models/TransportState';
 import { pausePlayback } from '../../transportControls/pausePlayback';
 import { recordingLifecycle } from '../../transportControls/recordingLifecycle';
@@ -87,34 +89,56 @@ const captureMocks = vi.hoisted(() => ({
 
 vi.mock('#/modules/CrdtDocument/useCases', () => ({ captureProjectRootIdentity: () => 'scheduler-fixture-root' }));
 vi.mock('#/infra/logger/appLogger', () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }));
-vi.mock('#/modules/CrdtDocument/useCases', () => ({
-    captureProjectRootIdentity: vi.fn<typeof import('#/modules/CrdtDocument/useCases').captureProjectRootIdentity>(
-        () => 'root-identity'
-    ),
-}));
-vi.mock('#/modules/Arrangement/stores', () => ({
-    adjustmentLayerStore: { value: null },
-    gainEnvelopeStore: { value: null },
-    getTrackEligibility: vi.fn(),
-    markerStore: { value: null },
-    vcaGroupStore: { value: null },
-    warpStateStore: { value: null },
+vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>();
+    return {
+        getCrdtDoc: actual.getCrdtDoc,
+        captureProjectRootIdentity: vi.fn<typeof import('#/modules/CrdtDocument/useCases').captureProjectRootIdentity>(
+            () => 'root-identity'
+        ),
+    };
+});
+vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/Arrangement/stores')>();
+    return {
+        sanitizeTrackSnapshot: actual.sanitizeTrackSnapshot,
+        isFrozenTrackRefusingRecording: actual.isFrozenTrackRefusingRecording,
+        addWarpMarker: actual.addWarpMarker,
+        readMusicalRange: actual.readMusicalRange,
+        readMusicalRangeInputs: actual.readMusicalRangeInputs,
+        clampDeviceParamWrite: actual.clampDeviceParamWrite,
+        clipHasActiveGainEnvelope: actual.clipHasActiveGainEnvelope,
+        deriveEffectiveAudibility: actual.deriveEffectiveAudibility,
+        deriveVcaMultiplier: actual.deriveVcaMultiplier,
+        getStoredWarpState: actual.getStoredWarpState,
+        getVcaGroupsState: actual.getVcaGroupsState,
+        getWarpState: actual.getWarpState,
+        setWarpState: actual.setWarpState,
+        shouldCreateLiveTrackStrip: actual.shouldCreateLiveTrackStrip,
+        soloModeStore: actual.soloModeStore,
+        adjustmentLayerStore: { value: null },
+        gainEnvelopeStore: { value: null },
+        getTrackEligibility: vi.fn(() => ({ acceptsRecording: true })),
+        markerStore: { value: null },
+        vcaGroupStore: { value: null },
+        warpStateStore: { value: null },
 
-    trackStore: {
-        get value() {
-            return trackStoreState.value;
+        trackStore: {
+            get value() {
+                return trackStoreState.value;
+            },
         },
-    },
-    takeLaneStore: { value: { lanes: [] } },
-    activeRecordingRef: { current: [] },
-    getGainEnvelopeSeries: () => null,
-    persistDeviceParam: vi.fn(),
-    resolveEligibleDeviceWriteTarget: vi.fn(),
-    resolveEligibleClipWriteTarget: vi.fn(),
-    updateClipInStore: vi.fn(),
-    appendClipToTrack: vi.fn(),
-    clipSelectionStore: { value: null },
-}));
+        takeLaneStore: { value: { lanes: [] } },
+        activeRecordingRef: { current: [] },
+        getGainEnvelopeSeries: () => null,
+        persistDeviceParam: vi.fn(),
+        resolveEligibleDeviceWriteTarget: vi.fn(),
+        resolveEligibleClipWriteTarget: vi.fn(),
+        updateClipInStore: vi.fn(),
+        appendClipToTrack: vi.fn(),
+        clipSelectionStore: { value: null },
+    };
+});
 vi.mock('#/modules/MIDI/stores', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/MIDI/stores')>()),
     midiStore: {
@@ -152,14 +176,20 @@ vi.mock('#/modules/Automation/stores', () => ({
     modulationStore: { value: null },
     automationStore: { value: null },
 }));
-vi.mock('#/modules/Automation/useCases', () => ({
-    startAutomationRecording: vi.fn(),
-    stopAutomationRecording: vi.fn(),
-    applyModulation: vi.fn(),
-    applyModulationToEngine: vi.fn(),
-    getAutomationValueAtBeat: vi.fn(() => null),
-    isRecordingAutomation: vi.fn(() => false),
-}));
+vi.mock('#/modules/Automation/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/Automation/useCases')>();
+    return {
+        buildOfflineModulatorPlans: actual.buildOfflineModulatorPlans,
+        clearAppliedModulationValues: actual.clearAppliedModulationValues,
+        getAutomationLaneCeiling: actual.getAutomationLaneCeiling,
+        startAutomationRecording: vi.fn(),
+        stopAutomationRecording: vi.fn(),
+        applyModulation: vi.fn(),
+        applyModulationToEngine: vi.fn(),
+        getAutomationValueAtBeat: vi.fn(() => null),
+        isRecordingAutomation: vi.fn(() => false),
+    };
+});
 vi.mock('#/modules/Arrangement/useCases', () => ({
     // This component fixture owns audio capture only; no Arrangement publication or MIDI target exists.
     captureRecordingCommitRetirement: () => () => {},
@@ -191,72 +221,102 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
         })),
     getSynthParamsForTrack: () => ({}),
 }));
-vi.mock('#/modules/AudioEngine/useCases', () => ({
-    builtinSynthVoice: { read: vi.fn() },
-    createNativeRecordingCaptureClock: captureMocks.createNativeRecordingCaptureClock,
-    ensureCachedAudioBuffersDurable: captureMocks.ensureCachedAudioBuffersDurable,
-    analyzePitchForClip: vi.fn(),
-    ensureBusStrip: vi.fn(),
-    getEngineState: vi.fn(),
-    removeSend: vi.fn(),
-    setBusGain: vi.fn(),
-    setSend: vi.fn(),
-    unwireSidechainRoute: vi.fn(),
-    wireSidechainRoute: vi.fn(),
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    return {
+        findPadOutputHost: actual.findPadOutputHost,
+        hostsStoredControllers: actual.hostsStoredControllers,
+        readStoredControllerDefault: actual.readStoredControllerDefault,
+        resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
+        hasPadOutputHost: actual.hasPadOutputHost,
+        hostsPadOutputs: actual.hostsPadOutputs,
+        findMidiTransformDevice: actual.findMidiTransformDevice,
+        isMidiTransformDevice: actual.isMidiTransformDevice,
+        isBypassedNoteReceiver: actual.isBypassedNoteReceiver,
+        resolveDrumKitBy: actual.resolveDrumKitBy,
+        resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveLiveNoteControls: actual.resolveLiveNoteControls,
+        resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
+        builtinSynthVoice: { read: vi.fn() },
+        createNativeRecordingCaptureClock: captureMocks.createNativeRecordingCaptureClock,
+        ensureCachedAudioBuffersDurable: captureMocks.ensureCachedAudioBuffersDurable,
+        analyzePitchForClip: vi.fn(),
+        ensureBusStrip: vi.fn(),
+        getEngineState: vi.fn(),
+        removeSend: vi.fn(),
+        setBusGain: vi.fn(),
+        setSend: vi.fn(),
+        unwireSidechainRoute: vi.fn(),
+        wireSidechainRoute: vi.fn(),
 
-    startFaustNote: vi.fn(),
-    advanceNoteExpression: vi.fn(),
-    getNoteExpressionDimensions: vi.fn(),
-    startNoteExpression: vi.fn(),
-    relocateNoteExpression: vi.fn(),
-    projectNoteExpressionCurves: vi.fn(),
-    soundsNativeNotes: vi.fn(() => false),
-    writeNativeBuiltinParameters: vi.fn(),
-    getAudioContext: () => audioContextStub,
-    getCurrentTime: () => ctxTime.now,
-    scheduleClick: vi.fn(),
-    getCompensationDelay: () => 0,
-    getDefaultBendRangeSemitones: () => 48,
-    getDrumKitByIndex: () => null,
-    ensureTrackStrip: () => trackStripStub,
-    getTrackStrip: () => trackStripStub,
-    applyNoteExpression: vi.fn(),
-    registerScheduledSource: vi.fn(),
-    scheduleFaustNote: vi.fn(),
-    audioEngine: {
-        get context() {
-            return audioContextStub;
+        startFaustNote: vi.fn(),
+        advanceNoteExpression: vi.fn(),
+        getNoteExpressionDimensions: vi.fn(),
+        startNoteExpression: vi.fn(),
+        relocateNoteExpression: vi.fn(),
+        projectNoteExpressionCurves: vi.fn(),
+        takesCarriedNativeNotes: vi.fn(() => false),
+        writeNativeBuiltinParameters: vi.fn(),
+        getAudioContext: () => audioContextStub,
+        getCurrentTime: () => ctxTime.now,
+        scheduleClick: vi.fn(),
+        getCompensationDelay: () => 0,
+        getDefaultBendRangeSemitones: () => 48,
+        getDrumKitByIndex: () => null,
+        ensureTrackStrip: () => trackStripStub,
+        getTrackStrip: () => trackStripStub,
+        applyNoteExpression: vi.fn(),
+        registerScheduledSource: vi.fn(),
+        scheduleFaustNote: vi.fn(),
+        AudioEngineToken: {
+            get context() {
+                return audioContextStub;
+            },
+            beginAudioPreviewIntent: () => ({
+                signal: new AbortController().signal,
+                isCurrent: () => true,
+                release: vi.fn(),
+            }),
+            setTransportInfo: vi.fn(),
         },
-        beginAudioPreviewIntent: () => ({
-            signal: new AbortController().signal,
-            isCurrent: () => true,
-            release: vi.fn(),
+        readAudioEngine: () => ({
+            get context() {
+                return audioContextStub;
+            },
+            beginAudioPreviewIntent: () => ({
+                signal: new AbortController().signal,
+                isCurrent: () => true,
+                release: vi.fn(),
+            }),
+            setTransportInfo: vi.fn(),
         }),
-        setTransportInfo: vi.fn(),
-    },
-    stopAllScheduled: vi.fn(),
-    stopNativeLiveGraphSession: vi.fn(() => Promise.resolve()),
-    startAudioRecording: startAudioRecordingSpy,
-    stopAudioRecording: vi.fn(() => Promise.resolve()),
-    cacheAudioBuffer: vi.fn(),
-    refreshSidechainAlignment: vi.fn(),
-    scheduleAdjustmentLayers: vi.fn(),
-    cancelTrackAutomationRamps: vi.fn(),
-    createBufferSource: () => ({
-        buffer: null,
-        connect: () => {},
-        playbackRate: { value: 1 },
-        start: vi.fn(),
-        stop: vi.fn(),
-        onended: null,
-    }),
-    getCachedAudioBuffer: () => null,
-    getFactoryDrumKitByIndex: vi.fn(),
-    readNativeEnginePlayheadSeconds: (): number | null => null,
-    isDeviceCarriedByNativeSession: () => false,
-    sendNativeLiveMidiControl: () => Promise.resolve(true),
-    sendNativeLiveMidiNote: () => Promise.resolve(true),
-}));
+        stopAllScheduled: vi.fn(),
+        stopNativeLiveGraphSession: vi.fn(() => Promise.resolve()),
+        startAudioRecording: startAudioRecordingSpy,
+        stopAudioRecording: vi.fn(() => Promise.resolve()),
+        cacheAudioBuffer: vi.fn(),
+        refreshSidechainAlignment: vi.fn(),
+        scheduleAdjustmentLayers: vi.fn(),
+        cancelTrackAutomationRamps: vi.fn(),
+        createBufferSource: () => ({
+            buffer: null,
+            connect: () => {},
+            playbackRate: { value: 1 },
+            start: vi.fn(),
+            stop: vi.fn(),
+            onended: null,
+        }),
+        getCachedAudioBuffer: () => null,
+        getFactoryDrumKitByIndex: vi.fn(),
+        readNativeEnginePlayheadSeconds: (): number | null => null,
+        isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
+        releaseNativeLiveHolds: () => Promise.resolve(),
+        discardNativeLiveHoldReleases: () => Promise.resolve(),
+        sendNativeLiveMidiControl: () => Promise.resolve(true),
+        sendNativeLiveMidiNote: () => Promise.resolve(true),
+    };
+});
 vi.mock('#/modules/Synth/useCases', () => ({
     getDrumKitDefByIndex: () => null,
     scheduleDrumKitNote: vi.fn(),
@@ -264,7 +324,22 @@ vi.mock('#/modules/Synth/useCases', () => ({
     scheduleNote: vi.fn(),
     getSynthParamsFromDevices: vi.fn(),
 }));
-vi.mock('#/modules/PluginHost/useCases', () => ({ isFaustInstrumentModule: () => false }));
+vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
+    return {
+        compileFaustDSP: actual.compileFaustDSP,
+        createFaustNode: actual.createFaustNode,
+        forgetRetiredPluginInstances: actual.forgetRetiredPluginInstances,
+        getFaustModuleLatencyMs: actual.getFaustModuleLatencyMs,
+        isFaustModule: actual.isFaustModule,
+        markExternalPluginEngineAttached: actual.markExternalPluginEngineAttached,
+        readExternalPluginStatesBeforeEngineRetire: actual.readExternalPluginStatesBeforeEngineRetire,
+        registerBuiltinFaustDSP: actual.registerBuiltinFaustDSP,
+        setPluginBypass: actual.setPluginBypass,
+        setPluginParameter: actual.setPluginParameter,
+        isFaustInstrumentModule: () => false,
+    };
+});
 vi.mock('#/modules/Yeast/useCases', () => ({
     hydrateYeastCrdtProjection: vi.fn(),
 
@@ -281,6 +356,11 @@ vi.mock('../../transportControls/panicYeastRuntime', () => ({ panicYeastRuntime:
 vi.mock('../../transportControls/stopActiveRecording', () => ({
     stopActiveRecording: vi.fn(() => {
         recordingLifecycle.endRecording();
+        // The real finalizer's clearRecordingStatus publishes the recording
+        // falling edge synchronously, before its recorder flush is awaited.
+        if (transportStoreState.value) {
+            transportStoreState.value = { ...transportStoreState.value, isRecording: false };
+        }
         return heldFlush.pending ?? Promise.resolve();
     }),
 }));
@@ -378,6 +458,7 @@ async function runIntoPunchRegion(): Promise<void> {
 
 describe('punch ownership across a Pause handover (issue #5272)', () => {
     beforeEach(() => {
+        fillTransportRegisteredPorts();
         ctxTime.now = 0;
         schedulerTickSequence = 0;
         transportStoreState.value = punchingState();

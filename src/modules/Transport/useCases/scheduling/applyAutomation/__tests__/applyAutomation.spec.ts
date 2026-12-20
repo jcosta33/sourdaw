@@ -211,6 +211,17 @@ function seedTwoLanesOnOneDevice(device: SeedDevice): void {
     };
 }
 
+function getEqLowGainRange(deviceType: string, paramId: string) {
+    if (deviceType === 'builtin-eq' && paramId === 'eq-low-gain') {
+        return { min: 0, max: 1000, defaultValue: 0, automatable: true };
+    }
+    return null;
+}
+
+function quantiseIdentity({ value }: { value: number }): number {
+    return value;
+}
+
 describe('applyAutomation', () => {
     beforeEach(() => {
         schedulerSession.generation += 1;
@@ -944,13 +955,8 @@ describe('applyAutomation', () => {
             });
             setModulationDependencies({
                 updateDeviceParam,
-                getPluginParamRange: (deviceType, paramId) => {
-                    if (deviceType === 'builtin-eq' && paramId === 'eq-low-gain') {
-                        return { min: 0, max: 1000, defaultValue: 0, automatable: true };
-                    }
-                    return null;
-                },
-                quantiseValue: ({ value }) => value,
+                getPluginParamRange: getEqLowGainRange,
+                quantiseValue: quantiseIdentity,
             });
         }
 
@@ -975,7 +981,7 @@ describe('applyAutomation', () => {
             vi.mocked(getCompensationDelay).mockReturnValue(0.5);
 
             applyAutomation(2.5);
-            applyModulationToEngine(2.5, undefined, new Map(), deviceReadBeatByTrack);
+            applyModulationToEngine(2.5, undefined, new Map(), { deviceReadBeats: deviceReadBeatByTrack });
 
             // Playhead 2.5 is past the square's falling edge at beat 2 (low
             // half); the compensated read beat 1.5 is still before it (high
@@ -1166,7 +1172,7 @@ describe('applyAutomation', () => {
                 // carried. Handing the two ids the other way round asks about a
                 // track named by a device id, which no session ever carries —
                 // so every carried device would keep its doubled IPC writer.
-                expect(isDeviceCarriedByNativeSession).toHaveBeenCalledWith('track-1', 'device-eq1');
+                expect(isDeviceCarriedByNativeSession).toHaveBeenCalledWith('track-1', 'device-eq1', 'signal-path');
             }
         );
 

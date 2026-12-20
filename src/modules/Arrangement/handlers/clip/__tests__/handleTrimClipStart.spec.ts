@@ -8,7 +8,14 @@ const mocks = vi.hoisted(() => ({
         () => {
             tracks: {
                 id: string;
-                clips: { id: string; startBeat: number; type?: 'audio' | 'midi'; midiOffsetBeats?: number }[];
+                clips: {
+                    id: string;
+                    startBeat: number;
+                    endBeat?: number;
+                    type?: 'audio' | 'midi';
+                    audioOffsetBeats?: number;
+                    midiOffsetBeats?: number;
+                }[];
             }[];
         } | null
     >(),
@@ -35,7 +42,7 @@ describe('handleTrimClipStart', () => {
             payload: { clipId: 'c1', newStartBeat: 2 },
         });
 
-        expect(mocks.trimClipStart).toHaveBeenCalledWith('c1', 2, undefined, undefined);
+        expect(mocks.trimClipStart).toHaveBeenCalledWith('c1', 2, undefined, undefined, undefined);
     });
 
     it('provides a description', () => {
@@ -49,7 +56,7 @@ describe('handleTrimClipStart', () => {
 
     it('describes an inverse back to the pre-trim start beat', () => {
         mocks.getTrackStoreState.mockReturnValue({
-            tracks: [{ id: 't1', clips: [{ id: 'c1', startBeat: 1 }] }],
+            tracks: [{ id: 't1', clips: [{ id: 'c1', startBeat: 1, endBeat: 10 }] }],
         });
 
         const desc = handleTrimClipStart.describe({
@@ -59,7 +66,7 @@ describe('handleTrimClipStart', () => {
 
         expect(desc.inverseAction).toEqual({
             type: 'trimClipStart',
-            payload: { clipId: 'c1', newStartBeat: 1, loopOriginBeat: null },
+            payload: { clipId: 'c1', newStartBeat: 1, loopOriginBeat: null, expectedStartBeat: 2 },
         });
     });
 
@@ -76,7 +83,12 @@ describe('handleTrimClipStart', () => {
 
     it('records the actual MIDI owner capture and forwards it through the real inverse', () => {
         mocks.getTrackStoreState.mockReturnValue({
-            tracks: [{ id: 't1', clips: [{ id: 'cm', startBeat: 0, type: 'midi', midiOffsetBeats: 7 }] }],
+            tracks: [
+                {
+                    id: 't1',
+                    clips: [{ id: 'cm', startBeat: 0, type: 'midi', audioOffsetBeats: 5, midiOffsetBeats: 7 }],
+                },
+            ],
         });
         const action = { type: 'trimClipStart' as const, payload: { clipId: 'cm', newStartBeat: 2 } };
         const description = handleTrimClipStart.describe(action);
@@ -86,7 +98,7 @@ describe('handleTrimClipStart', () => {
             beatDelta: -6,
             coordinates: [{ kind: 'note' as const, id: 'note', beforeBeat: 8.1, afterBeat: 2.0999999999999996 }],
         };
-        mocks.trimClipStart.mockImplementationOnce((_id, _start, _anchor, _offset, coordinates) => {
+        mocks.trimClipStart.mockImplementationOnce((_id, _start, _anchor, _audioOffset, _midiOffset, coordinates) => {
             if (!coordinates) {
                 throw new Error('Expected MIDI coordinate capture output');
             }
@@ -95,26 +107,41 @@ describe('handleTrimClipStart', () => {
         });
         expect(handleTrimClipStart.execute(action)).toEqual({ status: 'written' });
         expect(Object.hasOwn(action.payload, 'midiRowCoordinates')).toBe(false);
-        expect(mocks.trimClipStart).toHaveBeenCalledWith('cm', 2, undefined, undefined, {
+        expect(mocks.trimClipStart).toHaveBeenCalledWith('cm', 2, undefined, undefined, undefined, {
             restore: undefined,
             capture,
         });
         expect(description.inverseAction).toMatchObject({
-            payload: { newStartBeat: 0, midiOffsetBeats: 7, midiRowCoordinates: capture },
+            payload: { newStartBeat: 0, audioOffsetBeats: 5, midiOffsetBeats: 7, midiRowCoordinates: capture },
         });
         if (description.inverseAction?.type !== 'trimClipStart') {
             throw new Error('Expected a trim inverse');
         }
         mocks.trimClipStart.mockReturnValueOnce(true);
         expect(handleTrimClipStart.execute(description.inverseAction)).toEqual({ status: 'written' });
-        expect(mocks.trimClipStart).toHaveBeenLastCalledWith('cm', 0, null, 7, { restore: capture });
+        expect(mocks.trimClipStart).toHaveBeenLastCalledWith('cm', 0, null, 5, 7, { restore: capture });
+    });
+
+    it('records absent MIDI offset own keys as null restoration hints', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', clips: [{ id: 'cm', startBeat: 0, endBeat: 8, type: 'midi' }] }],
+        });
+
+        const description = handleTrimClipStart.describe({
+            type: 'trimClipStart',
+            payload: { clipId: 'cm', newStartBeat: 2 },
+        });
+
+        expect(description.inverseAction).toMatchObject({
+            payload: { audioOffsetBeats: null, midiOffsetBeats: null },
+        });
     });
 
     it.each([false, true])('distinguishes a fresh MIDI no-write from unsafe coordinate refusal: %s', (refused) => {
         mocks.getTrackStoreState.mockReturnValue({
             tracks: [{ id: 't1', clips: [{ id: 'cm', startBeat: 0, type: 'midi' }] }],
         });
-        mocks.trimClipStart.mockImplementationOnce((_id, _start, _anchor, _offset, coordinates) => {
+        mocks.trimClipStart.mockImplementationOnce((_id, _start, _anchor, _audioOffset, _midiOffset, coordinates) => {
             if (!coordinates) {
                 throw new Error('Expected MIDI coordinate preflight output');
             }

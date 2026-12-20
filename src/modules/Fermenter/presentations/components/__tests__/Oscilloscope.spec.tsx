@@ -1,22 +1,17 @@
 import { render } from '@testing-library/react';
-import { beforeEach, describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 
-import { DEFAULT_FERMENTER_STATE, fermenterStore } from '../../../stores/fermenterStore';
+import { setFermenterTelemetry } from '../../../__tests__/telemetryFixture';
 import { Oscilloscope } from '../Oscilloscope';
 
 const DEVICE = 'device-scope';
 
-function setBuffer(buffer: Float32Array | null): void {
-    fermenterStore.set({
-        [DEVICE]: { ...DEFAULT_FERMENTER_STATE, scopeBuffer: buffer },
-    });
+async function setBuffer(buffer: Float32Array): Promise<void> {
+    setFermenterTelemetry(DEVICE, 0, 0, buffer);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 }
 
 describe('Oscilloscope', () => {
-    beforeEach(() => {
-        fermenterStore.set({});
-    });
-
     it('renders a canvas sized to the given width and height', () => {
         render(<Oscilloscope deviceId={DEVICE} width={120} height={40} />);
         const canvas = document.querySelector('canvas')!;
@@ -31,29 +26,30 @@ describe('Oscilloscope', () => {
         expect(document.querySelector('canvas')).toBeTruthy();
     });
 
-    it('draws the waveform when a non-empty buffer is present', () => {
-        // A full-scale sine-ish buffer of known length drives the waveform branch.
-        const buffer = new Float32Array(128);
-        for (let i = 0; i < buffer.length; i++) {
-            buffer[i] = Math.sin((i / buffer.length) * Math.PI * 2);
-        }
-        setBuffer(buffer);
+    it('draws the waveform when a non-empty buffer is present', async () => {
+        const buffer = new Float32Array([1, -1]);
+        await setBuffer(buffer);
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        const moveTo = vi.spyOn(ctx, 'moveTo');
+        const lineTo = vi.spyOn(ctx, 'lineTo');
         const { unmount } = render(<Oscilloscope deviceId={DEVICE} width={100} height={40} />);
-        // Non-empty buffer branch: the effect completes the glow + crisp passes.
-        expect(document.querySelector('canvas')).toBeTruthy();
+        expect(moveTo).toHaveBeenCalledWith(0, 0);
+        expect(lineTo).toHaveBeenCalledWith(50, 40);
+        moveTo.mockRestore();
+        lineTo.mockRestore();
         unmount();
     });
 
-    it('draws the flat line when the buffer is present but empty', () => {
-        setBuffer(new Float32Array(0));
+    it('draws the flat line when the buffer is present but empty', async () => {
+        await setBuffer(new Float32Array(0));
         render(<Oscilloscope deviceId={DEVICE} width={100} height={40} />);
         // buffer.length === 0 → early-return flat-line branch.
         expect(document.querySelector('canvas')).toBeTruthy();
     });
 
-    it('accepts a literal CSS color without var() resolution', () => {
+    it('accepts a literal CSS color without var() resolution', async () => {
         const buffer = new Float32Array([0.1, -0.1, 0.2]);
-        setBuffer(buffer);
+        await setBuffer(buffer);
         // A literal color skips the resolveToken branch entirely.
         render(<Oscilloscope deviceId={DEVICE} color="#ff00ff" width={80} height={30} />);
         expect(document.querySelector('canvas')).toBeTruthy();

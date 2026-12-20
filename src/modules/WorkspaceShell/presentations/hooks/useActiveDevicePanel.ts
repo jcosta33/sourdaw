@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 
 import { trackStore } from '#/modules/Arrangement/stores';
-import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
+import { findYeastDevice } from '#/modules/Yeast/useCases';
 
+import { type ShowDevicePanelGenericPayload } from '../../events/WorkspaceEvents';
+import { type DevicePanelKind, devicePanelKindOf } from '../../models/DevicePanelByDeviceType';
 import { onShowDevicePanel } from '../../useCases/panels/devicePanels/onShowDevicePanel';
 
 /**
@@ -21,7 +23,7 @@ import { onShowDevicePanel } from '../../useCases/panels/devicePanels/onShowDevi
  * instruments browser, `trackId === null`) stay open across selection
  * changes, matching the "global" opening semantics.
  */
-export type ActiveDevicePanel =
+type DevicePanelIdentity =
     | { kind: 'fermenter'; deviceId: string; trackId: string | null }
     | { kind: 'toaster'; deviceId: string; trackId: string | null }
     | { kind: 'levain'; deviceId: string; trackId: string | null }
@@ -35,6 +37,10 @@ export type ActiveDevicePanel =
     | { kind: 'crust'; deviceId: string; trackId: string | null }
     | { kind: 'sampler'; deviceId: string; trackId: string | null }
     | { kind: 'grandBoule'; deviceId: string; trackId: string | null };
+
+export type ActiveDevicePanel = DevicePanelIdentity & {
+    openingPointer?: ShowDevicePanelGenericPayload['openingPointer'];
+};
 
 type UseActiveDevicePanelResult = {
     activePanel: ActiveDevicePanel | null;
@@ -55,8 +61,8 @@ export function useActiveDevicePanel(): UseActiveDevicePanelResult {
     const [activePanel, setActivePanel] = useState<ActiveDevicePanel | null>(null);
 
     useEffect(() => {
-        type NeedsDeviceId = Exclude<ActiveDevicePanel, { kind: 'yeast' }>['kind'];
-        type DeviceVariant<Kind extends NeedsDeviceId> = Extract<ActiveDevicePanel, { kind: Kind }>;
+        type NeedsDeviceId = Exclude<DevicePanelKind, 'yeast'>;
+        type DeviceVariant<Kind extends NeedsDeviceId> = Extract<DevicePanelIdentity, { kind: Kind }>;
         const currentTrackId = (): string | null => trackStore.value?.selectedTrackId ?? null;
         // Yeast rack state is per device instance (issue #2422), so the panel
         // must name its device: the event payload's deviceId when the opener
@@ -68,7 +74,7 @@ export function useActiveDevicePanel(): UseActiveDevicePanelResult {
             }
             const state = trackStore.value;
             const track = state?.tracks.find((candidate) => candidate.id === state?.selectedTrackId);
-            return track?.devices.find((device) => device.type === 'yeast')?.id ?? null;
+            return track ? (findYeastDevice(track.devices)?.id ?? null) : null;
         };
         // One builder per device-bearing kind. The mapped type forces an entry for
         // every `NeedsDeviceId` (add a kind → missing-key error here), and the
@@ -103,50 +109,24 @@ export function useActiveDevicePanel(): UseActiveDevicePanelResult {
             grandBoule: (deviceId) =>
                 ({ kind: 'grandBoule', deviceId, trackId: currentTrackId() }) satisfies DeviceVariant<'grandBoule'>,
         };
-        const openForKind =
-            <Kind extends NeedsDeviceId>(kind: Kind) =>
-            (param: { deviceId: string | null }) => {
-                if (param.deviceId === null) {
-                    setActivePanel(null);
-                    return;
-                }
-                setActivePanel(devicePanelBuilders[kind](param.deviceId));
-            };
-        // Device types (as carried on `panel.showDevice`) that own a device-
-        // bearing panel. Yeast is handled before this lookup because its panel
-        // tolerates a null deviceId; types without a panel here — e.g.
-        // `automation`, which AppShell routes to the bottom dock itself — are
-        // ignored by this hook.
-        const deviceTypeToPanelKind = {
-            [DEVICE_TYPE_IDS.fermenter]: 'fermenter',
-            [DEVICE_TYPE_IDS.toaster]: 'toaster',
-            [DEVICE_TYPE_IDS.levain]: 'levain',
-            [DEVICE_TYPE_IDS.dutchOven]: 'proofChamber',
-            [DEVICE_TYPE_IDS.gluten]: 'gluten',
-            [DEVICE_TYPE_IDS.bacteria]: 'bacteria',
-            [DEVICE_TYPE_IDS.grinder]: 'grinder',
-            [DEVICE_TYPE_IDS.proof]: 'proof',
-            [DEVICE_TYPE_IDS.nativeScoring]: 'scoring',
-            [DEVICE_TYPE_IDS.crust]: 'crust',
-            [DEVICE_TYPE_IDS.builtinCrumbs]: 'sampler',
-            [DEVICE_TYPE_IDS.grandBoule]: 'grandBoule',
-        } as const satisfies Record<string, NeedsDeviceId>;
         let previousTracks = trackStore.value;
         const subs = [
-            onShowDevicePanel(({ deviceType, deviceId }) => {
-                if (deviceType === 'yeast') {
-                    setActivePanel({
-                        kind: 'yeast',
-                        deviceId: yeastDeviceIdForOpen(deviceId),
-                        trackId: currentTrackId(),
-                    });
+            onShowDevicePanel(({ deviceType, deviceId, openingPointer }) => {
+                const kind = devicePanelKindOf(deviceType);
+                if (kind === null) {
                     return;
                 }
-                const kind = deviceTypeToPanelKind[deviceType as keyof typeof deviceTypeToPanelKind];
-                if (kind === undefined) {
-                    return;
+                let panel: DevicePanelIdentity;
+                if (kind === 'yeast') {
+                    panel = { kind, deviceId: yeastDeviceIdForOpen(deviceId), trackId: currentTrackId() };
+                } else {
+                    if (deviceId === null) {
+                        setActivePanel(null);
+                        return;
+                    }
+                    panel = devicePanelBuilders[kind](deviceId);
                 }
-                openForKind(kind)({ deviceId });
+                setActivePanel(openingPointer ? { ...panel, openingPointer } : panel);
             }),
             trackStore.subscribe((state) => {
                 const before = previousTracks;

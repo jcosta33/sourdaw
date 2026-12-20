@@ -72,7 +72,8 @@ describe('Browser AI WebGPU admission', () => {
         if (!server || Array.isArray(server)) {
             throw new Error('Expected the admission config to own one server');
         }
-        expect(server.command).toBe('pnpm dev --host 127.0.0.1 --port 5188 --strictPort');
+        expect(server.command).toBe('node scripts/e2eDevServer.ts --browser-ai-admission');
+        expect(server.cwd).toBe(repositoryRoot);
         expect(server.url).toBe('http://localhost:5188');
         expect(server.env).toEqual({ NO_HMR: '0' });
         expect(server.reuseExistingServer).toBe(false);

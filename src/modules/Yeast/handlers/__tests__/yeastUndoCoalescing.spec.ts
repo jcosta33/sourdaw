@@ -1,11 +1,14 @@
 import { change, from, type Doc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
+import { trackStore } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, getHandlerMap, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import { executeAppAction, undo } from '#/modules/Command/useCases';
 
@@ -19,6 +22,27 @@ type RootDocument = { yeast?: unknown };
 // `canReportConflict` so the step-over contract (#2881) holds for the group.
 
 const DEVICE_ID = 'device-coalesce';
+
+/** A project holding the pinned device: a rack of a device outside the project would read as a deleted device's. */
+function holdPinnedDeviceInProject(): void {
+    const track = createTrack({
+        id: 'midi-track',
+        initialAlternativeId: 'alt-1',
+        name: 'Track 1',
+        kind: 'midi',
+        withoutDefaultDevice: true,
+    });
+    trackStore.set({
+        tracks: [
+            {
+                ...track,
+                devices: [{ id: DEVICE_ID, name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
+            },
+        ],
+        selectedTrackId: track.id,
+        ghostClips: [],
+    });
+}
 
 function arpProcessor(gate: number): YeastState['processors'][number] {
     return { id: 'arp-1', type: 'arpeggiator', name: 'Arp', bypassed: false, params: { gate } };
@@ -35,6 +59,7 @@ describe('Yeast knob gesture undo coalescing (#2111)', () => {
     let document: Doc<RootDocument>;
 
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         // The undo stack is a session-wide singleton; a previous test's
         // entries would coalesce into (or wedge) this test's gesture.
         undoHistoryStore.set({ past: [], future: [] });
@@ -47,6 +72,7 @@ describe('Yeast knob gesture undo coalescing (#2111)', () => {
                 document = change(document, (draft) => changeFn(draft as unknown as Record<string, unknown>));
             },
         });
+        holdPinnedDeviceInProject();
         yeastStore.hydrate();
         setActiveYeastDevice(DEVICE_ID);
         yeastStore.set({ processors: [arpProcessor(0.8)], uiLevel: 3 });
@@ -58,6 +84,8 @@ describe('Yeast knob gesture undo coalescing (#2111)', () => {
     });
 
     afterEach(() => {
+        // Before the flush, so the clearing write cannot land in the next test's document.
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
         setActiveYeastDevice(null);

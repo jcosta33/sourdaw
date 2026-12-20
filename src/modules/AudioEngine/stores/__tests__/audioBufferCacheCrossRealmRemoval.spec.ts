@@ -15,7 +15,6 @@ type AudioRealm = {
     audioBufferCache: typeof import('../audioBufferCache').audioBufferCache;
     clearRuntimeAudioBufferCache: typeof import('../audioBufferCache').clearRuntimeAudioBufferCache;
     ownershipProvider: () => Promise<readonly string[]>;
-    setDurableAudioBufferOwnershipProvider: typeof import('../durableAudioBufferOwnership').setDurableAudioBufferOwnershipProvider;
 };
 
 type NormalizedStoredRows = {
@@ -155,7 +154,6 @@ async function loadAudioRealm(): Promise<AudioRealm> {
         audioBufferCache: cache.audioBufferCache,
         clearRuntimeAudioBufferCache: cache.clearRuntimeAudioBufferCache,
         ownershipProvider,
-        setDurableAudioBufferOwnershipProvider: ownership.setDurableAudioBufferOwnershipProvider,
     };
 }
 
@@ -174,7 +172,6 @@ describe('audioBufferCache cross-realm removal', () => {
 
     afterEach(async () => {
         for (const realm of realms) {
-            realm.setDurableAudioBufferOwnershipProvider(null);
             realm.clearRuntimeAudioBufferCache();
         }
         await installation.dispose();

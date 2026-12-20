@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
+import { DEFAULT_BAND } from '../../models/BacteriaPatch';
 import { BACTERIA_PRESETS } from '../bacteriaPresets';
 
 describe('BACTERIA_PRESETS', () => {
@@ -45,6 +46,18 @@ describe('BACTERIA_PRESETS', () => {
                 // filterCutoff: 20–20000 Hz
                 expect(band.filterCutoff).toBeGreaterThanOrEqual(20);
                 expect(band.filterCutoff).toBeLessThanOrEqual(20000);
+            }
+        }
+    });
+
+    it('gives every preset six independent bands with defaults after the active bands', () => {
+        const allBands = BACTERIA_PRESETS.flatMap(({ patch }) => patch.bands);
+        expect(new Set([DEFAULT_BAND, ...allBands]).size).toBe(allBands.length + 1);
+
+        for (const { patch } of BACTERIA_PRESETS) {
+            expect(patch.bands).toHaveLength(6);
+            for (const dormantBand of patch.bands.slice(patch.bandCount)) {
+                expect(dormantBand).toStrictEqual(DEFAULT_BAND);
             }
         }
     });

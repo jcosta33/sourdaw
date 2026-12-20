@@ -46,24 +46,42 @@ vi.mock('../recordingMidiAdmissionPort', () => ({
     },
 }));
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({
-    builtinSynthVoice: { read: vi.fn() },
-    writeNativeBuiltinParameters: vi.fn(),
-    audioEngine: {
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    const engine_double = {
         context: clock,
         ensureTrackStrip: (trackId: string) => (trackId === 'track-2' ? otherStrip : strip),
         getTrackStrip: (trackId: string) => (trackId === 'track-2' ? otherStrip : strip),
-    },
-    getCompensationDelay: () => 0,
-    getDefaultBendRangeSemitones: () => 48,
-    getFactoryDrumKitByIndex: () => null,
-    isDeviceCarriedByNativeSession: () => false,
-    sendNativeLiveMidiControl: async () => true,
-    sendNativeLiveMidiNote: async () => true,
-    soundsNativeNotes: () => false,
-    startFaustNote: () => () => {},
-    applyNoteExpression,
-}));
+    };
+    return {
+        resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
+        findPadOutputHost: actual.findPadOutputHost,
+        hasPadOutputHost: actual.hasPadOutputHost,
+        findMidiTransformDevice: actual.findMidiTransformDevice,
+        isMidiTransformDevice: actual.isMidiTransformDevice,
+        isBypassedNoteReceiver: actual.isBypassedNoteReceiver,
+        resolveDrumKitBy: actual.resolveDrumKitBy,
+        resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveLiveNoteControls: actual.resolveLiveNoteControls,
+        resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
+        builtinSynthVoice: { read: vi.fn() },
+        writeNativeBuiltinParameters: vi.fn(),
+        AudioEngineToken: engine_double,
+        readAudioEngine: () => engine_double,
+        getCompensationDelay: () => 0,
+        getDefaultBendRangeSemitones: () => 48,
+        getFactoryDrumKitByIndex: () => null,
+        isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: async () => true,
+        releaseNativeLiveHolds: async () => undefined,
+        discardNativeLiveHoldReleases: async () => undefined,
+        sendNativeLiveMidiControl: async () => true,
+        sendNativeLiveMidiNote: async () => true,
+        takesCarriedNativeNotes: () => false,
+        startFaustNote: () => () => {},
+        applyNoteExpression,
+    };
+});
 vi.mock('../../../repositories/webMidi/getTargetTrackId', () => ({ getTargetTrackId: () => target.value }));
 vi.mock('../../../repositories/webMidi/getMpeEnabled', () => ({ getMpeEnabled: () => true }));
 
@@ -214,7 +232,7 @@ describe('live Yeast release ownership across input reset', () => {
                 scheduleDrumKitNote: () => {},
                 isDeviceCarriedByNativeSession: () => false,
                 sendNativeLiveMidiNote: async () => true,
-                soundsNativeNotes: () => false,
+                takesCarriedNativeNotes: () => false,
             };
             const release = handleWebMidiNoteOff._factory(deps);
             const strike = handleWebMidiNoteOn._factory({ ...deps, handleWebMidiNoteOff: release });
@@ -339,7 +357,7 @@ describe('live Yeast release ownership across input reset', () => {
             scheduleDrumKitNote: () => {},
             isDeviceCarriedByNativeSession: () => false,
             sendNativeLiveMidiNote: async () => true,
-            soundsNativeNotes: () => false,
+            takesCarriedNativeNotes: () => false,
         };
         const release = handleWebMidiNoteOff._factory(deps);
         const strike = handleWebMidiNoteOn._factory({ ...deps, handleWebMidiNoteOff: release });
@@ -452,7 +470,7 @@ describe('live Yeast release ownership across input reset', () => {
             scheduleDrumKitNote: () => {},
             isDeviceCarriedByNativeSession: () => false,
             sendNativeLiveMidiNote: async () => true,
-            soundsNativeNotes: () => false,
+            takesCarriedNativeNotes: () => false,
         };
         const release = handleWebMidiNoteOff._factory(deps);
         const strike = handleWebMidiNoteOn._factory({ ...deps, handleWebMidiNoteOff: release });

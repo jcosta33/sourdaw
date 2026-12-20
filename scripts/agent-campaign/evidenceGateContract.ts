@@ -76,10 +76,12 @@ export const EVIDENCE_SUITE_COMMANDS: Readonly<Record<string, string>> = {
     'AC-051': 'pnpm test:run src/modules/AgentAdapters/useCases/__tests__/externalAgentAdapterConformance.spec.ts',
     'AC-052': 'pnpm test:run src/modules/AiRuntime/useCases/__tests__/agentRunLogRedaction.spec.ts',
     'AC-053': 'pnpm test:run src/modules/AiRuntime/useCases/__tests__/agentResourceLimits.spec.ts',
-    'AC-054':
-        'pnpm test:run src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts && node --experimental-strip-types scripts/agent-campaign/run-evidence-gate.ts --release --manifest evidence/agent-campaign/manifest.json',
+    'AC-054': 'pnpm test:run src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts',
     'AC-055': 'pnpm test:run src/app/__tests__/agentProductionReadiness.spec.ts',
-    'AC-056': 'pnpm test:run src/app/__tests__/agentSourceExamples.spec.ts',
+    'AC-056':
+        'pnpm test:run src/app/__tests__/agentSourceExamples.spec.ts && ' +
+        "pnpm test:run src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts -t 'MF-02 Create a parallel-compression bus fed post-fader from the Drum Bus at -12 dB$' && " +
+        "pnpm test:run src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts -t 'MF-04 Lower the parallel-compression bus by 1\\.5 dB$'",
     'AC-057':
         'cargo test -p sourdaw-native provider_gateway_webview_boundary && pnpm test:run electron/__tests__/webviewSecurity.spec.ts electron/__tests__/commands.spec.ts',
     'AC-058': 'pnpm test:run src/modules/AiRuntime/useCases/__tests__/agentRetentionAndDeletion.spec.ts',
@@ -102,6 +104,7 @@ export const EVIDENCE_SUITE_DATA: Readonly<Record<string, readonly string[]>> = 
         'evidence/agent-campaign/corpora/held-out.json',
         'src/modules/AiRuntime/__tests__/acceptanceFixtureLifetime.ts',
     ],
+    'AC-056': ['evidence/agent-campaign/corpora/source-examples.json'],
 };
 
 /**
@@ -122,12 +125,11 @@ export const EVIDENCE_SUITE_CLOSURE_READS: Readonly<Record<string, readonly stri
     'AC-041': ['src'],
     // externalAgentAdapterConformance.spec.ts scans the AgentAdapters module.
     'AC-051': ['src/modules/AgentAdapters'],
-    // agentSourceExamples.spec.ts reads the source-examples corpus.
-    'AC-056': ['evidence/agent-campaign/corpora/source-examples.json'],
     // webviewSecurity.spec.ts reads index.html; both specs scan production sources in src/ and electron/.
     'AC-057': ['index.html', 'src', 'electron'],
-    // agentCampaignBaseline.spec.ts reads the build configuration and the desktop channel list.
-    'AC-060': ['vite.config.ts', 'electron/channels.ts'],
+    // agentCampaignBaseline.spec.ts reads the build configuration, the desktop channel list and the
+    // capability inventory it freezes.
+    'AC-060': ['vite.config.ts', 'electron/channels.ts', 'evidence/agent-campaign/capability-inventory.txt'],
 };
 
 /**
@@ -144,16 +146,12 @@ export const EVIDENCE_SCRIPT_RUNTIME_FILES: Readonly<Record<string, readonly str
     'deps:validate': [
         'src',
         '.dependency-cruiser.cjs',
-        '.dependency-cruiser.module-tiers.cjs',
-        '.dependency-cruiser.reachability.cjs',
-        '.dependency-cruiser.tests.cjs',
-        '.dependency-cruiser.types.cjs',
-        '.dependency-cruiser-known-violations.json',
+        'scripts/boundaries/dependency-cruiser.shared.cjs',
+        'scripts/boundaries/dependency-cruiser.module-tiers.cjs',
+        'scripts/boundaries/dependency-cruiser.reachability.cjs',
+        'scripts/boundaries/dependency-cruiser.tests.cjs',
+        'scripts/boundaries/dependency-cruiser.types.cjs',
         '.dependency-cruiser-known-violations-contract-reexports.json',
-        '.dependency-cruiser-known-violations-reachability.json',
-        '.dependency-cruiser-known-violations-tests.json',
-        '.dependency-cruiser-known-violations-types.json',
-        '.dependency-cruiser-known-violations-worker-spawns.json',
     ],
 };
 

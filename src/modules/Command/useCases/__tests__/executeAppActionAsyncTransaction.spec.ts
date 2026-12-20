@@ -9,6 +9,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { AppActionCommittedError } from '../../errors/AppActionExecutionError';
 import {
     clearActionReplayCapabilities,
@@ -20,6 +21,10 @@ import { executeAppAction } from '../executeAppAction';
 
 import type { ActionHandler, AppAction } from '#/utils/handlerContract';
 import type { ActionHistoryMetadata } from '../actionHistoryMetadataPort';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 // Audit CC-10 — `runWithAutomergeStorageTransaction` installs the active
 // transaction for the SYNCHRONOUS execution of its callback. An async handler
@@ -35,7 +40,6 @@ import type { ActionHistoryMetadata } from '../actionHistoryMetadataPort';
 // captures its scope synchronously, before its first await, and re-enters it
 // for later writes.
 
-type CrdtStoresModule = typeof import('#/modules/CrdtDocument/stores');
 type SetEditingToolAction = Extract<AppAction, { type: 'setEditingTool' }>;
 
 const mocks = vi.hoisted(() => ({
@@ -46,20 +50,12 @@ const mocks = vi.hoisted(() => ({
         debug: vi.fn<Logger['debug']>(),
         setWriters: vi.fn<Logger['setWriters']>(),
     } satisfies Logger,
-    setSemanticContext: vi.fn<(ctx: unknown) => void>(),
-    clearSemanticContext: vi.fn<() => void>(),
     recordActionHistoryMetadata: vi.fn<(entry: ActionHistoryMetadata) => string[]>(),
     commitUndoEntry: vi.fn<(entry: unknown) => void>(),
     recordAction: vi.fn<(action: AppAction) => void>(),
 }));
 
 vi.mock('#/infra/logger/appLogger', () => ({ logger: mocks.logger }));
-
-vi.mock('#/modules/CrdtDocument/stores', async (importOriginal) => ({
-    ...(await importOriginal<CrdtStoresModule>()),
-    setSemanticContext: mocks.setSemanticContext,
-    clearSemanticContext: mocks.clearSemanticContext,
-}));
 
 vi.mock('../actionHistoryMetadataPort', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../actionHistoryMetadataPort')>()),
@@ -239,7 +235,6 @@ describe('executeAppAction — async handler transaction scope (audit CC-10)', (
             expect(mutations).toEqual([]);
             expect(mocks.commitUndoEntry).not.toHaveBeenCalled();
             expect(mocks.recordAction).not.toHaveBeenCalled();
-            expect(mocks.clearSemanticContext).toHaveBeenCalledTimes(1);
         }
     );
 
@@ -292,19 +287,6 @@ describe('executeAppAction — async handler transaction scope (audit CC-10)', (
             'Runtime rollback refused'
         );
         expect(rollback).toHaveBeenCalledTimes(1);
-        expect(doc.editingTool).toEqual({ tool: 'select' });
-        expect(storage.get()).toEqual({ tool: 'select' });
-        expect(mocks.recordAction).not.toHaveBeenCalled();
-    });
-
-    it('propagates semantic cleanup failure after a clean commit veto', async () => {
-        const { doc, storage } = createHarness();
-        const failure = new Error('Semantic cleanup refused');
-        registerExecute(() => storage.set({ tool: 'draw' }));
-        mocks.clearSemanticContext.mockImplementationOnce(() => {
-            throw failure;
-        });
-        await expect(executeAppAction(action, { shouldCommit: () => false })).rejects.toBe(failure);
         expect(doc.editingTool).toEqual({ tool: 'select' });
         expect(storage.get()).toEqual({ tool: 'select' });
         expect(mocks.recordAction).not.toHaveBeenCalled();

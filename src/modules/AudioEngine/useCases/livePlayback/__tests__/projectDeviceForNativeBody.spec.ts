@@ -13,7 +13,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { type Device, type DeviceStateChunk } from '#/modules/Arrangement/stores';
+import { getPluginById } from '#/modules/Arrangement/useCases';
 import {
     grinderNeuralLibraryStore,
     DEFAULT_GRINDER_NEURAL_LIBRARY_STATE,
@@ -21,6 +23,7 @@ import {
 } from '#/modules/Grinder/stores';
 
 import { setAudioDeviceRuntimeSink } from '../../../engine/audioDeviceRuntimeSink';
+import { nativeBuiltinBody } from '../nativeBuiltinBodies';
 import { projectDeviceForNativeBody } from '../projectDeviceForNativeBody';
 
 registerDeviceEnginePorts();
@@ -33,7 +36,7 @@ const A_DEVICE_STATE: DeviceStateChunk = { version: 1, data: { kit: { name: 'Pla
 
 describe('projectDeviceForNativeBody', () => {
     afterEach(() => {
-        setAudioDeviceRuntimeSink({});
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     });
 
     it('uses supplied preparation dependencies without consulting the current runtime sink', () => {
@@ -41,6 +44,7 @@ describe('projectDeviceForNativeBody', () => {
             throw new Error('Live projection was consulted');
         };
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             projectNativeDeviceState: unexpected,
             nativeSampleBankKey: unexpected,
             nativeModAssignments: unexpected,
@@ -119,8 +123,84 @@ describe('projectDeviceForNativeBody', () => {
         expect(projectDeviceForNativeBody(device)).toBe(device);
     });
 
+    it('projects all nine stock EQ values under the same names used by live and automation writes', () => {
+        const values = {
+            'eq-low-gain': -12,
+            'eq-low-freq': 120,
+            'eq-low-q': 2,
+            'eq-mid-gain': 6,
+            'eq-mid-freq': 1250,
+            'eq-mid-q': 3,
+            'eq-high-gain': 9,
+            'eq-high-freq': 7500,
+            'eq-high-q': 5,
+        };
+        const projected = projectDeviceForNativeBody(
+            createDevice({
+                id: 'eq',
+                type: 'builtin-eq',
+                bypassed: true,
+                parameterValues: { ...values, unknown: 42 },
+            })
+        );
+        const body = nativeBuiltinBody('builtin-eq');
+
+        expect(getPluginById('builtin-eq')?.parameters.map(({ id }) => id)).toEqual(Object.keys(values));
+        expect(projected.bypassed).toBe(true);
+        expect(projected.parameterValues).toEqual({
+            low_gain: -12,
+            low_freq: 120,
+            low_q: 2,
+            mid_gain: 6,
+            mid_freq: 1250,
+            mid_q: 3,
+            high_gain: 9,
+            high_freq: 7500,
+            high_q: 5,
+        });
+        if (body === null) {
+            throw new Error('Expected the EQ native body vocabulary');
+        }
+        for (const [paramId, value] of Object.entries(values)) {
+            expect(body.addressesParameter(paramId)).toBe(true);
+            expect(projected.parameterValues[body.parameterName(paramId)]).toBe(value);
+        }
+        expect(body.addressesParameter('unknown')).toBe(false);
+    });
+
+    it('projects the saved Filter controls under the native parameter names', () => {
+        const device = createDevice({
+            id: 'filter',
+            type: 'builtin-filter',
+            parameterValues: {
+                'filter-cutoff': 6000,
+                'filter-resonance': 12,
+                'filter-type': 0.5,
+                unrelated: 42,
+            },
+        });
+
+        expect(projectDeviceForNativeBody(device).parameterValues).toEqual({
+            cutoff_hz: 6000,
+            resonance: 12,
+            filter_type: 0.5,
+        });
+    });
+
+    it('projects the saved stock Gain level in decibels', () => {
+        const projected = projectDeviceForNativeBody(
+            createDevice({
+                id: 'device-a',
+                type: 'builtin-gain',
+                parameterValues: { 'gain-level': -20, unknown: 42 },
+            })
+        );
+
+        expect(projected.parameterValues).toEqual({ gain_db: -20 });
+    });
+
     it('returns a device of a type the engine builds no body for exactly as it stands', () => {
-        const device = createDevice({ id: 'device-a', type: 'builtin-eq', parameterValues: { oscEngine: 2 } });
+        const device = createDevice({ id: 'device-a', type: 'builtin-flanger', parameterValues: { oscEngine: 2 } });
 
         expect(projectDeviceForNativeBody(device)).toBe(device);
     });
@@ -131,6 +211,7 @@ describe('projectDeviceForNativeBody', () => {
     // path resolves it: `parameterValues` replays first, the kit hydrates after.
     it('merges a projected deviceState over the table projection, the kit winning on overlap', () => {
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             projectNativeDeviceState: ({ deviceId, deviceType, deviceState }) => {
                 expect(deviceId).toBe('device-a');
                 expect(deviceType).toBe('toaster');
@@ -156,6 +237,7 @@ describe('projectDeviceForNativeBody', () => {
     // this seam gets the same defence.
     it('drops a mis-shaped or non-finite key from the projected deviceState', () => {
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             projectNativeDeviceState: () => ({
                 master_gain: 0.4,
                 'not a name': 1,
@@ -173,7 +255,7 @@ describe('projectDeviceForNativeBody', () => {
     // `parameterValues` (or the projector does not recognise it), and must
     // leave the table projection exactly as it stood.
     it('leaves the table projection untouched when the projector answers null', () => {
-        setAudioDeviceRuntimeSink({ projectNativeDeviceState: () => null });
+        setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), projectNativeDeviceState: () => null });
         const projected = projectDeviceForNativeBody(
             createDevice({
                 id: 'device-a',
@@ -193,6 +275,7 @@ describe('projectDeviceForNativeBody', () => {
     // on the DSP's own defaults regardless of a calibrated store (#4302).
     it('calls the sink and folds its answer in for a body-backed device with no deviceState', () => {
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             projectNativeDeviceState: ({ deviceId, deviceType, deviceState }) => {
                 expect(deviceId).toBe('device-a');
                 expect(deviceType).toBe('grand-boule');
@@ -214,13 +297,16 @@ describe('projectDeviceForNativeBody', () => {
     it('never calls the projector for a device with no native body', () => {
         let called = false;
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             projectNativeDeviceState: () => {
                 called = true;
                 return null;
             },
         });
 
-        projectDeviceForNativeBody(createDevice({ id: 'device-a', type: 'builtin-eq', deviceState: A_DEVICE_STATE }));
+        projectDeviceForNativeBody(
+            createDevice({ id: 'device-a', type: 'builtin-flanger', deviceState: A_DEVICE_STATE })
+        );
 
         expect(called).toBe(false);
     });
@@ -230,6 +316,7 @@ describe('projectDeviceForNativeBody', () => {
     // record. Without it `map_device` refuses the device by name.
     it('carries the bank key the sink reads off a device’s own state', () => {
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             nativeSampleBankKey: ({ deviceType, deviceState }) => {
                 expect(deviceType).toBe('levain');
                 expect(deviceState).toBe(A_DEVICE_STATE);
@@ -247,7 +334,7 @@ describe('projectDeviceForNativeBody', () => {
     // Absent rather than `undefined`: the payload for every body built from its
     // record stays exactly what the engine took before banks existed.
     it('leaves the field off a device whose state names no bank', () => {
-        setAudioDeviceRuntimeSink({ nativeSampleBankKey: () => null });
+        setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), nativeSampleBankKey: () => null });
 
         const projected = projectDeviceForNativeBody(
             createDevice({ id: 'device-a', type: 'toaster', deviceState: A_DEVICE_STATE })
@@ -264,6 +351,7 @@ describe('projectDeviceForNativeBody', () => {
     it('asks the sink for the bank of a device holding no state at all', () => {
         const asked: { deviceType: string; deviceState: DeviceStateChunk | undefined }[] = [];
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             nativeSampleBankKey: (input) => {
                 asked.push(input);
                 return input.deviceState === undefined ? 'levain:violin-1' : null;
@@ -277,7 +365,7 @@ describe('projectDeviceForNativeBody', () => {
     });
 
     it('leaves the field off a stateless device whose type sounds no bank', () => {
-        setAudioDeviceRuntimeSink({ nativeSampleBankKey: () => null });
+        setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), nativeSampleBankKey: () => null });
 
         const projected = projectDeviceForNativeBody(createDevice({ id: 'device-a', type: 'fermenter' }));
 
@@ -290,6 +378,7 @@ describe('projectDeviceForNativeBody', () => {
     // the record the native body receives (#4685 slice 2).
     it('carries the modulation-assignment table the sink reads off a bacteria device’s state', () => {
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             nativeModAssignments: ({ deviceType, deviceState }) => {
                 expect(deviceType).toBe('bacteria');
                 expect(deviceState).toBe(A_DEVICE_STATE);
@@ -305,7 +394,7 @@ describe('projectDeviceForNativeBody', () => {
     });
 
     it('leaves the field off a device whose modulation-assignment hook answers null', () => {
-        setAudioDeviceRuntimeSink({ nativeModAssignments: () => null });
+        setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), nativeModAssignments: () => null });
 
         const projected = projectDeviceForNativeBody(
             createDevice({ id: 'device-a', type: 'bacteria', deviceState: A_DEVICE_STATE })

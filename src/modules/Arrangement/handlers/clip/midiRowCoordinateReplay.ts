@@ -3,6 +3,7 @@ import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerC
 import { valuesEqual } from '#/utils/structuralEquality';
 
 type RowAction = Extract<AppAction, { type: 'slipClipContent' | 'trimClipStart' }>;
+type TrimAction = Extract<RowAction, { type: 'trimClipStart' }>;
 type Capture = NonNullable<RowAction['payload']['midiRowCoordinates']>;
 type Pair = { action: RowAction; inverseAction: RowAction; redoAction: RowAction };
 
@@ -12,8 +13,23 @@ function isRowAction(action: AppAction | null | undefined): action is RowAction 
 function hasCapture(action: RowAction): boolean {
     return Object.hasOwn(action.payload, 'midiRowCoordinates');
 }
+function withoutExpectedState(payload: object): Record<string, unknown> {
+    return Object.fromEntries(
+        Object.entries(payload).filter(
+            ([key]) =>
+                key !== 'expectedStartBeat' &&
+                key !== 'expectedOffset' &&
+                key !== 'expectedMidiOffsetBeats' &&
+                key !== 'expectedLoopOriginBeat' &&
+                key !== 'appliedLoopOriginBeat'
+        )
+    );
+}
 function isFiniteBeat(value: unknown): value is number {
     return typeof value === 'number' && Number.isFinite(value);
+}
+function isCapturedOffset(value: unknown): value is number | null {
+    return value === null || isFiniteBeat(value);
 }
 function reverseCapture(capture: Capture): Capture {
     return {
@@ -44,24 +60,34 @@ function isSlipPairCoherent(pair: Pair, inverseCapture: Capture, originalCapture
     return false;
 }
 
+function isOriginalTrimCaptureCoherent(action: TrimAction): boolean {
+    return (
+        !hasCapture(action) ||
+        ((!Object.hasOwn(action.payload, 'audioOffsetBeats') || isCapturedOffset(action.payload.audioOffsetBeats)) &&
+            isCapturedOffset(action.payload.midiOffsetBeats) &&
+            Object.hasOwn(action.payload, 'loopOriginBeat') &&
+            (action.payload.loopOriginBeat === null || isFiniteBeat(action.payload.loopOriginBeat)))
+    );
+}
+
 function isTrimPairCoherent(pair: Pair, inverseCapture: Capture): boolean {
     const { action, inverseAction: inverse } = pair;
     if (action.type === 'trimClipStart' && inverse.type === 'trimClipStart') {
         const startDelta = Math.max(0, action.payload.newStartBeat) - inverse.payload.newStartBeat;
         const previousOffset = inverse.payload.midiOffsetBeats;
+        const previousOffsetValue = previousOffset ?? 0;
         return (
             isFiniteBeat(action.payload.newStartBeat) &&
             isFiniteBeat(inverse.payload.newStartBeat) &&
             inverse.payload.newStartBeat >= 0 &&
             Object.hasOwn(inverse.payload, 'loopOriginBeat') &&
             (inverse.payload.loopOriginBeat === null || isFiniteBeat(inverse.payload.loopOriginBeat)) &&
-            isFiniteBeat(previousOffset) &&
+            (!Object.hasOwn(inverse.payload, 'audioOffsetBeats') ||
+                isCapturedOffset(inverse.payload.audioOffsetBeats)) &&
+            isCapturedOffset(previousOffset) &&
             isFiniteBeat(startDelta) &&
-            (!hasCapture(action) ||
-                (isFiniteBeat(action.payload.midiOffsetBeats) &&
-                    Object.hasOwn(action.payload, 'loopOriginBeat') &&
-                    (action.payload.loopOriginBeat === null || isFiniteBeat(action.payload.loopOriginBeat)))) &&
-            isFiniteBeat(previousOffset + startDelta + inverseCapture.beatDelta)
+            isOriginalTrimCaptureCoherent(action) &&
+            isFiniteBeat(previousOffsetValue + startDelta + inverseCapture.beatDelta)
         );
     }
     return false;
@@ -90,8 +116,11 @@ function isCompletePair(pair: Pair): boolean {
     ) {
         return false;
     }
-    const { midiRowCoordinates: _redoCapture, ...redoRequest } = redo.payload;
-    const { midiRowCoordinates: _actionCapture, ...originalRequest } = action.payload;
+    // A recorded redo carries the guard its description added; the fresh action never does.
+    const { midiRowCoordinates: _redoCapture, ...redoWithGuard } = redo.payload;
+    const { midiRowCoordinates: _actionCapture, ...originalWithGuard } = action.payload;
+    const redoRequest = withoutExpectedState(redoWithGuard);
+    const originalRequest = withoutExpectedState(originalWithGuard);
     if (!valuesEqual(originalRequest, redoRequest)) {
         return false;
     }

@@ -105,12 +105,14 @@ const context: ProjectContext = {
 const readTurn = {
     status: 'complete' as const,
     toolCalls: [{ id: 'query', name: 'project.query', arguments: { type: 'project-summary' } }],
+    proposal: null,
 };
 function scriptStructuralAnswer() {
     vi.mocked(generateToolPlanningOutcome)
         .mockImplementationOnce(async (_system, _message, tools) => ({
             status: 'complete',
             toolCalls: [answerIntakeFromTools(tools)],
+            proposal: null,
         }))
         .mockResolvedValueOnce(readTurn)
         .mockResolvedValueOnce(
@@ -128,6 +130,7 @@ function answerTurn(argumentsValue: Record<string, unknown>) {
     return {
         status: 'complete' as const,
         toolCalls: [{ id: 'answer-1', name: 'answer.respond', arguments: argumentsValue }],
+        proposal: null,
     };
 }
 
@@ -208,6 +211,13 @@ describe('answer.respond ends a run as an answer outcome', () => {
             projectRevision: JSON.stringify({ documentIdentityEpoch: 1, mutationEpoch: 1, documents: [] }),
         });
 
+        const [planning, read, answer] = vi.mocked(generateToolPlanningOutcome).mock.calls;
+        expect(planning?.[9]).toHaveProperty('answersSchemaInvalidCalls', true);
+        expect(planning?.[9]).not.toHaveProperty('maxOutputTokens');
+        expect(read?.[9]).toHaveProperty('firstUserMessage', expect.any(String));
+        expect(read?.[9]).not.toHaveProperty('answersSchemaInvalidCalls');
+        expect(answer?.[9]).toHaveProperty('firstUserMessage', expect.any(String));
+        expect(answer?.[9]).not.toHaveProperty('answersSchemaInvalidCalls');
         const receipts = result.applicationToolReceipts ?? [];
         expect(receipts.map(({ callId, status }) => ({ callId, status }))).toEqual([
             { callId: 'intake', status: 'success' },

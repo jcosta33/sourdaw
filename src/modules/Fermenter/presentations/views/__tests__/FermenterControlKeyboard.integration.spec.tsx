@@ -2,18 +2,21 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { persistDeviceParam, resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
+import { resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
 import {
     clampDeviceParameterValue,
     createTrack,
     getArrangementHandlers,
     persistDevicePatch,
 } from '#/modules/Arrangement/useCases';
-import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
+import { clearUndoHistory } from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
     getCrdtDoc,
@@ -36,6 +39,8 @@ const DEVICE = 'fermenter-keyboard';
 
 describe('Fermenter real controls', () => {
     beforeEach(async () => {
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: async () => undefined });
         const transition = runProjectLoadTransaction();
         expect(await transition.prepare()).toBe(true);
@@ -48,6 +53,7 @@ describe('Fermenter real controls', () => {
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());
         registerHandlerMap(getFermenterHandlers());
+        clearUndoHistory();
         projectStore.set({ ...defaultProjectStoreState, loading: false });
         trackStore.set({
             tracks: [
@@ -65,7 +71,6 @@ describe('Fermenter real controls', () => {
         fermenterStore.set({});
         setFermenterDependencies({
             clampDeviceParameterValue,
-            persistDeviceParam,
             persistDevicePatch,
             resolveEligibleDeviceWriteTarget,
             updateDeviceParam: vi.fn(),
@@ -75,6 +80,7 @@ describe('Fermenter real controls', () => {
     });
     afterEach(() => {
         cleanup();
+        vi.restoreAllMocks();
         fermenterPatchBatcher.cancel(DEVICE);
         fermenterPatchBatcher.cancel('other');
         clearHandlerRegistry();
@@ -95,6 +101,8 @@ describe('Fermenter real controls', () => {
     }
     it('routes oscillator Coarse and Fine keyboard steps to their own parameters', async () => {
         renderPanel();
+        const publish = vi.spyOn(trackStore, 'set');
+        const historyDepth = undoStore.value?.past.length ?? 0;
         for (const [label, key, before, after] of [
             ['Coarse', 'oscCoarse', 0, 1],
             ['Fine', 'oscFine', 0, 0.1],
@@ -117,6 +125,14 @@ describe('Fermenter real controls', () => {
                 [key]: expect.closeTo(after, 5),
             });
             expect(trackStore.value?.tracks[0]?.devices[1]?.parameterValues).toEqual({});
+            expect(publish).toHaveBeenCalledOnce();
+            expect(undoStore.value?.past.length ?? 0).toBe(historyDepth);
+            const document = getCrdtDoc<{
+                tracks: { tracks: Array<{ devices: Array<{ parameterValues: Record<string, number> }> }> };
+            }>('root');
+            expect(document?.tracks.tracks[0]?.devices[0]?.parameterValues[key]).toBeCloseTo(after, 5);
+            expect(document?.tracks.tracks[0]?.devices[1]?.parameterValues).toEqual({});
+            publish.mockClear();
         }
     });
     it('switches Dist to Comp and back with the real controls', () => {

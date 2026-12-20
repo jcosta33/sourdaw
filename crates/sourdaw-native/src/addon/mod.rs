@@ -28,9 +28,10 @@ use serde_json::Value;
 use zeroize::Zeroizing;
 
 use crate::commands;
-use crate::events::{EventSink, EventStream};
+use crate::events::{EventSink, EventStream, EventStreamError};
+use crate::host::hosted_reload::HostedPluginDocument;
 use crate::host::plugin_window::{NoWindowHost, PluginWindowHost};
-use crate::host::runtime_scope::RuntimeScope;
+use crate::host::runtime_scope::{RuntimeScope, RuntimeScopeRefusal};
 use crate::NativeSingletons;
 
 pub use gpu::gpu_memory_budget;
@@ -66,6 +67,29 @@ pub struct DenoiseAudioResult {
     pub processing_time_ms: i64,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProjectTakeWireRequest {
+    first_frame: u64,
+    frame_count: u32,
+    endpoints: Vec<ProjectTakeWireEndpoint>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProjectTakeWireEndpoint {
+    endpoint: String,
+    left: u32,
+    right: u32,
+}
+
+/// Ordered left/right pairs, each channel encoded as f32 little-endian bytes.
+#[napi(object)]
+pub struct ProjectTakeWireResult {
+    pub first_frame: f64,
+    pub channels: Vec<Buffer>,
+}
+
 fn json<Payload: Serialize>(payload: Payload) -> Result<Value> {
     serde_json::to_value(payload)
         .map_err(|error| Error::from_reason(format!("Result did not serialize: {error}")))
@@ -94,18 +118,30 @@ struct TsfnEventStream {
 }
 
 impl<Event: Serialize> EventStream<Event> for TsfnEventStream {
-    fn send(&self, event: Event) -> std::result::Result<(), String> {
-        let payload = serde_json::to_value(event)
-            .map_err(|error| format!("Response event did not serialize: {error}"))?;
+    fn send(&self, event: Event) -> std::result::Result<(), EventStreamError> {
+        let payload = serde_json::to_value(event).map_err(EventStreamError::NotSerializable)?;
         match self
             .emit
             .call(payload, ThreadsafeFunctionCallMode::Blocking)
         {
             Status::Ok => Ok(()),
-            status => Err(format!("Response channel closed: {status}")),
+            status => Err(EventStreamError::Closed(Box::new(CallStatus(status)))),
         }
     }
 }
+
+/// A threadsafe-function call's status other than `Ok`, as the reason the call
+/// was refused.
+#[derive(Debug)]
+struct CallStatus(Status);
+
+impl std::fmt::Display for CallStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for CallStatus {}
 
 /// Every long-lived native singleton, and the commands that address them.
 #[napi]
@@ -127,23 +163,27 @@ impl SourdawNative {
     /// have somewhere to push.
     #[napi(constructor)]
     pub fn new(on_event: EventEmitter) -> Result<Self> {
-        reason(RuntimeScope::select(None))?;
-        reason(Self::build(on_event))
+        reason(RuntimeScope::select(None).map_err(|error| error.to_string()))?;
+        reason(Self::build(on_event).map_err(|error| error.to_string()))
     }
 
     /// Main-process-only selection. A legacy constructor cannot accept this contract.
     #[napi(factory)]
     pub fn with_runtime_scope_v1(on_event: EventEmitter, root: String) -> Result<Self> {
-        reason(RuntimeScope::select(Some(std::path::Path::new(&root))))?;
-        reason(Self::build(on_event))
+        reason(
+            RuntimeScope::select(Some(std::path::Path::new(&root)))
+                .map_err(|error| error.to_string()),
+        )?;
+        reason(Self::build(on_event).map_err(|error| error.to_string()))
     }
 
     #[napi]
     pub fn runtime_scope_info_v1(&self) -> Result<Value> {
-        let path = |relative| reason(RuntimeScope::path(relative));
+        let path =
+            |relative| reason(RuntimeScope::path(relative).map_err(|error| error.to_string()));
         Ok(serde_json::json!({
             "version": 1,
-            "root": reason(RuntimeScope::root())?,
+            "root": reason(RuntimeScope::root().map_err(|error| error.to_string()))?,
             "data": path("native/data")?,
             "private": path("native/data/private")?,
             "cache": path("native/cache")?,
@@ -154,7 +194,7 @@ impl SourdawNative {
         }))
     }
 
-    fn build(on_event: EventEmitter) -> std::result::Result<Self, String> {
+    fn build(on_event: EventEmitter) -> std::result::Result<Self, RuntimeScopeRefusal> {
         // Before any command can be dispatched. `ensure_allowed_root` answers
         // an application-data path from the built-in roots without touching
         // the grant registry, so a private directory created lazily by the
@@ -163,10 +203,14 @@ impl SourdawNative {
         // has nothing to correct the caller's spelling against.
         commands::filesystem::ensure_private_state_directory();
         let export_files = commands::filesystem::private_state_directory()
+            .map_err(|error| error.to_string())
             .and_then(|directory| {
                 directory.ok_or_else(|| "Private export state is unavailable".to_string())
             })
-            .and_then(|directory| commands::filesystem::ExportFileRegistry::open(&directory))
+            .and_then(|directory| {
+                commands::filesystem::ExportFileRegistry::open(&directory)
+                    .map_err(|error| error.to_string())
+            })
             .map(Mutex::new);
 
         let events: Arc<dyn EventSink> = Arc::new(TsfnEventSink { emit: on_event });
@@ -182,9 +226,11 @@ impl SourdawNative {
             Arc::clone(&singletons.app_state.engine_plugins),
         );
         crate::commands::midi_watcher::start(Arc::clone(&events));
+        crate::commands::dormant_reattach::start(Arc::downgrade(&singletons));
         crate::host::plugin_parameter_events::start(
             events,
             Arc::clone(&singletons.app_state.engine_plugins),
+            Arc::clone(&singletons.app_state.plugins),
         );
 
         Ok(Self {
@@ -237,14 +283,16 @@ impl SourdawNative {
                 show: callbacks.show_editor_window,
             },
         )?;
+        let host = Arc::new(host);
+        crate::host::plugin_host_requests::use_ui_thread(Arc::clone(&host) as _);
         *self
             .windows
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Arc::new(host);
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = host;
         Ok(())
     }
 
-    /// Give the Linux VST3 `IRunLoop` one pass on the shell's main thread.
+    /// Give the Linux VST3 and CLAP editor run loops one pass on the shell's main thread.
     ///
     /// The shell calls this from its own loop while any editor is open. A
     /// plugin's X11 event handlers and timers are the host's to dispatch, and
@@ -253,11 +301,19 @@ impl SourdawNative {
     /// costs a poll with a zero timeout. Returns how many callbacks ran, which
     /// is what makes the wiring observable from the shell's specs.
     ///
-    /// Present on every platform so the shell has one surface to call; nothing
-    /// registers a run loop off Linux, so the pass finds nothing there.
+    /// Present on every platform so the shell has one surface to call. The
+    /// Unix pump has no registered loops off Linux, and other platforms
+    /// return zero without polling.
     #[napi]
     pub fn service_plugin_editor_run_loops(&self) -> u32 {
-        daw_plugin_host::vst3_run_loop::service_editor_run_loops() as u32
+        #[cfg(unix)]
+        {
+            daw_plugin_host::editor_run_loop::service_editor_run_loops() as u32
+        }
+        #[cfg(not(unix))]
+        {
+            0
+        }
     }
 
     /// The shell reports that the OS ended a plugin editor window (title-bar
@@ -276,12 +332,13 @@ impl SourdawNative {
             windows.as_ref(),
             &self.singletons.app_state,
             &*self.singletons.events,
-        );
+        )
+        .await;
     }
 
-    /// Run the process-exit cascade: retire discovery, close every plugin
-    /// editor, sweep the retirement vec, then terminate every instance still
-    /// loaded.
+    /// Run the process-exit cascade: cancel every offline render and wait for
+    /// it, retire discovery, close every plugin editor, sweep the retirement
+    /// vec, then terminate every instance still loaded.
     ///
     /// A shell must call this on its quit path. The Tauri shell got the same
     /// steps from `RunEvent::Exit`; a Node shell has no equivalent hook, so the
@@ -299,7 +356,7 @@ impl SourdawNative {
             Ok(registry) => registry
                 .lock()
                 .map_err(|_| "Export registry lock poisoned".to_string())
-                .and_then(|mut registry| registry.abort_all()),
+                .and_then(|mut registry| registry.abort_all().map_err(|error| error.to_string())),
             Err(_) => Ok(()), // No transaction feature owns files; ordinary shutdown still runs.
         };
         let report = self.singletons.shutdown(Some(windows.as_ref()));
@@ -465,6 +522,58 @@ impl SourdawNative {
         )?)
     }
 
+    /// Capture is available to the native host only; the renderer is denied.
+    #[napi]
+    pub async fn capture_project_take(&self, request: Value) -> Result<ProjectTakeWireResult> {
+        let request: ProjectTakeWireRequest =
+            serde_json::from_value(request).map_err(|_| Error::from_reason("InvalidRequest"))?;
+        let request = daw_engine::ProjectTakeRequest {
+            first_frame: request.first_frame,
+            frame_count: request.frame_count,
+            endpoints: request
+                .endpoints
+                .into_iter()
+                .map(|endpoint| daw_engine::ProjectTakeEndpoint {
+                    endpoint: endpoint.endpoint,
+                    left: endpoint.left,
+                    right: endpoint.right,
+                })
+                .collect(),
+        };
+        let ticket = commands::native_project_take::capture_project_take(
+            request,
+            &self.singletons.app_state,
+        )
+        .map_err(|error| {
+            Error::from_reason(match error {
+                commands::native_project_take::CaptureProjectTakeError::NoEngine => {
+                    "NoEngine".to_owned()
+                }
+                commands::native_project_take::CaptureProjectTakeError::EngineLock => {
+                    "EngineLock".to_owned()
+                }
+                commands::native_project_take::CaptureProjectTakeError::Capture(error) => {
+                    format!("{error:?}")
+                }
+            })
+        })?;
+        let take = tokio::task::spawn_blocking(move || ticket.wait())
+            .await
+            .map_err(|_| Error::from_reason("Interrupted"))?
+            .map_err(|error| Error::from_reason(format!("{error:?}")))?;
+        Ok(ProjectTakeWireResult {
+            first_frame: take.first_frame as f64,
+            channels: take
+                .channels
+                .into_iter()
+                .map(|channel| {
+                    let bytes: Vec<u8> = channel.into_iter().flat_map(f32::to_le_bytes).collect();
+                    Buffer::from(bytes)
+                })
+                .collect(),
+        })
+    }
+
     // ── Filesystem ─────────────────────────────────────────────────────
 
     #[napi]
@@ -495,7 +604,11 @@ impl SourdawNative {
         let mut registry = registry
             .lock()
             .map_err(|_| Error::from_reason("Export registry lock poisoned"))?;
-        reason(registry.begin(path, self.singletons.app_state.session_generation()))
+        reason(
+            registry
+                .begin(path, self.singletons.app_state.session_generation())
+                .map_err(|error| error.to_string()),
+        )
     }
 
     #[napi]
@@ -507,11 +620,15 @@ impl SourdawNative {
         let mut registry = registry
             .lock()
             .map_err(|_| Error::from_reason("Export registry lock poisoned"))?;
-        reason(registry.append(
-            &token,
-            &data,
-            self.singletons.app_state.session_generation(),
-        ))
+        reason(
+            registry
+                .append(
+                    &token,
+                    &data,
+                    self.singletons.app_state.session_generation(),
+                )
+                .map_err(|error| error.to_string()),
+        )
     }
 
     #[napi]
@@ -523,7 +640,11 @@ impl SourdawNative {
         let mut registry = registry
             .lock()
             .map_err(|_| Error::from_reason("Export registry lock poisoned"))?;
-        reason(registry.seal(&token, self.singletons.app_state.session_generation()))
+        reason(
+            registry
+                .seal(&token, self.singletons.app_state.session_generation())
+                .map_err(|error| error.to_string()),
+        )
     }
 
     #[napi]
@@ -535,7 +656,11 @@ impl SourdawNative {
         let mut registry = registry
             .lock()
             .map_err(|_| Error::from_reason("Export registry lock poisoned"))?;
-        reason(registry.commit(&tokens, self.singletons.app_state.session_generation()))
+        reason(
+            registry
+                .commit(&tokens, self.singletons.app_state.session_generation())
+                .map_err(|error| error.to_string()),
+        )
     }
 
     #[napi]
@@ -547,7 +672,7 @@ impl SourdawNative {
         let mut registry = registry
             .lock()
             .map_err(|_| Error::from_reason("Export registry lock poisoned"))?;
-        reason(registry.abort(&tokens))
+        reason(registry.abort(&tokens).map_err(|error| error.to_string()))
     }
 
     #[napi]
@@ -700,12 +825,30 @@ impl SourdawNative {
     }
 
     #[napi]
-    pub async fn load_plugin(&self, plugin_id: String, instance_id: String) -> Result<Value> {
+    pub async fn load_plugin(
+        &self,
+        hosted_window_id: String,
+        hosted_document_id: String,
+        plugin_id: String,
+        instance_id: String,
+        reload: Option<Value>,
+    ) -> Result<Value> {
+        let reload = reload
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(|error| {
+                Error::from_reason(format!("Invalid hosted plugin identity: {error}"))
+            })?;
         let windows = self.window_host();
         json(reason(
             commands::plugins::load_plugin(
                 PluginId(plugin_id),
                 PluginInstanceId(instance_id),
+                HostedPluginDocument {
+                    window_id: hosted_window_id,
+                    document_id: hosted_document_id,
+                },
+                reload,
                 windows.as_ref(),
                 &self.singletons.app_state,
             )
@@ -756,6 +899,24 @@ impl SourdawNative {
     }
 
     #[napi]
+    pub async fn format_plugin_parameter_value(
+        &self,
+        instance_id: String,
+        param_id: u32,
+        value: f64,
+    ) -> Result<Value> {
+        json(reason(
+            commands::plugins::format_plugin_parameter_value(
+                PluginInstanceId(instance_id),
+                param_id,
+                value,
+                &self.singletons.app_state,
+            )
+            .await,
+        )?)
+    }
+
+    #[napi]
     pub async fn get_plugin_state_bytes(&self, instance_id: String) -> Result<Buffer> {
         Ok(Buffer::from(reason(
             commands::plugins::get_plugin_state_bytes(
@@ -767,8 +928,27 @@ impl SourdawNative {
     }
 
     #[napi]
+    pub async fn read_clap_aux_outputs(&self, instance_id: String) -> Result<Value> {
+        json(reason(commands::plugins::read_clap_aux_outputs(
+            &instance_id,
+            &self.singletons.app_state,
+        ))?)
+    }
+
+    /// Re-read the processing tail of each named instance; see
+    /// `commands::plugins::read_plugin_tails`.
+    #[napi]
+    pub async fn read_plugin_tails(&self, instance_ids: Vec<String>) -> Result<Value> {
+        json(reason(
+            commands::plugins::read_plugin_tails(instance_ids, &self.singletons.app_state).await,
+        )?)
+    }
+
+    #[napi]
     pub async fn set_plugin_state_bytes(
         &self,
+        hosted_window_id: String,
+        hosted_document_id: String,
         instance_id: String,
         plugin_state: Buffer,
     ) -> Result<()> {
@@ -776,6 +956,10 @@ impl SourdawNative {
             commands::plugins::set_plugin_state_bytes(
                 instance_id,
                 &plugin_state,
+                HostedPluginDocument {
+                    window_id: hosted_window_id,
+                    document_id: hosted_document_id,
+                },
                 &self.singletons.app_state,
             )
             .await,
@@ -927,6 +1111,8 @@ impl SourdawNative {
     /// PCM; a refused batch is an error carrying the batch's refusal reasons.
     /// `render_id`, when given, is what `cancel_graph_offline` names to stop
     /// it; a cancelled render's error starts `offline-render-cancelled`.
+    /// `prints_compensation_head` set trims the master's compensation depth
+    /// from the head, so the PCM starts on the master's timeline frame zero.
     #[napi]
     pub async fn render_graph_offline(
         &self,
@@ -934,6 +1120,7 @@ impl SourdawNative {
         frames: u32,
         sample_rate: f64,
         render_id: Option<String>,
+        prints_compensation_head: Option<bool>,
     ) -> Result<Buffer> {
         let windows = self.window_host();
         Ok(Buffer::from(reason(
@@ -942,6 +1129,7 @@ impl SourdawNative {
                 frames,
                 sample_rate,
                 render_id,
+                prints_compensation_head,
                 windows.as_ref(),
                 &self.singletons.app_state,
             )
@@ -1063,6 +1251,24 @@ impl SourdawNative {
                 &self.singletons.app_state,
             )
             .await,
+        )
+    }
+
+    /// Publish the shell's current document for hosted plugin commands. Only
+    /// the shell can call this; renderer requests carry the witness it supplied.
+    #[napi]
+    pub fn set_hosted_plugin_document(
+        &self,
+        window_id: String,
+        document_id: Option<String>,
+    ) -> Result<()> {
+        reason(
+            self.singletons
+                .app_state
+                .set_hosted_plugin_document(document_id.map(|document_id| HostedPluginDocument {
+                    window_id,
+                    document_id,
+                })),
         )
     }
 
@@ -1463,16 +1669,37 @@ impl SourdawNative {
     }
 
     #[napi]
-    pub async fn crumbs_note_on(&self, instance_id: String, note: u8, velocity: u8) -> Result<()> {
+    pub async fn crumbs_pad_audition_on(
+        &self,
+        instance_id: String,
+        note: u8,
+        velocity: u8,
+    ) -> Result<u32> {
         reason(
-            commands::crumbs::crumbs_note_on(instance_id, note, velocity, &self.singletons.crumbs)
-                .await,
+            commands::crumbs::crumbs_pad_audition_on(
+                instance_id,
+                note,
+                velocity,
+                &self.singletons.crumbs,
+            )
+            .await,
         )
     }
 
     #[napi]
-    pub async fn crumbs_note_off(&self, instance_id: String, note: u8) -> Result<()> {
-        reason(commands::crumbs::crumbs_note_off(instance_id, note, &self.singletons.crumbs).await)
+    pub async fn crumbs_pad_audition_off(
+        &self,
+        instance_id: String,
+        audition_id: u32,
+    ) -> Result<()> {
+        reason(
+            commands::crumbs::crumbs_pad_audition_off(
+                instance_id,
+                audition_id,
+                &self.singletons.crumbs,
+            )
+            .await,
+        )
     }
 
     #[napi]

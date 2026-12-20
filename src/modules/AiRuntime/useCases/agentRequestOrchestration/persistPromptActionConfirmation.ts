@@ -1,6 +1,8 @@
 import { logger } from '#/infra/logger/appLogger';
 import { buildSemanticProjectDiff, describeCommandBatchRecovery } from '#/modules/Command/useCases';
 
+import { type ApplicationToolReceipt } from '../../models/ApplicationOwnedTool';
+import { readPublicCreativeInterpretation } from '../../models/CreativeInterpretation';
 import { type MeasuredPreview } from '../../models/MeasuredPreview';
 import { updateChatMessage } from '../../stores/chatStore';
 import {
@@ -14,9 +16,10 @@ import { createStemImportConfirmationResourceLease } from '../agentReference/cre
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { bindMeasuredPreviewToBatch } from '../bindMeasuredPreviewToBatch';
 import { deriveAudibleImpact } from '../deriveAudibleImpact';
-import { NO_AUDIBLE_CLAIM_REASON } from '../deriveMeasuredAudibleImpact';
+import { UNDISPLAYED_MEASUREMENT_REASON } from '../deriveMeasuredAudibleImpact';
 import { describeAgentRiskApproval } from '../describeAgentRiskApproval';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
+import { readMetricCreativeAuthorityIds } from '../readMetricCreativeAuthorityIds';
 
 import { createPromptConfirmationId } from './createPromptConfirmationId';
 
@@ -40,6 +43,8 @@ type PersistPromptActionConfirmationInput = {
     adoptedRecipes?: ConfirmationProposal['adoptedRecipes'];
     /** The preview measurement the proposal adopted; kept only when the persisted batch is the one it rendered. */
     measuredPreview?: MeasuredPreview;
+    /** Receipts the preview of this batch read; the run's plan keeps them only once the card is stored. */
+    previewReceipts?: ApplicationToolReceipt[];
     metricGoalState?: string;
     /** Which of the run's successive batches this proposal is; absent for a request that fits one batch. */
     batchPosition?: ConfirmationProposal['batchPosition'];
@@ -48,6 +53,12 @@ type PersistPromptActionConfirmationInput = {
     protectionFacts?: ConfirmationProposal['protectionFacts'];
     /** The readings an ambiguous brief request offers on this card. */
     briefReadings?: ConfirmationProposal['briefReadings'];
+    /** The values a vibe-run batch card expands with; present only on such a card. */
+    vibeValueChoice?: ConfirmationProposal['vibeValueChoice'];
+    /** What a re-preview composes this card from again: its brief lines, kept-direction positions and workflow. */
+    plannedRunLines?: ConfirmationProposal['plannedRunLines'];
+    keptDirectionActionIndexes?: ConfirmationProposal['keptDirectionActionIndexes'];
+    workflowCapabilityId?: ConfirmationProposal['workflowCapabilityId'];
     /** A id reserved earlier so a card it replaces can already name it; minted here when absent. */
     confirmationId?: string;
     executionMode: ConfirmationProposal['executionMode'];
@@ -68,8 +79,21 @@ function describeBatchPosition(batchPosition: PersistPromptActionConfirmationInp
         : `Batch ${String(batchPosition.index)} of ${String(batchPosition.total)}: `;
 }
 
-/** A proposal the store refused to retain settles its run and chat message as failed; nothing stays pending. */
+/** A re-preview's replacement shares its run with the card it would retire, which that card still owns. */
+function sharesRunWithLiveSupersededCard(input: PersistPromptActionConfirmationInput): boolean {
+    const superseded = input.supersedes ? getPendingActionConfirmation(input.supersedes) : undefined;
+    return superseded?.status === 'proposed' && superseded.runId === input.runId;
+}
+
+/**
+ * A proposal the store refused to retain settles its run and chat message as failed; nothing stays
+ * pending. A replacement refused beside a live original on the same run touches neither: the original
+ * stays confirmable, and the caller reports the refusal and withdraws the replacement's message.
+ */
 function failUnretainedProposal(input: PersistPromptActionConfirmationInput): void {
+    if (sharesRunWithLiveSupersededCard(input)) {
+        return;
+    }
     const reason = 'Prepared action resources exceed the live confirmation limit.';
     agentRunLifecycle.updateBatchStatus({
         runId: input.runId,
@@ -100,11 +124,36 @@ function failUnretainedProposal(input: PersistPromptActionConfirmationInput): vo
     });
 }
 
+function deriveWithoutProofs(
+    evidence: Parameters<typeof deriveAudibleImpact>[0]
+): ReturnType<typeof deriveAudibleImpact> {
+    const claim = deriveAudibleImpact({ ...evidence, proofPreviews: [] });
+    if (claim !== null) {
+        return claim;
+    }
+    if (deriveAudibleImpact(evidence) === null) {
+        return null;
+    }
+    return { status: 'not-claimed', reason: UNDISPLAYED_MEASUREMENT_REASON };
+}
+
+/** A preview the card was offered but could not keep shows no figure, so proofs may not supply them. */
+function deriveCardClaim(
+    evidence: Parameters<typeof deriveAudibleImpact>[0],
+    cardDroppedPreview: boolean
+): ReturnType<typeof deriveAudibleImpact> {
+    if (cardDroppedPreview) {
+        return deriveWithoutProofs(evidence);
+    }
+    return deriveAudibleImpact(evidence);
+}
+
 /**
  * Binds the run's plan to the card just persisted: its metric-goal state, and the audible claim of
  * this exact batch: the predictions of its frozen goals with their verification against the bound
- * measurement, or the measured figures of a goalless plan. A plan whose earlier claim the new card
- * does not repeat is rewritten too, so the claim never outlives its measurement.
+ * measurement, or the measured figures of a goalless plan. Every persisted card rewrites the plan's
+ * claim from this batch's own evidence, so a re-preview with no goals, which writes no plan before it
+ * persists, never keeps the earlier batch's claim, and the plan's revision stays current.
  */
 function recordConfirmationMetricGoalPlan(
     input: PersistPromptActionConfirmationInput,
@@ -115,23 +164,17 @@ function recordConfirmationMetricGoalPlan(
         return;
     }
     const { metricGoalState, measuredPreview } = confirmation.approvalSnapshot;
+    const priorReceipts = run.plan.applicationToolReceipts ?? [];
+    const previewReceipts = input.previewReceipts ?? [];
     const state = metricGoalStateCodec(metricGoalState);
-    const claim = deriveAudibleImpact({
+    const evidence = {
         state,
         commandBatch: input.commandBatch,
         envelope: input.parsedCommandBatch.envelope,
         snapshotPreview: measuredPreview,
         proofPreviews: state?.proofs.map((proof) => proof.preview) ?? [],
-    });
-    const audible = run.plan.expectedImpact.audible;
-    if (
-        metricGoalState === undefined &&
-        claim === null &&
-        audible.status === 'not-claimed' &&
-        audible.reason === NO_AUDIBLE_CLAIM_REASON
-    ) {
-        return;
-    }
+    };
+    const claim = deriveCardClaim(evidence, input.measuredPreview !== undefined && measuredPreview === undefined);
     agentRunLifecycle.recordPlan({
         runId: input.runId,
         summary: run.plan.summary,
@@ -141,9 +184,26 @@ function recordConfirmationMetricGoalPlan(
         scope: run.scope,
         grants: run.grants,
         budgets: run.budgets,
-        plan: { ...run.plan, metricGoalState, revision: input.projectRevision },
+        plan: {
+            ...run.plan,
+            metricGoalState,
+            revision: input.projectRevision,
+            applicationToolReceipts: [...priorReceipts, ...previewReceipts],
+        },
         audibleClaim: claim ?? undefined,
     });
+}
+
+function describeProposedPromptContent(
+    input: PersistPromptActionConfirmationInput,
+    metricGoalState: string | null | undefined
+): string {
+    const interpretation = readPublicCreativeInterpretation(
+        agentRunLifecycle.get(input.runId)?.plan?.applicationToolReceipts ?? [],
+        readMetricCreativeAuthorityIds(metricGoalState) ?? []
+    );
+    const publicReading = interpretation === null ? '' : `\n\nInterpretation: ${interpretation}`;
+    return `${describeBatchPosition(input.batchPosition)}${input.content}${publicReading}\n\n${describeAgentRiskApproval(input.agentApproval)}`;
 }
 
 export function persistPromptActionConfirmation(input: PersistPromptActionConfirmationInput): string | null {
@@ -188,6 +248,10 @@ export function persistPromptActionConfirmation(input: PersistPromptActionConfir
             groundingBasis: input.groundingBasis,
             protectionFacts: input.protectionFacts,
             briefReadings: input.briefReadings,
+            vibeValueChoice: input.vibeValueChoice,
+            plannedRunLines: input.plannedRunLines,
+            keptDirectionActionIndexes: input.keptDirectionActionIndexes,
+            workflowCapabilityId: input.workflowCapabilityId,
             risk: {
                 level: input.agentApproval.policy.risk,
                 reason: input.agentApproval.policy.reasons.join(' ') || null,
@@ -209,7 +273,7 @@ export function persistPromptActionConfirmation(input: PersistPromptActionConfir
             isStreaming: false,
             pendingActionConfirmationId: confirmationId,
             pendingActionConfirmationStatus: 'proposed',
-            content: `${describeBatchPosition(input.batchPosition)}${input.content}\n\n${describeAgentRiskApproval(input.agentApproval)}`,
+            content: describeProposedPromptContent(input, confirmation.approvalSnapshot.metricGoalState),
         });
         agentRunLifecycle.transitionPhase({
             runId: input.runId,

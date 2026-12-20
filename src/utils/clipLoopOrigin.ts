@@ -68,6 +68,90 @@ type ClipLoopedOffsetInput = Readonly<{
     configuredLoopLengthBeats: number | undefined;
 }>;
 
+/** Positive phase inside `[0, divisor)`, avoiding `+ divisor` rounding noise when already nonnegative. */
+export function positiveLoopModulo(value: number, divisor: number): number {
+    const phase = value % divisor;
+    if (phase < 0) {
+        return (phase + divisor) % divisor;
+    }
+    return phase === 0 ? 0 : phase;
+}
+
+/**
+ * Float-modulo drift across decimal loop multiples (`0.9 - 0.3` modulo `0.3`)
+ * is ~1e-16 per beat and must snap to an exact seam, whereas deliberate
+ * sub-tolerance trims (~1e-10) keep their non-zero `remainderBeats`.
+ */
+export const LOOP_MODULO_NOISE_TOLERANCE = 1e-12;
+
+export type ClipLoopAnchorGeometry = Readonly<{
+    remainderBeats: number;
+    headOnSeam: boolean;
+    firstPassStartBeat: number;
+    regionStartBeat: number;
+    entryOffsetBeat: number;
+}>;
+
+function snapLoopRemainder(
+    loopAdvanceBeats: number,
+    loopLengthBeats: number
+): { rawRemainder: number; remainderIsFloatNoise: boolean; remainderBeats: number } {
+    const rawRemainder = positiveLoopModulo(loopAdvanceBeats, loopLengthBeats);
+    const remainderIsFloatNoise =
+        rawRemainder <= LOOP_MODULO_NOISE_TOLERANCE || loopLengthBeats - rawRemainder <= LOOP_MODULO_NOISE_TOLERANCE;
+    return {
+        rawRemainder,
+        remainderIsFloatNoise,
+        remainderBeats: remainderIsFloatNoise ? 0 : rawRemainder,
+    };
+}
+
+function entryWindowCeilingTolerance(spanBeats: number): number {
+    if (spanBeats > CLIP_LOOP_WINDOW_BEAT_TOLERANCE) {
+        return CLIP_LOOP_WINDOW_BEAT_TOLERANCE;
+    }
+    if (spanBeats > LOOP_MODULO_NOISE_TOLERANCE) {
+        return LOOP_MODULO_NOISE_TOLERANCE;
+    }
+    return 0;
+}
+
+/**
+ * Shared anchor-pass geometry for note and controller loop projections:
+ * entry window offset, anchor-grid first pass start, and wrapped region start.
+ */
+export function resolveClipLoopAnchorGeometry({
+    clipStartBeat,
+    midiOffsetBeats,
+    loopLengthBeats,
+    loopAdvanceBeats,
+}: {
+    clipStartBeat: number;
+    midiOffsetBeats: number;
+    loopLengthBeats: number;
+    loopAdvanceBeats: number;
+}): ClipLoopAnchorGeometry {
+    const { rawRemainder, remainderIsFloatNoise, remainderBeats } = snapLoopRemainder(
+        loopAdvanceBeats,
+        loopLengthBeats
+    );
+    const headOnSeam =
+        rawRemainder <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE ||
+        loopLengthBeats - rawRemainder <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE;
+    const firstPassStartBeat = clipStartBeat - (headOnSeam ? 0 : rawRemainder);
+    const regionStartBeat = midiOffsetBeats - loopAdvanceBeats;
+    const wholeLoops = Math.round((loopAdvanceBeats - remainderBeats) / loopLengthBeats);
+    let entryOffsetBeat: number;
+    if (remainderIsFloatNoise) {
+        entryOffsetBeat = regionStartBeat;
+    } else if (wholeLoops === 0) {
+        entryOffsetBeat = midiOffsetBeats;
+    } else {
+        entryOffsetBeat = midiOffsetBeats - wholeLoops * loopLengthBeats;
+    }
+    return { remainderBeats, headOnSeam, firstPassStartBeat, regionStartBeat, entryOffsetBeat };
+}
+
 /**
  * The content offset a looped clip stores: `offsetBeats` itself while the loop
  * is off, and its phase inside `[0, loopLength)` while the loop is on — the
@@ -93,7 +177,9 @@ export function resolveLoopedOffsetBeats({
         configuredLoopLengthBeats,
         loopEnabled,
     });
-    return ((offsetBeats % loopLengthBeats) + loopLengthBeats) % loopLengthBeats;
+    // `%` is exact, so a figure already inside the loop keeps its exact value; only a negative phase is lifted.
+    // Adding the loop length to a phase that needs no lift would leave float noise the writers shift rows by.
+    return positiveLoopModulo(offsetBeats, loopLengthBeats);
 }
 
 /**
@@ -307,27 +393,19 @@ export function isBeatInClipLoopWindow({
     loopLengthBeats,
     loopEnabled,
 }: ClipLoopWindowMembershipInput): boolean {
-    if (!isPresentLoopOriginBeat(loopOriginBeat) || loopEnabled !== true) {
+    if (loopEnabled !== true) {
         return relativeBeat < loopLengthBeats;
     }
-    const windowFloorBeat = -resolveClipLoopOriginAdvance({ startBeat, loopOriginBeat, loopEnabled });
-    // The stored note figure (`note.startBeat - midiOffsetBeats`) and the
-    // window bounds (`startBeat - loopOriginBeat`) descend from different
-    // rounding chains — the offset wraps through `loopedMidiOffsetBeats`'
-    // positive modulo while `shiftNotesWithOffsetWrap` shifts stored notes by
-    // `wrapped - raw` — so a boundary note can land an ulp on the wrong side
-    // of a strict comparison (#5198: a triplet-grid trim chain admitted the
-    // loop-end note a second time, a deep trim silenced the loop head). The
-    // exact predicate is
-    // `relativeBeat >= windowFloorBeat - CLIP_LOOP_WINDOW_BEAT_TOLERANCE &&
-    // relativeBeat < windowFloorBeat + loopLengthBeats - CLIP_LOOP_WINDOW_BEAT_TOLERANCE`:
-    // the inclusive floor also admits within tolerance below it, and the
-    // exclusive ceiling also excludes within tolerance below it, so drift
-    // lands on the musical side — the head sounds, the region end never
-    // doubles.
+    if (!isPresentLoopOriginBeat(loopOriginBeat)) {
+        return relativeBeat < loopLengthBeats - entryWindowCeilingTolerance(loopLengthBeats);
+    }
+    const advanceBeats = resolveClipLoopOriginAdvance({ startBeat, loopOriginBeat, loopEnabled });
+    const windowFloorBeat = -advanceBeats;
+    const remainderBeats = loopLengthBeats > 0 ? snapLoopRemainder(advanceBeats, loopLengthBeats).remainderBeats : 0;
+    const entrySpanBeats = remainderBeats === 0 ? loopLengthBeats : loopLengthBeats - remainderBeats;
     return (
         relativeBeat >= windowFloorBeat - CLIP_LOOP_WINDOW_BEAT_TOLERANCE &&
-        relativeBeat < windowFloorBeat + loopLengthBeats - CLIP_LOOP_WINDOW_BEAT_TOLERANCE
+        relativeBeat < windowFloorBeat + loopLengthBeats - entryWindowCeilingTolerance(entrySpanBeats)
     );
 }
 
@@ -378,7 +456,7 @@ export function resolveClipLoopPassGrid({
     if (advanceBeats === 0 || !(loopLengthBeats > 0)) {
         return { firstPassStartBeat: startBeat, passCount: iterationCount, passesAheadOfAnchor: 0 };
     }
-    const remainderBeats = ((advanceBeats % loopLengthBeats) + loopLengthBeats) % loopLengthBeats;
+    const remainderBeats = positiveLoopModulo(advanceBeats, loopLengthBeats);
     const headOnSeam =
         remainderBeats <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE ||
         loopLengthBeats - remainderBeats <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE;

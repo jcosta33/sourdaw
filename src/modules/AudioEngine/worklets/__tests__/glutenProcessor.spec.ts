@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { createGlutenRuntimeParameterIds } from '../../models/GlutenRuntimeControl';
+import { LATENCY_REPORT_MESSAGE_TYPE, REPORT_LATENCY_MESSAGE_TYPE } from '../../models/OfflineLatencyReport';
 import {
     RealFloat32Array,
     installWorkletGlobals,
@@ -8,6 +9,8 @@ import {
     createGrowableMemory,
     resetGrowableMemory,
 } from '../../testing/wasmViewGrowthHarness';
+
+import { expectFaultContinuity, expectMonoProcessing } from './effectContinuityHarness';
 
 // GlutenProcessor message handling (param latency-change reporting, init guards,
 // SAB metering) and process() guard/passthrough/fault paths. The existing
@@ -34,6 +37,8 @@ const paramCalls: Array<{ name: string; value: number }> = [];
 const processCalls: number[] = [];
 let nextLatency = 0; // controllable so the latency-change branch can fire
 let processShouldThrow = false;
+// When true the engine's latency is derived from the parameters it has received.
+let latencyFollowsParams = false;
 // When non-null, initSync throws this value (covers String(error) + the
 // error-after-ready arm of the onmessage catch).
 let initShouldThrow: unknown = null;
@@ -64,14 +69,15 @@ class GlutenInstanceMock {
         }
         // Copy main input into the output windows so process() reads it back.
         const inLeft = new RealFloat32Array(memory.buffer, IN_LEFT_PTR, frames);
+        const inRight = new RealFloat32Array(memory.buffer, IN_RIGHT_PTR, frames);
         const outLeft = new RealFloat32Array(memory.buffer, OUT_LEFT_PTR, frames);
         const outRight = new RealFloat32Array(memory.buffer, OUT_RIGHT_PTR, frames);
         outLeft.set(inLeft);
-        outRight.set(inLeft); // duplicate left to right
+        outRight.set(inRight);
         return OUT_LEFT_PTR;
     }
     get_latency_samples(): number {
-        return nextLatency;
+        return latencyFollowsParams ? 10 + paramCalls.length : nextLatency;
     }
     get_gr_db(): number {
         return -3;
@@ -154,6 +160,7 @@ function resetRecording(): void {
     paramCalls.length = 0;
     processCalls.length = 0;
     nextLatency = 0;
+    latencyFollowsParams = false;
     processShouldThrow = false;
     initShouldThrow = null;
 }
@@ -173,6 +180,54 @@ describe('GlutenProcessor message handling', () => {
         const ready = proc.port.postMessage.mock.calls.filter((c) => (c[0] as { type: string }).type === 'ready');
         expect(ready).toHaveLength(1);
         expect((ready[0]![0] as { latency: number }).latency).toBe(64);
+    });
+
+    it('answers a report-latency request with null before an engine exists', async () => {
+        const proc = await loadProcessor();
+
+        send(proc, { type: REPORT_LATENCY_MESSAGE_TYPE });
+
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: LATENCY_REPORT_MESSAGE_TYPE,
+            latency: null,
+        });
+    });
+
+    it('answers a report-latency request with null once the processor has faulted', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        send(proc, {
+            get type(): string {
+                throw new Error('wasm trap');
+            },
+        });
+        proc.port.postMessage.mockClear();
+
+        send(proc, { type: REPORT_LATENCY_MESSAGE_TYPE });
+
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: LATENCY_REPORT_MESSAGE_TYPE,
+            latency: null,
+        });
+    });
+
+    it('answers a report-latency request with the latency the earlier parameters left behind', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        initializeControl(proc);
+        latencyFollowsParams = true;
+        send(proc, control('ratio', 4, 1));
+        send(proc, control('knee', 6, 2));
+        proc.port.postMessage.mockClear();
+
+        send(proc, { type: REPORT_LATENCY_MESSAGE_TYPE });
+
+        expect(paramCalls).toHaveLength(2);
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: LATENCY_REPORT_MESSAGE_TYPE,
+            latency: 12,
+        });
     });
 
     it('rejects the legacy raw parameter message before it reaches WASM', async () => {
@@ -310,13 +365,13 @@ describe('GlutenProcessor process paths', () => {
         expect(processCalls).toEqual([]);
     });
 
-    it('returns early when main input or output has fewer than 2 channels', async () => {
+    it('returns early when disconnected or missing stereo output', async () => {
         const proc = await loadProcessor();
         send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
         resetRecording();
 
-        // mono main input
-        proc.process([[new Float32Array(FRAMES).fill(0.5)]], [stereo(FRAMES, 0)]);
+        // disconnected input
+        proc.process([[]], [stereo(FRAMES, 0)]);
         expect(processCalls).toEqual([]);
 
         // mono output
@@ -404,6 +459,38 @@ describe('GlutenProcessor process paths', () => {
         expect(true).toBe(true);
     });
 
+    it('processes a single connected channel as dual mono', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        const left = new Float32Array(memory.buffer, IN_LEFT_PTR, 128);
+        const right = new Float32Array(memory.buffer, IN_RIGHT_PTR, 128);
+        const process = vi.spyOn(GlutenInstanceMock.prototype, 'process');
+        try {
+            expectMonoProcessing(proc, left, right);
+            expect(process).toHaveBeenCalledTimes(3);
+        } finally {
+            process.mockRestore();
+        }
+    });
+
+    it('keeps passing fresh dry blocks after one terminal fault without re-entering WASM', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        const process = vi.spyOn(GlutenInstanceMock.prototype, 'process');
+        try {
+            expectFaultContinuity(proc, (enabled) => {
+                processShouldThrow = enabled;
+            });
+            expect(process).toHaveBeenCalledTimes(1);
+            const errors = vi
+                .mocked(proc.port.postMessage)
+                .mock.calls.filter(([message]) => (message as { type?: string }).type === 'error');
+            expect(errors).toHaveLength(1);
+        } finally {
+            process.mockRestore();
+        }
+    });
+
     it('faults and passthrough-copies when instance.process throws, then stops processing', async () => {
         const proc = await loadProcessor();
         send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
@@ -415,6 +502,12 @@ describe('GlutenProcessor process paths', () => {
 
         const errors = proc.port.postMessage.mock.calls.filter((c) => (c[0] as { type?: string }).type === 'error');
         expect(errors).toHaveLength(1);
+        expect(errors[0]?.[0]).toEqual({
+            type: 'error',
+            message: 'Audio processor failed',
+            code: 'process-failed',
+            frame: 0,
+        });
         // Fault path ran passthrough after the trap.
         for (const sample of output[0]!) {
             expect(sample).toBeCloseTo(0.3, 6);

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, onTestFinished, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     captureAgentProjectInspectionState,
     captureCommandBatchPreflightState,
@@ -25,6 +26,7 @@ import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from 
 import {
     clearUndoHistory,
     commandBatchPreflightPort,
+    commandProjectDivergencePort,
     commandProjectRevisionPort,
     commandTrackDefaultsPort,
     configureCommandBatchIdempotency,
@@ -36,7 +38,9 @@ import {
 } from '#/modules/Command/useCases';
 import * as crdtDocumentUseCases from '#/modules/CrdtDocument/useCases';
 import {
+    agentProjectInspectionPort,
     captureProjectRevision,
+    inspectAgentProjectDivergence,
     projectRevisionMatchesLiveIgnoringSaveWrites,
     captureUnownedProjectMutations,
     createCrdtDoc,
@@ -68,13 +72,24 @@ import { agentRunLifecycle } from '../agentRunLifecycle';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import { getAgentApprovalView } from '../getAgentApprovalView';
 import { getProjectContext } from '../getProjectContext';
+import * as inference from '../llmOrchestration/inference';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { sendChatMessage as sendChatMessageUseCase } from '../sendChatMessage';
 
+import { AMBIGUOUS_SAME_OBJECT_DIVERGENCE_REASON } from './aiWorkflowCommandPreflightFixture';
 import { advertisedAnswerSchema, readLocalPromptTool } from './answerWireFixture';
 import { type ScriptedTurn } from './highLevelIntentWorkflowFixture';
 import { literalMetricIntakeTurn, readMetricPublication } from './metricGoalWorkflowFixture';
 import { withWorkflowCapabilitySelection } from './workflowCapabilitySelectionFixture';
+
+// The divergence classifier answers an ambiguous divergence when its project inspection fails.
+function failProjectInspection(): never {
+    throw new Error('Project inspection is unavailable.');
+}
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 
@@ -221,14 +236,17 @@ vi.hoisted(() => {
         const base = new (
             OriginalAudioContext as unknown as new (opts?: AudioContextOptions) => Record<string, unknown>
         )(options);
-        return Object.assign(base, {
+        const context: Record<string, unknown> = Object.assign(base, {
             currentTime: 0,
             createStereoPanner: () => ({
                 pan: createAudioParam(0),
                 connect: (dest: unknown) => dest,
                 disconnect: () => undefined,
             }),
+            // Every real AudioNode carries `context`: the compressor's Auto Makeup
+            // canceller builds its probe, scale and shaper from it.
             createDynamicsCompressor: () => ({
+                context,
                 threshold: createAudioParam(-24),
                 knee: createAudioParam(30),
                 ratio: createAudioParam(12),
@@ -238,7 +256,20 @@ vi.hoisted(() => {
                 connect: (dest: unknown) => dest,
                 disconnect: () => undefined,
             }),
+            createConstantSource: () => ({
+                offset: createAudioParam(1),
+                start: () => undefined,
+                stop: () => undefined,
+                connect: (dest: unknown) => dest,
+                disconnect: () => undefined,
+            }),
+            createWaveShaper: () => ({
+                curve: null,
+                connect: (dest: unknown) => dest,
+                disconnect: () => undefined,
+            }),
         });
+        return context;
     }
     globalThis.AudioContext = AudioContextWithStereoPanner as unknown as typeof AudioContext;
 });
@@ -1271,6 +1302,8 @@ describe('drum bus prompt workflow', () => {
         createCrdtDoc('root');
         registerCrdtStorageRuntime();
         commandBatchPreflightPort.setProvider(captureCommandBatchPreflightState);
+        agentProjectInspectionPort.setProvider(failProjectInspection);
+        commandProjectDivergencePort.setProvider(inspectAgentProjectDivergence);
         commandProjectRevisionPort.setProvider(captureProjectRevision);
         commandProjectRevisionPort.setLiveMatchIgnoringSaveWrites(projectRevisionMatchesLiveIgnoringSaveWrites);
         configureCommandBatchIdempotency({ canExecute: () => true });
@@ -1321,13 +1354,11 @@ describe('drum bus prompt workflow', () => {
         resetActionReplayAuthority();
         agentRunLifecycle.clear();
         clearHandlerRegistry();
-        commandTrackDefaultsPort.setTrackColorProvider(null);
         clearAiHistory();
         clearPendingActionConfirmations();
-        commandBatchPreflightPort.setProvider(null);
         audioEngineUseCases.configureRuntimeGraphProjectRevisionValidator(null);
         audioEngineUseCases.configureRuntimeGraphTopologyValidator(null);
-        audioEngineUseCases.audioEngine.setUseCaseDeviceCollaborators(null);
+        audioEngineUseCases.readAudioEngine().setUseCaseDeviceCollaborators(null);
         clearAgentSectionRenderArtifacts();
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         markerStore.set({ markers: [], sections: [] });
@@ -1513,6 +1544,7 @@ describe('drum bus prompt workflow', () => {
             'setTrackOutput',
             'createBus',
             'addDevice',
+            'setDeviceParameter',
             'addSend',
             'setTrackGain',
             'renderProjectSections',
@@ -1570,6 +1602,22 @@ describe('drum bus prompt workflow', () => {
                     deviceId: compressorDeviceId,
                     expectedDeviceIds: [],
                     expectedFrozen: false,
+                },
+            },
+            // The placed compressor starts with Auto Makeup off; the workflow's parallel gain
+            // was voiced with it on (ADR 0064).
+            {
+                type: 'setDeviceParameter',
+                payload: {
+                    deviceId: compressorDeviceId,
+                    paramId: 'comp-auto-makeup',
+                    value: 1,
+                    expectedTrackId: parallelBusId,
+                    expectedDeviceType: 'builtin-compressor',
+                    expectedDeviceIds: [compressorDeviceId],
+                    expectedValue: 0,
+                    expectedTrackFrozen: false,
+                    automationRecordingPolicy: 'suppressed',
                 },
             },
             {
@@ -1707,6 +1755,7 @@ describe('drum bus prompt workflow', () => {
             'setTrackOutput',
             'createBus',
             'addDevice',
+            'setDeviceParameter',
             'addSend',
             'setTrackGain',
             'renderProjectSections',
@@ -1853,7 +1902,7 @@ describe('drum bus prompt workflow', () => {
         if (result.status !== 'invalidated') {
             throw new Error(`Expected invalidated confirmation, received ${result.status}`);
         }
-        expect(result.reason).toContain('project changed');
+        expect(result.reason).toBe(AMBIGUOUS_SAME_OBJECT_DIVERGENCE_REASON);
         expect(trackStore.value?.tracks).toEqual(collaboratorState);
         expect(trackStore.value?.tracks.some((track) => track.name === 'Drum Bus')).toBe(false);
         expect(getAgentSectionRenderArtifacts()).toEqual([]);
@@ -1922,7 +1971,7 @@ describe('drum bus prompt workflow', () => {
         expect(receipt?.content).toContain('At least one external effect remains pending');
         expect(receipt?.content).toContain('comparison renderer unavailable');
         expect(receipt?.content).toContain('the project mutation will not replay');
-        expect(undoStore.value?.past).toHaveLength(9);
+        expect(undoStore.value?.past).toHaveLength(10);
 
         expect(getPendingActionConfirmation(confirmation.id)).toMatchObject({
             status: 'failed',
@@ -2444,7 +2493,7 @@ describe('drum bus prompt workflow', () => {
             tailSeconds: failedJob.tailSeconds,
         });
         expect(trackStore.value?.tracks).toEqual(committedTracks);
-        expect(undoStore.value?.past).toHaveLength(9);
+        expect(undoStore.value?.past).toHaveLength(10);
         expect(getPendingActionConfirmation(confirmation.id)).toMatchObject({
             status: 'executed',
             followUpStatus: 'retryable',
@@ -2483,7 +2532,7 @@ describe('drum bus prompt workflow', () => {
             })
         );
         expect(trackStore.value?.tracks).toEqual(committedTracks);
-        expect(undoStore.value?.past).toHaveLength(9);
+        expect(undoStore.value?.past).toHaveLength(10);
         expect(getPendingActionConfirmation(confirmation.id)).toMatchObject({
             status: 'executed',
             followUpStatus: 'retryable',
@@ -2527,7 +2576,7 @@ describe('drum bus prompt workflow', () => {
         });
         expect(runtimeMocks.renderOffline).toHaveBeenCalledTimes(finalizedRetryCallIndex + 1);
         expect(trackStore.value?.tracks).toEqual(committedTracks);
-        expect(undoStore.value?.past).toHaveLength(9);
+        expect(undoStore.value?.past).toHaveLength(10);
 
         agentRunLifecycle.recordPendingEffectContinuation({
             runId: committedConfirmation.runId,
@@ -2550,7 +2599,7 @@ describe('drum bus prompt workflow', () => {
 
         expect(runtimeMocks.renderOffline).toHaveBeenCalledTimes(finalizedRetryCallIndex + 1);
         expect(trackStore.value?.tracks).toEqual(committedTracks);
-        expect(undoStore.value?.past).toHaveLength(9);
+        expect(undoStore.value?.past).toHaveLength(10);
         expect(
             chatStore.value?.messages.find((message) => message.pendingActionConfirmationId === confirmation.id)
         ).toMatchObject({
@@ -3150,7 +3199,7 @@ describe('drum bus prompt workflow', () => {
 
         expect(trackStore.value?.tracks).toEqual(collaboratorState);
         expect(getAgentSectionRenderArtifacts().map((artifact) => artifact.jobId)).toEqual(artifactIds);
-        expect(undoStore.value?.past).toHaveLength(9);
+        expect(undoStore.value?.past).toHaveLength(10);
         expect(undoStore.value?.future).toEqual([]);
 
         trackStore.set({
@@ -3434,6 +3483,94 @@ describe('drum bus prompt workflow', () => {
             'bus-drums',
         ]);
         expect([getTrack('track-parallel'), getTrack('track-bass')]).toEqual(unchangedBefore);
+    });
+
+    it('MF-02 Create a parallel-compression bus fed post-fader from the Drum Bus at -12 dB', async () => {
+        const drums = createTrack('bus-drums', 'Drum Bus', 'bus');
+        const kick = { ...createTrack('track-kick', 'Kick'), outputId: drums.id };
+        const room = createTrack('track-room', 'Drum Room');
+        trackStore.set({ tracks: [drums, kick, room], selectedTrackId: null, ghostClips: [] });
+        settleFixtureProjectWrites();
+        const projectBefore = structuredClone(getCrdtDoc('root'));
+        runtimeMocks.generateWebLlmCompletion.mockImplementation(
+            createTurnTrackedWebLlmResponder(() =>
+                asCommandBatchProposal([
+                    { name: 'createBus', arguments: { name: 'Parallel Compression', binding: 'parallel' } },
+                    {
+                        name: 'addDevice',
+                        arguments: { trackId: '$parallel', deviceType: 'builtin-compressor' },
+                    },
+                    {
+                        name: 'addSend',
+                        arguments: { trackId: drums.id, busId: '$parallel', levelDb: -12, preFader: false },
+                    },
+                ])
+            )
+        );
+
+        await sendChatMessage('Create a parallel-compression bus fed post-fader from the Drum Bus at -12 dB');
+
+        const confirmationId = chatStore.value?.messages.at(-1)?.pendingActionConfirmationId ?? '';
+        const confirmation = getPendingActionConfirmation(confirmationId);
+        expect(confirmation?.risk).toMatchObject({ level: 'authority-sensitive' });
+        expect(confirmation?.actions.map((action) => action.type)).toEqual(['createBus', 'addDevice', 'addSend']);
+        expect(getCrdtDoc('root')).toEqual(projectBefore);
+        expect(trackStore.value?.tracks).toEqual([drums, kick, room]);
+        expect(undoStore.value?.past).toHaveLength(0);
+        expect(runtimeMocks.setSend).not.toHaveBeenCalled();
+
+        await expect(confirmPendingChatActions({ confirmationId })).resolves.toEqual({ status: 'executed' });
+
+        const parallel = trackStore.value?.tracks.find((track) => track.name === 'Parallel Compression');
+        if (!parallel) {
+            throw new Error('Expected a committed Parallel Compression bus');
+        }
+        expect(parallel).toMatchObject({
+            kind: 'bus',
+            outputId: 'master',
+            gain: 1,
+            devices: [{ type: 'builtin-compressor' }],
+            sends: [],
+        });
+        const send = { busId: parallel.id, level: 10 ** (-12 / 20), preFader: false };
+        const expectedTracks = [{ ...drums, sends: [send] }, kick, room, parallel];
+        expect(trackStore.value?.tracks).toEqual(expectedTracks);
+        expect(getCrdtDoc<{ tracks: { tracks: Track[] } }>('root')?.tracks.tracks).toEqual(expectedTracks);
+        expect(runtimeMocks.setSend.mock.calls).toEqual([[drums.id, parallel.id, send.level, false]]);
+        expect(runtimeMocks.renderOffline).not.toHaveBeenCalled();
+        expect(getPendingActionConfirmation(confirmationId)?.executedActions).toHaveLength(3);
+    });
+
+    it('MF-04 Lower the parallel-compression bus by 1.5 dB', async () => {
+        const parallel = { ...createTrack('bus-parallel', 'Parallel Compression', 'bus'), gain: 0.6 };
+        const drums = {
+            ...createTrack('bus-drums', 'Drum Bus', 'bus'),
+            sends: [{ busId: parallel.id, level: 10 ** (-12 / 20), preFader: false }],
+        };
+        const room = createTrack('track-room', 'Drum Room');
+        trackStore.set({ tracks: [drums, parallel, room], selectedTrackId: null, ghostClips: [] });
+        runtimeMocks.generateWebLlmCompletion.mockImplementation(
+            createTurnTrackedWebLlmResponder(() =>
+                asCommandBatchProposal([{ name: 'setTrackGain', arguments: { trackId: parallel.id, deltaDb: -1.5 } }])
+            )
+        );
+
+        const receipt = await sendChatMessage('Lower the parallel-compression bus by 1.5 dB');
+
+        const gain = parallel.gain * 10 ** (-1.5 / 20);
+        expect(getTrack(parallel.id).gain).toBeCloseTo(gain, 12);
+        const expectedTracks = [drums, { ...parallel, gain: getTrack(parallel.id).gain }, room];
+        expect(trackStore.value?.tracks).toEqual(expectedTracks);
+        expect(getCrdtDoc('root')).toMatchObject({ tracks: { tracks: expectedTracks } });
+        expect(chatStore.value?.messages.some((message) => message.pendingActionConfirmationId)).toBe(false);
+        expect(receipt).toMatchObject({
+            outcome: 'committed',
+            commandOutcomes: [{ operation: 'setTrackGain', affectedIds: [parallel.id], outcome: 'committed' }],
+        });
+        expect(runtimeMocks.setTrackGain.mock.calls).toEqual([[parallel.id, getTrack(parallel.id).gain]]);
+        expect(runtimeMocks.setSend).not.toHaveBeenCalled();
+        expect(runtimeMocks.renderOffline).not.toHaveBeenCalled();
+        expect(undoStore.value?.past).toHaveLength(1);
     });
 
     it('projects standard Bass Drum, BD, and OH roles without routing bass instruments', async () => {
@@ -4319,7 +4456,8 @@ describe('drum bus prompt workflow', () => {
 
         expect(result).toEqual({
             status: 'invalidated',
-            reason: 'The project changed after this proposal was created. Review and submit the command again.',
+            reason: AMBIGUOUS_SAME_OBJECT_DIVERGENCE_REASON,
+            divergence: expect.objectContaining({ kind: 'ambiguous-same-object', mayReapply: false }),
         });
         expect(captureProjectRevision()).not.toBe(approvedRevision);
         expect(JSON.stringify(getCrdtDoc('root'))).toContain('device-bass-comp-a-collaborator');
@@ -4334,9 +4472,7 @@ describe('drum bus prompt workflow', () => {
         expect(
             chatStore.value?.messages.find((message) => message.pendingActionConfirmationId === confirmation?.id)
                 ?.content
-        ).toBe(
-            'This proposal was not executed because the project changed after it was created. Review the current project and submit the command again.'
-        );
+        ).toContain(AMBIGUOUS_SAME_OBJECT_DIVERGENCE_REASON);
     });
 
     it.each(['webllm', 'cloud'] as const)(
@@ -4357,8 +4493,16 @@ describe('drum bus prompt workflow', () => {
                 useMf06WebLlmFixture(() => undefined, maskingMetricIntake);
             }
 
+            const planning = vi.spyOn(inference, 'generateToolPlanningOutcome');
+            onTestFinished(() => {
+                planning.mockRestore();
+            });
             await sendChatMessage(EX06_PROMPT);
 
+            const [intakeTurn, nextTurn] = planning.mock.calls;
+            expect(intakeTurn?.[11]).toHaveProperty('keptCapabilityIds', expect.any(Array));
+            expect(intakeTurn?.[11]).not.toHaveProperty('admittedCapabilityId');
+            expect(nextTurn?.[11]).toHaveProperty('admittedCapabilityId', 'sidechain-routing');
             const confirmationId =
                 chatStore.value?.messages.find((message) => message.pendingActionConfirmationId)
                     ?.pendingActionConfirmationId ?? '';
@@ -4600,7 +4744,8 @@ describe('drum bus prompt workflow', () => {
 
         expect(result).toEqual({
             status: 'invalidated',
-            reason: 'The project changed after this proposal was created. Review and submit the command again.',
+            reason: AMBIGUOUS_SAME_OBJECT_DIVERGENCE_REASON,
+            divergence: expect.objectContaining({ kind: 'ambiguous-same-object', mayReapply: false }),
         });
         expect(trackStore.value?.tracks).toEqual(originalTracks);
         expect(sidechainStore.value?.routes).toEqual([collaboratorRoute]);
@@ -4610,9 +4755,7 @@ describe('drum bus prompt workflow', () => {
         const terminalMessage = chatStore.value?.messages.find(
             (message) => message.pendingActionConfirmationId === confirmation?.id
         );
-        expect(terminalMessage?.content).toBe(
-            'This proposal was not executed because the project changed after it was created. Review the current project and submit the command again.'
-        );
+        expect(terminalMessage?.content).toContain(AMBIGUOUS_SAME_OBJECT_DIVERGENCE_REASON);
     });
 
     it('normalizes a reversed hosted MF-06 plan to the app-owned WebLLM action order', async () => {
@@ -4814,7 +4957,8 @@ describe('drum bus prompt workflow', () => {
 
         expect(result).toEqual({
             status: 'invalidated',
-            reason: 'The project changed after this proposal was created. Review and submit the command again.',
+            reason: AMBIGUOUS_SAME_OBJECT_DIVERGENCE_REASON,
+            divergence: expect.objectContaining({ kind: 'ambiguous-same-object', mayReapply: false }),
         });
         expect(sidechainStore.value?.routes).toEqual([collaboratorRoute]);
         expect(runtimeMocks.wireSidechainRoute).not.toHaveBeenCalled();
@@ -4823,9 +4967,7 @@ describe('drum bus prompt workflow', () => {
         expect(
             chatStore.value?.messages.find((message) => message.pendingActionConfirmationId === confirmation?.id)
                 ?.content
-        ).toBe(
-            'This proposal was not executed because the project changed after it was created. Review the current project and submit the command again.'
-        );
+        ).toContain(AMBIGUOUS_SAME_OBJECT_DIVERGENCE_REASON);
     });
 
     it('reconciles a transient MF-06 runtime failure from committed durable routes', async () => {

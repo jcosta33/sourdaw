@@ -477,6 +477,13 @@ impl NeuralCapture {
             && self.warmup_samples_remaining == 0
     }
 
+    /// The neural stage adds no latency, whatever model is loaded and at any
+    /// sample rate. Every hosted NAM architecture (Linear, ConvNet, WaveNet,
+    /// LSTM) runs one sample at a time and is causal: a convolution tap reads
+    /// `(kernel - 1 - k) * dilation >= 0` samples back (`nam/conv.rs`), and the
+    /// last tap is the current input. The receptive field is history, not
+    /// lookahead; nothing is buffered in blocks and the stage does not
+    /// resample, so there is no delay for a host to compensate.
     pub fn latency_samples(&self) -> u32 {
         0
     }

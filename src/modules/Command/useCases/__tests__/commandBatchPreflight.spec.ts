@@ -1,12 +1,15 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { configureAutomergeStoragePort, createAutomergeStorage } from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { type VersionedCommandBatchEnvelope } from '../../models/VersionedCommandBatchEnvelope';
+import { registerInMemoryCommandBatchIdempotency } from '../../testing/registerInMemoryCommandBatchIdempotency';
 import { commandBatchPreflightPort } from '../commandBatchPreflightPort';
 import { commandDeviceVersionsPort } from '../commandDeviceVersionsPort';
+import { commandProjectDivergencePort } from '../commandProjectDivergencePort';
 import { commandProjectRevisionPort } from '../commandProjectRevisionPort';
 import { compileVersionedCommandBatchEnvelope } from '../compileVersionedCommandBatchEnvelope';
 import { createExecutionCommandEnvelope } from '../createExecutionCommandEnvelope';
@@ -44,13 +47,14 @@ function expectNonAppliedReceipt(
 }
 
 describe('command batch preflight', () => {
+    beforeEach(() => {
+        registerInMemoryCommandBatchIdempotency();
+        fillCommandRegisteredPorts();
+    });
+
     afterEach(() => {
         clearHandlerRegistry();
         configureAutomergeStoragePort(null);
-        commandBatchPreflightPort.setProvider(null);
-        commandDeviceVersionsPort.setDeviceTypeResolver(null);
-        commandDeviceVersionsPort.setResolver(null);
-        commandProjectRevisionPort.setProvider(null);
         vi.unstubAllGlobals();
     });
 
@@ -703,6 +707,12 @@ describe('command batch preflight', () => {
             },
         });
         commandProjectRevisionPort.setProvider(() => 'revision-1');
+        commandProjectDivergencePort.setProvider(({ targetIds }) => ({
+            kind: 'ambiguous-same-object',
+            mayReapply: false,
+            repairCandidates: [],
+            targetIds,
+        }));
         commandBatchPreflightPort.setProvider(() => ({
             audioGraphValid: true,
             availableAssetHashes: [],
@@ -1049,55 +1059,6 @@ describe('command batch preflight', () => {
             reason: 'Command batch exceeds the serialized payload limit',
             actions: [],
         });
-        expect(execute).not.toHaveBeenCalled();
-    });
-
-    it('rejects before dispatch when authoritative preflight state is unavailable', async () => {
-        const execute = vi.fn(() => ({ status: 'written' as const }));
-        registerHandlerMap({
-            setTrackGain: {
-                execute,
-                describe: () => ({
-                    label: 'Set gain',
-                    inverseAction: {
-                        type: 'setTrackGain',
-                        payload: { trackId: 'track-vocal', gain: 1, expectedGain: 0.8 },
-                    },
-                }),
-                undoable: true,
-            },
-        });
-        commandProjectRevisionPort.setProvider(() => 'revision-1');
-        const command = createExecutionCommandEnvelope({
-            action: {
-                type: 'setTrackGain',
-                payload: { trackId: 'track-vocal', gain: 0.8, expectedGain: 1 },
-            },
-            expectedEffect: 'Set vocal gain',
-            normalizedProjectRevision: 'revision-1',
-        });
-        const compiled = compileVersionedCommandBatchEnvelope({
-            runId: 'run-preflight',
-            batchId: 'batch-preflight',
-            projectId: 'project-1',
-            baseRevision: 'revision-1',
-            intent: 'Set vocal gain',
-            commands: [JSON.stringify(command.envelope)],
-        });
-
-        const result = await executeVersionedCommandBatchEnvelope({
-            authority: compiled.authority,
-            confirmed: true,
-            serialized: compiled.serialized,
-        });
-
-        const { execution, receipt } = splitBatchReceipt(result);
-        expect(execution).toEqual({
-            status: 'rejected',
-            reason: 'Command batch preflight state is unavailable',
-            actions: [],
-        });
-        expectNonAppliedReceipt(receipt, 'rejected');
         expect(execute).not.toHaveBeenCalled();
     });
 });

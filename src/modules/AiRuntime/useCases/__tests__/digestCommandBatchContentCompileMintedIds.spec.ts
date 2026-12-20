@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { trackStore, type Clip, type Track } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
@@ -170,6 +171,7 @@ function expectStableHashOverFreshIds(
 }
 
 beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
     clearHandlerRegistry();
     registerHandlerMap(getArrangementHandlers());
     registerHandlerMap(getAudioRenderingHandlers());

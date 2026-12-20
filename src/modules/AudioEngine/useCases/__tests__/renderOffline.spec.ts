@@ -1,7 +1,9 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 
-import { defaultSoloModeState, soloModeStore } from '#/modules/Arrangement/stores';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
+import { defaultSoloModeState, soloModeStore, type Device } from '#/modules/Arrangement/stores';
 
+import { configureAudioDeviceRuntimeSink } from '../configureAudioDeviceRuntimeSink';
 import { renderOffline } from '../renderOffline';
 
 import type { BuildDeviceChainContext, BuildDeviceChainOutput } from '../buildDeviceChain';
@@ -122,6 +124,13 @@ vi.mock('../offlineRender/renderWithTimeout', () => ({
     renderWithTimeout: offlineRenderMocks.renderWithTimeout,
 }));
 
+// The rendered buffer here is a stand-in object, which no head can be cropped
+// from; the printed compensation head has its own spec
+// (`renderOfflineCompensationHead.spec.ts`).
+vi.mock('../offlineRender/webCompensationHeadFrames', () => ({
+    webCompensationHeadFrames: () => 0,
+}));
+
 vi.mock('../offlineRender/scheduleTrackClips', () => ({
     scheduleTrackClips: offlineRenderMocks.scheduleTrackClips,
 }));
@@ -129,6 +138,10 @@ vi.mock('../offlineRender/scheduleTrackClips', () => ({
 vi.mock('../../repositories/devices/dynamics/prepareOfflineSidechainCompressor', () => ({
     prepareOfflineSidechainCompressor: offlineRenderMocks.prepareOfflineSidechainCompressor,
 }));
+
+beforeEach(() => {
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+});
 
 describe('renderOffline', () => {
     beforeEach(() => {
@@ -151,6 +164,7 @@ describe('renderOffline', () => {
                         muted: false,
                         freezeState: { status: 'unfrozen' },
                         clips: [],
+                        sends: [],
                         devices: [{ id: 'd1', name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} }],
                     },
                 ],
@@ -173,7 +187,7 @@ describe('renderOffline', () => {
             readonly destination = {};
 
             createGain() {
-                return { gain: { value: 0 }, connect: vi.fn() };
+                return { gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() };
             }
         }
         vi.stubGlobal('OfflineAudioContext', TestOfflineAudioContext);
@@ -205,7 +219,7 @@ describe('renderOffline', () => {
             readonly destination = {};
 
             createGain() {
-                return { gain: { value: 0 }, connect: vi.fn() };
+                return { gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() };
             }
         }
         vi.stubGlobal('OfflineAudioContext', TestOfflineAudioContext);
@@ -295,7 +309,7 @@ describe('renderOffline effective audibility (OE-4)', () => {
             readonly destination = {};
 
             createGain() {
-                return { gain: { value: 0 }, connect: vi.fn() };
+                return { gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() };
             }
         }
         vi.stubGlobal('OfflineAudioContext', TestOfflineAudioContext);
@@ -329,7 +343,7 @@ describe('renderOffline effective audibility (OE-4)', () => {
                 readonly destination = {};
                 readonly sampleRate = 44_100;
                 createGain() {
-                    return { gain: { value: 1 }, connect: vi.fn() };
+                    return { gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() };
                 }
                 createStereoPanner() {
                     return { pan: { value: 0 }, connect: vi.fn() };
@@ -897,7 +911,7 @@ describe('renderOffline effective audibility (OE-4)', () => {
                     readonly currentTime = 0;
 
                     createGain() {
-                        return { gain: { value: 0 }, connect: vi.fn() };
+                        return { gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() };
                     }
                 }
                 vi.stubGlobal('OfflineAudioContext', TestOfflineAudioContext);
@@ -961,7 +975,7 @@ describe('renderOffline residual branches', () => {
         class TestOfflineAudioContext {
             readonly destination = {};
             createGain() {
-                return { gain: { value: 0 }, connect: vi.fn() };
+                return { gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() };
             }
         }
         vi.stubGlobal('OfflineAudioContext', TestOfflineAudioContext);
@@ -1155,9 +1169,15 @@ describe('renderOffline residual branches', () => {
                         freezeState: { status: 'unfrozen' },
                         clips: [],
                         devices: [
-                            { id: 'bypassed-dev', type: 'builtin-sidechain-compressor', bypassed: true },
-                            { id: 'eq-dev', type: 'builtin-eq', bypassed: false },
-                        ],
+                            {
+                                id: 'bypassed-dev',
+                                name: 'Sidechain Compressor',
+                                type: 'builtin-sidechain-compressor',
+                                bypassed: true,
+                                parameterValues: {},
+                            },
+                            { id: 'eq-dev', name: 'EQ', type: 'builtin-eq', bypassed: false, parameterValues: {} },
+                        ] satisfies Device[],
                         sends: [],
                     },
                 ],

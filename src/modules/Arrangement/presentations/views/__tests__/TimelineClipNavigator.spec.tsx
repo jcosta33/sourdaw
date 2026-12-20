@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { getFinalFeatureHandlers } from '#/modules/AudioEngine/useCases';
@@ -17,11 +18,14 @@ import { type ActionHandler } from '#/utils/handlerContract';
 
 import { createTrack, type Clip, type Track } from '../../../models/Track';
 import { clipSelectionStore, defaultClipSelectionState } from '../../../stores/clipSelectionStore';
+import { defaultTimelineEditingState, timelineEditingStore } from '../../../stores/timelineEditingStore';
 import { timelineViewStore } from '../../../stores/timelineViewStore';
 import { defaultTrackState, trackStore } from '../../../stores/trackStore';
 import { getWarpState } from '../../../stores/warpStates';
 import { moveClip } from '../../../useCases/clip/moveClip';
 import { selectClipWithFocus } from '../../../useCases/clipSelection/selectClipWithFocus';
+import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
+import { setShowHiddenTracks } from '../../../useCases/timelineEditing/setShowHiddenTracks';
 import { selectTrack } from '../../../useCases/toggleTrackState/selectTrack';
 import { TimelineClipNavigator } from '../TimelineClipNavigator';
 
@@ -104,6 +108,7 @@ function activeOption(listbox: HTMLElement): HTMLElement {
 
 describe('TimelineClipNavigator', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         projectLoadFailureStore.set(null);
         projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false, initialized: true });
         clearHandlerRegistry();
@@ -131,6 +136,7 @@ describe('TimelineClipNavigator', () => {
         act(() => {
             clipSelectionStore.set(defaultClipSelectionState);
             trackStore.set({ ...defaultTrackState, tracks: [] });
+            timelineEditingStore.set(defaultTimelineEditingState);
             timelineViewStore.set(null);
         });
     });
@@ -274,6 +280,23 @@ describe('TimelineClipNavigator', () => {
         expect(listbox).not.toHaveAttribute('aria-activedescendant');
     });
 
+    it('lists a hidden track clip only while hidden tracks are shown, as the flag changes', () => {
+        const hidden = track('hidden', 'Hidden', [clip('hidden-clip', 'hidden', 0)], { hidden: true });
+        const voice = track('voice', 'Voice', [clip('voice-clip', 'voice', 0)]);
+        act(() => trackStore.set({ ...defaultTrackState, tracks: [voice, hidden] }));
+        const listbox = openNavigator();
+        expect(within(listbox).getAllByRole('option')).toHaveLength(1);
+        expect(within(listbox).queryByRole('option', { name: /hidden-clip/ })).toBeNull();
+
+        act(() => setShowHiddenTracks(true));
+        expect(within(listbox).getAllByRole('option')).toHaveLength(2);
+        expect(within(listbox).getByRole('option', { name: /hidden-clip/ })).toBeInTheDocument();
+
+        act(() => setShowHiddenTracks(false));
+        expect(within(listbox).getAllByRole('option')).toHaveLength(1);
+        expect(within(listbox).queryByRole('option', { name: /hidden-clip/ })).toBeNull();
+    });
+
     it('orders by visible track, then start beat and clip identity', () => {
         act(() =>
             trackStore.set({
@@ -376,6 +399,7 @@ describe('TimelineClipNavigator', () => {
         const audioClip: Clip = { ...clip('one', 'voice', 0), type: 'audio' };
         act(() => trackStore.set({ ...defaultTrackState, tracks: [track('voice', 'Voice', [audioClip])] }));
         registerHandlerMap(getFinalFeatureHandlers());
+        registerHandlerMap(getArrangementHandlers());
         await act(async () => {
             await commandUseCases.executeAppAction({ type: 'openElasticEditor', payload: { clipId: 'one' } });
             await commandUseCases.executeAppAction({
@@ -401,6 +425,22 @@ describe('TimelineClipNavigator', () => {
 
         expect(getWarpState('one').markers).toEqual(before);
         expect(details).toHaveTextContent('0 transients, 1 user, 0 locked');
+    });
+
+    it('does not activate a search result on composing Enter', () => {
+        act(() =>
+            trackStore.set({ ...defaultTrackState, tracks: [track('voice', 'Voice', [clip('one', 'voice', 0)])] })
+        );
+        openNavigator();
+        const search = screen.getByRole('searchbox', { name: 'Search clips' });
+        fireEvent.change(search, { target: { value: 'one' } });
+
+        fireEvent.keyDown(search, { key: 'Enter', isComposing: true });
+        expect(clipSelectionStore.value?.selectedClipIds).toEqual([]);
+        expect(search).toHaveValue('one');
+
+        fireEvent.keyDown(search, { key: 'Enter' });
+        expect(clipSelectionStore.value?.selectedClipIds).toEqual(['one']);
     });
 
     it('steps to the previous result when ArrowUp is pressed in the search field', () => {

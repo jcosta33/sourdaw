@@ -1,5 +1,10 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { inject } from '#/infra/di/inject';
 
-export function waitForDevices(): ReturnType<typeof audioEngine.waitForDevices> {
-    return audioEngine.waitForDevices();
-}
+import { AudioEngineToken } from './audioEngineToken';
+
+export const waitForDevices = inject({ audioEngine: AudioEngineToken })(
+    ({ audioEngine }) =>
+        function waitForDevices(): ReturnType<typeof audioEngine.waitForDevices> {
+            return audioEngine.waitForDevices();
+        }
+);

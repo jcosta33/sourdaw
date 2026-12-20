@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
@@ -125,6 +126,10 @@ function materializeMixedBatch() {
     }
     return result.actions;
 }
+
+beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
+});
 
 describe('stampProcessingOnlyParameterPolicy', () => {
     it('stamps the processing-only policy on every parameter edit and leaves other actions untouched', () => {
@@ -277,6 +282,7 @@ describe('planner routes that reach the chokepoint', () => {
         mocked.mockImplementationOnce(async (_system, userMessage, schemas) => ({
             status: 'complete',
             toolCalls: literalMetricIntakeTurn(userMessage, schemas),
+            proposal: null,
         }));
         mocked.mockResolvedValueOnce({
             status: 'complete',
@@ -287,6 +293,7 @@ describe('planner routes that reach the chokepoint', () => {
                     arguments: { category: 'command', names: ['setDeviceParameter'] },
                 },
             ],
+            proposal: null,
         });
         mocked.mockResolvedValueOnce({
             status: 'complete',
@@ -315,6 +322,7 @@ describe('planner routes that reach the chokepoint', () => {
                     },
                 },
             ],
+            proposal: null,
         });
 
         const result = await parsePromptToActions({

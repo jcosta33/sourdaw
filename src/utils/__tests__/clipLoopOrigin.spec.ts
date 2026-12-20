@@ -149,6 +149,48 @@ describe('isBeatInClipLoopWindow', () => {
         expect(isBeatInClipLoopWindow({ ...ANCHORED_CLIP, relativeBeat: 3 - 1e-3 })).toBe(true);
     });
 
+    it('admits the head and excludes the region end for a -1e-10 sub-tolerance trim', () => {
+        const subToleranceClip = {
+            startBeat: 2 - 1e-10,
+            loopOriginBeat: 0,
+            loopLengthBeats: 2,
+            loopEnabled: true,
+        } as const;
+        expect(isBeatInClipLoopWindow({ ...subToleranceClip, relativeBeat: 0 })).toBe(true);
+        expect(isBeatInClipLoopWindow({ ...subToleranceClip, relativeBeat: 1e-10 })).toBe(false);
+        expect(isBeatInClipLoopWindow({ ...subToleranceClip, relativeBeat: 1e-10 - 5e-13 })).toBe(false);
+    });
+
+    it('excludes candidates within CLIP_LOOP_WINDOW_BEAT_TOLERANCE below the entry ceiling across anchored, unanchored, and positive-trim clips', () => {
+        expect(
+            isBeatInClipLoopWindow({
+                startBeat: 0,
+                loopOriginBeat: 0,
+                loopLengthBeats: 2,
+                loopEnabled: true,
+                relativeBeat: 1.9999999995,
+            })
+        ).toBe(false);
+        expect(
+            isBeatInClipLoopWindow({
+                startBeat: 0,
+                loopOriginBeat: undefined,
+                loopLengthBeats: 2,
+                loopEnabled: true,
+                relativeBeat: 1.9999999995,
+            })
+        ).toBe(false);
+        expect(
+            isBeatInClipLoopWindow({
+                startBeat: 2 + 1e-10,
+                loopOriginBeat: 0,
+                loopLengthBeats: 2,
+                loopEnabled: true,
+                relativeBeat: -6e-10,
+            })
+        ).toBe(false);
+    });
+
     it('admits everything below the loop length for a clip without an anchor', () => {
         const legacy = { startBeat: 1, loopOriginBeat: undefined, loopLengthBeats: 4, loopEnabled: true } as const;
         expect(isBeatInClipLoopWindow({ ...legacy, relativeBeat: -10 })).toBe(true);
@@ -189,5 +231,18 @@ describe('resolveLoopedOffsetBeats', () => {
         expect(resolveLoopedOffsetBeats({ ...input, offsetBeats: 4 })).toBe(0);
         expect(resolveLoopedOffsetBeats({ ...input, offsetBeats: 6 })).toBe(2);
         expect(resolveLoopedOffsetBeats({ ...input, offsetBeats: -1 })).toBe(3);
+    });
+
+    it('keeps a triplet figure already inside the loop exactly', () => {
+        expect(resolveLoopedOffsetBeats({ ...input, offsetBeats: 2 / 3 })).toBe(2 / 3);
+        expect(resolveLoopedOffsetBeats({ ...input, offsetBeats: 1 / 3 })).toBe(1 / 3);
+    });
+
+    it('wraps a triplet figure past the loop to its exact phase', () => {
+        expect(resolveLoopedOffsetBeats({ ...input, offsetBeats: 4 + 2 / 3 })).toBe((4 + 2 / 3) % 4);
+    });
+
+    it('stores a negative zero offset as zero', () => {
+        expect(Object.is(resolveLoopedOffsetBeats({ ...input, offsetBeats: -0 }), 0)).toBe(true);
     });
 });

@@ -7,7 +7,17 @@
 
 import { createStore } from '#/infra/store/createStore';
 
-export type LoopSlotState = 'empty' | 'recording' | 'playing' | 'overdubbing' | 'stopped';
+export type LoopSlotState =
+    | 'empty'
+    | 'waiting'
+    | 'queuedRecord'
+    | 'recording'
+    | 'queuedFinish'
+    | 'finishing'
+    | 'ready'
+    | 'playing'
+    | 'overdubbing'
+    | 'stopped';
 
 export type LoopLayer = {
     id: string;
@@ -15,6 +25,8 @@ export type LoopLayer = {
     layerIndex: number;
     /** When this layer was recorded */
     recordedAt: string;
+    /** This layer has been mixed into the resident loop PCM. */
+    mixedOverdub?: true;
     /** Whether this layer is muted */
     muted: boolean;
     /** Volume level (0-1) */
@@ -33,6 +45,9 @@ export type LoopSlot = {
     state: LoopSlotState;
     /** Loop duration in beats (set after first recording) */
     lengthBeats: number;
+    /** Resident cache identity for the committed loop. */
+    audioBufferId?: string;
+    overdubHistory?: 'undo' | 'redo' | 'pending';
     /** Overdub layers */
     layers: LoopLayer[];
     /** Number of times the loop has repeated */
@@ -55,6 +70,8 @@ export type LoopStationState = {
     armed: boolean;
     /** Sync to transport tempo */
     syncToTransport: boolean;
+    /** Musical quantum for manual first passes while synced and rolling. */
+    recordQuantization?: 'bar' | 'off';
     /** Fixed loop length in beats (0 = auto-detect from first recording) */
     fixedLoopLength: number;
 };
@@ -66,6 +83,7 @@ export const loopStationStore = createStore<LoopStationState>({
         activeScene: 0,
         armed: false,
         syncToTransport: true,
+        recordQuantization: 'bar',
         fixedLoopLength: 0,
     },
 });

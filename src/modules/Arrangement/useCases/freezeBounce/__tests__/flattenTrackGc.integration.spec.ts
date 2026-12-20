@@ -276,6 +276,8 @@ describe('unsaved flattened audio collection', () => {
             return request;
         });
         modules = await importModules();
+        const { fillActionDispatchRegisteredPorts } = await import('#/app/__tests__/fillActionDispatchRegisteredPorts');
+        fillActionDispatchRegisteredPorts();
     }, 30_000);
 
     beforeEach(() => {
@@ -302,7 +304,6 @@ describe('unsaved flattened audio collection', () => {
     });
 
     afterEach(async () => {
-        modules.audio.configureDurableAudioBufferOwnership(null);
         modules.command.clearUndoHistory();
         modules.commandStores.clearHandlerRegistry();
         configureAutomergeStoragePort(null);

@@ -164,7 +164,7 @@ function is_valid_key_root(value: unknown): value is number {
 }
 
 function is_valid_scale_name(value: unknown): value is string {
-    return typeof value === 'string' && Object.prototype.hasOwnProperty.call(SCALE_PATTERNS, value);
+    return typeof value === 'string' && Object.hasOwn(SCALE_PATTERNS, value);
 }
 
 function is_valid_tuning_frequencies(value: unknown): value is number[] {

@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -11,7 +12,12 @@ import {
     trackStore,
     vcaGroupStore,
 } from '#/modules/Arrangement/stores';
-import { createTrack, setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
+import {
+    createTrack,
+    setArrangementEventBus,
+    setTrackStoreState,
+    setVcaRuntimeProjectionDependencies,
+} from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, macroStore } from '#/modules/Command/stores';
 import {
@@ -35,6 +41,10 @@ import {
     type PromptPayload,
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 // Audit #4591 — timeline and mixer surfaces edit project truth by calling these
 // use cases directly (MarkerLane, ArrangementBar, InlineTrackName,
@@ -70,6 +80,7 @@ describe('direct timeline and mixer edits and Undo', () => {
     let unsubscribeFromNotifications: () => void = () => undefined;
 
     beforeEach(() => {
+        setVcaRuntimeProjectionDependencies({ reconcileVcaRuntimeGain: vi.fn() });
         Container.clear();
         const notificationEventBus = createEventBus<NotificationEvents>();
         notifications = [];

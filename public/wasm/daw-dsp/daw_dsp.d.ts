@@ -1,4 +1,4 @@
-// @wasm-bindgen-dts crate-source: sha256:ac7fe727782a8172b5bd11de0b6075992ee370ab6a08a3abecdea73b4f7d5ee6
+// @wasm-bindgen-dts crate-source: sha256:d5ac7638171c165046bc1d9f340fd298315a68e3e1e5cfa987826d196aa0c251
 /* tslint:disable */
 /* eslint-disable */
 
@@ -152,13 +152,21 @@ export class CrumbsInstance {
     get_right_ptr(): number;
     constructor(sample_rate: number);
     /**
-     * Release every voice sounding at `note`.
+     * Release ordinary held voices sounding at `note`.
      */
     note_off(note: number): void;
     /**
      * Trigger a note. Pitch is derived from the active sample's root note.
      */
     note_on(note: number, velocity: number): void;
+    /**
+     * Release voices created by this pad audition.
+     */
+    pad_audition_off(audition_id: number): void;
+    /**
+     * Trigger a pad audition whose voices can be released together by id.
+     */
+    pad_audition_on(note: number, velocity: number, audition_id: number): void;
     /**
      * Render a block. Returns a pointer to the left channel; the right channel
      * is at `get_right_ptr()`.
@@ -446,6 +454,10 @@ export class GrandBouleInstance {
      */
     get_nan_flush_count(): number;
     /**
+     * Preview strikes refused at render time because no voice slot was idle.
+     */
+    get_preview_voice_refusal_count(): number;
+    /**
      * Pointer to the right channel buffer (call after `process`).
      */
     get_right_ptr(): number;
@@ -469,7 +481,7 @@ export class GrandBouleInstance {
      */
     note_expression(midi_note: number, channel: number, bend_semitones: number, pressure: number, slide: number): void;
     /**
-     * Begin the release phase for any voice holding this note.
+     * Begin the release phase for MIDI voices holding this note.
      */
     note_off(midi_note: number): void;
     /**
@@ -516,8 +528,8 @@ export class GrandBouleInstance {
      */
     push_note_expression(midi_note: number, channel: number, bend_semitones: number, pressure: number, slide: number, offset: number): boolean;
     /**
-     * Queue a note-off releasing every voice at `midi_note`, at `offset`
-     * samples into the next rendered block. Ordering and refusal as
+     * Queue a note-off releasing MIDI voices at `midi_note` on every channel,
+     * at `offset` samples into the next rendered block. Ordering and refusal as
      * [`Self::push_note_on`].
      */
     push_note_off(midi_note: number, offset: number): boolean;
@@ -544,6 +556,18 @@ export class GrandBouleInstance {
      * ordering.
      */
     push_note_on(midi_note: number, velocity: number, channel: number, offset: number): boolean;
+    /**
+     * Queue a release for the held preview with `strike_id` at `offset`.
+     * An already released, refused or displaced strike has no effect.
+     */
+    push_preview_note_off(strike_id: number, offset: number): boolean;
+    /**
+     * Queue a preview strike at `offset`. Use a fresh nonzero `strike_id`
+     * within this instance for every preview strike. Returns queue acceptance
+     * as in [`Self::push_note_on`]. If all voices are busy at the event's frame,
+     * the engine counts the refusal and leaves the sounding voices alone.
+     */
+    push_preview_note_on(strike_id: number, midi_note: number, velocity: number, offset: number): boolean;
     /**
      * Queue the sostenuto pedal engaging or releasing at `offset` samples into
      * the next rendered block. Ordering and refusal as [`Self::push_sustain`].
@@ -629,6 +653,7 @@ export class GrinderInstance {
      * carry one playhead position into another on transport stop or seek.
      */
     reset(): void;
+    restore_parameter_default(name: string): boolean;
     set_param(name: string, value: number): void;
 }
 
@@ -751,6 +776,10 @@ export class LevainInstance {
      */
     attach_sample_bank(bank_key: string): boolean;
     /**
+     * Start a bounded render quantum before writing its first nonempty span.
+     */
+    begin_render_quantum(frames: number): boolean;
+    /**
      * Start uploading a sample into the staged bank, reserving storage for
      * all of its PCM. Returns the id the sample will have once sealed, or
      * `None` when the engine refuses (no staged bank, a sample already open,
@@ -777,6 +806,7 @@ export class LevainInstance {
      * (`benches/wasm/deviceRecipes.js`) still use this one.
      */
     build_zone_map(num_articulations: number, num_mics: number): boolean;
+    build_zone_map_with_velocity_fallback(num_articulations: number, num_mics: number): boolean;
     /**
      * Clear all loaded zones and samples from the engine.
      */
@@ -873,6 +903,11 @@ export class LevainInstance {
      * Caller reads left + right from WASM memory.
      */
     process(block_size: number): number;
+    /**
+     * Render the next span to the stereo buffer prefixes. A null return
+     * means there is no active quantum or the span exceeds its remainder.
+     */
+    process_render_span(frames: number): number;
     /**
      * Publish the complete immutable PCM bank for sibling Levain instances.
      */
@@ -977,11 +1012,13 @@ export class LevainZoneTableBuilder {
      * no tables, for the dimensions or capacities `build_zone_map` refuses.
      */
     build(num_articulations: number, num_mics: number): boolean;
+    build_with_velocity_fallback(num_articulations: number, num_mics: number): boolean;
     /**
      * The built LUT as interleaved (offset, count) words, the layout a LUT
      * chunk travels in. Empty before a successful `build`.
      */
     lut(): Uint32Array;
+    mark_last_zone_release(): void;
     constructor();
 }
 
@@ -1190,6 +1227,8 @@ export interface InitOutput {
     readonly crumbsinstance_new: (a: number) => number;
     readonly crumbsinstance_note_off: (a: number, b: number) => void;
     readonly crumbsinstance_note_on: (a: number, b: number, c: number) => void;
+    readonly crumbsinstance_pad_audition_off: (a: number, b: number) => void;
+    readonly crumbsinstance_pad_audition_on: (a: number, b: number, c: number, d: number) => void;
     readonly crumbsinstance_process: (a: number, b: number) => number;
     readonly crumbsinstance_set_active_sample: (a: number, b: number) => void;
     readonly crumbsinstance_set_mode: (a: number, b: number, c: number) => void;
@@ -1248,6 +1287,7 @@ export interface InitOutput {
     readonly grandbouleinstance_active_voices: (a: number) => number;
     readonly grandbouleinstance_all_notes_off: (a: number) => void;
     readonly grandbouleinstance_get_nan_flush_count: (a: number) => number;
+    readonly grandbouleinstance_get_preview_voice_refusal_count: (a: number) => number;
     readonly grandbouleinstance_get_right_ptr: (a: number) => number;
     readonly grandbouleinstance_lifecycle_state: (a: number) => number;
     readonly grandbouleinstance_new: (a: number, b: number) => number;
@@ -1262,6 +1302,8 @@ export interface InitOutput {
     readonly grandbouleinstance_push_note_off: (a: number, b: number, c: number) => number;
     readonly grandbouleinstance_push_note_off_on_channel: (a: number, b: number, c: number, d: number) => number;
     readonly grandbouleinstance_push_note_on: (a: number, b: number, c: number, d: number, e: number) => number;
+    readonly grandbouleinstance_push_preview_note_off: (a: number, b: number, c: number) => number;
+    readonly grandbouleinstance_push_preview_note_on: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly grandbouleinstance_push_sostenuto: (a: number, b: number, c: number) => number;
     readonly grandbouleinstance_push_sustain: (a: number, b: number, c: number) => number;
     readonly grandbouleinstance_push_una_corda: (a: number, b: number, c: number) => number;
@@ -1289,6 +1331,7 @@ export interface InitOutput {
     readonly grinderinstance_process: (a: number, b: number) => number;
     readonly grinderinstance_process_automated: (a: number, b: number) => number;
     readonly grinderinstance_reset: (a: number) => void;
+    readonly grinderinstance_restore_parameter_default: (a: number, b: number, c: number) => number;
     readonly grinderinstance_set_param: (a: number, b: number, c: number, d: number) => void;
     readonly init_panic_hook: () => void;
     readonly kneadinstance_get_f0: (a: number) => number;
@@ -1312,9 +1355,11 @@ export interface InitOutput {
     readonly levaininstance_add_zone: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number, v: number, w: number) => void;
     readonly levaininstance_all_notes_off: (a: number) => void;
     readonly levaininstance_attach_sample_bank: (a: number, b: number, c: number) => number;
+    readonly levaininstance_begin_render_quantum: (a: number, b: number) => number;
     readonly levaininstance_begin_sample: (a: number, b: number, c: number, d: number) => number;
     readonly levaininstance_begin_sample_bank: (a: number, b: number, c: number) => void;
     readonly levaininstance_build_zone_map: (a: number, b: number, c: number) => number;
+    readonly levaininstance_build_zone_map_with_velocity_fallback: (a: number, b: number, c: number) => number;
     readonly levaininstance_clear_zones: (a: number) => void;
     readonly levaininstance_commit_sample_bank: (a: number) => number;
     readonly levaininstance_commit_sample_frames: (a: number, b: number, c: number) => number;
@@ -1332,6 +1377,7 @@ export interface InitOutput {
     readonly levaininstance_note_on_with_channel: (a: number, b: number, c: number, d: number) => void;
     readonly levaininstance_note_on_with_channel_and_articulation: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly levaininstance_process: (a: number, b: number) => number;
+    readonly levaininstance_process_render_span: (a: number, b: number) => number;
     readonly levaininstance_publish_sample_bank: (a: number, b: number, c: number) => number;
     readonly levaininstance_release_retired_bank: (a: number, b: number) => number;
     readonly levaininstance_reserve_zone_tables: (a: number, b: number, c: number, d: number, e: number) => number;
@@ -1348,7 +1394,9 @@ export interface InitOutput {
     readonly levainzonetablebuilder_add_zone: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly levainzonetablebuilder_arena: (a: number) => [number, number];
     readonly levainzonetablebuilder_build: (a: number, b: number, c: number) => number;
+    readonly levainzonetablebuilder_build_with_velocity_fallback: (a: number, b: number, c: number) => number;
     readonly levainzonetablebuilder_lut: (a: number) => [number, number];
+    readonly levainzonetablebuilder_mark_last_zone_release: (a: number) => void;
     readonly levainzonetablebuilder_new: () => number;
     readonly proofinstance_get_ab_gain_offset: (a: number) => number;
     readonly proofinstance_get_correlation: (a: number) => number;

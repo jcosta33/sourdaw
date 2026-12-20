@@ -8,26 +8,30 @@ import {
 import { type AgentRunPhase } from '../models/AgentRun';
 import { type ChatActionConfirmationStatus } from '../models/Chat';
 import { type SemanticCommandListMatchSelectorRecord } from '../models/SemanticCommandList';
-import { appendChatMessage, chatStore, updateChatMessage } from '../stores/chatStore';
+import { appendChatMessage, removeChatMessage } from '../stores/chatStore';
 import {
     type PendingAppActionConfirmation,
     getPendingActionConfirmation,
 } from '../stores/pendingActionConfirmationStore';
 
-import { describeBatchPreviewProgress } from './agentRequestOrchestration/describeBatchPreviewProgress';
+import { admitBatchPreviewEvidence } from './agentRequestOrchestration/admitBatchPreviewEvidence';
+import { composeRePreviewedCard } from './agentRequestOrchestration/composeRePreviewedCard';
 import { persistPromptActionConfirmation } from './agentRequestOrchestration/persistPromptActionConfirmation';
+import { readRePreviewedPlannedLines } from './agentRequestOrchestration/readRePreviewedPlannedLines';
 import { readVibeRunBriefDrift } from './agentRequestOrchestration/readVibeRunBriefDrift';
+import { reportRePreviewRefusal } from './agentRequestOrchestration/reportRePreviewRefusal';
 import { retireSupersededConfirmation } from './agentRequestOrchestration/retireSupersededConfirmation';
 import { revalidateApprovedMatchSelectors } from './agentRequestOrchestration/revalidateApprovedMatchSelectors';
-import { settleStoppedBatchPreparation } from './agentRequestOrchestration/settleStoppedBatchPreparation';
+import { watchVibeBatchRePreview } from './agentRequestOrchestration/watchVibeBatchRePreview';
 import { agentRunLifecycle } from './agentRunLifecycle';
 import { bindMetricGoalsToBatch } from './bindMetricGoalsToBatch';
-import { cancelPendingChatActions } from './cancelPendingChatActions';
 import { compileAgentRiskApproval } from './compileAgentRiskApproval';
+import { describeAgentRunPlanBoundRefusal } from './describeAgentRunPlanBoundRefusal';
 import { getPlannedActionAffectedIds } from './getPlannedActionAffectedIds';
 import { getProjectContext } from './getProjectContext';
 import { metricGoalStateCodec } from './metricGoalStateCodec';
 import { prepareMetricGoalPreview } from './prepareMetricGoalPreview';
+import { readMidiNoteEditApprovalRefusal } from './readMidiNoteEditApprovalRefusal';
 import { stopMeasuredPreviewAudition } from './stopMeasuredPreviewAudition';
 
 type ReproposePendingChatActionsInput = {
@@ -52,7 +56,6 @@ type WorkingBatch = NonNullable<PendingAppActionConfirmation['approvalSnapshot']
 const SUPERSEDED_REASON = 'Superseded by a re-preview against the current project.';
 const SUPERSEDED_MESSAGE = 'This proposal was replaced by a re-preview against the current project.';
 const RE_PREVIEW_SUPERSESSION = { reason: SUPERSEDED_REASON, content: SUPERSEDED_MESSAGE };
-const REPROPOSED_CONTENT = 'Re-previewed against the current project.';
 const ALREADY_REPLACED_REASON = 'A newer proposal already replaced this one.';
 const MISSING_RUN_REASON = 'The run this proposal belongs to is no longer recorded.';
 const PREPARED_STEM_RESOURCES_REASON =
@@ -73,6 +76,22 @@ function holdsPreparedStemResources(actions: PendingAppActionConfirmation['actio
     return actions.some((action) => action.type === 'importStemSet' && action.payload.stems.length > 0);
 }
 
+function readReproposalBriefRefusal(
+    run: NonNullable<ReturnType<typeof agentRunLifecycle.get>>,
+    confirmation: PendingAppActionConfirmation
+): Extract<ReproposePendingChatActionsResult, { status: 'rejected' }> | null {
+    // A later vibe-run batch was planned against one brief; re-proposing it under another would
+    // ground a plan the brief no longer states.
+    const schedule = run.plan?.batchSchedule;
+    if (schedule?.kind === 'vibe-run' && (confirmation.approvalSnapshot.batchPosition?.index ?? 1) > 1) {
+        const drift = readVibeRunBriefDrift(schedule, getProjectContext().productionBrief?.revision ?? null);
+        if (drift !== null) {
+            return { status: 'rejected', reason: `The ${drift}.` };
+        }
+    }
+    return null;
+}
+
 /** Only a live proposal on a live run can be replaced; everything else keeps the state it settled into. */
 function admitReproposal(
     confirmation: PendingAppActionConfirmation
@@ -90,14 +109,9 @@ function admitReproposal(
     if (TERMINAL_RUN_PHASES.has(run.phase)) {
         return { status: 'rejected', reason: `The run this proposal belongs to is already ${run.phase}.` };
     }
-    // A later vibe-run batch was planned against one brief; re-proposing it under another would
-    // ground a plan the brief no longer states.
-    const schedule = run.plan?.batchSchedule;
-    if (schedule?.kind === 'vibe-run' && (confirmation.approvalSnapshot.batchPosition?.index ?? 1) > 1) {
-        const drift = readVibeRunBriefDrift(schedule, getProjectContext().productionBrief?.revision ?? null);
-        if (drift !== null) {
-            return { status: 'rejected', reason: `The ${drift}.` };
-        }
+    const briefRefusal = readReproposalBriefRefusal(run, confirmation);
+    if (briefRefusal !== null) {
+        return briefRefusal;
     }
     if (holdsPreparedStemResources(confirmation.actions)) {
         return { status: 'rejected', reason: PREPARED_STEM_RESOURCES_REASON };
@@ -309,6 +323,19 @@ function recordReplacementBatch(
     }
 }
 
+function selectsPartialBatch(input: ReproposePendingChatActionsInput, originalCommandIds: readonly string[]): boolean {
+    return (
+        input.selectedIntentGroupIds !== undefined && input.selectedIntentGroupIds.length !== originalCommandIds.length
+    );
+}
+
+function readReproposalMidiRefusal(
+    confirmation: PendingAppActionConfirmation
+): Extract<ReproposePendingChatActionsResult, { status: 'rejected' }> | null {
+    const reason = readMidiNoteEditApprovalRefusal(confirmation.approvalSnapshot.actions, confirmation.projectRevision);
+    return reason === null ? null : { status: 'rejected', reason };
+}
+
 function prepareReproposal(input: ReproposePendingChatActionsInput) {
     const confirmation = getPendingActionConfirmation(input.confirmationId);
     if (!confirmation) {
@@ -317,6 +344,10 @@ function prepareReproposal(input: ReproposePendingChatActionsInput) {
     const refusal = admitReproposal(confirmation);
     if (refusal) {
         return refusal;
+    }
+    const selectionRefusal = readReproposalMidiRefusal(confirmation);
+    if (selectionRefusal !== null) {
+        return selectionRefusal;
     }
     const { agentApproval, commandBatch } = confirmation.approvalSnapshot;
     if (!commandBatch) {
@@ -330,8 +361,7 @@ function prepareReproposal(input: ReproposePendingChatActionsInput) {
         return { status: 'rejected' as const, reason: parsedOriginal.reason };
     }
     const originalCommandIds = parsedOriginal.envelope.commands.map((command) => command.commandId);
-    const selectsSubset =
-        input.selectedIntentGroupIds !== undefined && input.selectedIntentGroupIds.length !== originalCommandIds.length;
+    const selectsSubset = selectsPartialBatch(input, originalCommandIds);
 
     let workingBatch: WorkingBatch = commandBatch;
     let includedOriginalCommandIds: readonly string[] = originalCommandIds;
@@ -366,6 +396,9 @@ function prepareReproposal(input: ReproposePendingChatActionsInput) {
     }
     return {
         status: 'prepared' as const,
+        keptDirectionActionIndexes: includedActionIndexes.flatMap((originalIndex, index) =>
+            confirmation.approvalSnapshot.keptDirectionActionIndexes?.includes(originalIndex) ? [index] : []
+        ),
         confirmation,
         parsedOriginal,
         originalCommandIds,
@@ -380,11 +413,14 @@ function prepareReproposal(input: ReproposePendingChatActionsInput) {
     };
 }
 
+type PreviewReceipts = Awaited<ReturnType<typeof prepareMetricGoalPreview>>['receipts'];
 type PreparedReproposal = Extract<ReturnType<typeof prepareReproposal>, { status: 'prepared' }>;
 
 function persistReproposalConfirmation(
     prepared: PreparedReproposal,
-    approval: ReturnType<typeof compileAgentRiskApproval>
+    approval: ReturnType<typeof compileAgentRiskApproval>,
+    card: ReturnType<typeof composeRePreviewedCard>,
+    previewReceipts: PreviewReceipts
 ): string | null {
     const { confirmation, parsedRefreshed, refreshed, actions, actionLabels, carriedSelection, selectsSubset } =
         prepared;
@@ -392,11 +428,11 @@ function persistReproposalConfirmation(
     appendChatMessage({
         id: assistantMessageId,
         role: 'assistant',
-        content: REPROPOSED_CONTENT,
+        content: card.content,
         timestamp: Date.now(),
         isCommandAction: true,
     });
-    return persistPromptActionConfirmation({
+    const persistedId = persistPromptActionConfirmation({
         runId: confirmation.runId,
         prompt: confirmation.prompt,
         assistantMessageId,
@@ -420,8 +456,17 @@ function persistReproposalConfirmation(
         // A subset no longer says which recipe built what it keeps, so it claims none: provenance is
         // carried only for the whole proposal, never guessed for a part of it.
         adoptedRecipes: selectsSubset ? undefined : confirmation.approvalSnapshot.adoptedRecipes,
-        // Subsets drop evidence unconditionally; persistence binds whole batches to their digest and revision.
-        measuredPreview: selectsSubset ? undefined : confirmation.approvalSnapshot.measuredPreview,
+        // Persistence binds it to this batch's digest and revision, as it binds a first proposal's.
+        measuredPreview: card.measuredPreview,
+        previewReceipts,
+        vibeValueChoice: selectsSubset ? undefined : confirmation.approvalSnapshot.vibeValueChoice,
+        // A brief card is one action, so only the whole proposal keeps the lines.
+        plannedRunLines: readRePreviewedPlannedLines(confirmation, selectsSubset),
+        // The offered readings stay bound to the original revision's goals, so a re-preview offers none to choose;
+        // the lines above list them without promising a choice.
+        briefReadings: undefined,
+        keptDirectionActionIndexes: prepared.keptDirectionActionIndexes,
+        workflowCapabilityId: confirmation.approvalSnapshot.workflowCapabilityId,
         // A re-preview replaces one batch of a schedule with the same batch, so it keeps its place.
         batchPosition: confirmation.approvalSnapshot.batchPosition,
         // The same batch keeps the grounding a refinement inherits; a subset no longer is that batch.
@@ -434,78 +479,55 @@ function persistReproposalConfirmation(
         },
         projectRevision: refreshed.currentRevision,
         parsedCommandBatch: parsedRefreshed,
-        content: REPROPOSED_CONTENT,
+        content: card.content,
         supersedes: confirmation.id,
     });
-}
-
-type RePreviewWatch = {
-    onBegin: Parameters<typeof prepareMetricGoalPreview>[0]['onBegin'];
-    onProgress: Parameters<typeof prepareMetricGoalPreview>[0]['onProgress'];
-    settle: () => Promise<void>;
-};
-
-/** Hands a re-previewed card back to the live run: no Stop, and the content it showed before the progress lines. */
-function restoreRePreviewedCard(messageId: string, cardContent: string | undefined): void {
-    if (cardContent === undefined) {
-        updateChatMessage(messageId, { stoppableRunId: undefined });
-        return;
+    if (persistedId === null) {
+        // The refusal is reported as one line; the replacement card never existed.
+        removeChatMessage(assistantMessageId);
     }
-    updateChatMessage(messageId, { stoppableRunId: undefined, content: cardContent });
+    return persistedId;
 }
 
-/**
- * A vibe-run batch card re-previews as its scheduled preview rendered: while the preview renders, the
- * card's message carries the same progress line and a Stop that cancels the run, which ends the
- * measurement. Every exit takes both off again. A run still live gets the card's own text back. A run
- * Stop or anything else ended meanwhile keeps no proposed card: a cancelled run's card is cancelled
- * as its own Cancel would, releasing what it held, and the message ends on the line a stopped batch
- * preparation ends on. The watch takes the card only once this re-preview holds the run's one preview
- * (`onBegin`): a re-preview refused beside another that is still rendering leaves that one's line and
- * Stop as they are, and returns its refusal.
- */
-function watchVibeBatchRePreview(
-    confirmation: PendingAppActionConfirmation,
+async function prepareRefreshedMetricProof(
+    prepared: PreparedReproposal,
+    goalState: NonNullable<ReturnType<typeof metricGoalStateCodec>>,
     context: ReturnType<typeof getProjectContext>
-): RePreviewWatch {
-    const run = agentRunLifecycle.get(confirmation.runId);
-    const position = confirmation.approvalSnapshot.batchPosition;
-    if (run?.plan?.batchSchedule?.kind !== 'vibe-run' || !position) {
-        return { onBegin: undefined, onProgress: undefined, settle: () => Promise.resolve() };
+): Promise<
+    | { status: 'rejected'; reason: string }
+    | { status: 'measured'; proof: Awaited<ReturnType<typeof prepareMetricGoalPreview>> }
+> {
+    const { confirmation, refreshed } = prepared;
+    const watch = watchVibeBatchRePreview(confirmation, context);
+    try {
+        const proof = await prepareMetricGoalPreview({
+            state: goalState,
+            commandBatch: refreshed.commandBatch,
+            context,
+            prompt: confirmation.prompt,
+            runId: confirmation.runId,
+            onBegin: watch.onBegin,
+            onProgress: watch.onProgress,
+        });
+        return { status: 'measured', proof };
+    } catch (error) {
+        return { status: 'rejected', reason: failureReason(error) };
+    } finally {
+        await watch.settle();
     }
-    const messageId = confirmation.assistantMessageId;
-    let begun = false;
-    let cardContent: string | undefined;
-    return {
-        onBegin: () => {
-            begun = true;
-            cardContent = chatStore.value?.messages.find((message) => message.id === messageId)?.content;
-            updateChatMessage(messageId, { stoppableRunId: run.runId });
-        },
-        onProgress: (progress) =>
-            updateChatMessage(messageId, {
-                content: describeBatchPreviewProgress({
-                    context,
-                    position: position.index,
-                    total: position.total,
-                    progress,
-                }),
-            }),
-        settle: async () => {
-            if (!begun) {
-                return;
-            }
-            const current = agentRunLifecycle.get(run.runId);
-            if (current !== null && !TERMINAL_RUN_PHASES.has(current.phase)) {
-                restoreRePreviewedCard(messageId, cardContent);
-                return;
-            }
-            if (current?.phase === 'cancelled' || current?.phase === 'partially-completed') {
-                await cancelPendingChatActions({ confirmationId: confirmation.id });
-            }
-            settleStoppedBatchPreparation(messageId, position.index, position.total, agentRunLifecycle.get(run.runId));
-        },
-    };
+}
+
+function proofRefreshStillCurrent(
+    live: PendingAppActionConfirmation,
+    liveRun: NonNullable<ReturnType<typeof agentRunLifecycle.get>>,
+    confirmation: PendingAppActionConfirmation
+): boolean {
+    return (
+        live.status === 'proposed' &&
+        live.supersededBy === null &&
+        live.approvalSnapshot.metricGoalState === confirmation.approvalSnapshot.metricGoalState &&
+        !TERMINAL_RUN_PHASES.has(liveRun.phase)
+    );
 }
 
 /**
@@ -513,7 +535,7 @@ function watchVibeBatchRePreview(
  * revision. The run stays alive: the superseded proposal is invalidated and its prepared
  * resources discarded, but nothing cancels the run the musician is still steering.
  */
-export async function reproposePendingChatActions(
+async function reproposeWithoutReporting(
     input: ReproposePendingChatActionsInput
 ): Promise<ReproposePendingChatActionsResult> {
     void stopMeasuredPreviewAudition({ confirmationId: input.confirmationId });
@@ -524,70 +546,60 @@ export async function reproposePendingChatActions(
     const { confirmation, parsedOriginal, includedOriginalCommandIds, selectsSubset, parsedRefreshed, refreshed } =
         prepared;
     let approval = prepared.approval;
+    let previewReceipts: PreviewReceipts = [];
 
-    let goalState = metricGoalStateCodec(approval.metricGoalState);
+    const goalState = metricGoalStateCodec(approval.metricGoalState);
+    let measuredState: typeof goalState = null;
+    const context = getProjectContext();
     if (goalState !== null && !goalState.authorities.every((authority) => authority.kind === 'literal')) {
-        if (selectsSubset) {
-            goalState = { ...goalState, proofs: [] };
-        }
-        let refreshedProof: Awaited<ReturnType<typeof prepareMetricGoalPreview>>;
-        const context = getProjectContext();
-        const watch = watchVibeBatchRePreview(confirmation, context);
-        try {
-            refreshedProof = await prepareMetricGoalPreview({
-                state: goalState,
-                commandBatch: refreshed.commandBatch,
-                context,
-                prompt: confirmation.prompt,
-                runId: confirmation.runId,
-                onBegin: watch.onBegin,
-                onProgress: watch.onProgress,
-            });
-        } catch (error) {
-            return { status: 'rejected', reason: failureReason(error) };
-        } finally {
-            await watch.settle();
+        const measured = await prepareRefreshedMetricProof(
+            prepared,
+            selectsSubset ? { ...goalState, proofs: [] } : goalState,
+            context
+        );
+        if (measured.status !== 'measured') {
+            return measured;
         }
         const live = getPendingActionConfirmation(confirmation.id);
         const liveRun = agentRunLifecycle.get(confirmation.runId);
-        if (
-            live?.status !== 'proposed' ||
-            live.supersededBy !== null ||
-            live.approvalSnapshot.metricGoalState !== confirmation.approvalSnapshot.metricGoalState ||
-            liveRun === null ||
-            TERMINAL_RUN_PHASES.has(liveRun.phase)
-        ) {
+        if (live === null || liveRun === null || !proofRefreshStillCurrent(live, liveRun, confirmation)) {
             return {
                 status: 'rejected',
                 reason: 'The proposal changed or stopped while its metric proof was being refreshed.',
             };
         }
-        goalState = refreshedProof.state;
+        const selectionRefusal = readReproposalMidiRefusal(live);
+        if (selectionRefusal !== null) {
+            return selectionRefusal;
+        }
+        measuredState = measured.proof.state;
         approval = compileAgentRiskApproval({
             commandBatch: refreshed.commandBatch,
             requireExplicitApproval: true,
-            metricGoalState: JSON.stringify(goalState),
+            metricGoalState: JSON.stringify(measuredState),
         });
-        if (liveRun.plan !== null) {
-            const priorReceipts = liveRun.plan.applicationToolReceipts ?? [];
-            agentRunLifecycle.recordPlan({
-                runId: liveRun.runId,
-                summary: liveRun.plan.summary,
-                commandIds: liveRun.plan.commandIds,
-                serializedBatchIdentity: liveRun.plan.serializedBatchIdentity,
-                revision: refreshed.currentRevision,
-                scope: liveRun.scope,
-                grants: liveRun.grants,
-                budgets: liveRun.budgets,
-                plan: {
-                    ...liveRun.plan,
-                    metricGoalState: approval.metricGoalState ?? undefined,
-                    applicationToolReceipts: [...priorReceipts, ...refreshedProof.receipts],
-                },
-            });
+        const refusal = admitBatchPreviewEvidence(
+            liveRun,
+            refreshed.currentRevision,
+            approval.metricGoalState,
+            measured.proof.receipts
+        );
+        if (refusal !== null) {
+            return { status: 'rejected', reason: describeAgentRunPlanBoundRefusal(refusal) };
         }
+        previewReceipts = measured.proof.receipts;
     }
-    const reproposedConfirmationId = persistReproposalConfirmation(prepared, approval);
+    const card = composeRePreviewedCard({
+        confirmation,
+        actions: prepared.actions,
+        keptDirectionActionIndexes: prepared.keptDirectionActionIndexes,
+        context,
+        commandBatch: refreshed.commandBatch,
+        envelope: parsedRefreshed.envelope,
+        measuredState,
+        selectsSubset,
+    });
+    const reproposedConfirmationId = persistReproposalConfirmation(prepared, approval, card, previewReceipts);
     if (!reproposedConfirmationId) {
         return { status: 'rejected', reason: 'Prepared action resources exceed the live confirmation limit.' };
     }
@@ -601,4 +613,13 @@ export async function reproposePendingChatActions(
         supersededConfirmationId: confirmation.id,
         includedIntentGroupIds: [...includedOriginalCommandIds],
     };
+}
+
+/** Re-preview a proposal, saying in the chat why when it cannot be replaced. */
+export async function reproposePendingChatActions(
+    input: ReproposePendingChatActionsInput
+): Promise<ReproposePendingChatActionsResult> {
+    const result = await reproposeWithoutReporting(input);
+    reportRePreviewRefusal(result);
+    return result;
 }

@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import {
     configureAutomergeStoragePort,
@@ -60,6 +63,11 @@ import { startRecording } from '../../../useCases/recording/startRecording';
 import { stopRecording } from '../../../useCases/recording/stopRecording';
 import { resolveClipsWithComping } from '../../../useCases/resolveComping';
 import { setTimeOperationDependencies } from '../../../useCases/timeOperations/timeOperationDependencies';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillTransportRegisteredPorts();
+});
 
 const TRACK_ID = 'track-midi';
 const LOOP_START_BEAT = 8;
@@ -181,6 +189,7 @@ function heardPitches(fromBeat: number, toBeat: number): (number | null)[] {
 
 describe('MIDI loop recordings', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         transportStore.set(defaultTransportState);
         playheadWrapCountRef.current = 0;
         configureAutomergeStoragePort(null);
@@ -223,7 +232,6 @@ describe('MIDI loop recordings', () => {
         clearUndoHistory();
         resetActionReplayAuthority();
         clearHandlerRegistry();
-        setTimeOperationDependencies(null);
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         takeLaneStore.set({ lanes: [] });
         flushAutomergeStorageWrites();

@@ -39,7 +39,7 @@ Hooks bind presentation to explicit actions and read surfaces. Leaf `presentatio
 
 **Why:** fat hooks and business-aware leaves are untestable mini-use-cases hiding in the React tree.
 
-**Enforced by:** dependency-cruiser `components-no-usecase-access`, `components-no-business-store-access`, and `components-no-usecase-transitively` (`.dependency-cruiser.reachability.cjs`); hook thickness is review only.
+**Enforced by:** dependency-cruiser `components-no-usecase-access`, `components-no-business-store-access`, and `components-no-usecase-transitively` (`scripts/boundaries/dependency-cruiser.reachability.cjs`); hook thickness is review only.
 
 ### 4. Accessibility is part of component design
 
@@ -65,6 +65,8 @@ The audio thread, async projections, the network, and rendering backends genuine
 
 **Enforced by:** review only.
 
+Clipboard access requiring user activation starts in the initiating event. Defer data with a promised clipboard item when necessary, reject stale payloads, and show success only after the write fulfills. Handle unavailable and denied access without exposing sensitive payloads.
+
 ### 7. Compiler-friendly components
 
 React Compiler owns memoization: never add `useMemo`, `useCallback`, or `React.memo`. Never wrap a component in `forwardRef`; React 19 passes `ref` as an ordinary prop. Prefer a ternary or early `return null` over render `&&`. Consume Context with `use()`, not `useContext`. Lint runs only in PR CI, so this rule is where an author learns the bans in time.
@@ -88,5 +90,5 @@ A dispatch a person triggered — a click, a key, a drop, a menu choice — goes
 - [docs/05-accessibility.md](../../../docs/05-accessibility.md) — a11y patterns for the app.
 - [docs/architecture/03-typescript-module.md](../../../docs/architecture/03-typescript-module.md) — presentation layer placement.
 - `.dependency-cruiser.cjs` — `components-no-*`, `presentation-no-*`, `react-only-in-presentation`.
-- `.dependency-cruiser.reachability.cjs` — `components-no-usecase-transitively`.
+- `scripts/boundaries/dependency-cruiser.reachability.cjs` — `components-no-usecase-transitively`.
 - Review probes for dock allocation, status strips and footer disclosure: `../review-stances/rendered-ui-layout.md`.

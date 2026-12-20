@@ -9,6 +9,8 @@ import {
     resetGrowableMemory,
 } from '../../testing/wasmViewGrowthHarness';
 
+import { descriptorChunkFixture } from './levainZoneDescriptorFixture';
+
 // LevainProcessor message handling, pending-message buffering, sampler dispatch,
 // loop-mode mapping, queue and process guards. The existing levainProcessorWasmViews
 // spec covers only the RT-1/RT-7 WASM-view growth; this spec drives the state machine.
@@ -21,7 +23,7 @@ type LevainProcessorLike = {
 const { registry } = installWorkletGlobals<LevainProcessorLike>();
 
 const HEAP_BYTES = 64 * 1024;
-const OUT_LEFT_PTR = 0;
+const OUT_LEFT_PTR = 256;
 const OUT_RIGHT_PTR = 4096;
 const FRAMES = 128;
 const memory: GrowableMemory = createGrowableMemory(HEAP_BYTES);
@@ -209,6 +211,13 @@ class LevainInstanceMock {
     sample_bank_bytes(): number {
         return 16;
     }
+    begin_render_quantum(): boolean {
+        return true;
+    }
+    process_render_span(frames: number): number {
+        calls.push({ method: 'render_span', args: [frames] });
+        return this.process(frames);
+    }
     process(frames: number): number {
         engineProcessCalls++;
         if (processShouldThrow) {
@@ -244,7 +253,7 @@ async function loadProcessor(): Promise<LevainProcessorLike> {
 }
 
 function send(proc: LevainProcessorLike, data: unknown): void {
-    proc.port.onmessage?.({ data });
+    proc.port.onmessage?.({ data: descriptorChunkFixture(data) });
 }
 
 /** One sample as the loader posts it: a begin, its PCM in a single chunk, and a seal. */
@@ -933,7 +942,7 @@ describe('LevainProcessor message handling', () => {
         const baseZone = {
             type: 'addZone',
             loadToken: 1,
-            zoneId: 1,
+            zoneId: 0,
             sampleId: 2,
             articulationId: 0,
             rootNote: 60,
@@ -955,9 +964,9 @@ describe('LevainProcessor message handling', () => {
         };
 
         send(proc, { ...baseZone, isRelease: true, loopMode: 'forward' });
-        send(proc, { ...baseZone, zoneId: 2, loopMode: 'pingpong' });
-        send(proc, { ...baseZone, zoneId: 3, loopMode: 'something' });
-        send(proc, { ...baseZone, zoneId: 4 }); // no loopMode
+        send(proc, { ...baseZone, zoneId: 1, loopMode: 'pingpong' });
+        send(proc, { ...baseZone, zoneId: 2, loopMode: 'something' });
+        send(proc, { ...baseZone, zoneId: 3 }); // no loopMode
 
         const zones = calls.filter((c) => c.method === 'add_zone');
         // add_zone(zoneId, sampleId, articulationId, rootNote, tuneCents[4], loKey,
@@ -987,7 +996,7 @@ describe('LevainProcessor message handling', () => {
         const baseZone = {
             type: 'addZone',
             loadToken: 1,
-            zoneId: 1,
+            zoneId: 0,
             sampleId: 2,
             articulationId: 0,
             rootNote: 60,
@@ -1009,7 +1018,7 @@ describe('LevainProcessor message handling', () => {
         };
 
         send(proc, { ...baseZone, tuneCents: -37 });
-        send(proc, { ...baseZone, zoneId: 2 });
+        send(proc, { ...baseZone, zoneId: 1 });
 
         const zones = calls.filter((c) => c.method === 'add_zone');
         expect(zones[0]!.args[4]).toBe(-37);
@@ -1358,23 +1367,45 @@ describe('LevainProcessor message handling', () => {
         });
     });
 
-    it('enqueues a future-dated note and drains it within the process block window', async () => {
+    it('renders scheduled events in the corrected half-open window when the raw frame repeats', async () => {
         const proc = await loadProcessor();
         send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
         calls.length = 0;
 
-        // currentFrame stubbed at 0 ⇒ blockEndFrame = 128. A note at 64 drains; 200 stays.
         send(proc, { type: 'noteOn', note: 60, velocity: 90, sampleFrame: 64 });
         send(proc, { type: 'noteOff', note: 60, sampleFrame: 200 });
-
+        send(proc, { type: 'noteOn', note: 62, velocity: 80, sampleFrame: 256 });
         expect(calls).toEqual([]);
 
         proc.process([], [makeChannels(2, FRAMES)]);
-        expect(calls.map((c) => c.method)).toEqual(['note_on']); // only the @64 note
+        expect(calls).toEqual([
+            { method: 'render_span', args: [64] },
+            { method: 'note_on', args: [60, 90] },
+            { method: 'render_span', args: [64] },
+        ]);
+        calls.length = 0;
 
-        // Further blocks (static currentFrame=0 → still blockEndFrame 128) drain nothing.
+        // The raw frame is still 0, but this call renders [128, 256).
         proc.process([], [makeChannels(2, FRAMES)]);
-        expect(calls.map((c) => c.method)).toEqual(['note_on']);
+        expect(calls).toEqual([
+            { method: 'render_span', args: [72] },
+            { method: 'note_off', args: [60] },
+            { method: 'render_span', args: [56] },
+        ]);
+        calls.length = 0;
+
+        // The raw frame has not caught up. Frame 255 is already past and
+        // dispatches immediately; frame 256 stays behind the queued note-on.
+        send(proc, { type: 'noteOff', note: 60, sampleFrame: 255 });
+        send(proc, { type: 'noteOff', note: 62, sampleFrame: 256 });
+        expect(calls).toEqual([{ method: 'note_off', args: [60] }]);
+        vi.stubGlobal('currentFrame', 256);
+        proc.process([], [makeChannels(2, FRAMES)]);
+        expect(calls).toEqual([
+            { method: 'note_off', args: [60] },
+            { method: 'note_on', args: [62, 80] },
+            { method: 'note_off', args: [62] },
+        ]);
     });
 
     it('voices a note landing on a block boundary in that block, not the one before it', async () => {
@@ -1390,11 +1421,11 @@ describe('LevainProcessor message handling', () => {
 
         vi.stubGlobal('currentFrame', 0);
         proc.process([], [makeChannels(2, FRAMES)]);
-        expect(calls.filter((c) => c.method !== 'process').map((c) => c.method)).toEqual(['note_on']);
+        expect(calls.map((c) => c.method)).toEqual(['render_span', 'note_on', 'render_span']);
 
         vi.stubGlobal('currentFrame', 128);
         proc.process([], [makeChannels(2, FRAMES)]);
-        expect(calls.filter((c) => c.method !== 'process').map((c) => c.method)).toEqual(['note_on', 'note_off']);
+        expect(calls.map((c) => c.method)).toEqual(['render_span', 'note_on', 'render_span', 'note_off']);
 
         vi.stubGlobal('currentFrame', 0);
     });
@@ -1416,11 +1447,14 @@ describe('LevainProcessor message handling', () => {
 
         proc.process([], [makeChannels(2, FRAMES)]);
 
-        expect(calls.filter((c) => c.method !== 'process')).toEqual([
+        expect(calls).toEqual([
+            { method: 'render_span', args: [5] },
             { method: 'handle_cc', args: [64, 0] },
             { method: 'note_on', args: [62, 90] },
             { method: 'handle_cc', args: [66, 127] },
+            { method: 'render_span', args: [5] },
             { method: 'note_off', args: [60] },
+            { method: 'render_span', args: [118] },
         ]);
     });
 
@@ -1508,10 +1542,12 @@ describe('LevainProcessor message handling', () => {
         send(proc, { type: 'cc', cc: 11, value: 100 });
         proc.process([], [makeChannels(2, FRAMES)]);
 
-        expect(calls.filter((c) => c.method !== 'process')).toEqual([
+        expect(calls).toEqual([
             { method: 'handle_cc', args: [11, 100] },
+            { method: 'render_span', args: [64] },
             { method: 'handle_cc', args: [1, 40] },
             { method: 'note_on', args: [60, 90] },
+            { method: 'render_span', args: [64] },
         ]);
 
         vi.stubGlobal('currentFrame', 0);
@@ -1555,9 +1591,11 @@ describe('LevainProcessor message handling', () => {
         proc.process([], [makeChannels(2, FRAMES)]);
 
         // The pedal-up the player performed still lands; only the note is gone.
-        expect(calls.filter((c) => c.method !== 'process')).toEqual([
+        expect(calls).toEqual([
             { method: 'all_notes_off', args: [] },
+            { method: 'render_span', args: [64] },
             { method: 'handle_cc', args: [64, 0] },
+            { method: 'render_span', args: [64] },
         ]);
     });
 

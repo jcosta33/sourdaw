@@ -4,6 +4,7 @@
 //! Power Amp → Transformer → Cabinet → Speaker → Output
 
 use super::cabinet::{CabinetConvolver, SpeakerModel};
+use super::dc_block::DcBlocker;
 use super::input::{InputConditioner, NoiseGate};
 use super::neural::{CapturePlacement, EngineMode, NeuralCapture};
 use super::oversample::StageOversampler2x;
@@ -113,6 +114,7 @@ pub struct GrinderEngine {
     post_pedal_order_values: [f32; 4],
 
     // Output
+    output_dc_block: DcBlocker,
     output_gain: SmoothedParam,
     output_mix: SmoothedParam,
     clean_blend: SmoothedParam,
@@ -135,6 +137,23 @@ pub struct GrinderEngine {
 }
 
 impl GrinderEngine {
+    /// Restore the constructor configuration for a control whose default cannot
+    /// be represented by its ordinary numeric setter. Runtime history is retained.
+    pub fn restore_parameter_default(&mut self, name: &str) -> bool {
+        match name {
+            "gateAttack" | "gateRelease" => self.gate.restore_parameter_default(name),
+            "transformerDrive" | "transformerHysteresis" | "transformerLfSaturation" => {
+                self.transformer.restore_parameter_default(name);
+                self.dual_transformer.restore_parameter_default(name);
+                true
+            }
+            "couplingCapCharge" => {
+                self.preamp.restore_coupling_cap_default();
+                true
+            }
+            _ => false,
+        }
+    }
     pub fn new(sample_rate: f32) -> Self {
         let mut cab = CabinetConvolver::new(sample_rate);
         cab.load_builtin(0); // Default 4x12 cabinet
@@ -169,6 +188,7 @@ impl GrinderEngine {
             pre_pedal_order_values: [0.0, 1.0, 2.0, 3.0],
             post_pedal_order: DEFAULT_SUPPORTED_PEDAL_ORDER,
             post_pedal_order_values: [0.0, 1.0, 2.0, 3.0],
+            output_dc_block: DcBlocker::new(sample_rate),
             output_gain: SmoothedParam::new(1.0, 5.0, sample_rate),
             output_mix: SmoothedParam::new(1.0, 5.0, sample_rate),
             clean_blend: SmoothedParam::new(0.0, 5.0, sample_rate),
@@ -567,6 +587,8 @@ impl GrinderEngine {
                 signal += self.fat_low_state * 0.22;
             }
 
+            signal = self.output_dc_block.process_sample(signal);
+
             // Output processing
             let og = self.output_gain.next_value();
             let mix = self.output_mix.next_value();
@@ -635,6 +657,7 @@ impl GrinderEngine {
         self.post_fuzz.reset();
         self.post_comp.reset();
 
+        self.output_dc_block.reset();
         self.fat_low_state = 0.0;
         self.input_peak = 0.0;
         self.preamp_peak = 0.0;
@@ -833,6 +856,43 @@ impl GrinderEngine {
         } else {
             self.speaker.process_sample(input)
         }
+    }
+}
+
+#[cfg(test)]
+mod restore_default_tests {
+    use super::GrinderEngine;
+
+    #[test]
+    fn restored_configuration_matches_same_history_in_dual_amp_mode() {
+        let mut reference = GrinderEngine::new(48_000.0);
+        let mut restored = GrinderEngine::new(48_000.0);
+        for engine in [&mut reference, &mut restored] {
+            engine.set_param("routingMode", 3.0);
+            engine.set_param("gateEnabled", 1.0);
+            let mut left = [0.2; 64];
+            let mut right = [0.2; 64];
+            engine.process_block(&mut left, &mut right);
+        }
+        for (name, value) in [
+            ("gateAttack", 2.0),
+            ("gateRelease", 120.0),
+            ("transformerDrive", 0.3),
+            ("transformerHysteresis", 0.3),
+            ("transformerLfSaturation", 0.3),
+            ("couplingCapCharge", 0.5),
+        ] {
+            restored.set_param(name, value);
+            assert!(restored.restore_parameter_default(name));
+        }
+        let mut expected_left = [0.1; 64];
+        let mut expected_right = [0.1; 64];
+        let mut actual_left = expected_left;
+        let mut actual_right = expected_right;
+        reference.process_block(&mut expected_left, &mut expected_right);
+        restored.process_block(&mut actual_left, &mut actual_right);
+        assert_eq!(actual_left, expected_left);
+        assert_eq!(actual_right, expected_right);
     }
 }
 
@@ -1626,5 +1686,218 @@ mod tests {
                 "channel {channel}: reported {expected_latency}, measured arrival at {arrival}"
             );
         }
+    }
+
+    const DC_BLOCK_TEST_SAMPLE_RATE: f32 = 48_000.0;
+    const DC_BLOCK_TEST_PARTIAL_COUNT: usize = 12;
+    const DC_BLOCK_TEST_FUNDAMENTAL_HZ: f32 = 110.0;
+
+    fn dc_block_test_engine() -> GrinderEngine {
+        let mut engine = GrinderEngine::new(DC_BLOCK_TEST_SAMPLE_RATE);
+        for (name, value) in [
+            ("channel", 1.0),
+            ("gain", 6.0),
+            ("master", 6.0),
+            ("inputGain", 0.0),
+            ("bass", 5.0),
+            ("mid", 5.0),
+            ("treble", 5.0),
+            ("presence", 5.0),
+            ("sagAmount", 0.5),
+            ("transformerDrive", 0.4),
+            ("outputGain", 0.0),
+        ] {
+            engine.set_param(name, value);
+        }
+        engine
+    }
+
+    fn dc_block_test_demo_mix_engine() -> GrinderEngine {
+        let mut engine = dc_block_test_engine();
+        engine.set_param("outputMix", 0.85);
+        engine.set_param("cleanBlend", 0.15);
+        engine
+    }
+
+    fn dc_block_test_twelve_partial_sample(index: usize, offset: f32) -> f32 {
+        let rms = 10.0_f32.powf(-18.0 / 20.0);
+        let amplitude = rms * (2.0 / DC_BLOCK_TEST_PARTIAL_COUNT as f32).sqrt();
+        let mut sample = offset;
+        for partial in 1..=DC_BLOCK_TEST_PARTIAL_COUNT {
+            let frequency = DC_BLOCK_TEST_FUNDAMENTAL_HZ * partial as f32;
+            let phase = (index as f32 * std::f32::consts::TAU * frequency)
+                / DC_BLOCK_TEST_SAMPLE_RATE
+                + partial as f32 * 0.37;
+            sample += amplitude * phase.sin();
+        }
+        sample
+    }
+
+    fn dc_block_test_sine_sample(index: usize) -> f32 {
+        let phase = index as f64 * std::f64::consts::TAU * 440.0 / DC_BLOCK_TEST_SAMPLE_RATE as f64;
+        (phase.sin() * 0.1) as f32
+    }
+
+    #[test]
+    fn zero_mean_drive_output_mean_stays_below_minus_sixty_dbfs() {
+        const SETTLE_SAMPLES: usize = 96_000; // 2 s
+        const WINDOW_SAMPLES: usize = 12_000; // 250 ms: 110 exact 440 Hz cycles
+        const BLOCK: usize = 256;
+        let mut engine = dc_block_test_demo_mix_engine();
+        let mut left = vec![0.0_f32; BLOCK];
+        let mut right = vec![0.0_f32; BLOCK];
+        let mut index = 0_usize;
+        let mut window_sum = 0.0_f64;
+
+        while index < SETTLE_SAMPLES + WINDOW_SAMPLES {
+            let frames = BLOCK.min(SETTLE_SAMPLES + WINDOW_SAMPLES - index);
+            for n in 0..frames {
+                let sample = dc_block_test_sine_sample(index + n);
+                left[n] = sample;
+                right[n] = sample;
+            }
+            engine.process_block(&mut left[..frames], &mut right[..frames]);
+            if index + frames > SETTLE_SAMPLES {
+                let start = SETTLE_SAMPLES.saturating_sub(index);
+                for sample in &left[start..frames] {
+                    window_sum += *sample as f64;
+                }
+            }
+            index += frames;
+        }
+
+        let mean = window_sum / WINDOW_SAMPLES as f64;
+        let mean_dbfs = 20.0 * mean.abs().max(1.0e-12).log10();
+        eprintln!(
+            "zero-mean Grinder output mean {mean} ({mean_dbfs} dBFS) over {WINDOW_SAMPLES} samples"
+        );
+        assert!(
+            mean_dbfs < -60.0,
+            "a zero-mean driven input must not leave a DC offset at the Grinder output: mean {mean} ({mean_dbfs} dBFS)"
+        );
+    }
+
+    #[test]
+    fn dc_offset_converges_on_the_fully_wet_path_after_settling() {
+        const SETTLE_SAMPLES: usize = 96_000; // 2 s
+        const WINDOW_SAMPLES: usize = 4_800; // 100 ms: integer cycles of every partial
+        const BLOCK: usize = 256;
+        let mut clean_engine = dc_block_test_engine();
+        let mut offset_engine = dc_block_test_engine();
+        let mut clean_left = vec![0.0_f32; BLOCK];
+        let mut clean_right = vec![0.0_f32; BLOCK];
+        let mut offset_left = vec![0.0_f32; BLOCK];
+        let mut offset_right = vec![0.0_f32; BLOCK];
+        let mut index = 0_usize;
+        let mut early_difference_sum = 0.0_f64;
+        let mut late_difference_sum = 0.0_f64;
+        let mut late_difference_energy = 0.0_f64;
+
+        while index < SETTLE_SAMPLES + WINDOW_SAMPLES {
+            let frames = BLOCK.min(SETTLE_SAMPLES + WINDOW_SAMPLES - index);
+            for n in 0..frames {
+                let clean = dc_block_test_twelve_partial_sample(index + n, 0.0);
+                let offset = dc_block_test_twelve_partial_sample(index + n, 0.1);
+                clean_left[n] = clean;
+                clean_right[n] = clean;
+                offset_left[n] = offset;
+                offset_right[n] = offset;
+            }
+            clean_engine.process_block(&mut clean_left[..frames], &mut clean_right[..frames]);
+            offset_engine.process_block(&mut offset_left[..frames], &mut offset_right[..frames]);
+            let early_end = (index + frames).min(480);
+            if index < early_end {
+                for i in 0..early_end - index {
+                    early_difference_sum += (offset_left[i] - clean_left[i]) as f64;
+                }
+            }
+            if index + frames > SETTLE_SAMPLES {
+                let start = SETTLE_SAMPLES.saturating_sub(index);
+                for i in start..frames {
+                    let difference = (offset_left[i] - clean_left[i]) as f64;
+                    late_difference_sum += difference;
+                    late_difference_energy += difference * difference;
+                }
+            }
+            index += frames;
+        }
+
+        let early_mean = early_difference_sum / 480.0;
+        let late_mean = late_difference_sum / WINDOW_SAMPLES as f64;
+        let late_rms = (late_difference_energy / WINDOW_SAMPLES as f64).sqrt();
+        eprintln!(
+            "offset Grinder difference: early mean {early_mean}, late mean {late_mean}, late RMS {late_rms}"
+        );
+        // The fixture measures -0.0117 for the +0.1 offset; dropping the offset gives 0.
+        assert!(
+            early_mean.abs() > 0.005,
+            "the +0.1 offset must produce an audible difference before settling, got early mean {early_mean}"
+        );
+        assert!(
+            late_mean.abs() < 1.0e-4,
+            "offset and offset-free fully-wet outputs must converge: late mean difference {late_mean} is not below 1e-4"
+        );
+        assert!(
+            late_rms < 1.0e-4,
+            "offset and offset-free fully-wet outputs must converge: late RMS difference {late_rms} is not below 1e-4"
+        );
+    }
+
+    #[test]
+    fn engine_reset_clears_both_dc_blockers() {
+        const PRE_ROLL_SAMPLES: usize = 4_096;
+        const BLOCK: usize = 128;
+        let mut engine = dc_block_test_engine();
+        let mut left = vec![0.0_f32; BLOCK];
+        let mut right = vec![0.0_f32; BLOCK];
+
+        for block in 0..PRE_ROLL_SAMPLES / BLOCK {
+            for n in 0..BLOCK {
+                let sample = dc_block_test_twelve_partial_sample(block * BLOCK + n, 0.1);
+                left[n] = sample;
+                right[n] = sample;
+            }
+            engine.process_block(&mut left, &mut right);
+        }
+
+        engine.reset();
+
+        left.fill(0.0);
+        right.fill(0.0);
+        engine.process_block(&mut left, &mut right);
+        let mut fresh_zero_left = vec![0.0_f32; BLOCK];
+        let mut fresh_zero_right = vec![0.0_f32; BLOCK];
+        let mut fresh_zero_engine = dc_block_test_engine();
+        fresh_zero_engine.process_block(&mut fresh_zero_left, &mut fresh_zero_right);
+        assert_eq!(
+            left, fresh_zero_left,
+            "the reset engine's silence block must match a fresh engine's silence block"
+        );
+        assert_eq!(
+            right, fresh_zero_right,
+            "the reset engine's silence block must match a fresh engine's silence block"
+        );
+
+        let mut engine_left = vec![0.0_f32; BLOCK];
+        let mut engine_right = vec![0.0_f32; BLOCK];
+        let mut fresh_left = vec![0.0_f32; BLOCK];
+        let mut fresh_right = vec![0.0_f32; BLOCK];
+        for n in 0..BLOCK {
+            let sample = dc_block_test_twelve_partial_sample(10_000 + n, 0.0);
+            engine_left[n] = sample;
+            engine_right[n] = sample;
+            fresh_left[n] = sample;
+            fresh_right[n] = sample;
+        }
+        engine.process_block(&mut engine_left, &mut engine_right);
+        fresh_zero_engine.process_block(&mut fresh_left, &mut fresh_right);
+        assert_eq!(
+            engine_left, fresh_left,
+            "the reset engine's next left block must match a fresh engine with the same silence history"
+        );
+        assert_eq!(
+            engine_right, fresh_right,
+            "the reset engine's next right block must match a fresh engine with the same silence history"
+        );
     }
 }

@@ -10,8 +10,10 @@
 //!   values come back through that call's output list, which is the control
 //!   thread.
 //!
-//! Both write into [`PluginParameterEventQueue`], a fixed-capacity wait-free
-//! ring the control path drains. The queue is the record; nothing else is. It is
+//! Both write into [`PluginParameterEventQueue`], a fixed-capacity lock-free
+//! ring the control path drains (its MPSC edit lane is lock-free, while its
+//! SPSC `processor_reports` lane is wait-free). The queue is the record; nothing
+//! else is. It is
 //! deliberately *not* a coalescing slot table like the host→plugin gesture queue
 //! in `vst3_host`: order is the payload here, because a gesture boundary only
 //! means anything relative to the values between it and its partner.
@@ -20,9 +22,34 @@
 //! through `IComponentHandler::beginEdit` / `performEdit` / `endEdit`, and its
 //! backend fills the same queue.
 
-use std::cell::UnsafeCell;
+use std::cell::{Cell, UnsafeCell};
 use std::collections::HashSet;
+use std::marker::PhantomData;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::Arc;
+
+const _: () = assert!(!std::mem::needs_drop::<PluginParameterEvent>());
+
+struct DrainGuard<'a>(&'a AtomicBool);
+
+impl<'a> DrainGuard<'a> {
+    fn try_acquire(flag: &'a AtomicBool) -> Option<Self> {
+        if flag
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_ok()
+        {
+            Some(Self(flag))
+        } else {
+            None
+        }
+    }
+}
+
+impl<'a> Drop for DrainGuard<'a> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
 
 /// How many plugin-generated events one instance holds between drains.
 ///
@@ -88,29 +115,267 @@ impl PluginParameterEvent {
     }
 }
 
-/// A fixed-capacity wait-free ring for plugin-generated parameter events.
+/// A fixed-capacity lock-free ring for plugin-generated parameter events.
 ///
 /// # Real-time contract
 ///
-/// [`push`](Self::push) is called from `clap_process.out_events.try_push`, which
-/// runs inside the plugin's `process()` on the audio thread. Every operation it
-/// performs is bounded and lock-free: two atomic loads, one masked index, one
-/// plain store into memory allocated when the queue was built, two atomic stores
-/// (the write cursor and the process-wide pending hint), and — only when the
-/// queue is full — one atomic fetch-add instead of both stores. No allocation, no
-/// lock, no syscall, no division, no unbounded loop.
+/// [`push`](Self::push) feeds the `edits` lane, a lock-free bounded MPSC ring.
+/// On the uncontended single-producer CLAP audio and control paths
+/// (`clap_process.out_events.try_push` inside `process()` and `params.flush()`,
+/// where exclusive `&mut ClapWrapper` access guarantees no concurrent producer),
+/// `push` performs one `compare_exchange` to claim the slot, one plain store
+/// into memory allocated when the queue was built, one `Release` store on the
+/// slot sequence, and one `Release` store on the process-wide pending hint (or,
+/// when the queue is full, one `fetch_add` on the drop counter) — with zero
+/// allocations, locks, syscalls, or integer division.
+/// [`ProcessorReportProducer::push`] feeds the `processor_reports` lane, a
+/// wait-free SPSC [`EventRing`] that performs no allocation, lock, syscall, or
+/// CAS loop.
 ///
 /// # Producer discipline
 ///
-/// One producer at a time, not one producer thread. The two callers that push —
-/// the plugin's `process()` and the plugin's `params.flush()` — each hold the
-/// wrapper exclusively (`&mut ClapWrapper`), and the runtime owner never lets
-/// the audio path and the control path into the wrapper at once. That, not
-/// thread identity, is what makes the single-producer indices sound.
+/// Two independent lanes:
+///
+/// * `edits` is a bounded MPSC ring. In CLAP its callers — the plugin's
+///   `process()` and `params.flush()` — each hold the wrapper exclusively
+///   (`&mut ClapWrapper`), and the runtime owner never lets the audio path and
+///   the control path into the wrapper at once. In VST3 its callers arrive
+///   through `IComponentHandler` (`beginEdit`, `performEdit`, `endEdit`), which
+///   plugins may invoke concurrently from editor or worker threads; concurrent
+///   producers claim disjoint slots via CAS on the write cursor and publish
+///   each slot through its per-slot sequence number.
+/// * `processor_reports` is an SPSC `EventRing` accessed exclusively through
+///   [`ProcessorReportProducer`] (`!Sync`, `&mut self`), paired at construction
+///   via [`Self::with_processor_producer`] or
+///   [`Self::default_with_processor_producer`] for a VST3 processor's output
+///   parameter changes recorded after `process` under the wrapper's exclusive
+///   access.
 ///
 /// The consumer is the drain thread, and it is single by construction: the queue
-/// is drained from one watcher and nowhere else.
+/// is drained from one watcher (`DrainGuard` enforces a single active drainer
+/// per lane) and nowhere else.
 pub struct PluginParameterEventQueue {
+    /// What the plugin's edit path reported: CLAP output events, VST3
+    /// `IComponentHandler` edits and gesture boundaries.
+    edits: MpscEventRing,
+    /// What a VST3 processor reported through its output parameter changes.
+    processor_reports: Arc<EventRing>,
+}
+
+impl Default for PluginParameterEventQueue {
+    fn default() -> Self {
+        Self::with_capacity(PARAMETER_EVENT_CAPACITY)
+    }
+}
+
+impl PluginParameterEventQueue {
+    /// Build a queue holding `capacity` events in each lane.
+    ///
+    /// # Panics
+    /// When `capacity` is not a power of two. It is a constant at every call
+    /// site, so this cannot fire at runtime for a reason a user could produce —
+    /// and a silently rounded capacity would make the mask index the wrong slot.
+    pub fn with_capacity(capacity: usize) -> Self {
+        let (producer, processor_reports) = EventRing::channel(capacity);
+        drop(producer);
+        Self {
+            edits: MpscEventRing::with_capacity(capacity),
+            processor_reports,
+        }
+    }
+
+    /// Build a queue holding `capacity` events in each lane, paired with the
+    /// exclusive producer for its processor-report lane.
+    ///
+    /// # Panics
+    /// When `capacity` is not a power of two.
+    pub fn with_processor_producer(capacity: usize) -> (Self, ProcessorReportProducer) {
+        let (producer, processor_reports) = EventRing::channel(capacity);
+        (
+            Self {
+                edits: MpscEventRing::with_capacity(capacity),
+                processor_reports,
+            },
+            ProcessorReportProducer(producer),
+        )
+    }
+
+    /// Build a queue with [`PARAMETER_EVENT_CAPACITY`] events per lane, paired
+    /// with its processor-report producer.
+    pub fn default_with_processor_producer() -> (Self, ProcessorReportProducer) {
+        Self::with_processor_producer(PARAMETER_EVENT_CAPACITY)
+    }
+
+    /// Record one event on the edit lane. **Wait-free; safe on the audio
+    /// thread.**
+    ///
+    /// Reports whether the queue took it. A full queue counts the loss and
+    /// answers `false`, which is what the CLAP output list is allowed to tell a
+    /// plugin — an honest refusal the plugin may retry on its next block beats
+    /// an acceptance that silently discards.
+    pub fn push(&self, event: PluginParameterEvent) -> bool {
+        self.edits.push(event)
+    }
+
+    /// Move every waiting event into `out`: the edit lane in the order the
+    /// plugin produced it, then the processor lane in its own order. The lanes
+    /// come from different threads, so no order between them was ever stated;
+    /// the processor's report lands last because the processor is the one
+    /// rendering the value. **Consumer thread only.**
+    pub fn drain(&self, out: &mut Vec<PluginParameterEvent>) {
+        self.edits.drain(out);
+        self.processor_reports.drain(out);
+    }
+
+    /// Read and clear how many events either lane had no room for.
+    pub fn take_dropped(&self) -> u32 {
+        self.edits
+            .take_dropped()
+            .saturating_add(self.processor_reports.take_dropped())
+    }
+
+    /// Whether anything is waiting. Cheap enough to ask on every drain pass.
+    pub fn has_pending(&self) -> bool {
+        self.edits.has_pending() || self.processor_reports.has_pending()
+    }
+}
+
+/// Exclusive producer handle for a [`PluginParameterEventQueue`]'s
+/// processor-report lane.
+pub struct ProcessorReportProducer(EventRingProducer);
+
+impl ProcessorReportProducer {
+    /// Record one event on the processor-report lane. **Wait-free; safe on the
+    /// audio thread.**
+    pub fn push(&mut self, event: PluginParameterEvent) -> bool {
+        self.0.push(event)
+    }
+}
+
+struct MpscSlot {
+    sequence: AtomicUsize,
+    event: UnsafeCell<PluginParameterEvent>,
+}
+
+struct MpscEventRing {
+    slots: Box<[MpscSlot]>,
+    mask: usize,
+    write: AtomicUsize,
+    read: AtomicUsize,
+    dropped: AtomicU32,
+    draining: AtomicBool,
+}
+
+// SAFETY: every field is immutable after construction or an atomic, and the
+// slots hold `Copy` event data accessed only under the bounded MPSC ring
+// protocol, so moving the ring between threads transfers no thread-affine
+// state.
+unsafe impl Send for MpscEventRing {}
+// SAFETY: shared access goes through atomics, or through a slot's `UnsafeCell`
+// only while that slot's sequence number grants exclusive access to the winning
+// producer (`2 * pos` claimed via CAS before storing `2 * pos + 1`) or the
+// single `DrainGuard` holder (after observing `2 * pos + 1` before resetting the
+// sequence).
+unsafe impl Sync for MpscEventRing {}
+
+impl MpscEventRing {
+    fn with_capacity(capacity: usize) -> Self {
+        assert!(
+            capacity.is_power_of_two() && capacity <= (isize::MAX as usize) / 2,
+            "parameter event queue capacity must be a power of two and within valid size"
+        );
+        let slots = (0..capacity)
+            .map(|i| MpscSlot {
+                sequence: AtomicUsize::new(i * 2),
+                event: UnsafeCell::new(PluginParameterEvent::value(0, 0.0)),
+            })
+            .collect::<Vec<_>>()
+            .into_boxed_slice();
+        Self {
+            mask: capacity - 1,
+            slots,
+            write: AtomicUsize::new(0),
+            read: AtomicUsize::new(0),
+            dropped: AtomicU32::new(0),
+            draining: AtomicBool::new(false),
+        }
+    }
+
+    fn push(&self, event: PluginParameterEvent) -> bool {
+        loop {
+            let pos = self.write.load(Ordering::Relaxed);
+            let slot = &self.slots[pos & self.mask];
+            let seq = slot.sequence.load(Ordering::Acquire);
+            let expected = pos.wrapping_mul(2);
+            let dif = seq.wrapping_sub(expected) as isize;
+
+            if dif == 0 {
+                if self
+                    .write
+                    .compare_exchange(
+                        pos,
+                        pos.wrapping_add(1),
+                        Ordering::AcqRel,
+                        Ordering::Relaxed,
+                    )
+                    .is_ok()
+                {
+                    // SAFETY: the CAS on `self.write` claimed `pos` while
+                    // `seq == pos * 2`, so no other producer or drainer can
+                    // touch this slot until `expected + 1` is published below.
+                    unsafe { *slot.event.get() = event };
+                    slot.sequence
+                        .store(expected.wrapping_add(1), Ordering::Release);
+                    signal_pending_parameter_events();
+                    return true;
+                }
+            } else if dif < 0 {
+                self.dropped.fetch_add(1, Ordering::Relaxed);
+                return false;
+            } else {
+                std::hint::spin_loop();
+            }
+        }
+    }
+
+    fn drain(&self, out: &mut Vec<PluginParameterEvent>) {
+        let _guard = match DrainGuard::try_acquire(&self.draining) {
+            Some(g) => g,
+            None => return,
+        };
+
+        let len = self.slots.len();
+        let mut pos = self.read.load(Ordering::Relaxed);
+        for _ in 0..len {
+            let slot = &self.slots[pos & self.mask];
+            let seq = slot.sequence.load(Ordering::Acquire);
+            let expected = pos.wrapping_mul(2).wrapping_add(1);
+            if seq != expected {
+                break;
+            }
+            // SAFETY: `DrainGuard` guarantees a single active drainer, and
+            // observing `seq == pos * 2 + 1` with `Acquire` establishes
+            // happens-before with the winning producer's write while excluding
+            // producers until the sequence is reset with `Release` below.
+            out.push(unsafe { *slot.event.get() });
+            slot.sequence
+                .store(pos.wrapping_add(len).wrapping_mul(2), Ordering::Release);
+            pos = pos.wrapping_add(1);
+        }
+        self.read.store(pos, Ordering::Release);
+    }
+
+    fn take_dropped(&self) -> u32 {
+        self.dropped.swap(0, Ordering::AcqRel)
+    }
+
+    fn has_pending(&self) -> bool {
+        self.write.load(Ordering::Acquire) != self.read.load(Ordering::Acquire)
+    }
+}
+
+/// One single-producer, single-consumer lane of a [`PluginParameterEventQueue`].
+struct EventRing {
     /// Preallocated slots. `UnsafeCell` because the producer writes a slot the
     /// consumer is not looking at, which the index discipline below guarantees
     /// and the borrow checker cannot see.
@@ -122,35 +387,29 @@ pub struct PluginParameterEventQueue {
     write: AtomicUsize,
     /// Monotonic read cursor. Written by the consumer only.
     read: AtomicUsize,
-    /// Events the queue had no room for since the last drain.
+    /// Events the lane had no room for since the last drain.
     dropped: AtomicU32,
+    draining: AtomicBool,
 }
 
 // SAFETY: every field is either immutable after construction or an atomic, and
 // the slots are only ever touched under the single-producer / single-consumer
-// index discipline documented on the type, so moving the queue between threads
+// index discipline documented on the queue, so moving a lane between threads
 // hands over owned `Copy` event data with no thread affinity.
-unsafe impl Send for PluginParameterEventQueue {}
+unsafe impl Send for EventRing {}
 // SAFETY: shared access goes through atomics, or through the slot cells under
 // the same single-producer / single-consumer index discipline: a slot is
 // written only while ahead of the read cursor and read only after the write
 // cursor is published, so no slot is accessed concurrently.
-unsafe impl Sync for PluginParameterEventQueue {}
+unsafe impl Sync for EventRing {}
 
-impl Default for PluginParameterEventQueue {
-    fn default() -> Self {
-        Self::with_capacity(PARAMETER_EVENT_CAPACITY)
-    }
+struct EventRingProducer {
+    ring: Arc<EventRing>,
+    _not_sync: PhantomData<Cell<()>>,
 }
 
-impl PluginParameterEventQueue {
-    /// Build a queue holding `capacity` events.
-    ///
-    /// # Panics
-    /// When `capacity` is not a power of two. It is a constant at every call
-    /// site, so this cannot fire at runtime for a reason a user could produce —
-    /// and a silently rounded capacity would make the mask index the wrong slot.
-    pub fn with_capacity(capacity: usize) -> Self {
+impl EventRing {
+    fn with_capacity(capacity: usize) -> Self {
         assert!(
             capacity.is_power_of_two(),
             "parameter event queue capacity must be a power of two"
@@ -165,16 +424,25 @@ impl PluginParameterEventQueue {
             write: AtomicUsize::new(0),
             read: AtomicUsize::new(0),
             dropped: AtomicU32::new(0),
+            draining: AtomicBool::new(false),
         }
     }
 
-    /// Record one event. **Wait-free; safe on the audio thread.**
+    fn channel(capacity: usize) -> (EventRingProducer, Arc<EventRing>) {
+        let ring = Arc::new(Self::with_capacity(capacity));
+        let producer = EventRingProducer {
+            ring: Arc::clone(&ring),
+            _not_sync: PhantomData,
+        };
+        (producer, ring)
+    }
+
+    /// Record one event onto the SPSC lane. **Wait-free; safe on the audio
+    /// thread.**
     ///
-    /// Reports whether the queue took it. A full queue counts the loss and
-    /// answers `false`, which is what the CLAP output list is allowed to tell a
-    /// plugin — an honest refusal the plugin may retry on its next block beats
-    /// an acceptance that silently discards.
-    pub fn push(&self, event: PluginParameterEvent) -> bool {
+    /// # Safety
+    /// No other call to `push_exclusive` may run concurrently on `self`.
+    unsafe fn push_exclusive(&self, event: PluginParameterEvent) -> bool {
         let write = self.write.load(Ordering::Relaxed);
         let read = self.read.load(Ordering::Acquire);
 
@@ -185,7 +453,9 @@ impl PluginParameterEventQueue {
 
         // SAFETY: the slot is at least one ahead of the consumer's cursor, which
         // the capacity check above establishes, so nothing is reading it.
-        unsafe { *self.slots[write & self.mask].get() = event };
+        unsafe {
+            *self.slots[write & self.mask].get() = event;
+        }
         // Published after the slot is written, so a consumer that sees this
         // cursor sees the event behind it.
         self.write.store(write.wrapping_add(1), Ordering::Release);
@@ -193,9 +463,12 @@ impl PluginParameterEventQueue {
         true
     }
 
-    /// Move every waiting event into `out`, in the order the plugin produced
-    /// them. **Consumer thread only.**
-    pub fn drain(&self, out: &mut Vec<PluginParameterEvent>) {
+    fn drain(&self, out: &mut Vec<PluginParameterEvent>) {
+        let _guard = match DrainGuard::try_acquire(&self.draining) {
+            Some(g) => g,
+            None => return,
+        };
+
         let read = self.read.load(Ordering::Relaxed);
         let write = self.write.load(Ordering::Acquire);
 
@@ -210,14 +483,21 @@ impl PluginParameterEventQueue {
         self.read.store(cursor, Ordering::Release);
     }
 
-    /// Read and clear how many events the queue had no room for.
-    pub fn take_dropped(&self) -> u32 {
+    fn take_dropped(&self) -> u32 {
         self.dropped.swap(0, Ordering::AcqRel)
     }
 
-    /// Whether anything is waiting. Cheap enough to ask on every drain pass.
-    pub fn has_pending(&self) -> bool {
-        self.write.load(Ordering::Acquire) != self.read.load(Ordering::Relaxed)
+    fn has_pending(&self) -> bool {
+        self.write.load(Ordering::Acquire) != self.read.load(Ordering::Acquire)
+    }
+}
+
+impl EventRingProducer {
+    fn push(&mut self, event: PluginParameterEvent) -> bool {
+        // SAFETY: `EventRing::channel` returns a single `EventRingProducer`,
+        // and `&mut self` forbids concurrent calls on it, so this is the sole
+        // active producer on `self.ring`.
+        unsafe { self.ring.push_exclusive(event) }
     }
 }
 
@@ -274,13 +554,16 @@ pub struct PairedParameterEvents {
 
 /// Fold one drained batch against the gestures this instance already has open.
 ///
-/// Three things a consumer must never be handed, because each one leaves a
+/// Four things a consumer must never be handed, because each one leaves a
 /// recorder in a state the plugin never asked for:
 ///
 /// * a second begin for a parameter already open — it would nest a gesture that
 ///   has no nesting, and the first end would close only the inner one;
 /// * an end for a parameter that was never opened — it would release a touch
 ///   nobody took, which in latch mode is what ends a pass;
+/// * a non-finite value event — JSON IPC cannot carry `NaN` or `±Inf`, and the
+///   renderer rejects an entire batch that contains one, discarding valid edits
+///   and `gesture_end` boundaries alongside it;
 /// * an open gesture left standing after a lossy drain. A dropped event can be
 ///   an end, and a touch the host never releases holds its lane in write mode
 ///   for the rest of the instance's life. So any drop closes every gesture still
@@ -309,7 +592,11 @@ pub fn pair_gestures(
                     continue;
                 }
             }
-            PluginParameterEventKind::Value => {}
+            PluginParameterEventKind::Value => {
+                if !event.value.is_finite() {
+                    continue;
+                }
+            }
         }
         events.push(event);
     }
@@ -470,6 +757,49 @@ mod tests {
         assert!(open.is_empty(), "a closed gesture leaves nothing open");
     }
 
+    /// Defense in depth at the pairing boundary: even if a backend ever queued a
+    /// non-finite value event, pairing drops it so the IPC batch cannot be
+    /// discarded whole by the renderer along with its gesture boundaries.
+    #[test]
+    fn pairing_drops_non_finite_values_while_keeping_valid_values_and_gestures() {
+        let mut open = HashSet::new();
+        let batch = pair_gestures(
+            &mut open,
+            vec![
+                PluginParameterEvent::gesture_begin(4),
+                PluginParameterEvent::value(4, 0.2),
+                PluginParameterEvent::value(4, f64::NAN),
+                PluginParameterEvent::value(4, f64::INFINITY),
+                PluginParameterEvent::value(4, f64::NEG_INFINITY),
+                PluginParameterEvent::value(4, 0.6),
+                PluginParameterEvent::gesture_end(4),
+            ],
+            0,
+        );
+
+        assert_eq!(
+            batch.events,
+            vec![
+                PluginParameterEvent::gesture_begin(4),
+                PluginParameterEvent::value(4, 0.2),
+                PluginParameterEvent::value(4, 0.6),
+                PluginParameterEvent::gesture_end(4),
+            ]
+        );
+        assert_eq!(batch.dropped, 0);
+        assert!(open.is_empty());
+
+        let only_non_finite = pair_gestures(
+            &mut open,
+            vec![
+                PluginParameterEvent::value(4, f64::NAN),
+                PluginParameterEvent::value(4, f64::INFINITY),
+            ],
+            0,
+        );
+        assert!(is_empty_batch(&only_non_finite));
+    }
+
     /// A gesture that spans two drains is still one gesture: the open set is
     /// what carries it across, and a second begin must not re-open it.
     #[test]
@@ -604,5 +934,411 @@ mod tests {
             "events must arrive in the order the producer pushed them, first break at {:?}",
             out_of_order
         );
+    }
+
+    #[test]
+    fn concurrent_pushes_from_multiple_threads_deliver_every_distinct_event() {
+        use std::sync::{Arc, Barrier};
+
+        const CAPACITY: usize = 64;
+        const THREADS: usize = 2;
+        const EDITS_PER_THREAD: usize = 400;
+        const TOTAL_EDITS: usize = THREADS * EDITS_PER_THREAD;
+
+        for _round in 0..10 {
+            let queue = Arc::new(PluginParameterEventQueue::with_capacity(CAPACITY));
+            let barrier = Arc::new(Barrier::new(THREADS));
+            let remaining = Arc::new(AtomicUsize::new(THREADS));
+            let mut handles = vec![];
+
+            for t in 0..THREADS {
+                let q = Arc::clone(&queue);
+                let b = Arc::clone(&barrier);
+                let rem = Arc::clone(&remaining);
+                handles.push(std::thread::spawn(move || {
+                    b.wait();
+                    for i in 0..EDITS_PER_THREAD {
+                        let param_id = (t as u32) * 1000 + (i as u32);
+                        let val = f64::from(i as u32);
+                        while !q.push(PluginParameterEvent::value(param_id, val)) {
+                            std::hint::spin_loop();
+                        }
+                    }
+                    rem.fetch_sub(1, Ordering::Release);
+                }));
+            }
+
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            let mut observed = Vec::new();
+            let mut batch = Vec::new();
+            while remaining.load(Ordering::Acquire) > 0 || queue.has_pending() {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "timed out draining concurrent MPSC pushes"
+                );
+                queue.drain(&mut batch);
+                observed.append(&mut batch);
+                std::hint::spin_loop();
+            }
+
+            for h in handles {
+                h.join().unwrap();
+            }
+
+            queue.drain(&mut batch);
+            observed.append(&mut batch);
+
+            assert_eq!(observed.len(), TOTAL_EDITS);
+
+            let mut pairs = HashSet::new();
+            for ev in &observed {
+                pairs.insert((ev.param_id, ev.value.to_bits()));
+            }
+            assert_eq!(pairs.len(), TOTAL_EDITS);
+
+            let expected_seq: Vec<u32> = (0..EDITS_PER_THREAD as u32).collect();
+            for t in 0..THREADS {
+                let seq: Vec<u32> = observed
+                    .iter()
+                    .filter(|ev| ev.param_id / 1000 == t as u32)
+                    .map(|ev| {
+                        let idx = ev.param_id % 1000;
+                        assert_eq!(ev.value.to_bits(), f64::from(idx).to_bits());
+                        idx
+                    })
+                    .collect();
+                assert_eq!(seq, expected_seq);
+            }
+        }
+    }
+
+    #[test]
+    fn concurrent_pushes_under_backpressure_account_for_every_event() {
+        use std::sync::{Arc, Barrier};
+
+        const CAPACITY: usize = 64;
+        const THREADS: usize = 2;
+        const EDITS_PER_THREAD: usize = 400;
+        const TOTAL_EDITS: usize = THREADS * EDITS_PER_THREAD;
+
+        for _round in 0..10 {
+            let queue = Arc::new(PluginParameterEventQueue::with_capacity(CAPACITY));
+            let barrier = Arc::new(Barrier::new(THREADS));
+            let mut handles = vec![];
+
+            for t in 0..THREADS {
+                let q = Arc::clone(&queue);
+                let b = Arc::clone(&barrier);
+                handles.push(std::thread::spawn(move || {
+                    b.wait();
+                    for i in 0..EDITS_PER_THREAD {
+                        let param_id = (t as u32) * 1000 + (i as u32);
+                        let val = f64::from(i as u32);
+                        let _ = q.push(PluginParameterEvent::value(param_id, val));
+                    }
+                }));
+            }
+
+            for h in handles {
+                h.join().unwrap();
+            }
+
+            let mut observed = Vec::new();
+            let mut batch = Vec::new();
+            for _ in 0..1024 {
+                if !queue.has_pending() {
+                    break;
+                }
+                queue.drain(&mut batch);
+                observed.append(&mut batch);
+            }
+            assert!(!queue.has_pending(), "pending events did not drain");
+
+            let dropped = queue.take_dropped();
+            assert_eq!(observed.len() + dropped as usize, TOTAL_EDITS);
+            assert!(observed.len() <= CAPACITY);
+            assert!(dropped > 0);
+
+            let mut pairs = HashSet::new();
+            for ev in &observed {
+                assert!(pairs.insert((ev.param_id, ev.value.to_bits())));
+            }
+            assert_eq!(pairs.len(), observed.len());
+
+            for t in 0..THREADS {
+                let seq: Vec<u32> = observed
+                    .iter()
+                    .filter(|ev| ev.param_id / 1000 == t as u32)
+                    .map(|ev| {
+                        let idx = ev.param_id % 1000;
+                        assert_eq!(ev.value.to_bits(), f64::from(idx).to_bits());
+                        idx
+                    })
+                    .collect();
+                assert!(seq.windows(2).all(|w| w[0] < w[1]));
+            }
+        }
+    }
+
+    #[test]
+    fn capacity_one_mpsc_and_processor_rings_wrap_across_drains() {
+        let (queue, mut processor_producer) = PluginParameterEventQueue::with_processor_producer(1);
+
+        for step in 0..5u32 {
+            assert!(queue.push(PluginParameterEvent::value(step, f64::from(step))));
+            assert!(!queue.push(PluginParameterEvent::value(99, 99.0)));
+            assert!(processor_producer.push(PluginParameterEvent::value(
+                100 + step,
+                f64::from(step) + 0.5,
+            )));
+            assert!(!processor_producer.push(PluginParameterEvent::value(199, 199.0)));
+            assert_eq!(queue.take_dropped(), 2);
+
+            let mut out = Vec::new();
+            queue.drain(&mut out);
+            assert_eq!(
+                out,
+                vec![
+                    PluginParameterEvent::value(step, f64::from(step)),
+                    PluginParameterEvent::value(100 + step, f64::from(step) + 0.5),
+                ]
+            );
+            assert!(!queue.has_pending());
+        }
+    }
+
+    #[test]
+    fn drain_guard_refuses_concurrent_acquisition_until_released() {
+        let flag = AtomicBool::new(false);
+        let guard = DrainGuard::try_acquire(&flag).expect("first acquisition succeeds");
+        assert!(DrainGuard::try_acquire(&flag).is_none());
+        drop(guard);
+        assert!(DrainGuard::try_acquire(&flag).is_some());
+    }
+
+    #[test]
+    fn concurrent_drains_preserve_all_events_without_duplication() {
+        use std::sync::{Arc, Barrier};
+
+        const CAPACITY: usize = 64;
+        const TOTAL: u32 = 400;
+
+        let queue = Arc::new(PluginParameterEventQueue::with_capacity(CAPACITY));
+        let barrier = Arc::new(Barrier::new(3));
+        let done = Arc::new(AtomicBool::new(false));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+
+        let producer = {
+            let q = Arc::clone(&queue);
+            let b = Arc::clone(&barrier);
+            let d = Arc::clone(&done);
+            std::thread::spawn(move || {
+                b.wait();
+                for id in 0..TOTAL {
+                    let ev = PluginParameterEvent::value(id, f64::from(id));
+                    while !q.push(ev) {
+                        std::hint::spin_loop();
+                    }
+                }
+                d.store(true, Ordering::Release);
+            })
+        };
+
+        let spawn_consumer = || {
+            let q = Arc::clone(&queue);
+            let b = Arc::clone(&barrier);
+            let d = Arc::clone(&done);
+            std::thread::spawn(move || {
+                b.wait();
+                let mut local = Vec::new();
+                let mut batch = Vec::new();
+                while !d.load(Ordering::Acquire) || q.has_pending() {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "timed out draining concurrent consumers"
+                    );
+                    q.drain(&mut batch);
+                    local.append(&mut batch);
+                    std::hint::spin_loop();
+                }
+                local
+            })
+        };
+
+        let c1 = spawn_consumer();
+        let c2 = spawn_consumer();
+
+        producer.join().unwrap();
+        let mut combined = c1.join().unwrap();
+        combined.extend(c2.join().unwrap());
+        queue.drain(&mut combined);
+
+        assert_eq!(combined.len(), TOTAL as usize);
+        let mut seen = HashSet::with_capacity(TOTAL as usize);
+        for ev in &combined {
+            assert_eq!(ev.value.to_bits(), f64::from(ev.param_id).to_bits());
+            assert!(seen.insert(ev.param_id));
+        }
+        assert_eq!(seen.len(), TOTAL as usize);
+        assert!((0..TOTAL).all(|id| seen.contains(&id)));
+    }
+
+    #[test]
+    fn concurrent_processor_drains_preserve_all_events_without_duplication() {
+        use std::sync::{Arc, Barrier};
+
+        const CAPACITY: usize = 64;
+        const TOTAL: u32 = 400;
+
+        let (queue, mut processor_producer) =
+            PluginParameterEventQueue::with_processor_producer(CAPACITY);
+        let queue = Arc::new(queue);
+        let barrier = Arc::new(Barrier::new(3));
+        let done = Arc::new(AtomicBool::new(false));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+
+        let producer = {
+            let b = Arc::clone(&barrier);
+            let d = Arc::clone(&done);
+            std::thread::spawn(move || {
+                b.wait();
+                for id in 0..TOTAL {
+                    let ev = PluginParameterEvent::value(id, f64::from(id));
+                    while !processor_producer.push(ev) {
+                        std::hint::spin_loop();
+                    }
+                }
+                d.store(true, Ordering::Release);
+            })
+        };
+
+        let spawn_consumer = || {
+            let q = Arc::clone(&queue);
+            let b = Arc::clone(&barrier);
+            let d = Arc::clone(&done);
+            std::thread::spawn(move || {
+                b.wait();
+                let mut local = Vec::new();
+                let mut batch = Vec::new();
+                while !d.load(Ordering::Acquire) || q.has_pending() {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "timed out draining concurrent processor consumers"
+                    );
+                    q.drain(&mut batch);
+                    local.append(&mut batch);
+                    std::hint::spin_loop();
+                }
+                local
+            })
+        };
+
+        let c1 = spawn_consumer();
+        let c2 = spawn_consumer();
+
+        producer.join().unwrap();
+        let mut combined = c1.join().unwrap();
+        combined.extend(c2.join().unwrap());
+        queue.drain(&mut combined);
+
+        assert_eq!(combined.len(), TOTAL as usize);
+        let mut seen = HashSet::with_capacity(TOTAL as usize);
+        for ev in &combined {
+            assert_eq!(ev.value.to_bits(), f64::from(ev.param_id).to_bits());
+            assert!(seen.insert(ev.param_id));
+        }
+        assert_eq!(seen.len(), TOTAL as usize);
+        assert!((0..TOTAL).all(|id| seen.contains(&id)));
+    }
+
+    #[test]
+    fn processor_report_producer_pushes_drain_after_edits_in_order() {
+        let (queue, mut processor_producer) =
+            PluginParameterEventQueue::default_with_processor_producer();
+        queue.push(PluginParameterEvent::gesture_begin(1));
+        queue.push(PluginParameterEvent::value(1, 0.5));
+        processor_producer.push(PluginParameterEvent::value(1, 0.8));
+        queue.push(PluginParameterEvent::gesture_end(1));
+
+        let mut out = Vec::new();
+        queue.drain(&mut out);
+
+        assert_eq!(
+            out,
+            vec![
+                PluginParameterEvent::gesture_begin(1),
+                PluginParameterEvent::value(1, 0.5),
+                PluginParameterEvent::gesture_end(1),
+                PluginParameterEvent::value(1, 0.8),
+            ]
+        );
+    }
+
+    #[test]
+    fn drain_caps_batch_at_capacity_under_continuous_producer() {
+        use std::sync::{Arc, Barrier};
+
+        const CAPACITY: usize = 8;
+        const MAX_EXTRA: usize = 512;
+
+        for _round in 0..10 {
+            let queue = Arc::new(PluginParameterEventQueue::with_capacity(CAPACITY));
+            for i in 0..CAPACITY as u32 {
+                assert!(queue.push(PluginParameterEvent::value(i, f64::from(i))));
+            }
+
+            let barrier = Arc::new(Barrier::new(2));
+            let attempts = Arc::new(AtomicUsize::new(0));
+            let stop = Arc::new(AtomicBool::new(false));
+
+            let producer = {
+                let q = Arc::clone(&queue);
+                let b = Arc::clone(&barrier);
+                let att = Arc::clone(&attempts);
+                let st = Arc::clone(&stop);
+                std::thread::spawn(move || {
+                    b.wait();
+                    let mut sent_extra = 0usize;
+                    while sent_extra < MAX_EXTRA && !st.load(Ordering::Acquire) {
+                        let id = (CAPACITY + sent_extra) as u32;
+                        if q.push(PluginParameterEvent::value(id, f64::from(id))) {
+                            sent_extra += 1;
+                        } else {
+                            att.fetch_add(1, Ordering::Relaxed);
+                            std::hint::spin_loop();
+                        }
+                    }
+                    sent_extra
+                })
+            };
+
+            barrier.wait();
+            while attempts.load(Ordering::Relaxed) == 0 {
+                std::hint::spin_loop();
+            }
+
+            let mut out = Vec::new();
+            queue.drain(&mut out);
+
+            assert!(
+                out.len() <= CAPACITY,
+                "single drain exceeded ring capacity: {} > {}",
+                out.len(),
+                CAPACITY
+            );
+            assert!(!out.is_empty());
+
+            stop.store(true, Ordering::Release);
+            let sent_extra = producer.join().unwrap();
+
+            for _ in 0..1024 {
+                if !queue.has_pending() {
+                    break;
+                }
+                queue.drain(&mut out);
+            }
+            assert!(!queue.has_pending(), "pending events did not drain");
+            assert_eq!(out.len(), CAPACITY + sent_extra);
+        }
     }
 }

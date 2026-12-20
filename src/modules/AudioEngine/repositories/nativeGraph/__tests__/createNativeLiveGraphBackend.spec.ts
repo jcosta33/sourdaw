@@ -72,10 +72,11 @@ describe('createNativeLiveGraphBackend', () => {
         const finalize = vi.fn(() => {
             throw new Error('retired NAM start');
         });
-        await expect(backend.rollAtFinalAdmission(2.5, finalize)).resolves.toMatchObject({
+        await expect(backend.rollAtFinalAdmission(2.5, finalize)).resolves.toEqual({
             acceptance: 'rejected',
             application: 'not-applied',
             reason: 'retired NAM start',
+            attachedCrumbs: [],
         });
         expect(finalize).toHaveBeenCalledTimes(1);
         expect(applyGraphCommands).not.toHaveBeenCalled();
@@ -146,6 +147,108 @@ describe('createNativeLiveGraphBackend', () => {
             attachedPlugins: [],
             attachedCrumbs: [],
         });
+    });
+
+    it('reads a live Grand Boule generation and sends addressed preview strikes on the graph wire', async () => {
+        const applyGraphCommands = vi
+            .fn<NativeGraphTransport['applyGraphCommands']>()
+            .mockResolvedValueOnce({
+                acceptance: 'accepted',
+                application: 'applied',
+                runtimeRevision: 1,
+                reports: [
+                    {
+                        kind: 'track',
+                        id: 'audio-1',
+                        deviceIds: ['piano', 'effect'],
+                        grandBoulePreviewTargets: [{ deviceId: 'piano', generation: 'body-from-native' }],
+                    },
+                ],
+            })
+            .mockResolvedValue({ acceptance: 'accepted', application: 'applied', runtimeRevision: 2, reports: [] });
+        const backend = createNativeLiveGraphBackend({ transport: stubTransport(applyGraphCommands) });
+        const topology = await backend.apply(BATCH);
+        expect(topology).toMatchObject({
+            reports: [
+                {
+                    kind: 'track',
+                    id: 'audio-1',
+                    deviceIds: ['piano', 'effect'],
+                    grandBoulePreviewTargets: [{ deviceId: 'piano', generation: 'body-from-native' }],
+                },
+            ],
+        });
+        const generation =
+            topology.application === 'applied'
+                ? topology.reports[0]?.grandBoulePreviewTargets?.[0]?.generation
+                : undefined;
+        if (generation === undefined) {
+            throw new Error('live topology did not report a Grand Boule generation');
+        }
+        const target = { trackId: 'audio-1', deviceId: 'piano' };
+        await expect(
+            backend.apply({
+                schemaVersion: 1,
+                commands: [
+                    { kind: 'start-grand-boule-preview', target, generation, strikeId: 14, note: 61, velocity: 0.42 },
+                ],
+            })
+        ).resolves.toMatchObject({ acceptance: 'accepted', application: 'applied' });
+        await expect(
+            backend.apply({
+                schemaVersion: 1,
+                commands: [{ kind: 'release-grand-boule-preview', target, generation, strikeId: 14 }],
+            })
+        ).resolves.toMatchObject({ acceptance: 'accepted', application: 'applied' });
+
+        expect(applyGraphCommands.mock.calls.slice(1).map(([request]) => request.batch.commands)).toEqual([
+            [
+                {
+                    kind: 'start-grand-boule-preview',
+                    trackId: 'audio-1',
+                    deviceId: 'piano',
+                    generation: 'body-from-native',
+                    strikeId: 14,
+                    note: 61,
+                    velocity: 0.42,
+                },
+            ],
+            [
+                {
+                    kind: 'release-grand-boule-preview',
+                    trackId: 'audio-1',
+                    deviceId: 'piano',
+                    generation: 'body-from-native',
+                    strikeId: 14,
+                },
+            ],
+        ]);
+        backend.dispose();
+    });
+
+    it.each([
+        { targets: null },
+        { targets: [{ deviceId: 'piano', generation: 1 }] },
+        { targets: [{ deviceId: 'piano', generation: '' }] },
+        { targets: [{ deviceId: 'elsewhere', generation: 'body' }] },
+        {
+            targets: [
+                { deviceId: 'piano', generation: 'body' },
+                { deviceId: 'piano', generation: 'duplicate' },
+            ],
+        },
+    ])('refuses malformed Grand Boule preview readback ($targets)', async ({ targets }) => {
+        const transport = stubTransport(async () => ({
+            acceptance: 'accepted',
+            application: 'applied',
+            runtimeRevision: 1,
+            reports: [{ kind: 'track', id: 'audio-1', deviceIds: ['piano'], grandBoulePreviewTargets: targets }],
+        }));
+        const backend = createNativeLiveGraphBackend({ transport });
+        await expect(backend.apply(BATCH)).rejects.toThrow(
+            'apply_graph_commands answered malformed Grand Boule preview targets'
+        );
+        backend.dispose();
     });
 
     it('carries only a canonical live incarnation with the actual admitted fence', async () => {
@@ -231,6 +334,56 @@ describe('createNativeLiveGraphBackend', () => {
         expect(uncorrelated).not.toHaveProperty('correlation');
     });
 
+    describe('onBatchApplied', () => {
+        const APPLIED_ANSWER = { acceptance: 'accepted', application: 'applied', runtimeRevision: 1, reports: [] };
+        const CONTINUING_BATCH: AudioGraphCommandBatch = {
+            schemaVersion: 1,
+            commands: [{ kind: 'set-transport', playing: true, positionSeconds: 0 }],
+        };
+
+        it('is told once after each batch the engine applied', async () => {
+            const onBatchApplied = vi.fn();
+            const backend = createNativeLiveGraphBackend({
+                transport: stubTransport(() => Promise.resolve(APPLIED_ANSWER)),
+                onBatchApplied,
+            });
+
+            await backend.apply(CONTINUING_BATCH);
+            await backend.rollAtFinalAdmission(1, () => ({ positionSeconds: 1 }));
+
+            expect(onBatchApplied).toHaveBeenCalledTimes(2);
+            backend.dispose();
+        });
+
+        it('is not told of a refused batch', async () => {
+            const onBatchApplied = vi.fn();
+            const backend = createNativeLiveGraphBackend({
+                transport: stubTransport(() =>
+                    Promise.resolve({ acceptance: 'rejected', application: 'not-applied', reason: 'refused' })
+                ),
+                onBatchApplied,
+            });
+
+            await backend.apply(CONTINUING_BATCH);
+
+            expect(onBatchApplied).not.toHaveBeenCalled();
+            backend.dispose();
+        });
+
+        it('is not told of a whole-topology replacement, which starts a session', async () => {
+            const onBatchApplied = vi.fn();
+            const backend = createNativeLiveGraphBackend({
+                transport: stubTransport(() => Promise.resolve(APPLIED_ANSWER)),
+                onBatchApplied,
+            });
+
+            await backend.apply({ ...BATCH, replaceTopology: true });
+
+            expect(onBatchApplied).not.toHaveBeenCalled();
+            backend.dispose();
+        });
+    });
+
     it('carries a refusal through with the reason the native side gave', async () => {
         const transport = stubTransport(() =>
             Promise.resolve({
@@ -304,14 +457,40 @@ describe('createNativeLiveGraphBackend', () => {
 
         const result = await createNativeLiveGraphBackend({ transport }).apply(BATCH);
 
-        // No call reached the engine, so nothing attached: the empty report is
-        // the honest one, not an omission.
+        // The transport was invoked, so a missing reply cannot prove non-admission.
         expect(result).toEqual({
             acceptance: 'rejected',
             application: 'not-applied',
+            admissionUnknown: true,
             reason: 'bridge command not exposed',
             attachedCrumbs: [],
         });
+    });
+
+    it('marks an unreadable reply after invocation when its consumer closes, and releases its lease', async () => {
+        const entered = Promise.withResolvers<void>();
+        const reply = Promise.withResolvers<unknown>();
+        let admittedLease: string | undefined;
+        const transport = stubTransport(({ batch }) => {
+            admittedLease = batch.timelineLease;
+            entered.resolve();
+            return reply.promise;
+        });
+        const timelineSampleLifecycle = vi.fn(transport.timelineSampleLifecycle);
+        const backend = createNativeLiveGraphBackend({ transport: { ...transport, timelineSampleLifecycle } });
+        const pending = backend.apply(BATCH);
+        await entered.promise;
+        backend.dispose();
+        reply.resolve({ acceptance: 'accepted', application: 'maybe' });
+        await expect(pending).resolves.toMatchObject({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            admissionUnknown: true,
+        });
+        expect(admittedLease).toEqual(expect.any(String));
+        expect(timelineSampleLifecycle.mock.calls.filter(([request]) => request.action === 'release')).toEqual([
+            [{ action: 'release', lease: admittedLease }],
+        ]);
     });
 
     it('throws on an answer that is no outcome at all, rather than passing it as a result', async () => {

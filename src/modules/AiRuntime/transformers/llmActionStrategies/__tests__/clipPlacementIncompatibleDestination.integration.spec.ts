@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { type Clip, defaultTrackState, markerStore, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
+import { acceptsSidechainInput } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, macroStore } from '#/modules/Command/stores';
 import {
@@ -33,6 +35,10 @@ import {
 import { getProjectContext } from '../../../useCases/getProjectContext';
 import { bridgeLlmToolCalls } from '../../llmActionBridge';
 import { type ToolCallResult } from '../../toolCallParser';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 /**
  * The AI's clip placement calls must not land a clip where the timeline's own
@@ -90,7 +96,12 @@ function clipCountOn(trackId: string): number {
 }
 
 async function runAiCall(call: ToolCallResult): Promise<void> {
-    const bridged = bridgeLlmToolCalls({ calls: [call], context: getProjectContext(), projectPunchRegion: () => null });
+    const bridged = bridgeLlmToolCalls({
+        acceptsSidechainInput,
+        calls: [call],
+        context: getProjectContext(),
+        projectPunchRegion: () => null,
+    });
     for (const action of bridged.actions) {
         await executeAppAction(action as AppAction).catch(() => undefined);
     }

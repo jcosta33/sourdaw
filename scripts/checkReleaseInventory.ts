@@ -32,6 +32,7 @@ import { checkElectronRuntimeProvenance, electronReleaseInventoryContract } from
 import { checkLevainProvenance } from './checkLevainProvenance.ts';
 import { checkLgplRuntimeProvenance } from './checkLgplRuntimeProvenance.ts';
 import { checkProjectLicense } from './checkProjectLicense.ts';
+import { checkPublicAudioWorklets } from './checkPublicAudioWorklets.ts';
 import { licenceInputDigest, type LicenceInputProjection } from './dependencyLicenseInputProjection.ts';
 import { DEPENDENCY_LICENSE_REPORT_PATH } from './dependencyLicenseReport.ts';
 import {
@@ -39,6 +40,7 @@ import {
     LICENCE_PROJECTED_SNAPSHOT_PATHS,
     licenceSnapshotError,
 } from './releaseInventoryLicenceSnapshots.ts';
+import { rustStringLiterals, stringLiterals } from './releaseInventoryStringLiterals.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
 import { wasmArtifacts, type WasmManifest } from './wasm-artifacts.ts';
 
@@ -797,8 +799,6 @@ function trackedSetSha256(
     return trackedFilesSha256(root, files, readFile, budget);
 }
 
-export const AUDIO_WORKLET_SOURCES = ['public/audio/worklets/sidechain-compressor-processor.js'] as const;
-
 const PUBLIC_WASM_ROOT = 'public/wasm';
 const WASM_MANIFEST_PATH = `${PUBLIC_WASM_ROOT}/manifest.json`;
 const AUDIO_ENGINE_WASM_MIRROR_ROOT = 'src/modules/AudioEngine/wasm';
@@ -1475,12 +1475,13 @@ export function assertWholeEngineQuantumCapability(root: string): void {
 }
 
 export function audioWorkletReleaseInventoryContract(root: string): SurfaceContract {
+    const sources = checkPublicAudioWorklets(root);
     return {
         kind: 'project-source',
-        paths: [...AUDIO_WORKLET_SOURCES],
-        sources: [...AUDIO_WORKLET_SOURCES],
+        paths: [...sources],
+        sources: [...sources],
         revisions: ['not-applicable:direct-project-source'],
-        digests: AUDIO_WORKLET_SOURCES.map((path) => `sha256:${fileSha256(resolve(root, path))}:${path}`),
+        digests: sources.map((path) => `sha256:${fileSha256(resolve(root, path))}:${path}`),
         licenses: ['Apache-2.0'],
     };
 }
@@ -2817,57 +2818,10 @@ function isExternalUrl(value: string): boolean {
     }
 }
 
-function stringLiterals(contents: string): string[] {
-    const values: string[] = [];
-    for (let index = 0; index < contents.length; index += 1) {
-        const character = contents[index]!;
-        const next = contents[index + 1];
-        if (character === '/' && next === '/') {
-            index = contents.indexOf('\n', index + 2);
-            if (index === -1) {
-                break;
-            }
-            continue;
-        }
-        if (character === '/' && next === '*') {
-            const end = contents.indexOf('*/', index + 2);
-            if (end === -1) {
-                break;
-            }
-            index = end + 1;
-            continue;
-        }
-        if (character === '#') {
-            index = contents.indexOf('\n', index + 1);
-            if (index === -1) {
-                break;
-            }
-            continue;
-        }
-        if (character !== "'" && character !== '"' && character !== '`') {
-            continue;
-        }
-
-        let value = '';
-        for (index += 1; index < contents.length; index += 1) {
-            const stringCharacter = contents[index]!;
-            if (stringCharacter === '\\' && index + 1 < contents.length) {
-                value += stringCharacter + contents[index + 1]!;
-                index += 1;
-            } else if (stringCharacter === character) {
-                values.push(value);
-                break;
-            } else {
-                value += stringCharacter;
-            }
-        }
-    }
-    return values;
-}
-
-function externalReferences(contents: string): Array<Omit<ExternalReference, 'file'>> {
+function externalReferences(path: string, contents: string): Array<Omit<ExternalReference, 'file'>> {
     const references: Array<Omit<ExternalReference, 'file'>> = [];
-    for (const literal of stringLiterals(contents)) {
+    const literals = extname(path) === '.rs' ? rustStringLiterals(contents) : stringLiterals(contents);
+    for (const literal of literals) {
         const body = literal.replaceAll('\\/', '/');
         const canonical = canonicalizeTemplate(body);
         const urls = canonical.value.match(/(?:https?|wss?):\/\/[^\s'"`<>\\)]+|(?:stun|turn):[^\s'"`<>\\)]+/g) ?? [];
@@ -3180,7 +3134,7 @@ export function loadRepositorySnapshot(
         const contents = readText(path);
         return contents === undefined
             ? []
-            : externalReferences(contents).map((reference) => ({ file: path, ...reference }));
+            : externalReferences(path, contents).map((reference) => ({ file: path, ...reference }));
     });
     const snapshotPaths = sortedUnique([
         ...REQUIRED_SNAPSHOT_PATHS.filter(isSafeTrackedPath),

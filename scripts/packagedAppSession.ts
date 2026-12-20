@@ -29,6 +29,7 @@ import { findAppPageTarget, type AppPageTarget } from './desktopLatencyReadings.
 import { sleep } from './desktopLatencySleep.ts';
 
 const QUIT_GRACE_MS = 10_000;
+const OUTPUT_CLOSE_TIMEOUT_MS = 2_000;
 const APP_READY_TIMEOUT_MS = 30_000;
 const APP_URL_PREFIX = 'app://sourdaw/';
 
@@ -141,15 +142,29 @@ async function pickFreePort(): Promise<number> {
 }
 
 /** SIGTERM, then SIGKILL, then wait for the exit either way: a left-behind app holds the audio device. */
-async function quitApp(child: ChildProcess): Promise<void> {
+async function quitApp(child: ChildProcess, timeoutMs?: number): Promise<void> {
     if (child.exitCode !== null || child.signalCode !== null) {
         return;
     }
     const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
     child.kill('SIGTERM');
     const grace = setTimeout(() => child.kill('SIGKILL'), QUIT_GRACE_MS);
-    await exited;
-    clearTimeout(grace);
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    try {
+        if (timeoutMs === undefined) {
+            await exited;
+        } else {
+            await Promise.race([
+                exited,
+                new Promise<never>((_resolve, reject) => {
+                    deadline = setTimeout(() => reject(new Error('packaged process exit timed out')), timeoutMs);
+                }),
+            ]);
+        }
+    } finally {
+        clearTimeout(grace);
+        clearTimeout(deadline);
+    }
 }
 
 /**
@@ -190,7 +205,7 @@ let activeStep = '';
  */
 export async function step<Result>(
     name: string,
-    run: () => Promise<Result>,
+    run: (startedAt: number) => Promise<Result>,
     timeoutMs: number = STEP_TIMEOUT_MS
 ): Promise<Result> {
     activeStep = name;
@@ -202,7 +217,7 @@ export async function step<Result>(
         }, timeoutMs);
     });
     try {
-        const result = await Promise.race([run(), expiry]);
+        const result = await Promise.race([run(startedAt), expiry]);
         process.stdout.write(`  step: ${name} … ${String(Date.now() - startedAt)} ms\n`);
         return result;
     } catch (error) {
@@ -348,11 +363,58 @@ async function connectToRenderer(
     }
 }
 
+export type PackagedAppOutput = { stdout: string; stderr: string };
+
+export function capturePackagedAppOutput(child: ChildProcess) {
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const collected: string[] = [];
+
+    const collect = (channel: string[]) => (chunk: Buffer) => {
+        const text = chunk.toString('utf8');
+        channel.push(text);
+        collected.push(text);
+    };
+    child.stdout?.on('data', collect(stdout));
+    child.stderr?.on('data', collect(stderr));
+    const closed = new Promise<void>((resolve) => child.once('close', () => resolve()));
+
+    return {
+        output: (): string => collected.join(''),
+        outputAfterClose: async (timeoutMs = OUTPUT_CLOSE_TIMEOUT_MS): Promise<PackagedAppOutput | undefined> => {
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            try {
+                const drained = await Promise.race([
+                    closed.then(() => true),
+                    new Promise<false>((resolve) => {
+                        timer = setTimeout(() => resolve(false), timeoutMs);
+                    }),
+                ]);
+                if (!drained) {
+                    // A descendant can keep the inherited pipes open after app exit.
+                    child.stdout?.destroy();
+                    child.stderr?.destroy();
+                    return undefined;
+                }
+                if (!child.stdout?.readableEnded || !child.stderr?.readableEnded) {
+                    return undefined;
+                }
+                return { stdout: stdout.join(''), stderr: stderr.join('') };
+            } finally {
+                clearTimeout(timer);
+            }
+        },
+    };
+}
+
 export type PackagedApp = {
     page: Page;
     version: CdpVersion;
     /** Everything the packaged process has written to stdout and stderr so far. */
     output: () => string;
+    /** Resolves after both output streams end, or yields no evidence if they fail to drain. */
+    outputAfterClose: () => Promise<PackagedAppOutput | undefined>;
+    quitObserved: () => Promise<{ code: number | null; signal: string | null; forced: boolean }>;
     /** Closes the CDP connection, quits the app, removes the profile directory, and releases the signal handlers. */
     quit: () => Promise<void>;
 };
@@ -370,7 +432,8 @@ export type PackagedApp = {
 export async function launchPackagedApp(
     binary: string,
     profileDir: string,
-    diagnostics: Diagnostics
+    diagnostics: Diagnostics,
+    cwd?: string
 ): Promise<PackagedApp> {
     const port = await pickFreePort();
     const { env: spawnEnv, dropped } = stripPayloadOverrides(process.env);
@@ -382,11 +445,9 @@ export async function launchPackagedApp(
     const child = spawn(binary, [`--remote-debugging-port=${String(port)}`, `--user-data-dir=${profileDir}`], {
         stdio: ['ignore', 'pipe', 'pipe'],
         env: spawnEnv,
+        cwd,
     });
-    const collected: string[] = [];
-    child.stdout?.on('data', (chunk: Buffer) => collected.push(chunk.toString('utf8')));
-    child.stderr?.on('data', (chunk: Buffer) => collected.push(chunk.toString('utf8')));
-    const output = (): string => collected.join('');
+    const { output, outputAfterClose } = capturePackagedAppOutput(child);
 
     // An async spawn failure (the binary present but not executable, for
     // instance) fires `child`'s own 'error' event; with no listener that is
@@ -419,9 +480,9 @@ export async function launchPackagedApp(
     const removeSigintTeardown = installTeardownOnSignal('SIGINT', child, profileDir);
     const removeSigtermTeardown = installTeardownOnSignal('SIGTERM', child, profileDir);
 
-    const quitProcess = async (): Promise<void> => {
+    const quitProcess = async (timeoutMs?: number): Promise<void> => {
         abortController.abort();
-        await quitApp(child);
+        await quitApp(child, timeoutMs);
         reportProfileRemoval(profileDir, removeProfileDir(profileDir));
         removeSigintTeardown();
         removeSigtermTeardown();
@@ -441,6 +502,25 @@ export async function launchPackagedApp(
         page: connected.page,
         version: connected.version,
         output,
+        outputAfterClose,
+        quitObserved: async () => {
+            const { promise: closeDeadline, resolve } = Promise.withResolvers<void>();
+            const timer = setTimeout(resolve, 2000);
+            try {
+                await Promise.race([
+                    connected.browser.close().catch(() => {
+                        process.stderr.write(
+                            'Could not close the packaged browser connection before process teardown.\n'
+                        );
+                    }),
+                    closeDeadline,
+                ]);
+            } finally {
+                clearTimeout(timer);
+            }
+            await quitProcess(12000);
+            return { code: child.exitCode, signal: child.signalCode, forced: child.signalCode === 'SIGKILL' };
+        },
         quit: async () => {
             await connected.browser.close();
             await quitProcess();

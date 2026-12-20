@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     AutomergeStorageWriteConflictError,
@@ -9,12 +10,7 @@ import {
     flushAutomergeStorageWrites,
     runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
-import {
-    persistDeviceParam,
-    resolveEligibleDeviceWriteTarget,
-    type Track,
-    trackStore,
-} from '#/modules/Arrangement/stores';
+import { resolveEligibleDeviceWriteTarget, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { clampDeviceParameterValue, createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { leaveSession } from '#/modules/Collaboration/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
@@ -56,6 +52,10 @@ import { setFermenterParamWithAudio } from '../../../useCases/fermenterParamBrid
 import { getFermenterHandlers } from '../../../useCases/getFermenterHandlers';
 import { selectFermenterFilterChoice } from '../../../useCases/selectFermenterFilterChoice';
 import { FermenterPanel } from '../FermenterPanel';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const audio = vi.hoisted(() => ({ updateDeviceParam: vi.fn(), updateDevicePatch: vi.fn() }));
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
@@ -215,7 +215,6 @@ describe('Fermenter Filter selection through Command', () => {
         fermenterStore.set({});
         setFermenterDependencies({
             clampDeviceParameterValue,
-            persistDeviceParam,
             updateDeviceParam: audio.updateDeviceParam,
             updateDevicePatch: audio.updateDevicePatch,
             resolveEligibleDeviceWriteTarget,
@@ -658,26 +657,26 @@ describe('Fermenter Filter selection through Command', () => {
         await expectModel(0, 0);
     });
 
-    it('keeps an ordinary panel control and runtime filter automation outside manual history', async () => {
+    it('keeps waveform and filter selections independent of runtime filter automation', async () => {
         renderPanel();
         fireEvent.click(screen.getByRole('tab', { name: 'Oscillator' }));
         fireEvent.click(screen.getByRole('button', { name: 'Square' }));
         await waitFor(() => expect(rawValues().oscWaveform).toBe(2));
-        expect(depth()).toBe(0);
+        expect(depth()).toBe(1);
         expect(audio.updateDevicePatch).toHaveBeenLastCalledWith(
             TRACK_ID,
             DEVICE_ID,
             expect.objectContaining({ osc_waveform: 2 })
         );
         fireEvent.click(screen.getAllByRole('tab', { name: /^Filter$/ })[0]!);
-        await chooseModel(1, 1);
+        await chooseModel(1, 2);
         act(() => applyFermenterRuntimeParam({ deviceId: DEVICE_ID, paramId: 'filterModel', value: 4 }));
-        await expectModel(1, 1);
+        await expectModel(1, 2);
         expect(audio.updateDeviceParam).toHaveBeenLastCalledWith(TRACK_ID, DEVICE_ID, 'filter_model', 4);
         act(() => applyFermenterRuntimeParam({ deviceId: DEVICE_ID, paramId: 'filterMode', value: 2 }));
         expect(rawValues().filterMode).toBe(0);
         expect(getFermenterState(DEVICE_ID).patch.filterMode).toBe(0);
-        expect(depth()).toBe(1);
+        expect(depth()).toBe(2);
         expect(audio.updateDeviceParam).toHaveBeenLastCalledWith(TRACK_ID, DEVICE_ID, 'filter_mode', 2);
     });
 

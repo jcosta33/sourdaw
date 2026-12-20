@@ -7,14 +7,25 @@
  * Effect processor: reads from inputs[0] (main) and inputs[1] (sidechain), writes to outputs[0].
  */
 
-import { GLUTEN_DSP_PARAM_NAMES } from '../models/GlutenDspParamNames';
-import { GLUTEN_RUNTIME_PARAMETER_COUNT, isGlutenRuntimeParameterId } from '../models/GlutenRuntimeControl';
+import {
+    advanceWorkletFrameClock,
+    createWorkletFrameClock,
+    WORKLET_RENDER_QUANTUM_FRAMES,
+} from '#/infra/audioWorklet/workletFrameClock';
+
+import {
+    applyGlutenParam,
+    GLUTEN_RUNTIME_PARAMETER_COUNT,
+    isGlutenRuntimeParameterId,
+} from '../models/GlutenRuntimeControl';
+import { createLatencyReport, isLatencyReportRequest } from '../models/OfflineLatencyReport';
 import { SET_FALLBACK_PARAM_COMMAND } from '../models/RuntimeDeviceControl';
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, GlutenInstance } from '../wasm/daw_dsp.js';
 
 import { beginTelemetryPublish, endTelemetryPublish } from './telemetrySeqlock';
 import { WasmView } from './wasmView';
+import { createProcessFault, reportProcessFault } from './workletProcessFault';
 
 /**
  * Port message discriminants, restated from the app-side owner
@@ -48,7 +59,9 @@ class GlutenProcessor extends AudioWorkletProcessor {
     _instance: GlutenInstance | null = null;
     _memory: WebAssembly.Memory | null = null;
     _ready = false;
+    _clock = createWorkletFrameClock();
     _faulted = false;
+    _processFault = createProcessFault();
     _meterCounter = 0;
     _sabView: Float32Array | null = null;
     /** Int32 view over the same slot bytes — carries the seqlock counter (RT-2). */
@@ -96,6 +109,8 @@ class GlutenProcessor extends AudioWorkletProcessor {
                 ) {
                     this._sabView = new Float32Array(msg.sab, msg.byteOffset, 32);
                     this._sabSeqView = new Int32Array(msg.sab, msg.byteOffset, 32);
+                } else if (isLatencyReportRequest(msg)) {
+                    this._reportLatency();
                 } else if (this._initializeFallbackControl(msg)) {
                     return;
                 } else {
@@ -190,14 +205,19 @@ class GlutenProcessor extends AudioWorkletProcessor {
             return;
         }
         const oldLatency = this._instance.get_latency_samples();
-        this._instance.set_param(
-            GLUTEN_DSP_PARAM_NAMES[message.target.parameterId] ?? message.target.parameterId,
-            message.value
-        );
+        applyGlutenParam(this._instance, message.target.parameterId, message.value);
         const newLatency = this._instance.get_latency_samples();
         if (newLatency !== oldLatency) {
             this.port.postMessage({ type: LATENCY_CHANGED_MESSAGE_TYPE, latency: newLatency });
         }
+    }
+
+    _reportLatency(): void {
+        if (!this._instance || this._faulted) {
+            this.port.postMessage(createLatencyReport(null));
+            return;
+        }
+        this.port.postMessage(createLatencyReport(this._instance.get_latency_samples()));
     }
 
     _initWasm(wasmModule: WebAssembly.Module): void {
@@ -220,19 +240,24 @@ class GlutenProcessor extends AudioWorkletProcessor {
     }
 
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
-        if (!this._ready || this._faulted) {
+        advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
+        if (!this._ready) {
             return true;
         }
 
         const input = inputs[0];
         const output = outputs[0];
-        if (!input || input.length < 2 || !output || output.length < 2) {
+        if (!input || !output || output.length < 2) {
             return true;
         }
 
         const in0 = input[0];
         const out0 = output[0];
         if (!in0 || !out0) {
+            return true;
+        }
+        if (this._faulted) {
+            this._passthrough(input, output);
             return true;
         }
         const frames = out0.length;
@@ -295,9 +320,9 @@ class GlutenProcessor extends AudioWorkletProcessor {
                     endTelemetryPublish(this._sabSeqView);
                 }
             }
-        } catch (error) {
+        } catch {
             this._faulted = true;
-            this.port.postMessage({ type: 'error', message: String(error) });
+            reportProcessFault(this.port, this._processFault, this._clock.frame, 'process-failed');
             this._passthrough(input, output);
         }
 

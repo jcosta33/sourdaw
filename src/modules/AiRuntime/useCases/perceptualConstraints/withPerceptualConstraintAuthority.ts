@@ -4,6 +4,7 @@ import { digest } from '#/utils/canonicalDigest';
 import { getCreativeSelectionSnapshot } from '../../models/CreativeInterpretation';
 import { type PerceptualConstraintReading } from '../../models/PerceptualConstraint';
 import { type ProjectContext } from '../../models/ProjectContext';
+import { readTargetSetKey } from '../../transformers/perceptualConstraintIdentity';
 import { type MetricGoal, type MetricGoalState, type MetricRequestAuthority } from '../metricGoalContractTypes';
 
 import { readPerceptualConstraintGoals } from './readPerceptualConstraintGoals';
@@ -22,7 +23,11 @@ function changesNoSound(operation: string): boolean {
     );
 }
 
-/** What one constraint goal asks for, whichever authority or reading position states it. */
+/**
+ * What one constraint goal asks for, whichever authority or reading position states it: the same
+ * protection over the same targets is one hold whatever its wording, and only a clause no measurement
+ * verifies is told apart by its words.
+ */
 function readHoldKey(goal: MetricGoal): string | null {
     if (goal.source.kind !== 'constraint') {
         return null;
@@ -30,11 +35,11 @@ function readHoldKey(goal: MetricGoal): string | null {
     const { constraintId, clause } = goal.source;
     return JSON.stringify([
         constraintId,
-        clause,
+        constraintId === 'unsupported' ? clause : null,
         goal.relation,
         goal.metricId,
         goal.band,
-        goal.targetIds,
+        readTargetSetKey(goal.targetIds),
         goal.tolerance,
     ]);
 }
@@ -53,12 +58,17 @@ export function withPerceptualConstraintAuthority(input: {
     commandBatch: CommandBatch;
 }): MetricGoalState | null {
     const original = input.state ?? { schemaVersion: 1, authorities: [], steps: [], proofs: [], binding: null };
-    // A refinement inherits the card's state with the holds its constraints already joined, so only
-    // a hold no authority of the state holds yet is joined, and never twice.
+    // A refinement inherits the card's state with the holds its constraints already joined. Add each
+    // admitted goal so overlapping constraints in this reading also join their shared hold only once.
     const held = new Set(original.authorities.flatMap((authority) => authority.goals.map(readHoldKey)));
-    const goals = readPerceptualConstraintGoals(input.reading, input.context).filter(
-        (goal) => !held.has(readHoldKey(goal))
-    );
+    const goals = readPerceptualConstraintGoals(input.reading, input.context).filter((goal) => {
+        const key = readHoldKey(goal);
+        if (held.has(key)) {
+            return false;
+        }
+        held.add(key);
+        return true;
+    });
     if (goals.length === 0) {
         return input.state;
     }

@@ -124,6 +124,15 @@ jobs:
       - name: Device write boundary census
         run: pnpm test:run src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts
 
+      # Seeded random walks over executeAppAction, undo, redo and save/reopen.
+      # Nightly only, by owner decision (PR CI is a bottleneck); the spec is a
+      # no-op unless SOURDAW_PROPERTY_WALKS=1.
+      - name: Edit and undo property walks
+        timeout-minutes: 10
+        env:
+          SOURDAW_PROPERTY_WALKS: '1'
+        run: pnpm test:run src/app/__tests__/editUndoPropertyWalk.integration.spec.ts
+
       # Every case assembles a full release candidate, so the file is isolated
       # from the unit shards rather than paying that cost under their load.
       - name: Release proof
@@ -136,6 +145,14 @@ jobs:
 
       - name: Health gate infrastructure
         run: pnpm test:health-gates
+
+      # Nightly only: the suites export and measure several minutes of audio
+      # against AES17, EBU R 128 and the dither literature. They are skipped
+      # everywhere else because the gate variable is unset.
+      - name: Export conformance
+        env:
+          SOURDAW_EXPORT_CONFORMANCE: '1'
+        run: pnpm test:run src/modules/AudioRendering/useCases/audioExport/__tests__/exportConformance
 
   lint:
     name: Lint
@@ -211,7 +228,7 @@ jobs:
         run: pnpm deps:validate
 
   unit:
-    name: Unit suite ${{ matrix.shard }}/4
+    name: Unit suite ${{ matrix.shard }}/6
     needs: decide
     if: needs.decide.outputs.web == 'true'
     runs-on: ubuntu-latest
@@ -219,7 +236,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -262,13 +279,10 @@ jobs:
       - name: Install dependencies
         run: node scripts/runIsolatedUnitShard.ts install --context "${{ steps.unit_isolation.outputs.context }}"
 
-      # Real-render specs launch Chromium from inside a loaded shard. Without
-      # the pinned Playwright build they fall back to the image's full Chrome,
-      # whose cold start exceeded a 120s warm-up under shard load (run
-      # 42099824047). The isolated account installs it into its own HOME,
-      # bounded like the required unit shards' install in validation.yml.
+      # The 125.7 MiB shell download reached only 20% after 85s in run
+      # 44331696186. Playwright times out idle connections after 30s.
       - name: Install Chromium
-        timeout-minutes: 2
+        timeout-minutes: 10
         run: node scripts/runIsolatedUnitShard.ts browsers --context "${{ steps.unit_isolation.outputs.context }}"
 
       # Keep the shard within the repository's two-worker test limit.
@@ -276,7 +290,7 @@ jobs:
         id: run_shard
         env:
           VITEST_MAX_WORKERS: 2
-        run: node scripts/runIsolatedUnitShard.ts shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/4
+        run: node scripts/runIsolatedUnitShard.ts shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/6
 
       - name: Report shard failure
         if: ${{ !cancelled() && steps.run_shard.outcome == 'failure' }}
@@ -326,7 +340,9 @@ jobs:
     # daw-wasm-decoder, proof-chamber and scoring ride `main` as the committed
     # `public/wasm/*` packages, and this job is the only leg of the nightly
     # train that tests them, so `deploy-web` waits on it. `sourdaw-native` is
-    # excluded for the platform reason `native-macos` records below.
+    # excluded: `native-macos` below tests it here, and pull-request
+    # validation's `native-linux` and `native-windows-crate` legs lint and
+    # test it on Linux and Windows.
     #
     # The collaboration server is deliberately not here: sharing one job made
     # a server test failure freeze the web deploy even though the bundle ships
@@ -440,11 +456,19 @@ jobs:
       - name: Test the native crate
         run: cargo test --package sourdaw-native --features napi-addon
 
+      # Nightly only: the render-invariance suite renders a rich graph several
+      # seconds long at many block sizes and several sample rates, which would
+      # spend pull-request CI budget for evidence that only drifts slowly. Its
+      # cases are `#[ignore]`d, so no other leg runs them.
+      - name: Native render invariance
+        run: cargo test --package sourdaw-native --features napi-addon render_invariance -- --ignored
+
   native-windows:
     name: Native audio backend (Windows)
     needs: decide
     # The Windows half of the same platform evidence, in debug profile for the
-    # reason `native-macos` records above.
+    # reason `native-macos` records above. The desktop package smoke separately
+    # builds the Windows addon and scan helper in release mode and launches the installer output.
     #
     # The WASAPI backend under crates/daw-engine/src/device/wasapi/ compiles
     # only for the Windows target: elsewhere `cfg(any(windows, test))` reaches
@@ -558,6 +582,13 @@ jobs:
         id: build-packaged-app
         run: pnpm desktop:build
 
+      # Record the bytes this job produced before any packaged-app consumer runs.
+      - name: Capture the Fermenter build receipt
+        id: capture-fermenter
+        if: ${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && steps.build-packaged-app.outcome == 'success' }}
+        continue-on-error: true
+        run: node scripts/proveDesktopFermenter.ts --capture --receipt "$RUNNER_TEMP/sourdaw-fermenter-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
+
       - name: Measure the packaged app
         run: pnpm desktop:measure --json measurements/desktop-latency/nightly-${{ github.sha }}.json
 
@@ -591,6 +622,180 @@ jobs:
           name: desktop-agent-workspace-${{ github.sha }}
           path: measurements/desktop-agent-workspace/nightly-${{ github.sha }}.json
           retention-days: 90
+
+      # This observation reports its own verdict and leaves the Nightly job result unchanged.
+      - name: Prove Fermenter in the packaged app
+        id: prove-fermenter
+        if: ${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && steps.build-packaged-app.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          FERMENTER_CAPTURE_OUTCOME: ${{ steps.capture-fermenter.outcome }}
+        run: |
+          status=0
+          node scripts/proveDesktopFermenter.ts --receipt "$RUNNER_TEMP/sourdaw-fermenter-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \
+            --json "$RUNNER_TEMP/sourdaw-fermenter-proof-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" || status=$?
+          case "$status" in
+            0) verdict=proven ;;
+            1) verdict=failed ;;
+            *) verdict=not-run ;;
+          esac
+          printf 'Fermenter packaged proof — **%s**\n' "$verdict" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -ne 0 ]; then
+            echo "::warning::Fermenter packaged proof reported $verdict"
+          fi
+          exit "$status"
+
+      - name: Upload the Fermenter proof record
+        if: ${{ !cancelled() && (steps.prove-fermenter.outcome == 'success' || steps.prove-fermenter.outcome == 'failure') }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-fermenter-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sourdaw-fermenter-proof-${{ github.run_id }}-${{ github.run_attempt }}.json
+          retention-days: 7
+          if-no-files-found: error
+
+      # The family observer uses the same build receipt and retains all route outcomes.
+      - name: Prove premium editor mounts in the packaged app
+        id: prove-premium-editors
+        if: ${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && steps.build-packaged-app.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          FERMENTER_CAPTURE_OUTCOME: ${{ steps.capture-fermenter.outcome }}
+        run: |
+          node scripts/proveDesktopFermenter.ts --family --receipt "$RUNNER_TEMP/sourdaw-fermenter-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \
+            --json "$RUNNER_TEMP/sourdaw-premium-editors-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
+
+      - name: Upload the premium editor proof record
+        if: ${{ !cancelled() && (steps.prove-premium-editors.outcome == 'success' || steps.prove-premium-editors.outcome == 'failure') }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-premium-editors-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sourdaw-premium-editors-${{ github.run_id }}-${{ github.run_attempt }}.json
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Prove premium editor workspace in the packaged app
+        id: prove-editor-workspace
+        if: ${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && steps.build-packaged-app.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          FERMENTER_CAPTURE_OUTCOME: ${{ steps.capture-fermenter.outcome }}
+        run: |
+          node scripts/proveDesktopFermenter.ts --workspace --receipt "$RUNNER_TEMP/sourdaw-fermenter-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \
+            --json "$RUNNER_TEMP/sourdaw-editor-workspace-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
+
+      - name: Upload the premium editor workspace proof record
+        if: ${{ !cancelled() && (steps.prove-editor-workspace.outcome == 'success' || steps.prove-editor-workspace.outcome == 'failure') }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-editor-workspace-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sourdaw-editor-workspace-${{ github.run_id }}-${{ github.run_attempt }}.json
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Observe Grand Boule output audition in the packaged app
+        id: prove-grand-boule-audition
+        if: ${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && steps.build-packaged-app.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          FERMENTER_CAPTURE_OUTCOME: ${{ steps.capture-fermenter.outcome }}
+        run: |
+          if [ "${RUNNER_ENVIRONMENT:-}" = "github-hosted" ]; then
+            if ! SwitchAudioSource -t input -s "BlackHole 2ch"; then
+              echo "::warning::Could not preselect BlackHole input; the packaged audition will verify the current input"
+            fi
+          else
+            echo "::warning::BlackHole input preselection is limited to GitHub-hosted runners"
+          fi
+          node scripts/proveDesktopFermenter.ts --audition --receipt "$RUNNER_TEMP/sourdaw-fermenter-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \
+            --json "$RUNNER_TEMP/sourdaw-grand-boule-audition-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
+
+      - name: Upload the Grand Boule output audition record
+        if: ${{ !cancelled() && (steps.prove-grand-boule-audition.outcome == 'success' || steps.prove-grand-boule-audition.outcome == 'failure') }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-grand-boule-audition-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sourdaw-grand-boule-audition-${{ github.run_id }}-${{ github.run_attempt }}.json
+          retention-days: 7
+          if-no-files-found: error
+
+      # Remove this diagnostic after capturing its first eligible scheduled record.
+      - name: Compare the Grand Boule BlackHole capture buffer
+        id: compare-grand-boule-buffer
+        if: ${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && steps.build-packaged-app.outcome == 'success' && (steps.prove-grand-boule-audition.outcome == 'success' || steps.prove-grand-boule-audition.outcome == 'failure') }}
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          FERMENTER_CAPTURE_OUTCOME: ${{ steps.capture-fermenter.outcome }}
+        run: |
+          if [ "${RUNNER_ENVIRONMENT:-}" != "github-hosted" ]; then
+            exit 2
+          fi
+          node scripts/compareDesktopGrandBouleBuffer.ts --baseline "$RUNNER_TEMP/sourdaw-grand-boule-audition-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \
+            --receipt "$RUNNER_TEMP/sourdaw-fermenter-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \
+            --json "$RUNNER_TEMP/sourdaw-grand-boule-buffer-comparison-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
+
+      - name: Upload the Grand Boule buffer comparison record
+        if: ${{ !cancelled() && steps.compare-grand-boule-buffer.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-grand-boule-buffer-comparison-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sourdaw-grand-boule-buffer-comparison-${{ github.run_id }}-${{ github.run_attempt }}.json
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Observe Crumbs Sampler in the packaged app
+        id: prove-crumbs-sampler
+        if: ${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && steps.build-packaged-app.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          FERMENTER_CAPTURE_OUTCOME: ${{ steps.capture-fermenter.outcome }}
+        run: |
+          node scripts/proveDesktopFermenter.ts --crumbs --receipt "$RUNNER_TEMP/sourdaw-fermenter-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \
+            --json "$RUNNER_TEMP/sourdaw-crumbs-sampler-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
+
+      - name: Upload the Crumbs Sampler record
+        if: ${{ !cancelled() && (steps.prove-crumbs-sampler.outcome == 'success' || steps.prove-crumbs-sampler.outcome == 'failure') }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-crumbs-sampler-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sourdaw-crumbs-sampler-${{ github.run_id }}-${{ github.run_attempt }}.json
+          retention-days: 7
+          if-no-files-found: error
+
+      # Keep the paired witness after every canonical signed observation.
+      - name: Diagnose the Grand Boule reference across Core Audio
+        id: diagnose-grand-boule-reference
+        if: ${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && steps.build-packaged-app.outcome == 'success' && steps.prove-grand-boule-audition.outcome == 'failure' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          FERMENTER_CAPTURE_OUTCOME: ${{ steps.capture-fermenter.outcome }}
+        run: |
+          node scripts/diagnoseDesktopGrandBouleReference.ts --receipt "$RUNNER_TEMP/sourdaw-fermenter-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \
+            --canonical "$RUNNER_TEMP/sourdaw-grand-boule-audition-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \
+            --json "$RUNNER_TEMP/sourdaw-grand-boule-reference-witness-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
+
+      - name: Upload the Grand Boule reference witness record
+        if: ${{ !cancelled() && steps.diagnose-grand-boule-reference.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-grand-boule-reference-witness-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sourdaw-grand-boule-reference-witness-${{ github.run_id }}-${{ github.run_attempt }}.json
+          retention-days: 7
+          if-no-files-found: error
 
   e2e:
     name: End-to-end ${{ matrix.shard }}/12
@@ -629,6 +834,20 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
 
+      # The real-model Kokoro spec reads its pinned artifacts from this directory;
+      # without it the spec would download them inside its own test timeout.
+      - name: Restore Kokoro fixtures
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/kokoro-fixtures
+          key: kokoro-fixtures-v1-${{ hashFiles('tests/e2e/kokoroFixtureArtifacts.ts') }}
+
+      - name: Prefetch Kokoro fixtures
+        timeout-minutes: 15
+        env:
+          SOURDAW_KOKORO_FIXTURE_DIR: ${{ runner.temp }}/kokoro-fixtures
+        run: node scripts/prefetchKokoroFixtures.ts
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
@@ -640,6 +859,8 @@ jobs:
 
       - name: Run shard
         id: run_shard
+        env:
+          SOURDAW_KOKORO_FIXTURE_DIR: ${{ runner.temp }}/kokoro-fixtures
         run: pnpm test:e2e --shard=${{ matrix.shard }}/12 --reporter=blob
 
       - name: Report shard failure
@@ -748,126 +969,6 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 7
-
-  e2e-coverage:
-    name: End-to-end coverage ${{ matrix.shard }}/12
-    # Records which app source files each browser test executed, for test
-    # impact analysis (docs/affected-e2e.md). It gates nothing: coverage
-    # collection slows the browser, so it stays out of the gating `e2e` train,
-    # whose timing-bounded specs it could push over budget. A failing test is
-    # recorded and always selected by the map; the gating train owns failures.
-    needs: decide
-    if: needs.decide.outputs.heavy == 'true' && needs.decide.outputs.e2e == 'true'
-    runs-on: ubuntu-latest
-    container:
-      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
-      options: --init --ipc=host
-    defaults:
-      run:
-        shell: bash
-    timeout-minutes: 75
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up pnpm
-        uses: ./.github/actions/setup-pnpm
-        with:
-          package_json_file: package.json
-
-      - name: Set up Node
-        timeout-minutes: 3
-        continue-on-error: true
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Verify preinstalled browser runtime
-        timeout-minutes: 2
-        run: node scripts/verifyPlaywrightRuntime.ts 1.65.1
-
-      # Test failures leave this step green because each failing test writes a
-      # record the map always selects. The step fails unless at least one
-      # record in the shard is complete and passed: a shard without one, such
-      # as when the coverage fixture breaks for every test, proves nothing.
-      - name: Run shard with coverage
-        env:
-          SHARD: ${{ matrix.shard }}
-        run: |
-          set -uo pipefail
-          export SOURDAW_E2E_COVERAGE_DIR="$PWD/e2e-coverage"
-          status=0
-          pnpm test:e2e --shard="$SHARD/12" --reporter=line || status=$?
-          printf 'Playwright exited with status %s\n' "$status"
-          if ! node scripts/e2eCoverageMap.ts --check-records "$SOURDAW_E2E_COVERAGE_DIR"; then
-            printf '::error title=Unusable coverage records::Shard %s wrote no complete, passed coverage record.\n' "$SHARD"
-            exit 1
-          fi
-
-      - name: Upload coverage records
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: e2e-coverage-${{ matrix.shard }}
-          path: e2e-coverage/
-          if-no-files-found: error
-          retention-days: 7
-
-  e2e-coverage-map:
-    name: End-to-end coverage map
-    needs: e2e-coverage
-    if: ${{ !cancelled() && needs.e2e-coverage.result != 'skipped' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Enable Corepack
-        run: corepack enable
-
-      - name: Set up pnpm
-        uses: ./.github/actions/setup-pnpm
-        with:
-          package_json_file: package.json
-
-      - name: Set up Node
-        timeout-minutes: 3
-        continue-on-error: true
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Download coverage records
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: e2e-coverage-*
-          path: all-e2e-coverage
-          merge-multiple: true
-
-      - name: Build the coverage map
-        env:
-          COMMIT: ${{ github.sha }}
-        run: node scripts/e2eCoverageMap.ts --records all-e2e-coverage --commit "$COMMIT" --out e2e-coverage-map.json
-
-      - name: Upload the coverage map
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: e2e-coverage-map
-          path: e2e-coverage-map.json
-          if-no-files-found: error
-          retention-days: 14
 
   codeql:
     name: CodeQL
@@ -1258,8 +1359,6 @@ jobs:
         desktop-measure,
         e2e,
         e2e-report,
-        e2e-coverage,
-        e2e-coverage-map,
         browser-ai-webgpu,
         codeql,
         secrets,

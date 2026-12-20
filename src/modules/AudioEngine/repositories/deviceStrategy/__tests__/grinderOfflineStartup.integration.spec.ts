@@ -58,9 +58,14 @@ describe('offline Grinder startup consumption', () => {
             parameters = new Map<string, AudioParam>();
             disconnect = vi.fn();
             onprocessorerror: (() => void) | null = null;
+            listeners = new Set<(event: MessageEvent<unknown>) => void>();
             port = {
                 onmessage: null as ((event: MessageEvent<unknown>) => void) | null,
                 close: vi.fn(),
+                addEventListener: (_type: string, listener: (event: MessageEvent<unknown>) => void) =>
+                    this.listeners.add(listener),
+                removeEventListener: (_type: string, listener: (event: MessageEvent<unknown>) => void) =>
+                    this.listeners.delete(listener),
                 postMessage: (data: unknown) => {
                     if (
                         typeof data === 'object' &&
@@ -78,7 +83,11 @@ describe('offline Grinder startup consumption', () => {
                 worklets.push(this);
                 processor = new Processor(options);
                 processor.port.postMessage = vi.fn((data: unknown) => {
-                    this.port.onmessage?.(new MessageEvent('message', { data }));
+                    const event = new MessageEvent('message', { data });
+                    this.port.onmessage?.(event);
+                    for (const listener of [...this.listeners]) {
+                        listener(event);
+                    }
                 });
             }
         }

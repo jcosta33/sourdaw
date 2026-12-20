@@ -1,3 +1,4 @@
+import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { normalizePromptText } from './normalizePromptText';
 import { parsePromptNumberValue } from './parsePromptNumberValue';
 
@@ -28,15 +29,15 @@ export type PromptDecibelFigure = {
 };
 
 /** `dB`, `db`, `d b`, immediately after the number. */
-const DECIBEL_UNIT_PATTERN = /^\s*d\s?b\b/iu;
+export const DECIBEL_UNIT_PATTERN = /^\s*d\s?b\b/iu;
 
-const ARTICLES: ReadonlySet<string> = new Set(['a', 'an', 'the']);
+export const ARTICLES: ReadonlySet<string> = new Set(['a', 'an', 'the']);
 
 /** Words that put the figure where the level should land. */
-const ABSOLUTE_CONNECTORS: ReadonlySet<string> = new Set(['at', 'to']);
+export const ABSOLUTE_CONNECTORS: ReadonlySet<string> = new Set(['at', 'to']);
 
 /** Words that bind a figure as the starting state rather than the requested destination. */
-const SOURCE_CONNECTORS: ReadonlySet<string> = new Set(['from']);
+export const SOURCE_CONNECTORS: ReadonlySet<string> = new Set(['from']);
 
 /** Words that put the figure on the distance the level should move. */
 const RELATIVE_CONNECTORS: ReadonlySet<string> = new Set(['by', 'down', 'up']);
@@ -78,9 +79,6 @@ const LOUDER_RANGE_VERBS: readonly string[] = ['lift'];
 function namesPhrase(normalizedScope: string, phrase: string): boolean {
     return ` ${normalizedScope} `.includes(` ${phrase} `);
 }
-
-/** The glyph a masked project reference is written in; `maskProjectReferences.ts` owns it. */
-const PROJECT_REFERENCE_MASK_GLYPH = '□';
 
 /** Only punctuation and spacing may separate a masked reference from the figure. */
 const PROJECT_REFERENCE_BOUNDARY_PATTERN = new RegExp(`${PROJECT_REFERENCE_MASK_GLYPH}[\\p{P}\\s]*$`, 'u');

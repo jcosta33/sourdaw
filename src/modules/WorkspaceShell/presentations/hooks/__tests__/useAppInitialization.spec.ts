@@ -1,10 +1,12 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { logger } from '#/infra/logger/appLogger';
 import { syncSoloModePreference } from '#/modules/Arrangement/useCases';
 import {
     initializeAudioEngine,
+    getAudioContext,
     resumeEngine,
     requestMicPermission,
     syncAutoInputMonitoring,
@@ -12,7 +14,9 @@ import {
 } from '#/modules/AudioEngine/useCases';
 import { syncControlRoomMonitoring } from '#/modules/ControlRoom/useCases';
 import { syncKneadToEngine } from '#/modules/Knead/useCases';
+import { initWebMidi } from '#/modules/MIDI/useCases';
 import { finishProjectLoading, loadProject, reportProjectLoadFailure, saveProject } from '#/modules/Project/useCases';
+import { restoreLibrary, seedFactoryLibrary } from '#/modules/SampleLibrary/useCases';
 import { syncTransportMapsToNativeSession } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -42,6 +46,9 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     // `loadProject` — never runs.
     syncNativeTimelineSamples: vi.fn(() => vi.fn()),
     syncAutoInputMonitoring: vi.fn(() => vi.fn()),
+    cacheAudioBuffer: vi.fn(),
+    getCachedAudioBuffer: vi.fn(),
+    restoreUnpinnedAudioBuffersFromIdb: vi.fn(async () => ({ absentIds: [], release: () => {} })),
 }));
 vi.mock('#/modules/ControlRoom/useCases', () => ({
     syncControlRoomMonitoring: vi.fn(() => vi.fn()),
@@ -90,8 +97,21 @@ vi.mock('#/modules/Project/useCases', () => ({
     whenProjectIdentityTransitionDependenciesConfigured: () => identityTransitionReady.ready,
 }));
 vi.mock('#/modules/SampleLibrary/useCases', () => ({
-    restoreLibrary: vi.fn().mockResolvedValue(undefined),
+    restoreLibrary: vi.fn().mockResolvedValue('restored'),
     seedFactoryLibrary: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('#/modules/FactorySynthesis/useCases', () => ({
+    FACTORY_LIBRARY_ROOT_ID: 'factory-root',
+    FACTORY_SEED_FLAG_KEY: 'test:factory-seeded',
+    renderFactorySamples: vi.fn(async () => [
+        {
+            id: 'factory-sample',
+            name: 'Factory',
+            category: 'drums',
+            tags: [],
+            buffer: { length: 8, numberOfChannels: 1, duration: 8 / 44100, sampleRate: 44100 },
+        },
+    ]),
 }));
 vi.mock('#/modules/Synth/useCases', () => ({ registerProSynthInstruments: vi.fn() }));
 vi.mock('#/modules/Transport/useCases', () => ({
@@ -137,7 +157,7 @@ beforeEach(() => {
 describe('useAppInitialization — solo mode preference sync', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        mockPreferencesValueHolder.current = { uiScale: 1, soloMode: 'afl', autoSave: false };
+        mockPreferencesValueHolder.current = { uiScale: 1, soloMode: 'pfl', autoSave: false };
         try {
             localStorage.setItem('wd:first-load-hint-shown', '1');
         } catch {
@@ -417,19 +437,54 @@ describe('useAppInitialization — knead engine subscription teardown', () => {
         expect(unsubscribe).toHaveBeenCalledTimes(1);
     });
 
-    it('unsubscribes Auto input monitoring that lands after the hook has already unmounted', async () => {
-        const unsubscribe = vi.fn();
-        vi.mocked(syncAutoInputMonitoring).mockReturnValue(unsubscribe);
+    it('subscribes Auto input monitoring only after bootstrap opens the identity-transition gate', async () => {
+        // The Auto owner subscribes through the committed-project access port,
+        // which bootstrap fills in the same task that opens this gate; an
+        // earlier subscription reads the port before it is filled.
+        identityTransitionReady.hold();
 
-        const { unmount } = renderHook(() => useAppInitialization());
-        unmount();
+        renderHook(() => useAppInitialization());
 
         await waitFor(() => {
-            expect(syncAutoInputMonitoring).toHaveBeenCalledTimes(1);
+            expect(syncControlRoomMonitoring).toHaveBeenCalledOnce();
         });
+        expect(syncAutoInputMonitoring).not.toHaveBeenCalled();
+
+        identityTransitionReady.release();
+
         await waitFor(() => {
-            expect(unsubscribe).toHaveBeenCalledTimes(1);
+            expect(loadProject).toHaveBeenCalledOnce();
         });
+        expect(syncAutoInputMonitoring).toHaveBeenCalledOnce();
+        expect(vi.mocked(syncAutoInputMonitoring).mock.invocationCallOrder[0]).toBeLessThan(
+            vi.mocked(loadProject).mock.invocationCallOrder[0] ?? 0
+        );
+    });
+
+    it('never subscribes Auto input monitoring for a hook unmounted while the gate was held', async () => {
+        // A subscription made after cleanup has run is never released. The
+        // second, mounted hook awaits the same gate after the unmounted one,
+        // so its project load shows the unmounted hook's continuation has run.
+        identityTransitionReady.hold();
+
+        const unmounted = renderHook(() => useAppInitialization());
+        await waitFor(() => {
+            expect(syncControlRoomMonitoring).toHaveBeenCalledOnce();
+        });
+        unmounted.unmount();
+
+        renderHook(() => useAppInitialization());
+        await waitFor(() => {
+            expect(syncControlRoomMonitoring).toHaveBeenCalledTimes(2);
+        });
+
+        identityTransitionReady.release();
+
+        await waitFor(() => {
+            expect(loadProject).toHaveBeenCalled();
+        });
+        expect(loadProject).toHaveBeenCalledOnce();
+        expect(syncAutoInputMonitoring).toHaveBeenCalledOnce();
     });
 });
 
@@ -688,6 +743,24 @@ describe('useAppInitialization — Project loading boundary', () => {
         });
     });
 
+    it('starts live MIDI input while identity-transition configuration is still pending', async () => {
+        identityTransitionReady.hold();
+
+        renderHook(() => useAppInitialization());
+
+        await waitFor(() => {
+            expect(initWebMidi).toHaveBeenCalledTimes(1);
+        });
+        expect(loadProject).not.toHaveBeenCalled();
+
+        identityTransitionReady.release();
+
+        await waitFor(() => {
+            expect(loadProject).toHaveBeenCalledTimes(1);
+        });
+        expect(initWebMidi).toHaveBeenCalledTimes(1);
+    });
+
     it('toasts when identity-transition configuration fails closed', async () => {
         identityTransitionReady.fail(new Error('bootstrap chunk failed'));
 
@@ -756,5 +829,200 @@ describe('useAppInitialization — first-load shortcut hint', () => {
 
         expect(notifyUser).toHaveBeenCalledWith('Press ? for shortcuts · Cmd/Ctrl+K to search commands', 'info');
         expect(localStorage.getItem('wd:first-load-hint-shown')).toBe('1');
+    });
+    it('does not show the hint again after reload', () => {
+        localStorage.setItem('wd:first-load-hint-shown', '1');
+        renderHook(() => useAppInitialization());
+        act(() => {
+            vi.advanceTimersByTime(3000);
+        });
+        expect(notifyUser).not.toHaveBeenCalledWith('Press ? for shortcuts · Cmd/Ctrl+K to search commands', 'info');
+    });
+
+    it('treats a malformed flag as unseen and cancels on unmount', () => {
+        localStorage.setItem('wd:first-load-hint-shown', 'true');
+        const { unmount } = renderHook(() => useAppInitialization());
+        unmount();
+        act(() => {
+            vi.advanceTimersByTime(3000);
+        });
+        expect(notifyUser).not.toHaveBeenCalledWith('Press ? for shortcuts · Cmd/Ctrl+K to search commands', 'info');
+        expect(localStorage.getItem('wd:first-load-hint-shown')).toBe('true');
+        renderHook(() => useAppInitialization());
+        act(() => {
+            vi.advanceTimersByTime(3000);
+        });
+        expect(notifyUser).toHaveBeenCalledWith('Press ? for shortcuts · Cmd/Ctrl+K to search commands', 'info');
+    });
+
+    it('suppresses the hint when storage reads fail', () => {
+        vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+            throw new Error('denied');
+        });
+        renderHook(() => useAppInitialization());
+        act(() => {
+            vi.advanceTimersByTime(3000);
+        });
+        expect(notifyUser).not.toHaveBeenCalledWith('Press ? for shortcuts · Cmd/Ctrl+K to search commands', 'info');
+    });
+
+    it('retries on a later mount after a refused write', () => {
+        const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+            throw new Error('denied');
+        });
+        const first = renderHook(() => useAppInitialization());
+        act(() => {
+            vi.advanceTimersByTime(3000);
+        });
+        first.unmount();
+        write.mockRestore();
+        renderHook(() => useAppInitialization());
+        act(() => {
+            vi.advanceTimersByTime(3000);
+        });
+        expect(
+            vi
+                .mocked(notifyUser)
+                .mock.calls.filter(([message]) => message === 'Press ? for shortcuts · Cmd/Ctrl+K to search commands')
+        ).toHaveLength(2);
+        expect(localStorage.getItem('wd:first-load-hint-shown')).toBe('1');
+    });
+});
+
+describe('useAppInitialization — library restore', () => {
+    it('does not seed after a failed restore', async () => {
+        vi.clearAllMocks();
+        vi.mocked(restoreLibrary).mockResolvedValueOnce('failed');
+        renderHook(() => useAppInitialization());
+        await act(async () => {
+            await Promise.resolve();
+        });
+        expect(seedFactoryLibrary).not.toHaveBeenCalled();
+        expect(getAudioContext).not.toHaveBeenCalled();
+    });
+
+    it('seeds after a successful restore', async () => {
+        vi.clearAllMocks();
+        vi.mocked(restoreLibrary).mockResolvedValueOnce('restored');
+        renderHook(() => useAppInitialization());
+        await waitFor(() => expect(seedFactoryLibrary).toHaveBeenCalledOnce());
+        expect(getAudioContext).toHaveBeenCalledOnce();
+    });
+});
+
+describe('startup library persistence', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+        localStorage.clear();
+    });
+
+    it('retains saved library rows when a startup read fails while writes remain available', async () => {
+        vi.clearAllMocks();
+        vi.stubGlobal('indexedDB', new IDBFactory());
+        localStorage.clear();
+        const { libraryStore } = await import('#/modules/SampleLibrary/stores');
+        const { restoreLibrary: realRestore, seedFactoryLibrary: realSeed } = await vi.importActual<
+            typeof import('#/modules/SampleLibrary/useCases')
+        >('#/modules/SampleLibrary/useCases');
+        const openDb = () =>
+            new Promise<IDBDatabase>((resolve, reject) => {
+                const request = indexedDB.open('sourdaw-library', 1);
+                request.onupgradeneeded = () => {
+                    for (const name of ['roots', 'handles', 'samples']) {
+                        request.result.createObjectStore(name, { keyPath: 'id' });
+                    }
+                };
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+            });
+        const db = await openDb();
+        await new Promise<void>((resolve, reject) => {
+            const tx = db.transaction(['roots', 'handles', 'samples'], 'readwrite');
+            tx.objectStore('roots').put({
+                id: 'user-root',
+                name: 'User',
+                provider: 'browser',
+                rootRef: 'user',
+                connectedAt: 1,
+                status: 'ready',
+                fileCount: 1,
+                settings: { recursive: true },
+            });
+            tx.objectStore('handles').put({ id: 'user-root', handle: { name: 'User' } });
+            tx.objectStore('samples').put({
+                id: 'user-sample',
+                libraryRootId: 'user-root',
+                relativePath: 'User.wav',
+                displayName: 'User',
+                ext: 'wav',
+                folder: '',
+                sync: { exists: true, status: 'indexed' },
+                format: {},
+                tags: [],
+                favorite: false,
+            });
+            tx.oncomplete = () => resolve();
+            tx.onabort = () => reject(tx.error);
+        });
+        db.close();
+        localStorage.setItem('wd:library-active-root', 'user-root');
+        const failure = vi.spyOn(IDBObjectStore.prototype, 'getAll').mockImplementationOnce(() => {
+            throw new Error('injected read failure');
+        });
+        let restoreDone: ReturnType<typeof restoreLibrary> = Promise.resolve('restored');
+        let seedDone: Promise<void> | undefined;
+        vi.mocked(restoreLibrary).mockImplementation(() => {
+            restoreDone = realRestore();
+            return restoreDone;
+        });
+        vi.mocked(seedFactoryLibrary).mockImplementation((ctx) => {
+            seedDone = realSeed(ctx);
+            return seedDone;
+        });
+        const view = renderHook(() => useAppInitialization());
+        await act(async () => {
+            await restoreDone;
+            await Promise.resolve();
+            if (seedDone) {
+                await seedDone;
+            }
+        });
+        expect(failure).toHaveBeenCalledOnce();
+        const reopened = await openDb();
+        const rows = await new Promise<{ roots: IDBValidKey[]; handles: IDBValidKey[]; samples: IDBValidKey[] }>(
+            (resolve, reject) => {
+                const tx = reopened.transaction(['roots', 'handles', 'samples'], 'readonly');
+                const roots = tx.objectStore('roots').getAllKeys();
+                const handles = tx.objectStore('handles').getAllKeys();
+                const samples = tx.objectStore('samples').getAllKeys();
+                tx.oncomplete = () =>
+                    resolve({ roots: roots.result, handles: handles.result, samples: samples.result });
+                tx.onabort = () => reject(tx.error);
+            }
+        );
+        reopened.close();
+        view.unmount();
+        expect(rows).toEqual({ roots: ['user-root'], handles: ['user-root'], samples: ['user-sample'] });
+        expect(localStorage.getItem('wd:library-active-root')).toBe('user-root');
+        expect(notifyUser).toHaveBeenCalledWith(
+            'Could not load your saved sample library. It may be unavailable this session.',
+            'error'
+        );
+        seedDone = undefined;
+        const secondView = renderHook(() => useAppInitialization());
+        await act(async () => {
+            await restoreDone;
+            await Promise.resolve();
+            if (seedDone) {
+                await seedDone;
+            }
+        });
+        expect(libraryStore.value?.roots.map((root) => root.id)).toEqual(['user-root', 'factory-root']);
+        expect(libraryStore.value?.samples.map((sample) => sample.id)).toEqual(['user-sample', 'factory-sample']);
+        expect(libraryStore.value?.activeRootId).toBe('user-root');
+        expect(libraryStore.value?.folderTrees['user-root']).toBeDefined();
+        expect(localStorage.getItem('test:factory-seeded')).not.toBeNull();
+        secondView.unmount();
     });
 });

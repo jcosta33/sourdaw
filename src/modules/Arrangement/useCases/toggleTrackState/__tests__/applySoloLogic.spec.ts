@@ -11,14 +11,15 @@ const mocks = vi.hoisted(() => ({
     setTrackMute: vi.fn(),
     setTrackSoloGate: vi.fn(),
     calculateSoloLogic: vi.fn(),
-    soloModeStore: { value: null as { soloMode: 'sip' | 'afl' | 'pfl' } | null },
+    soloModeStore: { value: null as { soloMode: 'sip' | 'pfl' } | null },
 }));
 
 vi.mock('../../getTrackStoreState', () => ({
     getTrackStoreState: mocks.getTrackStoreState,
 }));
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    hostsPadOutputs: (await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()).hostsPadOutputs,
     setTrackGain: mocks.setTrackGain,
     setTrackMute: mocks.setTrackMute,
     setTrackSoloGate: mocks.setTrackSoloGate,

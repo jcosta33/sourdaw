@@ -15,6 +15,7 @@ import {
     type Dispatch,
     type SetStateAction,
     useEffect,
+    useEffectEvent,
     useRef,
     useLayoutEffect,
     useState,
@@ -28,7 +29,7 @@ import { useStore } from '#/infra/store/useStore';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { takeLaneStore, trackStore, type Clip } from '#/modules/Arrangement/stores';
 import { CANVAS_EDITOR_COMMAND_EVENT, isCanvasEditorCommandRequest } from '#/modules/CommandInterface/useCases';
-import { midiStore, stepRecordStore, type MidiNote, type MidiStoreState } from '#/modules/MIDI/stores';
+import { midiStore, stepRecordStore, type MidiStoreState } from '#/modules/MIDI/stores';
 import {
     setNoteVelocity,
     setNotePressure,
@@ -36,6 +37,8 @@ import {
     setNotePitchBend,
     setStepRecordBeat,
     toggleStepRecordingForClip,
+    projectPianoRollTakeNotes,
+    type setPianoRollSelection,
 } from '#/modules/MIDI/useCases';
 import { projectStore } from '#/modules/Project/stores';
 import { setProjectKeyRoot, setProjectScaleName } from '#/modules/Project/useCases';
@@ -51,19 +54,26 @@ import {
     RULER_HEIGHT,
     EMPTY_NOTES,
     PITCH_RAIL_WIDTH,
+    type PianoRollLassoPath,
     getVisiblePitches,
     getPianoRollExtentBeats,
     getPianoRollContentHeight,
     getPianoRollRowTop,
+    getPianoRollZoomAnchor,
+    clampPianoRollScrollTop,
 } from '../../helpers/pianoRollConstants';
-import { projectPianoRollTakeNotes, type PianoRollTakeNotes } from '../../helpers/projectPianoRollTakeNotes';
 import { usePianoRollInteractions } from '../../hooks/usePianoRollInteractions';
 import { usePianoRollOpeningScroll } from '../../hooks/usePianoRollOpeningScroll';
 import { usePianoRollRenderer } from '../../hooks/usePianoRollRenderer';
 import { NotePropertyLane } from '../AutomationLane/NotePropertyLane';
 
+import { PianoRollCanvas } from './PianoRollCanvas';
 import { PianoRollContextMenu } from './PianoRollContextMenu';
+import { PianoRollNoteNavigator } from './PianoRollNoteNavigator';
 import { PianoRollToolbar } from './PianoRollToolbar';
+
+type MidiNote = MidiStoreState['notesByClipId'][string][number];
+type PianoRollTakeNotes = ReturnType<typeof projectPianoRollTakeNotes>;
 
 /**
  * Structural equality for the `clipId -> length in beats` map used to derive
@@ -102,7 +112,10 @@ type PianoRollProps = {
     /** A9: additional clip IDs to show simultaneously (multi-clip editing) */
     openedClipIds?: string[];
     selectedNoteIds: Set<string>;
-    onSelectedNoteIdsChange: Dispatch<SetStateAction<Set<string>>>;
+    onSelectedNoteIdsChange: (
+        change: SetStateAction<Set<string>>,
+        projections: Parameters<typeof setPianoRollSelection>[3]
+    ) => void;
     onScrollChange?: (scrollLeft: number) => void;
     onBeatWidthChange?: (beatWidth: number) => void;
     onContentWidthChange?: (contentWidth: number) => void;
@@ -155,7 +168,33 @@ export const PianoRoll = ({
     // since both scroll containers live in this component.
     const expressionScrollRef = useRef<HTMLDivElement>(null);
     const [zoom, setZoom] = useState(1);
-    const setSelectedNoteIds = onSelectedNoteIdsChange;
+    const [rowHeight, setRowHeight] = useState(ROW_HEIGHT);
+    const zoomAnchorRef = useRef<number | null>(null);
+    const changeRowHeight = (height: number): void => {
+        openingScroll.settle();
+        if (height === rowHeight) {
+            return;
+        }
+        const viewport = scrollRef.current;
+        if (viewport) {
+            zoomAnchorRef.current = getPianoRollZoomAnchor(viewport.scrollTop, rowHeight, height);
+        }
+        setRowHeight(height);
+    };
+    useLayoutEffect(() => {
+        const viewport = scrollRef.current;
+        if (viewport && zoomAnchorRef.current !== null) {
+            viewport.scrollTop = clampPianoRollScrollTop(zoomAnchorRef.current, viewport);
+            zoomAnchorRef.current = null;
+        }
+    }, [rowHeight]);
+    const setSelectedNoteIds: Dispatch<SetStateAction<Set<string>>> = (change) => {
+        let projections: Parameters<typeof setPianoRollSelection>[3] = [];
+        if (takeProjections.size <= 256) {
+            projections = Array.from(takeProjections, ([id, projection]) => ({ clipId: id, projection }));
+        }
+        onSelectedNoteIdsChange(change, projections);
+    };
     const [gridSnap, setGridSnap] = useState(0.25);
 
     const { keyRoot, scaleName } = useStore(projectStore);
@@ -343,6 +382,7 @@ export const PianoRoll = ({
     // ── Refs shared with interactions ────────────────────────────────
     const drawPreviewRef = useRef<{ beat: number; pitch: number; duration: number } | null>(null);
     const rubberBandRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
+    const lassoPathRef = useRef<PianoRollLassoPath | null>(null);
     const dragPreviewRef = useRef<{
         noteIds: Set<string>;
         beatDelta: number;
@@ -356,10 +396,12 @@ export const PianoRoll = ({
         canvasRef,
         scrollRef,
         notes,
+        openedClipNotes,
         clipId,
         trackId,
         openedClipIds,
         beatWidth,
+        rowHeight,
         gridSnap,
         scaleType,
         scaleRoot: keyRoot,
@@ -371,6 +413,7 @@ export const PianoRoll = ({
         showGhostNotes,
         drawPreviewRef,
         rubberBandRef,
+        lassoPathRef,
         dragPreviewRef,
     });
 
@@ -379,6 +422,8 @@ export const PianoRoll = ({
         handleMouseDown,
         handleMouseMove,
         handleMouseUp,
+        handleMouseLeave,
+        cancelLasso,
         handleDoubleClick,
         handleKeyDown,
         handleContextMenu,
@@ -395,6 +440,7 @@ export const PianoRoll = ({
         takeProjections,
         focusedClipId,
         beatWidth,
+        rowHeight,
         gridSnap,
         scaleType,
         scaleRoot: keyRoot,
@@ -412,6 +458,7 @@ export const PianoRoll = ({
         draw,
         drawPreviewRef,
         rubberBandRef,
+        lassoPathRef,
         dragPreviewRef,
         constrainToScale,
         notePreviewEnabled,
@@ -420,38 +467,40 @@ export const PianoRoll = ({
     // The native application menu cannot synthesize a keyboard event: its
     // mouse clicks are explicit editor commands. Keep the command at the
     // focused Piano Roll boundary so arrangement editing never steals it.
+    const handleNativeEdit = useEffectEvent((event: Event): void => {
+        const request =
+            event instanceof CustomEvent && isCanvasEditorCommandRequest(event.detail) ? event.detail : undefined;
+        if (request?.action === 'edit:deselect-all') {
+            setSelectedNoteIds(new Set());
+            request.handled = true;
+            return;
+        }
+        if (request?.action !== 'edit:select-all') {
+            return;
+        }
+        const allIds = new Set(notes.map((note) => note.id));
+        for (const openedNotes of Object.values(openedClipNotes ?? {})) {
+            for (const note of openedNotes) {
+                allIds.add(note.id);
+            }
+        }
+        setSelectedNoteIds(allIds);
+        request.handled = true;
+    });
     useEffect(() => {
         const canvas = canvasRef.current;
         if (canvas === null) {
             return undefined;
         }
-        const handleNativeEdit = (event: Event): void => {
-            const request =
-                event instanceof CustomEvent && isCanvasEditorCommandRequest(event.detail) ? event.detail : undefined;
-            if (request?.action === 'edit:deselect-all') {
-                onSelectedNoteIdsChange(new Set());
-                request.handled = true;
-                return;
-            }
-            if (request?.action !== 'edit:select-all') {
-                return;
-            }
-            const allIds = new Set(notes.map((note) => note.id));
-            for (const openedNotes of Object.values(openedClipNotes ?? {})) {
-                for (const note of openedNotes) {
-                    allIds.add(note.id);
-                }
-            }
-            onSelectedNoteIdsChange(allIds);
-            request.handled = true;
-        };
-        canvas.addEventListener(CANVAS_EDITOR_COMMAND_EVENT, handleNativeEdit);
-        return () => canvas.removeEventListener(CANVAS_EDITOR_COMMAND_EVENT, handleNativeEdit);
-    }, [notes, openedClipNotes, onSelectedNoteIdsChange]);
+        const listener = (event: Event): void => handleNativeEdit(event);
+        canvas.addEventListener(CANVAS_EDITOR_COMMAND_EVENT, listener);
+        return () => canvas.removeEventListener(CANVAS_EDITOR_COMMAND_EVENT, listener);
+    }, []);
 
     // ── Render ────────────────────────────────────────────────────────
     const visiblePitches = getVisiblePitches(scaleName, keyRoot, isFolded);
-    const openingScroll = usePianoRollOpeningScroll({ scrollRef, clipId, notes, visiblePitches, beatWidth });
+    const contentHeight = getPianoRollContentHeight(visiblePitches.length, rowHeight);
+    const openingScroll = usePianoRollOpeningScroll({ scrollRef, clipId, notes, visiblePitches, beatWidth, rowHeight });
     // MPE lanes the edited track's instrument actually sounds — the toolbar's
     // documented per-track truth (audit MD-2), derived from the same engine
     // registry `AutomationLane` gates its lanes on.
@@ -469,49 +518,72 @@ export const PianoRoll = ({
         : new Set(Array.from(selectedNoteIds, (id) => primaryTakeProjection?.baseOwnersByViewId.get(id)?.row.id ?? id));
 
     return (
-        <Stack grow className="min-w-0 overflow-hidden">
-            <div
-                className="min-w-0 shrink-0 overflow-x-auto overflow-y-hidden"
-                onFocusCapture={revealFocusedToolbarControl}
-            >
-                <PianoRollToolbar
-                    gridSnap={gridSnap}
-                    onGridSnapChange={setGridSnap}
-                    scaleRoot={keyRoot}
-                    onScaleRootChange={setProjectKeyRoot}
-                    scaleType={scaleName}
-                    onScaleTypeChange={setProjectScaleName}
-                    isFolded={isFolded}
-                    onToggleFolded={() => setIsFolded((param) => !param)}
-                    constrainToScale={constrainToScale}
-                    onToggleConstrainToScale={() => setConstrainToScale((param: boolean) => !param)}
-                    stepInput={stepRecord?.active ?? false}
-                    onToggleStepInput={() => toggleStepRecordingForClip({ clipId })}
-                    showGhostNotes={showGhostNotes}
-                    onToggleGhostNotes={() => setShowGhostNotes((param) => !param)}
-                    chordMode={chordMode}
-                    onToggleChordMode={() => setChordMode((param) => !param)}
-                    chordType={chordType}
-                    onChordTypeChange={setChordType}
-                    paintMode={paintMode}
-                    onTogglePaintMode={() => setPaintMode((param) => !param)}
-                    lassoMode={lassoMode}
-                    onToggleLassoMode={() => setLassoMode((param) => !param)}
-                    notePreviewEnabled={notePreviewEnabled}
-                    onToggleNotePreview={() => setNotePreviewEnabled((param: boolean) => !param)}
-                    zoom={zoom}
-                    onZoomChange={setZoom}
-                    openedClips={openedClipIds?.map((id) => ({ id, name: id }))}
-                    focusedClipId={focusedClipId}
-                    onFocusedClipIdChange={setFocusedClipId}
-                    showExpressionView={showExpressionView}
-                    onToggleExpressionView={() => setShowExpressionView((param) => !param)}
-                    activeExpressionLane={activeExpressionLane}
-                    onActiveExpressionLaneChange={setActiveExpressionLane}
-                    mpeExpressionLanes={mpeExpressionLanes}
-                />
-            </div>
-            <Stack grow className="min-h-0 overflow-hidden">
+        <PianoRollNoteNavigator
+            clipId={clipId}
+            notes={notes}
+            openedClipNotes={openedClipNotes}
+            clips={editedClips}
+            selectedNoteIds={selectedNoteIds}
+            setSelectedNoteIds={setSelectedNoteIds}
+            canvasRef={canvasRef}
+            toolbar={
+                <div className="min-w-0 overflow-x-auto overflow-y-hidden" onFocusCapture={revealFocusedToolbarControl}>
+                    <PianoRollToolbar
+                        gridSnap={gridSnap}
+                        onGridSnapChange={setGridSnap}
+                        scaleRoot={keyRoot}
+                        onScaleRootChange={setProjectKeyRoot}
+                        scaleType={scaleName}
+                        onScaleTypeChange={setProjectScaleName}
+                        isFolded={isFolded}
+                        onToggleFolded={() => setIsFolded((param) => !param)}
+                        constrainToScale={constrainToScale}
+                        onToggleConstrainToScale={() => setConstrainToScale((param: boolean) => !param)}
+                        stepInput={stepRecord?.active ?? false}
+                        onToggleStepInput={() => toggleStepRecordingForClip({ clipId })}
+                        showGhostNotes={showGhostNotes}
+                        onToggleGhostNotes={() => setShowGhostNotes((param) => !param)}
+                        chordMode={chordMode}
+                        onToggleChordMode={() => setChordMode((param) => !param)}
+                        chordType={chordType}
+                        onChordTypeChange={setChordType}
+                        paintMode={paintMode}
+                        onTogglePaintMode={() => setPaintMode((param) => !param)}
+                        lassoMode={lassoMode}
+                        onToggleLassoMode={() => setLassoMode((param) => !param)}
+                        notePreviewEnabled={notePreviewEnabled}
+                        onToggleNotePreview={() => setNotePreviewEnabled((param: boolean) => !param)}
+                        zoom={zoom}
+                        onZoomChange={setZoom}
+                        rowHeight={rowHeight}
+                        onRowHeightChange={changeRowHeight}
+                        openedClips={openedClipIds?.map((id) => ({ id, name: id }))}
+                        focusedClipId={focusedClipId}
+                        onFocusedClipIdChange={setFocusedClipId}
+                        showExpressionView={showExpressionView}
+                        onToggleExpressionView={() => setShowExpressionView((param) => !param)}
+                        activeExpressionLane={activeExpressionLane}
+                        onActiveExpressionLaneChange={setActiveExpressionLane}
+                        mpeExpressionLanes={mpeExpressionLanes}
+                    />
+                </div>
+            }
+            contextMenu={
+                ctxMenu ? (
+                    <PianoRollContextMenu
+                        menu={ctxMenu}
+                        clipId={clipId}
+                        notes={contextUsesFrozenRows ? notes : baseNotes}
+                        takeProjection={takeProjections.get(clipId)}
+                        selectedNoteIds={contextSelectedNoteIds}
+                        onClose={() => setCtxMenu(null)}
+                        onSelectAll={() => setSelectedNoteIds(new Set(notes.map((node) => node.id)))}
+                        onClearSelection={() => setSelectedNoteIds(new Set())}
+                    />
+                ) : null
+            }
+        >
+            <>
                 <Row
                     align="stretch"
                     grow
@@ -531,7 +603,7 @@ export const PianoRoll = ({
                     {/* Piano keys sidebar */}
                     <DawSideRail
                         className="sticky left-0 z-10"
-                        style={{ width: PITCH_RAIL_WIDTH, height: getPianoRollContentHeight(visiblePitches.length) }}
+                        style={{ width: PITCH_RAIL_WIDTH, height: contentHeight }}
                     >
                         <DawGridHeaderCell className="absolute inset-x-0 top-0 px-0" style={{ height: RULER_HEIGHT }} />
                         {visiblePitches.map((pitch, row) => {
@@ -542,13 +614,13 @@ export const PianoRoll = ({
                                 <div
                                     key={row}
                                     className={cn(
-                                        'absolute inset-x-0 flex items-center justify-end pr-1 text-[10px]',
+                                        'absolute inset-x-0 flex items-center justify-end overflow-hidden pr-1 text-[10px] leading-none',
                                         isBlack
                                             ? 'bg-surface-base text-muted-foreground/40'
                                             : 'text-muted-foreground/60',
                                         isInScale && 'text-accent-primary/80 font-bold'
                                     )}
-                                    style={{ top: getPianoRollRowTop(row), height: ROW_HEIGHT }}
+                                    style={{ top: getPianoRollRowTop(row, rowHeight), height: rowHeight }}
                                 >
                                     {KEY_NAMES[noteIndex]}
                                     {Math.floor(pitch / 12) - 1}
@@ -557,53 +629,27 @@ export const PianoRoll = ({
                         })}
                     </DawSideRail>
 
-                    {/*
-                     * Layout extent. This wrapper — plain CSS, bounded by
-                     * nothing — is what makes the arrangement scrollable, so
-                     * every beat stays reachable at every zoom. `flex-1`
-                     * fills the viewport when the content is shorter than it;
-                     * `minWidth` takes over once the content is longer.
-                     */}
-                    <div className="flex-1" style={{ minWidth: contentWidth }}>
-                        {/*
-                         * Viewport canvas. Its backing store covers only what
-                         * is on screen (see usePianoRollRenderer), so it sticks
-                         * to the right edge of the pitch rail — the left edge
-                         * of the content area — while the wrapper above scrolls
-                         * past it. `left` must equal the rail's own width or
-                         * the drawn slice and the visible slice disagree, which
-                         * is why both read the same constant.
-                         */}
-                        <canvas
-                            ref={canvasRef}
-                            className="sticky outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70"
-                            style={{ left: PITCH_RAIL_WIDTH, cursor: hoverCursor }}
-                            tabIndex={0}
-                            // Marks this surface as a canvas editor. The global
-                            // keyboard contract reads
-                            // `closest('[data-canvas-editor]')` and, while it has
-                            // focus, admits only editor-safe shortcuts
-                            // (transport, undo/redo, save, panel toggles) so
-                            // arrangement commands do not act from inside the
-                            // roll. Keys `handleKeyDown` consumes are claimed
-                            // with preventDefault and skipped globally.
-                            data-canvas-editor=""
-                            onMouseDown={(event) => {
-                                openingScroll.settle();
-                                handleMouseDown(event);
-                            }}
-                            onMouseMove={handleMouseMove}
-                            onMouseUp={handleMouseUp}
-                            onMouseLeave={handleMouseUp}
-                            onDoubleClick={handleDoubleClick}
-                            onKeyDown={(event) => {
-                                openingScroll.settle();
-                                handleKeyDown(event);
-                            }}
-                            onContextMenu={handleContextMenu}
-                            aria-label="Piano roll editor"
-                        />
-                    </div>
+                    <PianoRollCanvas
+                        canvasRef={canvasRef}
+                        contentWidth={contentWidth}
+                        contentHeight={contentHeight}
+                        cursor={hoverCursor}
+                        onMouseDown={(event) => {
+                            openingScroll.settle();
+                            handleMouseDown(event);
+                        }}
+                        onMouseMove={handleMouseMove}
+                        onMouseUp={handleMouseUp}
+                        onMouseLeave={handleMouseLeave}
+                        onPointerCancel={cancelLasso}
+                        onBlur={cancelLasso}
+                        onDoubleClick={handleDoubleClick}
+                        onKeyDown={(event) => {
+                            openingScroll.settle();
+                            handleKeyDown(event);
+                        }}
+                        onContextMenu={handleContextMenu}
+                    />
                 </Row>
 
                 {/* I4: Expression View bottom panel */}
@@ -706,19 +752,7 @@ export const PianoRoll = ({
                         </div>
                     </Row>
                 ) : null}
-            </Stack>
-            {ctxMenu ? (
-                <PianoRollContextMenu
-                    menu={ctxMenu}
-                    clipId={clipId}
-                    notes={contextUsesFrozenRows ? notes : baseNotes}
-                    takeProjection={takeProjections.get(clipId)}
-                    selectedNoteIds={contextSelectedNoteIds}
-                    onClose={() => setCtxMenu(null)}
-                    onSelectAll={() => setSelectedNoteIds(new Set(notes.map((node) => node.id)))}
-                    onClearSelection={() => setSelectedNoteIds(new Set())}
-                />
-            ) : null}
-        </Stack>
+            </>
+        </PianoRollNoteNavigator>
     );
 };

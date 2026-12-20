@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { defaultTimelineEditingState, timelineEditingStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { getAutomationHandlers } from '#/modules/Automation/useCases';
@@ -72,6 +73,10 @@ function track(id: string, soloed: boolean): ProjectContext['tracks'][number] {
     };
 }
 
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
 describe('compilePlannedActionCommandBatch', () => {
     beforeEach(() => {
         registerHandlerMap(getArrangementHandlers());
@@ -80,7 +85,6 @@ describe('compilePlannedActionCommandBatch', () => {
 
     afterEach(() => {
         clearHandlerRegistry();
-        commandTrackDefaultsPort.setTrackColorProvider(null);
         midiStore.set(null);
         timelineEditingStore.set(defaultTimelineEditingState);
     });

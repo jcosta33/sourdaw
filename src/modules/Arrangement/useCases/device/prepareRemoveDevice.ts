@@ -1,4 +1,4 @@
-import { clearReportedLatency, deactivateTrackStrip } from '#/modules/AudioEngine/useCases';
+import { clearReportedLatency, deactivateTrackStrip, hostsPadOutputs } from '#/modules/AudioEngine/useCases';
 import { unloadPluginCarryingLiveState } from '#/modules/PluginHost/useCases';
 import { type HandlerValidationContext } from '#/utils/handlerContract';
 
@@ -53,10 +53,8 @@ export function prepareRemoveDevice(
     const remainingDevices = track.devices.filter((candidate) => candidate.id !== deviceId);
     const afterTrack = { ...track, devices: remainingDevices };
     const trackEligibility = getTrackEligibility(track.kind);
-    const wasLive = shouldCreateLiveTrackStrip(track);
-    const remainsLive =
-        trackEligibility.createsLiveStrip ||
-        (track.kind === 'folder' && remainingDevices.some((candidate) => candidate.type === 'toaster'));
+    const wasLive = shouldCreateLiveTrackStrip(track, hostsPadOutputs);
+    const remainsLive = shouldCreateLiveTrackStrip(afterTrack, hostsPadOutputs);
     const deactivatesStrip = wasLive && !remainsLive;
     const isProjectOnlyFolder = track.kind === 'folder' && !wasLive;
     const shouldUnloadRemovedExternal = wasLive || !trackEligibility.acceptsDeviceUpdate;

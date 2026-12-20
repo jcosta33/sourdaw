@@ -2,8 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { type Clip, takeLaneStore, type TakeLaneStoreState } from '#/modules/Arrangement/stores';
 import { resolveClipsWithComping } from '#/modules/Arrangement/useCases';
-
-import { projectPianoRollTakeNotes } from '../projectPianoRollTakeNotes';
+import { projectPianoRollTakeNotes } from '#/modules/MIDI/useCases';
 
 const first = { id: 'first-row', pitch: 60, startBeat: 5.5, duration: 1, velocity: 90, recordingPassIndex: 0 };
 const second = { id: 'second-row', pitch: 64, startBeat: 9.5, duration: 1, velocity: 85, recordingPassIndex: 1 };
@@ -83,6 +82,138 @@ describe('piano roll frozen take occurrence ownership', () => {
         expect(result.ownersByViewId.get(result.notes[2]!.id)?.takeId).toBe('second');
     });
 
+    it('retains original occurrence IDs when a bounded query reads only the later repeat', () => {
+        const full = projectPianoRollTakeNotes(loopingClip, 'track', laneState());
+        const bounded = projectPianoRollTakeNotes(loopingClip, 'track', laneState(), {
+            baseRows: [],
+            window: {
+                fromBeat: 4,
+                toBeat: 8,
+                maxWork: 100,
+                maxOutput: 10,
+            },
+        });
+        expect(bounded.notes).toEqual(full.notes.filter((note) => note.startBeat >= 4 && note.startBeat < 8));
+        expect(bounded.ownersByViewId.get(bounded.notes[0]!.id)).toEqual(full.ownersByViewId.get(full.notes[1]!.id));
+    });
+
+    it('retains frozen controller and bend ownership and carry provenance inside a bounded query', () => {
+        const state = laneState();
+        const take = state.lanes[0]!.takes[0]!;
+        take.midiSource = {
+            ...take.midiSource!,
+            rows: {
+                ...take.midiSource!.rows,
+                controlChanges: {
+                    present: true,
+                    value: [{ id: 'pedal', controller: 64, value: 127, channel: 0, beat: 4.8 }],
+                },
+                pitchBends: { present: true, value: [{ id: 'bend', value: 2048, channel: 0, beat: 4.9 }] },
+            },
+        };
+        const projected = projectPianoRollTakeNotes(loopingClip, 'track', state, {
+            baseRows: [],
+            window: {
+                fromBeat: 0,
+                toBeat: 4,
+                maxWork: 1_000,
+                maxOutput: 100,
+            },
+        });
+        expect(projected.frozenControllers).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    ownerClipId: 'original',
+                    takeId: 'first',
+                    occurrenceIndex: 0,
+                    origin: 'carried',
+                    sourceBeat: 4.8,
+                    row: expect.objectContaining({ id: 'pedal', beat: 0 }),
+                }),
+            ])
+        );
+        expect(projected.frozenPitchBends).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    ownerClipId: 'original',
+                    takeId: 'first',
+                    occurrenceIndex: 0,
+                    origin: 'carried',
+                    sourceBeat: 4.9,
+                    row: expect.objectContaining({ id: 'bend', beat: 0 }),
+                }),
+            ])
+        );
+    });
+
+    it('refuses before enumerating a query with too many repeats', () => {
+        expect(() =>
+            projectPianoRollTakeNotes(loopingClip, 'track', laneState(), {
+                baseRows: [],
+                window: {
+                    fromBeat: 0,
+                    toBeat: 12,
+                    maxWork: 1,
+                    maxOutput: 10,
+                },
+            })
+        ).toThrow('MIDI projection work budget exceeded');
+    });
+
+    it('refuses a nonprogressing loop coordinate and a deep folded source before projection', () => {
+        const distant = laneState();
+        distant.lanes[0]!.activeCompRegions = [{ startBeat: 1e16, endBeat: 1e16 + 100, takeId: 'first' }];
+        expect(() =>
+            projectPianoRollTakeNotes(
+                { ...loopingClip, startBeat: 1e16, endBeat: 1e16 + 100, loopLength: 1 },
+                'track',
+                distant,
+                { baseRows: [], window: { fromBeat: 1e16, toBeat: 1e16 + 10, maxWork: 10_000, maxOutput: 100 } }
+            )
+        ).toThrow('MIDI projection work budget exceeded');
+
+        const deep = laneState();
+        const take = deep.lanes[0]!.takes[0]!;
+        take.midiSource = { ...take.midiSource!, sourceEntryBeat: 1e9, sourceEndBeat: 1e9 + 4 };
+        expect(() =>
+            projectPianoRollTakeNotes(loopingClip, 'track', deep, {
+                baseRows: [],
+                window: {
+                    fromBeat: 0,
+                    toBeat: 4,
+                    maxWork: 10_000,
+                    maxOutput: 100,
+                },
+            })
+        ).toThrow('MIDI projection work budget exceeded');
+    });
+
+    it('projects a trimmed anchored base clip on the original loop seams in a late window', () => {
+        const clip = {
+            id: 'clip',
+            startBeat: 1,
+            endBeat: 12,
+            midiOffsetBeats: 1,
+            loopEnabled: true,
+            loopLength: 4,
+            loopOriginBeat: 0,
+        };
+        const source = { id: 'head', pitch: 67, startBeat: 0, duration: 0.25, velocity: 80 };
+        const result = projectPianoRollTakeNotes(clip, 'track', null, {
+            baseRows: [source],
+            window: {
+                fromBeat: 4,
+                toBeat: 9,
+                maxWork: 100,
+                maxOutput: 10,
+            },
+        });
+        expect(result.baseOccurrences.map((entry) => [entry.row.id, entry.startBeat])).toEqual([
+            ['head', 4],
+            ['head', 8],
+        ]);
+    });
+
     afterEach(() => {
         takeLaneStore.set({ lanes: [] });
     });
@@ -152,6 +283,56 @@ describe('piano roll frozen take occurrence ownership', () => {
         expect(result.baseNotes[1]?.expression?.pressure?.map((point) => point.offsetBeats)).toEqual([1]);
         expect(result.insertOwnerAtBeat(2.5)?.takeId).toBe('first');
         expect(result.insertOwnerAtBeat(4.5)).toBeNull();
+    });
+
+    it('keeps the stored start of a base note in a gap that starts on a non-dyadic beat', () => {
+        const gapStart = 0.03;
+        const storedStart = 0.29;
+        expect(gapStart + (storedStart - gapStart)).not.toBe(storedStart);
+        const state = laneState();
+        state.lanes[0]!.activeCompRegions = [{ startBeat: 0, endBeat: gapStart, takeId: 'first' }];
+        const base = { id: 'base-note', pitch: 70, startBeat: storedStart, duration: 1, velocity: 80 };
+
+        const result = projectPianoRollTakeNotes({ id: 'clip', startBeat: 0, endBeat: 6 }, 'track', state, [base]);
+
+        expect(result.baseNotes.map((note) => note.startBeat)).toEqual([storedStart]);
+        expect(result.baseNotes.map((note) => result.baseOwnersByViewId.get(note.id)?.displayedStartBeat)).toEqual([
+            storedStart,
+        ]);
+    });
+
+    it('stores a base-gap drag exactly on its target through the displayed-start arithmetic the drag uses', () => {
+        const gapStart = 0.03;
+        const storedStart = 0.29;
+        const target = 0.175;
+        expect(storedStart + (target - (gapStart + (storedStart - gapStart)))).not.toBe(target);
+        const state = laneState();
+        state.lanes[0]!.activeCompRegions = [{ startBeat: 0, endBeat: gapStart, takeId: 'first' }];
+        const base = { id: 'base-note', pitch: 70, startBeat: storedStart, duration: 1, velocity: 80 };
+
+        const result = projectPianoRollTakeNotes({ id: 'clip', startBeat: 0, endBeat: 6 }, 'track', state, [base]);
+        const owner = result.baseOwnersByViewId.get(result.baseNotes[0]!.id)!;
+
+        // The expression usePianoRollInteractions evaluates for a base-gap drag: stored + (target - shown).
+        expect(owner.row.startBeat + (target - owner.displayedStartBeat)).toBe(target);
+    });
+
+    it('stores a drag of a note in a moved window within one ulp of its target (editPianoRollTakeNote arithmetic)', () => {
+        const target = 0.175;
+        const state = laneState();
+        const moved = { ...first, startBeat: 5.29 };
+        state.lanes[0]!.takes[0]!.midiSource = {
+            ...source,
+            rows: { ...source.rows, notes: { present: true, value: [moved] } },
+        };
+        const result = projectPianoRollTakeNotes({ id: 'clip', startBeat: 0, endBeat: 12 }, 'track', state, []);
+        const owner = result.ownersByViewId.get(result.notes[0]!.id)!;
+
+        const stored = owner.row.startBeat + (target - owner.displayedStartBeat);
+
+        const sourceTarget = 5 + target;
+        expect(stored).not.toBe(owner.row.startBeat);
+        expect(Math.abs(stored - sourceTarget)).toBeLessThanOrEqual(Number.EPSILON * 8);
     });
 });
 

@@ -2,7 +2,7 @@ import { type DragEvent, useState } from 'react';
 
 import {
     decodeAudioFile,
-    discardDecodedAudioFile,
+    discardDecodedAudioFileIfCurrent,
     getCachedAudioBuffer,
     openCachedAudioBufferHold,
 } from '#/modules/AudioEngine/useCases';
@@ -13,6 +13,7 @@ import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 import { isAudioFile } from '#/utils/audioFileExtensions';
 import { AI_RENDER_DRAG_MIME_TYPE, PLUGIN_DRAG_MIME_TYPE, SAMPLE_DRAG_MIME_TYPE } from '#/utils/dragMimeTypes';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { parseSampleDragTiming } from '#/utils/sampleDragTiming';
 
 import { createTrack } from '../../models/Track';
 import { trackStore } from '../../stores/trackStore';
@@ -96,8 +97,7 @@ function parseSample(raw: string): LibrarySamplePayload {
     const obj = asRecord(raw);
     let durationSeconds: number | undefined;
     if (obj.durationSeconds !== undefined) {
-        // Only a present-but-invalid duration is rejected; absence is allowed
-        // (the drop handler falls back to a default beat length).
+        // Older rows can omit duration; supplied metadata still has to be finite.
         durationSeconds = requireFiniteNumber(obj.durationSeconds, 'durationSeconds');
     }
     return {
@@ -107,6 +107,7 @@ function parseSample(raw: string): LibrarySamplePayload {
         libraryRootId: parseOptionalString(obj.libraryRootId, 'libraryRootId'),
         audioBufferId: parseOptionalString(obj.audioBufferId, 'audioBufferId'),
         durationSeconds,
+        timing: parseSampleDragTiming(obj.timing),
     };
 }
 
@@ -311,16 +312,16 @@ export const useTimelineFileDrop = ({
                     continue;
                 }
 
-                let decodedBufferId: string | undefined;
+                let decoded: { id: string; buffer: AudioBuffer } | undefined;
                 let stagedAssetLeaseId: string | undefined;
                 let committed = false;
                 const assetTransfer = getAssetTransfer();
                 const hold = openCachedAudioBufferHold();
                 try {
                     const { id: bufferId, buffer } = await decodeAudioFile(file, hold);
-                    decodedBufferId = bufferId;
+                    decoded = { id: bufferId, buffer };
                     if (!authority.isCurrent()) {
-                        discardDecodedAudioFile(bufferId);
+                        discardDecodedAudioFileIfCurrent(bufferId, buffer);
                         return;
                     }
                     const model = buildTimelineRenderModel();
@@ -332,7 +333,7 @@ export const useTimelineFileDrop = ({
                         if (stagedAsset) {
                             assetTransfer?.releaseStagedAsset(stagedAsset.leaseId);
                         }
-                        discardDecodedAudioFile(bufferId);
+                        discardDecodedAudioFileIfCurrent(bufferId, buffer);
                         return;
                     }
 
@@ -341,7 +342,7 @@ export const useTimelineFileDrop = ({
                         if (stagedAsset) {
                             assetTransfer?.releaseStagedAsset(stagedAsset.leaseId);
                         }
-                        discardDecodedAudioFile(bufferId);
+                        discardDecodedAudioFileIfCurrent(bufferId, buffer);
                         return;
                     }
 
@@ -370,7 +371,7 @@ export const useTimelineFileDrop = ({
                         if (stagedAsset) {
                             assetTransfer?.releaseStagedAsset(stagedAsset.leaseId);
                         }
-                        discardDecodedAudioFile(bufferId);
+                        discardDecodedAudioFileIfCurrent(bufferId, buffer);
                         return;
                     }
                     committed = true;
@@ -384,8 +385,8 @@ export const useTimelineFileDrop = ({
                         if (stagedAssetLeaseId) {
                             assetTransfer?.releaseStagedAsset(stagedAssetLeaseId);
                         }
-                        if (decodedBufferId) {
-                            discardDecodedAudioFile(decodedBufferId);
+                        if (decoded) {
+                            discardDecodedAudioFileIfCurrent(decoded.id, decoded.buffer);
                         }
                     }
                     if (authority.isCurrent()) {

@@ -24,7 +24,9 @@ use crate::scheduler::{
     GraphCommand, GraphProgressSnapshot, MeterSnapshot, RetiredGraphObjects,
     TransportPositionSnapshot, RETIREMENT_QUEUE_CAPACITY,
 };
-use crate::timeline::{timeline_rt_diagnostics_channel, TimelineRtDiagnosticsSnapshot};
+use crate::timeline::{
+    timeline_rt_diagnostics_channel, MonitorInput, TimelineRtDiagnosticsSnapshot,
+};
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, AtomicUsize, Ordering};
@@ -211,6 +213,7 @@ pub struct CapturePeriodSnapshot {
 #[derive(Debug)]
 struct CapturePeriodState {
     opened: AtomicBool,
+    monitored: AtomicBool,
     first_position: AtomicU64,
     first_frames: AtomicUsize,
     owner_failure: AtomicU8,
@@ -227,6 +230,7 @@ impl CapturePeriodObservation {
     pub(crate) fn new() -> Self {
         Self(Arc::new(CapturePeriodState {
             opened: AtomicBool::new(false),
+            monitored: AtomicBool::new(false),
             first_position: AtomicU64::new(0),
             first_frames: AtomicUsize::new(0),
             owner_failure: AtomicU8::new(0),
@@ -237,6 +241,10 @@ impl CapturePeriodObservation {
 
     pub(crate) fn same_period(&self, expected: &Self) -> bool {
         Arc::ptr_eq(&self.0, &expected.0)
+    }
+
+    pub(crate) fn monitor_ready(&self) -> bool {
+        self.0.monitored.load(Ordering::Acquire)
     }
 
     /// Each field has its own producer and publication. This is a bounded
@@ -403,6 +411,8 @@ pub(crate) enum OwnerCommand {
     OpenCapture,
     CloseCapture,
     PrepareCapture(CapturePeriod),
+    StartProjectTake(crate::project_take::PendingProjectTake),
+    ProjectTakeTick,
 }
 
 pub(crate) struct CapturePeriod {
@@ -445,6 +455,15 @@ impl AudioThreadHandle {
             .sender
             .send(service)
             .map_err(|_| AudioThreadError::CaptureWorkerStopped)
+    }
+
+    pub(crate) fn request_project_take(
+        &self,
+        pending: crate::project_take::PendingProjectTake,
+    ) -> Result<(), crate::ProjectTakeError> {
+        self.owner_tx
+            .send(OwnerCommand::StartProjectTake(pending))
+            .map_err(|_| crate::ProjectTakeError::Interrupted)
     }
 
     pub(crate) fn prepare_capture(&self, period: CapturePeriod) {
@@ -624,9 +643,8 @@ where
 
 /// Answer owner commands until a shutdown arrives or the control side goes.
 ///
-/// A blocking `recv` rather than a poll: publishing liveness was the only
-/// thing this thread had to do between commands, and that now belongs to
-/// [`spawn_render_stall_watch`], so there is no cadence left to keep.
+/// Idle waits block; an active project take receives bounded drain ticks.
+/// Render liveness is published independently by [`spawn_render_stall_watch`].
 fn answer_owner_commands<Stream, OnCapture>(
     owner_rx: &Receiver<OwnerCommand>,
     on_capture: &mut OnCapture,
@@ -634,7 +652,32 @@ fn answer_owner_commands<Stream, OnCapture>(
 ) where
     OnCapture: FnMut(&mut Stream, OwnerCommand),
 {
-    while let Ok(command) = owner_rx.recv() {
+    let mut active: Option<Arc<AtomicBool>> = None;
+    let mut queued = None;
+    loop {
+        if active.as_ref().is_some_and(|v| !v.load(Ordering::Acquire)) {
+            active = None;
+        }
+        let command = if let Some(command) = queued.take() {
+            command
+        } else if active.as_ref().is_some_and(|v| v.load(Ordering::Acquire)) {
+            match owner_rx.recv_timeout(Duration::from_millis(2)) {
+                Ok(command) => command,
+                Err(RecvTimeoutError::Timeout) => OwnerCommand::ProjectTakeTick,
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        } else {
+            active = None;
+            match owner_rx.recv() {
+                Ok(command) => command,
+                Err(_) => return,
+            }
+        };
+        if let OwnerCommand::StartProjectTake(ref request) = command {
+            if active.is_none() {
+                active = Some(Arc::clone(&request.active));
+            }
+        }
         match command {
             OwnerCommand::Shutdown => return,
             #[cfg(test)]
@@ -651,9 +694,28 @@ fn answer_owner_commands<Stream, OnCapture>(
             // guards against on the reclaimer thread.
             command @ (OwnerCommand::OpenCapture
             | OwnerCommand::CloseCapture
-            | OwnerCommand::PrepareCapture(_)) => {
+            | OwnerCommand::PrepareCapture(_)
+            | OwnerCommand::StartProjectTake(_)
+            | OwnerCommand::ProjectTakeTick) => {
                 if catch_unwind(AssertUnwindSafe(|| on_capture(stream, command))).is_err() {
                     eprintln!("[Engine] Audio capture command panicked");
+                }
+            }
+        }
+        if active.as_ref().is_some_and(|v| v.load(Ordering::Acquire)) {
+            match owner_rx.try_recv() {
+                Ok(OwnerCommand::Shutdown) => return,
+                Ok(command) => queued = Some(command),
+                Err(mpsc::TryRecvError::Disconnected) => return,
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+            if catch_unwind(AssertUnwindSafe(|| {
+                on_capture(stream, OwnerCommand::ProjectTakeTick)
+            }))
+            .is_err()
+            {
+                if let Some(active) = &active {
+                    active.store(false, Ordering::Release);
                 }
             }
         }
@@ -959,7 +1021,9 @@ pub(crate) fn spawn_audio_thread_with_diagnostics(
         },
         |owned: &mut StreamWithReclaimerShutdown<OwnedDeviceStreams>, command| {
             if let Some(streams) = owned.0.as_mut() {
-                answer_capture_command::<PlatformInputBackend>(
+                answer_project_or_capture::<PlatformInputBackend>(
+                    &mut streams.project_take,
+                    streams.sample_rate,
                     &mut streams.capture,
                     &mut streams.pending_capture,
                     command,
@@ -1182,6 +1246,7 @@ pub(crate) fn new_output_stream_fault_slot() -> Arc<AtomicU8> {
 /// the stream — because the callback that uses them may allocate nothing.
 pub(crate) struct CaptureFeed {
     reader: CaptureRingReader,
+    monitor_reader: Option<CaptureRingReader>,
     /// One render chunk of the device's own interleaved layout.
     interleaved: Box<[f32]>,
     left: Box<[f32; MAX_CALLBACK_FRAMES]>,
@@ -1221,6 +1286,7 @@ impl CaptureFeed {
         let channels = channels.max(1);
         Self {
             reader,
+            monitor_reader: None,
             interleaved: vec![0.0f32; MAX_CALLBACK_FRAMES * channels].into_boxed_slice(),
             left: Box::new([0.0f32; MAX_CALLBACK_FRAMES]),
             right: Box::new([0.0f32; MAX_CALLBACK_FRAMES]),
@@ -1246,22 +1312,44 @@ impl CaptureFeed {
     /// what a record feed means.
     #[inline]
     fn serve(&mut self, frames: usize) -> bool {
-        let channels = self.channels;
-        let left = &mut self.left[..frames];
-        let right = &mut self.right[..frames];
-        let interleaved = &mut self.interleaved[..frames * channels];
-
-        if !self.reader.read_into(interleaved) {
-            left.fill(0.0);
-            right.fill(0.0);
+        if !self
+            .reader
+            .read_into(&mut self.interleaved[..frames * self.channels])
+        {
+            self.left[..frames].fill(0.0);
+            self.right[..frames].fill(0.0);
             return false;
         }
+        self.deinterleave(frames);
+        true
+    }
 
-        for (index, frame) in interleaved.chunks_exact(channels).enumerate() {
-            left[index] = frame[0];
-            right[index] = if channels == 1 { frame[0] } else { frame[1] };
+    fn serve_monitor(&mut self, frames: usize) -> bool {
+        let Some(reader) = &mut self.monitor_reader else {
+            return false;
+        };
+        if !reader.read_monitor_into(&mut self.interleaved[..frames * self.channels]) {
+            return false;
+        }
+        self.deinterleave(frames);
+        if let Some(period) = &self.period {
+            period.0.monitored.store(true, Ordering::Release);
         }
         true
+    }
+
+    fn deinterleave(&mut self, frames: usize) {
+        for (index, frame) in self.interleaved[..frames * self.channels]
+            .chunks_exact(self.channels)
+            .enumerate()
+        {
+            self.left[index] = frame[0];
+            self.right[index] = if self.channels == 1 {
+                frame[0]
+            } else {
+                frame[1]
+            };
+        }
     }
 }
 
@@ -1373,9 +1461,9 @@ impl DeviceRenderer {
     /// device has no take to gap, and delivering silence would tell a recorder
     /// the microphone dropped out.
     #[inline]
-    fn deliver_capture(&mut self, frames: usize) {
+    fn deliver_capture(&mut self, frames: usize) -> bool {
         let Some(feed) = self.capture_feed.as_mut() else {
-            return;
+            return false;
         };
 
         if feed
@@ -1387,7 +1475,7 @@ impl DeviceRenderer {
                 .as_ref()
                 .is_some_and(|revoked| revoked.load(Ordering::Acquire))
         {
-            return;
+            return false;
         }
         let served = feed.serve(frames);
         let position_frames = self.capture_position_frames;
@@ -1405,6 +1493,7 @@ impl DeviceRenderer {
             latency_frames: feed.reader.latency_frames(),
             position_frames,
         });
+        feed.serve_monitor(frames)
     }
 
     /// Fill one device buffer: interleaved f32, a whole number of frames.
@@ -1501,7 +1590,15 @@ impl DeviceRenderer {
             // chunk renders, so a consumer's input and the graph's output
             // advance on the same boundaries. It runs whether or not the
             // monitor is shadowed: a shadowed session still records.
-            self.deliver_capture(frames);
+            let served = self.deliver_capture(frames);
+            let monitor = self
+                .capture_feed
+                .as_ref()
+                .filter(|_| served)
+                .map(|feed| MonitorInput {
+                    left: &feed.left[..frames],
+                    right: &feed.right[..frames],
+                });
 
             let left = &mut self.left_scratch[..frames];
             let right = &mut self.right_scratch[..frames];
@@ -1520,7 +1617,8 @@ impl DeviceRenderer {
             // It runs whether or not the monitor is shadowed: the gate
             // silences the output, never the clock, so the playhead advances
             // and a loop seam closes on its own sample either way.
-            self.scheduler.process_block(left, right, frames);
+            self.scheduler
+                .process_block_with_monitor(left, right, frames, monitor);
 
             if shadowed {
                 // True zeros rather than a small gain, so "silent" is a thing
@@ -1619,28 +1717,30 @@ fn attach_capture<B: InputBackend>(
     // refusal shape and silently drop the other. Every refusal instead
     // crosses through `capture_side`'s capture-refusal slot, which needs no
     // callback at all: see its doc.
-    let open = B::open_default_input(InputOpenRequest { engine_sample_rate })?;
+    let request = InputOpenRequest { engine_sample_rate };
+    let open = crate::device::PreparedInput::new(B::open_default_input(request)?, request)?;
     let negotiated = open.negotiated();
-    let (mut writer, reader) = capture_ring(
-        CaptureShape {
-            input_block_ceiling: negotiated.period_frames,
-            output_read_ceiling: MAX_CALLBACK_FRAMES,
-            channels: negotiated.channels,
-        },
-        input_latency_slot,
-    );
+    let shape = CaptureShape {
+        input_block_ceiling: negotiated.period_frames,
+        output_read_ceiling: MAX_CALLBACK_FRAMES,
+        channels: negotiated.channels,
+    };
+    let (mut writer, reader) = capture_ring(shape, input_latency_slot);
+    let (mut monitor, monitor_reader) = capture_ring(shape, Arc::new(AtomicUsize::new(0)));
 
     // The capture thread's whole job: copy the device's block into the device
     // FIFO and, when retrospective retention is armed, into that ring too.
     // No allocation, no lock, no logging.
-    let capture: CaptureFn = Box::new(move |data: &[f32], channels: usize| {
+    let capture: CaptureFn = Box::new(move |data: &[f32], channels: usize, _source| {
         writer.write_block(data, channels);
+        monitor.write_monitor_block(data, channels);
         retrospective.write_block(data, channels);
     });
 
     // Built here, on the thread that opens the stream, because the render
     // callback that deinterleaves through it may not allocate.
-    let feed = CaptureFeed::new(reader, negotiated.channels);
+    let mut feed = CaptureFeed::new(reader, negotiated.channels);
+    feed.monitor_reader = Some(monitor_reader);
 
     open.start(capture, on_error).map(|stream| (stream, feed))
 }
@@ -1807,6 +1907,51 @@ fn open_requested_capture<B: InputBackend>(
     }
 }
 
+fn answer_project_or_capture<B: InputBackend>(
+    take: &mut Option<crate::project_take::ProjectTakeController<<B::Open as OpenInput>::Stream>>,
+    sample_rate: f32,
+    capture: &mut Option<<B::Open as OpenInput>::Stream>,
+    pending_capture: &mut Option<PendingCapture>,
+    command: OwnerCommand,
+) {
+    match command {
+        OwnerCommand::StartProjectTake(pending) => {
+            if take.is_some() {
+                pending.active.store(false, Ordering::Release);
+                let _ = pending.result.send(Err(crate::ProjectTakeError::Busy));
+            } else {
+                let active = Arc::clone(&pending.active);
+                let reply = pending.result.clone();
+                match catch_unwind(AssertUnwindSafe(|| {
+                    crate::project_take::ProjectTakeController::start_from_request::<B>(
+                        pending,
+                        sample_rate,
+                    )
+                })) {
+                    Ok(controller) => *take = controller,
+                    Err(_) => {
+                        active.store(false, Ordering::Release);
+                        let _ = reply.send(Err(crate::ProjectTakeError::InputFailed));
+                    }
+                }
+            }
+        }
+        OwnerCommand::ProjectTakeTick => {
+            if let Some(controller) = take.take() {
+                let (active, reply) = controller.panic_receipt();
+                match catch_unwind(AssertUnwindSafe(|| controller.poll())) {
+                    Ok(controller) => *take = controller,
+                    Err(_) => {
+                        active.store(false, Ordering::Release);
+                        let _ = reply.send(Err(crate::ProjectTakeError::InputFailed));
+                    }
+                }
+            }
+        }
+        other => answer_capture_command::<B>(capture, pending_capture, other),
+    }
+}
+
 fn answer_capture_command<B: InputBackend>(
     capture: &mut Option<<B::Open as OpenInput>::Stream>,
     pending: &mut Option<PendingCapture>,
@@ -1890,6 +2035,8 @@ fn stream_error_sink(
 /// consumer has already gone, and it puts the unused producer of an engine
 /// that never opened an input down before that renderer too.
 struct OwnedDeviceStreams {
+    project_take: Option<crate::project_take::ProjectTakeController<PlatformInputStream>>,
+    sample_rate: f32,
     capture: Option<PlatformInputStream>,
     pending_capture: Option<PendingCapture>,
     /// Held for its drop alone — stopping the output stream is dropping it —
@@ -1899,6 +2046,9 @@ struct OwnedDeviceStreams {
 
 impl Drop for OwnedDeviceStreams {
     fn drop(&mut self) {
+        if let Some(take) = self.project_take.take() {
+            take.interrupt();
+        }
         self.capture = None;
         if let Some(pending) = &self.pending_capture {
             pending.active.store(false, Ordering::Release);
@@ -1992,6 +2142,8 @@ fn build_audio_stream(
     )?;
 
     Ok(OwnedDeviceStreams {
+        project_take: None,
+        sample_rate,
         capture: None,
         pending_capture: match capture_event_tx {
             Some(tx) => Some(PendingCapture {
@@ -2024,6 +2176,7 @@ fn build_audio_stream(
 pub struct CaptureLifecycleDriver {
     renderer: Option<DeviceRenderer>,
     capture: Option<FixtureCaptureStream>,
+    project_take: Option<crate::project_take::ProjectTakeController<FixtureCaptureStream>>,
     pending: Option<PendingCapture>,
     owner_commands: Receiver<OwnerCommand>,
     retired_graph: Vec<Consumer<RetiredGraphObjects>>,
@@ -2034,23 +2187,70 @@ pub struct CaptureLifecycleDriver {
 }
 
 #[cfg(feature = "command-capture-fixture")]
+pub struct ProjectFixtureStamp {
+    pub source_frame: u64,
+    pub engine_epoch: u64,
+    pub stream_epoch: u64,
+    pub domain_id: u64,
+    pub valid: bool,
+}
+
+#[cfg(feature = "command-capture-fixture")]
 struct FixtureCaptureStream {
     capture: CaptureFn,
     _errors: StreamErrorFn,
+    qualification: Option<crate::device::SourceQualification>,
 }
+
+#[cfg(feature = "command-capture-fixture")]
+thread_local! { static FIXTURE_STARTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
 #[cfg(feature = "command-capture-fixture")]
 struct FixtureInput;
 #[cfg(feature = "command-capture-fixture")]
 struct RefusedFixtureInput;
 #[cfg(feature = "command-capture-fixture")]
-struct FixtureOpenInput(f32);
+struct FixtureOpenInput {
+    rate: f32,
+    qualification: Option<crate::device::SourceQualification>,
+}
 
 #[cfg(feature = "command-capture-fixture")]
 impl InputBackend for FixtureInput {
     type Open = FixtureOpenInput;
     fn open_default_input(request: InputOpenRequest) -> Result<Self::Open, InputOpenRefusal> {
-        Ok(FixtureOpenInput(request.engine_sample_rate))
+        Ok(FixtureOpenInput {
+            rate: request.engine_sample_rate,
+            qualification: None,
+        })
+    }
+    fn open_project_input(
+        request: InputOpenRequest,
+        endpoint: &str,
+        engine_epoch: u64,
+    ) -> Result<Self::Open, InputOpenRefusal> {
+        static NEXT_STREAM: AtomicU64 = AtomicU64::new(1);
+        let stream_epoch = NEXT_STREAM.fetch_add(1, Ordering::Relaxed);
+        let anchor = match endpoint {
+            "first" => 100,
+            "second" | "missing" | "degraded" | "foreign" => 200,
+            _ => return Err(InputOpenRefusal::UnqualifiedClock),
+        };
+        Ok(FixtureOpenInput {
+            rate: request.engine_sample_rate,
+            qualification: if endpoint == "missing" {
+                None
+            } else {
+                Some(crate::device::SourceQualification {
+                    domain_id: if endpoint == "foreign" { 2 } else { 1 },
+                    engine_epoch,
+                    stream_epoch,
+                    source_anchor_frame: anchor,
+                    engine_anchor_frame: 12,
+                    valid: endpoint != "degraded",
+                })
+            },
+        })
     }
 }
 #[cfg(feature = "command-capture-fixture")]
@@ -2065,19 +2265,24 @@ impl OpenInput for FixtureOpenInput {
     type Stream = FixtureCaptureStream;
     fn negotiated(&self) -> crate::device::NegotiatedInput {
         crate::device::NegotiatedInput {
-            sample_rate: self.0,
-            channels: 2,
+            sample_rate: self.rate,
+            channels: if self.qualification.is_some() { 3 } else { 2 },
             period_frames: 512,
         }
+    }
+    fn qualification(&self) -> Option<crate::device::SourceQualification> {
+        self.qualification
     }
     fn start(
         self,
         capture: CaptureFn,
         on_error: StreamErrorFn,
     ) -> Result<Self::Stream, InputOpenRefusal> {
+        FIXTURE_STARTS.with(|count| count.set(count.get() + 1));
         Ok(FixtureCaptureStream {
             capture,
             _errors: on_error,
+            qualification: self.qualification,
         })
     }
 }
@@ -2097,19 +2302,108 @@ impl CaptureLifecycleDriver {
                 return;
             }
             if self.refuse_input {
-                answer_capture_command::<RefusedFixtureInput>(
+                answer_project_or_capture::<RefusedFixtureInput>(
+                    &mut self.project_take,
+                    48_000.0,
                     &mut self.capture,
                     &mut self.pending,
                     command,
                 );
             } else {
-                answer_capture_command::<FixtureInput>(
+                answer_project_or_capture::<FixtureInput>(
+                    &mut self.project_take,
+                    48_000.0,
                     &mut self.capture,
                     &mut self.pending,
                     command,
                 );
             }
         }
+        if self.refuse_input {
+            answer_project_or_capture::<RefusedFixtureInput>(
+                &mut self.project_take,
+                48_000.0,
+                &mut self.capture,
+                &mut self.pending,
+                OwnerCommand::ProjectTakeTick,
+            );
+        } else {
+            answer_project_or_capture::<FixtureInput>(
+                &mut self.project_take,
+                48_000.0,
+                &mut self.capture,
+                &mut self.pending,
+                OwnerCommand::ProjectTakeTick,
+            );
+        }
+    }
+
+    pub fn fixture_start_count(&self) -> usize {
+        FIXTURE_STARTS.with(std::cell::Cell::get)
+    }
+
+    pub fn interrupt_project_take(&mut self) {
+        if let Some(take) = self.project_take.take() {
+            take.interrupt();
+        }
+    }
+
+    pub fn project_stream_epoch(&mut self, route: usize) -> Option<u64> {
+        self.project_take
+            .as_mut()?
+            .fixture_streams()
+            .get(route)?
+            .qualification
+            .map(|q| q.stream_epoch)
+    }
+
+    pub fn deliver_project_stamp(
+        &mut self,
+        route: usize,
+        data: &[f32],
+        stamp: Option<ProjectFixtureStamp>,
+    ) -> Result<(), CaptureFixtureError> {
+        let stream = self
+            .project_take
+            .as_mut()
+            .and_then(|take| take.fixture_streams().get_mut(route))
+            .ok_or(CaptureFixtureError::InputNotOpen)?;
+        let block = stamp.map(|stamp| crate::device::SourceBlock {
+            domain_id: stamp.domain_id,
+            engine_epoch: stamp.engine_epoch,
+            stream_epoch: stamp.stream_epoch,
+            first_frame: stamp.source_frame,
+            valid: stamp.valid,
+        });
+        (stream.capture)(data, 3, block);
+        Ok(())
+    }
+
+    pub fn deliver_project_input(
+        &mut self,
+        route: usize,
+        source_frame: u64,
+        data: &[f32],
+        engine_epoch: u64,
+        stream_epoch: u64,
+    ) -> Result<(), CaptureFixtureError> {
+        let stream = self
+            .project_take
+            .as_mut()
+            .and_then(|take| take.fixture_streams().get_mut(route))
+            .ok_or(CaptureFixtureError::InputNotOpen)?;
+        (stream.capture)(
+            data,
+            3,
+            Some(crate::device::SourceBlock {
+                domain_id: 1,
+                engine_epoch,
+                stream_epoch,
+                first_frame: source_frame,
+                valid: true,
+            }),
+        );
+        Ok(())
     }
 
     pub fn deliver_input(
@@ -2121,11 +2415,27 @@ impl CaptureLifecycleDriver {
             .capture
             .as_mut()
             .ok_or(CaptureFixtureError::InputNotOpen)?;
-        (stream.capture)(interleaved, channels);
+        (stream.capture)(interleaved, channels, None);
         Ok(())
     }
 
     pub fn render(&mut self, frames: usize) -> Result<(), CaptureFixtureError> {
+        self.render_pcm(frames).map(|_| ())
+    }
+
+    pub fn bus_input(&self, id: usize, frames: usize) -> Option<(&[f32], &[f32])> {
+        if frames == 0 || frames > MAX_CALLBACK_FRAMES {
+            return None;
+        }
+        self.renderer
+            .as_ref()?
+            .scheduler
+            .timeline()
+            .bus(id)
+            .map(|bus| bus.fixture_input(frames))
+    }
+
+    pub fn render_pcm(&mut self, frames: usize) -> Result<&[f32], CaptureFixtureError> {
         if frames == 0 || frames > MAX_CALLBACK_FRAMES {
             return Err(CaptureFixtureError::FramesOutsideCapacity);
         }
@@ -2133,14 +2443,18 @@ impl CaptureLifecycleDriver {
             .renderer
             .as_mut()
             .ok_or(CaptureFixtureError::OutputStopped)?;
-        renderer.render(&mut self.output[..frames * 2], 2, 0);
-        Ok(())
+        let output = &mut self.output[..frames * 2];
+        renderer.render(output, 2, 0);
+        Ok(output)
     }
 }
 
 #[cfg(feature = "command-capture-fixture")]
 impl CaptureLifecycleDriver {
     fn stop(&mut self) {
+        if let Some(take) = self.project_take.take() {
+            take.interrupt();
+        }
         drop(self.capture.take());
         if let Some(pending) = &self.pending {
             pending.active.store(false, Ordering::Release);
@@ -2218,6 +2532,7 @@ pub(crate) fn capture_lifecycle_driver(
     let driver = CaptureLifecycleDriver {
         renderer: Some(renderer),
         capture: None,
+        project_take: None,
         pending: Some(PendingCapture {
             capture_event_tx: Some(events_tx),
             sample_rate: 48_000.0,
@@ -2875,7 +3190,7 @@ mod capture_seam_tests {
         ) -> Result<Self::Stream, InputOpenRefusal> {
             let block = vec![0.5f32; DELIVERED_BLOCK * DEVICE_CHANNELS];
             for _ in 0..BLOCKS_AT_START {
-                capture(&block, DEVICE_CHANNELS);
+                capture(&block, DEVICE_CHANNELS, None);
             }
             Ok(())
         }
@@ -3169,7 +3484,7 @@ mod capture_seam_tests {
             let block = vec![value; DELIVERED_BLOCK * DEVICE_CHANNELS];
             assert_no_alloc::assert_no_alloc(|| {
                 for _ in 0..BLOCKS_AT_START {
-                    capture(&block, DEVICE_CHANNELS);
+                    capture(&block, DEVICE_CHANNELS, None);
                 }
             });
             Ok(LifecycleStream {
@@ -3229,7 +3544,9 @@ mod capture_seam_tests {
                 );
                 if let Some(input) = streams.capture.as_mut() {
                     let block = [0.75; DELIVERED_BLOCK * DEVICE_CHANNELS];
-                    assert_no_alloc::assert_no_alloc(|| (input._capture)(&block, DEVICE_CHANNELS));
+                    assert_no_alloc::assert_no_alloc(|| {
+                        (input._capture)(&block, DEVICE_CHANNELS, None)
+                    });
                 }
             },
             new_render_liveness(),
@@ -3321,53 +3638,6 @@ mod capture_seam_tests {
         );
         assert!(take_capture_feed(&mut feeds).is_some());
         assert!(engine.drain_engine_events().is_empty());
-    }
-
-    #[test]
-    fn rapid_capture_periods_publish_the_latest_feed_before_any_render_callback() {
-        let _opens = counted_opens();
-        let (mut engine, feeds, commands) = lifecycle_engine(false);
-        for id in 0..4 {
-            engine.register_capture_consumer(id).unwrap();
-            owner_settled(&engine);
-            if id < 3 {
-                engine.unregister_capture_consumer(id).unwrap();
-                owner_settled(&engine);
-            }
-        }
-        assert_eq!(OPENS_ATTEMPTED.load(Ordering::SeqCst), 4);
-        assert!(
-            engine.drain_engine_events().is_empty(),
-            "handoff pressure is not a device refusal"
-        );
-        let (retired, _retired_rx) = RingBuffer::new(65);
-        let scheduler = crate::scheduler::AudioScheduler::new(commands, retired, ENGINE_RATE);
-        let mut renderer = super::DeviceRenderer::new(
-            scheduler,
-            feeds,
-            Arc::new(std::sync::atomic::AtomicU64::new(0)),
-            super::new_output_buffer_frames_slot(),
-            super::new_output_path_frames_slot(),
-            crate::capture_clock::CaptureClock::new(),
-            ENGINE_RATE,
-        );
-        let mut data = [0.0; RENDER_READ * DEVICE_CHANNELS];
-        assert_no_alloc::assert_no_alloc(|| renderer.render(&mut data, DEVICE_CHANNELS, 0));
-        let latest = renderer
-            .capture_feed
-            .as_ref()
-            .expect("first callback adopts latest period");
-        assert_eq!(latest.left[0], 4.0, "first render must serve latest period");
-        assert!(engine.input_latency_frames() > 0);
-        assert_eq!(INPUT_DROPS.load(Ordering::SeqCst), 3);
-        assert_eq!(OUTPUT_DROPS.load(Ordering::SeqCst), 0);
-        drop(engine);
-        assert_eq!(INPUT_DROPS.load(Ordering::SeqCst), 4);
-        assert_eq!(OUTPUT_DROPS.load(Ordering::SeqCst), 1);
-        assert!(
-            !WRONG_DROP_THREAD.load(Ordering::SeqCst),
-            "streams stop on owner thread"
-        );
     }
 
     #[test]
@@ -3556,6 +3826,61 @@ mod capture_seam_tests {
             fn as_any_mut(&mut self) -> &mut dyn Any {
                 self
             }
+        }
+
+        #[test]
+        fn rapid_capture_periods_publish_the_latest_feed_before_any_render_callback() {
+            let _opens = counted_opens();
+            let (mut engine, feeds, commands) = lifecycle_engine(false);
+            let witness = CaptureWitness::new();
+            engine
+                .add_plugin_with_id(3, Box::new(CaptureWitnessPlugin(Arc::clone(&witness))))
+                .unwrap();
+            for id in 0..4 {
+                engine.register_capture_consumer(id).unwrap();
+                owner_settled(&engine);
+                if id < 3 {
+                    engine.unregister_capture_consumer(id).unwrap();
+                    owner_settled(&engine);
+                }
+            }
+            assert_eq!(OPENS_ATTEMPTED.load(Ordering::SeqCst), 4);
+            assert!(
+                engine.drain_engine_events().is_empty(),
+                "handoff pressure is not a device refusal"
+            );
+            let (retired, _retired_rx) = RingBuffer::new(65);
+            let scheduler = crate::scheduler::AudioScheduler::new(commands, retired, ENGINE_RATE);
+            let mut renderer = super::super::DeviceRenderer::new(
+                scheduler,
+                feeds,
+                Arc::new(std::sync::atomic::AtomicU64::new(0)),
+                super::super::new_output_buffer_frames_slot(),
+                super::super::new_output_path_frames_slot(),
+                crate::capture_clock::CaptureClock::new(),
+                ENGINE_RATE,
+            );
+            let mut data = [0.0; RENDER_READ * DEVICE_CHANNELS];
+            assert_no_alloc::assert_no_alloc(|| renderer.render(&mut data, DEVICE_CHANNELS, 0));
+            let latest = renderer
+                .capture_feed
+                .as_ref()
+                .expect("first callback adopts latest period");
+            witness.assert_served_pcm(4.0);
+            assert_eq!(
+                latest.left[0], 0.75,
+                "monitor sees the latest monitor block"
+            );
+            assert!(engine.input_latency_frames() > 0);
+            assert_eq!(INPUT_DROPS.load(Ordering::SeqCst), 3);
+            assert_eq!(OUTPUT_DROPS.load(Ordering::SeqCst), 0);
+            drop(engine);
+            assert_eq!(INPUT_DROPS.load(Ordering::SeqCst), 4);
+            assert_eq!(OUTPUT_DROPS.load(Ordering::SeqCst), 1);
+            assert!(
+                !WRONG_DROP_THREAD.load(Ordering::SeqCst),
+                "streams stop on owner thread"
+            );
         }
 
         struct CapturePeriodHarness {
@@ -4221,6 +4546,39 @@ mod capture_seam_tests {
         ) -> Result<Self::Stream, InputOpenRefusal> {
             Err(InputOpenRefusal::Backend(StreamErrorKind::DeviceBusy))
         }
+    }
+
+    #[test]
+    fn a_mismatched_capture_rate_refuses_before_start() {
+        struct MismatchedRateInput;
+
+        impl InputBackend for MismatchedRateInput {
+            type Open = BusyStartOpen;
+
+            fn open_default_input(
+                request: InputOpenRequest,
+            ) -> Result<Self::Open, InputOpenRefusal> {
+                let mut opened = PresentInput::open_default_input(request)?;
+                opened.0.sample_rate = 44_100.0;
+                Ok(BusyStartOpen(opened))
+            }
+        }
+
+        let attempt = attach_capture::<MismatchedRateInput>(
+            ENGINE_RATE,
+            error_sink(),
+            new_input_latency_slot(),
+            crate::retrospective::RetrospectiveWriter::inert(),
+        );
+
+        assert_eq!(
+            attempt.err(),
+            Some(InputOpenRefusal::SampleRateMismatch {
+                device_hz: 44_100,
+                engine_hz: 48_000,
+            }),
+            "a mismatched device must refuse before its start can report DeviceBusy"
+        );
     }
 
     /// A start-route refusal is stored exactly like an open-route one:
@@ -5064,6 +5422,307 @@ mod tests {
             .expect("the owner loop must still answer the shutdown after a panicking open");
     }
 
+    #[test]
+    fn legacy_capture_panic_keeps_active_project_ticking() {
+        let (tick_tx, tick_rx) = mpsc::channel();
+        let after_panic = Arc::new(AtomicBool::new(false));
+        let observed = Arc::clone(&after_panic);
+        let handle = spawn_owned_audio_stream(
+            || Ok::<(), AudioThreadError>(()),
+            move |_stream: &mut (), command| match command {
+                super::OwnerCommand::OpenCapture => {
+                    observed.store(true, Ordering::Release);
+                    panic!("legacy input panic");
+                }
+                super::OwnerCommand::ProjectTakeTick if observed.load(Ordering::Acquire) => {
+                    let _ = tick_tx.send(());
+                }
+                _ => {}
+            },
+            new_render_liveness(),
+        )
+        .unwrap();
+        let (result, _receiver) = mpsc::channel();
+        let active = Arc::new(AtomicBool::new(true));
+        handle
+            .request_project_take(crate::project_take::PendingProjectTake {
+                request: crate::ProjectTakeRequest {
+                    first_frame: 0,
+                    frame_count: 1,
+                    endpoints: vec![],
+                },
+                engine_epoch: 1,
+                result,
+                cancel: Arc::new(AtomicBool::new(false)),
+                active: Arc::clone(&active),
+                deadline: std::time::Instant::now() + Duration::from_secs(1),
+            })
+            .unwrap();
+        handle.request_capture_open();
+        tick_rx
+            .recv_timeout(Duration::from_secs(1))
+            .expect("take keeps ticking after legacy panic");
+        assert!(active.load(Ordering::Acquire));
+        active.store(false, Ordering::Release);
+        drop(handle);
+    }
+
+    #[test]
+    fn project_open_panic_refuses_request_and_owner_accepts_next() {
+        use crate::device::{
+            CaptureFn, InputBackend, InputOpenRefusal, InputOpenRequest, NegotiatedInput,
+            OpenInput, StreamErrorFn,
+        };
+        use std::sync::atomic::AtomicUsize;
+        static ATTEMPTS: AtomicUsize = AtomicUsize::new(0);
+        struct Unopened;
+        impl OpenInput for Unopened {
+            type Stream = ();
+            fn negotiated(&self) -> NegotiatedInput {
+                unreachable!()
+            }
+            fn start(self, _: CaptureFn, _: StreamErrorFn) -> Result<(), InputOpenRefusal> {
+                unreachable!()
+            }
+        }
+        struct Backend;
+        impl InputBackend for Backend {
+            type Open = Unopened;
+            fn open_default_input(_: InputOpenRequest) -> Result<Unopened, InputOpenRefusal> {
+                Err(InputOpenRefusal::NoDefaultInputDevice)
+            }
+            fn open_project_input(
+                _: InputOpenRequest,
+                _: &str,
+                _: u64,
+            ) -> Result<Unopened, InputOpenRefusal> {
+                if ATTEMPTS.fetch_add(1, Ordering::Relaxed) == 0 {
+                    panic!("project open panic");
+                }
+                Err(InputOpenRefusal::UnqualifiedClock)
+            }
+        }
+        ATTEMPTS.store(0, Ordering::Relaxed);
+        let mut take = None;
+        let mut capture = None;
+        let mut pending_capture = None;
+        let handle = spawn_owned_audio_stream(
+            || Ok::<(), AudioThreadError>(()),
+            move |_: &mut (), command| {
+                super::answer_project_or_capture::<Backend>(
+                    &mut take,
+                    48_000.0,
+                    &mut capture,
+                    &mut pending_capture,
+                    command,
+                );
+            },
+            new_render_liveness(),
+        )
+        .unwrap();
+        for expected in [
+            crate::ProjectTakeError::InputFailed,
+            crate::ProjectTakeError::UnqualifiedClock,
+        ] {
+            let (result, receiver) = mpsc::channel();
+            let active = Arc::new(AtomicBool::new(true));
+            handle
+                .request_project_take(crate::project_take::PendingProjectTake {
+                    request: crate::ProjectTakeRequest {
+                        first_frame: 0,
+                        frame_count: 1,
+                        endpoints: vec![crate::ProjectTakeEndpoint {
+                            endpoint: "first".into(),
+                            left: 0,
+                            right: 1,
+                        }],
+                    },
+                    engine_epoch: 1,
+                    result,
+                    cancel: Arc::new(AtomicBool::new(false)),
+                    active: Arc::clone(&active),
+                    deadline: std::time::Instant::now() + Duration::from_secs(1),
+                })
+                .unwrap();
+            assert_eq!(
+                receiver.recv_timeout(Duration::from_secs(1)).unwrap(),
+                Err(expected)
+            );
+            assert!(!active.load(Ordering::Acquire));
+        }
+        let (done, received) = mpsc::channel();
+        handle
+            .owner_tx
+            .send(super::OwnerCommand::Barrier(done))
+            .unwrap();
+        received.recv_timeout(Duration::from_secs(1)).unwrap();
+        drop(handle);
+    }
+
+    #[test]
+    fn project_ticket_deadline_waits_for_stream_stop_acknowledgement() {
+        use crate::device::{
+            CaptureFn, InputBackend, InputOpenRefusal, InputOpenRequest, NegotiatedInput,
+            OpenInput, SourceQualification, StreamErrorFn,
+        };
+        use std::sync::{Mutex, OnceLock};
+        struct StopGate {
+            entered: mpsc::Sender<()>,
+            release: mpsc::Receiver<()>,
+        }
+        static GATE: OnceLock<Mutex<Option<StopGate>>> = OnceLock::new();
+        struct Stream(StopGate);
+        impl Drop for Stream {
+            fn drop(&mut self) {
+                let _ = self.0.entered.send(());
+                let _ = self.0.release.recv_timeout(Duration::from_secs(5));
+            }
+        }
+        struct Open {
+            epoch: u64,
+            gate: StopGate,
+        }
+        impl OpenInput for Open {
+            type Stream = Stream;
+            fn negotiated(&self) -> NegotiatedInput {
+                NegotiatedInput {
+                    sample_rate: 48_000.0,
+                    channels: 2,
+                    period_frames: 64,
+                }
+            }
+            fn qualification(&self) -> Option<SourceQualification> {
+                Some(SourceQualification {
+                    domain_id: 1,
+                    engine_epoch: self.epoch,
+                    stream_epoch: 1,
+                    source_anchor_frame: 0,
+                    engine_anchor_frame: 0,
+                    valid: true,
+                })
+            }
+            fn start(self, _: CaptureFn, _: StreamErrorFn) -> Result<Stream, InputOpenRefusal> {
+                Ok(Stream(self.gate))
+            }
+        }
+        struct Backend;
+        impl InputBackend for Backend {
+            type Open = Open;
+            fn open_default_input(_: InputOpenRequest) -> Result<Open, InputOpenRefusal> {
+                Err(InputOpenRefusal::NoDefaultInputDevice)
+            }
+            fn open_project_input(
+                _: InputOpenRequest,
+                _: &str,
+                epoch: u64,
+            ) -> Result<Open, InputOpenRefusal> {
+                let gate = GATE
+                    .get()
+                    .unwrap()
+                    .lock()
+                    .unwrap()
+                    .take()
+                    .ok_or(InputOpenRefusal::UnqualifiedClock)?;
+                Ok(Open { epoch, gate })
+            }
+        }
+        struct Release(Option<mpsc::Sender<()>>);
+        impl Drop for Release {
+            fn drop(&mut self) {
+                if let Some(tx) = self.0.take() {
+                    let _ = tx.send(());
+                }
+            }
+        }
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        *GATE.get_or_init(|| Mutex::new(None)).lock().unwrap() = Some(StopGate {
+            entered: entered_tx,
+            release: release_rx,
+        });
+        let mut release = Release(Some(release_tx));
+        let mut take = None;
+        let mut capture = None;
+        let mut pending_capture = None;
+        let owner = spawn_owned_audio_stream(
+            || Ok::<(), AudioThreadError>(()),
+            move |_: &mut (), command| {
+                let starting = matches!(command, super::OwnerCommand::StartProjectTake(_));
+                super::answer_project_or_capture::<Backend>(
+                    &mut take,
+                    48_000.0,
+                    &mut capture,
+                    &mut pending_capture,
+                    command,
+                );
+                if let Some(take) = take.as_mut().filter(|_| starting) {
+                    take.expire_for_test();
+                }
+            },
+            new_render_liveness(),
+        )
+        .unwrap();
+        let (mut engine, _commands, _retired) =
+            crate::engine_handle_for_command_capture(8).unwrap();
+        engine.audio_thread = owner;
+        let ticket = engine
+            .request_project_take(crate::ProjectTakeRequest {
+                first_frame: 0,
+                frame_count: 1,
+                endpoints: vec![crate::ProjectTakeEndpoint {
+                    endpoint: "first".into(),
+                    left: 0,
+                    right: 1,
+                }],
+            })
+            .unwrap();
+        let entered = entered_rx.recv_timeout(Duration::from_secs(2));
+        let (answer_tx, answer_rx) = mpsc::channel();
+        let waiter = thread::spawn(move || {
+            let _ = answer_tx.send(ticket.wait());
+        });
+        let before_release = answer_rx.recv_timeout(Duration::from_secs(1));
+        drop(release.0.take());
+        let after_release = match before_release.as_ref() {
+            Ok(_) => None,
+            Err(_) => answer_rx.recv_timeout(Duration::from_secs(2)).ok(),
+        };
+        if before_release.is_err() && after_release.is_none() {
+            drop(engine);
+            let _ = waiter.join();
+            panic!("owner did not send a terminal after stream release");
+        }
+        waiter.join().unwrap();
+        let successor_ticket = engine
+            .request_project_take(crate::ProjectTakeRequest {
+                first_frame: 0,
+                frame_count: 1,
+                endpoints: vec![crate::ProjectTakeEndpoint {
+                    endpoint: "first".into(),
+                    left: 0,
+                    right: 1,
+                }],
+            })
+            .unwrap();
+        let (successor_tx, successor_rx) = mpsc::channel();
+        let successor_thread = thread::spawn(move || {
+            let _ = successor_tx.send(successor_ticket.wait());
+        });
+        let successor = successor_rx.recv_timeout(Duration::from_secs(2));
+        drop(engine);
+        successor_thread.join().unwrap();
+        assert!(entered.is_ok(), "fixture stream must reach stop barrier");
+        assert!(
+            before_release.is_err(),
+            "ticket returned {before_release:?} before stream stop acknowledgement"
+        );
+        assert_eq!(after_release, Some(Err(crate::ProjectTakeError::Deadline)));
+        assert_eq!(
+            successor,
+            Ok(Err(crate::ProjectTakeError::UnqualifiedClock))
+        );
+    }
+
     /// Poll `condition` every millisecond up to `timeout`, returning whether
     /// it was ever seen true. Used only to observe the liveness thread from
     /// outside without coupling the test to its poll cadence.
@@ -5352,6 +6011,19 @@ mod capture_render_tests {
         (writer, CaptureFeed::new(reader, channels))
     }
 
+    fn fill_monitor_feed() -> (CaptureFeed, CaptureRingWriter, usize) {
+        let (mut recorder, mut feed) = capture_feed(OUTPUT_CHANNELS);
+        let (mut monitor, monitor_feed) = capture_feed(OUTPUT_CHANNELS);
+        write_blocks(&mut recorder, OUTPUT_CHANNELS, BLOCKS_AT_START);
+        write_monitor_blocks(&mut monitor, OUTPUT_CHANNELS, BLOCKS_AT_START);
+        feed.monitor_reader = Some(monitor_feed.reader);
+        (
+            feed,
+            monitor,
+            BLOCKS_AT_START * DEVICE_BLOCK - CALLBACK_FRAMES,
+        )
+    }
+
     /// The device's own sample for one channel of one absolute frame. Distinct
     /// per channel and per frame, so a deinterleave that crossed the two or
     /// slipped a frame is visible rather than plausible.
@@ -5375,10 +6047,120 @@ mod capture_render_tests {
         }
     }
 
+    fn write_monitor_blocks(writer: &mut CaptureRingWriter, channels: usize, blocks: usize) {
+        let mut frame = 0;
+        for _ in 0..blocks {
+            let mut block = Vec::with_capacity(DEVICE_BLOCK * channels);
+            for _ in 0..DEVICE_BLOCK {
+                for channel in 0..channels {
+                    block.push(device_sample(frame, channel));
+                }
+                frame += 1;
+            }
+            writer.write_monitor_block(&block, channels);
+        }
+    }
+
     fn expected_channel(channel: usize) -> Vec<f32> {
         (0..CALLBACK_FRAMES)
             .map(|frame| device_sample(frame, channel))
             .collect()
+    }
+
+    #[test]
+    fn monitored_capture_reaches_the_stopped_track_rack_once() {
+        use crate::scheduler::PluginCore;
+        use crate::timeline::{BuiltinParamName, ChainEntry, DeviceKind, TimelineTrack};
+
+        let mut harness = RenderHarness::new();
+        harness.send(GraphCommand::AddTrack(TimelineTrack::new(1)));
+        harness.send(GraphCommand::AddTrack(TimelineTrack::new(2)));
+        harness.send(GraphCommand::SetTrackInputMonitoring(1, true));
+        let gain = BuiltinParamName::parse("gain_db").unwrap();
+        harness.send(GraphCommand::AddEffect(
+            19,
+            PluginCore::stock_gain_with_patch(&[(gain, 20.0)]),
+            None,
+        ));
+        harness.send(GraphCommand::InsertTrackDevice {
+            track_id: 1,
+            entry: ChainEntry {
+                effect_id: 19,
+                kind: DeviceKind::Effect,
+            },
+            index: 0,
+            hold: None,
+        });
+
+        let (feed, mut monitor, newest_block_start) = fill_monitor_feed();
+        harness.feed_tx.write(Some(feed));
+        let mut output = [0.0; 2 * CALLBACK_FRAMES];
+        assert_no_alloc::assert_no_alloc(|| {
+            harness.renderer.render(&mut output, OUTPUT_CHANNELS, 0)
+        });
+        for (index, frame) in output.as_chunks::<2>().0.iter().enumerate() {
+            assert_eq!(
+                *frame,
+                [
+                    10.0 * device_sample(newest_block_start + index, 0),
+                    10.0 * device_sample(newest_block_start + index, 1)
+                ],
+                "monitor frame {index} must pass through Gain exactly once"
+            );
+        }
+
+        harness.send(GraphCommand::SetTrackInputMonitoring(1, false));
+        write_monitor_blocks(
+            &mut monitor,
+            OUTPUT_CHANNELS,
+            CALLBACK_FRAMES / DEVICE_BLOCK,
+        );
+        assert_no_alloc::assert_no_alloc(|| {
+            harness.renderer.render(&mut output, OUTPUT_CHANNELS, 0)
+        });
+        assert_eq!(output, [0.0; 2 * CALLBACK_FRAMES]);
+    }
+
+    #[test]
+    fn monitored_capture_keeps_its_device_position_across_a_loop_wrap() {
+        use crate::timeline::TimelineTrack;
+        use crate::transport_map::LoopRegion;
+
+        let mut harness = RenderHarness::new();
+        harness.send(GraphCommand::AddTrack(TimelineTrack::new(1)));
+        harness.send(GraphCommand::SetTrackInputMonitoring(1, true));
+        harness.send(GraphCommand::SetLoopRegion(LoopRegion {
+            enabled: true,
+            start_frame: 0,
+            end_frame: 512,
+        }));
+        harness.send(GraphCommand::SetTransportPlayback {
+            is_playing: true,
+            song_pos_seconds: 256.0 / f64::from(SAMPLE_RATE),
+        });
+        harness.send(GraphCommand::SeekFrames(256));
+
+        let (feed, _monitor, newest_block_start) = fill_monitor_feed();
+        harness.feed_tx.write(Some(feed));
+        let mut output = [0.0; 2 * CALLBACK_FRAMES];
+        assert_no_alloc::assert_no_alloc(|| {
+            harness.renderer.render(&mut output, OUTPUT_CHANNELS, 0)
+        });
+        assert_eq!(
+            harness.renderer.scheduler.playhead_frames(),
+            256,
+            "the test must exercise a wrapped timeline span"
+        );
+        for (index, frame) in output.as_chunks::<2>().0.iter().enumerate() {
+            assert_eq!(
+                *frame,
+                [
+                    device_sample(newest_block_start + index, 0),
+                    device_sample(newest_block_start + index, 1),
+                ],
+                "capture frame {index} must remain in device order"
+            );
+        }
     }
 
     /// No input device is not a gap. A renderer with no feed must deliver
@@ -5879,6 +6661,9 @@ mod device_output_tests {
             self.meter.snapshot().strips().len()
         }
     }
+
+    #[path = "playback_window_tests.rs"]
+    mod playback_window_tests;
 
     /// A track holding one clip with asymmetric material from frame zero —
     /// the smallest schedule whose device output is unmistakably non-zero.
@@ -6792,6 +7577,7 @@ mod compensation_render_alloc_guards {
                 absolute_occurrence_index: 0,
                 frame_offset: 0,
                 articulation_id: None,
+                message: crate::plugin_slot::MidiChannelMessage::Note,
             },
         }
     }

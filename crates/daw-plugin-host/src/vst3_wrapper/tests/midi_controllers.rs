@@ -1,0 +1,261 @@
+//! Control change, pitch bend and channel pressure reach a VST3 plugin as the
+//! parameter changes its `IMidiMapping` names, at the messages' own sample
+//! offsets.
+
+use super::*;
+use vst3::Steinberg::Vst::{ControllerNumbers_, CtrlNumber, IMidiMappingTrait};
+
+const MOD_WHEEL_PARAM: ParamID = 100;
+const SUSTAIN_PARAM: ParamID = 101;
+const BEND_PARAM: ParamID = 102;
+const PRESSURE_PARAM: ParamID = 103;
+
+impl IMidiMappingTrait for FakeCombined {
+    unsafe fn getMidiControllerAssignment(
+        &self,
+        bus_index: int32,
+        channel: int16,
+        number: CtrlNumber,
+        id: *mut ParamID,
+    ) -> tresult {
+        if bus_index != 0 || id.is_null() {
+            return kResultFalse;
+        }
+        let assignments = self.state.midi_assignments.lock().expect("assignments");
+        let Some((_, _, param)) = assignments
+            .iter()
+            .find(|(on, controller, _)| *on == channel && *controller == number)
+        else {
+            return kResultFalse;
+        };
+        // SAFETY: non-null (checked above); the host's own out-parameter.
+        unsafe { *id = *param };
+        kResultTrue
+    }
+}
+
+/// Log every point of one queue the host handed the plugin.
+///
+/// # Safety
+/// `queue` is live for the `process` call recording it.
+pub(super) unsafe fn record_parameter_points(
+    state: &FakeState,
+    queue: ComRef<'_, IParamValueQueue>,
+) {
+    let mut points = state
+        .parameter_points
+        .lock()
+        .expect("parameter point mutex");
+    // SAFETY: `queue` is live for the call, by this fn's contract.
+    let param = unsafe { queue.getParameterId() };
+    // SAFETY: as above.
+    for index in 0..unsafe { queue.getPointCount() } {
+        let mut offset = 0;
+        let mut value = 0.0;
+        // SAFETY: as above, with `index` below the point count and local
+        // out-parameters.
+        if unsafe { queue.getPoint(index, &mut offset, &mut value) } == kResultOk {
+            points.push((param, offset, value));
+        }
+    }
+}
+
+/// An instrument with an event input that maps the mod wheel and sustain on
+/// channel 2, the pitch wheel and channel pressure on channel 0.
+fn mapped_instrument() -> Arc<FakeState> {
+    let state = FakeState::with_event_input();
+    *state.midi_assignments.lock().expect("assignments") = vec![
+        (2, 1, MOD_WHEEL_PARAM),
+        (2, 64, SUSTAIN_PARAM),
+        (0, ControllerNumbers_::kPitchBend as int16, BEND_PARAM),
+        (0, ControllerNumbers_::kAfterTouch as int16, PRESSURE_PARAM),
+    ];
+    state
+}
+
+fn message(channel: i16, message: HostMidiMessage, frame_offset: u32) -> HostMidiEvent {
+    HostMidiEvent {
+        channel,
+        frame_offset,
+        message,
+        ..HostMidiEvent::default()
+    }
+}
+
+fn control(controller: u8, value: u8) -> HostMidiMessage {
+    HostMidiMessage::ControlChange { controller, value }
+}
+
+fn process(wrapper: &mut Vst3Wrapper, events: &[HostMidiEvent], updates: &[HostParameterUpdate]) {
+    wrapper.process_with_midi_and_parameters(
+        &[&[0.0; 128], &[0.0; 128]],
+        &mut [&mut [0.0; 128], &mut [0.0; 128]],
+        128,
+        events,
+        updates,
+    );
+}
+
+fn points(state: &FakeState) -> Vec<(ParamID, int32, f64)> {
+    state
+        .parameter_points
+        .lock()
+        .expect("parameter point mutex")
+        .iter()
+        .copied()
+        .filter(|(param, ..)| *param != GAIN_PARAM)
+        .collect()
+}
+
+#[test]
+fn mapped_channel_messages_reach_the_plugin_as_parameter_points_at_their_offsets() {
+    let state = mapped_instrument();
+    let mut wrapper = load(&state, INSTRUMENT_CID);
+    render(&mut wrapper, 0.0, 128);
+    state.parameter_points.lock().expect("points").clear();
+
+    process(
+        &mut wrapper,
+        &[
+            message(2, control(64, 127), 3),
+            host_note(60, 100, 2, true, 3),
+            message(2, control(1, 0), 10),
+            message(2, control(1, 127), 50),
+            message(0, HostMidiMessage::PitchBend { value: 8192 }, 20),
+            message(0, HostMidiMessage::PitchBend { value: 16383 }, 90),
+            message(0, HostMidiMessage::ChannelPressure { value: 127 }, 70),
+            message(2, control(64, 0), 120),
+        ],
+        &[],
+    );
+
+    let mut received = points(&state);
+    received.sort_by_key(|(param, offset, _)| (*param, *offset));
+    assert_eq!(
+        received,
+        vec![
+            (MOD_WHEEL_PARAM, 10, 0.0),
+            (MOD_WHEEL_PARAM, 50, 1.0),
+            (SUSTAIN_PARAM, 3, 1.0),
+            (SUSTAIN_PARAM, 120, 0.0),
+            (BEND_PARAM, 20, 0.5),
+            (BEND_PARAM, 90, 1.0),
+            (PRESSURE_PARAM, 70, 1.0),
+        ]
+    );
+    assert_eq!(
+        *state.notes.lock().expect("notes mutex"),
+        vec![(2, 60, true, 3)],
+        "the key still arrives as an event, and no channel message does"
+    );
+}
+
+#[test]
+fn a_message_the_plugin_maps_to_nothing_reaches_no_parameter() {
+    let state = mapped_instrument();
+    let mut wrapper = load(&state, INSTRUMENT_CID);
+    render(&mut wrapper, 0.0, 128);
+    state.parameter_points.lock().expect("points").clear();
+
+    process(
+        &mut wrapper,
+        &[
+            // The mod wheel is mapped on channel 2 only, and CC7 nowhere.
+            message(0, control(1, 90), 4),
+            message(2, control(7, 90), 5),
+            message(2, HostMidiMessage::PitchBend { value: 0 }, 6),
+        ],
+        &[],
+    );
+
+    assert!(points(&state).is_empty());
+    assert!(state.notes.lock().expect("notes mutex").is_empty());
+}
+
+/// A host write lands at offset zero and a mapped controller on the same
+/// parameter after it, at its own sample: the controller moves the parameter
+/// from the value the host set, in one queue.
+#[test]
+fn a_mapped_controller_follows_a_host_write_to_the_same_parameter_in_one_queue() {
+    let state = mapped_instrument();
+    let mut wrapper = load(&state, INSTRUMENT_CID);
+    render(&mut wrapper, 0.0, 128);
+    state.parameter_points.lock().expect("points").clear();
+
+    process(
+        &mut wrapper,
+        &[message(2, control(1, 127), 64)],
+        &[HostParameterUpdate {
+            param_id: MOD_WHEEL_PARAM,
+            value: 0.25,
+            sample_offset: 0,
+        }],
+    );
+
+    assert_eq!(
+        points(&state),
+        vec![(MOD_WHEEL_PARAM, 0, 0.25), (MOD_WHEEL_PARAM, 64, 1.0)]
+    );
+}
+
+#[test]
+fn staging_a_full_block_of_mapped_messages_allocates_nothing() {
+    let state = mapped_instrument();
+    let mut wrapper = load(&state, INSTRUMENT_CID);
+    render(&mut wrapper, 0.0, 128);
+    state.parameter_points.lock().expect("points").clear();
+    let block: Vec<HostMidiEvent> = (0..MAX_MIDI_EVENTS_PER_BLOCK as u32)
+        .map(|offset| message(2, control(1, (offset % 128) as u8), offset))
+        .collect();
+    let inputs: [&[f32]; 2] = [&[0.0; 128], &[0.0; 128]];
+    let mut left = [0.0; 128];
+    let mut right = [0.0; 128];
+    let mut outputs: [&mut [f32]; 2] = [&mut left, &mut right];
+
+    let before = allocation_count();
+    wrapper.process_with_midi_and_parameters(&inputs, &mut outputs, 128, &block, &[]);
+    let after = allocation_count();
+
+    assert_eq!(points(&state).len(), MAX_MIDI_EVENTS_PER_BLOCK);
+    assert_eq!(after - before, 0);
+}
+
+/// A block's mapped messages are that block's alone: the next block, carrying
+/// none, stages none of them again.
+#[test]
+fn a_block_after_mapped_messages_stages_none_of_them_again() {
+    let state = mapped_instrument();
+    let mut wrapper = load(&state, INSTRUMENT_CID);
+    render(&mut wrapper, 0.0, 128);
+    process(
+        &mut wrapper,
+        &[
+            message(2, control(1, 127), 10),
+            message(0, HostMidiMessage::PitchBend { value: 0 }, 40),
+        ],
+        &[],
+    );
+    assert_eq!(points(&state).len(), 2, "block A stages its own points");
+    state.parameter_points.lock().expect("points").clear();
+
+    process(&mut wrapper, &[], &[]);
+
+    assert!(points(&state).is_empty());
+}
+
+/// A plugin with no event input bus has no bus its MIDI mapping could name,
+/// so a mapped message reaches no parameter on any block.
+#[test]
+fn a_plugin_without_an_event_input_stages_no_mapped_message_on_any_block() {
+    let state = FakeState::new();
+    *state.midi_assignments.lock().expect("assignments") = vec![(2, 1, MOD_WHEEL_PARAM)];
+    let mut wrapper = load(&state, INSTRUMENT_CID);
+    assert!(!wrapper.accepts_midi());
+    render(&mut wrapper, 0.0, 128);
+    state.parameter_points.lock().expect("points").clear();
+
+    process(&mut wrapper, &[message(2, control(1, 127), 10)], &[]);
+    process(&mut wrapper, &[], &[]);
+
+    assert!(points(&state).is_empty());
+}

@@ -1,11 +1,9 @@
 import { logger } from '#/infra/logger/appLogger';
-import { getTrackEligibility } from '#/modules/Arrangement/stores';
-import { getTrackStoreState, startRecording, discardRecording, commitRecording } from '#/modules/Arrangement/useCases';
+import { getTrackStoreState, startRecording, discardRecording } from '#/modules/Arrangement/useCases';
 import {
-    audioEngine,
+    readAudioEngine,
     resumeEngine,
     getAudioContext,
-    scheduleClick,
     startAudioRecording,
     stopAudioRecording,
     getCompensationDelay,
@@ -13,6 +11,7 @@ import {
     openCachedAudioBufferHold,
 } from '#/modules/AudioEngine/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
+import { isDesktopRuntime } from '#/utils/desktopRuntime';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { getTempoAtBeat, samplesToBeat, secondsBetweenBeats, type TempoChange } from '../../models/TempoMap';
@@ -28,10 +27,16 @@ import { DEFAULT_TEMPO_BPM } from '../../stores/transportStore';
 import { ensureTrackStrips } from '../ensureTrackStrips';
 import { nativeRecordingEntry } from '../playheadScheduler/nativeRecordingEntry';
 
+import { commitManualTake } from './commitManualTake';
 import { commitRecoveredAudioRecording } from './commitRecoveredAudioRecording';
 import { createRecordingCaptureClocks } from './createRecordingCaptureClocks';
+import { readTakeTargetAudioTracks } from './readTakeTargetAudioTracks';
 import { recordingLifecycle } from './recordingLifecycle';
+import { refusesWithoutTakeTarget } from './refusesWithoutTakeTarget';
+import { releaseStartWithoutTakeTarget } from './releaseStartWithoutTakeTarget';
 import { resolveRollStartBeat } from './resolveRollStartBeat';
+import { runAfterPreviewOutputRestored } from './runAfterPreviewOutputRestored';
+import { scheduleCountInClicks, type CountIn } from './scheduleCountInClicks';
 import { startPlayback } from './startPlayback';
 import { stopActiveRecording } from './stopActiveRecording';
 
@@ -292,30 +297,6 @@ function retireFailedManualRecording({
     );
 }
 
-function handleManualRecordingCommitFailure(
-    error: unknown,
-    recordedClipId: string,
-    stillOwnsCaptureRoot: () => boolean
-): 'refused' | undefined {
-    logger.error(new Error('Recording commit failed', { cause: error }));
-    if (error instanceof Error && error.name === 'RecordingRootMovedRefusal') {
-        notifyUser(
-            'Recording stopped — the project switched branches while the take was landing, so it was not kept.',
-            'warning'
-        );
-        return 'refused';
-    }
-    // A commit can reject after the root was replaced. Its cleanup must not
-    // discard the successor's same-id clip.
-    if (stillOwnsCaptureRoot()) {
-        discardRecording(recordedClipId);
-        notifyUser('Recording failed — the take was discarded. Try recording again.', 'error');
-    } else {
-        notifyUser('Recording failed — the take was not kept on this branch.', 'error');
-    }
-    return undefined;
-}
-
 function completeManualRecording(input: ManualRecordingTerminalInput): void {
     const {
         result,
@@ -446,30 +427,6 @@ function completeManualRecording(input: ManualRecordingTerminalInput): void {
     }
 }
 
-/** Commits a completed take on a later turn, refusing it when a fork replaced the root first. */
-function commitManualTake(
-    recordedClip: Parameters<typeof commitRecording>[0],
-    captureEvidence: Parameters<typeof commitRecording>[1],
-    stillOwnsCaptureRoot: () => boolean
-): Promise<void | 'refused'> {
-    const commitOwnedTake = () =>
-        commitRecording(recordedClip, captureEvidence, { shouldExecute: stillOwnsCaptureRoot }).catch(
-            (error: unknown) => handleManualRecordingCommitFailure(error, recordedClip.id, stillOwnsCaptureRoot)
-        );
-    return Promise.resolve().then(() => {
-        // A fork can replace the root after the terminal queues this
-        // continuation but before commitRecording places its takes.
-        if (!stillOwnsCaptureRoot()) {
-            notifyUser(
-                'Recording stopped — the project switched branches while the take was finishing, so it was not kept.',
-                'warning'
-            );
-            return 'refused' as const;
-        }
-        return commitOwnedTake();
-    });
-}
-
 function readManualRecordingAdmission() {
     const transport = getTransportState();
     return {
@@ -479,7 +436,7 @@ function readManualRecordingAdmission() {
     };
 }
 
-function bindManualRecordingOwners(
+function markManualRecordingStarted(
     clips: ReturnType<typeof startRecording>,
     owners: { track: { id: string }; captureClock: CaptureClock }[]
 ): void {
@@ -489,6 +446,25 @@ function bindManualRecordingOwners(
             captureClock.bind(clip.id);
         }
     }
+    updateTransportState({ isRecording: true });
+    if (!isDesktopRuntime() && owners.some(({ track }) => clips.some((clip) => clip.trackId === track.id))) {
+        notifyUser('Browser recording in Arrangement captures one input channel per audio track.', 'info');
+    }
+}
+
+function createCaptureClockObserver(
+    captureClock: CaptureClock,
+    startToken: number,
+    hasBrowserStopClock: () => boolean
+): NonNullable<Parameters<typeof startAudioRecording>[3]> {
+    return Object.assign(
+        (readStart: Parameters<NonNullable<Parameters<typeof startAudioRecording>[3]>>[0]) => {
+            if (recordingLifecycle.ownsPendingRecordingStart(startToken)) {
+                captureClock.setReader(readStart);
+            }
+        },
+        { hasBrowserStopClock }
+    );
 }
 
 async function beginActualRecording(
@@ -504,8 +480,7 @@ async function beginActualRecording(
     const totalHardwareLatencySec = (ctx.baseLatency || 0) + (ctx.outputLatency || 0);
     let admissionTempo = getTransportState()?.tempo ?? DEFAULT_TEMPO_BPM;
     let admissionChanges = structuredClone(tempoMapStore.value?.changes ?? []);
-    const armedTracks = getTrackStoreState()?.tracks.filter((time) => time.armed) ?? [];
-    const audioTracks = armedTracks.filter((track) => track.kind === 'audio');
+    const audioTracks = readTakeTargetAudioTracks();
     let clips: ReturnType<typeof startRecording> = [];
 
     const captureClocks = createManualCaptureClocks(ctx, transportHold);
@@ -543,11 +518,14 @@ async function beginActualRecording(
                 });
             },
             track.inputId,
-            (readStart) => {
-                if (recordingLifecycle.ownsPendingRecordingStart(startToken)) {
-                    captureClock.setReader(readStart);
-                }
-            }
+            createCaptureClockObserver(
+                captureClock,
+                startToken,
+                () =>
+                    stillOwnsCaptureRoot() &&
+                    !captureClock.nativeOwned &&
+                    captureClocks.nativeClock.read(ctx).carrier === 'browser'
+            )
         );
     });
 
@@ -595,8 +573,10 @@ async function beginActualRecording(
     admissionTempo = admitted.tempo;
     admissionChanges = admitted.changes;
     clips = openManualRecordingClips(admitted.rolling, anchorBeat, transportHold, admissionChanges, admissionTempo);
-    bindManualRecordingOwners(clips, captureOwners);
-    updateTransportState({ isRecording: true });
+    if (await releaseStartWithoutTakeTarget(detachReaders)) {
+        return false;
+    }
+    markManualRecordingStarted(clips, captureOwners);
     return true;
 }
 
@@ -715,7 +695,8 @@ function armCountInRecordingStart(countInEndTimeSec: number, countInDurationSec:
 }
 
 export function toggleRecording(): void {
-    audioEngine.beginAudioPreviewIntent().release();
+    const preview = readAudioEngine().beginAudioPreviewIntent();
+    preview.release();
     playheadSeekRequestRef.current++;
     const state = getTransportState();
     if (!state) {
@@ -760,11 +741,7 @@ export function toggleRecording(): void {
     // that cannot exist is the same defect one count earlier. The punch arm
     // above stays open — it engages no recording, and the scheduler owns the
     // window it arms.
-    const hasArmedTakeTarget =
-        getTrackStoreState()?.tracks.some((track) => track.armed && getTrackEligibility(track.kind).acceptsRecording) ??
-        false;
-    if (!hasArmedTakeTarget) {
-        notifyUser('No track is armed for recording. Arm a track, then press Record.', 'warning');
+    if (refusesWithoutTakeTarget()) {
         return;
     }
 
@@ -790,7 +767,6 @@ export function toggleRecording(): void {
         // tempo rather than the one the recording starts at.
         const secondsPerCountInBeat = (60 / countInTempo) * (4 / denominator);
         const countInBeats = state.countInBars * numerator;
-        const countInDurationSec = countInBeats * secondsPerCountInBeat;
 
         // Surface a failed resume rather than swallowing it: if the context stays
         // suspended the count-in clicks are inaudible, so warn the user to re-arm.
@@ -800,21 +776,16 @@ export function toggleRecording(): void {
         });
         ensureTrackStrips();
 
-        const ctx = getAudioContext();
-        // The clicks and the boundary they count to sit on the same audio clock,
-        // so capture both from one read: the take must open when *this* clock
-        // reaches the boundary, never when the JS timer wheel gets around to it.
-        const countInStartTime = ctx.currentTime;
-        const countInEndTime = countInStartTime + countInDurationSec;
-        for (let index = 0; index < countInBeats; index++) {
-            scheduleClick(
-                countInStartTime + index * secondsPerCountInBeat,
-                index % numerator === 0,
-                state.metronomeVolume ?? 0.5
-            );
-        }
-
-        armCountInRecordingStart(countInEndTime, countInDurationSec, state.playheadPosition);
+        const countIn: CountIn = {
+            beats: countInBeats,
+            beatsPerBar: numerator,
+            secondsPerBeat: secondsPerCountInBeat,
+            volume: state.metronomeVolume ?? 0.5,
+        };
+        runAfterPreviewOutputRestored(preview.ready, () => {
+            const { endTimeSec, durationSec } = scheduleCountInClicks(countIn);
+            armCountInRecordingStart(endTimeSec, durationSec, state.playheadPosition);
+        });
         return;
     }
 

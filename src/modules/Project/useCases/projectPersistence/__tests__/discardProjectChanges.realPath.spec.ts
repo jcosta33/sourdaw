@@ -10,8 +10,10 @@ import {
 } from '#/modules/AudioEngine/useCases';
 import { clearUndoHistory, resetActionReplayAuthority } from '#/modules/Command/useCases';
 import {
+    captureProjectIdentity,
     compactProject,
     createCrdtDoc,
+    DOC_BRANCHES,
     projectActionHistoryToStore,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
@@ -43,88 +45,125 @@ vi.mock('../../recentProjects/helpers', () => ({ getRecentProjects: () => [] }))
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 // Discard/reset assertions spy through cancelPendingAudioBufferImport, getAudioContext,
 // importCachedAudioBuffers, prepareCachedAudioBuffersFromIdb, and resetAudioGraph; every other
-// AudioEngine key in this factory is an unread graph-coverage stub (`vi.fn()` and `audioEngine: {}`).
-vi.mock('#/modules/AudioEngine/useCases', () => ({
-    openCachedAudioBufferHold: vi.fn(() => {
-        throw new Error('Unexpected audio buffer residency hold in this fixture');
-    }),
-    captureOfflineRenderProjectSource: vi.fn(() => {
-        throw new Error('Unexpected selection render capture in this fixture');
-    }),
-    captureOfflineRenderRuntimeInput: vi.fn(() => {
-        throw new Error('Unexpected selection render capture in this fixture');
-    }),
-    builtinSynthVoice: { read: vi.fn() },
-    rearmCommittedTrackInputMonitoring: vi.fn(async () => undefined),
-    reconcileAutoInputMonitoring: vi.fn(),
-    forgetProjectLatchedPedals: vi.fn(),
-    stopTrackInputMonitoring: vi.fn(),
+// AudioEngine key in this factory is an unread graph-coverage stub (`vi.fn()`).
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    return {
+        isNativeProgrammeOutputOwned: () => false,
+        requestNativeLiveClipMove: vi.fn(),
+        ensureAudioEngineInitialized: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+        clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+        resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
+        engineSampleRateOf: vi.fn((): number | null => null),
+        acceptsSidechainInput: actual.acceptsSidechainInput,
+        getSidechainTargetCapability: actual.getSidechainTargetCapability,
+        findPadOutputHost: actual.findPadOutputHost,
+        hasPadOutputHost: actual.hasPadOutputHost,
+        hostsPadOutputs: actual.hostsPadOutputs,
+        findMidiTransformDevice: actual.findMidiTransformDevice,
+        isMidiTransformDevice: actual.isMidiTransformDevice,
+        commitPitchEdit: vi.fn(),
+        captureOfflineRenderSessionSource: vi.fn(() => {
+            throw new Error('Unexpected selection render capture in this fixture');
+        }),
+        describeSubgraphPrintInput: vi.fn(),
+        readLiveOfflineRenderProjectModels: vi.fn(),
+        readLiveOfflineRenderSessionModels: vi.fn(),
+        selectSubgraphPrintInput: vi.fn(),
+        subgraphPrintInputsMatch: vi.fn(() => true),
+        subscribeSubgraphPrintInputStores: vi.fn(() => () => undefined),
+        isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
+        isBypassedNoteReceiver: actual.isBypassedNoteReceiver,
+        isDrumDevice: actual.isDrumDevice,
+        resolveDrumKitBy: actual.resolveDrumKitBy,
+        resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveLiveNoteControls: actual.resolveLiveNoteControls,
+        resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
+        openCachedAudioBufferHold: vi.fn(() => {
+            throw new Error('Unexpected audio buffer residency hold in this fixture');
+        }),
+        captureOfflineRenderProjectSource: vi.fn(() => {
+            throw new Error('Unexpected selection render capture in this fixture');
+        }),
+        captureOfflineRenderRuntimeInput: vi.fn(() => {
+            throw new Error('Unexpected selection render capture in this fixture');
+        }),
+        builtinSynthVoice: { read: vi.fn() },
+        rearmCommittedTrackInputMonitoring: vi.fn(async () => undefined),
+        reconcileAutoInputMonitoring: vi.fn(),
+        forgetProjectLatchedPedals: vi.fn(),
+        stopTrackInputMonitoring: vi.fn(),
 
-    startFaustNote: vi.fn(),
-    soundsNativeNotes: vi.fn(() => false),
-    writeNativeBuiltinParameters: vi.fn(),
-    mirrorDeviceChainDelta: vi.fn(() => Promise.resolve({ outcome: 'skipped', reason: 'no session' })),
-    projectsToDifferentNativeBank: vi.fn(() => false),
-    nativeLiveGraphSessionSplice: vi.fn(() => Promise.resolve({ outcome: 'skipped', reason: 'no session' })),
-    discardDecodedAudioFile: vi.fn(),
-    cancelPendingAudioBufferImport: vi.fn(),
-    getAudioContext: vi.fn(() => ({ id: 'audio' })),
-    importCachedAudioBuffers: vi.fn(),
-    prepareCachedAudioBuffersFromIdb: vi.fn(),
-    resetAudioGraph: vi.fn(),
-    addMidiFxToStrip: vi.fn(),
-    analyzePitchForClip: vi.fn(),
-    applyNoteExpression: vi.fn(),
-    applyRuntimeGraphDelta: vi.fn(),
-    audioEngine: {},
-    cacheAudioBuffer: vi.fn(),
-    clearReportedLatency: vi.fn(),
-    clearRuntimeCachedAudioBuffers: vi.fn(),
-    createRuntimeGraphTopologyFingerprint: vi.fn(),
-    decodeAudioFile: vi.fn(),
-    ensureBusStrip: vi.fn(),
-    garbageCollectCachedAudioBuffersByAge: vi.fn(),
-    garbageCollectCachedAudioBuffersBySize: vi.fn(),
-    garbageCollectFreezeAudioBuffers: vi.fn(),
-    getCachedAudioBuffer: vi.fn(),
-    restoreUnpinnedAudioBuffersFromIdb: vi.fn(),
-    holdAudioBufferForSession: vi.fn(),
-    getCompensationDelay: vi.fn(),
-    getDefaultBendRangeSemitones: vi.fn(),
-    getDeviceChainTailSeconds: vi.fn(),
-    getEngineState: vi.fn(),
-    getFactoryDrumKitByIndex: vi.fn(),
-    getRuntimeGraphRevision: vi.fn(),
-    getTrackStrip: vi.fn(),
-    initializeTrackStripFromSnapshot: vi.fn(),
-    matchesRuntimeDeviceChainTopology: vi.fn(),
-    removeBusStrip: vi.fn(),
-    removeMidiFxFromStrip: vi.fn(),
-    removeSend: vi.fn(),
-    removeTrackStrip: vi.fn(),
-    deactivateTrackStrip: vi.fn(),
-    renderTrackSubgraphOffline: vi.fn(),
-    reportLatency: vi.fn(),
-    resolveToasterPadBinding: vi.fn(),
-    setBusGain: vi.fn(),
-    setSend: vi.fn(),
-    setTrackGain: vi.fn(),
-    setTrackMute: vi.fn(),
-    setTrackOutput: vi.fn(),
-    setTrackPan: vi.fn(),
-    setTrackSoloGate: vi.fn(),
-    startInputMonitoring: vi.fn(),
-    stopInputMonitoring: vi.fn(),
-    unwireSidechainRoute: vi.fn(),
-    updateDeviceBypass: vi.fn(),
-    updateDeviceParam: vi.fn(),
-    updateMidiFxBypass: vi.fn(),
-    updateMidiFxParam: vi.fn(),
-    wireSidechainRoute: vi.fn(),
-    isDeviceCarriedByNativeSession: () => false,
-    sendNativeLiveMidiControl: () => Promise.resolve(true),
-    sendNativeLiveMidiNote: () => Promise.resolve(true),
-}));
+        startFaustNote: vi.fn(),
+        takesCarriedNativeNotes: vi.fn(() => false),
+        writeNativeBuiltinParameters: vi.fn(),
+        mirrorDeviceChainDelta: vi.fn(() => Promise.resolve({ outcome: 'skipped', reason: 'no session' })),
+        projectsToDifferentNativeBank: vi.fn(() => false),
+        nativeLiveGraphSessionSplice: vi.fn(() => Promise.resolve({ outcome: 'skipped', reason: 'no session' })),
+        discardDecodedAudioFile: vi.fn(),
+        cancelPendingAudioBufferImport: vi.fn(),
+        getAudioContext: vi.fn(() => ({ id: 'audio' })),
+        importCachedAudioBuffers: vi.fn(),
+        prepareCachedAudioBuffersFromIdb: vi.fn(),
+        resetAudioGraph: vi.fn(),
+        addMidiFxToStrip: vi.fn(),
+        analyzePitchForClip: vi.fn(),
+        applyNoteExpression: vi.fn(),
+        applyRuntimeGraphDelta: vi.fn(),
+        AudioEngineToken: {},
+        readAudioEngine: vi.fn(),
+        cacheAudioBuffer: vi.fn(),
+        clearReportedLatency: vi.fn(),
+        clearRuntimeCachedAudioBuffers: vi.fn(),
+        createRuntimeGraphTopologyFingerprint: vi.fn(),
+        decodeAudioFile: vi.fn(),
+        ensureBusStrip: vi.fn(),
+        garbageCollectCachedAudioBuffersByAge: vi.fn(),
+        garbageCollectCachedAudioBuffersBySize: vi.fn(),
+        garbageCollectFreezeAudioBuffers: vi.fn(),
+        getCachedAudioBuffer: vi.fn(),
+        restoreUnpinnedAudioBuffersFromIdb: vi.fn(),
+        holdAudioBufferForSession: vi.fn(),
+        getCompensationDelay: vi.fn(),
+        getDefaultBendRangeSemitones: vi.fn(),
+        getDeviceChainTailSeconds: vi.fn(),
+        getEngineState: vi.fn(),
+        getFactoryDrumKitByIndex: vi.fn(),
+        getRuntimeGraphRevision: vi.fn(),
+        getTrackStrip: vi.fn(),
+        initializeTrackStripFromSnapshot: vi.fn(),
+        matchesRuntimeDeviceChainTopology: vi.fn(),
+        removeBusStrip: vi.fn(),
+        removeMidiFxFromStrip: vi.fn(),
+        removeSend: vi.fn(),
+        removeTrackStrip: vi.fn(),
+        deactivateTrackStrip: vi.fn(),
+        renderTrackSubgraphOffline: vi.fn(),
+        reportLatency: vi.fn(),
+        resolveToasterPadBinding: vi.fn(),
+        setBusGain: vi.fn(),
+        setSend: vi.fn(),
+        setTrackGain: vi.fn(),
+        setTrackMute: vi.fn(),
+        setTrackOutput: vi.fn(),
+        setTrackPan: vi.fn(),
+        setTrackSoloGate: vi.fn(),
+        startInputMonitoring: vi.fn(),
+        stopInputMonitoring: vi.fn(),
+        unwireSidechainRoute: vi.fn(),
+        updateDeviceBypass: vi.fn(),
+        updateDeviceParam: vi.fn(),
+        updateMidiFxBypass: vi.fn(),
+        updateMidiFxParam: vi.fn(),
+        wireSidechainRoute: vi.fn(),
+        isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
+        releaseNativeLiveHolds: () => Promise.resolve(),
+        discardNativeLiveHoldReleases: () => Promise.resolve(),
+        sendNativeLiveMidiControl: () => Promise.resolve(true),
+        sendNativeLiveMidiNote: () => Promise.resolve(true),
+    };
+});
 vi.mock('#/modules/Command/useCases', () => ({
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
@@ -143,6 +182,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     executeAppActionBatch: vi.fn(),
     resetActionReplayAuthority: vi.fn(),
     REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
+    UNDO_CONFLICT: Symbol('UNDO_CONFLICT'),
     isAppActionCommittedError: vi.fn(() => false),
     pushUndoEntry: vi.fn(),
     syncActionReplayMetadata: vi.fn(),
@@ -160,7 +200,7 @@ vi.mock('#/modules/CrdtDocument/useCases', async () => {
         hasForeignPendingProjectWrites: actual.hasForeignPendingProjectWrites,
         captureDurableDocumentWitness: actual.captureDurableDocumentWitness,
         captureProjectMutationAuthorization: actual.captureProjectMutationAuthorization,
-        captureProjectRootIdentity: vi.fn<() => string>(() => 'root-identity'),
+        captureProjectRootIdentity: actual.captureProjectRootIdentity,
         captureProjectRevision: actual.captureProjectRevision,
         captureProjectIdentity: actual.captureProjectIdentity,
         readOwnedProjectPublications: actual.readOwnedProjectPublications,
@@ -195,20 +235,34 @@ vi.mock('#/modules/CrdtDocument/useCases', async () => {
         waitForCrdtDocumentTransition: vi.fn(),
     };
 });
-vi.mock('#/modules/PluginHost/useCases', () => ({
-    isFaustInstrumentModule: vi.fn(() => false),
-    registerFaustDSP: vi.fn(),
-    unloadPlugin: vi.fn(),
-    unloadPluginCarryingLiveState: vi.fn(),
-    unloadPluginsBeforeProjectSwitch: vi.fn(() => Promise.resolve()),
-    settleProjectSwitchPluginTeardown: vi.fn(),
-    readExternalPluginStatesBeforeEngineRetire: vi.fn(),
-    activateExternalPlugin: vi.fn(),
-    clearExternalPluginRestoreFailure: vi.fn(),
-    findSupportedPlugin: vi.fn(),
-    hasUnresolvedExternalPluginRestoreFailure: vi.fn(() => false),
-    restorePluginState: vi.fn(),
-}));
+vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
+    return {
+        refreshExternalPluginTails: vi.fn(async () => {}),
+        isFaustModule: actual.isFaustModule,
+        isSupportedPluginFormat: actual.isSupportedPluginFormat,
+        compileFaustDSP: actual.compileFaustDSP,
+        createFaustNode: actual.createFaustNode,
+        forgetRetiredPluginInstances: actual.forgetRetiredPluginInstances,
+        getFaustModuleLatencyMs: actual.getFaustModuleLatencyMs,
+        markExternalPluginEngineAttached: actual.markExternalPluginEngineAttached,
+        registerBuiltinFaustDSP: actual.registerBuiltinFaustDSP,
+        setPluginBypass: actual.setPluginBypass,
+        setPluginParameter: actual.setPluginParameter,
+        isFaustInstrumentModule: vi.fn(() => false),
+        registerFaustDSP: vi.fn(),
+        unloadPlugin: vi.fn(),
+        unloadPluginCarryingLiveState: vi.fn(),
+        unloadPluginsBeforeProjectSwitch: vi.fn(() => Promise.resolve()),
+        settleProjectSwitchPluginTeardown: vi.fn(),
+        readExternalPluginStatesBeforeEngineRetire: vi.fn(),
+        activateExternalPlugin: vi.fn(),
+        clearExternalPluginRestoreFailure: vi.fn(),
+        findSupportedPlugin: vi.fn(),
+        hasUnresolvedExternalPluginRestoreFailure: vi.fn(() => false),
+        restorePluginState: vi.fn(),
+    };
+});
 vi.mock('#/modules/Transport/useCases', () => ({
     preferencesSeededTransportState: vi.fn(),
     ensureTrackStrips: vi.fn(),
@@ -337,9 +391,10 @@ describe('discardProjectChanges real load path', () => {
         expect(resetCrdtProject).not.toHaveBeenCalled();
     });
 
-    it('refuses when the document identity moves while the saved copy loads', async () => {
+    it('refuses when the root project document is replaced while the saved copy loads', async () => {
         const { discard, release } = await holdTheSavedCopyLoad();
-        createCrdtDoc('replacement-document');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
         release();
 
         await expect(discard).resolves.toBe(false);
@@ -403,6 +458,28 @@ describe('discardProjectChanges real load path', () => {
 
             await expect(discardProjectChanges()).resolves.toBe(true);
 
+            expect(resetCrdtProject).toHaveBeenCalledOnce();
+            expect(projectStore.value?.name).toBe('Saved song');
+            expect(projectStore.value?.dirty).toBe(false);
+            expect(notifyUser).not.toHaveBeenCalled();
+        });
+
+        it('restores the saved copy after its own collaboration leave removes the branch document', async () => {
+            createCrdtDoc(DOC_BRANCHES);
+            setProjectIdentityTransitionDependencies({
+                leaveCollaborationSession: () => {
+                    // Leaving the session removes the branch document, moving
+                    // the document-set identity epoch without replacing the root.
+                    removeCrdtDoc(DOC_BRANCHES);
+                    return Promise.resolve();
+                },
+            });
+            vi.mocked(readNamedProjectJson).mockResolvedValue(savedProject);
+            const documentIdentityBeforeLeave = captureProjectIdentity();
+
+            await expect(discardProjectChanges()).resolves.toBe(true);
+
+            expect(captureProjectIdentity()).not.toBe(documentIdentityBeforeLeave);
             expect(resetCrdtProject).toHaveBeenCalledOnce();
             expect(projectStore.value?.name).toBe('Saved song');
             expect(projectStore.value?.dirty).toBe(false);

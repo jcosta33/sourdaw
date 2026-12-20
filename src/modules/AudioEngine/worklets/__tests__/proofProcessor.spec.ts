@@ -4,7 +4,10 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { LATENCY_REPORT_MESSAGE_TYPE, REPORT_LATENCY_MESSAGE_TYPE } from '../../models/OfflineLatencyReport';
 import { createProofRuntimeParameterIds } from '../../models/ProofRuntimeControl';
+
+import { expectFaultContinuity, expectMonoProcessing } from './effectContinuityHarness';
 
 const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '../../../../../../');
 const PROOF_PATCH_SOURCE = join(REPO_ROOT, 'src/modules/Proof/models/ProofPatch.ts');
@@ -25,7 +28,7 @@ type Range = readonly [number, number];
  * It is read rather than imported for the reason
  * `declaredRangeVsKnobTravel.spec.ts` reads its tables the same way: a spec
  * reaching into another module's `models/` is a deep cross-module import, and
- * `.dependency-cruiser.tests.cjs` refuses it — `cross-module-index-only`
+ * the test-inclusive dependency cruise refuses it — `cross-module-index-only`
  * admits only `useCases`, `events`, `stores` and `presentations/views`
  * barrels, and no Proof barrel re-exports this constant.
  */
@@ -172,6 +175,7 @@ vi.stubGlobal('registerProcessor', (name: string, proc: new (...args: unknown[])
     registry.set(name, proc);
 });
 vi.stubGlobal('sampleRate', 48000);
+vi.stubGlobal('currentFrame', 0);
 
 // --- WASM module mock ------------------------------------------------------
 // A heap large enough for the in/out scratch pointers the processor maps.
@@ -194,6 +198,9 @@ class ProofInstanceMock {
         return 4096;
     }
     get_latency_samples(): number {
+        if (proofLatencyFollowsParams) {
+            return 10 + proofParamCalls.length;
+        }
         // Returns queued values so the latency-change branch can be exercised.
         return proofLatencyQueue.length > 1 ? (proofLatencyQueue.shift() as number) : (proofLatencyQueue[0] ?? 256);
     }
@@ -249,6 +256,8 @@ let proofReorderCalls: number[][] = [];
 let proofResetCalls = 0;
 let proofLatencyQueue: number[] = [256];
 let proofProcessShouldThrow = false;
+// When true the engine's latency is derived from the parameters it has received.
+let proofLatencyFollowsParams = false;
 // When true, make initSync throw a non-Error value so the catch falls into the
 // String(error) arm (proofProcessor.ts:67).
 let proofInitShouldThrow: unknown = null;
@@ -485,8 +494,56 @@ describe('ProofProcessor message handling & process guards', () => {
         proofReorderCalls = [];
         proofResetCalls = 0;
         proofLatencyQueue = [256];
+        proofLatencyFollowsParams = false;
         proofProcessShouldThrow = false;
         proofInitShouldThrow = null;
+    });
+
+    it('answers a report-latency request with null before an engine exists', async () => {
+        const proc = await loadProcessor();
+
+        send(proc, { type: REPORT_LATENCY_MESSAGE_TYPE });
+
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: LATENCY_REPORT_MESSAGE_TYPE,
+            latency: null,
+        });
+    });
+
+    it('answers a report-latency request with null once the processor has faulted', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        send(proc, {
+            get type(): string {
+                throw new Error('wasm trap');
+            },
+        });
+        vi.mocked(proc.port.postMessage).mockClear();
+
+        send(proc, { type: REPORT_LATENCY_MESSAGE_TYPE });
+
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: LATENCY_REPORT_MESSAGE_TYPE,
+            latency: null,
+        });
+    });
+
+    it('answers a report-latency request with the latency the earlier parameters left behind', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        proofLatencyFollowsParams = true;
+        send(proc, { type: 'param', name: 'input_gain', value: -6 });
+        send(proc, { type: 'param', name: 'lim_ceiling', value: -1 });
+        vi.mocked(proc.port.postMessage).mockClear();
+
+        send(proc, { type: REPORT_LATENCY_MESSAGE_TYPE });
+
+        expect(proofParamCalls).toHaveLength(2);
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: LATENCY_REPORT_MESSAGE_TYPE,
+            latency: 12,
+        });
     });
 
     it('ignores a second init once ready', async () => {
@@ -627,19 +684,56 @@ describe('ProofProcessor message handling & process guards', () => {
         expect(proofReorderCalls).toEqual([]);
     });
 
-    it('returns early when not ready or when input/output has fewer than 2 channels', async () => {
+    it('returns early when not ready or when disconnected or missing stereo output', async () => {
         const proc = await loadProcessor();
+        const process = vi.spyOn(ProofInstanceMock.prototype, 'process');
+        const input = [new Float32Array(128).fill(0.5), new Float32Array(128).fill(-0.5)];
         const out = [new Float32Array(128), new Float32Array(128)];
-        // not ready
-        proc.process([[new Float32Array(128), new Float32Array(128)]], [out]);
-        // (no throw; reaching here is success)
+        try {
+            proc.process([input], [out]);
+            send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+            proc.process([[]], [out]);
+            proc.process([input], [[new Float32Array(128)]]);
+            expect(process).not.toHaveBeenCalled();
+            expect(out).toEqual([new Float32Array(128), new Float32Array(128)]);
+        } finally {
+            process.mockRestore();
+        }
+    });
 
+    it('processes a single connected channel as dual mono', async () => {
+        const proc = await loadProcessor();
         send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
-        // mono input ⇒ early return
-        proc.process([[new Float32Array(128)]], [out]);
-        // mono output ⇒ early return
-        proc.process([[new Float32Array(128), new Float32Array(128)]], [[new Float32Array(128)]]);
-        expect(true).toBe(true);
+        const left = new Float32Array(WASM_HEAP, 0, 128);
+        const right = new Float32Array(WASM_HEAP, 2048, 128);
+        const process = vi.spyOn(ProofInstanceMock.prototype, 'process').mockImplementation(() => {
+            new Float32Array(WASM_HEAP, 4096, 128).set(right);
+            return 0;
+        });
+        try {
+            expectMonoProcessing(proc, left, right);
+            expect(process).toHaveBeenCalledTimes(3);
+        } finally {
+            process.mockRestore();
+        }
+    });
+
+    it('keeps passing fresh dry blocks after one terminal fault without re-entering WASM', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        const process = vi.spyOn(ProofInstanceMock.prototype, 'process');
+        try {
+            expectFaultContinuity(proc, (enabled) => {
+                proofProcessShouldThrow = enabled;
+            });
+            expect(process).toHaveBeenCalledTimes(1);
+            const errors = vi
+                .mocked(proc.port.postMessage)
+                .mock.calls.filter(([message]) => (message as { type?: string }).type === 'error');
+            expect(errors).toHaveLength(1);
+        } finally {
+            process.mockRestore();
+        }
     });
 
     it('faults and posts an error when instance.process throws', async () => {
@@ -654,6 +748,12 @@ describe('ProofProcessor message handling & process guards', () => {
             .mocked(proc.port.postMessage)
             .mock.calls.filter((c) => (c[0] as { type?: string }).type === 'error');
         expect(errors).toHaveLength(1);
+        expect(errors[0]?.[0]).toEqual({
+            type: 'error',
+            message: 'Audio processor failed',
+            code: 'process-failed',
+            frame: 0,
+        });
         // Fault path ran passthrough after the trap.
         expect(out[0]![0]).toBeCloseTo(0.5, 6);
     });
@@ -715,17 +815,13 @@ describe('ProofProcessor message handling & process guards', () => {
         send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
 
         const rightSpy = vi.spyOn(ProofInstanceMock.prototype, 'get_input_right_ptr');
-        // Only one input channel ⇒ input[1] is undefined ⇒ `input[1] ?? in0` copies left.
-        const input = [new Float32Array(128).fill(0.25)];
         const out = [new Float32Array(128), new Float32Array(128)];
-        // This requires input.length >= 2 to pass the first guard, so we provide
-        // a second undefined entry: [left, undefined] — but length is 2 with a hole.
         const inputHole = [new Float32Array(128).fill(0.25), undefined as unknown as Float32Array];
         proc.process([inputHole], [out]);
 
         // process() ran without throwing; the right-input view was fed in0.
         expect(rightSpy).toHaveBeenCalled();
-        void input;
+        rightSpy.mockRestore();
     });
 
     // ── The wire boundary validates the f32 the engine actually receives, not

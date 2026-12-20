@@ -51,23 +51,19 @@ files:
     # `electron/out/` is not cleaned between builds, so a `pnpm desktop:dev`
     # run leaves compiled specs behind for the next package step to pick up.
     - '!electron/out/**/__tests__/**'
-    - dist/**/*
-    # `public/samples/**` is copied into `dist/` by Vite's public-directory
-    # step and shipped as an unpacked resource below. It must not also be in
-    # the asar: the sample loader hands the audio backend real filesystem
-    # paths, and a second copy would add ~1 GB to the archive for nothing.
-    # `desktop:build` deletes `dist/samples` before packaging, exactly as the
-    # Tauri `beforeBuildCommand` did; this pattern is the invariant that holds
-    # even when the build runs over a stale `dist/`.
-    - '!dist/samples/**/*'
-    # Vite emits hidden sourcemaps (no reference comment), which nothing at
-    # runtime can read, and a stale `electron/out/` from a `desktop:dev` run
-    # carries tsc maps the packaging tsconfig no longer emits: packing either
-    # is archive bloat plus source disclosure.
+    # Exclude stale shell sourcemaps as well as renderer maps below.
     - '!**/*.map'
     # Production dependencies are renderer libraries, already bundled. Without
     # this, electron-builder copies every one of them into the asar.
     - '!node_modules/**/*'
+    # Keep renderer declarations in the same canonical dist consumed by proof.
+    # Samples ship separately; stale samples and maps must never enter the ASAR.
+    - from: dist
+      to: dist
+      filter:
+          - '**/*'
+          - '!samples/**/*'
+          - '!**/*.map'
 
 extraResources:
     # LGPL notices and relinking material remain readable outside the asar.
@@ -102,7 +98,7 @@ afterPack: ./scripts/flipElectronFuses.ts
 mac:
     icon: build/icons/icon.icns
     category: public.app-category.music
-    minimumSystemVersion: '11.0'
+    minimumSystemVersion: '13.0'
     hardenedRuntime: true
     entitlements: build/entitlements.mac.plist
     entitlementsInherit: build/entitlements.mac.plist
@@ -157,10 +153,7 @@ mac:
 dmg:
     writeUpdateInfo: false
 
-# Configuration only. The `sourdaw-native` addon has no Windows build on this
-# machine; see `docs/architecture/10-desktop-packaging.md` for the cargo-xwin
-# cross-compile contract that has to be satisfied before this target produces a
-# working installer.
+# The Windows installer uses the addon and scan helper built on a native x64 runner.
 win:
     icon: build/icons/icon.ico
     target:

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createMockAudioContext, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 import { clearProofMeters, proofStore, updateProofMeters } from '#/modules/Proof/stores';
 
 import { type BuiltinDeviceNode } from '../../models/AudioEngineState';
@@ -148,7 +150,7 @@ function isRuntimeFailureReporter(value: unknown): value is (message: string) =>
 }
 
 function requireDescriptor(deviceType: string) {
-    const descriptor = findWasmDescriptor(deviceType);
+    const descriptor = findWasmDescriptor(deviceType, matchesFaustModule);
     if (!descriptor) {
         throw new Error(`expected a registered descriptor for ${deviceType}`);
     }
@@ -157,22 +159,22 @@ function requireDescriptor(deviceType: string) {
 
 describe('wasmDeviceRegistry descriptors', () => {
     it('declares content readiness as registry metadata', () => {
-        expect(findWasmDescriptor('levain')?.requiresContent).toBe(true);
-        expect(findWasmDescriptor('fermenter')?.requiresContent).toBe(false);
-        expect(findWasmDescriptor('toaster')?.requiresContent).toBe(false);
-        expect(findWasmDescriptor('builtin-crumbs')?.requiresContent).toBe(true);
-        expect(findWasmDescriptor('grand-boule')?.requiresContent).toBe(false);
+        expect(findWasmDescriptor('levain', matchesFaustModule)?.requiresContent).toBe(true);
+        expect(findWasmDescriptor('fermenter', matchesFaustModule)?.requiresContent).toBe(false);
+        expect(findWasmDescriptor('toaster', matchesFaustModule)?.requiresContent).toBe(false);
+        expect(findWasmDescriptor('builtin-crumbs', matchesFaustModule)?.requiresContent).toBe(true);
+        expect(findWasmDescriptor('grand-boule', matchesFaustModule)?.requiresContent).toBe(false);
     });
 
     beforeEach(() => {
         vi.clearAllMocks();
         factoryMocks.isFaustModule.mockImplementation((moduleId: string) => moduleId === 'faust-flanger');
         externalLatencyRegistry.clear();
-        setAudioDeviceRuntimeSink({});
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     });
 
     afterEach(() => {
-        setAudioDeviceRuntimeSink({});
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         externalLatencyRegistry.clear();
     });
 
@@ -230,6 +232,92 @@ describe('wasmDeviceRegistry descriptors', () => {
             expect(requestRuntimeRecovery).toHaveBeenCalledOnce();
             expect(requestRuntimeRecovery).toHaveBeenCalledWith(placeholder);
         });
+
+        it('aborts a pending load cleanly without warning when destroy rejects the ready handshake', async () => {
+            const readiness = Promise.withResolvers<Record<string, unknown>>();
+            const destroy = vi.fn(() => {
+                readiness.reject(new Error('FermenterNode destroyed before ready'));
+            });
+            const result: FermenterNodeResult = {
+                ...makeFermenterResult(),
+                destroy,
+                ready: readiness.promise,
+            };
+            factoryMocks.createFermenterNode.mockResolvedValue(result);
+            const abortController = new AbortController();
+            const deps = createDeps({
+                deviceType: 'fermenter',
+                deviceId: 'fermenter-aborted',
+                signal: abortController.signal,
+            });
+
+            const { loadPromise } = requireDescriptor('fermenter').create(deps);
+            await Promise.resolve();
+            abortController.abort();
+            await loadPromise;
+
+            expect(destroy).toHaveBeenCalledOnce();
+            expect(deps.onLoaded).not.toHaveBeenCalled();
+            expect(factoryMocks.loggerWarn).not.toHaveBeenCalled();
+        });
+
+        it('suppresses failure warnings when ready rejects synchronously inside an earlier abort listener', async () => {
+            const readiness = Promise.withResolvers<Record<string, unknown>>();
+            const result: FermenterNodeResult = {
+                ...makeFermenterResult(),
+                ready: readiness.promise,
+            };
+            factoryMocks.createFermenterNode.mockResolvedValue(result);
+            const abortController = new AbortController();
+            abortController.signal.addEventListener(
+                'abort',
+                () => {
+                    readiness.reject(new Error('FermenterNode destroyed before ready'));
+                },
+                { once: true }
+            );
+            const deps = createDeps({
+                deviceType: 'fermenter',
+                deviceId: 'fermenter-aborted-race',
+                signal: abortController.signal,
+            });
+
+            const { loadPromise } = requireDescriptor('fermenter').create(deps);
+            await Promise.resolve();
+            abortController.abort();
+            await loadPromise;
+
+            expect(result.destroy).toHaveBeenCalledOnce();
+            expect(deps.onLoaded).not.toHaveBeenCalled();
+            expect(factoryMocks.loggerWarn).not.toHaveBeenCalled();
+        });
+
+        it('destroys and logs a warning when ready rejects without an abort', async () => {
+            const readiness = Promise.withResolvers<Record<string, unknown>>();
+            const result: FermenterNodeResult = {
+                ...makeFermenterResult(),
+                ready: readiness.promise,
+            };
+            factoryMocks.createFermenterNode.mockResolvedValue(result);
+            const abortController = new AbortController();
+            const deps = createDeps({
+                deviceType: 'fermenter',
+                deviceId: 'fermenter-init-error',
+                signal: abortController.signal,
+            });
+
+            const { loadPromise } = requireDescriptor('fermenter').create(deps);
+            await Promise.resolve();
+            readiness.reject(new Error('wasm init failed'));
+            await loadPromise;
+
+            expect(result.destroy).toHaveBeenCalledOnce();
+            expect(deps.onLoaded).not.toHaveBeenCalled();
+            expect(factoryMocks.loggerWarn).toHaveBeenCalledOnce();
+            expect(factoryMocks.loggerWarn).toHaveBeenCalledWith(
+                '[WebAudioEngine] fermenter failed: Error: wasm init failed'
+            );
+        });
     });
 
     describe('toaster', () => {
@@ -263,7 +351,7 @@ describe('wasmDeviceRegistry descriptors', () => {
             const result = makeToasterResult();
             factoryMocks.createToasterNode.mockResolvedValue(result);
             const emitDeviceLoaded = vi.fn();
-            setAudioDeviceRuntimeSink({ emitDeviceLoaded });
+            setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), emitDeviceLoaded });
             const deps = createDeps({ deviceType: 'toaster', deviceId: 'toast-1' });
 
             const { placeholder, loadPromise } = requireDescriptor('toaster').create(deps);
@@ -309,7 +397,7 @@ describe('wasmDeviceRegistry descriptors', () => {
             const result = makeToasterResult();
             factoryMocks.createToasterNode.mockResolvedValue(result);
             const emitDeviceRemoved = vi.fn();
-            setAudioDeviceRuntimeSink({ emitDeviceRemoved });
+            setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), emitDeviceRemoved });
             const deps = createDeps({ deviceType: 'toaster', deviceId: 'toast-2' });
 
             const { loadPromise } = requireDescriptor('toaster').create(deps);
@@ -326,7 +414,7 @@ describe('wasmDeviceRegistry descriptors', () => {
             const result = makeToasterResult();
             factoryMocks.createToasterNode.mockResolvedValue(result);
             const emitDeviceRemoved = vi.fn();
-            setAudioDeviceRuntimeSink({ emitDeviceRemoved });
+            setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), emitDeviceRemoved });
             const replaceRuntimeFailure = vi.fn(() => true);
             const requestRuntimeRecovery = vi.fn();
             const deps = createDeps({
@@ -362,7 +450,7 @@ describe('wasmDeviceRegistry descriptors', () => {
             const result = makeToasterResult();
             factoryMocks.createToasterNode.mockResolvedValue(result);
             const emitDeviceRemoved = vi.fn();
-            setAudioDeviceRuntimeSink({ emitDeviceRemoved });
+            setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), emitDeviceRemoved });
             const replaceRuntimeFailure = vi.fn(() => false);
             const requestRuntimeRecovery = vi.fn();
             const deps = createDeps({
@@ -430,7 +518,11 @@ describe('wasmDeviceRegistry descriptors', () => {
                 }
             );
             const setLevainEngineReady = vi.fn();
-            setAudioDeviceRuntimeSink({ registerLevainDevice, setLevainEngineReady });
+            setAudioDeviceRuntimeSink({
+                ...createNoopAudioDeviceRuntimeSink(),
+                registerLevainDevice,
+                setLevainEngineReady,
+            });
             const onContentProgress = vi.fn();
             const deps = createDeps({ deviceType: 'levain', deviceId: 'lev-1', onContentProgress });
 
@@ -464,6 +556,7 @@ describe('wasmDeviceRegistry descriptors', () => {
             const result = makeLevainResult();
             factoryMocks.createLevainNode.mockResolvedValue(result);
             setAudioDeviceRuntimeSink({
+                ...createNoopAudioDeviceRuntimeSink(),
                 registerLevainDevice: vi.fn(() => Promise.resolve<DeviceContentLoadOutcome>('ready')),
             });
             const deps = createDeps({ deviceType: 'levain', deviceId: 'lev-discard' });
@@ -478,7 +571,7 @@ describe('wasmDeviceRegistry descriptors', () => {
             factoryMocks.createLevainNode.mockResolvedValue(result);
             const bankSettlement = Promise.withResolvers<DeviceContentLoadOutcome>();
             const registerLevainDevice = vi.fn(() => bankSettlement.promise);
-            setAudioDeviceRuntimeSink({ registerLevainDevice });
+            setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), registerLevainDevice });
             const onContentLoadSettled = vi.fn();
             const deps = createDeps({
                 deviceType: 'levain',
@@ -502,7 +595,11 @@ describe('wasmDeviceRegistry descriptors', () => {
             factoryMocks.createLevainNode.mockResolvedValue(result);
             const setLevainEngineReady = vi.fn();
             const unregisterLevainDevice = vi.fn();
-            setAudioDeviceRuntimeSink({ setLevainEngineReady, unregisterLevainDevice });
+            setAudioDeviceRuntimeSink({
+                ...createNoopAudioDeviceRuntimeSink(),
+                setLevainEngineReady,
+                unregisterLevainDevice,
+            });
             const onRuntimeFailure = vi.fn(() => true);
             const onRuntimeRecovery = vi.fn();
             const deps = createDeps({
@@ -536,7 +633,11 @@ describe('wasmDeviceRegistry descriptors', () => {
             factoryMocks.createLevainNode.mockResolvedValue(result);
             const setLevainEngineReady = vi.fn();
             const unregisterLevainDevice = vi.fn();
-            setAudioDeviceRuntimeSink({ setLevainEngineReady, unregisterLevainDevice });
+            setAudioDeviceRuntimeSink({
+                ...createNoopAudioDeviceRuntimeSink(),
+                setLevainEngineReady,
+                unregisterLevainDevice,
+            });
             const onRuntimeFailure = vi.fn(() => false);
             const onRuntimeRecovery = vi.fn();
             const deps = createDeps({
@@ -570,7 +671,7 @@ describe('wasmDeviceRegistry descriptors', () => {
             const unregisterLevainDevice = vi.fn(() => {
                 throw new Error('already unregistered');
             });
-            setAudioDeviceRuntimeSink({ unregisterLevainDevice });
+            setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), unregisterLevainDevice });
             const deps = createDeps({ deviceType: 'levain', deviceId: 'lev-3' });
 
             const { loadPromise } = requireDescriptor('levain').create(deps);
@@ -591,7 +692,11 @@ describe('wasmDeviceRegistry descriptors', () => {
             factoryMocks.createLevainNode.mockResolvedValue(result);
             const registerLevainDevice = vi.fn(() => Promise.resolve<DeviceContentLoadOutcome>('ready'));
             const unregisterLevainDevice = vi.fn();
-            setAudioDeviceRuntimeSink({ registerLevainDevice, unregisterLevainDevice });
+            setAudioDeviceRuntimeSink({
+                ...createNoopAudioDeviceRuntimeSink(),
+                registerLevainDevice,
+                unregisterLevainDevice,
+            });
             const deps = createDeps({ deviceType: 'levain', deviceId: 'lev-route' });
 
             await requireDescriptor('levain').create(deps).loadPromise;
@@ -611,7 +716,11 @@ describe('wasmDeviceRegistry descriptors', () => {
             factoryMocks.createLevainNode.mockResolvedValueOnce(newer).mockResolvedValueOnce(stale);
             const registerLevainDevice = vi.fn(() => Promise.resolve<DeviceContentLoadOutcome>('ready'));
             const unregisterLevainDevice = vi.fn();
-            setAudioDeviceRuntimeSink({ registerLevainDevice, unregisterLevainDevice });
+            setAudioDeviceRuntimeSink({
+                ...createNoopAudioDeviceRuntimeSink(),
+                registerLevainDevice,
+                unregisterLevainDevice,
+            });
             const newerDeps = createDeps({ deviceType: 'levain', deviceId: 'lev-same' });
             await requireDescriptor('levain').create(newerDeps).loadPromise;
             const staleDeps = createDeps({
@@ -635,6 +744,7 @@ describe('wasmDeviceRegistry descriptors', () => {
         function createResult(): CrumbsNodeResult {
             return {
                 workletNode: makeWorkletNode(),
+                startPadAudition: vi.fn(),
                 noteOn: vi.fn(),
                 noteOff: vi.fn(),
                 allNotesOff: vi.fn(),
@@ -649,13 +759,57 @@ describe('wasmDeviceRegistry descriptors', () => {
             };
         }
 
+        it('offers pad audition only after the Crumbs worklet is ready', async () => {
+            const release = vi.fn();
+            const startPadAudition = vi.fn(() => release);
+            factoryMocks.createCrumbsNode.mockResolvedValue({ ...createResult(), startPadAudition });
+            setAudioDeviceRuntimeSink({
+                ...createNoopAudioDeviceRuntimeSink(),
+                prepareCrumbsDevice: vi.fn().mockResolvedValue('ready'),
+            });
+            const deps = createDeps({ deviceType: 'builtin-crumbs' });
+
+            const { placeholder, loadPromise } = requireDescriptor('builtin-crumbs').create(deps);
+            expect(placeholder.crumbsControls?.ready).toBe(false);
+            expect(placeholder.crumbsControls?.startPadAudition(36, 90)).toBeUndefined();
+            expect(startPadAudition).not.toHaveBeenCalled();
+
+            await loadPromise;
+            const loaded = lastLoadedNode(deps.onLoaded);
+            expect(loaded.crumbsControls?.ready).toBe(true);
+            expect(loaded.crumbsControls?.startPadAudition(36, 90)).toBe(release);
+            expect(startPadAudition).toHaveBeenCalledExactlyOnceWith(36, 90);
+        });
+
+        it('refreshes the existing Crumbs worklet when a sample is published', async () => {
+            const result = createResult();
+            const prepareCrumbsDevice = vi.fn().mockResolvedValue('ready');
+            factoryMocks.createCrumbsNode.mockResolvedValue(result);
+            setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), prepareCrumbsDevice });
+            const deps = createDeps({ deviceType: 'builtin-crumbs' });
+            const { loadPromise } = requireDescriptor('builtin-crumbs').create(deps);
+            await loadPromise;
+
+            const loaded = lastLoadedNode(deps.onLoaded);
+            loaded.crumbsControls?.refreshSample?.();
+            expect(prepareCrumbsDevice).toHaveBeenCalledTimes(2);
+            expect(prepareCrumbsDevice).toHaveBeenNthCalledWith(
+                2,
+                expect.objectContaining({
+                    deviceId: 'dev-1',
+                    port: result.workletNode.port,
+                    sampleOnly: true,
+                })
+            );
+        });
+
         it('settles content readiness only after project sample preparation completes', async () => {
             const preparation = Promise.withResolvers<DeviceContentLoadOutcome>();
             const prepareCrumbsDevice = vi.fn(() => preparation.promise);
             const onContentLoadSettled = vi.fn();
             const result = createResult();
             const controller = new AbortController();
-            setAudioDeviceRuntimeSink({ prepareCrumbsDevice });
+            setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), prepareCrumbsDevice });
             factoryMocks.createCrumbsNode.mockResolvedValue(result);
 
             const { loadPromise } = requireDescriptor('builtin-crumbs').create(
@@ -665,7 +819,7 @@ describe('wasmDeviceRegistry descriptors', () => {
                 expect(prepareCrumbsDevice).toHaveBeenCalledWith({
                     deviceId: 'dev-1',
                     port: result.workletNode.port,
-                    signal: controller.signal,
+                    signal: expect.any(AbortSignal),
                 });
             });
             expect(onContentLoadSettled).not.toHaveBeenCalled();
@@ -675,9 +829,67 @@ describe('wasmDeviceRegistry descriptors', () => {
             expect(onContentLoadSettled).toHaveBeenCalledWith('ready');
         });
 
+        it('cancels an older preparation and waits for the latest sample before content settles', async () => {
+            const old = Promise.withResolvers<DeviceContentLoadOutcome>();
+            const latest = Promise.withResolvers<DeviceContentLoadOutcome>();
+            const prepareCrumbsDevice = vi
+                .fn<NonNullable<Parameters<typeof setAudioDeviceRuntimeSink>[0]['prepareCrumbsDevice']>>()
+                .mockReturnValueOnce(old.promise)
+                .mockReturnValueOnce(latest.promise);
+            const onContentLoadSettled = vi.fn();
+            factoryMocks.createCrumbsNode.mockResolvedValue(createResult());
+            setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), prepareCrumbsDevice });
+            const deps = createDeps({ deviceType: 'builtin-crumbs', onContentLoadSettled });
+            const { loadPromise } = requireDescriptor('builtin-crumbs').create(deps);
+            await vi.waitFor(() => expect(prepareCrumbsDevice).toHaveBeenCalledTimes(1));
+            const loaded = lastLoadedNode(deps.onLoaded);
+            loaded.crumbsControls?.refreshSample?.();
+            const oldSignal = prepareCrumbsDevice.mock.calls[0]?.[0]?.signal;
+            expect(oldSignal?.aborted).toBe(true);
+            old.resolve('cancelled');
+            await vi.waitFor(() => expect(prepareCrumbsDevice).toHaveBeenCalledTimes(2));
+            expect(onContentLoadSettled).not.toHaveBeenCalled();
+            latest.resolve('ready');
+            await loadPromise;
+            expect(onContentLoadSettled).toHaveBeenCalledExactlyOnceWith('ready');
+            loaded.dispose?.();
+            const latestSignal = prepareCrumbsDevice.mock.calls[1]?.[0]?.signal;
+            expect(latestSignal?.aborted).toBe(true);
+            loaded.crumbsControls?.refreshSample?.();
+            expect(prepareCrumbsDevice).toHaveBeenCalledTimes(2);
+        });
+
+        it('retains a refresh published synchronously while the node is being installed', async () => {
+            const old = Promise.withResolvers<DeviceContentLoadOutcome>();
+            const latest = Promise.withResolvers<DeviceContentLoadOutcome>();
+            const prepareCrumbsDevice = vi
+                .fn<NonNullable<Parameters<typeof setAudioDeviceRuntimeSink>[0]['prepareCrumbsDevice']>>()
+                .mockReturnValueOnce(old.promise)
+                .mockReturnValueOnce(latest.promise);
+            const onContentLoadSettled = vi.fn();
+            factoryMocks.createCrumbsNode.mockResolvedValue(createResult());
+            setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), prepareCrumbsDevice });
+            const onLoaded = vi.fn((node: BuiltinDeviceNode) => {
+                node.crumbsControls?.refreshSample?.();
+                return true;
+            });
+            const { loadPromise } = requireDescriptor('builtin-crumbs').create(
+                createDeps({ deviceType: 'builtin-crumbs', onLoaded, onContentLoadSettled })
+            );
+            await vi.waitFor(() => expect(prepareCrumbsDevice).toHaveBeenCalledTimes(2));
+            expect(prepareCrumbsDevice.mock.calls[0]?.[0].signal?.aborted).toBe(true);
+            expect(prepareCrumbsDevice).toHaveBeenNthCalledWith(2, expect.objectContaining({ sampleOnly: true }));
+            old.resolve('cancelled');
+            expect(onContentLoadSettled).not.toHaveBeenCalled();
+            latest.resolve('ready');
+            await loadPromise;
+            expect(onContentLoadSettled).toHaveBeenCalledExactlyOnceWith('ready');
+        });
+
         it('reports project sample preparation failure as content failure', async () => {
             const onContentLoadSettled = vi.fn();
             setAudioDeviceRuntimeSink({
+                ...createNoopAudioDeviceRuntimeSink(),
                 prepareCrumbsDevice: vi.fn().mockRejectedValue(new Error('sample preparation failed')),
             });
             factoryMocks.createCrumbsNode.mockResolvedValue(createResult());
@@ -693,7 +905,10 @@ describe('wasmDeviceRegistry descriptors', () => {
         it('demotes and tears down a Crumbs generation after a post-ready worklet fault', async () => {
             const result = createResult();
             factoryMocks.createCrumbsNode.mockResolvedValue(result);
-            setAudioDeviceRuntimeSink({ prepareCrumbsDevice: vi.fn().mockResolvedValue('ready') });
+            setAudioDeviceRuntimeSink({
+                ...createNoopAudioDeviceRuntimeSink(),
+                prepareCrumbsDevice: vi.fn().mockResolvedValue('ready'),
+            });
             const onRuntimeFailure = vi.fn(() => true);
             const onRuntimeRecovery = vi.fn();
             const deps = createDeps({ deviceType: 'builtin-crumbs', onRuntimeFailure, onRuntimeRecovery });
@@ -717,7 +932,10 @@ describe('wasmDeviceRegistry descriptors', () => {
         it('does not recover or tear down newer Crumbs state when a stale fault is rejected', async () => {
             const result = createResult();
             factoryMocks.createCrumbsNode.mockResolvedValue(result);
-            setAudioDeviceRuntimeSink({ prepareCrumbsDevice: vi.fn().mockResolvedValue('ready') });
+            setAudioDeviceRuntimeSink({
+                ...createNoopAudioDeviceRuntimeSink(),
+                prepareCrumbsDevice: vi.fn().mockResolvedValue('ready'),
+            });
             const onRuntimeFailure = vi.fn(() => false);
             const onRuntimeRecovery = vi.fn();
             const deps = createDeps({ deviceType: 'builtin-crumbs', onRuntimeFailure, onRuntimeRecovery });
@@ -740,6 +958,7 @@ describe('wasmDeviceRegistry descriptors', () => {
         it('reports a non-throwing project sample preparation failure as content failure', async () => {
             const onContentLoadSettled = vi.fn();
             setAudioDeviceRuntimeSink({
+                ...createNoopAudioDeviceRuntimeSink(),
                 prepareCrumbsDevice: vi.fn().mockResolvedValue('failed'),
             });
             factoryMocks.createCrumbsNode.mockResolvedValue(createResult());
@@ -755,7 +974,7 @@ describe('wasmDeviceRegistry descriptors', () => {
         it('reports content cancellation when the owner rejects the loaded node', async () => {
             const prepareCrumbsDevice = vi.fn();
             const onContentLoadSettled = vi.fn();
-            setAudioDeviceRuntimeSink({ prepareCrumbsDevice });
+            setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), prepareCrumbsDevice });
             factoryMocks.createCrumbsNode.mockResolvedValue(createResult());
 
             const { loadPromise } = requireDescriptor('builtin-crumbs').create(
@@ -833,7 +1052,7 @@ describe('wasmDeviceRegistry descriptors', () => {
             factoryMocks.createProofNode.mockResolvedValue(result);
             const replaceRuntimeFailure = vi.fn(() => true);
             const unregisterProofDevice = vi.fn();
-            setAudioDeviceRuntimeSink({ unregisterProofDevice });
+            setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), unregisterProofDevice });
             const deps = createDeps({
                 trackId: 'track-1',
                 deviceType: 'proof',
@@ -953,6 +1172,7 @@ describe('wasmDeviceRegistry descriptors', () => {
             const unregisterProofDevice = vi.fn();
             const clearProofMetersSpy = vi.fn();
             setAudioDeviceRuntimeSink({
+                ...createNoopAudioDeviceRuntimeSink(),
                 registerProofDevice,
                 unregisterProofDevice,
                 clearProofMeters: clearProofMetersSpy,
@@ -996,6 +1216,7 @@ describe('wasmDeviceRegistry descriptors', () => {
             factoryMocks.createProofNode.mockResolvedValue(result);
             proofStore.set({});
             setAudioDeviceRuntimeSink({
+                ...createNoopAudioDeviceRuntimeSink(),
                 unregisterProofDevice: vi.fn(),
                 updateProofMeters,
                 clearProofMeters,
@@ -1081,7 +1302,11 @@ describe('wasmDeviceRegistry descriptors', () => {
             factoryMocks.createGlutenNode.mockResolvedValue(result);
             const updateGlutenMeters = vi.fn();
             const deleteGlutenMeters = vi.fn();
-            setAudioDeviceRuntimeSink({ updateGlutenMeters, deleteGlutenMeters });
+            setAudioDeviceRuntimeSink({
+                ...createNoopAudioDeviceRuntimeSink(),
+                updateGlutenMeters,
+                deleteGlutenMeters,
+            });
             const deps = createDeps({ deviceType: 'gluten', deviceId: 'glu-1' });
 
             const { loadPromise } = requireDescriptor('gluten').create(deps);
@@ -1139,7 +1364,7 @@ describe('wasmDeviceRegistry descriptors', () => {
             const replaceRuntimeFailure = vi.fn(() => true);
             const requestRuntimeRecovery = vi.fn();
             const deleteCrustMeters = vi.fn();
-            setAudioDeviceRuntimeSink({ deleteCrustMeters });
+            setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), deleteCrustMeters });
             const deps = createDeps({
                 deviceType: 'crust',
                 deviceId: 'crust-failed',
@@ -1232,7 +1457,7 @@ describe('wasmDeviceRegistry descriptors', () => {
             const updateBacteriaMeters = vi.fn();
             const onRuntimeFailure = vi.fn(() => true);
             const onRuntimeRecovery = vi.fn();
-            setAudioDeviceRuntimeSink({ updateBacteriaMeters });
+            setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), updateBacteriaMeters });
             const deps = createDeps({
                 deviceType: 'bacteria',
                 deviceId: 'bac-fault',
@@ -1288,7 +1513,7 @@ describe('wasmDeviceRegistry descriptors', () => {
             const result = makeBacteriaResult({});
             factoryMocks.createBacteriaNode.mockResolvedValue(result);
             const emitDeviceLoaded = vi.fn();
-            setAudioDeviceRuntimeSink({ emitDeviceLoaded });
+            setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), emitDeviceLoaded });
             const deps = createDeps({ deviceType: 'bacteria', deviceId: 'bac-emit' });
 
             const { loadPromise } = requireDescriptor('bacteria').create(deps);
@@ -1309,6 +1534,7 @@ describe('wasmDeviceRegistry descriptors', () => {
         function makeCrumbsResult(ready: Promise<Record<string, unknown>>): CrumbsNodeResult {
             return {
                 workletNode: makeWorkletNode(),
+                startPadAudition: vi.fn(),
                 noteOn: vi.fn(),
                 noteOff: vi.fn(),
                 allNotesOff: vi.fn(),
@@ -1519,7 +1745,7 @@ describe('wasmDeviceRegistry descriptors', () => {
             };
             factoryMocks.createGrinderNode.mockResolvedValue(result);
             const updateGrinderTelemetry = vi.fn();
-            setAudioDeviceRuntimeSink({ updateGrinderTelemetry });
+            setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), updateGrinderTelemetry });
             const deps = createDeps({ deviceType: 'grinder', deviceId: 'grind-2' });
 
             const { loadPromise } = requireDescriptor('grinder').create(deps);
@@ -1569,7 +1795,7 @@ describe('wasmDeviceRegistry descriptors', () => {
             };
             factoryMocks.createScoringNode.mockResolvedValue(result);
             const updateTunerTelemetry = vi.fn();
-            setAudioDeviceRuntimeSink({ updateTunerTelemetry });
+            setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), updateTunerTelemetry });
             const deps = createDeps({ deviceType: 'native-scoring', deviceId: 'tune-1' });
 
             const { loadPromise } = requireDescriptor('native-scoring').create(deps);
@@ -1623,6 +1849,7 @@ describe('wasmDeviceRegistry descriptors', () => {
         function makeGrandBouleResult(): GrandBouleNodeResult {
             return {
                 workletNode: makeWorkletNode(),
+                startPreviewNote: vi.fn(),
                 noteOn: vi.fn(),
                 noteOff: vi.fn(),
                 noteExpression: vi.fn(),
@@ -1642,11 +1869,23 @@ describe('wasmDeviceRegistry descriptors', () => {
             };
         }
 
+        it('exposes preview only on the ready Grand Boule controls', async () => {
+            const result = makeGrandBouleResult();
+            factoryMocks.createGrandBouleNode.mockResolvedValue(result);
+            const deps = createDeps({ deviceType: 'grand-boule', deviceId: 'gb-1' });
+            const { placeholder, loadPromise } = requireDescriptor('grand-boule').create(deps);
+            expect(placeholder.grandBouleControls?.startPreviewNote(60, 1)).toBeUndefined();
+            await loadPromise;
+            const loaded = lastLoadedNode(deps.onLoaded);
+            expect(loaded.grandBouleControls?.startPreviewNote).toBe(result.startPreviewNote);
+            expect(loaded.controller).not.toHaveProperty('startPreviewNote');
+        });
+
         it('replays queued params and announces the loaded device', async () => {
             const result = makeGrandBouleResult();
             factoryMocks.createGrandBouleNode.mockResolvedValue(result);
             const emitDeviceLoaded = vi.fn();
-            setAudioDeviceRuntimeSink({ emitDeviceLoaded });
+            setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), emitDeviceLoaded });
             const deps = createDeps({ deviceType: 'grand-boule', deviceId: 'gb-1' });
 
             const { placeholder, loadPromise } = requireDescriptor('grand-boule').create(deps);
@@ -1659,6 +1898,13 @@ describe('wasmDeviceRegistry descriptors', () => {
             const loaded = lastLoadedNode(deps.onLoaded);
             expect(loaded.grandBouleControls?.ready).toBe(true);
             expect(loaded.workerInstances).toBe(1);
+            const retirement = loaded.grandBouleControls?.retirement;
+            expect(retirement?.aborted).toBe(false);
+            const onRetired = vi.fn(() => expect(loaded.grandBouleControls?.ready).toBe(false));
+            retirement?.addEventListener('abort', onRetired);
+            loaded.controller?.destroy?.();
+            expect(onRetired).toHaveBeenCalledOnce();
+            expect(result.destroy).toHaveBeenCalledOnce();
         });
 
         it("hands the loaded node the engine result's own discardStoredPedals, so stored moves can be dropped", async () => {
@@ -1677,7 +1923,7 @@ describe('wasmDeviceRegistry descriptors', () => {
             const result = makeGrandBouleResult();
             factoryMocks.createGrandBouleNode.mockResolvedValue(result);
             const emitDeviceRemoved = vi.fn();
-            setAudioDeviceRuntimeSink({ emitDeviceRemoved });
+            setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), emitDeviceRemoved });
             const deps = createDeps({ deviceType: 'grand-boule', deviceId: 'gb-failed' });
 
             const { loadPromise } = requireDescriptor('grand-boule').create(deps);
@@ -1698,6 +1944,7 @@ describe('wasmDeviceRegistry descriptors', () => {
                 workerInstances: loaded.workerInstances,
             }).toEqual({ controllerReady: false, deviceReady: false, workerInstances: 0 });
             expect(result.destroy).toHaveBeenCalledOnce();
+            expect(loaded.grandBouleControls?.retirement?.aborted).toBe(true);
             // The demoted stand-in stays on the track: the device has not left the project.
             expect(emitDeviceRemoved).not.toHaveBeenCalled();
         });
@@ -1707,7 +1954,7 @@ describe('wasmDeviceRegistry descriptors', () => {
             factoryMocks.createGrandBouleNode.mockResolvedValue(result);
             const emitDeviceLoaded = vi.fn();
             const emitDeviceRemoved = vi.fn();
-            setAudioDeviceRuntimeSink({ emitDeviceLoaded, emitDeviceRemoved });
+            setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), emitDeviceLoaded, emitDeviceRemoved });
             const deps = createDeps({ deviceType: 'grand-boule', deviceId: 'gb-raced' });
 
             const { loadPromise } = requireDescriptor('grand-boule').create(deps);
@@ -1759,7 +2006,7 @@ describe('wasmDeviceRegistry descriptors', () => {
             const { controls, result } = makeFaustResult();
             factoryMocks.createFaustDeviceNode.mockResolvedValue(result);
             const emitDeviceLoaded = vi.fn();
-            setAudioDeviceRuntimeSink({ emitDeviceLoaded });
+            setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), emitDeviceLoaded });
             const deps = createDeps({ deviceType: 'faust-flanger', deviceId: 'faust-1' });
 
             const { placeholder, loadPromise } = requireDescriptor('faust-flanger').create(deps);

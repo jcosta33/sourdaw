@@ -1,6 +1,9 @@
 import { clone as cloneAutomergeDoc, toJS } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import * as automergeStorage from '#/infra/store/storage/createAutomergeStorage';
@@ -40,6 +43,11 @@ import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/
 
 import { recordingLifecycle } from '../recordingLifecycle';
 import { toggleRecording } from '../toggleRecording';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
+});
 
 const TRACK_ID = 'track-recording';
 const SESSION_KEY = 'sourdaw-undo-session';
@@ -306,6 +314,7 @@ function expectSuccessorUnchanged(before: ReturnType<typeof state>): void {
 describe('recording terminal through the real snapshot queue', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('recording terminal real queue');
         removeCrdtDoc('root');
@@ -372,7 +381,9 @@ describe('recording terminal through the real snapshot queue', () => {
             endBeat: 7.75,
             audioBufferId: expect.stringMatching(/^rec-/),
         });
-        expect(after.warnings).toEqual([]);
+        expect(after.warnings).toEqual([
+            ['Browser recording in Arrangement captures one input channel per audio track.', 'info'],
+        ]);
     });
     it('replaced-root audio capture must preserve the successor after actually waiting', async () => {
         const { beforeRelease, after } = await heldCapture(true);

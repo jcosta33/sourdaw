@@ -1,5 +1,6 @@
 import { type ToasterDeviceControls } from '../../models/AudioEngineState';
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+
+import { readAudioEngine } from './readAudioEngine';
 
 /**
  * Resolve the live Toaster control surface for a loaded device, or `undefined`
@@ -8,5 +9,5 @@ import { audioEngine } from '../../repositories/createWebAudioEngine';
  * internals to hydrate a device.
  */
 export function getToasterDeviceControls(deviceId: string): ToasterDeviceControls | undefined {
-    return audioEngine.findToasterControls(deviceId);
+    return readAudioEngine().findToasterControls(deviceId);
 }

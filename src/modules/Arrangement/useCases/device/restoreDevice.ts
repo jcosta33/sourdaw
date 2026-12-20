@@ -1,3 +1,5 @@
+import { hostsPadOutputs } from '#/modules/AudioEngine/useCases';
+
 import { getTrackState } from '../../repositories/track/getTrackState';
 import { updateTrack } from '../../repositories/track/updateTrack';
 import { resolveEligibleDeviceWriteTarget } from '../../stores/resolveEligibleDeviceWriteTarget';
@@ -73,8 +75,8 @@ export function restoreDevice(
     };
     const beforeTrack = structuredClone(track);
     let afterTrack = beforeTrack;
-    const wasLive = shouldCreateLiveTrackStrip(track);
-    const activatesFolderStrip = !wasLive && track.kind === 'folder' && device.type === 'toaster';
+    const wasLive = shouldCreateLiveTrackStrip(track, hostsPadOutputs);
+    const activatesFolderStrip = !wasLive && track.kind === 'folder' && hostsPadOutputs(device.type);
     updateTrack(trackId, (current) => {
         const devices = [...current.devices];
         devices.splice(deviceIndex, 0, device);
@@ -113,7 +115,7 @@ export function restoreDevice(
             target.trackId !== trackId ||
             !committedTrack ||
             !committedDevice ||
-            !shouldCreateLiveTrackStrip(committedTrack)
+            !shouldCreateLiveTrackStrip(committedTrack, hostsPadOutputs)
         ) {
             return;
         }
@@ -147,7 +149,7 @@ export function restoreDevice(
             }
             if (activatesFolderStrip) {
                 for (const child of committedState.tracks) {
-                    if (child.parentId === trackId && shouldCreateLiveTrackStrip(child)) {
+                    if (child.parentId === trackId && shouldCreateLiveTrackStrip(child, hostsPadOutputs)) {
                         projectExactTrack(child.id);
                     }
                 }

@@ -1,6 +1,7 @@
 import { change, clone, merge, type Doc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import {
     configureAutomergeStoragePort,
@@ -9,6 +10,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 
+import { agentProjectInspectionPort } from '../../agentProjectInspectionPort';
 import { createCrdtDoc } from '../../createCrdtDoc';
 import { getCrdtDoc } from '../../getCrdtDoc';
 import { registerCrdtStorageRuntime } from '../../registerCrdtStorageRuntime';
@@ -79,11 +81,17 @@ function set_peer_tempo(draft: RootDocument): void {
 
 describe('projecting the document into the transport store', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         removeCrdtDoc('root');
         createCrdtDoc('root');
         resetAutomergeStorageProjections('root');
         registerCrdtStorageRuntime();
         registerProjectSlotProjections();
+        agentProjectInspectionPort.setProvider(() => ({
+            audioGraphValid: true,
+            projectInvariantsValid: true,
+            targetFingerprints: {},
+        }));
         transportStore.set(defaultTransportState);
         flushAutomergeStorageWrites();
         unsubscribe_projection = setupProjectionBridge();

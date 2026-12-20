@@ -1,4 +1,13 @@
 import {
+    readDurableAudioBufferRevision,
+    readPreparedOwner,
+    requiresPromotionReconciliation,
+    type PreparedAudioBufferMetadata,
+    type PreparedAudioBufferOwner,
+    type PreparedSerializedAudioBuffer,
+} from '../transformers/audioBufferPersistenceIdentity';
+
+import {
     finalizedOwner,
     isValidPreparedAudioBufferPair,
     PREPARED_AUDIO_RECOVERY_MIGRATION_MARKER_KEY,
@@ -7,15 +16,10 @@ import {
     promotedOwner,
     readPreparedAudioRecoveryMetadata,
     readPreparedAudioRecoveryRecord,
-    readPreparedOwner,
-    requiresPromotionReconciliation,
     serializedBuffersEqual,
     temporaryOwner,
-    type PreparedAudioBufferMetadata,
-    type PreparedAudioBufferOwner,
     type PreparedAudioBufferRecoveryMetadata,
     type PreparedAudioBufferRecoveryRecord,
-    type PreparedSerializedAudioBuffer,
 } from './preparedAudioBufferOwnership';
 import {
     createPreparedAudioBufferPersistenceAttempts,
@@ -942,9 +946,10 @@ export function createPreparedAudioBufferLifecycle(host: PreparedAudioBufferLife
                 } else if (
                     currentData !== undefined &&
                     currentMetadata !== undefined &&
-                    host.isValidSerializedBuffer(currentData) &&
-                    Number.isFinite(currentMetadata.lastAccessed) &&
-                    currentMetadata.sizeInBytes === currentData.sizeInBytes
+                    ((host.isValidSerializedBuffer(currentData) &&
+                        Number.isFinite(currentMetadata.lastAccessed) &&
+                        currentMetadata.sizeInBytes === currentData.sizeInBytes) ||
+                        readDurableAudioBufferRevision(currentData, currentMetadata) !== null)
                 ) {
                     const currentOwner = readPreparedOwner(currentMetadata);
                     if (currentOwner === null) {

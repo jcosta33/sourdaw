@@ -3,7 +3,11 @@ import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 import { type MidiNotesSnapshot } from '../../events/midiAppActions';
 import { type MidiNote } from '../../models/MidiNote';
 import { midiStore } from '../../stores/midiStore';
-import { isMaterializedAddNotesArguments } from '../../transformers/isMaterializedAddNotesArguments';
+import { humanizeMidiNotes } from '../../transformers/humanizeMidiNotes';
+import { isMidiNoteSnapshot } from '../../transformers/isMidiNoteSnapshot';
+import { mapMidiVelocitiesByCurve } from '../../transformers/mapMidiVelocitiesByCurve';
+
+import { projectMidiNoteWrite } from './projectMidiNoteWrite';
 
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
 
@@ -24,14 +28,39 @@ function noNotesProjection(): void {
     return undefined;
 }
 
-function projectAddNotes(action: ActionOf<'addNotes'>, notesByClipId: Record<string, MidiNote[]>): void {
-    if (!isMaterializedAddNotesArguments(action.payload)) {
+function projectNotes(
+    action: ActionOf<'addNotes' | 'editMidiNotes' | 'restoreMidiClipNotes'>,
+    notesByClipId: Record<string, MidiNote[]>
+): void {
+    const { clipId } = action.payload;
+    const projected = projectMidiNoteWrite(action, clipId, {
+        present: Object.hasOwn(notesByClipId, clipId),
+        value: notesByClipId[clipId] ?? [],
+    });
+    if (projected?.present && isMidiNoteSnapshot(projected.value)) {
+        notesByClipId[clipId] = projected.value;
+    } else if (projected?.present === false) {
+        delete notesByClipId[clipId];
+    }
+}
+
+function projectScaleVelocities(action: ActionOf<'scaleVelocities'>, notesByClipId: Record<string, MidiNote[]>): void {
+    const notes = notesByClipId[action.payload.clipId];
+    if (!notes) {
         return;
     }
-    notesByClipId[action.payload.clipId] = [
-        ...(notesByClipId[action.payload.clipId] ?? []),
-        ...action.payload.notes.map((note) => ({ ...note })),
-    ];
+    const { curve, minVelocity = 1, maxVelocity = 127 } = action.payload;
+    notesByClipId[action.payload.clipId] = mapMidiVelocitiesByCurve({ notes, curve, minVelocity, maxVelocity });
+}
+
+/** A humanize whose seed is not yet minted draws unpredictably, so it projects no change; its describe mints the seed first. */
+function projectHumanizeNotes(action: ActionOf<'humanizeNotes'>, notesByClipId: Record<string, MidiNote[]>): void {
+    const notes = notesByClipId[action.payload.clipId];
+    const { amount, velocityAmount = amount, seed } = action.payload;
+    if (!notes || seed === undefined) {
+        return;
+    }
+    notesByClipId[action.payload.clipId] = humanizeMidiNotes(notes, amount, velocityAmount, seed);
 }
 
 function projectRestoreTrack(action: ActionOf<'restoreTrack'>, notesByClipId: Record<string, MidiNote[]>): void {
@@ -48,17 +77,6 @@ function projectRestoreClip(action: ActionOf<'restoreClip'>, notesByClipId: Reco
     if (action.payload.midiNotesSnapshot !== null) {
         notesByClipId[action.payload.clipId] = cloneSnapshotNotes(action.payload.midiNotesSnapshot);
     }
-}
-
-function projectRestoreMidiClipNotes(
-    action: ActionOf<'restoreMidiClipNotes'>,
-    notesByClipId: Record<string, MidiNote[]>
-): void {
-    if (action.payload.notesBucketPresent === false) {
-        delete notesByClipId[action.payload.clipId];
-        return;
-    }
-    notesByClipId[action.payload.clipId] = action.payload.notes.map((note) => ({ ...note }));
 }
 
 // Every action type states how it changes the notes buckets: a new action does not compile until it does.
@@ -113,6 +131,7 @@ const notesProjectionByActionType: {
     setLoopEnabled: noNotesProjection,
     setMetronomeEnabled: noNotesProjection,
     restoreLoopRegion: noNotesProjection,
+    restoreTimeSignatureChanges: noNotesProjection,
     addClip: noNotesProjection,
     moveClip: noNotesProjection,
     restoreClipPlacement: noNotesProjection,
@@ -143,7 +162,15 @@ const notesProjectionByActionType: {
     setExternalPluginState: noNotesProjection,
     setDeviceState: noNotesProjection,
     setFermenterPatch: noNotesProjection,
+    setLevainIdentity: noNotesProjection,
     setGrandBouleDeviceState: noNotesProjection,
+    setToasterFactoryKit: noNotesProjection,
+    setToasterMasterGain: noNotesProjection,
+    setBacteriaFactoryPatch: noNotesProjection,
+    setCrustFactoryPreset: noNotesProjection,
+    setGlutenFactoryPreset: noNotesProjection,
+    setGrinderFactoryPreset: noNotesProjection,
+    setProofPatchSelection: noNotesProjection,
     createBus: noNotesProjection,
     createFolder: noNotesProjection,
     setSend: noNotesProjection,
@@ -196,18 +223,19 @@ const notesProjectionByActionType: {
     removeAutomationLane: noNotesProjection,
     setAutomationLaneEnabled: noNotesProjection,
     addAutomationPoint: noNotesProjection,
+    insertAutomationLanePoints: noNotesProjection,
     quantizeNotes: noNotesProjection,
     removeShortMidiOverlaps: noNotesProjection,
     createDrumPreviewBranches: noNotesProjection,
     deleteDrumPreviewBranches: noNotesProjection,
     copyMidiArticulations: noNotesProjection,
-    restoreMidiClipNotes: projectRestoreMidiClipNotes,
+    restoreMidiClipNotes: projectNotes,
     quantizeNoteLengths: noNotesProjection,
     transposeNotes: noNotesProjection,
-    humanizeNotes: noNotesProjection,
+    humanizeNotes: projectHumanizeNotes,
     invertNotes: noNotesProjection,
     retrogradeNotes: noNotesProjection,
-    scaleVelocities: noNotesProjection,
+    scaleVelocities: projectScaleVelocities,
     scaleAllVelocities: noNotesProjection,
     setAllVelocities: noNotesProjection,
     setTrackGain: noNotesProjection,
@@ -219,6 +247,7 @@ const notesProjectionByActionType: {
     setClipFade: noNotesProjection,
     importMidiFile: noNotesProjection,
     normalizeClip: noNotesProjection,
+    relinkClipAudioSources: noNotesProjection,
     reverseClip: noNotesProjection,
     restoreReversedClip: noNotesProjection,
     glueClips: noNotesProjection,
@@ -350,12 +379,12 @@ const notesProjectionByActionType: {
     setMidiOutput: noNotesProjection,
     clearMidiOutput: noNotesProjection,
     restoreMidiOutput: noNotesProjection,
-    addNotes: projectAddNotes,
+    addNotes: projectNotes,
+    editMidiNotes: projectNotes,
     completeMidi: noNotesProjection,
     variationMidi: noNotesProjection,
     generateBassline: noNotesProjection,
     replayGeneratedMidi: noNotesProjection,
-    stemSeparate: noNotesProjection,
     autoOrganizeProject: noNotesProjection,
     addChordEvent: noNotesProjection,
     moveChordEvent: noNotesProjection,
@@ -397,6 +426,7 @@ const notesProjectionByActionType: {
     compareToReference: noNotesProjection,
     toggleControlRoomMono: noNotesProjection,
     toggleControlRoomDim: noNotesProjection,
+    setAuditionOutput: noNotesProjection,
     switchMonitor: noNotesProjection,
     getMentorTips: noNotesProjection,
     searchSamples: noNotesProjection,
@@ -428,6 +458,7 @@ const notesProjectionByActionType: {
     elasticToggleMarkerLock: noNotesProjection,
     elasticSetTool: noNotesProjection,
     toggleNodeView: noNotesProjection,
+    setClapAuxReturn: noNotesProjection,
     setControlSurface: noNotesProjection,
     addCvOutput: noNotesProjection,
     removeCvOutput: noNotesProjection,
@@ -438,6 +469,7 @@ const notesProjectionByActionType: {
     loadRaveModel: noNotesProjection,
     setRaveBlend: noNotesProjection,
     enableWarping: noNotesProjection,
+    setClipWarpState: noNotesProjection,
     setWarpAlgorithm: noNotesProjection,
     setWarpPitchShift: noNotesProjection,
     setYeastProcessorParam: noNotesProjection,

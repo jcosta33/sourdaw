@@ -32,6 +32,39 @@ const INPUT_MON_OPTIONS: { value: InputMonitoring; label: string }[] = [
     { value: 'off', label: 'Off' },
 ];
 
+type MenuItem = { label: string; action: () => void; destructive?: boolean; testId?: string };
+
+function getHideTrackItem(track: Track, close: () => void): { label: string; action: () => void } {
+    return {
+        label: track.hidden ? 'Show Track' : 'Hide Track',
+        action: () => {
+            void executeUserAppAction({
+                type: 'hideTrack',
+                payload: { trackId: track.id, hidden: !track.hidden },
+            });
+            close();
+        },
+    };
+}
+
+function getDisableTrackItems(track: Track, close: () => void): MenuItem[] {
+    if (track.kind === 'master' && !track.disabled) {
+        return [];
+    }
+    return [
+        {
+            label: track.disabled ? 'Enable Track' : 'Disable Track',
+            action: () => {
+                void executeUserAppAction({
+                    type: 'disableTrack',
+                    payload: { trackId: track.id, disabled: !track.disabled },
+                });
+                close();
+            },
+        },
+    ];
+}
+
 type TrackContextMenuProps = {
     track: Track;
     children: ReactNode;
@@ -174,7 +207,6 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
         freezeLabel = 'Unfreeze';
     }
 
-    type MenuItem = { label: string; action: () => void; destructive?: boolean; testId?: string };
     const actions: (MenuItem | { label: '---' })[] = [
         {
             label: 'Add Clip',
@@ -245,16 +277,8 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
                   },
               ]
             : []),
-        {
-            label: track.disabled ? 'Enable Track' : 'Disable Track',
-            action: () => {
-                void executeUserAppAction({
-                    type: 'disableTrack',
-                    payload: { trackId: track.id, disabled: !track.disabled },
-                });
-                close();
-            },
-        },
+        getHideTrackItem(track, close),
+        ...getDisableTrackItems(track, close),
         ...(track.kind === 'audio' || track.kind === 'midi'
             ? [
                   {

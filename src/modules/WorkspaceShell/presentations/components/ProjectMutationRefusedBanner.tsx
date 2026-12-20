@@ -25,9 +25,6 @@ function listRepairReasons(refusal: RepairRequiredRefusal): readonly string[] {
         return ['the project could not be inspected'];
     }
     const reasons: string[] = [];
-    if (refusal.conflictCount > 0) {
-        reasons.push(`${refusal.conflictCount} unresolved conflict${refusal.conflictCount === 1 ? '' : 's'}`);
-    }
     if (!refusal.invariantsValid) {
         reasons.push('invalid project structure');
     }

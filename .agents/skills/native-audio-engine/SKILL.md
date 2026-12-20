@@ -39,7 +39,7 @@ Every owning payload — instance, delay line, clip buffer, note batch, tempo ma
 
 **Why:** a free is as unbounded as an allocation, and a plugin destructor runs third-party code.
 
-**Enforced by:** the `apply_alloc_guards` module in `scheduler.rs` (the interceptor aborts on dealloc too), `a_removed_clip_and_a_removed_bus_are_retired_rather_than_dropped_on_the_callback` (`scheduler.rs`), `taking_released_runtimes_keeps_one_the_scheduler_still_references` (`sourdaw-native/src/state.rs`); both classifiers are exhaustive matches, so an unclassified variant fails to compile.
+**Enforced by:** `a_batch_larger_than_the_command_ring_applies_whole_against_an_idle_engine` (`lib.rs`) guards adoption of a grown command ring and retirement of its old consumer; the `apply_alloc_guards` module in `scheduler.rs` (the interceptor aborts on dealloc too), `a_removed_clip_and_a_removed_bus_are_retired_rather_than_dropped_on_the_callback` (`scheduler.rs`), `taking_released_runtimes_keeps_one_the_scheduler_still_references` (`sourdaw-native/src/state.rs`); both classifiers are exhaustive matches, so an unclassified variant fails to compile.
 
 ### 4. Fixed capacity: refuse and count, never grow
 
@@ -75,11 +75,13 @@ Put allocation guards in a `#[cfg(debug_assertions)]` module: `disable_release` 
 
 ### 8. Offline renders through the same scheduler
 
-`OfflineRenderer` (`offline.rs`) is the same `AudioScheduler` over the same command ring, drained then rendered in `OFFLINE_BLOCK_FRAMES` blocks, with no device or clock. Never add an offline branch or a second renderer: behaviour must not depend on block size or phase, because live callbacks run on the device's period. Size its ring to the whole batch, as `render_offline_ops` in `sourdaw-native/src/commands/graph.rs` does, so the graph is never rendered half-built. A hosted effect renders offline through an offline instance built for that render alone and registered before the batch, never through the live one; the render thread is its audio thread and leaves its processing state after the last block. A cancel is read before each block (`OfflineRenderControl`).
+`OfflineRenderer` (`offline.rs`) is the same `AudioScheduler` over the same command ring, drained then rendered in `OFFLINE_BLOCK_FRAMES` blocks, with no device or clock. Never add an offline branch or a second renderer: behaviour must not depend on block size or phase, because live callbacks run on the device's period. Size its ring to the whole batch, as `render_offline_ops` in `sourdaw-native/src/commands/graph.rs` does, so the graph is never rendered half-built. A hosted effect or instrument renders offline through an offline instance built for that render alone and registered before the batch, never through the live one; the render thread is its audio thread and leaves its processing state after the last block. A cancel is read before each block (`OfflineRenderControl`). A scheduled-note batch the engine refused is counted only on the render thread, so `render_offline_ops` reads `OfflineRenderer::midi_diagnostics` after the last block and refuses the print rather than print the dropped notes as rests.
 
 **Why:** offline is the null-test oracle for live playback; one implementation means a difference is a transport defect.
 
 **Enforced by:** `the_same_batch_renders_bit_identical_output_twice` (`offline.rs`) for determinism; `a_clip_through_a_gain_renders_the_expected_samples` and `a_render_spanning_many_blocks_places_the_clip_on_its_absolute_frames` (`offline.rs`) for absolute frame placement across multiple blocks; `a_fermenter_note_renders_the_same_samples_live_and_offline` (`scheduler.rs`) is the only full-array comparison across block edges (128- against 512-frame blocks), for that instrument. Exact samples at a block edge for anything else is review only.
+
+The shared `fader_parity.json` cases are exercised by `commands/graph/tests/fader_parity.rs` through the mapped live master gesture and scheduler PCM. The export parity spec exercises saved master levels through both render paths. A live gesture uses a 10 ms exponential time constant (covering about 63% of the remaining change in one time constant); export starts at the settled saved level and carries recorded automation separately.
 
 ### 9. Teardown order is field order
 
@@ -95,9 +97,17 @@ The stream stops and drains before DSP bodies and plugin runtimes drop. Field or
 
 **Why:** a shell type in a body ties the engine to one transport, and no binding generator catches a drifted mirror.
 
+Pitch analysis consolidation must preserve carrier channel selection and contour
+semantics. Follow the [Rust backend contract](../../../docs/architecture/02-rust-backend.md#103-offline-pitch-analysis)
+and run `crates/sourdaw-native/tests/pitch_analysis_parity.rs` against both carriers.
+
 **Enforced by:** `electron/__tests__/commands.spec.ts` for exposed commands and positional argument order; review only for shell independence and DTO field parity.
 
-### 11. Verify focused, in debug
+### 11. Decode the complete pitch input before processing
+
+Pitch analysis and commit must decode the complete interleaved WAV stream before processing. Validate every channel, including discarded channels, and refuse a sample read failure without emitting analysis completion or replacing the destination. `commands/pitch_edit.rs` tests exercise truncated integer and float inputs and valid first-channel selection.
+
+### 12. Verify focused, in debug
 
 ```bash
 pnpm guard --profile focused --show-output -- pnpm cargo:test --package <crate> <filter>
@@ -108,7 +118,7 @@ Never add `--release`: it compiles every allocation guard away. Read the `runnin
 
 **Why:** a green run that executed no guard proves nothing.
 
-**Enforced by:** `scripts/health-gates-rust.sh` and the `native-macos` job in `.github/workflows/validation.yml` (PR CI, debug profile).
+**Enforced by:** `scripts/health-gates-rust.sh` and the `native-macos`, `native-linux` and `native-windows-crate` jobs in `.github/workflows/validation.yml` (PR CI, debug profile).
 
 ## References
 

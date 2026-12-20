@@ -1,13 +1,18 @@
 import { getLegacyTrimInverseReplayFailure } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
-import { commandProjectRevisionPort, legacyInverseReplayAdmission, macroCoreReads } from '#/modules/Command/useCases';
+import {
+    commandProjectRevisionPort,
+    legacyInverseReplayAdmission,
+    macroCoreReads,
+    undoRecordingSettlementPort,
+} from '#/modules/Command/useCases';
 import {
     branchSwitchTransport,
     captureProjectMutationAuthorization,
     captureProjectRevision,
 } from '#/modules/CrdtDocument/useCases';
 import { readTempoAtBeat, readTempoMapEditTargets } from '#/modules/Transport/stores';
-import { isTransportIdle, stopPlayback } from '#/modules/Transport/useCases';
+import { isTransportIdle, stopPlayback, waitUntilRecordingClosed } from '#/modules/Transport/useCases';
 
 type KernelPorts = {
     legacyInverseReplayAdmission: Parameters<typeof legacyInverseReplayAdmission.configure>[0];
@@ -39,9 +44,9 @@ function buildProductionPorts(): KernelPorts {
  * legacy trim admission undo replays through and the tempo and automation
  * state macro replay reads reach Command, and the transport a branch switch
  * stops reaches CrdtDocument, through ports this composition root fills.
- * Called by bootstrap and again when `App` loads, beside
- * `registerSupportingServicePorts`, because `main.tsx` loads the two
- * independently; registering the same ports twice is a no-op.
+ * Called by `bootstrapApplication` and by `main.tsx` before it first renders
+ * `App`, beside `registerSupportingServicePorts`, because `main.tsx` loads the
+ * two independently; registering the same ports twice is a no-op.
  */
 export function registerKernelPorts(): void {
     productionPorts ??= buildProductionPorts();
@@ -49,4 +54,5 @@ export function registerKernelPorts(): void {
     macroCoreReads.configure(productionPorts.macroCoreReads);
     branchSwitchTransport.configure(productionPorts.branchSwitchTransport);
     commandProjectRevisionPort.configureMutationAuthority(productionPorts.commandProjectMutationAuthority);
+    undoRecordingSettlementPort.setProvider(waitUntilRecordingClosed);
 }

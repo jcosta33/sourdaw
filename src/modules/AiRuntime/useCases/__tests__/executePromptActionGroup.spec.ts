@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandDeviceVersionsPort } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
@@ -86,6 +87,8 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     captureProjectRootIdentity: vi.fn<() => string>(() => 'root-identity'),
     captureProjectIdentity: vi.fn<() => string>(() => 'document-identity'),
     readOwnedProjectPublications: vi.fn(() => []),
+    captureRootDocumentHeads: vi.fn(() => []),
+    readRootListItemWritesSince: vi.fn(() => ({ status: 'absent' as const })),
     captureProjectRevision: () => mocks.projectRevision.value,
     DOC_PREFIX_ROOT: 'root',
     getCrdtDoc: vi.fn(() => undefined),
@@ -289,6 +292,7 @@ function buildAgentApproval(fixture: BatchFixture): NonNullable<AgentApproval> {
     const command = getReceiptCommandFixture(fixture);
     return {
         schemaVersion: 1,
+        explicitApprovalRequired: true,
         actionHashes: [getExactAgentActionHash({ operation: command.operation, arguments: command.arguments })],
         sourceRevision: fixture.envelope.baseRevision,
         targetFingerprints: {},
@@ -398,6 +402,7 @@ function pendingEffect(
 describe('executePromptActionGroup', () => {
     beforeEach(async () => {
         vi.resetAllMocks();
+        fillCommandDeviceVersionsPort();
         agentRunLifecycle.clear();
         registerHandlerMap({
             importStemSet: getArrangementHandlers().importStemSet,
@@ -496,6 +501,7 @@ describe('executePromptActionGroup', () => {
         const command = getReceiptCommandFixture(fixture);
         const approval = {
             schemaVersion: 1,
+            explicitApprovalRequired: true,
             actionHashes: [getExactAgentActionHash({ operation: command.operation, arguments: command.arguments })],
             sourceRevision: fixture.envelope.baseRevision,
             targetFingerprints: {},

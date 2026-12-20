@@ -1,4 +1,5 @@
-import { resolveFrozenMidiControllerPasses } from './resolveFrozenMidiControllerPasses';
+import { resolveFrozenMidiControllerPasses } from '#/modules/MIDI/stores';
+
 import { resolvePlayedMidiClips } from './resolvePlayedMidiClips';
 import { type RestoreStoredControllersInput } from './restoreStoredControllers';
 

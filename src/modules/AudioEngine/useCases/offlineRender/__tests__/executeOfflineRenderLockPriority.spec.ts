@@ -68,6 +68,7 @@ function capturing(label: string): () => CapturedInput {
             outputFrameCount: 48_000,
             instruments: [],
             loadedExternalInstanceIds: [],
+            scheduling: { latency: { tracks: [], routes: [], deviceLatencyMs: new Map() } },
         } as unknown as CapturedInput;
     };
 }

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -46,6 +48,10 @@ import {
 
 import { ClipDummy } from '../../__tests__/ClipDummy';
 
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
 // Audit #4591 — the empty-timeline menu, the empty-arrangement buttons, the
 // Sends inspector's Create Bus, the Instruments and Samples tabs, the Pattern
 // Browser, file and sample drops and track Import Audio create tracks and
@@ -84,6 +90,7 @@ describe('direct track and clip creation and Undo', () => {
     beforeEach(() => {
         previousPlayheadBeat = playheadPositionRef.current;
         Container.clear();
+        fillAudioEngineToken();
         const notificationEventBus = createEventBus<NotificationEvents>();
         notifications = [];
         unsubscribeFromNotifications = notificationEventBus.on('ui.notify', (notification) => {

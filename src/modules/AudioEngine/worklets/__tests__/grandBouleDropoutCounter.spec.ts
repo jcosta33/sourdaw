@@ -12,7 +12,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  */
 
 type GrandBouleProcessorLike = {
-    port: { onmessage: ((event: { data: unknown }) => void) | null; postMessage: ReturnType<typeof vi.fn> };
+    port: {
+        close: ReturnType<typeof vi.fn>;
+        onmessage: ((event: { data: unknown }) => void) | null;
+        postMessage: ReturnType<typeof vi.fn>;
+    };
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean;
 };
 
@@ -20,6 +24,7 @@ const registry = new Map<string, new () => GrandBouleProcessorLike>();
 
 class AudioWorkletProcessorShim {
     port = {
+        close: vi.fn(),
         onmessage: null as ((event: { data: unknown }) => void) | null,
         postMessage: vi.fn(),
     };
@@ -30,7 +35,8 @@ vi.stubGlobal('registerProcessor', (name: string, proc: new () => GrandBouleProc
     registry.set(name, proc);
 });
 vi.stubGlobal('sampleRate', 48_000);
-vi.stubGlobal('currentFrame', 12_800);
+const FIRST_QUANTUM_FRAME = 12_800;
+let nextQuantumFrame = FIRST_QUANTUM_FRAME;
 
 // Mirrors DROPOUT_IDX in engine/dropoutCounter.ts (worklet stays isolated).
 const BLOCKS_IDX = 0;
@@ -62,8 +68,11 @@ async function loadProcessor(): Promise<GrandBouleProcessorLike> {
     return new Ctor();
 }
 
+/** Render one quantum, advancing `currentFrame` as the render thread does. */
 function renderBlock(proc: GrandBouleProcessorLike): Float32Array[] {
     const output = [new Float32Array(FRAMES), new Float32Array(FRAMES)];
+    vi.stubGlobal('currentFrame', nextQuantumFrame);
+    nextQuantumFrame += FRAMES;
     proc.process([], [output]);
     return output;
 }
@@ -77,6 +86,7 @@ describe('GrandBouleProcessor dropout counting (audit RT-10)', () => {
         dropoutSab = new SharedArrayBuffer(4 * Int32Array.BYTES_PER_ELEMENT);
         dropoutInts = new Int32Array(dropoutSab);
         ring = makeRingSab();
+        nextQuantumFrame = FIRST_QUANTUM_FRAME;
     });
 
     async function readyProcessor(): Promise<GrandBouleProcessorLike> {
@@ -119,7 +129,7 @@ describe('GrandBouleProcessor dropout counting (audit RT-10)', () => {
         expect(Array.from(starved[0]!).every((sample) => sample === 0)).toBe(true);
         expect(Atomics.load(dropoutInts, BLOCKS_IDX)).toBe(1);
         expect(Atomics.load(dropoutInts, SILENT_FRAMES_IDX)).toBe(FRAMES);
-        expect(Atomics.load(dropoutInts, LAST_FRAME_IDX)).toBe(12_800);
+        expect(Atomics.load(dropoutInts, LAST_FRAME_IDX)).toBe(FIRST_QUANTUM_FRAME + FRAMES);
     });
 
     it('does not count intentional sleep when lifecycle and drain-boundary reads straddle publication', async () => {
@@ -197,5 +207,27 @@ describe('GrandBouleProcessor dropout counting (audit RT-10)', () => {
 
         expect(output[0]![0]).toBeCloseTo(0.5, 5);
         expect(Array.from(starved[0]!).every((sample) => sample === 0)).toBe(true);
+    });
+
+    it('stops returning true and records zero dropouts once disposed after active playback', async () => {
+        const proc = await readyProcessor();
+        publish(FRAMES);
+        const rendered = renderBlock(proc);
+        expect(rendered[0]![0]).toBeCloseTo(0.5, 5);
+
+        // Normal teardown: engine worker is terminated so ring stays empty, and
+        // the worklet receives dispose before port closure.
+        proc.port.onmessage?.({ data: { type: 'dispose' } });
+
+        const postDisposeOut = [new Float32Array(FRAMES).fill(1), new Float32Array(FRAMES).fill(-1)];
+        const firstKeepAlive = proc.process([], [postDisposeOut]);
+        const secondKeepAlive = proc.process([], [postDisposeOut]);
+
+        expect(firstKeepAlive).toBe(false);
+        expect(secondKeepAlive).toBe(false);
+        expect(Array.from(postDisposeOut[0]!).every((sample) => sample === 0)).toBe(true);
+        expect(Array.from(postDisposeOut[1]!).every((sample) => sample === 0)).toBe(true);
+        expect(Atomics.load(dropoutInts, BLOCKS_IDX)).toBe(0);
+        expect(Atomics.load(dropoutInts, SILENT_FRAMES_IDX)).toBe(0);
     });
 });

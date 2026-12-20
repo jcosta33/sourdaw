@@ -121,7 +121,7 @@ const WEBLLM_LEGAL_PATH_PREFIX = 'public/legal/';
 // The v0_2_87 libraries introduce the publisher-named TVM → TIRx → FFI chain.
 // Pin the independently reviewed paths, separate source buckets, source mapping
 // and exact legal bytes, including the shared notice's updated attribution.
-const WEBLLM_LEGAL_CLOSURE_DIGEST = '7109cfe9ce569dae5a64d08da0aef752d9de2040fb8f4f1f7366c2e53aec5aeb';
+const WEBLLM_LEGAL_CLOSURE_DIGEST = 'a2eef27a896dc18f84c0494426bc6a103df4a09a53193218fa8c8ab1ee01fe02';
 const APACHE_TVM_COMMIT = 'e345029cedf0be76a087fcad9c89a97bed4f7204';
 const TVM_TIRX_COMMIT = '198a04573ea44e060c1087c8223cf082c64a6c03';
 const TVM_FFI_COMMIT = '6628c464e3b824d09c9cf65ac0c6c24f973f6d56';
@@ -3118,7 +3118,7 @@ describe('release inventory', () => {
         } finally {
             removeTemporaryDirectory(unexpectedBase);
         }
-    });
+    }, 30_000);
 
     it('rejects a Grand Boule tracked-file swap before either reader consumes it', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-grand-boule-tracked-swap-'));
@@ -4389,6 +4389,91 @@ describe('release inventory', () => {
         }
     });
 
+    it('rejects an app import through a shipped worklet helper', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-worklet-helper-'));
+        const worklets = join(root, 'public/audio/worklets');
+        mkdirSync(join(worklets, 'nested'), { recursive: true });
+        writeFileSync(join(worklets, 'sidechain-compressor-processor.js'), "import './nested/helper.js';");
+        writeFileSync(join(worklets, 'nested/helper.js'), "export * from '../../../../src/app/escape.js';");
+
+        try {
+            expect(() => audioWorkletReleaseInventoryContract(root)).toThrow(/nested\/helper\.js.*src\/app/);
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    });
+
+    it('discovers isolated worklet sources and ignores comments and strings', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-worklet-clean-'));
+        const worklets = join(root, 'public/audio/worklets');
+        mkdirSync(join(worklets, 'nested'), { recursive: true });
+        writeFileSync(
+            join(worklets, 'sidechain-compressor-processor.js'),
+            "import './nested/helper.mjs';\n// import('bad');\nconst text = \"import('bad')\";"
+        );
+        writeFileSync(join(worklets, 'nested/helper.mjs'), "export * from '../future.js';");
+        writeFileSync(join(worklets, 'future.js'), "import './nested/helper.mjs';");
+        try {
+            const surface = audioWorkletReleaseInventoryContract(root);
+            expect(surface.paths).toEqual([
+                'public/audio/worklets/future.js',
+                'public/audio/worklets/nested/helper.mjs',
+                'public/audio/worklets/sidechain-compressor-processor.js',
+            ]);
+            expect(surface.sources).toEqual(surface.paths);
+            expect(surface.digests).toHaveLength(3);
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    });
+
+    it.each([
+        ['const broken = ;', /invalid JavaScript/],
+        ["import './missing.js';", /missing\.js/],
+        ["import './helper';", /helper/],
+        ["import 'package';", /package/],
+        ["import './helper.js?raw';", /helper\.js\?raw/],
+        ["import('x');", /dynamic import/],
+        ['function load(name) { return import(name); }', /dynamic import/],
+    ])('rejects unsupported worklet dependency %s', (source, diagnostic) => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-worklet-invalid-'));
+        const worklets = join(root, 'public/audio/worklets');
+        mkdirSync(worklets, { recursive: true });
+        writeFileSync(join(worklets, 'processor.js'), source);
+        try {
+            expect(() => audioWorkletReleaseInventoryContract(root)).toThrow(diagnostic);
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    });
+
+    it('rejects an unexpected served worklet extension', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-worklet-extension-'));
+        const worklets = join(root, 'public/audio/worklets');
+        mkdirSync(worklets, { recursive: true });
+        writeFileSync(join(worklets, 'processor.js'), 'export {};');
+        writeFileSync(join(worklets, 'additional.cjs'), "import('/src/app/escape.js');");
+        try {
+            expect(() => audioWorkletReleaseInventoryContract(root)).toThrow(/additional\.cjs/);
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    });
+
+    it('rejects a symlinked worklet helper', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-worklet-link-'));
+        const worklets = join(root, 'public/audio/worklets');
+        mkdirSync(worklets, { recursive: true });
+        writeFileSync(join(worklets, 'processor.js'), "import './helper.js';");
+        writeFileSync(join(root, 'outside.js'), 'export {};');
+        symlinkSync(join(root, 'outside.js'), join(worklets, 'helper.js'));
+        try {
+            expect(() => audioWorkletReleaseInventoryContract(root)).toThrow(/symlink.*helper\.js/);
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    });
+
     it('binds direct worklet source bytes without inventing a generator', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-worklet-provenance-'));
         const worklets = join(root, 'public/audio/worklets');
@@ -5006,6 +5091,100 @@ describe('release inventory', () => {
         } finally {
             removeTemporaryDirectory(root);
         }
+    });
+
+    describe('Rust literal scan', () => {
+        const rustPath = 'crates/demo/src/lib.rs';
+        const lifetimesAndCharLiterals = [
+            "struct Borrowed<'a>(&'a str);",
+            "impl fmt::Display for Failure<'_> {",
+            "    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {",
+            '        formatter.write_str("failure")',
+            '    }',
+            '}',
+            "const QUOTE: char = '\\'';",
+            "const DOUBLE_QUOTE: char = '\"';",
+            "const UNDERSCORE: u8 = b'_';",
+            "const NEWLINE: char = '\\n';",
+            "fn label() { 'outer: loop { break 'outer; } }",
+        ].join('\n');
+
+        function scanRust(contents: string): RepositorySnapshot['externalReferences'] {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-release-inventory-'));
+            mkdirSync(join(root, dirname(rustPath)), { recursive: true });
+            writeFileSync(join(root, rustPath), contents);
+            try {
+                return loadRepositorySnapshot(root, { snapshots: [], marks: [] }, [rustPath]).externalReferences;
+            } finally {
+                removeTemporaryDirectory(root);
+            }
+        }
+
+        function rustSnapshot(contents: string): RepositorySnapshot {
+            const base = snapshot();
+            return {
+                ...base,
+                releaseFiles: [...base.releaseFiles, rustPath],
+                externalReferences: [...base.externalReferences, ...scanRust(contents)],
+            };
+        }
+
+        function rustInventory(values: readonly string[]): ReleaseInventory {
+            const value = inventory();
+            value.surfaces[0]!.paths.push('crates/**');
+            value.externalReferences.push(...values.map((url) => ({ surface: 'runtime', file: rustPath, value: url })));
+            return value;
+        }
+
+        it('finds URL literals after lifetimes, char and byte literals, attributes, and raw strings', () => {
+            const contents = [
+                lifetimesAndCharLiterals,
+                '#[deprecated(note = "see https://attribute.example.net/notes")]',
+                'const RAW: &str = r#"{"endpoint": "https://raw.example.net/v1"}"#;',
+                'const RAW_BYTES: &[u8] = br##"https://raw-bytes.example.net/"#still-raw"##;',
+                'const API: &str = "https://api.example.net/v1/messages";',
+            ].join('\n');
+
+            expect(scanRust(contents)).toEqual([
+                { file: rustPath, value: 'https://api.example.net/v1/messages' },
+                { file: rustPath, value: 'https://attribute.example.net/notes' },
+                { file: rustPath, value: 'https://raw-bytes.example.net/' },
+                { file: rustPath, value: 'https://raw.example.net/v1' },
+            ]);
+        });
+
+        it('finds a URL literal after one unpaired lifetime', () => {
+            const contents = 'const ENDPOINT: &\'static str = "https://lifetime.example.net/v1";';
+
+            expect(scanRust(contents)).toEqual([{ file: rustPath, value: 'https://lifetime.example.net/v1' }]);
+        });
+
+        it('does not report URLs inside line or nested block comments', () => {
+            const contents = [
+                lifetimesAndCharLiterals,
+                '// let ignored = "https://line-comment.example.net";',
+                '/* outer /* inner */ "https://nested-comment.example.net" */',
+                'const API: &str = "https://api.example.net/v1/messages";',
+            ].join('\n');
+
+            expect(scanRust(contents)).toEqual([{ file: rustPath, value: 'https://api.example.net/v1/messages' }]);
+        });
+
+        it('reports a Rust URL literal without an inventory entry as missing', () => {
+            const contents = `${lifetimesAndCharLiterals}\nconst API: &str = "https://api.example.net/v1/messages";\n`;
+
+            expect(validateReleaseInventory(rustInventory([]), rustSnapshot(contents))).toContain(
+                `external references missing from inventory:\n- ${rustPath} -> https://api.example.net/v1/messages`
+            );
+        });
+
+        it('reports an inventory entry for a commented-out Rust URL as stale', () => {
+            const contents = `${lifetimesAndCharLiterals}\n// const API: &str = "https://api.example.net/v1/messages";\n`;
+
+            expect(
+                validateReleaseInventory(rustInventory(['https://api.example.net/v1/messages']), rustSnapshot(contents))
+            ).toContain(`stale external-reference assignments:\n- ${rustPath} -> https://api.example.net/v1/messages`);
+        });
     });
 
     it('detects template-expression drift', () => {

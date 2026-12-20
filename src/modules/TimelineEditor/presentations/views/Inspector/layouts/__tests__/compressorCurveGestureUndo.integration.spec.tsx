@@ -2,6 +2,9 @@ import { clone } from '@automerge/automerge';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
@@ -14,9 +17,9 @@ import { installTransactionalIndexedDb } from '#/infra/testing/installTransactio
 import { type Device, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getPluginById, setDeviceParameter } from '#/modules/Arrangement/useCases';
 import {
-    audioEngine,
     getAudioContext,
     initEngineDeviceCollaborators,
+    readAudioEngine,
     updateDeviceParam,
 } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
@@ -61,7 +64,26 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { useDeviceParameterGesture } from '../../../../hooks/useDeviceParameterGesture';
 import { resolveDeviceLayout } from '../../deviceLayoutRegistry';
+
 import '../CompressorLayout';
+
+beforeEach(() => {
+    fillCrdtDocumentRegisteredPorts();
+});
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
+let recordingContext: AudioContext;
+
+function getRecordingContext(): AudioContext {
+    return recordingContext;
+}
+
+function getNoCompensationDelay(): number {
+    return 0;
+}
 
 function requireRegisteredLayout(type: string, missingMessage: string) {
     const layout = resolveDeviceLayout(type);
@@ -106,6 +128,11 @@ function makeDevice(type: CompressorType, absent = false): Device {
     const parameterValues: Device['parameterValues'] = {
         [`${prefix(type)}-ratio`]: 4,
     };
+    // A compressor placed since Auto Makeup existed stores it, so the raw document and the
+    // projection agree; a record without it is filled on read (storedDeviceParameterMigration.spec).
+    if (type === 'builtin-compressor') {
+        parameterValues['comp-auto-makeup'] = 0;
+    }
     if (!absent) {
         parameterValues[`${prefix(type)}-threshold`] = -20;
     }
@@ -118,7 +145,7 @@ function makeDevice(type: CompressorType, absent = false): Device {
     };
 }
 function installEngineDevice(device: Device, trackId: string): void {
-    const strip = audioEngine.ensureTrackStrip(trackId);
+    const strip = readAudioEngine().ensureTrackStrip(trackId);
     strip.deviceNodes.length = 0;
     const node = new AudioContext().createGain();
     strip.deviceNodes.push({
@@ -337,7 +364,8 @@ describe('actual registered Compressor curve through real project and history', 
     beforeEach(async () => {
         vi.clearAllMocks();
         engineWrites.length = 0;
-        Object.assign(audioEngine.context, createMockAudioContext());
+        fillAudioEngineToken();
+        Object.assign(readAudioEngine().context, createMockAudioContext());
         initEngineDeviceCollaborators();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('Compressor canvas gesture');
@@ -366,7 +394,11 @@ describe('actual registered Compressor curve through real project and history', 
         transportStore.set({ ...defaultTransportState, isPlaying: false });
         const context = new AudioContext();
         vi.mocked(getAudioContext).mockReturnValue(context);
-        setAutomationRecordingDependencies({ getAudioContext: () => context, getCompensationDelay: () => 0 });
+        recordingContext = context;
+        setAutomationRecordingDependencies({
+            getAudioContext: getRecordingContext,
+            getCompensationDelay: getNoCompensationDelay,
+        });
         reconcileSessionUndoForProject({ projectId: PROJECT_ID, captureWitness: captureDurableDocumentWitness });
         settlePendingProjectWritesAndCaptureRevision();
     });
@@ -382,8 +414,7 @@ describe('actual registered Compressor curve through real project and history', 
             markReverted: () => ({ status: 'unavailable' as const }),
             clear: () => undefined,
         });
-        sessionUndoWitnessStampPort.setProvider(null);
-        audioEngine.setUseCaseDeviceCollaborators(null);
+        readAudioEngine().setUseCaseDeviceCollaborators(null);
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         automationStore.set({ lanes: [] });
         agentProjectRepairStateStore.set(null);
@@ -418,13 +449,8 @@ describe('actual registered Compressor curve through real project and history', 
                 expect(settlePendingProjectWritesAndCaptureRevision()).toBe(revision);
                 expectThresholdValue(type, sample);
             }
-            expect(marker).toHaveBeenLastCalledWith(
-                37,
-                expect.closeTo(type === 'builtin-sidechain-compressor' ? 103 : 104.2375, 10),
-                5,
-                0,
-                Math.PI * 2
-            );
+            // The knee starts at the threshold, so the threshold marker sits on the unity line with or without one.
+            expect(marker).toHaveBeenLastCalledWith(37, expect.closeTo(103, 10), 5, 0, Math.PI * 2);
             end(canvas);
             fireEvent.lostPointerCapture(canvas, { pointerId: 5 });
             end(canvas);
@@ -432,8 +458,13 @@ describe('actual registered Compressor curve through real project and history', 
             expect(writes().map((write) => write.value)).toEqual([-15, -30, -45, -45]);
             expect(writes().every((write) => write.paramId === thresholdId)).toBe(true);
             expect(Object.keys(rawValues()).sort()).toEqual(Object.keys(before).sort());
-            const expectedControls = type === 'builtin-sidechain-compressor' ? 5 : 6;
-            expect(screen.getAllByRole('slider')).toHaveLength(expectedControls);
+            // The built-in compressor adds knee; Auto Makeup is a separate switch.
+            const expectedSliders = type === 'builtin-sidechain-compressor' ? 5 : 6;
+            expect(screen.getAllByRole('slider')).toHaveLength(expectedSliders);
+            const autoMakeupStates = screen
+                .queryAllByRole('switch', { name: 'Auto Makeup' })
+                .map((control) => [control.getAttribute('aria-checked'), control.textContent]);
+            expect(autoMakeupStates).toEqual(type === 'builtin-compressor' ? [['false', 'OFF']] : []);
             await act(() => undo());
             expect(rawValues()).toEqual(before);
             expect(values()).toEqual(before);
@@ -655,22 +686,25 @@ describe('actual registered Compressor curve through real project and history', 
             await drainActions();
             expect(depth()).toBe(0);
             expect(rawTracks()).toEqual(trackStore.value?.tracks);
+            let observedOutcome: unknown;
+            let expectedOutcome: unknown;
             if (change === 'value') {
-                expect(rawValues()['comp-threshold']).toBe(-12);
-                expect(writes().at(-1)?.value).toBe(-12);
+                observedOutcome = [rawValues()['comp-threshold'], writes().at(-1)?.value];
+                expectedOutcome = [-12, -12];
             } else if (change === 'same-id-type-successor') {
-                expect(rawValues()).toEqual({ 'sc-comp-threshold': -8 });
-                expect(writes().map((write) => write.value)).toEqual([-45]);
+                observedOutcome = [rawValues(), writes().map((write) => write.value)];
+                expectedOutcome = [{ 'sc-comp-threshold': -8 }, [-45]];
             } else if (change === 'project-epoch') {
-                expect(rawValues()['comp-threshold']).toBe(-20);
-                expect(writes()).toEqual([]);
+                observedOutcome = [rawValues()['comp-threshold'], writes()];
+                expectedOutcome = [-20, []];
             } else if (change === 'device-removed') {
-                expect(rawTracks()[0]?.devices).toEqual([]);
-                expect(writes().map((write) => write.value)).toEqual([-45]);
+                observedOutcome = [rawTracks()[0]?.devices, writes().map((write) => write.value)];
+                expectedOutcome = [[], [-45]];
             } else {
-                expect(rawValues()['comp-threshold']).toBe(-20);
-                expect(writes().map((write) => write.value)).toEqual(change === 'frozen' ? [-45, -20] : [-45]);
+                observedOutcome = [rawValues()['comp-threshold'], writes().map((write) => write.value)];
+                expectedOutcome = [-20, change === 'frozen' ? [-45, -20] : [-45]];
             }
+            expect(observedOutcome).toEqual(expectedOutcome);
         } finally {
             await act(async () => {
                 release.resolve();
@@ -715,12 +749,14 @@ describe('actual registered Compressor curve through real project and history', 
             expect(writes().map(({ paramId, value }) => [paramId, value])).toEqual(
                 samples.map((value) => ['sc-comp-threshold', value])
             );
-            const expected: [string, string, number, number, unknown][] = [];
-            if (mode !== 'read') {
-                for (const [index, sample] of samples.entries()) {
-                    expected.push(['track-1', `${DEVICE_ID}:sc-comp-threshold`, sample, index + 1, expect.any(Symbol)]);
-                }
-            }
+            const recordedSamples = mode === 'read' ? [] : samples;
+            const expected: [string, string, number, number, unknown][] = recordedSamples.map((sample, index) => [
+                'track-1',
+                `${DEVICE_ID}:sc-comp-threshold`,
+                sample,
+                index + 1,
+                expect.any(Symbol),
+            ]);
             expect(recording.mock.calls).toEqual(expected);
             const entered = Promise.withResolvers<void>();
             const release = Promise.withResolvers<void>();
@@ -1076,13 +1112,16 @@ describe('actual registered Compressor curve through real project and history', 
             expect(writes().at(-1)?.value).toBe(finalValue);
             expect(rawValues()[`${prefix(type)}-threshold`]).toBe(-20);
             const modeHistory = depth();
+            let observedOutcome: unknown;
+            let expectedOutcome: unknown;
             if (ending === 'release') {
                 end(canvas);
                 await committed(type, finalValue, modeHistory + 1);
                 await act(() => undo());
-                expect(rawValues()[`${prefix(type)}-threshold`]).toBe(-20);
+                const undoneValue = rawValues()[`${prefix(type)}-threshold`];
                 await act(() => redo());
-                expect(rawValues()[`${prefix(type)}-threshold`]).toBe(finalValue);
+                observedOutcome = [undoneValue, rawValues()[`${prefix(type)}-threshold`]];
+                expectedOutcome = [-20, finalValue];
             } else {
                 if (ending === 'unmount') {
                     view.unmount();
@@ -1090,10 +1129,10 @@ describe('actual registered Compressor curve through real project and history', 
                     fireEvent.pointerCancel(canvas, { pointerId: 5 });
                 }
                 await drainActions();
-                expect(rawValues()[`${prefix(type)}-threshold`]).toBe(-20);
-                expect(writes().at(-1)?.value).toBe(-20);
-                expect(depth()).toBe(modeHistory);
+                observedOutcome = [rawValues()[`${prefix(type)}-threshold`], writes().at(-1)?.value, depth()];
+                expectedOutcome = [-20, -20, modeHistory];
             }
+            expect(observedOutcome).toEqual(expectedOutcome);
             expect(automationUseCases.isRecordingAutomation('track-1', parameterId)).toBe(
                 endMode === 'latch' || endMode === 'write'
             );
@@ -1105,9 +1144,13 @@ describe('actual registered Compressor curve through real project and history', 
                         payload: { trackId: 'track-1', mode: 'touch' },
                     })
                 );
-                expect(trackStore.value?.tracks[0]?.automationMode).toBe('touch');
-                expect(automationUseCases.isRecordingAutomation('track-1', parameterId)).toBe(false);
             }
+            expect(trackStore.value?.tracks[0]?.automationMode).toBe(
+                endMode === 'read' || endMode === 'off' ? 'touch' : endMode
+            );
+            expect(automationUseCases.isRecordingAutomation('track-1', parameterId)).toBe(
+                endMode === 'latch' || endMode === 'write'
+            );
             act(() => stopAutomationRecording());
             expect(automationUseCases.isRecordingAutomation('track-1', parameterId)).toBe(false);
             expect(recording).toHaveBeenCalledTimes(samples);

@@ -1,5 +1,7 @@
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
+import { projectMidiNoteWrite } from '../midiNoteTransforms/projectMidiNoteWrite';
+
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
 
 export type ProjectedMidiSnapshot = {
@@ -10,6 +12,15 @@ export type ProjectedMidiSnapshot = {
 
 function unchangedSnapshot(_action: unknown, _clipId: string, snapshot: ProjectedMidiSnapshot): ProjectedMidiSnapshot {
     return snapshot;
+}
+
+function afterNoteWrite(
+    action: ActionOf<'addNotes' | 'editMidiNotes' | 'restoreMidiClipNotes'>,
+    clipId: string,
+    snapshot: ProjectedMidiSnapshot
+): ProjectedMidiSnapshot {
+    const notes = projectMidiNoteWrite(action, clipId, snapshot.notes);
+    return notes && notes !== snapshot.notes ? { ...snapshot, notes } : snapshot;
 }
 
 function afterRemoveClip(
@@ -122,6 +133,7 @@ const midiSnapshotByActionType: {
     setLoopEnabled: unchangedSnapshot,
     setMetronomeEnabled: unchangedSnapshot,
     restoreLoopRegion: unchangedSnapshot,
+    restoreTimeSignatureChanges: unchangedSnapshot,
     addClip: unchangedSnapshot,
     moveClip: unchangedSnapshot,
     restoreClipPlacement: unchangedSnapshot,
@@ -152,7 +164,15 @@ const midiSnapshotByActionType: {
     setExternalPluginState: unchangedSnapshot,
     setDeviceState: unchangedSnapshot,
     setFermenterPatch: unchangedSnapshot,
+    setLevainIdentity: unchangedSnapshot,
     setGrandBouleDeviceState: unchangedSnapshot,
+    setToasterFactoryKit: unchangedSnapshot,
+    setToasterMasterGain: unchangedSnapshot,
+    setBacteriaFactoryPatch: unchangedSnapshot,
+    setCrustFactoryPreset: unchangedSnapshot,
+    setGlutenFactoryPreset: unchangedSnapshot,
+    setGrinderFactoryPreset: unchangedSnapshot,
+    setProofPatchSelection: unchangedSnapshot,
     createBus: unchangedSnapshot,
     createFolder: unchangedSnapshot,
     setSend: unchangedSnapshot,
@@ -205,12 +225,13 @@ const midiSnapshotByActionType: {
     removeAutomationLane: unchangedSnapshot,
     setAutomationLaneEnabled: unchangedSnapshot,
     addAutomationPoint: unchangedSnapshot,
+    insertAutomationLanePoints: unchangedSnapshot,
     quantizeNotes: unchangedSnapshot,
     removeShortMidiOverlaps: unchangedSnapshot,
     createDrumPreviewBranches: unchangedSnapshot,
     deleteDrumPreviewBranches: unchangedSnapshot,
     copyMidiArticulations: unchangedSnapshot,
-    restoreMidiClipNotes: unchangedSnapshot,
+    restoreMidiClipNotes: afterNoteWrite,
     quantizeNoteLengths: unchangedSnapshot,
     transposeNotes: unchangedSnapshot,
     humanizeNotes: unchangedSnapshot,
@@ -228,6 +249,7 @@ const midiSnapshotByActionType: {
     setClipFade: unchangedSnapshot,
     importMidiFile: unchangedSnapshot,
     normalizeClip: unchangedSnapshot,
+    relinkClipAudioSources: unchangedSnapshot,
     reverseClip: unchangedSnapshot,
     restoreReversedClip: unchangedSnapshot,
     glueClips: unchangedSnapshot,
@@ -359,12 +381,12 @@ const midiSnapshotByActionType: {
     setMidiOutput: unchangedSnapshot,
     clearMidiOutput: unchangedSnapshot,
     restoreMidiOutput: unchangedSnapshot,
-    addNotes: unchangedSnapshot,
+    addNotes: afterNoteWrite,
+    editMidiNotes: afterNoteWrite,
     completeMidi: unchangedSnapshot,
     variationMidi: unchangedSnapshot,
     generateBassline: unchangedSnapshot,
     replayGeneratedMidi: unchangedSnapshot,
-    stemSeparate: unchangedSnapshot,
     autoOrganizeProject: unchangedSnapshot,
     addChordEvent: unchangedSnapshot,
     moveChordEvent: unchangedSnapshot,
@@ -406,6 +428,7 @@ const midiSnapshotByActionType: {
     compareToReference: unchangedSnapshot,
     toggleControlRoomMono: unchangedSnapshot,
     toggleControlRoomDim: unchangedSnapshot,
+    setAuditionOutput: unchangedSnapshot,
     switchMonitor: unchangedSnapshot,
     getMentorTips: unchangedSnapshot,
     searchSamples: unchangedSnapshot,
@@ -437,6 +460,7 @@ const midiSnapshotByActionType: {
     elasticToggleMarkerLock: unchangedSnapshot,
     elasticSetTool: unchangedSnapshot,
     toggleNodeView: unchangedSnapshot,
+    setClapAuxReturn: unchangedSnapshot,
     setControlSurface: unchangedSnapshot,
     addCvOutput: unchangedSnapshot,
     removeCvOutput: unchangedSnapshot,
@@ -447,6 +471,7 @@ const midiSnapshotByActionType: {
     loadRaveModel: unchangedSnapshot,
     setRaveBlend: unchangedSnapshot,
     enableWarping: unchangedSnapshot,
+    setClipWarpState: unchangedSnapshot,
     setWarpAlgorithm: unchangedSnapshot,
     setWarpPitchShift: unchangedSnapshot,
     setYeastProcessorParam: unchangedSnapshot,

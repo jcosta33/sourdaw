@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
+import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
@@ -30,8 +32,13 @@ import {
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { type ActionUndoEntry } from '../../models/UndoEntry';
 import { getCommandHandler } from '../getCommandHandler';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 // #3814 — sequential single actions sharing one `groupId` form heterogeneous
 // groups legitimately, and a grouped undo replays the group's inverses as one
@@ -189,6 +196,9 @@ describe('grouped undo replays mixed re-homing and destruction (#3814)', () => {
 
     beforeEach(() => {
         Container.clear();
+        fillAudioEngineToken();
+        // Restoring a removed track rearms its committed input monitoring.
+        initInputMonitoringProjectAccess();
         const notificationEventBus = createEventBus<NotificationEvents>();
         notifications = [];
         unsubscribeFromNotifications = notificationEventBus.on('ui.notify', (notification) => {

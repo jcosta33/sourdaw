@@ -1,9 +1,14 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { inject } from '#/infra/di/inject';
 
-export function setTrackOutput(
-    trackId: string,
-    outputId: string,
-    padBinding?: { toasterParentTrackId: string; padIndex: number }
-): void {
-    audioEngine.setTrackOutput(trackId, outputId, padBinding);
-}
+import { AudioEngineToken } from '../engineAccess/audioEngineToken';
+
+export const setTrackOutput = inject({ audioEngine: AudioEngineToken })(
+    ({ audioEngine }) =>
+        function setTrackOutput(
+            trackId: string,
+            outputId: string,
+            padBinding?: { toasterParentTrackId: string; padIndex: number }
+        ): void {
+            audioEngine.setTrackOutput(trackId, outputId, padBinding);
+        }
+);

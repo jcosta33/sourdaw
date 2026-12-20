@@ -30,6 +30,7 @@ vi.mock('../collaboration/createSession', () => ({ createSession: mocks.createSe
 vi.mock('../collaboration/joinSession', () => ({ joinSession: mocks.joinSession }));
 vi.mock('../collaboration/leaveSession', () => ({ leaveSession: mocks.leaveSession }));
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { executeAppAction, executeAppActionBatch } from '#/modules/Command/useCases';
 
@@ -55,6 +56,7 @@ function createObservedThenable<Result>() {
 
 describe('getCollaborationHandlers', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         clearHandlerRegistry();
         vi.clearAllMocks();
         mocks.createSession.mockResolvedValue('session-id');

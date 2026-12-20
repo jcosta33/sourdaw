@@ -6,7 +6,7 @@ import {
     type TransactionalIndexedDbInstallation,
 } from '#/infra/testing/installTransactionalIndexedDb';
 
-import { CURRENT_PROJECT_VERSION } from '../../../../models/ProjectData';
+import { CANONICAL_PROJECT_ID_VERSION } from '../../../../models/ProjectData';
 import { getProjectSnapshotKey } from '../../getProjectSnapshotKey';
 
 type SubjectModules = {
@@ -24,9 +24,9 @@ const PROJECT_DATABASE_NAME = 'sourdaw-projects';
 const PROJECT_STORE_NAME = 'projects';
 const CREATED_AT = 1_700_000_000_000;
 
-function currentFormatSnapshot(bufferId: string): string {
+function canonicalIdSnapshot(bufferId: string): string {
     return JSON.stringify({
-        version: CURRENT_PROJECT_VERSION,
+        version: CANONICAL_PROJECT_ID_VERSION,
         meta: {
             projectId: crypto.randomUUID(),
             name: 'Unreadable owner',
@@ -174,11 +174,9 @@ describe('collectDurableOwnedAudioBufferIds storage integration', () => {
     let installation: TransactionalIndexedDbInstallation;
     let modules: SubjectModules;
     let getProjectDatabase: () => IDBDatabase | undefined;
-    let resetAudioOwnership: (() => void) | undefined;
 
     beforeEach(async () => {
         vi.resetModules();
-        resetAudioOwnership = undefined;
         window.localStorage.clear();
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         installation = installTransactionalIndexedDb();
@@ -195,7 +193,6 @@ describe('collectDurableOwnedAudioBufferIds storage integration', () => {
     }, 30_000);
 
     afterEach(async () => {
-        resetAudioOwnership?.();
         vi.restoreAllMocks();
         vi.unstubAllGlobals();
         await installation.dispose();
@@ -205,7 +202,7 @@ describe('collectDurableOwnedAudioBufferIds storage integration', () => {
 
     it('rejects when a real durable-owner read transaction aborts while the record remains', async () => {
         const key = getProjectSnapshotKey(CREATED_AT);
-        const snapshot = currentFormatSnapshot('buffer-unreadable-owner');
+        const snapshot = canonicalIdSnapshot('buffer-unreadable-owner');
         await modules.writeNamedProjectJsonByKey(key, snapshot);
         await modules.storageSupport.initializeIndexedDb();
         await expect(modules.collectDurableOwnedAudioBufferIds()).resolves.toMatchObject({
@@ -231,7 +228,7 @@ describe('collectDurableOwnedAudioBufferIds storage integration', () => {
     it('a real provider storage abort makes the size collector delete no primary PCM', async () => {
         const key = getProjectSnapshotKey(CREATED_AT);
         const bufferId = 'buffer-provider-abort';
-        await modules.writeNamedProjectJsonByKey(key, currentFormatSnapshot(bufferId));
+        await modules.writeNamedProjectJsonByKey(key, canonicalIdSnapshot(bufferId));
         await expect(modules.collectDurableOwnedAudioBufferIds()).resolves.toMatchObject({ ids: [bufferId] });
 
         const [audio, { audioBufferCache }] = await Promise.all([
@@ -239,7 +236,6 @@ describe('collectDurableOwnedAudioBufferIds storage integration', () => {
             import('#/modules/AudioEngine/stores'),
         ]);
         audio.configureDurableAudioBufferOwnership(modules.collectDurableOwnedAudioBufferIds);
-        resetAudioOwnership = () => audio.configureDurableAudioBufferOwnership(null);
         audioBufferCache.set(bufferId, makeAudioBuffer(0.5));
         const before = await audioBufferCache.ensureDurable([bufferId]);
         expect(before.status).toBe('durable');

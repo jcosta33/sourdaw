@@ -4,9 +4,11 @@ import {
     getCompensationDelay,
     getFactoryDrumKitByIndex,
     isDeviceCarriedByNativeSession,
+    releaseNativeLiveHolds,
+    sendNativeLiveMidiChannel,
     sendNativeLiveMidiControl,
     sendNativeLiveMidiNote,
-    soundsNativeNotes,
+    takesCarriedNativeNotes,
 } from '#/modules/AudioEngine/useCases';
 import { playheadPositionRef, transportStore } from '#/modules/Transport/stores';
 
@@ -136,12 +138,14 @@ export const midiMessageHandlerDependencies = {
     panicLiveNotes,
     playheadPositionRef,
     processRealtimeMidiInput,
+    releaseNativeLiveHolds,
     scheduleDrumKitNote,
     scheduleKitNote,
     scheduleNote,
+    sendNativeLiveMidiChannel,
     sendNativeLiveMidiControl,
     sendNativeLiveMidiNote,
-    soundsNativeNotes,
     stepRecordNoteOff,
     stepRecordNoteOn,
+    takesCarriedNativeNotes,
 };

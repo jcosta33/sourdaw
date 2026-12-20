@@ -36,14 +36,20 @@ execution plus receipt and undo conformance. #3840, under #3835, owns manual acc
 project. Planning-only corpus results do not discharge those obligations or the separate reversion
 evidence in the frozen threshold table.
 
-`evidence/agent-campaign/corpora/source-examples.json` is a third register, distinct from the
-scored corpora above: it tracks the normative EX/MF source examples (AC-056) by disposition —
-`recovered`, `deferred`, or `unrecovered` — rather than scoring outcomes. A `recovered` entry binds
-its example to the spec that still exercises its action types, and binds each action type to a
-registered executable command at that command's execution-policy risk. A `deferred` entry binds to
-the spec that proves the capability unreachable. An `unrecovered` entry carries no spec, no action
-types, and the fixed reason no source definition could be found in the repository, artifacts, or
-tracker.
+`evidence/agent-campaign/corpora/source-examples.json` records the disposition of each EX/MF source
+example for AC-056. A `recovered` entry binds its example to a spec and lists its registered
+commands and execution-policy risks. An `adopted` entry records a newly approved requirement,
+its request text, the owner decision's issue and date, and a named scenario that AC-056 runs
+through planning and execution. A `withdrawn` entry retains its ID and records the owner
+decision's issue, date and reason. A `deferred` entry points to the spec that proves the capability
+unreachable. An `unrecovered` entry records the absence of a source definition and blocks release.
+
+On 2026-12-05 the owner adopted MF-02 and MF-04 as new requirements and withdrew EX-09 and MF-05
+because the four original definitions were unavailable. [#7521](https://github.com/jcosta33/sourdaw/issues/7521)
+
+AC-056 runs the corpus checks and selects each adopted case by name in a separate test invocation.
+The zero-test guard requires each invocation to execute a case. The full drum workflow suite in
+unit CI owns EX-11 coverage.
 
 ## Prompt classes
 
@@ -134,12 +140,15 @@ Schema version 2 carries, per corpus file:
   from the objectives the run itself published, never by a minted id; `expand` calls
   `recipe.expand` for one recipe on one named track, stating the role the recipe serves; and
   `measure-preview` calls `analysis.measure` with subject `preview` over one named section, measuring
-  an earlier expansion or a list of plain commands in the live project and in the isolated preview;
+  an earlier expansion, several earlier expansions as one cumulative batch (`recipeCallIds`, one per
+  target of a multi-target request, each prefix rendered and measured), or a list of plain commands
+  in the live project and in the isolated preview;
   `propose-compiled` then adopts those measured commands by call id and adds none of its own, so the
   figures stay bound to the exact batch that persists. A comparative names its subject and reference
-  exactly, and the subject comes before the reference in the fixture's track order, because the
-  catalog places a device slot only under the first track target; a case that needs a role target
-  or a slot under a second track waits rather than leaning on that order.
+  as fixture tracks, whether the request names them outright or by role ("the drums", "the backing
+  vocals"); the catalog gives every published track target its own device slot whatever its project
+  order, so a subject may follow its reference and a role-named subject may take a device on each of
+  its tracks.
 - `cases[].oracle.measuredGoals` — a measured proposal's metric claims, each `{metric, band?,
 relation, target, reference?}`: the agent metric (and band for a band metric), the relation the
   goal states (`increase`, `decrease`, or a comparative policy such as `greater-than-current`), the
@@ -231,15 +240,13 @@ otherwise read as vacuously perfect with nothing left to have gotten wrong.
 ## Evidence manifest
 
 `evidence/agent-campaign/manifest.json` is the machine-readable record of what each requirement's
-verification runs against. Schema version 1 carries:
+verification runs against. Schema version 2 carries:
 
-- `schemaVersion` — `1`.
+- `schemaVersion` — `2`.
 - `campaign` — the campaign identity the manifest belongs to.
 - `thresholds` — this document's repository-relative path and the SHA-256 of its bytes.
-- `capabilityInventory` — the source that publishes the agent protocol contracts, and the canonical
-  digest of the value that source returns.
-- `census` — the canonical digest of the contract ids and the executable command names, taken
-  together.
+- `capabilityInventory` — the source that publishes the agent protocol contracts, and the path of
+  the committed capability inventory file, without its digest.
 - `environment` — the paths of the resolution inputs every run observes, without digests. Their
   bytes move with ordinary dependency work, so what a run resolved against belongs to that run's
   record rather than to the manifest.
@@ -300,34 +307,49 @@ every suite, leaving the collision census meaningless. A record carries the clos
 instead, and release readiness recomputes it against the live tree.
 
 Path reads the closure cannot see stay a known limit: a file a spec locates through data at run time
-(the specs the source-examples corpus names), and a file a crate's `#[cfg(test)]` code embeds from
-outside its own tree with `include_str!` or `include_bytes!`, unless a suite's filtered tests reach
-it and the suite declares it.
+(such as a recovered example's spec), and a file a crate's `#[cfg(test)]` code embeds from outside
+its own tree with `include_str!` or `include_bytes!`, unless a suite's filtered tests reach it and
+the suite declares it.
 
 `kind` records the command's shape: `unit`, `unit+rust`, or `rust+unit` by which runner the command
 reaches first, or `manual` for a suite whose verification is not a runnable command. The runner
 refuses to execute a `manual` suite.
 
-`capabilityInventory.digest` and `census.digest` are values of the running application, not of any
-file. They are evaluated where the application's `#/` module alias resolves — under the test runner,
-by `src/app/__tests__/agentCampaignBaseline.spec.ts`, which fails when the recorded digest and the
-live value differ. The generator cannot evaluate them, so it carries the recorded values forward
-unless they are supplied explicitly.
+`evidence/agent-campaign/capability-inventory.txt` is the committed capability inventory: one line
+per entry, sorted, with no header, count or aggregate digest. A contract line is
+`contract <id> <digest>`, the canonical digest of that contract without its operations. An operation
+line is `operation <contract id> <name> <version> <availability>`; the `command` contract's
+operations are the executable commands. Registering, retiring or changing one entry therefore edits
+one line, so changes to entries that are not neighbours in sort order merge without a re-stamp,
+which a single manifest digest could not allow. Because the file is keyed and sorted, it does not
+freeze the order in which contracts are published or a contract lists its operations;
+`normalizeExternalClientContract` and `getAgentProductionReadiness` look contracts up by id, not by
+position. The inventory is a value of the running application, evaluated where the `#/` module alias
+resolves: `src/app/__tests__/agentCampaignBaseline.spec.ts` compares the live inventory with the
+committed file and fails naming every added, removed and changed entry, and fails on a missing or
+empty file. `pnpm test:run src/app/__tests__/agentCampaignBaseline.spec.ts --update` regenerates the
+file. Outside CI a plain run of that spec also writes the file when it is missing, and the non-empty
+case fails that run; in CI a missing file is never written. The manifest names the file rather than
+pinning its digest, so the runner never evaluates the application.
 
 The runner writes one record per executed gate to `evidence/agent-campaign/records/<id>.json`. A
-record names the suite, its task, the command, the commit the run integrated, the capability
-inventory digest, the fixture and environment digests the run observed, the closure it observed
-(each closure file with its digest, and one digest over that sorted list; null for a blocked run),
-its start time, duration, exit code, and outcome (`passed`, `failed`, or `blocked`). Records are run output, not source: they
-are not committed.
+record names the suite, its task, the command, the commit the run integrated, the SHA-256 of the
+capability inventory file's bytes, the fixture and environment digests the run observed, the
+closure it observed (each closure file with its digest, and one digest over that sorted list; null
+for a blocked run), its start time, duration, exit code, and outcome (`passed`, `failed`, or
+`blocked`). Records are run output, not source: they are not committed.
 
 ## Runner
 
 `scripts/agent-campaign/run-evidence-gate.ts` is the only program that runs a gate or decides release
 readiness. Every mode requires `--manifest <path>`.
 
+Produce each suite's record first, including the AC-054 acceptance record. Run standalone
+`--release` after the per-suite runs so it can evaluate their exact-revision evidence together.
+
 - No mode flag — validate the manifest's structure, then compare the threshold and fixture digests
-  against the live tree. Print each problem; exit 1 when any exists.
+  against the live tree and require the capability inventory file. Print each problem; exit 1 when
+  any exists.
 - `--task <id> --gate <id>` — validate, then select the gate. A gate that is not one of that task's
   gates is refused. A stale threshold or gate-fixture digest refuses the run and prints each stale
   path, because a suite verified against drifted inputs proves nothing about this tree. An
@@ -338,17 +360,19 @@ readiness. Every mode requires `--manifest <path>`.
   Otherwise it writes the record with the environment digests and closure the run observed, and
   exits with the command's status.
 - `--release` — validate, then require, for every suite, a record whose integrated commit is the
-  current `HEAD`, whose recorded fixture digests match the manifest, whose recorded environment
+  current `HEAD`, whose recorded capability inventory digest matches the live file's bytes, whose
+  recorded fixture digests match the manifest, whose recorded environment
   digests match the live tree, whose recorded closure matches the closure derived from the live
   tree, and whose outcome is `passed`. A closure mismatch blocks once per drifted file and names
   it; a record without a closure blocks. It never runs a suite. It prints one
   blocker line per unmet suite and exits 1 when any blocker exists. It also reads the source-examples
   register and prints `source examples corpus missing` when the file is absent, or
-  `source-example <id>: unrecovered` for every example still carrying that disposition.
+  `source-example <id>: unrecovered` for every example still carrying that disposition. Adopted
+  entries require a scenario spec in the AC-056 command and withdrawn entries require a recorded
+  decision without test evidence. Both dispositions retain the exact-HEAD suite record requirement.
 - `--write` — regenerate the manifest from the live tree, to refresh digests after a legitimate
-  fixture change. It is the only mode that writes the manifest.
-  `--capability-digest` and `--census-digest` supply the two application-evaluated digests; without
-  them the generator carries forward the values already recorded.
+  fixture change. It is the only mode that writes the manifest. It takes no application-evaluated
+  input and refuses when the capability inventory file is missing.
 
 A verify command may itself invoke the runner on the gate that runs it. The runner carries the gates
 active in its process tree and short-circuits a re-entered gate after validating the manifest and the

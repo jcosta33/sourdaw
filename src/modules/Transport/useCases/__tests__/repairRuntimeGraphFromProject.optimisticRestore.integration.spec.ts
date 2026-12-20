@@ -1,6 +1,7 @@
 import { clone } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import {
@@ -10,8 +11,7 @@ import {
 import { sanitizeTrackSnapshot, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getArrangementHandlers, restoreTrackSnapshot } from '#/modules/Arrangement/useCases';
 import {
-    audioEngine,
-    configureInputMonitoringProjectAccess,
+    readAudioEngine,
     startInputMonitoring,
     stopInputMonitoring,
     syncAutoInputMonitoring,
@@ -34,6 +34,7 @@ import { defaultTransportState, transportStore } from '../../stores/transportSto
 import { repairRuntimeGraphFromProject } from '../repairRuntimeGraphFromProject';
 
 registerDeviceEnginePorts();
+const audioEngine = readAudioEngine();
 
 const runtime = vi.hoisted(() => ({ resetPlugins: vi.fn<() => Promise<void>>() }));
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => ({
@@ -102,6 +103,7 @@ describe('same-project graph repair during a real aborted version restore', () =
     }
 
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         configureAutomergeStoragePort(null);
         audioEngine.resetGraph();
         vi.clearAllMocks();
@@ -200,7 +202,6 @@ describe('same-project graph repair during a real aborted version restore', () =
 
     afterEach(() => {
         unsubscribe();
-        configureInputMonitoringProjectAccess(null);
         stopInputMonitoring();
         audioEngine.resetGraph();
         clearHandlerRegistry();

@@ -10,10 +10,22 @@ const EXPECTED = new Set<string>([
     'playMacro',
     'deleteMacro',
     'renameMacro',
+    'editMidiNotes',
+    'insertAutomationLanePoints',
+    'setLevainIdentity',
+    'setToasterFactoryKit',
+    'setToasterMasterGain',
+    'setBacteriaFactoryPatch',
+    'setCrustFactoryPreset',
+    'setGlutenFactoryPreset',
+    'setGrinderFactoryPreset',
+    'setProofPatchSelection',
+    'setAuditionOutput',
+    'setClapAuxReturn',
 ]);
 
 describe('macroRecordingExcludesActionType', () => {
-    it('excludes exactly the macro meta-actions', () => {
+    it('excludes macro controls, authority-bound MIDI edits, local project edits, audition output, and CLAP auxiliary returns', () => {
         const actual = new Set(
             Object.entries(macroRecordingExcludesActionType)
                 .filter(([, value]) => value)

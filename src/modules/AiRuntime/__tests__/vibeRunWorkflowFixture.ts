@@ -4,7 +4,7 @@ import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomer
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import {
-    audioEngine,
+    readAudioEngine,
     initEngineDeviceCollaborators,
     removeTrackStrip,
     type renderTrackSubgraphOffline,
@@ -123,7 +123,7 @@ export function scriptPlanningTurns(turns: readonly ScriptedPlanningTurn[]): Pro
         if (turn === undefined) {
             throw new Error(`Expected at most ${String(turns.length)} provider turns`);
         }
-        return { status: 'complete', toolCalls: turn(request) };
+        return { status: 'complete', toolCalls: turn(request), proposal: null };
     });
     return requests;
 }
@@ -276,7 +276,7 @@ export function tearDownVibeRunFixture(): void {
     for (const trackId of [DRUMS_ID, VOCAL_ID, BASS_ID]) {
         removeTrackStrip(trackId);
     }
-    audioEngine.setUseCaseDeviceCollaborators(null);
+    readAudioEngine().setUseCaseDeviceCollaborators(null);
     agentResourceLimitsStore.set(DEFAULT_AGENT_RESOURCE_LIMITS);
     clearAiHistory();
     resetMetricGoalProject();

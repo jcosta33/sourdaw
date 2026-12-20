@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -30,6 +31,12 @@ import {
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
 // Audit #4591 — the channel strip's double-click reset commits with
 // `coalesceWithPrevious` after a same-value settle that recorded nothing, so
 // the reset joins whatever same-type entry is on top of the stack. This drives
@@ -59,6 +66,7 @@ describe('coalesceWithPrevious after a no-op settle', () => {
 
     beforeEach(() => {
         Container.clear();
+        fillAudioEngineToken();
         const notificationEventBus = createEventBus<NotificationEvents>();
         notifications = [];
         unsubscribeFromNotifications = notificationEventBus.on('ui.notify', (notification) => {

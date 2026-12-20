@@ -1,5 +1,6 @@
 import { type AutomationRecordingPolicy } from '#/modules/Automation/events';
 import { type DeviceParameterValueUnit } from '#/utils/deviceParameterValueUnit';
+import { type DeviceOwnerIncarnation } from '#/utils/handlerContract';
 
 import { type DeviceSnapshot } from '../models/DeviceSnapshot';
 
@@ -23,12 +24,20 @@ export type ArrangementDeviceAppAction =
               expectedDeviceIds?: readonly string[];
               /** Internal AI replay guard. Provider payloads cannot set this field. */
               expectedFrozen?: boolean;
+              /** Application-owned creation state, captured so redo does not revoice the device. */
+              initialDeviceState?: DeviceStateChunkSnapshot;
           };
       }
     | { type: 'bypassDevice'; payload: { deviceId: string; bypassed: boolean } }
     | {
           type: 'removeDevice';
-          payload: { deviceId: string; expectedTrackId?: string; expectedDeviceIds?: readonly string[] };
+          payload: {
+              deviceId: string;
+              expectedTrackId?: string;
+              expectedDeviceIds?: readonly string[];
+              /** Internal AI replay guard. Provider payloads cannot set this field. */
+              expectedFrozen?: boolean;
+          };
       }
     | {
           /** Inverse of `removeDevice`; emitted only from the device handler's pre-execute snapshot. */
@@ -38,6 +47,8 @@ export type ArrangementDeviceAppAction =
               deviceSnapshot: DeviceSnapshot;
               deviceIndex: number;
               expectedDeviceIds?: readonly string[];
+              /** Raw owner retired by a locally recorded Grinder removal. */
+              removedOwner?: DeviceOwnerIncarnation;
               /** Internal grouped-history context for compositionally restoring sibling devices. */
               batchRestoreDevices?: readonly BatchRestoreDeviceSnapshot[];
           };

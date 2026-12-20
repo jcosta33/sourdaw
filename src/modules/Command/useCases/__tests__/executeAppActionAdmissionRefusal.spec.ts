@@ -4,12 +4,17 @@ import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { AppActionAdmissionRefusedError, AppActionConflictError } from '../../errors/AppActionExecutionError';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { executeAppAction } from '../executeAppAction';
 import { isAppActionAdmissionRefusal } from '../isAppActionAdmissionRefusal';
 import { isAppActionConflictError } from '../isAppActionConflictError';
 import { productionBriefAdmissionPort } from '../productionBriefAdmissionPort';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 type SetEditingToolAction = Extract<AppAction, { type: 'setEditingTool' }>;
 

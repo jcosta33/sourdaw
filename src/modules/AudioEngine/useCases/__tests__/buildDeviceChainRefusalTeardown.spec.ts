@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { isFaustModule } from '#/modules/PluginHost/useCases';
+
+import { isOfflineCompensatedDeviceDroppedError } from '../../errors/OfflineCompensatedDeviceDroppedError';
 import { createOfflineGrinderSetupError } from '../../errors/OfflineGrinderSetupError';
 import { type Device } from '../../models/TrackViewTypes';
 import { UnsupportedDeviceTypeError } from '../../repositories/deviceStrategy/unsupportedDeviceTypeError';
@@ -89,6 +92,94 @@ describe('buildDeviceChain — teardown when a refusal aborts the rack', () => {
         });
     });
 
+    it.each(['device edge', 'final edge'])(
+        'releases every acquired strategy when the %s fails and permits a fresh retry',
+        async (edge) => {
+            const first = meteredStrategy();
+            const second = meteredStrategy();
+            first.destroy = vi.fn();
+            second.destroy = vi.fn();
+            const error = new Error('connection failed');
+            if (edge === 'device edge') {
+                vi.mocked(first.node.outputNode.connect).mockImplementationOnce(() => {
+                    throw error;
+                });
+            } else {
+                vi.mocked(second.node.outputNode.connect).mockImplementationOnce(() => {
+                    throw error;
+                });
+            }
+            mocks.createDevice.mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+            const devices: Device[] = [
+                { id: 'first', name: 'First', type: 'gluten', bypassed: false, parameterValues: {} },
+                { id: 'second', name: 'Second', type: 'gluten', bypassed: false, parameterValues: {} },
+            ];
+            await expect(buildDeviceChain({} as BaseAudioContext, devices, audioNode(), audioNode())).rejects.toBe(
+                error
+            );
+            expect(first.destroy).toHaveBeenCalledOnce();
+            expect(second.destroy).toHaveBeenCalledOnce();
+
+            const freshFirst = meteredStrategy();
+            const freshSecond = meteredStrategy();
+            mocks.createDevice.mockResolvedValueOnce(freshFirst).mockResolvedValueOnce(freshSecond);
+            const entries = await buildDeviceChain({} as BaseAudioContext, devices, audioNode(), audioNode());
+            expect(entries.map((entry) => entry.strategy)).toEqual([freshFirst, freshSecond]);
+        }
+    );
+
+    it('releases a degraded setup strategy but transfers the preceding successful strategy', async () => {
+        const retained = meteredStrategy();
+        const dropped = meteredStrategy();
+        retained.destroy = vi.fn();
+        dropped.destroy = vi.fn();
+        Object.defineProperty(dropped.node, 'inputNode', {
+            get: () => {
+                throw new Error('setup failed');
+            },
+        });
+        mocks.createDevice.mockResolvedValueOnce(retained).mockResolvedValueOnce(dropped);
+        const devices: Device[] = [
+            { id: 'first', name: 'First', type: 'gluten', bypassed: false, parameterValues: {} },
+            { id: 'second', name: 'Second', type: 'gluten', bypassed: false, parameterValues: {} },
+        ];
+        const warning = vi.fn();
+        const entries = await buildDeviceChain({} as BaseAudioContext, devices, audioNode(), audioNode(), {
+            onWarning: warning,
+        });
+        expect(entries.map((entry) => entry.strategy)).toEqual([retained]);
+        expect(retained.destroy).not.toHaveBeenCalled();
+        expect(dropped.destroy).toHaveBeenCalledOnce();
+        expect(warning).toHaveBeenCalledOnce();
+    });
+
+    it('releases both built and pending strategies if the warning callback throws', async () => {
+        const retained = meteredStrategy();
+        const dropped = meteredStrategy();
+        retained.destroy = vi.fn();
+        dropped.destroy = vi.fn();
+        Object.defineProperty(dropped.node, 'inputNode', {
+            get: () => {
+                throw new Error('setup failed');
+            },
+        });
+        mocks.createDevice.mockResolvedValueOnce(retained).mockResolvedValueOnce(dropped);
+        const devices: Device[] = [
+            { id: 'first', name: 'First', type: 'gluten', bypassed: false, parameterValues: {} },
+            { id: 'second', name: 'Second', type: 'gluten', bypassed: false, parameterValues: {} },
+        ];
+        const failure = new Error('warning failed');
+        await expect(
+            buildDeviceChain({} as BaseAudioContext, devices, audioNode(), audioNode(), {
+                onWarning: () => {
+                    throw failure;
+                },
+            })
+        ).rejects.toBe(failure);
+        expect(retained.destroy).toHaveBeenCalledOnce();
+        expect(dropped.destroy).toHaveBeenCalledOnce();
+    });
+
     it('destroys the strategies already built in the rack before the refusal throws', async () => {
         const input = audioNode();
         const output = audioNode();
@@ -167,6 +258,83 @@ describe('buildDeviceChain — teardown when a refusal aborts the rack', () => {
             expect(onWarning).not.toHaveBeenCalled();
         }
     );
+
+    it('still refuses with the latency mismatch when the mismatching device throws on teardown', async () => {
+        const teardownFailure = new Error('slot already released');
+        const mismatching: AudioDeviceStrategy = {
+            ...meteredStrategy(),
+            offlineLatencySamples: 64,
+            destroy: vi.fn(() => {
+                throw teardownFailure;
+            }),
+        };
+        mocks.createDevice.mockResolvedValueOnce(mismatching);
+
+        const failure = await buildDeviceChain(
+            { sampleRate: 1000 } as BaseAudioContext,
+            [{ id: 'd-latent', name: 'Gluten', type: 'gluten', bypassed: false, parameterValues: {} }],
+            audioNode(),
+            audioNode(),
+            { trackName: 'Guitar', deviceLatencyMs: new Map([['d-latent', 0]]) }
+        ).catch((error: unknown) => error);
+
+        expect(failure).toMatchObject({
+            _tag: 'Export',
+            failureKind: 'offline-device-latency-mismatch',
+            compensatedFrames: 0,
+            reportedFrames: 64,
+        });
+        expect(mismatching.destroy).toHaveBeenCalledTimes(1);
+        expect(mocks.loggerWarn).toHaveBeenCalledWith(
+            `gluten threw during refused setup teardown: ${String(teardownFailure)}`
+        );
+    });
+
+    it('releases the strategies already built when a compensated device then fails with a plain error', async () => {
+        const cause = new Error('gluten reported no latency: its engine is not running');
+        mocks.createDevice.mockResolvedValueOnce(meteredStrategy()).mockRejectedValueOnce(cause);
+        const onWarning = vi.fn();
+
+        const failure = await buildDeviceChain(
+            { sampleRate: 1000 } as BaseAudioContext,
+            [
+                { id: 'first', name: 'Proof', type: 'proof', bypassed: false, parameterValues: {} },
+                { id: 'second', name: 'Gluten', type: 'gluten', bypassed: false, parameterValues: {} },
+            ],
+            audioNode(),
+            audioNode(),
+            { trackName: 'Guitar', deviceLatencyMs: new Map([['second', 64]]), onWarning }
+        ).catch((error: unknown) => error);
+
+        expect(isOfflineCompensatedDeviceDroppedError(failure)).toBe(true);
+        expect(failure).toMatchObject({ deviceId: 'second', compensatedFrames: 64, cause });
+        expect(mocks.destroy).toHaveBeenCalledTimes(1);
+        expect(onWarning).not.toHaveBeenCalled();
+    });
+
+    it('refuses a compensated Faust module that fails on a caller whose Faust failures degrade', async () => {
+        vi.mocked(isFaustModule).mockReturnValue(true);
+        const cause = new Error('Faust compile failed');
+        mocks.createDevice.mockRejectedValueOnce(cause);
+        const onWarning = vi.fn();
+
+        const failure = await buildDeviceChain(
+            { sampleRate: 1000 } as BaseAudioContext,
+            [{ id: 'limiter', name: 'Limiter', type: 'faust-limiter', bypassed: false, parameterValues: {} }],
+            audioNode(),
+            audioNode(),
+            {
+                trackName: 'Guitar',
+                deviceLatencyMs: new Map([['limiter', 5]]),
+                refuseFailedFaustDevices: false,
+                onWarning,
+            }
+        ).catch((error: unknown) => error);
+
+        expect(isOfflineCompensatedDeviceDroppedError(failure)).toBe(true);
+        expect(failure).toMatchObject({ deviceId: 'limiter', compensatedFrames: 5, cause });
+        expect(onWarning).not.toHaveBeenCalled();
+    });
 
     it.each(['ordinary', 'noncontributing'] as const)('preserves degradation for %s failures', async (kind) => {
         let error: Error = new Error('WASM unavailable');

@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { clearUndoHistory } from '#/modules/Command/useCases';
-import { compactProject, resetCrdtProject } from '#/modules/CrdtDocument/useCases';
+import { addTrack, projectTrackToLiveStrip } from '#/modules/Arrangement/useCases';
+import { clearUndoHistory, reconcileSessionUndoForProject } from '#/modules/Command/useCases';
+import { captureDurableDocumentWitness, compactProject, resetCrdtProject } from '#/modules/CrdtDocument/useCases';
 import { ensureTrackStrips, stopPlayback } from '#/modules/Transport/useCases';
 
 import { defaultProjectStoreState, projectStore } from '../../../stores/projectStore';
@@ -42,11 +43,14 @@ vi.mock('../saveProject/saveProject', () => ({ saveProject: vi.fn() }));
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     cancelPendingAudioBufferImport: vi.fn(),
     clearRuntimeCachedAudioBuffers: vi.fn(),
+    ensureAudioEngineInitialized: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
     forgetProjectLatchedPedals: vi.fn(),
     resetAudioGraph: vi.fn(),
 }));
 
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
+    captureDurableDocumentWitness: vi.fn(),
+    captureProjectRootIdentity: vi.fn(() => 'hostless-root'),
     captureProjectRevision: vi.fn(),
     compactProject: vi.fn().mockResolvedValue(undefined),
     createCrdtDoc: vi.fn(),
@@ -124,11 +128,13 @@ vi.mock('../helpers/runProjectLoadTransaction', async () => {
 vi.mock('#/modules/Arrangement/useCases', () => ({
     addTrack: vi.fn(),
     getPluginById: vi.fn(),
+    projectTrackToLiveStrip: vi.fn(),
     rearmInputMonitoring: vi.fn(),
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({
     clearUndoHistory: vi.fn(),
+    reconcileSessionUndoForProject: vi.fn(),
     executeUserAppAction: vi.fn(),
     resetActionReplayAuthority: vi.fn(),
 }));
@@ -149,6 +155,18 @@ describe('newProject with the native host absent', () => {
     });
 
     it('completes activation and publishes a workspace-ready project', async () => {
+        vi.mocked(addTrack, { partial: true }).mockReturnValueOnce({
+            id: 'master',
+            kind: 'master',
+            outputId: 'hw_out',
+        });
+        vi.mocked(projectTrackToLiveStrip).mockReturnValueOnce({
+            acceptance: 'accepted',
+            application: 'applied',
+            correlation: { appRevision: 1, projectRevision: 'hostless-root' },
+            runtimeRevision: 2,
+        });
+
         await expect(newProject('Hostless Project')).resolves.toBe(true);
 
         // Activation really drove the native teardown into the rejecting bridge.
@@ -164,7 +182,12 @@ describe('newProject with the native host absent', () => {
         });
         expect(compactProject).toHaveBeenCalledOnce();
         expect(clearUndoHistory).toHaveBeenCalledOnce();
+        expect(reconcileSessionUndoForProject).toHaveBeenCalledExactlyOnceWith({
+            projectId: projectStore.value?.projectId,
+            captureWitness: captureDurableDocumentWitness,
+        });
         expect(stopPlayback).toHaveBeenCalledOnce();
+        expect(projectTrackToLiveStrip).toHaveBeenCalledExactlyOnceWith({ trackId: 'master' });
         expect(ensureTrackStrips).not.toHaveBeenCalled();
         expect(resetModuleStoresToDefault).toHaveBeenCalledWith({ createNewMidiProbabilitySeed: true });
     });

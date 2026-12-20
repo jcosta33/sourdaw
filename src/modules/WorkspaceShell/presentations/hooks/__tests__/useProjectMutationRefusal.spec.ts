@@ -22,33 +22,18 @@ const briefLock: ProjectScopedBriefLock = {
 };
 
 describe('deriveProjectMutationRefusal', () => {
-    it('reports the repair state with its conflict count and validity flags', () => {
+    it('reports the repair state with its validity flags', () => {
         expect(
             deriveProjectMutationRefusal(
                 repairState({
                     audioGraphValid: false,
                     projectInvariantsValid: false,
-                    repairCandidates: [
-                        {
-                            kind: 'choose-automerge-conflict-value',
-                            conflictIds: ['c1'],
-                            path: ['tracks'],
-                            targetIds: [],
-                        },
-                        {
-                            kind: 'choose-automerge-conflict-value',
-                            conflictIds: ['c2'],
-                            path: ['clips'],
-                            targetIds: [],
-                        },
-                        { kind: 'repair-project-invariants', targetIds: [] },
-                    ],
+                    repairCandidates: [{ kind: 'repair-project-invariants', targetIds: [] }],
                 }),
                 null
             )
         ).toEqual({
             audioGraphValid: false,
-            conflictCount: 2,
             inspectionAvailable: true,
             invariantsValid: false,
             kind: 'repair-required',
@@ -67,7 +52,6 @@ describe('deriveProjectMutationRefusal', () => {
             )
         ).toEqual({
             audioGraphValid: false,
-            conflictCount: 0,
             inspectionAvailable: false,
             invariantsValid: false,
             kind: 'repair-required',

@@ -3,6 +3,7 @@ import {
     REQUIRED_REPOSITORY,
     REQUIRED_BASE_BRANCH,
     parseJson,
+    ORCHESTRATOR_USER_NODE_ID,
     type GhSession,
     type spawnCapture,
     spawnCaptureBytes,
@@ -10,6 +11,9 @@ import {
 import { type GitRunner, withIsolatedGitTransport } from './isolatedGitTransport.ts';
 import { fail, PR_STATE } from './prContract.ts';
 import { readReviewBundleContext, reviewBundlePath, type ReviewBundleContext } from './prepareReview.ts';
+import { assertReviewerModelDiversity, type AuthorshipLabel } from './reviewerModelDiversity.ts';
+import { readReviewPolicyMarker } from './reviewPolicyMarker.ts';
+import { prepareReviewDossierPublication } from './reviewPublicationBinding.ts';
 import {
     assertLandedStackParent,
     parseStackParents,
@@ -19,7 +23,96 @@ import {
 } from './stackedLanes.ts';
 
 import type { PublishReviewPort, ReviewDocument } from './publishReview.ts';
-import type { AuthorshipLabel } from './reviewerModelDiversity.ts';
+
+/** Read the historical policy from the verified base and trusted ancestor. */
+export function readSameModelBlindSessionsPolicy(
+    primaryRoot: string,
+    base: string,
+    capture: typeof spawnCapture
+): boolean {
+    return readReviewPolicyMarker(primaryRoot, base, capture, '<!-- sourdaw-review-same-model-blind-sessions-v1 -->');
+}
+
+/** Apply fresh reviewer admission after the plan's live comparison is verified. */
+export function prepareReviewerPolicyDossier(input: {
+    number: number;
+    head: string;
+    createdAt?: string;
+    labels: readonly AuthorshipLabel[];
+    bundle: string;
+    document: ReviewDocument;
+    port: PublishReviewPort;
+    actorNodeId: string;
+    approvalContext?: ReviewBundleContext;
+    replaysRecordedPublication: boolean;
+    roundBundle?: string;
+    general?: boolean;
+    generalBase?: string;
+    generalBaseRefName?: string;
+}): string | undefined {
+    const {
+        number,
+        head,
+        createdAt,
+        labels,
+        bundle,
+        document,
+        port,
+        actorNodeId,
+        approvalContext,
+        replaysRecordedPublication,
+    } = input;
+    if (actorNodeId === ORCHESTRATOR_USER_NODE_ID) {
+        if (input.general === true) {
+            fail('legacy acceptance cannot authorize a general review');
+        }
+        return undefined;
+    }
+    if (
+        input.general === true &&
+        (input.generalBase === undefined ||
+            (document.event === 'APPROVE' && approvalContext?.baseSha !== input.generalBase))
+    ) {
+        fail('general review approval context does not match the selected merge base');
+    }
+    let blindSessionBase: string | undefined = input.general ? input.generalBase : undefined;
+    let freshAdmission: ((base: string | undefined) => void) | undefined;
+    if (!replaysRecordedPublication && input.general !== true) {
+        freshAdmission = (base) => {
+            assertReviewerModelDiversity({
+                actorNodeId,
+                authorLabels: labels,
+                document,
+                blindSessions: () => {
+                    if (base !== undefined && port.sameModelBlindSessionsPolicy?.(base) === true) {
+                        if (document.event === 'APPROVE' && approvalContext?.baseSha !== base) {
+                            fail('approval context does not match the verified governing merge base');
+                        }
+                        if (document.event === 'REQUEST_CHANGES') {
+                            blindSessionBase = base;
+                        }
+                        return { head };
+                    }
+                    return undefined;
+                },
+            });
+        };
+    }
+    prepareReviewDossierPublication({
+        number,
+        head,
+        createdAt,
+        bundle,
+        document,
+        port,
+        freshAdmission,
+        roundBundle: input.roundBundle,
+        general: input.general,
+        generalBase: input.generalBase,
+        generalBaseRefName: input.generalBaseRefName,
+    });
+    return blindSessionBase;
+}
 
 export function assertSameApprovalContext(
     expected: ReviewBundleContext | undefined,
@@ -86,6 +179,49 @@ function liveCommands(primaryRoot: string, session: GhSession, capture: typeof s
  */
 export type LiveReviewComparison = { mergeBase: string; patch: string | Buffer; numstat: Buffer };
 
+/** Read the live merge base under the publication lock without rebuilding the patch. */
+export function readLiveReviewMergeBase(
+    primaryRoot: string,
+    number: number,
+    head: string,
+    session: GhSession,
+    capture: typeof spawnCapture
+): string {
+    const { gh, git, fetch } = liveCommands(primaryRoot, session, capture);
+    const pr = parseJson<{ headRefOid?: unknown; baseRefOid?: unknown }>(
+        gh(['pr', 'view', String(number), '--repo', REQUIRED_REPOSITORY, '--json', 'headRefOid,baseRefOid']),
+        'live review comparison'
+    );
+    if (
+        pr.headRefOid !== head ||
+        !/^[0-9a-f]{40,64}$/u.test(head) ||
+        typeof pr.baseRefOid !== 'string' ||
+        !/^[0-9a-f]{40,64}$/u.test(pr.baseRefOid)
+    ) {
+        fail(`fresh review publication requires pull request #${number} to stand at head ${head}`);
+    }
+    fetch([pr.baseRefOid, head]);
+    return git(['merge-base', pr.baseRefOid, head]);
+}
+
+export function readLiveReviewBaseRefName(
+    primaryRoot: string,
+    number: number,
+    head: string,
+    session: GhSession,
+    capture: typeof spawnCapture
+): string {
+    const { gh } = liveCommands(primaryRoot, session, capture);
+    const pr = parseJson<{ headRefOid?: unknown; baseRefName?: unknown }>(
+        gh(['pr', 'view', String(number), '--repo', REQUIRED_REPOSITORY, '--json', 'headRefOid,baseRefName']),
+        'live review base branch'
+    );
+    if (pr.headRefOid !== head || typeof pr.baseRefName !== 'string' || pr.baseRefName.trim() === '') {
+        fail('fresh review requires the current head and a readable base branch');
+    }
+    return pr.baseRefName;
+}
+
 export function readLiveReviewComparison(
     primaryRoot: string,
     number: number,
@@ -94,21 +230,8 @@ export function readLiveReviewComparison(
     capture: typeof spawnCapture,
     captureBytes: typeof spawnCaptureBytes = spawnCaptureBytes
 ): LiveReviewComparison {
-    const { gh, git, gitUntrimmed, fetch } = liveCommands(primaryRoot, session, capture);
-    const pr = parseJson<{ headRefOid?: unknown; baseRefOid?: unknown }>(
-        gh(['pr', 'view', String(number), '--repo', REQUIRED_REPOSITORY, '--json', 'headRefOid,baseRefOid']),
-        'live review comparison'
-    );
-    if (
-        pr.headRefOid !== head ||
-        !/^[0-9a-f]{40,64}$/.test(head) ||
-        typeof pr.baseRefOid !== 'string' ||
-        !/^[0-9a-f]{40,64}$/.test(pr.baseRefOid)
-    ) {
-        fail(`fresh review publication requires pull request #${number} to stand at head ${head}`);
-    }
-    fetch([pr.baseRefOid, head]);
-    const mergeBase = git(['merge-base', pr.baseRefOid, head]);
+    const { gitUntrimmed } = liveCommands(primaryRoot, session, capture);
+    const mergeBase = readLiveReviewMergeBase(primaryRoot, number, head, session, capture);
     return {
         mergeBase,
         patch: captureBytes('git', ['diff', `${mergeBase}...${head}`], {

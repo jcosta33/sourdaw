@@ -1,6 +1,10 @@
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { AppActionCommittedError, AppActionConflictError } from '../errors/AppActionExecutionError';
+import {
+    AppActionBlockedError,
+    AppActionCommittedError,
+    AppActionConflictError,
+} from '../errors/AppActionExecutionError';
 import { type UndoEntry } from '../models/UndoEntry';
 import { isActionEntry } from '../models/UndoEntry';
 import { nextUndoUnit, undoEntryLabel } from '../models/UndoUnit';
@@ -12,6 +16,7 @@ import { getCommandHandler } from './getCommandHandler';
 import { recordAction } from './macro/recording/recordAction';
 import { normalizeSingletonUndoGroups } from './normalizeSingletonUndoGroups';
 import { REDO_NOT_APPLIED } from './redoResult';
+import { runCallbackTransition } from './runCallbackTransition';
 import { runUndoRedoExclusive } from './undoRedo';
 import { runPreparedUndoReplay } from './undoReplayPreparationPort';
 import { undoTreeMoveTo } from './undoTree/undoTreeMoveTo';
@@ -50,7 +55,7 @@ function commitRedoTransition(
 type RedoOutcome =
     | { readonly status: 'applied'; readonly committed: boolean }
     | { readonly status: 'not-applied' }
-    | { readonly status: 'conflict' }
+    | { readonly status: 'conflict'; readonly blocked?: true }
     | { readonly status: 'committed'; readonly committed: boolean; readonly error: AppActionCommittedError };
 
 /**
@@ -106,8 +111,30 @@ function recordCommittedGroupActions(entries: readonly UndoEntry[], committedAct
     }
 }
 
+function conflictedRedo(blocked: true | undefined): RedoOutcome {
+    if (blocked === true) {
+        return { status: 'conflict', blocked: true };
+    }
+    return { status: 'conflict' };
+}
+
+/** A refused preparation is a blocked refusal; every other failure is the replay's own. */
+async function runPreparedRedo(
+    entries: readonly UndoEntry[],
+    replay: () => Promise<RedoOutcome>
+): Promise<RedoOutcome> {
+    try {
+        return await runPreparedUndoReplay({ entries }, replay);
+    } catch (error) {
+        if (error instanceof AppActionBlockedError) {
+            return conflictedRedo(true);
+        }
+        throw error;
+    }
+}
+
 function executeActionGroupRedo(entries: readonly UndoEntry[]): Promise<RedoOutcome> {
-    return runPreparedUndoReplay({ entries }, () => replayActionGroupRedo(entries));
+    return runPreparedRedo(entries, () => replayActionGroupRedo(entries));
 }
 
 async function replayActionGroupRedo(entries: readonly UndoEntry[]): Promise<RedoOutcome> {
@@ -131,7 +158,7 @@ async function replayActionGroupRedo(entries: readonly UndoEntry[]): Promise<Red
     };
     const result = await executeAppActionBatch(actions, options);
     if (result.status === 'conflicted' || result.status === 'cancelled') {
-        return { status: 'conflict' };
+        return conflictedRedo(result.blocked);
     }
     if (result.status === 'rejected' || result.status === 'failed') {
         throw new Error(`Grouped redo failed: ${result.reason}`);
@@ -161,12 +188,12 @@ async function replayActionGroupRedo(entries: readonly UndoEntry[]): Promise<Red
 }
 
 function executeRedo(entry: UndoEntry): Promise<RedoOutcome> {
-    return runPreparedUndoReplay({ entries: [entry] }, () => replayRedo(entry));
+    return runPreparedRedo([entry], () => replayRedo(entry));
 }
 
 async function replayRedo(entry: UndoEntry): Promise<RedoOutcome> {
     if (entry.kind === 'callback') {
-        if (entry.redo() === REDO_NOT_APPLIED) {
+        if (!runCallbackTransition(entry.redo, REDO_NOT_APPLIED, { entry })) {
             return { status: 'not-applied' };
         }
         return { status: 'applied', committed: true };
@@ -176,6 +203,7 @@ async function replayRedo(entry: UndoEntry): Promise<RedoOutcome> {
         undoEntryId: entry.id,
         skipUndo: true,
         skipMacroRecording: true,
+        replaysRecordedAction: true,
         source: entry.source,
     };
     let committed = false;
@@ -189,6 +217,9 @@ async function replayRedo(entry: UndoEntry): Promise<RedoOutcome> {
     try {
         await executeAppAction(entry.redoAction ?? entry.action, options);
     } catch (error) {
+        if (error instanceof AppActionBlockedError) {
+            return { status: 'conflict', blocked: true };
+        }
         if (error instanceof AppActionConflictError) {
             return { status: 'conflict' };
         }
@@ -350,6 +381,37 @@ async function stepOverConflictedRedoOrSettle({
     return completeRedo(outcome, onCommitted);
 }
 
+type ConflictedRedoInput = StepOverRedoInput & {
+    /** Names the refused unit to the user. */
+    readonly label: string;
+    readonly blocked: boolean;
+    readonly stepOverConflicts: boolean;
+};
+
+/**
+ * A head whose redo refused. Nothing was written, so the entry stays at the head of `future`
+ * and remains redoable. A blocked refusal (a transient state the handler already reported)
+ * steps onto nothing; a diverged document is reported here and #2878 steps onto the unit
+ * behind it when the gate admits that replay.
+ */
+function settleConflictedRedo({
+    label,
+    blocked,
+    stepOverConflicts,
+    ...input
+}: ConflictedRedoInput): Promise<RedoResult> | RedoResult {
+    if (blocked) {
+        settleWithoutRedo(input);
+        return { headConsumed: false };
+    }
+    notifyUser(`Cannot redo "${label}": project state has changed`, 'warning');
+    if (!stepOverConflicts) {
+        settleWithoutRedo(input);
+        return { headConsumed: false };
+    }
+    return stepOverConflictedRedoOrSettle(input);
+}
+
 async function redoImpl(stepOverConflicts: boolean, onCommitted?: () => void): Promise<RedoResult> {
     const stored = undoStore.value;
     if (!stored || stored.future.length === 0) {
@@ -382,16 +444,13 @@ async function redoImpl(stepOverConflicts: boolean, onCommitted?: () => void): P
             if (groupEntries.every(isActionEntry)) {
                 const outcome = await executeActionGroupRedo(groupEntries);
                 if (outcome.status === 'conflict') {
-                    const label = undoEntryLabel(entry);
-                    notifyUser(`Cannot redo "${label}": project state has changed`, 'warning');
-                    if (!stepOverConflicts) {
-                        settleWithoutRedo({ initialFuture: state.future, futureAtConflict: future });
-                        return { headConsumed: false };
-                    }
-                    return stepOverConflictedRedoOrSettle({
+                    return settleConflictedRedo({
                         initialFuture: state.future,
                         futureAtConflict: future,
                         conflictedEntries: groupEntries,
+                        label: undoEntryLabel(entry),
+                        blocked: outcome.blocked === true,
+                        stepOverConflicts,
                         onCommitted,
                     });
                 }
@@ -405,19 +464,13 @@ async function redoImpl(stepOverConflicts: boolean, onCommitted?: () => void): P
         const outcome = await executeRedo(entry);
 
         if (outcome.status === 'conflict') {
-            const label = undoEntryLabel(entry);
-            notifyUser(`Cannot redo "${label}": project state has changed`, 'warning');
-            // Nothing was written, so the entry stays at the head of `future`
-            // and remains redoable; #2878 steps onto the unit behind it when
-            // the gate admits that replay.
-            if (!stepOverConflicts) {
-                settleWithoutRedo({ initialFuture: state.future, futureAtConflict: future });
-                return { headConsumed: false };
-            }
-            return stepOverConflictedRedoOrSettle({
+            return settleConflictedRedo({
                 initialFuture: state.future,
                 futureAtConflict: future,
                 conflictedEntries: [entry],
+                label: undoEntryLabel(entry),
+                blocked: outcome.blocked === true,
+                stepOverConflicts,
                 onCommitted,
             });
         }
