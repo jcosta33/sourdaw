@@ -1,9 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { createBufferSource, getAudioContext, getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
+import {
+    createBufferSource,
+    getAudioContext,
+    getCachedAudioBuffer,
+    getCompensationDelay,
+} from '#/modules/AudioEngine/useCases';
 
 import { type TransportState, defaultTransportState } from '../../../models/TransportState';
-import { stopActiveSources } from '../../playheadScheduler/schedulerSession';
+import { schedulerSession, stopActiveSources } from '../../playheadScheduler/schedulerSession';
 import { disposeAudioClipScheduling } from '../disposeAudioClipScheduling';
 import { scheduleAudioClips } from '../scheduleAudioClips';
 
@@ -179,6 +184,8 @@ describe('scheduleAudioClips — comp parts', () => {
         vi.clearAllMocks();
         sources.length = 0;
         audioClock.seconds = 0;
+        schedulerSession.pendingSeam = null;
+        schedulerSession.lastLoopSeamAudioTime = null;
         disposeAudioClipScheduling();
         resolvedParts.byTrack = {};
         vi.mocked(createBufferSource).mockImplementation(() => makeFakeSource() as unknown as AudioBufferSourceNode);
@@ -634,6 +641,227 @@ describe('scheduleAudioClips — comp parts', () => {
         });
     });
 
+    describe('a retired source re-emits when its emission programme changed', () => {
+        it('re-emits a loop-enabled part at the playhead when only loopEnabled changes while loopLength is stored', () => {
+            const playback = newPlayback();
+            resolvedParts.value = [compPart(8, 12, 0, { loopLength: 2 })];
+            runWindow(playback, 8, 8.2, 8);
+            expectStart(sources[0], { when: 4, offset: 0, duration: 2 });
+            sources[0]!.onended?.();
+
+            resolvedParts.value = [compPart(8, 12, 0, { loopEnabled: true, loopLength: 2 })];
+            const restarted = steadyWindow(playback, 8.4);
+
+            expect(restarted).toHaveLength(1);
+            expectStart(restarted[0], { when: 4.2, offset: 0.2, duration: 0.8 });
+        });
+
+        it('re-emits the full-length loop at the playhead when loop is enabled after the unlooped source ended', () => {
+            const playback = newPlayback();
+            resolvedParts.value = [compPart(8, 12, 0)];
+            runWindow(playback, 8, 8.2, 8);
+            expectStart(sources[0], { when: 4, offset: 0, duration: 2 });
+            sources[0]!.onended?.();
+
+            resolvedParts.value = [compPart(8, 12, 0, { loopEnabled: true })];
+            const restarted = steadyWindow(playback, 8.4);
+
+            expect(restarted).toHaveLength(1);
+            expectStart(restarted[0], { when: 4.2, offset: 0.2, duration: 1.8 });
+        });
+
+        it('re-emits the unlooped tail at the playhead after the last loop iteration ended and loop is turned off', () => {
+            const playback = newPlayback();
+            resolvedParts.value = [compPart(8, 12, 0, { loopEnabled: true, loopLength: 1 })];
+            runWindow(playback, 8, 8.2, 8);
+            expectStart(sources[0], { when: 4, offset: 0, duration: 0.5 });
+            sources[0]!.onended?.();
+
+            const lastPass = steadyWindow(playback, 11);
+            expect(lastPass).toHaveLength(1);
+            expectStart(lastPass[0], { when: 5.5, offset: 0, duration: 0.5 });
+            lastPass[0]!.onended?.();
+
+            resolvedParts.value = [compPart(8, 12, 0, { loopLength: 1 })];
+            const restarted = steadyWindow(playback, 11.9);
+
+            expect(restarted).toHaveLength(1);
+            expectStart(restarted[0], { when: 5.95, offset: 1.95, duration: 0.05 });
+        });
+
+        it('re-emits a timestretched part at the playhead when stretchMode turns on at the stored ratio', () => {
+            const playback = newPlayback();
+            resolvedParts.value = [compPart(8, 12, 0, { stretchMode: 'off', stretchRatio: 2 })];
+            runWindow(playback, 8, 8.2, 8);
+            expectStart(sources[0], { when: 4, offset: 0, duration: 2 });
+            expect(sources[0]!.playbackRate.value).toBe(1);
+            sources[0]!.onended?.();
+
+            resolvedParts.value = [compPart(8, 12, 0, { stretchMode: 'timestretch', stretchRatio: 2 })];
+            const restarted = steadyWindow(playback, 8.4);
+
+            expect(restarted).toHaveLength(1);
+            expectStart(restarted[0], { when: 4.2, offset: 0.4, duration: 3.6 });
+            expect(restarted[0]!.playbackRate.value).toBe(2);
+        });
+
+        it('re-emits a looped part at the playhead when only loopLength changes', () => {
+            const playback = newPlayback();
+            resolvedParts.value = [compPart(8, 12, 0, { loopEnabled: true, loopLength: 1 })];
+            runWindow(playback, 8, 8.2, 8);
+            expectStart(sources[0], { when: 4, offset: 0, duration: 0.5 });
+            sources[0]!.onended?.();
+
+            resolvedParts.value = [compPart(8, 12, 0, { loopEnabled: true, loopLength: 2 })];
+            const restarted = steadyWindow(playback, 8.4);
+
+            expect(restarted).toHaveLength(1);
+            expectStart(restarted[0], { when: 4.2, offset: 0.2, duration: 0.8 });
+        });
+
+        it('re-emits a looped part at the playhead when only loopOriginBeat moves its phase', () => {
+            const playback = newPlayback();
+            resolvedParts.value = [compPart(8, 12, 0, { loopEnabled: true, loopLength: 2, loopOriginBeat: 8 })];
+            runWindow(playback, 8, 8.2, 8);
+            expectStart(sources[0], { when: 4, offset: 0, duration: 1 });
+            sources[0]!.onended?.();
+
+            resolvedParts.value = [compPart(8, 12, 0, { loopEnabled: true, loopLength: 2, loopOriginBeat: 9 })];
+            const restarted = steadyWindow(playback, 8.4);
+
+            expect(restarted).toHaveLength(2);
+            expectStart(restarted[0], { when: 4.2, offset: 1.2, duration: 0.3 });
+            expectStart(restarted[1], { when: 4.5, offset: 0.5, duration: 0.5 });
+        });
+
+        it('re-emits a looped part at the playhead when only audioLoopStartSeconds changes', () => {
+            const playback = newPlayback();
+            resolvedParts.value = [
+                compPart(8, 12, 0, {
+                    loopEnabled: true,
+                    loopLength: 2,
+                    audioOffsetSeconds: 0,
+                    audioLoopStartSeconds: 0.25,
+                }),
+            ];
+            runWindow(playback, 8, 8.2, 8);
+            expectStart(sources[0], { when: 4, offset: 0, duration: 1 });
+            sources[0]!.onended?.();
+
+            resolvedParts.value = [
+                compPart(8, 12, 0, {
+                    loopEnabled: true,
+                    loopLength: 2,
+                    audioOffsetSeconds: 0,
+                    audioLoopStartSeconds: 0.5,
+                }),
+            ];
+            const restarted = steadyWindow(playback, 8.4);
+
+            expect(restarted).toHaveLength(1);
+            expectStart(restarted[0], { when: 4.2, offset: 0.2, duration: 0.8 });
+        });
+
+        it('re-emits a looped part at the playhead when only audioLoopPassEntrySeconds changes', () => {
+            const playback = newPlayback();
+            resolvedParts.value = [
+                compPart(8, 12, 0, {
+                    loopEnabled: true,
+                    loopLength: 2,
+                    audioOffsetSeconds: 0,
+                    audioLoopPassEntrySeconds: 0.25,
+                }),
+            ];
+            runWindow(playback, 8, 8.2, 8);
+            expectStart(sources[0], { when: 4, offset: 0, duration: 1 });
+            sources[0]!.onended?.();
+
+            resolvedParts.value = [
+                compPart(8, 12, 0, {
+                    loopEnabled: true,
+                    loopLength: 2,
+                    audioOffsetSeconds: 0,
+                    audioLoopPassEntrySeconds: 0.5,
+                }),
+            ];
+            const restarted = steadyWindow(playback, 8.4);
+
+            expect(restarted).toHaveLength(1);
+            expectStart(restarted[0], { when: 4.2, offset: 0.2, duration: 0.8 });
+        });
+
+        it('re-emits a looped part at the playhead when only audioLoopPassOriginBeat changes', () => {
+            const playback = newPlayback();
+            resolvedParts.value = [
+                compPart(8, 12, 0, {
+                    loopEnabled: true,
+                    loopLength: 2,
+                    audioOffsetSeconds: 0,
+                    audioLoopPassOriginBeat: 8,
+                }),
+            ];
+            runWindow(playback, 8, 8.2, 8);
+            expectStart(sources[0], { when: 4, offset: 0, duration: 1 });
+            sources[0]!.onended?.();
+
+            resolvedParts.value = [
+                compPart(8, 12, 0, {
+                    loopEnabled: true,
+                    loopLength: 2,
+                    audioOffsetSeconds: 0,
+                    audioLoopPassOriginBeat: 7,
+                }),
+            ];
+            const restarted = steadyWindow(playback, 8.4);
+
+            expect(restarted).toHaveLength(2);
+            expectStart(restarted[0], { when: 4.2, offset: 0.2, duration: 0.3 });
+            expectStart(restarted[1], { when: 4.5, offset: 0, duration: 0.5 });
+        });
+
+        it('re-emits at the playhead when only audioOffsetBeats changes the source offset', () => {
+            const playback = newPlayback();
+            resolvedParts.value = [compPart(8, 12, 0)];
+            runWindow(playback, 8, 8.2, 8);
+            expectStart(sources[0], { when: 4, offset: 0, duration: 2 });
+            sources[0]!.onended?.();
+
+            resolvedParts.value = [compPart(8, 12, 2)];
+            const restarted = steadyWindow(playback, 8.4);
+
+            expect(restarted).toHaveLength(1);
+            expectStart(restarted[0], { when: 4.2, offset: 1.2, duration: 1.8 });
+        });
+
+        it('re-emits at the playhead when only audioOffsetSeconds changes the source offset', () => {
+            const playback = newPlayback();
+            resolvedParts.value = [compPart(8, 12, 0, { audioOffsetSeconds: 0 })];
+            runWindow(playback, 8, 8.2, 8);
+            expectStart(sources[0], { when: 4, offset: 0, duration: 2 });
+            sources[0]!.onended?.();
+
+            resolvedParts.value = [compPart(8, 12, 0, { audioOffsetSeconds: 1 })];
+            const restarted = steadyWindow(playback, 8.4);
+
+            expect(restarted).toHaveLength(1);
+            expectStart(restarted[0], { when: 4.2, offset: 1.2, duration: 1.8 });
+        });
+
+        it('re-emits at the playhead when only audioUnwrappedOffsetSeconds changes', () => {
+            const playback = newPlayback();
+            resolvedParts.value = [compPart(8, 12, 0, { audioOffsetSeconds: 0, audioUnwrappedOffsetSeconds: 0 })];
+            runWindow(playback, 8, 8.2, 8);
+            expectStart(sources[0], { when: 4, offset: 0, duration: 2 });
+            sources[0]!.onended?.();
+
+            resolvedParts.value = [compPart(8, 12, 0, { audioOffsetSeconds: 0, audioUnwrappedOffsetSeconds: 0.5 })];
+            const restarted = steadyWindow(playback, 8.4);
+
+            expect(restarted).toHaveLength(1);
+            expectStart(restarted[0], { when: 4.2, offset: 0.2, duration: 1.8 });
+        });
+    });
+
     describe('a cut on one track rejoins its replacement on another', () => {
         it.each([
             ['after', ['track-a', 'track-b']],
@@ -731,6 +959,40 @@ describe('scheduleAudioClips — comp parts', () => {
             expect(restored).toHaveLength(1);
             expectStart(restored[0], { when: 4.2, offset: 3.2, duration: 1.8 });
             expect(steadyWindow(playback, 8.6)).toEqual([]);
+        });
+    });
+
+    describe('a floored wrap-handover window keeps its cut replacement at the window start', () => {
+        it('starts the replacement at the handover window content instead of the negative-phase playhead', () => {
+            const playback = newPlayback({ ...defaultTransportState, isLooping: true, loopStart: 4, loopEnd: 12 });
+            resolvedParts.value = [compPart(0, 16, 0)];
+            vi.mocked(getCompensationDelay).mockReturnValue(0.25);
+            audioClock.seconds = 10;
+
+            // The scheduled-seam tick floors its window to loopStart while the
+            // playhead is still negative-phase before it.
+            scheduleAudioClips(4, 12, 3.8, playback.scheduled, new Set(), playback.active, playback.transport);
+            expect(sources).toHaveLength(1);
+            expectStart(sources[0], { when: 10.35, offset: 2, duration: 6 });
+
+            // The next tick is the handover: the playhead is still before
+            // loopStart and the window opens at the incoming pass's high-water
+            // mark (4.05), where a join only floors to the window start.
+            schedulerSession.pendingSeam = {
+                seamAudioTime: 10.1,
+                destinationBeat: 4,
+                anchorAudioTime: 9.9,
+                anchorPosition: 11.8,
+            };
+            schedulerSession.lastLoopSeamAudioTime = 10.1;
+
+            // The edit cuts the active source; the replacement must still floor
+            // to the window start rather than rewind to the wrapped playhead.
+            resolvedParts.value = [compPart(0, 16, 0, { gain: 0.5 })];
+            scheduleAudioClips(4.05, 4.1, 3.9, playback.scheduled, new Set(), playback.active, playback.transport);
+
+            expect(sources).toHaveLength(2);
+            expectStart(sources[1], { when: 10.325, offset: 2.025, duration: 5.975 });
         });
     });
 });

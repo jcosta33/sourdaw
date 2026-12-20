@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { getGainEnvelopeSeries } from '#/modules/Arrangement/stores';
+import { getGainEnvelopeSeries, gainEnvelopeStore } from '#/modules/Arrangement/stores';
 import { resolveClipsWithComping } from '#/modules/Arrangement/useCases';
 import {
     createBufferSource,
@@ -271,6 +271,7 @@ describe('scheduleAudioClips', () => {
         vi.mocked(getCurrentTime).mockReturnValue(0);
         vi.mocked(getCompensationDelay).mockReturnValue(0);
         vi.mocked(getGainEnvelopeSeries).mockReturnValue(undefined);
+        (gainEnvelopeStore as { value: unknown }).value = null;
         collaborationAssetState.transfer = null;
         mockResolveClips.mockReturnValue([]);
         // The seam records are scheduler-session singletons: a case that leaves
@@ -2165,5 +2166,267 @@ describe('scheduleAudioClips', () => {
         // `compensationSeconds` past the seam; the fence reads the figure off
         // the source (schedulerSession's stopActiveSources).
         expect((fakeSource as { compensationSeconds?: number }).compensationSeconds).toBe(0.25);
+    });
+
+    describe('a retired programme key re-emits the changed clip programme', () => {
+        function endFirstSource(source: ReturnType<typeof makeFakeSource>): void {
+            expect(source.start).toHaveBeenCalledTimes(1);
+            source.onended?.();
+        }
+
+        it('re-emits at the playhead with the new gain after only clip gain changed', () => {
+            withGainLedger((ledger) => {
+                const first = makeFakeSource();
+                const second = makeFakeSource();
+                mockCreateBufferSource.mockReturnValue(first as unknown as AudioBufferSourceNode);
+                mockGetCachedAudioBuffer.mockReturnValue({ duration: 100 } as AudioBuffer);
+                mockResolveClips.mockReturnValue([makeAudioClip()] as never);
+                trackStoreState.value = { tracks: [makeAudioTrack([])] };
+
+                const scheduled = new Set<string>();
+                const active: AudioBufferSourceNode[] = [];
+                vi.mocked(getCurrentTime).mockReturnValue(4);
+                ledger.context.currentTime = 4;
+                scheduleAudioClips(8, 8.2, 8, scheduled, new Set(), active, defaultTransportState);
+                endFirstSource(first);
+                expect(active).toEqual([]);
+
+                mockResolveClips.mockReturnValue([makeAudioClip({ gain: 0.5 })] as never);
+                vi.mocked(getCurrentTime).mockReturnValue(4.2);
+                ledger.context.currentTime = 4.2;
+                mockCreateBufferSource.mockReturnValue(second as unknown as AudioBufferSourceNode);
+                scheduleAudioClips(8.6, 8.8, 8.4, scheduled, new Set(), active, defaultTransportState);
+
+                expect(second.start).toHaveBeenCalledTimes(1);
+                const [when, offset, duration] = second.start.mock.calls[0]!;
+                expect(when).toBeCloseTo(4.2, 9);
+                expect(offset).toBeCloseTo(0.2, 9);
+                expect(duration).toBeCloseTo(1.8, 9);
+                expect(ledger.nodes[0]!.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0.5, 4.203);
+            });
+        });
+
+        it('re-emits at the playhead when only fadeInBeats changed', () => {
+            withGainLedger((ledger) => {
+                const first = makeFakeSource();
+                const second = makeFakeSource();
+                mockCreateBufferSource.mockReturnValue(first as unknown as AudioBufferSourceNode);
+                mockGetCachedAudioBuffer.mockReturnValue({ duration: 100 } as AudioBuffer);
+                mockResolveClips.mockReturnValue([makeAudioClip()] as never);
+                trackStoreState.value = { tracks: [makeAudioTrack([])] };
+
+                const scheduled = new Set<string>();
+                const active: AudioBufferSourceNode[] = [];
+                vi.mocked(getCurrentTime).mockReturnValue(4);
+                ledger.context.currentTime = 4;
+                scheduleAudioClips(8, 8.2, 8, scheduled, new Set(), active, defaultTransportState);
+                endFirstSource(first);
+                expect(active).toEqual([]);
+
+                mockResolveClips.mockReturnValue([makeAudioClip({ fadeInBeats: 2 })] as never);
+                vi.mocked(getCurrentTime).mockReturnValue(4.2);
+                ledger.context.currentTime = 4.2;
+                mockCreateBufferSource.mockReturnValue(second as unknown as AudioBufferSourceNode);
+                scheduleAudioClips(8.6, 8.8, 8.4, scheduled, new Set(), active, defaultTransportState);
+
+                expect(second.start).toHaveBeenCalledTimes(1);
+                const [when, offset, duration] = second.start.mock.calls[0]!;
+                expect(when).toBeCloseTo(4.2, 9);
+                expect(offset).toBeCloseTo(0.2, 9);
+                expect(duration).toBeCloseTo(1.8, 9);
+                expect(ledger.nodes[0]!.gain.setValueAtTime).toHaveBeenCalledWith(expect.closeTo(0.2, 9), 4.2);
+                expect(ledger.nodes[0]!.gain.linearRampToValueAtTime).toHaveBeenCalledWith(1, 5);
+            });
+        });
+
+        it('re-emits at the playhead when only fadeOutBeats changed', () => {
+            withGainLedger((ledger) => {
+                const first = makeFakeSource();
+                const second = makeFakeSource();
+                mockCreateBufferSource.mockReturnValue(first as unknown as AudioBufferSourceNode);
+                mockGetCachedAudioBuffer.mockReturnValue({ duration: 100 } as AudioBuffer);
+                mockResolveClips.mockReturnValue([makeAudioClip()] as never);
+                trackStoreState.value = { tracks: [makeAudioTrack([])] };
+
+                const scheduled = new Set<string>();
+                const active: AudioBufferSourceNode[] = [];
+                vi.mocked(getCurrentTime).mockReturnValue(4);
+                ledger.context.currentTime = 4;
+                scheduleAudioClips(8, 8.2, 8, scheduled, new Set(), active, defaultTransportState);
+                endFirstSource(first);
+                expect(active).toEqual([]);
+
+                mockResolveClips.mockReturnValue([makeAudioClip({ fadeOutBeats: 2 })] as never);
+                vi.mocked(getCurrentTime).mockReturnValue(4.2);
+                ledger.context.currentTime = 4.2;
+                mockCreateBufferSource.mockReturnValue(second as unknown as AudioBufferSourceNode);
+                scheduleAudioClips(8.6, 8.8, 8.4, scheduled, new Set(), active, defaultTransportState);
+
+                expect(second.start).toHaveBeenCalledTimes(1);
+                const [when, offset, duration] = second.start.mock.calls[0]!;
+                expect(when).toBeCloseTo(4.2, 9);
+                expect(offset).toBeCloseTo(0.2, 9);
+                expect(duration).toBeCloseTo(1.8, 9);
+                expect(ledger.nodes[0]!.gain.setValueAtTime).toHaveBeenCalledWith(1, 5);
+                expect(ledger.nodes[0]!.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 6);
+            });
+        });
+
+        it('re-emits at the playhead when only an envelope was added after the source ended', () => {
+            withGainLedger((ledger) => {
+                const first = makeFakeSource();
+                const second = makeFakeSource();
+                mockCreateBufferSource.mockReturnValue(first as unknown as AudioBufferSourceNode);
+                mockGetCachedAudioBuffer.mockReturnValue({ duration: 100 } as AudioBuffer);
+                mockResolveClips.mockReturnValue([makeAudioClip()] as never);
+                trackStoreState.value = { tracks: [makeAudioTrack([])] };
+
+                const scheduled = new Set<string>();
+                const active: AudioBufferSourceNode[] = [];
+                vi.mocked(getCurrentTime).mockReturnValue(4);
+                ledger.context.currentTime = 4;
+                scheduleAudioClips(8, 8.2, 8, scheduled, new Set(), active, defaultTransportState);
+                endFirstSource(first);
+                expect(active).toEqual([]);
+
+                (gainEnvelopeStore as { value: unknown }).value = {
+                    envelopes: {
+                        'clip-1': {
+                            clipId: 'clip-1',
+                            enabled: true,
+                            points: [
+                                { id: 'point-a', beatOffset: 0, gainDb: -12 },
+                                { id: 'point-b', beatOffset: 4, gainDb: 0 },
+                            ],
+                        },
+                    },
+                };
+                vi.mocked(getGainEnvelopeSeries).mockReturnValue([
+                    { beatOffset: 0, gainDb: -12 },
+                    { beatOffset: 4, gainDb: 0 },
+                ]);
+                vi.mocked(getCurrentTime).mockReturnValue(4.2);
+                ledger.context.currentTime = 4.2;
+                mockCreateBufferSource.mockReturnValue(second as unknown as AudioBufferSourceNode);
+                scheduleAudioClips(8.6, 8.8, 8.4, scheduled, new Set(), active, defaultTransportState);
+
+                expect(second.start).toHaveBeenCalledTimes(1);
+                const [when, offset, duration] = second.start.mock.calls[0]!;
+                expect(when).toBeCloseTo(4.2, 9);
+                expect(offset).toBeCloseTo(0.2, 9);
+                expect(duration).toBeCloseTo(1.8, 9);
+                expect(ledger.nodes).toHaveLength(2);
+                expect(ledger.nodes[1]!.gain.setValueAtTime).toHaveBeenCalledWith(
+                    expect.closeTo(10 ** (-10.8 / 20), 9),
+                    4.2
+                );
+                expect(ledger.nodes[1]!.gain.exponentialRampToValueAtTime).toHaveBeenCalledWith(1, 6);
+            });
+        });
+
+        it('re-emits at the playhead when only the envelope enabled flag changed', () => {
+            withGainLedger((ledger) => {
+                const first = makeFakeSource();
+                const second = makeFakeSource();
+                mockCreateBufferSource.mockReturnValue(first as unknown as AudioBufferSourceNode);
+                mockGetCachedAudioBuffer.mockReturnValue({ duration: 100 } as AudioBuffer);
+                mockResolveClips.mockReturnValue([makeAudioClip()] as never);
+                trackStoreState.value = { tracks: [makeAudioTrack([])] };
+                const envelope = (enabled: boolean) => ({
+                    envelopes: {
+                        'clip-1': {
+                            clipId: 'clip-1',
+                            enabled,
+                            points: [
+                                { id: 'point-a', beatOffset: 0, gainDb: -12 },
+                                { id: 'point-b', beatOffset: 4, gainDb: 0 },
+                            ],
+                        },
+                    },
+                });
+                (gainEnvelopeStore as { value: unknown }).value = envelope(true);
+                vi.mocked(getGainEnvelopeSeries).mockReturnValue([
+                    { beatOffset: 0, gainDb: -12 },
+                    { beatOffset: 4, gainDb: 0 },
+                ]);
+
+                const scheduled = new Set<string>();
+                const active: AudioBufferSourceNode[] = [];
+                vi.mocked(getCurrentTime).mockReturnValue(4);
+                ledger.context.currentTime = 4;
+                scheduleAudioClips(8, 8.2, 8, scheduled, new Set(), active, defaultTransportState);
+                endFirstSource(first);
+                expect(active).toEqual([]);
+
+                (gainEnvelopeStore as { value: unknown }).value = envelope(false);
+                vi.mocked(getGainEnvelopeSeries).mockReturnValue(undefined);
+                vi.mocked(getCurrentTime).mockReturnValue(4.2);
+                ledger.context.currentTime = 4.2;
+                mockCreateBufferSource.mockReturnValue(second as unknown as AudioBufferSourceNode);
+                scheduleAudioClips(8.6, 8.8, 8.4, scheduled, new Set(), active, defaultTransportState);
+
+                expect(second.start).toHaveBeenCalledTimes(1);
+                const [when, offset, duration] = second.start.mock.calls[0]!;
+                expect(when).toBeCloseTo(4.2, 9);
+                expect(offset).toBeCloseTo(0.2, 9);
+                expect(duration).toBeCloseTo(1.8, 9);
+            });
+        });
+
+        it('re-emits at the playhead when only an envelope point changed', () => {
+            withGainLedger((ledger) => {
+                const first = makeFakeSource();
+                const second = makeFakeSource();
+                mockCreateBufferSource.mockReturnValue(first as unknown as AudioBufferSourceNode);
+                mockGetCachedAudioBuffer.mockReturnValue({ duration: 100 } as AudioBuffer);
+                mockResolveClips.mockReturnValue([makeAudioClip()] as never);
+                trackStoreState.value = { tracks: [makeAudioTrack([])] };
+                const envelope = (gainDb: number) => ({
+                    envelopes: {
+                        'clip-1': {
+                            clipId: 'clip-1',
+                            enabled: true,
+                            points: [
+                                { id: 'point-a', beatOffset: 0, gainDb },
+                                { id: 'point-b', beatOffset: 4, gainDb: 0 },
+                            ],
+                        },
+                    },
+                });
+                (gainEnvelopeStore as { value: unknown }).value = envelope(-12);
+                vi.mocked(getGainEnvelopeSeries).mockReturnValue([
+                    { beatOffset: 0, gainDb: -12 },
+                    { beatOffset: 4, gainDb: 0 },
+                ]);
+
+                const scheduled = new Set<string>();
+                const active: AudioBufferSourceNode[] = [];
+                vi.mocked(getCurrentTime).mockReturnValue(4);
+                ledger.context.currentTime = 4;
+                scheduleAudioClips(8, 8.2, 8, scheduled, new Set(), active, defaultTransportState);
+                endFirstSource(first);
+                expect(active).toEqual([]);
+
+                (gainEnvelopeStore as { value: unknown }).value = envelope(-6);
+                vi.mocked(getGainEnvelopeSeries).mockReturnValue([
+                    { beatOffset: 0, gainDb: -6 },
+                    { beatOffset: 4, gainDb: 0 },
+                ]);
+                vi.mocked(getCurrentTime).mockReturnValue(4.2);
+                ledger.context.currentTime = 4.2;
+                mockCreateBufferSource.mockReturnValue(second as unknown as AudioBufferSourceNode);
+                scheduleAudioClips(8.6, 8.8, 8.4, scheduled, new Set(), active, defaultTransportState);
+
+                expect(second.start).toHaveBeenCalledTimes(1);
+                const [when, offset, duration] = second.start.mock.calls[0]!;
+                expect(when).toBeCloseTo(4.2, 9);
+                expect(offset).toBeCloseTo(0.2, 9);
+                expect(duration).toBeCloseTo(1.8, 9);
+                const held = ledger.nodes
+                    .flatMap((node) => node.gain.setValueAtTime.mock.calls)
+                    .some(([gain, time]) => time === 4.2 && Math.abs(gain - 10 ** (-5.4 / 20)) < 1e-9);
+                expect(held).toBe(true);
+            });
+        });
     });
 });
