@@ -10,7 +10,7 @@ import { checkpointSegmentFrames } from './checkpointSegmentFrames';
  * window, and a context rejects a second suspend on the same render quantum; a
  * creation suspend on a checkpoint quantum would cost the render a cancel and
  * progress point. Half a window off the checkpoints keeps them apart at every
- * sample rate, where a grid of whole seconds drifts onto them.
+ * supported sample rate, where a grid of whole seconds drifts onto them.
  */
 const VOICE_CREATION_GRID_OFFSET = 0.5;
 
@@ -21,7 +21,9 @@ const VOICE_CREATION_GRID_OFFSET = 0.5;
  * means the voice is created up front, as it was before deferral.
  */
 function voiceCreationTime(startTime: number, windowSeconds: number): number {
-    return (Math.ceil(startTime / windowSeconds) - 1 - VOICE_CREATION_GRID_OFFSET) * windowSeconds;
+    // An exact window multiple can divide to k + epsilon in floating point; keep
+    // it in its own window so it still gets that window's last creation point.
+    return (Math.ceil(startTime / windowSeconds - 1e-9) - 1 - VOICE_CREATION_GRID_OFFSET) * windowSeconds;
 }
 
 /**

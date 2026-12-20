@@ -25,9 +25,10 @@ restore device state. A range export must stay identical to the same span croppe
 export.
 
 The history is made cheap instead. The Web Audio offline scheduler builds each built-in synth and
-drum-kit voice on a one-second grid, half a second to one and a half seconds before the voice
-starts (`deferOfflineVoiceCreation`), not all of them before the render begins. Every voice keeps
-its absolute start time, so only the moment its nodes are built moves.
+drum-kit voice on a grid of checkpoint-segment windows (about one second; 44 160 frames at
+44.1 kHz, 48 000 at 48 kHz), half to one and a half windows before the voice starts
+(`deferOfflineVoiceCreation`), not all of them before the render begins. Every voice keeps its
+absolute start time, so only the moment its nodes are built moves.
 
 ## Why not a pre-roll or a state restore
 
@@ -66,12 +67,14 @@ of its V8 samples idle, meaning native graph work. The worklet and wasm DSP was 
 
 ## Consequences
 
-- Wall time for a range still grows with its end beat, but now at a rate above real time.
-  Measured figures are in the pull request that introduced this record.
+- Wall time for a range still grows with its end beat; the measured range exports in the pull
+  request render faster than before but can still be slower than the audio they produce, while
+  whole-song exports now render faster than real time. Measured figures are in the pull request
+  that introduced this record.
 - The creation grid's window is one `renderInSegments` checkpoint segment (`checkpointSegmentFrames`,
   a whole number of 128-frame quanta: 44 160 frames at 44.1 kHz, 48 000 at 48 kHz) and the grid sits
   half a window off the checkpoints, so a creation suspend never takes a checkpoint's render quantum
-  at any sample rate. A grid of whole seconds drifted onto checkpoints at 44.1 kHz.
+  at every supported sample rate. A grid of whole seconds drifted onto checkpoints at 44.1 kHz.
 - The null between a range and a cropped full render also needs every noise source to repeat.
   Built-in drum and synth noise is seeded (#8666), so repeated exports match; the remaining
   residual and teardown work is tracked in

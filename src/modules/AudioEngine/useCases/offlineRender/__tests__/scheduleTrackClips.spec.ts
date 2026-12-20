@@ -4493,8 +4493,8 @@ describe('scheduleTrackClips — built-in voice creation is deferred to just ahe
         input: Pick<RunScheduleInput, 'trackDeviceType' | 'instrumentParameterValues'>;
         arrange: () => void;
         voice: () => ReturnType<typeof vi.fn>;
-        /** Argument positions of the pitch, the start time and (when the voice takes one) the duration. */
-        at: { pitch: number; start: number; duration?: number };
+        /** Argument positions of the pitch, start time, velocity and (when the voice takes one) the duration. */
+        at: { pitch: number; start: number; velocity: number; duration?: number };
     };
 
     const voiceCases: VoiceCase[] = [
@@ -4503,21 +4503,21 @@ describe('scheduleTrackClips — built-in voice creation is deferred to just ahe
             input: {},
             arrange: () => mocks.getSynthParamsFromDevices.mockReturnValue({ waveform: 'sawtooth' }),
             voice: () => mocks.scheduleNoteOffline,
-            at: { pitch: 2, start: 3, duration: 4 },
+            at: { pitch: 2, start: 3, velocity: 5, duration: 4 },
         },
         {
             name: 'synthesized drum kit',
             input: { trackDeviceType: 'builtin-drum-kit', instrumentParameterValues: { kit: 0, level: 0 } },
             arrange: () => mocks.getDrumKitDefByIndex.mockReturnValue({ name: '808' }),
             voice: () => mocks.scheduleDrumKitNote,
-            at: { pitch: 3, start: 4 },
+            at: { pitch: 3, start: 4, velocity: 5 },
         },
         {
             name: 'factory drum kit',
             input: { trackDeviceType: 'builtin-drum-machine-analog', instrumentParameterValues: { kit: 1, level: 0 } },
             arrange: () => mocks.resolveDrumKit.mockReturnValue({ name: 'Acoustic' }),
             voice: () => mocks.scheduleKitNote,
-            at: { pitch: 3, start: 4, duration: 5 },
+            at: { pitch: 3, start: 4, velocity: 6, duration: 5 },
         },
     ];
 
@@ -4592,6 +4592,7 @@ describe('scheduleTrackClips — built-in voice creation is deferred to just ahe
 
             expect(startsOf(voice(), at.start)).toEqual([0.2, 5, 30]);
             expect(startsOf(voice(), at.pitch)).toEqual([60, 62, 64]);
+            expect(startsOf(voice(), at.velocity)).toEqual([100, 90, 80]);
             // A drum hit takes no duration; the others are given the note's half second, to rounding.
             const durations = at.duration === undefined ? [] : startsOf(voice(), at.duration);
             expect(durations.map((duration) => Math.round(duration * 1e6) / 1e6)).toEqual(

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { resolveOfflineSuspendPoint } from '../../../repositories/offlineScheduler/resolveOfflineSuspendPoint';
+import { checkpointSegmentFrames } from '../checkpointSegmentFrames';
 import { deferOfflineVoiceCreation } from '../deferOfflineVoiceCreation';
 import { planCheckpointSeconds } from '../planCheckpointSeconds';
 
@@ -30,6 +31,16 @@ describe('voiceCreationTime', () => {
         expect(voiceCreationTime(start)).toBe(creation);
     });
 
+    it('treats a start on an exact window multiple at 88.2 kHz as that window', () => {
+        const sampleRate = 88_200;
+        const windowFrames = checkpointSegmentFrames(sampleRate);
+        expect(windowFrames).toBe(88_192);
+        const windowSeconds = windowFrames / sampleRate;
+        const startTime = (17 * windowFrames) / sampleRate;
+
+        expect(voiceCreationTime(startTime, sampleRate)).toBe((17 - 1.5) * windowSeconds);
+    });
+
     it.each([1.2, 1.5, 2.5, 5, 5.5, 7.77, 123.456])(
         'puts the creation of a voice starting at %f s on the half-second grid, 0.5 to 1.5 s early',
         (start) => {
@@ -43,7 +54,7 @@ describe('voiceCreationTime', () => {
 });
 
 describe('deferOfflineVoiceCreation', () => {
-    it('builds a voice at once when it starts in the first second and a half', () => {
+    it('builds a voice at once when it starts within one window', () => {
         const scheduleFrame = vi.fn();
         const create = vi.fn();
 
@@ -64,7 +75,7 @@ describe('deferOfflineVoiceCreation', () => {
         expect(scheduleFrame).toHaveBeenCalledWith(3.5, create);
     });
 
-    it('queues a voice starting exactly on a grid point one window and a half ahead of it', () => {
+    it('queues a voice starting exactly on a grid point one window ahead of it', () => {
         const scheduleFrame = vi.fn();
 
         deferOfflineVoiceCreation(scheduleFrame, SAMPLE_RATE)(10.5, vi.fn());
@@ -107,7 +118,7 @@ describe('creation suspends against render checkpoints', () => {
         return resolveOfflineSuspendPoint(time, sampleRate).frame;
     }
 
-    it.each([44_100, 48_000])('never creates a voice on a checkpoint quantum at %d Hz', (sampleRate) => {
+    it.each([44_100, 48_000, 88_200])('never creates a voice on a checkpoint quantum at %d Hz', (sampleRate) => {
         const checkpointFrames = new Set(
             planCheckpointSeconds({ durationSeconds: SPAN_SECONDS + 10, segmentSeconds: 1, sampleRate }).map((time) =>
                 quantisedFrame(time, sampleRate)
