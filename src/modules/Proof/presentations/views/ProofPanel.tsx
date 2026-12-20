@@ -154,7 +154,7 @@ const ProofQuickReadMeters = ({ deviceId }: { deviceId: string }): ReactElement 
     const limiterGrDb = useProofMeter(deviceId, (state) => state.limiterGrDb);
 
     const readoutClass =
-        'flex-col items-start gap-1 rounded border border-border/50 bg-surface-inset px-2 py-1 @md:flex-row @md:items-center @md:justify-between';
+        'flex-col items-start gap-1 rounded border border-border/50 bg-surface-inset px-2 py-1 @4xl:flex-row @4xl:items-center @4xl:justify-between';
 
     return (
         <>
@@ -163,12 +163,12 @@ const ProofQuickReadMeters = ({ deviceId }: { deviceId: string }): ReactElement 
                 labelClassName="text-xs"
                 label="LRA · since reset"
                 value={`${lra.toFixed(1)} LU`}
-                valueClassName="text-xs text-foreground"
+                valueClassName="whitespace-nowrap text-xs text-foreground"
             />
             <DawReadoutRow
                 className={readoutClass}
                 labelClassName="text-xs"
-                valueClassName="text-xs text-foreground"
+                valueClassName="whitespace-nowrap text-xs text-foreground"
                 label="Short-term · 3 s"
                 value={`${formatLufs(shortTerm)} LUFS`}
             />
@@ -177,14 +177,14 @@ const ProofQuickReadMeters = ({ deviceId }: { deviceId: string }): ReactElement 
                 labelClassName="text-xs"
                 label="Correlation"
                 value={correlation.toFixed(2)}
-                valueClassName="text-xs text-foreground"
+                valueClassName="whitespace-nowrap text-xs text-foreground"
             />
             <DawReadoutRow
                 className={readoutClass}
                 labelClassName="text-xs"
                 label="Limiter GR"
                 value={`${Math.abs(limiterGrDb).toFixed(1)} dB`}
-                valueClassName="text-xs text-foreground"
+                valueClassName="whitespace-nowrap text-xs text-foreground"
             />
         </>
     );
@@ -552,7 +552,7 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                     <p className="text-xs">
                         Reset clears Integrated, Peak and LRA. In A, Integrated, LRA and downstream stage readings hold.
                     </p>
-                    <div className="grid min-w-0 grid-cols-2 gap-1 @md:grid-cols-4">
+                    <div className="grid min-w-0 grid-cols-2 gap-1 @xl:grid-cols-4">
                         <ProofQuickReadMeters deviceId={deviceId} />
                     </div>
                 </section>
