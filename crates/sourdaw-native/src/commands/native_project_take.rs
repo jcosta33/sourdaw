@@ -141,7 +141,7 @@ mod tests {
                     ("interrupt", [0, 1]),
                 ] {
                     let path = root.join(format!("{case}.wav"));
-                    let (engine, mut driver) =
+                    let (engine, driver) =
                         daw_engine::capture_lifecycle_fixture_at_rate(64, false, 44_100.0).unwrap();
                     let epoch = engine.instance_id();
                     let state = AppState::default();
@@ -163,6 +163,7 @@ mod tests {
                         ],
                     };
                     std::thread::scope(|scope| {
+                        let mut driver = driver;
                         let path_string = path.to_str().unwrap().to_owned();
                         let state_ref = &state;
                         let worker = scope.spawn(move || {
@@ -217,6 +218,11 @@ mod tests {
                             }
                             driver.service_owner_commands();
                         }
+                        let deadline = Instant::now() + Duration::from_secs(5);
+                        while !worker.is_finished() && Instant::now() < deadline {
+                            std::thread::yield_now();
+                        }
+                        assert!(worker.is_finished(), "capture worker did not finish");
                         let result = worker.join().unwrap();
                         if case == "forward" || case == "reverse" {
                             let take = result.unwrap();
@@ -294,10 +300,11 @@ mod tests {
                 assert!(!invalid_path.exists());
 
                 let refused_path = root.join("refused.wav");
-                let (engine, mut driver) = daw_engine::capture_lifecycle_fixture(64, true).unwrap();
+                let (engine, driver) = daw_engine::capture_lifecycle_fixture(64, true).unwrap();
                 let state = AppState::default();
                 *state.engine.lock().unwrap() = Some(engine);
                 std::thread::scope(|scope| {
+                    let mut driver = driver;
                     let path = refused_path.to_str().unwrap().to_owned();
                     let state_ref = &state;
                     let worker = scope
@@ -307,6 +314,10 @@ mod tests {
                         driver.service_owner_commands();
                         std::thread::yield_now();
                     }
+                    assert!(
+                        worker.is_finished(),
+                        "refused capture worker did not finish"
+                    );
                     assert_eq!(worker.join().unwrap().unwrap_err(), "UnqualifiedClock");
                 });
                 assert!(!refused_path.exists());
