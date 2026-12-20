@@ -95,6 +95,25 @@ test('real Fermenter mixdown admits the complete note plan before rendering', as
                 throw new Error('Saved Fermenter fixture changed');
             }
         }
+        function firstDifferences(released: AudioBuffer, held: AudioBuffer): number[] {
+            if (
+                released.length !== held.length ||
+                released.numberOfChannels !== held.numberOfChannels ||
+                released.sampleRate !== held.sampleRate
+            ) {
+                throw new Error('Incompatible release comparison buffers');
+            }
+            return Array.from({ length: released.numberOfChannels }, (_, channel) => {
+                const a = released.getChannelData(channel);
+                const b = held.getChannelData(channel);
+                for (let frame = 0; frame < a.length; frame++) {
+                    if (a[frame] !== b[frame]) {
+                        return frame;
+                    }
+                }
+                return -1;
+            });
+        }
         const render = (abortSignal?: AbortSignal) =>
             audio.renderOffline({ durationBeats: 4, sampleRate: 48_000, tailSeconds: 0.25, abortSignal });
         async function measure(buffer: AudioBuffer) {
@@ -140,7 +159,8 @@ test('real Fermenter mixdown admits the complete note plan before rendering', as
             return { rate: buffer.sampleRate, length: buffer.length, channels };
         }
         checkFixture(0.18);
-        const short = await measure(await render());
+        const shortBuffer = await render();
+        const short = await measure(shortBuffer);
         checkFixture(0.18);
         const repeat = await measure(await render());
         const NativeNode = AudioWorkletNode;
@@ -241,11 +261,17 @@ test('real Fermenter mixdown admits the complete note plan before rendering', as
             resizeMidiNote(clipId, noteId, undefined, 1.5);
             crdt.settlePendingProjectWritesAndCaptureRevision();
             checkFixture(1.5);
-            const long = await measure(await render());
+            const longBuffer = await render();
+            const long = await measure(longBuffer);
             resizeMidiNote(clipId, noteId, undefined, 2.5);
             crdt.settlePendingProjectWritesAndCaptureRevision();
             checkFixture(2.5);
-            const longer = await measure(await render());
+            const longerBuffer = await render();
+            const longer = await measure(longerBuffer);
+            const differences = {
+                short: firstDifferences(shortBuffer, longBuffer),
+                long: firstDifferences(longBuffer, longerBuffer),
+            };
             const transparentReceipt = { plans: [...plans], starts, acks };
             resizeMidiNote(clipId, noteId, undefined, 0.18);
             crdt.settlePendingProjectWritesAndCaptureRevision();
@@ -277,6 +303,7 @@ test('real Fermenter mixdown admits the complete note plan before rendering', as
                 long,
                 longer,
                 transparentReceipt,
+                differences,
                 heldResult,
                 before,
                 starts,
@@ -297,6 +324,8 @@ test('real Fermenter mixdown admits the complete note plan before rendering', as
         { type: 'noteOff', note: 60, sampleFrame: 16_320, channel: 0 },
     ]);
     expect(errors).toEqual([]);
+    expect(result.differences.short).toEqual([16_320, 16_320]);
+    expect(result.differences.long).toEqual([48_000, 48_000]);
     expect(result.transparentReceipt.starts).toBe(2);
     expect(result.transparentReceipt.acks).toBe(2);
     expect(result.transparentReceipt.plans).toEqual([
