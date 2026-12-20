@@ -3863,9 +3863,15 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
                         index === 0 ? { ...track, name: 'Renamed during dispatch', gain: 0.75 } : track
                     );
                     trackStore.set({ tracks: [...edited, empty, master], selectedTrackId: null, ghostClips: [] });
-                    if (followup === 'unknown') throw new Error('prepared IPC response lost');
-                    if (followup === 'retired-root') rootCurrent = false;
-                    if (followup === 'locate') locate = repositionNativeLiveGraphSession({ positionSeconds: 9 });
+                    if (followup === 'unknown') {
+                        throw new Error('prepared IPC response lost');
+                    }
+                    if (followup === 'retired-root') {
+                        rootCurrent = false;
+                    }
+                    if (followup === 'locate') {
+                        locate = repositionNativeLiveGraphSession({ positionSeconds: 9 });
+                    }
                     if (followup === 'shrink' || followup === 'undo') {
                         transportStore.set({ ...transportStore.value!, tempo: followup === 'shrink' ? 160 : 120 });
                         superseded = true;
@@ -3908,7 +3914,9 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
                 const result = await updateNativeLiveGraphSessionTransportMaps({
                     transportMaps: next,
                     preparedAdmission: () => {
-                        if (superseded) throw new Error('Transport maps changed during prepared loop admission');
+                        if (superseded) {
+                            throw new Error('Transport maps changed during prepared loop admission');
+                        }
                         return locate ? 'notApplicable' : 'eligible';
                     },
                     recordingOwner: { identity: 'test-root', isCurrent: () => rootCurrent },

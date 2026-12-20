@@ -416,6 +416,151 @@ export function applyPreparedNativeLoop(
         : Promise.resolve({ outcome: 'notApplicable' });
 }
 
+function readPreparedReply(
+    raw: unknown,
+    batch: AudioGraphCommandBatch
+): { eligibility: 'notApplicable' } | { eligibility: 'eligible'; graph: AudioGraphApplyResult; maps: unknown } {
+    if (typeof raw !== 'object' || raw === null) {
+        throw new Error('Native prepared loop returned a malformed response');
+    }
+    const payload = raw as Record<string, unknown>;
+    if (payload.eligibility === 'notApplicable') {
+        if (payload.graph !== null || payload.maps !== null) {
+            throw new Error('Native prepared loop returned contradictory no-push evidence');
+        }
+        return { eligibility: 'notApplicable' };
+    }
+    if (payload.eligibility !== 'eligible') {
+        throw new Error('Native prepared loop returned unknown eligibility');
+    }
+    if (typeof payload.graph === 'object' && payload.graph !== null) {
+        const graph = payload.graph as Record<string, unknown>;
+        if (
+            graph.acceptance === 'rejected' &&
+            (graph.application !== 'not-applied' || 'admittedBatch' in graph || 'engineIncarnation' in graph)
+        ) {
+            throw new Error('Native prepared loop returned contradictory rejection evidence');
+        }
+    }
+    return { eligibility: 'eligible', graph: readAppliedResult(payload.graph, batch), maps: payload.maps };
+}
+
+type PreparedInstallerContext = Readonly<{
+    transport: NativeLiveGraphBackendDeps['transport'];
+    deps: NativeLiveGraphBackendDeps;
+    material: ReturnType<typeof nativeTimelineMaterialLeases.createConsumer>;
+    isDisposed: () => boolean;
+}>;
+
+function readMatchedPreparedMaps(
+    value: unknown,
+    graph: Extract<AudioGraphApplyResult, { application: 'applied' }>,
+    input: PreparedNativeLoopInput
+): EngineTransportMapsApplied {
+    const maps = readEngineTransportMapsApplied(value);
+    if (
+        !maps ||
+        !Number.isSafeInteger(maps.admittedBatch) ||
+        maps.admittedBatch < 1 ||
+        maps.admittedBatch !== graph.admittedBatch ||
+        graph.engineIncarnation !== input.engineIncarnation ||
+        maps.sampleRate !== input.sampleRate ||
+        !maps.loopEnabled ||
+        maps.authoredLoopFramesMatch !== true
+    ) {
+        throw new Error('Native prepared loop returned mismatched map and graph receipts');
+    }
+    return maps;
+}
+
+function preparedFailure(graph: AudioGraphApplyResult, maps: unknown): PreparedNativeLoopResult {
+    if (maps !== null) {
+        throw new Error('Native prepared loop returned contradictory map evidence');
+    }
+    return { outcome: 'failed', graph };
+}
+
+function isKnownPreparedRefusal(graph: AudioGraphApplyResult): boolean {
+    return graph.application === 'not-applied' && !graph.admissionUnknown;
+}
+
+async function installPrepared(
+    input: PreparedNativeLoopInput,
+    context: PreparedInstallerContext
+): Promise<PreparedNativeLoopResult> {
+    const { transport, deps, material } = context;
+    const disposed = context.isDisposed();
+    const invoke = transport.applyPreparedLoop;
+    if (disposed || input.batch.schemaVersion !== 1) {
+        return { outcome: 'failed', graph: rejected(disposed ? 'backend disposed' : 'unsupported command schema') };
+    }
+    if (!invoke) {
+        return { outcome: 'notApplicable' };
+    }
+    let validateAdmission: (() => void) | undefined;
+    let captured: ReturnType<typeof material.capture>;
+    try {
+        validateAdmission = deps.captureNativeAdmission?.(input.batch);
+        captured = material.capture(input.batch.commands);
+    } catch (error) {
+        return { outcome: 'failed', graph: rejected(reasonOf(error)) };
+    }
+    let dispatched = false;
+    try {
+        return await material.run(async (): Promise<PreparedNativeLoopResult> => {
+            let claim;
+            try {
+                claim = await material.prepare(input.batch.commands, input.batch.replaceTopology, captured);
+            } catch (error) {
+                return { outcome: 'failed', graph: rejected(reasonOf(error)) };
+            }
+            let retained = false;
+            try {
+                validateAdmission?.();
+                material.assertOpen();
+                material.assertCurrent(claim);
+                if (input.beforeDispatch() === 'notApplicable') {
+                    return { outcome: 'notApplicable' };
+                }
+                const batch = serializeAudioGraphCommandBatch(input.batch, claim);
+                dispatched = true;
+                const raw = await invoke({
+                    maps: input.maps,
+                    previousLoopRegion: input.previousLoopRegion,
+                    engineIncarnation: input.engineIncarnation,
+                    batch,
+                });
+                const reply = readPreparedReply(raw, input.batch);
+                if (reply.eligibility === 'notApplicable') {
+                    dispatched = false;
+                    return { outcome: 'notApplicable' };
+                }
+                const { graph } = reply;
+                if (graph.acceptance === 'accepted' && !material.isClosed()) {
+                    await material.accept(claim);
+                    retained = true;
+                }
+                if (graph.application !== 'applied') {
+                    const failure = preparedFailure(graph, reply.maps);
+                    if (isKnownPreparedRefusal(graph)) {
+                        dispatched = false;
+                    }
+                    return failure;
+                }
+                const maps = readMatchedPreparedMaps(reply.maps, graph, input);
+                deps.onBatchApplied?.();
+                return { outcome: 'applied', graph, maps };
+            } finally {
+                if (!retained) {
+                    await material.decline(claim);
+                }
+            }
+        });
+    } catch (error) {
+        return { outcome: 'failed', graph: refusalForError(error, dispatched) };
+    }
+}
+
 export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
     const { transport, acquireNativeSampleBank } = deps;
     let disposed = false;
@@ -507,115 +652,10 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
             );
     }
 
-    async function installPrepared(input: PreparedNativeLoopInput): Promise<PreparedNativeLoopResult> {
-        const invoke = transport.applyPreparedLoop;
-        if (disposed || input.batch.schemaVersion !== 1) {
-            return { outcome: 'failed', graph: rejected(disposed ? 'backend disposed' : 'unsupported command schema') };
-        }
-        if (!invoke) {
-            return { outcome: 'notApplicable' };
-        }
-        let validateAdmission: (() => void) | undefined;
-        let captured: ReturnType<typeof material.capture>;
-        try {
-            validateAdmission = deps.captureNativeAdmission?.(input.batch);
-            captured = material.capture(input.batch.commands);
-        } catch (error) {
-            return { outcome: 'failed', graph: rejected(reasonOf(error)) };
-        }
-        let dispatched = false;
-        try {
-            return await material.run(async (): Promise<PreparedNativeLoopResult> => {
-                let claim;
-                try {
-                    claim = await material.prepare(input.batch.commands, input.batch.replaceTopology, captured);
-                } catch (error) {
-                    return { outcome: 'failed', graph: rejected(reasonOf(error)) };
-                }
-                let retained = false;
-                try {
-                    validateAdmission?.();
-                    material.assertOpen();
-                    material.assertCurrent(claim);
-                    if (input.beforeDispatch() === 'notApplicable') {
-                        return { outcome: 'notApplicable' };
-                    }
-                    const batch = serializeAudioGraphCommandBatch(input.batch, claim);
-                    dispatched = true;
-                    const raw = await invoke({
-                        maps: input.maps,
-                        previousLoopRegion: input.previousLoopRegion,
-                        engineIncarnation: input.engineIncarnation,
-                        batch,
-                    });
-                    if (typeof raw !== 'object' || raw === null) {
-                        throw new Error('Native prepared loop returned a malformed response');
-                    }
-                    const payload = raw as Record<string, unknown>;
-                    if (payload.eligibility === 'notApplicable') {
-                        if (payload.graph !== null || payload.maps !== null) {
-                            throw new Error('Native prepared loop returned contradictory no-push evidence');
-                        }
-                        dispatched = false;
-                        return { outcome: 'notApplicable' };
-                    }
-                    if (payload.eligibility !== 'eligible') {
-                        throw new Error('Native prepared loop returned unknown eligibility');
-                    }
-                    if (typeof payload.graph === 'object' && payload.graph !== null) {
-                        const wireGraph = payload.graph as Record<string, unknown>;
-                        if (
-                            wireGraph.acceptance === 'rejected' &&
-                            (wireGraph.application !== 'not-applied' ||
-                                'admittedBatch' in wireGraph ||
-                                'engineIncarnation' in wireGraph)
-                        ) {
-                            throw new Error('Native prepared loop returned contradictory rejection evidence');
-                        }
-                    }
-                    const graph = readAppliedResult(payload.graph, input.batch);
-                    if (graph.acceptance === 'accepted' && !material.isClosed()) {
-                        await material.accept(claim);
-                        retained = true;
-                    }
-                    if (graph.application !== 'applied') {
-                        if (payload.maps !== null) {
-                            throw new Error('Native prepared loop returned contradictory map evidence');
-                        }
-                        if (graph.application === 'not-applied' && !graph.admissionUnknown) {
-                            dispatched = false;
-                        }
-                        return { outcome: 'failed', graph };
-                    }
-                    const maps = readEngineTransportMapsApplied(payload.maps);
-                    if (
-                        !maps ||
-                        !Number.isSafeInteger(maps.admittedBatch) ||
-                        maps.admittedBatch < 1 ||
-                        maps.admittedBatch !== graph.admittedBatch ||
-                        graph.engineIncarnation !== input.engineIncarnation ||
-                        maps.sampleRate !== input.sampleRate ||
-                        !maps.loopEnabled ||
-                        maps.authoredLoopFramesMatch !== true
-                    ) {
-                        throw new Error('Native prepared loop returned mismatched map and graph receipts');
-                    }
-                    deps.onBatchApplied?.();
-                    return { outcome: 'applied', graph, maps };
-                } finally {
-                    if (!retained) {
-                        await material.decline(claim);
-                    }
-                }
-            });
-        } catch (error) {
-            return { outcome: 'failed', graph: refusalForError(error, dispatched) };
-        }
-    }
-
     const backend = {
         backendId: NATIVE_LIVE_BACKEND_ID,
-        applyPreparedLoop: installPrepared,
+        applyPreparedLoop: (input: PreparedNativeLoopInput) =>
+            installPrepared(input, { transport, deps, material, isDisposed: () => disposed }),
         get disposed(): boolean {
             return disposed;
         },
