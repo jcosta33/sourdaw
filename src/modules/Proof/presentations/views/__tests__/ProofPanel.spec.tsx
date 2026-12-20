@@ -440,10 +440,7 @@ describe('ProofPanel', () => {
                 .getAllByRole('button')
                 .map((button) => button.textContent)
         ).toEqual(['EQ', 'Imager', 'Dynamics', 'Exciter', 'Limiter']);
-        expect(screen.getByRole('slider', { name: 'Master limiter ceiling', exact: true })).toHaveAttribute(
-            'aria-valuenow',
-            '-3'
-        );
+        expect(screen.getByRole('slider', { name: /^Master limiter ceiling$/ })).toHaveAttribute('aria-valuenow', '-3');
         const bypass = screen.getByRole('button', { name: 'Dynamics module' });
         await act(async () => {
             fireEvent.click(bypass);
@@ -456,7 +453,7 @@ describe('ProofPanel', () => {
         expect(getProofState(DEVICE_ID).patch.dynBypassed).toBe(true);
         expect(within(stages).getByRole('button', { name: 'Dynamics' })).toHaveAttribute('aria-pressed', 'true');
         expect(within(stages).getAllByRole('button', { pressed: true })).toHaveLength(1);
-        const ceiling = screen.getByRole('slider', { name: 'Master limiter ceiling', exact: true });
+        const ceiling = screen.getByRole('slider', { name: /^Master limiter ceiling$/ });
         expect(ceiling).toBeInTheDocument();
         expect(ceiling).toHaveAttribute('aria-valuenow', '-3');
         unmount();
