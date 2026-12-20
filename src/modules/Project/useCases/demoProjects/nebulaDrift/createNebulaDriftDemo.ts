@@ -15,8 +15,10 @@
 import { assertReleaseAdmittedDevices } from '#/infra/release/deviceReleaseAdmission';
 import {
     createTrack,
+    getTrackStoreState,
     projectTrackToLiveStrip,
     restoreMarkerSnapshot,
+    setDeviceState,
     setTrackState,
 } from '#/modules/Arrangement/useCases';
 import { waitForDevices } from '#/modules/AudioEngine/useCases';
@@ -42,6 +44,7 @@ import { createMidiClip } from '../demoUtils/createMidiClip';
 import { note } from '../demoUtils/note';
 import { syncArrangement } from '../demoUtils/syncArrangement';
 
+import type { Track } from '#/modules/Arrangement/stores';
 import type { MidiNote } from '../../../models/DemoProjectTypes';
 
 const TB = 380;
@@ -100,6 +103,26 @@ function addDev(time: { devices?: unknown[] }, type: string, name: string, param
             parameterValues: params,
         },
     ];
+}
+
+/** Commit the demo's tracks and seed the authored default Toaster kit when the device has none. */
+export function seedNebulaToasterState(tracks: Track[], toasterFolder: Track, selectedTrackId: string): Track[] {
+    setTrackState({ tracks, selectedTrackId });
+    const device = toasterFolder.devices[0];
+    if (device === undefined) {
+        throw new Error(`The "${toasterFolder.name}" folder has no device to carry its Toaster state.`);
+    }
+    if (device.deviceState === undefined) {
+        const content = templateDeviceContent.read('createNebulaDriftDemo');
+        if (!setDeviceState({ deviceId: device.id, state: content.toasterDeviceState() })) {
+            throw new Error(`The "${toasterFolder.name}" Toaster is missing from the committed track state.`);
+        }
+    }
+    const committedTracks = getTrackStoreState()?.tracks;
+    if (committedTracks === undefined) {
+        throw new Error('The Nebula Drift tracks were not committed.');
+    }
+    return committedTracks;
 }
 
 /** Section boundaries (beats) for generative patterns */
@@ -197,10 +220,10 @@ export function demo5_NebulaDrift(): void {
         },
     ];
 
-    const defaultPadNames = templateDeviceContent.read('createNebulaDriftDemo').defaultPadNames();
+    const toasterPadNames = templateDeviceContent.read('createNebulaDriftDemo').toasterPadNames();
     const toasterPadTracks = Array.from({ length: 16 }, (_, index) => {
         const child = createTrack({
-            name: defaultPadNames[index] ?? `Pad ${index + 1}`,
+            name: toasterPadNames[index] ?? `Pad ${index + 1}`,
             kind: 'midi',
             parentId: toasterFolder.id,
         });
@@ -1246,7 +1269,7 @@ export function demo5_NebulaDrift(): void {
                 continue;
             }
             const [st, en] = toasterSegRanges[state]!;
-            const padName = defaultPadNames[padIdx] ?? `Pad ${padIdx + 1}`;
+            const padName = toasterPadNames[padIdx] ?? `Pad ${padIdx + 1}`;
             const context = createMidiClip(time.id, `${padName} · ${toasterSegLabels[state]}`, st, en, time.color);
             list.push(context);
             toasterNotesByClipId[context.id] = arr;
@@ -1350,7 +1373,7 @@ export function demo5_NebulaDrift(): void {
     ];
 
     assertReleaseAdmittedDevices(tracks);
-    setTrackState({ tracks, selectedTrackId: tLeadMoog.id });
+    const committedTracks = seedNebulaToasterState(tracks, toasterFolder, tLeadMoog.id);
 
     const notesByClipId: Record<string, MidiNote[]> = {
         [cSub.id]: subN,
@@ -2319,7 +2342,7 @@ export function demo5_NebulaDrift(): void {
         addSidechainRoute(toasterPadTracks[0]!.id, tBassGroove.id, reeseSidechainDev.id, 'sc-comp-threshold');
     }
 
-    syncArrangement(tracks);
+    syncArrangement(committedTracks);
 
     projectTrackToLiveStrip({ trackId: toasterFolder.id });
 
