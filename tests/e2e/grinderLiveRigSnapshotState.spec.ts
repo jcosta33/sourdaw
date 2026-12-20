@@ -26,10 +26,14 @@ test('Live Rig snapshot indicators follow its controls and preset reload', async
     const clean = snapshots.getByRole('button', { name: 'Clean', exact: true });
     const drive = snapshots.getByRole('button', { name: 'Drive', exact: true });
     await expect(gain).toHaveAttribute('aria-valuenow', '6');
+    await expect(clean).toBeVisible();
+    await expect(drive).toBeVisible();
     await expect(clean).toHaveAttribute('aria-pressed', 'false');
     await expect(drive).toHaveAttribute('aria-pressed', 'false');
 
-    await drive.focus();
+    await clean.focus();
+    await clean.press('Tab');
+    await expect(drive).toBeFocused();
     await drive.press('Enter');
     await expect(gain).toHaveAttribute('aria-valuenow', '7');
     await expect(drive).toHaveAttribute('aria-pressed', 'true');
@@ -39,9 +43,15 @@ test('Live Rig snapshot indicators follow its controls and preset reload', async
         'aria-pressed',
         'true'
     );
+    await controls.getByRole('button', { name: '2 Overdrive', exact: true }).click();
     await sections.getByRole('button', { name: 'Presets', exact: true }).click();
+    await expect(gain).toHaveAttribute('aria-valuenow', '7');
+    await expect(clean).toHaveAttribute('aria-pressed', 'false');
+    await expect(drive).toHaveAttribute('aria-pressed', 'false');
+    await drive.click();
     await expect(drive).toHaveAttribute('aria-pressed', 'true');
-    await clean.click();
+    await clean.focus();
+    await clean.press('Enter');
     await expect(gain).toHaveAttribute('aria-valuenow', '3');
     await expect(clean).toHaveAttribute('aria-pressed', 'true');
     await sections.getByRole('button', { name: 'Pedals', exact: true }).click();

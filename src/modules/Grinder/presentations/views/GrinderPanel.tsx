@@ -921,6 +921,7 @@ function LabStage({ deviceId, patch }: { deviceId: string; patch: GrinderPatch }
 function BrowserRail({
     deviceId,
     patch,
+    basePatch,
     replacePatch,
     query,
     category,
@@ -928,12 +929,13 @@ function BrowserRail({
 }: {
     deviceId: string;
     patch: GrinderPatch;
+    basePatch: GrinderPatch;
     replacePatch: (next: GrinderPatch) => void;
     query: string;
     category: string;
     setCategory: (category: string) => void;
 }): ReactElement {
-    const appliedSnapshot = getAppliedGrinderSnapshotIndex(patch);
+    const appliedSnapshot = getAppliedGrinderSnapshotIndex(patch, basePatch);
     const categories = ['All', ...Array.from(new Set(GRINDER_PRESETS.map((preset) => preset.category)))];
     const filteredPresets = GRINDER_PRESETS.filter(
         (preset) =>
@@ -2168,6 +2170,7 @@ export const GrinderPanel = ({ deviceId }: { deviceId: string }): ReactElement =
                     <BrowserRail
                         deviceId={deviceId}
                         patch={patch}
+                        basePatch={state.basePatch}
                         replacePatch={replacePatch}
                         query={query}
                         category={category}
