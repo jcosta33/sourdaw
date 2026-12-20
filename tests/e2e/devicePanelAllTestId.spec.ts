@@ -68,9 +68,6 @@ test.describe('All device panels — open, verify, close', () => {
         await morph.focus();
         expect(await scrollOffsets()).toEqual(initialScroll);
         const firstCapture = captures[0];
-        if (!firstCapture) {
-            throw new Error('Capture A is missing');
-        }
         for (let step = 0; step < 50; step++) {
             if (await firstCapture.evaluate((button) => document.activeElement === button)) {
                 break;
