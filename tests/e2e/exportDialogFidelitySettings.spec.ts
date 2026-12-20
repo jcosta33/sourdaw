@@ -17,7 +17,9 @@ const AS_MIXED_COPY =
 const R128_COPY =
     'Measures programme loudness and inter-sample peaks, then applies one gain to reach -14 LUFS without exceeding -1 dBTP.';
 const EXPECTED_CARD_ORDER = ['Output channels', 'Sample Rate', 'Bit Depth', 'Dither', 'Loudness'];
+const EXPECTED_MP3_CARD_ORDER = [...EXPECTED_CARD_ORDER, 'MP3 Quality'];
 const DITHER_BUTTONS = ['Random', 'Repeatable', 'Off'];
+const MP3_BITRATE_BUTTONS = ['96k', '128k', '192k', '320k'];
 
 type Theme = (typeof THEMES)[number];
 type Viewport = (typeof VIEWPORTS)[number];
@@ -62,9 +64,12 @@ type FidelityMeasurement = {
         clientHeight: number;
         scrollWidth: number;
         clientWidth: number;
+        scrollPaddingBottom: string;
     };
     footerRect: Rectangle;
     fidelityRect: Rectangle;
+    gridTemplateColumns: string;
+    gridColumnCount: number;
     cards: CardMeasurement[];
     fields: FieldMeasurement[];
     paragraphs: string[];
@@ -166,6 +171,8 @@ async function measureFidelity(dialog: Locator): Promise<FidelityMeasurement> {
         if (fidelityGrid === null) {
             throw new Error('Fidelity card grid not found');
         }
+        const gridTemplateColumns = getComputedStyle(fidelityGrid).gridTemplateColumns;
+        const gridColumnCount = gridTemplateColumns.split(/\s+/).filter((track) => track.length > 0).length;
         const cardElements = Array.from(fidelityGrid.children);
         const cards: CardMeasurement[] = cardElements.map((card) => {
             const cardRectangle = rectOf(card);
@@ -205,6 +212,7 @@ async function measureFidelity(dialog: Locator): Promise<FidelityMeasurement> {
             throw new Error('Export dialog scrollport not found');
         }
         const scrollportRect = rectOf(scrollport);
+        const scrollPaddingBottom = getComputedStyle(scrollport).scrollPaddingBottom;
         const cancel = dialogElement.querySelector('[data-testid="export-cancel"]');
         const footer = cancel?.parentElement ?? null;
         if (footer === null) {
@@ -369,9 +377,12 @@ async function measureFidelity(dialog: Locator): Promise<FidelityMeasurement> {
                 clientHeight: scrollport.clientHeight,
                 scrollWidth: scrollport.scrollWidth,
                 clientWidth: scrollport.clientWidth,
+                scrollPaddingBottom,
             },
             footerRect,
             fidelityRect,
+            gridTemplateColumns,
+            gridColumnCount,
             cards,
             fields,
             paragraphs: Array.from(fidelity.querySelectorAll('p')).map((paragraph) =>
@@ -410,7 +421,12 @@ function fieldNamed(measurement: FidelityMeasurement, label: string): FieldMeasu
     return field;
 }
 
-function assertGeometry(measurement: FidelityMeasurement, context: string, viewport: Viewport): void {
+function assertGeometry(
+    measurement: FidelityMeasurement,
+    context: string,
+    viewport: Viewport,
+    expectedCardOrder: readonly string[] = EXPECTED_CARD_ORDER
+): void {
     expect
         .soft(measurement.dialogRect.width, `${context}: the dialog is comfortably widened`)
         .toBeGreaterThanOrEqual(MINIMUM_DESKTOP_DIALOG_WIDTH);
@@ -423,9 +439,19 @@ function assertGeometry(measurement: FidelityMeasurement, context: string, viewp
     expect
         .soft(
             measurement.cards.map((card) => card.title),
-            `${context}: Fidelity places the full-width Loudness card after Dither`
+            `${context}: Fidelity has the expected card order`
         )
-        .toEqual(EXPECTED_CARD_ORDER);
+        .toEqual(expectedCardOrder);
+    expect
+        .soft(measurement.gridColumnCount, `${context}: the Fidelity grid computes exactly two column tracks`)
+        .toBe(2);
+    assertCardSpansEnvelope(measurement, 'Loudness', context);
+    expect
+        .soft(
+            Number.parseFloat(measurement.scrollport.scrollPaddingBottom),
+            `${context}: the scrollport pins bottom focus clearance`
+        )
+        .toBeGreaterThan(0);
     expect
         .soft(
             cardNamed(measurement, 'Bit Depth').emptyBelowContent,
@@ -455,11 +481,15 @@ function assertGeometry(measurement: FidelityMeasurement, context: string, viewp
         }
     }
     expect.soft(measurement.cardsInsideFidelity, `${context}: Fidelity cards stay inside the section`).toBe(true);
-    expect.soft(measurement.overflow, `${context}: no horizontal overflow`).toMatchObject({
-        pageX: false,
-        scrollportX: false,
-        fidelityX: false,
-    });
+    // dialog.scrollWidth is intentionally not asserted: the pre-existing header's
+    // -1.5rem horizontal margins overhang by 24px and are clipped by overflow-hidden.
+    expect
+        .soft(measurement.overflow, `${context}: no horizontal overflow in the page, scrollport, or Fidelity section`)
+        .toMatchObject({
+            pageX: false,
+            scrollportX: false,
+            fidelityX: false,
+        });
     expect
         .soft(
             measurement.cards.filter((card) => card.overflowX || card.overflowY).map((card) => card.title),
@@ -470,6 +500,18 @@ function assertGeometry(measurement: FidelityMeasurement, context: string, viewp
     expect
         .soft(measurement.scrollport.rect.bottom, `${context}: the scrollport ends at the footer boundary`)
         .toBeLessThanOrEqual(measurement.footerRect.top + GEOMETRY_TOLERANCE);
+}
+
+function assertCardSpansEnvelope(measurement: FidelityMeasurement, title: string, context: string): void {
+    const card = cardNamed(measurement, title);
+    const envelopeLeft = Math.min(...measurement.cards.map((candidate) => candidate.rect.left));
+    const envelopeRight = Math.max(...measurement.cards.map((candidate) => candidate.rect.right));
+    expect
+        .soft(Math.abs(card.rect.left - envelopeLeft), `${context}: ${title} starts at the Fidelity card envelope`)
+        .toBeLessThanOrEqual(GEOMETRY_TOLERANCE);
+    expect
+        .soft(Math.abs(card.rect.right - envelopeRight), `${context}: ${title} ends at the Fidelity card envelope`)
+        .toBeLessThanOrEqual(GEOMETRY_TOLERANCE);
 }
 
 function assertFooterIntersectionFree(measurement: FidelityMeasurement, context: string): void {
@@ -514,6 +556,18 @@ function assertFieldParts(field: FieldMeasurement, context: string, unit: string
     expect.soft(field.type, `${context}: is a number input`).toBe('number');
     expect.soft(field.inLoudnessCard, `${context}: lives in the Loudness card`).toBe(true);
     expect.soft(field.partsInsideLoudnessCard, `${context}: field, label and unit stay inside the card`).toBe(true);
+}
+
+function assertFocusedFieldClear(field: FieldMeasurement, measurement: FidelityMeasurement, context: string): void {
+    expect
+        .soft(field.rect.top, `${context}: focused field stays inside the scrollport at the top`)
+        .toBeGreaterThanOrEqual(measurement.scrollport.rect.top - GEOMETRY_TOLERANCE);
+    expect
+        .soft(field.rect.bottom, `${context}: focused field stays inside the scrollport at the bottom`)
+        .toBeLessThanOrEqual(measurement.scrollport.rect.bottom - 4);
+    expect
+        .soft(field.rect.bottom, `${context}: focused field is never clipped by the footer`)
+        .toBeLessThanOrEqual(measurement.footerRect.top - GEOMETRY_TOLERANCE);
 }
 
 async function assertAsMixedState(dialog: Locator, measurement: FidelityMeasurement): Promise<void> {
@@ -645,13 +699,35 @@ for (const theme of THEMES) {
                 )
                 .toBeLessThanOrEqual(focused.footerRect.top - GEOMETRY_TOLERANCE);
 
-            await dialog.getByRole('button', { name: '-14 LUFS', exact: true }).click();
-            await expect(dialog.getByRole('spinbutton', { name: 'Target loudness', exact: true })).toBeVisible();
+            await lufsButton.click();
+            const targetLoudness = dialog.getByRole('spinbutton', { name: 'Target loudness', exact: true });
+            await expect(targetLoudness).toBeVisible();
             await scrollFidelityIntoView(dialog);
             const r128 = await measureFidelity(dialog);
             assertGeometry(r128, `${context} R128`, viewport);
             await assertR128State(dialog, r128);
             assertFooterIntersectionFree(r128, `${context} R128 at Fidelity`);
+
+            await lufsButton.evaluate((element) => element.focus());
+            await expect(lufsButton).toBeFocused();
+            await page.keyboard.press('Tab');
+            await settle(page);
+            await expect(targetLoudness).toBeFocused();
+            const targetFocused = await measureFidelity(dialog);
+            assertFocusedFieldClear(
+                fieldNamed(targetFocused, 'Target loudness'),
+                targetFocused,
+                `${context} R128 Target loudness after Tab`
+            );
+            await page.keyboard.press('Tab');
+            await settle(page);
+            await expect(ceiling).toBeFocused();
+            const ceilingFocusedR128 = await measureFidelity(dialog);
+            assertFocusedFieldClear(
+                fieldNamed(ceilingFocusedR128, 'True peak ceiling'),
+                ceilingFocusedR128,
+                `${context} R128 True peak ceiling after Tab`
+            );
 
             await scrollBodyTo(dialog, 'bottom');
             const r128Bottom = await measureFidelity(dialog);
@@ -661,6 +737,46 @@ for (const theme of THEMES) {
             const screenshot = await dialog.screenshot({ animations: 'disabled' });
             await testInfo.attach(`export-dialog-fidelity-${theme}-${viewportLabel}.png`, {
                 body: screenshot,
+                contentType: 'image/png',
+            });
+
+            const mp3Checkbox = dialog.getByTestId('export-format-mp3');
+            await mp3Checkbox.click();
+            await expect(mp3Checkbox).toHaveAttribute('aria-checked', 'true');
+            await scrollFidelityIntoView(dialog);
+            const mp3 = await measureFidelity(dialog);
+            assertGeometry(mp3, `${context} MP3`, viewport, EXPECTED_MP3_CARD_ORDER);
+            assertCardSpansEnvelope(mp3, 'MP3 Quality', `${context} MP3`);
+            await assertR128State(dialog, mp3);
+            const mp3Quality = cardNamed(mp3, 'MP3 Quality');
+            expect
+                .soft(
+                    mp3Quality.buttons.map((button) => button.label),
+                    `${context} MP3: MP3 Quality offers its four bitrates`
+                )
+                .toEqual(MP3_BITRATE_BUTTONS);
+            for (const button of mp3Quality.buttons) {
+                expect
+                    .soft(button.rect.left, `${context} MP3: ${button.label} does not overflow left`)
+                    .toBeGreaterThanOrEqual(mp3Quality.rect.left - GEOMETRY_TOLERANCE);
+                expect
+                    .soft(button.rect.right, `${context} MP3: ${button.label} does not overflow right`)
+                    .toBeLessThanOrEqual(mp3Quality.rect.right + GEOMETRY_TOLERANCE);
+                expect
+                    .soft(button.rect.top, `${context} MP3: ${button.label} does not overflow top`)
+                    .toBeGreaterThanOrEqual(mp3Quality.rect.top - GEOMETRY_TOLERANCE);
+                expect
+                    .soft(button.rect.bottom, `${context} MP3: ${button.label} does not overflow bottom`)
+                    .toBeLessThanOrEqual(mp3Quality.rect.bottom + GEOMETRY_TOLERANCE);
+            }
+            assertFooterIntersectionFree(mp3, `${context} MP3 at Fidelity`);
+            await scrollBodyTo(dialog, 'bottom');
+            const mp3Bottom = await measureFidelity(dialog);
+            assertMaxScrollFooterClear(mp3Bottom, `${context} MP3 at max scroll`);
+            await scrollFidelityIntoView(dialog);
+            const mp3Screenshot = await dialog.screenshot({ animations: 'disabled' });
+            await testInfo.attach(`export-dialog-fidelity-mp3-${theme}-${viewportLabel}.png`, {
+                body: mp3Screenshot,
                 contentType: 'image/png',
             });
             await testInfo.attach('export-dialog-fidelity.json', {
@@ -674,6 +790,10 @@ for (const theme of THEMES) {
                         focused,
                         r128,
                         r128Bottom,
+                        targetFocused,
+                        ceilingFocusedR128,
+                        mp3,
+                        mp3Bottom,
                     },
                     null,
                     2
