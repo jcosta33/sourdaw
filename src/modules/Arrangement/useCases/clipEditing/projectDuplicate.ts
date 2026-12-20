@@ -1,6 +1,5 @@
 import { type AppAction } from '#/utils/handlerContract';
 
-import { getHeldClips } from '../../models/TrackAlternativeClips';
 import { type Clip, sanitizeTrackSnapshot } from '../../stores/trackStore';
 import { buildDuplicateClipInput } from '../clip/buildDuplicateClipInput';
 import { isClipDropCompatible } from '../clip/isClipDropCompatible';
@@ -32,9 +31,7 @@ export function projectDuplicate(
     if (!clip || !isClipDropCompatible(clip.type, destination.kind)) {
         return null;
     }
-    const existingClipNames = state.tracks
-        ? state.tracks.flatMap((track) => getHeldClips(track).map((held) => held.name))
-        : [...state.clips.map((owner) => owner.clip.name), ...state.inactiveAlternativeClipNames];
+    const existingClipNames = [...state.clips.map((owner) => owner.clip.name), ...state.inactiveAlternativeClipNames];
     const copy: Clip = {
         ...buildDuplicateClipInput(clip, {
             targetClipId,
@@ -53,21 +50,14 @@ export function projectDuplicate(
     ) {
         return null;
     }
-    const clips = insertRestoredClips(
-        state.clips,
-        destination.id,
-        undefined,
-        [copy],
-        tracks.map((track) => track.id)
-    );
-    if (!state.tracks) {
-        return { ...state, clips };
-    }
     return {
         ...state,
-        clips,
-        tracks: state.tracks.map((track) =>
-            track.id === destination.id ? { ...track, clips: [...track.clips, copy] } : track
+        clips: insertRestoredClips(
+            state.clips,
+            destination.id,
+            undefined,
+            [copy],
+            tracks.map((track) => track.id)
         ),
     };
 }

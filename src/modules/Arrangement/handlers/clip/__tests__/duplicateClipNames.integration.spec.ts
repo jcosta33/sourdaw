@@ -335,7 +335,6 @@ describe('duplicate clip name integration', () => {
             (clipId) => projected!.clips.find((owner) => owner.clip.id === clipId)?.clip.name
         );
         expect(projectedNames).toEqual(liveNames);
-        expect(projected!.tracks?.[0]?.clips.map((clip) => clip.id)).toEqual(['a', 'b', 'copy-a', 'copy-b']);
     });
 
     it('avoids names held by another track and by an inactive alternative', async () => {
