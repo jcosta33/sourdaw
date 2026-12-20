@@ -307,12 +307,12 @@ describe('offline device-param automation capability coverage', () => {
         // Channel and Engine Mode are no longer automatable, so their two
         // pairs leave this offline-only census while safe controls remain in
         // the descriptor contract. Gluten Lookahead also leaves the census
-        // because changing it alters latency. Crust Lookahead and Bacteria
-        // crossover mode and band count also change latency.
+        // because changing it alters latency. Crust Lookahead and True Peak,
+        // and Bacteria crossover mode and band count also change latency.
         expect(census.deviceLevelExemptions).toBe(158);
         // Dutch Oven's 21 named residuals now carry pinned additive ordinals.
         // Toaster swing remains in the distinct host note-timing route.
-        expect(census.parameterLevelExemptions).toBe(16);
+        expect(census.parameterLevelExemptions).toBe(15);
 
         // (v) Every native factory now has a descriptor. This stays a separate
         // census class because an undescribed factory falls outside both the
@@ -351,15 +351,16 @@ describe('offline device-param automation capability coverage', () => {
 
     it('covers Crust Sat Mix while retaining individual reasons for its other automatable parameters', () => {
         const census = walkNativeDspCensus();
-        expect(census.perDevice.get('crust')).toEqual({ covered: 1, exempt: 14, deviceLevel: false });
+        expect(census.perDevice.get('crust')).toEqual({ covered: 1, exempt: 13, deviceLevel: false });
         expect(census.coveredPairs).toContain('crust:satMix');
         expect(isCrustOfflineParameter('satMix')).toBe(true);
         expect(isCrustOfflineParameter('gain')).toBe(false);
         expect(isCrustOfflineParameter('unknown')).toBe(false);
     });
 
-    it('excludes Crust Lookahead while keeping Gain in the automation population', () => {
+    it('excludes Crust latency controls while keeping Gain in the automation population', () => {
         const crust = getBuiltinPlugins().find((plugin) => plugin.id === 'crust');
+        expect(crust?.parameters.find((parameter) => parameter.id === 'truePeak')?.automatable).toBe(false);
         expect(crust?.parameters.find((parameter) => parameter.id === 'lookahead')?.automatable).toBe(false);
         expect(crust?.parameters.find((parameter) => parameter.id === 'gain')?.automatable).toBe(true);
     });

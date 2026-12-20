@@ -125,6 +125,13 @@ export async function createCrustNode(
     const horizon = isOfflineAudioContext(ctx) && registerOfflinePlan ? ctx.length : null;
     const offline = horizon !== null;
     const workletGeneration = allocateWorkletControlGeneration();
+    type ProcessorOptions =
+        | { wasmModule: WebAssembly.Module }
+        | { wasmModule: WebAssembly.Module; offline: true; horizon: number; workletGeneration: number };
+    let processorOptions: ProcessorOptions = { wasmModule: wasmLease.module };
+    if (horizon !== null) {
+        processorOptions = { wasmModule: wasmLease.module, offline: true, horizon, workletGeneration };
+    }
     let node: AudioWorkletNode;
     try {
         node = new AudioWorkletNode(ctx, 'crust-processor', {
@@ -133,9 +140,7 @@ export async function createCrustNode(
             outputChannelCount: [STEREO_CHANNEL_COUNT],
             channelCount: STEREO_CHANNEL_COUNT,
             channelCountMode: 'explicit',
-            processorOptions: offline
-                ? { wasmModule: wasmLease.module, offline, horizon, workletGeneration }
-                : { wasmModule: wasmLease.module },
+            processorOptions,
         });
         wasmLease.commit();
     } catch (error) {
@@ -267,7 +272,7 @@ export async function createCrustNode(
             ) {
                 throw new Error('Invalid or unavailable Crust offline automation plan');
             }
-            scheduled = segments.map((segment) => ({ ...segment }));
+            scheduled = structuredClone(segments);
             try {
                 unregister = registerOfflinePlan(node, admit);
             } catch (error) {

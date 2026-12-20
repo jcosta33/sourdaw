@@ -22,25 +22,27 @@ export type AdmitCrustOfflineAutomation = {
     readonly segments: readonly CrustOfflineSegment[];
 };
 
+function validFrameSpan(segment: CrustOfflineSegment, previousEnd: number, horizon: number): boolean {
+    return (
+        Number.isSafeInteger(segment.startFrame) &&
+        Number.isSafeInteger(segment.endFrame) &&
+        segment.startFrame >= previousEnd &&
+        segment.endFrame >= segment.startFrame &&
+        segment.endFrame <= horizon
+    );
+}
+
+function validMix(value: number): boolean {
+    return Number.isFinite(value) && value >= 0 && value <= 100;
+}
+
 export function isValidCrustOfflineSchedule(segments: readonly CrustOfflineSegment[], horizon: number): boolean {
     if (!Number.isSafeInteger(horizon) || horizon < 0 || segments.length === 0) {
         return false;
     }
     let end = 0;
     for (const segment of segments) {
-        if (
-            !Number.isSafeInteger(segment.startFrame) ||
-            !Number.isSafeInteger(segment.endFrame) ||
-            segment.startFrame < end ||
-            segment.endFrame < segment.startFrame ||
-            segment.endFrame > horizon ||
-            !Number.isFinite(segment.startValue) ||
-            segment.startValue < 0 ||
-            segment.startValue > 100 ||
-            !Number.isFinite(segment.endValue) ||
-            segment.endValue < 0 ||
-            segment.endValue > 100
-        ) {
+        if (!validFrameSpan(segment, end, horizon) || !validMix(segment.startValue) || !validMix(segment.endValue)) {
             return false;
         }
         end = segment.endFrame;

@@ -59,7 +59,6 @@ export const PARAMETER_LEVEL_OFFLINE_AUTOMATION_EXEMPTIONS: Readonly<Record<stri
             releaseAuto: 'Release auto mode has no offline scheduled binding.',
             channelLinkTransient: 'Transient channel link has no offline scheduled binding.',
             channelLinkRelease: 'Release channel link has no offline scheduled binding.',
-            truePeak: 'True Peak has no offline scheduled binding; its latency-changing automation is owned by #8469.',
             oversampling:
                 'Saturator oversampling has no offline scheduled binding; its discrete filter changes need their own proof.',
             satEnabled: 'Saturator enable has no offline scheduled binding.',

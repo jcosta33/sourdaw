@@ -517,7 +517,7 @@ describe('decibel arguments on level-bearing commands', () => {
     it('setClipGain refuses a request above the clip ceiling', async () => {
         const refusal = await refusalOf({ type: 'setClipGain', payload: { clipId: CLIP_ID, gainDb: 12 } });
 
-        expect(refusal).toContain("above this control's ceiling of 6.0 dB");
+        expect(refusal).toContain("above this control's ceiling of 6.02 dB");
         expect(clipGain()).toBe(0.5);
     });
 
@@ -760,7 +760,7 @@ describe('decibel arguments on level-bearing commands', () => {
             {
                 label: 'setClipGain',
                 action: { type: 'setClipGain', payload: { clipId: CLIP_ID, gainDb: 12 } } satisfies AppAction,
-                reason: `${CEILING} 6.0 dB`,
+                reason: `${CEILING} 6.02 dB`,
             },
             {
                 label: 'setSend',
@@ -788,7 +788,10 @@ describe('decibel arguments on level-bearing commands', () => {
             expect(result).toMatchObject({ reason: expect.stringContaining(reason) });
         });
 
-        it('setTempo inside a tempo ramp', async () => {
+        it.each([
+            { label: 'by default', options: undefined },
+            { label: 'under atomic compensation', options: { requireCompensation: true } },
+        ])('setTempo inside a tempo ramp $label', async ({ options }) => {
             tempoMapStore.set({
                 changes: [
                     { id: 'tc-a', beat: 0, tempo: 90, curve: 'linear' },
@@ -797,11 +800,49 @@ describe('decibel arguments on level-bearing commands', () => {
             });
             transportStore.set({ ...defaultTransportState, playheadPosition: 4 });
 
-            const result = await executeAppActionBatch([{ type: 'setTempo', payload: { bpm: 111 } }]);
+            const result = await executeAppActionBatch([{ type: 'setTempo', payload: { bpm: 111 } }], options);
 
             expect(result).toMatchObject({
-                status: 'conflicted',
-                reason: expect.stringContaining('the playhead is inside a tempo ramp'),
+                status: options === undefined ? 'conflicted' : 'rejected',
+                reason: expect.stringContaining('Cannot set 111 BPM here: the playhead is inside a tempo ramp'),
+            });
+        });
+
+        it('setTempo inside a tempo ramp names the ramp when it follows another action in an atomic batch', async () => {
+            tempoMapStore.set({
+                changes: [
+                    { id: 'tc-a', beat: 0, tempo: 90, curve: 'linear' },
+                    { id: 'tc-b', beat: 8, tempo: 130, curve: 'instant' },
+                ],
+            });
+            transportStore.set({ ...defaultTransportState, playheadPosition: 4 });
+
+            const result = await executeAppActionBatch(
+                [
+                    { type: 'setTrackGain', payload: { trackId: TRACK_ID, expectedGain: 0.8, gainDb: -6 } },
+                    { type: 'setTempo', payload: { bpm: 111 } },
+                ],
+                { requireCompensation: true }
+            );
+
+            expect(result).toMatchObject({
+                status: 'rejected',
+                reason: expect.stringContaining('Cannot set 111 BPM here: the playhead is inside a tempo ramp'),
+            });
+        });
+
+        it('setTempo with no inverse outside a tempo ramp keeps the generic compensation text', async () => {
+            tempoMapStore.set({ changes: [{ id: 'tc-a', beat: 0, tempo: 90, curve: 'instant' }] });
+            transportStore.set({ ...defaultTransportState, playheadPosition: 4 });
+
+            const result = await executeAppActionBatch(
+                [{ type: 'setTempo', payload: { bpm: 111, tempoChangeId: 'tc-missing' } }],
+                { requireCompensation: true }
+            );
+
+            expect(result).toMatchObject({
+                status: 'rejected',
+                reason: 'Action is not compensable inside an atomic batch: setTempo',
             });
         });
 

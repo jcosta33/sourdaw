@@ -355,7 +355,12 @@ describe('two shipped Levain processors through the offline MIDI route', () => {
         vi.stubGlobal('AudioContext', FakeAudioContext);
         vi.stubGlobal('OfflineAudioContext', FakeOfflineAudioContext);
         vi.stubGlobal('AudioWorkletNode', SimulatedAudioWorkletNode);
-        const offlineCtx = { sampleRate: SAMPLE_RATE, currentTime: 0, state: 'running' } as OfflineAudioContext;
+        const offlineCtx = {
+            sampleRate: SAMPLE_RATE,
+            currentTime: 0,
+            state: 'running',
+            createGain: vi.fn(() => ({ gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() })),
+        } as unknown as OfflineAudioContext;
         const a = makeTrack('a', true);
         const b = makeTrack('b', false);
         const aCaptured = captureOfflineLevain({ deviceId: a.devices[0]!.id, device: a.devices[0], state: null });

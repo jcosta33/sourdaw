@@ -606,6 +606,91 @@ describe('beginConfirmedCommandExecution', () => {
             }
         });
 
+        const clipOnOther = { id: 'clip-on-other', trackId: owners.otherTrack.id };
+        const clipOnProtected = { id: 'clip-on-protected', trackId: owners.protectedTrack.id };
+
+        function createClipContext(): ProjectContext {
+            return {
+                ...liveContext,
+                tracks: liveContext.tracks.map((track): ProjectContextTrack => {
+                    const clip = track.id === owners.otherTrack.id ? clipOnOther : clipOnProtected;
+                    return {
+                        ...track,
+                        clipCount: 1,
+                        clips: [{ id: clip.id, name: clip.id, type: 'audio', startBeat: 0, endBeat: 4, noteCount: 0 }],
+                    };
+                }),
+            };
+        }
+
+        it('refuses a multi-clip move whose destination is a protected track', async () => {
+            mocks.getContext.mockReturnValue(createClipContext());
+            const action = {
+                type: 'moveClips',
+                payload: {
+                    ripple: false,
+                    moves: [{ clipId: clipOnOther.id, trackId: owners.protectedTrack.id, startBeat: 8 }],
+                },
+            } satisfies PendingAppActionConfirmation['actions'][number];
+
+            await expectAuthorizationPreflightFailure(
+                protectTrackWith(action),
+                'The executable action batch targets protected IDs: track-protected.'
+            );
+            expect(mocks.failPreflight).toHaveBeenCalledTimes(1);
+        });
+
+        it('refuses a multi-clip move that takes a clip off a protected track', async () => {
+            mocks.getContext.mockReturnValue(createClipContext());
+            const action = {
+                type: 'moveClips',
+                payload: {
+                    ripple: false,
+                    moves: [{ clipId: clipOnProtected.id, trackId: owners.otherTrack.id, startBeat: 8 }],
+                },
+            } satisfies PendingAppActionConfirmation['actions'][number];
+
+            await expectAuthorizationPreflightFailure(
+                protectTrackWith(action),
+                'The executable action batch targets protected IDs: track-protected.'
+            );
+            expect(mocks.failPreflight).toHaveBeenCalledTimes(1);
+        });
+
+        it('admits a multi-clip move between unprotected tracks', () => {
+            mocks.getContext.mockReturnValue(createClipContext());
+            const action = {
+                type: 'moveClips',
+                payload: {
+                    ripple: false,
+                    moves: [{ clipId: clipOnOther.id, trackId: owners.otherTrack.id, startBeat: 8 }],
+                },
+            } satisfies PendingAppActionConfirmation['actions'][number];
+
+            const result = beginConfirmedCommandExecution({
+                confirmation: protectTrackWith(action),
+                priorVerifiedBatchReceipt: null,
+                recoveringPendingEffects: false,
+            });
+
+            expect(result.status).toBe('ready');
+            expect(mocks.failPreflight).not.toHaveBeenCalled();
+        });
+
+        it('refuses a single clip move onto a protected track', async () => {
+            mocks.getContext.mockReturnValue(createClipContext());
+            const action = {
+                type: 'moveClip',
+                payload: { clipId: clipOnOther.id, trackId: owners.protectedTrack.id, startBeat: 8 },
+            } satisfies PendingAppActionConfirmation['actions'][number];
+
+            await expectAuthorizationPreflightFailure(
+                protectTrackWith(action),
+                'The executable action batch targets protected IDs: track-protected.'
+            );
+            expect(mocks.failPreflight).toHaveBeenCalledTimes(1);
+        });
+
         it('refuses an addDevice onto a protected track', async () => {
             const action = {
                 type: 'addDevice',

@@ -284,8 +284,29 @@ describe('Crust offline Sat Mix automation', () => {
         expect(Array.from(values.slice(5, 13))).toEqual([20, 30, 40, 60, 30, 0, 0, 0]);
     });
 
+    it('accepts a restated seed and stamps its ramp', async () => {
+        vi.stubGlobal('currentFrame', 0);
+        const proc = await offline();
+        vi.spyOn(CrustInstanceMock.prototype, 'get_input_left_ptr').mockReturnValue(0);
+        const scheduled = vi.spyOn(CrustInstanceMock.prototype, 'process_with_sat_mix_automation');
+        send(proc, plan([{ startFrame: 0, endFrame: 2, startValue: 20, endValue: 60, restatesSeed: true }]));
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'crust-offline-automation-ready' });
+        block(proc);
+        expect(scheduled).toHaveBeenCalledExactlyOnceWith(128, 0);
+        expect(Array.from(new Float32Array(memory.buffer, 4096, 4))).toEqual([20, 40, 60, 60]);
+    });
+
     it.each([
         ['stale generation', { ...plan(), workletGeneration: 8 }],
+        [
+            'false restated seed',
+            plan([{ startFrame: 0, endFrame: 1, startValue: 0, endValue: 1, restatesSeed: false }]),
+        ],
+        ['unknown segment property', plan([{ startFrame: 0, endFrame: 1, startValue: 0, endValue: 1, extra: true }])],
+        ['unknown envelope property', { ...plan(), extra: true }],
+        ['negative mix', plan([{ startFrame: 0, endFrame: 1, startValue: -1, endValue: 1 }])],
+        ['mix above 100', plan([{ startFrame: 0, endFrame: 1, startValue: 0, endValue: 101 }])],
+        ['frame beyond horizon', plan([{ startFrame: 0, endFrame: 513, startValue: 0, endValue: 1 }])],
         ['malformed segment', plan([null])],
         [
             'overlapping segments',

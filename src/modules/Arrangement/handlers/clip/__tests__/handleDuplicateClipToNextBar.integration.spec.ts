@@ -79,4 +79,21 @@ describe('handleDuplicateClipToNextBar atomic integration', () => {
         expect(trackStore.value?.tracks[0]?.clips).toHaveLength(1);
         expect(trackStore.value?.tracks[0]?.clips[0]?.id).toBe('clip-1');
     });
+
+    it('stays a singleton action and refuses to join a batch that removes its owning track', async () => {
+        const result = await executeAppActionBatch(
+            [
+                { type: 'duplicateClipToNextBar', payload: { clipId: 'clip-1' } },
+                { type: 'removeTrack', payload: { trackId: 'track-1' } },
+            ],
+            { source: 'prompt' }
+        );
+
+        expect(result).toMatchObject({
+            status: 'rejected',
+            reason: expect.stringContaining('Action must execute as a singleton batch: duplicateClipToNextBar'),
+        });
+        expect(trackStore.value?.tracks).toHaveLength(1);
+        expect(trackStore.value?.tracks[0]?.clips).toHaveLength(1);
+    });
 });
