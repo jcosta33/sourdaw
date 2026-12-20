@@ -98,28 +98,41 @@ export function sampleProcessTree(
 }
 
 type StoredStartComparison = 'match' | 'mismatch' | 'unavailable';
+type StoredStartComparisonResult = {
+    state: StoredStartComparison;
+    inheritedStartedAt?: string;
+};
 
 // An unreadable legacy probe is not proof of replacement.
+function compareStoredStartResult(
+    host: Pick<ProcessTreeHost, 'processStartedAtInherited'>,
+    pid: number,
+    storedStartedAt: string,
+    currentStartedAt: string | undefined
+): StoredStartComparisonResult {
+    if (currentStartedAt === storedStartedAt) {
+        return { state: 'match' };
+    }
+    if (host.processStartedAtInherited === undefined) {
+        return { state: currentStartedAt === undefined ? 'unavailable' : 'mismatch' };
+    }
+    const inheritedStartedAt = host.processStartedAtInherited(pid);
+    if (inheritedStartedAt === storedStartedAt) {
+        return { state: 'match', inheritedStartedAt };
+    }
+    if (currentStartedAt === undefined || inheritedStartedAt === undefined) {
+        return { state: 'unavailable', inheritedStartedAt };
+    }
+    return { state: 'mismatch', inheritedStartedAt };
+}
+
 function compareStoredStart(
     host: Pick<ProcessTreeHost, 'processStartedAtInherited'>,
     pid: number,
     storedStartedAt: string,
     currentStartedAt: string | undefined
 ): StoredStartComparison {
-    if (currentStartedAt === storedStartedAt) {
-        return 'match';
-    }
-    if (host.processStartedAtInherited === undefined) {
-        return currentStartedAt === undefined ? 'unavailable' : 'mismatch';
-    }
-    const inheritedStartedAt = host.processStartedAtInherited(pid);
-    if (inheritedStartedAt === storedStartedAt) {
-        return 'match';
-    }
-    if (inheritedStartedAt === undefined) {
-        return 'unavailable';
-    }
-    return 'mismatch';
+    return compareStoredStartResult(host, pid, storedStartedAt, currentStartedAt).state;
 }
 
 function readTrackedStarts(
@@ -464,11 +477,16 @@ export function terminateProcessTree(
     const sampled = rows === undefined ? undefined : sampleProcessRows(pid, tree, rows, sessionToken, host);
     const rootStoredStart = tracked.get(pid);
     const rootCurrentStart = rootStoredStart === undefined ? undefined : host.processStartedAt(pid);
-    const rootComparison =
-        rootStoredStart === undefined ? undefined : compareStoredStart(host, pid, rootStoredStart, rootCurrentStart);
+    const rootComparisonResult =
+        rootStoredStart === undefined
+            ? undefined
+            : compareStoredStartResult(host, pid, rootStoredStart, rootCurrentStart);
+    const rootComparison = rootComparisonResult?.state;
     const rootReplaced = tree.invalidated.has(pid) || rootComparison === 'mismatch';
-    const rootTreeSignalAuthorized =
-        !rootReplaced && !(rootComparison === 'unavailable' && rootCurrentStart !== undefined);
+    const rootUnreadableWithEvidence =
+        rootComparison === 'unavailable' &&
+        (rootCurrentStart !== undefined || rootComparisonResult?.inheritedStartedAt !== undefined);
+    const rootTreeSignalAuthorized = !rootReplaced && !rootUnreadableWithEvidence;
     if (host.platform() === 'win32' && rootTreeSignalAuthorized) {
         host.terminateWindowsTree(pid);
         return;
