@@ -45,6 +45,10 @@ export async function selectToasterFactoryKit(deviceId: string, presetId: string
     }
     const label = `Load ${kit.name}`;
     const renames = planFactoryPadTrackRenames(trackId, deviceId, before, kit);
+    if (renames?.status === 'conflict') {
+        notifyUser('Could not load the kit while the project is changing.', 'warning');
+        return;
+    }
     try {
         const result = await executeAppActionBatch(
             [

@@ -9,6 +9,8 @@ import { TOASTER_PAD_COUNT, type ToasterKit } from '../models/ToasterKit';
 import { TOASTER_KIT_STATE_VERSION } from '../models/ToasterKitState';
 import { isToasterPadTrackId } from '../models/ToasterPadTrackId';
 
+import { capturePadTopology } from './capturePadTopology';
+
 export function planFactoryPadTrackRenames(trackId: string, deviceId: string, before: unknown, kit: ToasterKit) {
     if (
         !isRecord(before) ||
@@ -49,31 +51,18 @@ export function planFactoryPadTrackRenames(trackId: string, deviceId: string, be
     if (actions.length === 0) {
         return null;
     }
-    function rawOrderMatches(): boolean {
+    const topology = capturePadTopology(trackId, deviceId);
+    if (!topology) {
+        return { status: 'conflict' as const };
+    }
+    function rawTopologyMatches(): boolean {
         return runOutsideAutomergeStoragePublisherScope(() => {
             const document = getCrdtDoc<Readonly<Record<string, unknown>>>(DOC_PREFIX_ROOT);
-            if (!document || !isRecord(document.tracks) || !Array.isArray(document.tracks.tracks)) {
-                return false;
-            }
-            const rawChildren = document.tracks.tracks.filter(
-                (track: unknown) => isRecord(track) && track.parentId === trackId
-            );
-            return (
-                rawChildren.length === children.length &&
-                rawChildren.every(
-                    (track: unknown, index: number) =>
-                        isRecord(track) &&
-                        track.id === children[index]?.id &&
-                        track.kind === 'midi' &&
-                        track.outputId === trackId
-                )
-            );
+            return document !== undefined && topology(document);
         });
     }
-    if (!rawOrderMatches()) {
-        return null;
-    }
     return {
+        status: 'planned' as const,
         actions,
         isCurrent: () => {
             const current = getAllTracks();
@@ -83,7 +72,7 @@ export function planFactoryPadTrackRenames(trackId: string, deviceId: string, be
             }
             const currentChildren = current.filter((track) => track.parentId === trackId);
             return (
-                rawOrderMatches() &&
+                rawTopologyMatches() &&
                 currentChildren.length === children.length &&
                 currentChildren.every(
                     (track, index) =>

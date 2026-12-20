@@ -1,3 +1,5 @@
+import { getObjectId } from '@automerge/automerge';
+
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
@@ -618,5 +620,84 @@ describe('factory kit pad track names', () => {
             target.pads.map((pad) => pad.name)
         );
         expect(undoHistoryStore.value?.past.length).toBeGreaterThan(0);
+    });
+    it('refuses a stale raw cohort before selecting a kit', async () => {
+        const { source, children } = seed808();
+        const detached = JSON.parse(JSON.stringify(children[5]));
+        mutateCrdtDoc<{ tracks: TrackStoreState }>({
+            id: 'root',
+            changeFn: (document) => {
+                const i = document.tracks.tracks.findIndex((track) => track.id === children[5]?.id);
+                document.tracks.tracks.splice(i, 1);
+                document.tracks.tracks.splice(i + 1, 0, detached);
+            },
+        });
+        const before = getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks;
+        const expected = JSON.parse(JSON.stringify(before));
+        await selectToasterFactoryKit('toaster', '909-punchy');
+        const raw = getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks;
+        expect(raw).toEqual(expected);
+        expect(raw?.[0]?.devices[0]?.deviceState).toEqual(toToasterKitState(source));
+        expect(undoHistoryStore.value?.past ?? []).toEqual([]);
+    });
+
+    it('refuses a same-ID peer replacement during selection', async () => {
+        const { source, children } = seed808();
+        const id = children[5]?.id;
+        const before = getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks.find((track) => track.id === id);
+        if (!before) {
+            throw new Error('Missing child');
+        }
+        const oldId = getObjectId(before);
+        const detached = JSON.parse(JSON.stringify(before));
+        const selection = selectToasterFactoryKit('toaster', '909-punchy');
+        mutateCrdtDoc<{ tracks: TrackStoreState }>({
+            id: 'root',
+            changeFn: (document) => {
+                const i = document.tracks.tracks.findIndex((track) => track.id === id);
+                document.tracks.tracks.splice(i, 1, { ...detached, gain: 0.31 });
+            },
+        });
+        const peer = getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks.find((track) => track.id === id);
+        if (!peer) {
+            throw new Error('Missing peer');
+        }
+        expect(getObjectId(peer)).not.toBe(oldId);
+        await selection;
+        const raw = getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks;
+        expect(raw?.find((track) => track.id === id)?.gain).toBe(0.31);
+        expect(raw?.find((track) => track.id === id)?.name).toBe(source.pads[5]?.name);
+        expect(raw?.[0]?.devices[0]?.deviceState).toEqual(toToasterKitState(source));
+        expect(undoHistoryStore.value?.past ?? []).toEqual([]);
+    });
+    it('preserves mismatched names on a settled reordered stack through undo and redo', async () => {
+        const { source, children } = seed808();
+        const state = trackStore.value;
+        if (!state) {
+            throw new Error('Missing tracks');
+        }
+        const tracks = [...state.tracks];
+        const first = tracks.findIndex((track) => track.id === children[5]?.id);
+        const second = tracks.findIndex((track) => track.id === children[6]?.id);
+        const a = tracks[first];
+        const b = tracks[second];
+        if (!a || !b) {
+            throw new Error('Missing children');
+        }
+        tracks[first] = b;
+        tracks[second] = a;
+        trackStore.set({ ...state, tracks });
+        flushAutomergeStorageWrites();
+        await selectToasterFactoryKit('toaster', '909-punchy');
+        const read = () => getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks;
+        expect(read()?.find((track) => track.id === children[5]?.id)?.name).toBe(source.pads[5]?.name);
+        expect(read()?.find((track) => track.id === children[6]?.id)?.name).toBe(source.pads[6]?.name);
+        expect(JSON.stringify(read()?.[0]?.devices[0]?.deviceState)).toContain('Rye 909');
+        await undo();
+        expect(read()?.[0]?.devices[0]?.deviceState).toEqual(toToasterKitState(source));
+        await redo();
+        expect(JSON.stringify(read()?.[0]?.devices[0]?.deviceState)).toContain('Rye 909');
+        expect(read()?.find((track) => track.id === children[5]?.id)?.name).toBe(source.pads[5]?.name);
+        expect(read()?.find((track) => track.id === children[6]?.id)?.name).toBe(source.pads[6]?.name);
     });
 });
