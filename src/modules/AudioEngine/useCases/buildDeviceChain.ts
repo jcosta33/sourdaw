@@ -265,9 +265,7 @@ async function assembleChain({
                 }
                 if (
                     isOfflineDeviceLatencyMismatchError(error) ||
-                    (device.type === DEVICE_TYPE_IDS.grinder &&
-                        contributesAudio &&
-                        isOfflineGrinderSetupError(error))
+                    (device.type === DEVICE_TYPE_IDS.grinder && contributesAudio && isOfflineGrinderSetupError(error))
                 ) {
                     throw error;
                 }
