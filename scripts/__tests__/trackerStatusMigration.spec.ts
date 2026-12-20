@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { ORCHESTRATOR_USER_NODE_ID } from '../githubAppIdentity.ts';
 import { activeClaimTokens, claimCommentBody, releasedClaimBody, type TimelineEntry } from '../claimTrackerIssue.ts';
+import { ORCHESTRATOR_USER_NODE_ID } from '../githubAppIdentity.ts';
 import {
     RETIRED_STATUS_LABELS,
     TRACKER_MIGRATION_CLASSES,
@@ -14,6 +14,7 @@ import {
     type TrackerMigrationClass,
     type TrackerMigrationRow,
 } from '../trackerStatusMigration.ts';
+
 import type { IssueNativeStatus, WorkflowStatusName } from '../issueStatus.ts';
 
 const TOKEN = '11111111-1111-4111-8111-111111111111';

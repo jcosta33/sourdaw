@@ -696,6 +696,16 @@ describe('runCli', () => {
         return { calls, run };
     }
 
+    function templateArgument(stem: string): string {
+        if (stem === 'bug_report') {
+            return 'bug';
+        }
+        if (stem === 'feature_request') {
+            return 'feature';
+        }
+        return stem;
+    }
+
     function fieldsForTemplate(file: string): string {
         const form = parseIssueForm(load(file));
         const values: Record<string, string> = {};
@@ -735,7 +745,7 @@ describe('runCli', () => {
         };
         for (const [stem, status] of Object.entries(expected)) {
             const gh = fakeFilingGh();
-            const template = stem === 'bug_report' ? 'bug' : stem === 'feature_request' ? 'feature' : stem;
+            const template = templateArgument(stem);
             const code = runCli(
                 [template, '--title', 'probe the default', '--fields', fieldsForTemplate(`${stem}.yml`), '--create'],
                 gh.run

@@ -306,6 +306,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
     'issue:migrate-status': [
         'scripts/trustedGithubWriteBootstrap.ts',
         'scripts/migrateTrackerStatus.ts',
+        'scripts/trackerStatusMigrationGh.ts',
         'scripts/trackerStatusMigration.ts',
         'scripts/issueStatus.ts',
         'scripts/claimTrackerIssue.ts',

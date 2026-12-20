@@ -188,7 +188,7 @@ export function classifyTrackerStatusIssue(input: TrackerIssueClassificationInpu
         }
         return row(input, { class: 'set-status', target: rule.target, writes });
     }
-    if (input.status.kind === 'workflow' && input.status.name === rule.target) {
+    if (input.status.name === rule.target) {
         if (needsPlainLabel && rule.plainLabel !== undefined) {
             return row(input, {
                 class: 'add-label',

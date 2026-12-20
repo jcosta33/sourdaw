@@ -1773,6 +1773,7 @@ describe('package scripts and gitignore', () => {
                 expected: [
                     'scripts/trustedGithubWriteBootstrap.ts',
                     'scripts/migrateTrackerStatus.ts',
+                    'scripts/trackerStatusMigrationGh.ts',
                     'scripts/trackerStatusMigration.ts',
                     'scripts/issueStatus.ts',
                     'scripts/claimTrackerIssue.ts',
@@ -3522,6 +3523,7 @@ describe('package scripts and gitignore', () => {
         expect(trustedDependencyPaths('issue:migrate-status')).toEqual([
             'scripts/trustedGithubWriteBootstrap.ts',
             'scripts/migrateTrackerStatus.ts',
+            'scripts/trackerStatusMigrationGh.ts',
             'scripts/trackerStatusMigration.ts',
             'scripts/issueStatus.ts',
             'scripts/claimTrackerIssue.ts',

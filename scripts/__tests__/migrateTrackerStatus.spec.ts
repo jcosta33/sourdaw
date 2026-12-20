@@ -4,8 +4,8 @@ import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { ORCHESTRATOR_USER_NODE_ID } from '../githubAppIdentity.ts';
 import { claimCommentBody, type Gh, type TimelineEntry } from '../claimTrackerIssue.ts';
+import { ORCHESTRATOR_USER_NODE_ID } from '../githubAppIdentity.ts';
 import {
     runMigrateTrackerStatusCli,
     parseLegacyAllowlist,
@@ -13,6 +13,7 @@ import {
     type MigrateStatusCliDeps,
 } from '../migrateTrackerStatus.ts';
 import { RETIRED_STATUS_LABELS } from '../trackerStatusMigration.ts';
+
 import type { WorkflowStatusName } from '../issueStatus.ts';
 
 const TOKEN = '22222222-2222-4222-8222-222222222222';
