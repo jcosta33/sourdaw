@@ -2,7 +2,7 @@ import { type ReactElement, type MouseEvent, type KeyboardEvent, useState, useRe
 
 import { useStore } from '#/infra/store/useStore';
 import { defaultTimelineEditingState, timelineEditingStore } from '#/modules/Arrangement/stores';
-import { getAutomationParameterUnit, interpolateAutomationValue } from '#/modules/Arrangement/useCases';
+import { interpolateAutomationValue } from '#/modules/Arrangement/useCases';
 import {
     addAutomationPoint,
     removeAutomationPoint,
@@ -34,6 +34,7 @@ import {
 } from '../../helpers/automationDrag';
 import { formatParameterValue, curveLabel } from '../../helpers/automationLaneConstants';
 import { LANE_HEIGHT, buildCurvePath } from '../../helpers/automationViewHelpers';
+import { useAutomationParameterUnit } from '../../hooks/useAutomationParameterUnit';
 
 import { AutomationContextMenu } from './AutomationContextMenu';
 import { AutomationLaneControls } from './AutomationLaneControls';
@@ -123,7 +124,7 @@ export const AutomationLaneRow = ({
 
     const transport = useStore<AutomationLaneTransportState>(transportStore, defaultTransportState);
     const parameterUnit =
-        getAutomationParameterUnit({ trackId: lane.trackId, parameterTargetId: lane.parameterId }) ?? undefined;
+        useAutomationParameterUnit({ trackId: lane.trackId, parameterTargetId: lane.parameterId }) ?? undefined;
 
     const isDrawMode = workspace.activeTool === 'draw';
     const curveColor = lane.color ?? trackColor ?? '#a78bfa';

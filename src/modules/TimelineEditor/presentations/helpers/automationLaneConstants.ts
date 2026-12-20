@@ -46,20 +46,48 @@ export const curveLabel = (curve: AutomationCurveType): string => {
     }
 };
 
+const SIGNIFICANT_DIGITS = 4;
+
+function formatSignificantValue(value: number, significantDigits = SIGNIFICANT_DIGITS): string {
+    if (value === 0) {
+        return '0';
+    }
+    const magnitude = Math.floor(Math.log10(Math.abs(value)));
+    const decimals = Math.min(100, Math.max(0, significantDigits - 1 - magnitude));
+    const fixed = value.toFixed(decimals);
+    if (value !== 0 && Number(fixed) === 0) {
+        return value.toPrecision(significantDigits);
+    }
+    if (!fixed.includes('.')) {
+        return fixed;
+    }
+    return fixed.replace(/0+$/, '').replace(/\.$/, '');
+}
+
+function formatFixedPrecision(value: number, fractionDigits: number): string {
+    const fixed = value.toFixed(fractionDigits);
+    if (value !== 0 && Number(fixed) === 0) {
+        return formatSignificantValue(value);
+    }
+    return fixed;
+}
+
 function formatDeclaredUnitValue(value: number, unit: string): string {
     switch (unit) {
         case 'Hz':
-            return value < 1000 ? `${value.toFixed(0)} Hz` : `${(value / 1000).toFixed(1)} kHz`;
+            return value < 1000 ? `${formatSignificantValue(value)} Hz` : `${(value / 1000).toFixed(1)} kHz`;
         case 'dB':
-            return `${value.toFixed(1)} dB`;
+            return `${formatFixedPrecision(value, 1)} dB`;
         case 'ms':
-            return value < 1000 ? `${value.toFixed(0)} ms` : `${(value / 1000).toFixed(2)} s`;
+            return value < 1000 ? `${formatSignificantValue(value)} ms` : `${(value / 1000).toFixed(2)} s`;
         case 's':
-            return `${value.toFixed(2)} s`;
+            return `${formatFixedPrecision(value, 2)} s`;
         case '%':
-            return `${value.toFixed(0)}%`;
-        default:
-            return `${Number(value.toFixed(2))} ${unit}`;
+            return `${formatFixedPrecision(value, 0)}%`;
+        default: {
+            const separator = unit === ':1' ? '' : ' ';
+            return `${formatSignificantValue(value)}${separator}${unit}`;
+        }
     }
 }
 
@@ -82,7 +110,7 @@ export const formatParameterValue = (value: number, parameterId: string, unit?: 
 
 /** Format a Y-axis view range in the parameter's unit, preserving the unitless percentage fallback. */
 export const formatParameterRange = (min: number, max: number, parameterId: string, unit?: string): string => {
-    if (unit === undefined || unit === '') {
+    if (parameterId !== 'gain' && parameterId !== 'pan' && (unit === undefined || unit === '')) {
         return `${(min * 100).toFixed(0)}–${(max * 100).toFixed(0)}%`;
     }
     return `${formatParameterValue(min, parameterId, unit)}–${formatParameterValue(max, parameterId, unit)}`;

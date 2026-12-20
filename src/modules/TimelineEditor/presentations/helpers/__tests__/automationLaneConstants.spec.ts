@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 
+import { getPlatformPlugins } from '#/modules/Arrangement/useCases';
+
 import { formatParameterRange, formatParameterValue, curveLabel } from '../automationLaneConstants';
 
 describe('formatParameterValue — gain', () => {
@@ -80,7 +82,7 @@ describe('formatParameterValue — descriptor units', () => {
     });
 
     it('formats another declared unit as a fixed-unit value', () => {
-        expect(formatParameterValue(2.5, 'device-comp:ratio', ':1')).toBe('2.5 :1');
+        expect(formatParameterValue(2.5, 'device-comp:ratio', ':1')).toBe('2.5:1');
         expect(formatParameterValue(3, 'device-synth:voices', 'bit')).toBe('3 bit');
     });
 
@@ -96,6 +98,52 @@ describe('formatParameterValue — descriptor units', () => {
     });
 });
 
+describe('formatParameterValue — small values keep precision', () => {
+    it('keeps sub-unit Hz values instead of rounding them to whole Hz', () => {
+        expect(formatParameterValue(0.5, 'device-bacteria:chorusRate', 'Hz')).toBe('0.5 Hz');
+        expect(formatParameterValue(1.2, 'device-bacteria:chorusRate', 'Hz')).toBe('1.2 Hz');
+        expect(formatParameterValue(1.5, 'device-bacteria:chorusRate', 'Hz')).toBe('1.5 Hz');
+        expect(formatParameterValue(0.01, 'device-bacteria:chorusRate', 'Hz')).toBe('0.01 Hz');
+    });
+
+    it('keeps fractional milliseconds and small seconds visible', () => {
+        expect(formatParameterValue(0.02, 'device-gluten:attack', 'ms')).toBe('0.02 ms');
+        expect(formatParameterValue(0.1, 'device-gluten:attack', 'ms')).toBe('0.1 ms');
+        expect(formatParameterValue(0.001, 'device-crumbs:decay', 's')).toBe('0.001 s');
+        expect(formatParameterValue(0.0005, 'device-crumbs:decay', 's')).toBe('0.0005 s');
+    });
+
+    it('keeps tiny nonzero dB and percent values from rounding to zero', () => {
+        expect(formatParameterValue(0.04, 'device-comp:makeup', 'dB')).toBe('0.04 dB');
+        expect(formatParameterValue(0.4, 'device-comp:mix', '%')).toBe('0.4%');
+    });
+});
+
+describe('formatParameterValue — builtin descriptor precision', () => {
+    it('never rounds a nonzero descriptor minimum or default to zero', () => {
+        let checked = 0;
+        for (const plugin of getPlatformPlugins()) {
+            for (const parameter of plugin.parameters) {
+                if (!['Hz', 'ms', 's', 'dB', '%'].includes(parameter.unit)) {
+                    continue;
+                }
+                for (const [label, value] of [
+                    ['minimum', parameter.minValue],
+                    ['default', parameter.defaultValue],
+                ] as const) {
+                    if (value === 0) {
+                        continue;
+                    }
+                    checked++;
+                    const text = formatParameterValue(value, parameter.id, parameter.unit);
+                    expect(Number.parseFloat(text), `${plugin.id}.${parameter.id} ${label}`).not.toBe(0);
+                }
+            }
+        }
+        expect(checked).toBeGreaterThan(0);
+    });
+});
+
 describe('formatParameterRange', () => {
     it('keeps the existing unitless percentage range shape', () => {
         expect(formatParameterRange(0.2, 0.8, 'volume')).toBe('20–80%');
@@ -105,6 +153,11 @@ describe('formatParameterRange', () => {
     it('formats both range endpoints in a declared unit', () => {
         expect(formatParameterRange(20, 20000, 'device-filter:filter-cutoff', 'Hz')).toBe('20 Hz–20.0 kHz');
         expect(formatParameterRange(20, 80, 'device-comp:mix', '%')).toBe('20%–80%');
+    });
+
+    it('formats gain and pan ranges through their own units even when no descriptor unit is supplied', () => {
+        expect(formatParameterRange(0.5, 2, 'gain')).toBe('-6.0 dB–6.0 dB');
+        expect(formatParameterRange(-1, 1, 'pan')).toBe('100L–100R');
     });
 });
 
