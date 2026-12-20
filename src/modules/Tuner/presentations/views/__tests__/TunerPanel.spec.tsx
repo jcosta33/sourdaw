@@ -785,6 +785,71 @@ describe('TunerPanel', () => {
         }
     });
 
+    it('recovers the needle after an extremely narrow resize', () => {
+        const context = document.createElement('canvas').getContext('2d');
+        if (!context) {
+            throw new Error('Canvas test context unavailable');
+        }
+        let canvasWidth = 269;
+        const width = vi.spyOn(HTMLCanvasElement.prototype, 'clientWidth', 'get').mockImplementation(() => canvasWidth);
+        const arc = vi.spyOn(context, 'arc').mockImplementation((_x, _y, radius) => {
+            if (radius < 0) {
+                throw new DOMException('Negative radius', 'IndexSizeError');
+            }
+        });
+        const labels = vi.spyOn(context, 'fillText');
+        const frames: FrameRequestCallback[] = [];
+        const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+            frames.push(callback);
+            return frames.length;
+        });
+        const observers: ResizeObserverCallback[] = [];
+        vi.stubGlobal(
+            'ResizeObserver',
+            class {
+                constructor(callback: ResizeObserverCallback) {
+                    observers.push(callback);
+                }
+                observe(): void {}
+                disconnect(): void {}
+                unobserve(): void {}
+            }
+        );
+        try {
+            const view = render(<TunerPanel deviceId={mockDeviceId} />);
+            const draw = frames[0];
+            const resize = observers[0];
+            if (!draw || !resize) {
+                throw new Error('Needle animation or resize observer missing');
+            }
+            draw(0);
+            expect(labels).toHaveBeenCalledWith('0', expect.any(Number), expect.any(Number));
+            labels.mockClear();
+            canvasWidth = 57;
+            resize([], {} as ResizeObserver);
+            const scheduledBefore = frames.length;
+            expect(() => draw(16)).not.toThrow();
+            expect(frames.length).toBeGreaterThan(scheduledBefore);
+            expect(labels).not.toHaveBeenCalledWith('0', expect.any(Number), expect.any(Number));
+            const nextNeedleFrame = frames[scheduledBefore];
+            if (!nextNeedleFrame) {
+                throw new Error('Needle did not schedule its next frame');
+            }
+            canvasWidth = 269;
+            resize([], {} as ResizeObserver);
+            nextNeedleFrame(32);
+            expect(labels).toHaveBeenCalledWith('0', expect.any(Number), expect.any(Number));
+            expect(arc.mock.calls.every(([, , radius]) => radius >= 0)).toBe(true);
+            view.unmount();
+        } finally {
+            vi.unstubAllGlobals();
+            raf.mockRestore();
+            labels.mockRestore();
+            arc.mockRestore();
+            width.mockRestore();
+        }
+    });
+
     // Fix 4: each tuner canvas is a labelled image for assistive tech.
     it('labels the active display canvas for assistive tech', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
