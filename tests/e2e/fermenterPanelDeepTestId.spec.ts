@@ -262,19 +262,56 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
                 expect(
                     await editor.evaluate((element) => element.scrollWidth - element.clientWidth)
                 ).toBeLessThanOrEqual(1);
-                await add.focus();
-                await expect(add).toBeFocused();
-                await expectFullyPainted(add);
-                await add.press('Enter');
-                await expect(macros.getByRole('combobox', { name: 'Target 2', exact: true })).toBeAttached();
-                await expect(add).toBeFocused();
+                const search = dialog.getByRole('textbox', { name: 'Search presets', exact: true });
+                await dialog.getByRole('button', { name: 'Presets', exact: true }).click();
+                await expect(dialog.getByRole('complementary', { name: 'Preset bench', exact: true })).toBeFocused();
+                await page.keyboard.press('Tab');
+                await expect(search).toBeFocused();
+                await page.keyboard.press('ControlOrMeta+A');
+                await page.keyboard.type('Breadstick Pluck');
+                await expect(
+                    dialog.getByRole('group', { name: 'Current patch', exact: true }).locator('[title]').first()
+                ).toHaveAttribute('title', preset);
+
                 const brightness = macros.getByRole('slider', { name: 'Brightness', exact: true });
-                await brightness.focus();
-                await brightness.press('Home');
-                await brightness.press('ArrowUp');
+                const tabTo = async (
+                    control: import('@playwright/test').Locator,
+                    forbidden: import('@playwright/test').Locator[]
+                ): Promise<void> => {
+                    let reached = false;
+                    for (let step = 0; step < 150; step++) {
+                        const focus = await dialog.evaluate((element) => ({
+                            inside: element.contains(document.activeElement),
+                        }));
+                        expect(focus.inside).toBe(true);
+                        if (await control.evaluate((element) => element === document.activeElement)) {
+                            reached = true;
+                            break;
+                        }
+                        if (step > 0) {
+                            for (const previous of forbidden) {
+                                expect(await previous.evaluate((element) => element === document.activeElement)).toBe(
+                                    false
+                                );
+                            }
+                        }
+                        await page.keyboard.press('Tab');
+                    }
+                    expect(reached).toBe(true);
+                    await expect(control).toBeFocused();
+                    await expectFullyPainted(control);
+                };
+
+                await tabTo(brightness, [search, add]);
+                await page.keyboard.press('Home');
+                await page.keyboard.press('ArrowUp');
                 await expect(brightness).toHaveAttribute('aria-valuenow', '0.01');
                 await expect(brightness).toBeFocused();
                 await expectFullyPainted(brightness);
+                await tabTo(add, [search, brightness]);
+                await page.keyboard.press('Enter');
+                await expect(macros.getByRole('combobox', { name: 'Target 2', exact: true })).toBeAttached();
+                await expect(add).toBeFocused();
             });
         }
     }
